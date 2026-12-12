@@ -2,15 +2,16 @@ import { type ApiPaths } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, type RequestOptions } from '../api/client';
+import { api, isApiError, type RequestOptions } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { PrivateOrderPhoto } from './PrivateOrderPhoto';
 
 type Endpoint = ApiPaths['/api/v1/commerce/orders/{orderId}/claims/{claimId}/evidence'];
 type Evidence = Endpoint['get']['responses'][200]['content']['application/json'];
 type Batch = Endpoint['post']['responses'][201]['content']['application/json'];
+type Shipment = ApiPaths['/api/v1/commerce/orders/{id}/shipment']['get']['responses'][200]['content']['application/json'];
 type Scope = NonNullable<RequestOptions['principalScope']>;
-type Props = Scope & { path: string; onRefresh?: () => Promise<unknown> };
+type Props = Scope & { path: string; onRefresh?: () => Promise<unknown>; comparison?: { shipmentPath: string; canReadShipment: boolean } };
 const formats = ['image/jpeg', 'image/png', 'image/webp'];
 
 function UploadEvidence({ path, id, vendorId, refresh }: Props & { refresh: () => Promise<unknown> }) {
@@ -66,34 +67,71 @@ function UploadEvidence({ path, id, vendorId, refresh }: Props & { refresh: () =
   </form>;
 }
 
-function ClaimEvidenceContent({ path, id, vendorId, onRefresh }: Props) {
+function ShipmentComparison({ path, id, vendorId, available }: Scope & { path: string; available: boolean }) {
+  const { t } = useTranslation();
+  const shipment = useQuery({
+    queryKey: ['commerce-shipment', id, vendorId, path], enabled: available,
+    queryFn: ({ signal }) => api<Shipment>(path, { signal, cache: 'no-store', principalScope: { id, vendorId } }),
+    retry: false, gcTime: 0,
+  });
+  const title = t('commerce.claim.comparison.shipment');
+  const denied = isApiError(shipment.error) && [403, 404].includes(shipment.error.statusCode);
+  const unavailable = !available || denied;
+  return <section className="min-w-0 space-y-2" aria-label={title}>
+    <p className="text-sm font-semibold">{title}</p>
+    {unavailable && <p className="text-sm">{t('commerce.claim.comparison.shipmentUnavailable')}</p>}
+    {!unavailable && shipment.isPending && <p role="status">{t('common.loading')}</p>}
+    {!unavailable && shipment.isError && <div className="space-y-2">
+      <p role="alert">{t('commerce.shipment.loadError')}</p>
+      <Button type="button" variant="secondary" size="sm" onClick={() => void shipment.refetch()}>{t('commerce.claim.comparison.retry')}</Button>
+    </div>}
+    {!unavailable && shipment.data && <ul className="space-y-2">
+      {shipment.data.photos.map((photo, index) => <li key={photo.id}>
+        <PrivateOrderPhoto path={`${path}/photos/${photo.id}`} id={id} vendorId={vendorId}
+          alt={t('commerce.shipment.photoAlt', { index: index + 1 })} errorText={t('commerce.shipment.photoError')}
+          retryLabel={t('commerce.claim.comparison.retry')} />
+      </li>)}
+    </ul>}
+  </section>;
+}
+
+function ClaimEvidenceContent({ path, id, vendorId, onRefresh, comparison }: Props) {
   const { t } = useTranslation();
   const evidence = useQuery({
     queryKey: ['claim-evidence', id, vendorId, path],
     queryFn: ({ signal }) => api<Evidence>(path, { signal, cache: 'no-store', principalScope: { id, vendorId } }),
     retry: false, gcTime: 0,
   });
-  if (evidence.isPending) return <p role="status">{t('common.loading')}</p>;
-  if (!evidence.data) return <p role="alert">{t('commerce.claim.evidence.readError')}</p>;
+  const denied = isApiError(evidence.error) && [401, 403, 404].includes(evidence.error.statusCode);
+  const data = denied ? undefined : evidence.data;
   return <div className="space-y-3">
-    {evidence.isError && <p role="alert">{t('commerce.claim.evidence.readError')}</p>}
-    {!evidence.data.batches.length && <p className="text-sm">{t('commerce.claim.evidence.empty')}</p>}
-    {(['BUYER', 'VENDOR'] as const).map((side) => {
-      const photos = evidence.data.batches.filter((batch) => batch.side === side).flatMap((batch) => batch.photos);
-      if (!photos.length) return null;
-      const label = t(`commerce.claim.evidence.sides.${side}`);
-      return <section key={side} className="space-y-2" aria-label={label}>
-        <p className="text-sm font-semibold">{label}</p>
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {photos.map((photo, index) => <li key={photo.id}>
-            <PrivateOrderPhoto path={`${path}/photos/${photo.id}`} id={id} vendorId={vendorId}
-              alt={t('commerce.claim.evidence.alt', { side: label, index: index + 1 })}
-              errorText={t('commerce.shipment.photoError')} />
-          </li>)}
-        </ul>
-      </section>;
-    })}
-    {evidence.data.canUpload && <UploadEvidence path={path} id={id} vendorId={vendorId}
+    <div className={comparison ? 'grid gap-4 md:grid-cols-3' : 'space-y-3'}>
+      {comparison && <ShipmentComparison path={comparison.shipmentPath} available={comparison.canReadShipment} id={id} vendorId={vendorId} />}
+      {evidence.isPending && <p role="status">{t('common.loading')}</p>}
+      {evidence.isError && <div className="space-y-2">
+        <p role="alert">{t('commerce.claim.evidence.readError')}</p>
+        {comparison && !denied && <Button type="button" variant="secondary" size="sm" onClick={() => void evidence.refetch()}>{t('commerce.claim.comparison.retry')}</Button>}
+      </div>}
+      {!comparison && data?.batches.length === 0 && <p className="text-sm">{t('commerce.claim.evidence.empty')}</p>}
+      {(['BUYER', 'VENDOR'] as const).map((side) => {
+        if (!data) return null;
+        const photos = data.batches.filter((batch) => batch.side === side).flatMap((batch) => batch.photos);
+        if (!photos.length && !comparison) return null;
+        const label = t(`commerce.claim.evidence.sides.${side}`);
+        return <section key={side} className="min-w-0 space-y-2" aria-label={label}>
+          <p className="text-sm font-semibold">{label}</p>
+          {!photos.length && <p className="text-sm">{t('commerce.claim.evidence.empty')}</p>}
+          <ul className={comparison ? 'space-y-2' : 'grid gap-3 sm:grid-cols-2'}>
+            {photos.map((photo, index) => <li key={photo.id}>
+              <PrivateOrderPhoto path={`${path}/photos/${photo.id}`} id={id} vendorId={vendorId}
+                alt={t('commerce.claim.evidence.alt', { side: label, index: index + 1 })}
+                errorText={t('commerce.shipment.photoError')} retryLabel={comparison ? t('commerce.claim.comparison.retry') : undefined} />
+            </li>)}
+          </ul>
+        </section>;
+      })}
+    </div>
+    {data?.canUpload && <UploadEvidence path={path} id={id} vendorId={vendorId}
       refresh={() => Promise.all([evidence.refetch(), onRefresh?.()])} />}
   </div>;
 }
@@ -106,7 +144,8 @@ export function ClaimEvidence(props: Props) {
       if (!expanded) void props.onRefresh?.();
       setExpanded(!expanded);
     }}>
-      {t(expanded ? 'commerce.claim.evidence.hide' : 'commerce.claim.evidence.show')}
+      {props.comparison ? t(expanded ? 'commerce.claim.comparison.hide' : 'commerce.claim.comparison.show')
+        : t(expanded ? 'commerce.claim.evidence.hide' : 'commerce.claim.evidence.show')}
     </Button>
     {expanded && <ClaimEvidenceContent {...props} />}
   </div>;

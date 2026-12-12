@@ -2,7 +2,7 @@ import { type ApiPaths } from '@keyif/api-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, type RequestOptions } from '../api/client';
+import { api, isApiError, type RequestOptions } from '../api/client';
 import { Button } from '../components/ui/Button';
 
 type Endpoint = ApiPaths['/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/inspection'];
@@ -16,16 +16,23 @@ export function claimInspectionQueryKey(path: string, { id, vendorId }: Scope) {
   return ['claim-inspection', id, vendorId, path] as const;
 }
 
-export function ClaimInspection({ path, id, vendorId }: Scope & { path: string }) {
+export function useClaimInspection(path: string, { id, vendorId }: Scope) {
+  const principalScope = { id, vendorId };
+  const query = useQuery({
+    queryKey: claimInspectionQueryKey(path, principalScope),
+    queryFn: ({ signal }) => api<Inspection>(path, { signal, cache: 'no-store', principalScope }),
+    retry: false, gcTime: 0, refetchOnWindowFocus: 'always',
+  });
+  const denied = isApiError(query.error) && [401, 403, 404].includes(query.error.statusCode);
+  return { query, data: denied ? undefined : query.data, denied };
+}
+
+export function ClaimInspection({ path, id, vendorId, result }: Scope & { path: string; result: ReturnType<typeof useClaimInspection> }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const principalScope = { id, vendorId };
   const queryKey = claimInspectionQueryKey(path, principalScope);
-  const result = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => api<Inspection>(path, { signal, cache: 'no-store', principalScope }),
-    retry: false, gcTime: 0,
-  });
+  const { query, data } = result;
   const [outcome, setOutcome] = useState<Outcome | ''>('');
   const [received, setReceived] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -36,7 +43,7 @@ export function ClaimInspection({ path, id, vendorId }: Scope & { path: string }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!vendorId || !result.data?.canRecord || request.current || !received || !outcome) return;
+    if (!vendorId || !data?.canRecord || request.current || !received || !outcome) return;
     if (attempt.current?.outcome !== outcome) attempt.current = { outcome, key: crypto.randomUUID() };
     const controller = new AbortController();
     request.current = controller;
@@ -53,8 +60,8 @@ export function ClaimInspection({ path, id, vendorId }: Scope & { path: string }
       }
     } catch {
       if (!controller.signal.aborted) {
-        const recovery = await result.refetch();
-        if (!controller.signal.aborted) setSaveError(!recovery.data?.inspection);
+        const recovery = await query.refetch();
+        if (!controller.signal.aborted) setSaveError(recovery.isError || !recovery.data?.inspection);
       }
     } finally {
       request.current = null;
@@ -62,15 +69,15 @@ export function ClaimInspection({ path, id, vendorId }: Scope & { path: string }
     }
   }
 
-  if (result.data?.inspection) return <section className="space-y-1" aria-label={t('commerce.claim.inspection.heading')}>
+  if (data?.inspection) return <section className="space-y-1" aria-label={t('commerce.claim.inspection.heading')}>
     <p className="text-sm font-semibold">{t('commerce.claim.inspection.heading')}</p>
     <p role="status" className="text-sm">{t('commerce.claim.inspection.saved', {
-      outcome: t(`commerce.claim.inspection.outcomes.${result.data.inspection.outcome}`),
+      outcome: t(`commerce.claim.inspection.outcomes.${data.inspection.outcome}`),
     })}</p>
   </section>;
   return <>
-    {result.isError && <p role="alert" className="text-sm">{t('commerce.claim.inspection.readError')}</p>}
-    {vendorId && result.data?.canRecord && <form className="space-y-2" onSubmit={(event) => void submit(event)}>
+    {query.isError && <p role="alert" className="text-sm">{t('commerce.claim.inspection.readError')}</p>}
+    {vendorId && data?.canRecord && <form className="space-y-2" onSubmit={(event) => void submit(event)}>
       <p className="text-sm font-semibold">{t('commerce.claim.inspection.heading')}</p>
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" checked={received} disabled={busy} required onChange={(event) => setReceived(event.target.checked)} />

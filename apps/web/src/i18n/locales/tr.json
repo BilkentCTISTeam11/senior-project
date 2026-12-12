@@ -1,6 +1,28 @@
 {
   "commerce": {
     "claim": {
+      "comparison": {
+        "show": "Kanıt fotoğraflarını karşılaştır",
+        "hide": "Kanıt karşılaştırmasını gizle",
+        "shipment": "Gönderim öncesi",
+        "shipmentUnavailable": "Gönderi fotoğrafları görüntülenemiyor.",
+        "retry": "Yeniden yükle"
+      },
+      "proposal": {
+        "title": "İade teklifi",
+        "kind": "İade türü",
+        "choose": "İade türü seç",
+        "kinds": {
+          "FULL": "Tam iade",
+          "PARTIAL": "Kısmi iade"
+        },
+        "limit": "Teklife esas sipariş tutarı · {{amount}}",
+        "partial": "Teklif tutarı (TL)",
+        "submit": "İade teklifini kaydet",
+        "saved": "Teklif edildi · {{kind}} · {{amount}}",
+        "readError": "İade teklifi yüklenemedi.",
+        "saveError": "Teklif doğrulanamadı. Sipariş tutarını kontrol edip tekrar dene."
+      },
       "inspection": {
         "heading": "İade edilen ürünün incelemesi",
         "received": "İade edilen ürünü teslim aldım ve inceledim",

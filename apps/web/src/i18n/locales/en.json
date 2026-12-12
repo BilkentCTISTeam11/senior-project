@@ -1,6 +1,28 @@
 {
   "commerce": {
     "claim": {
+      "comparison": {
+        "show": "Compare evidence photos",
+        "hide": "Hide evidence comparison",
+        "shipment": "Before shipment",
+        "shipmentUnavailable": "Shipment photos are unavailable.",
+        "retry": "Retry loading"
+      },
+      "proposal": {
+        "title": "Refund proposal",
+        "kind": "Refund type",
+        "choose": "Choose a refund type",
+        "kinds": {
+          "FULL": "Full refund",
+          "PARTIAL": "Partial refund"
+        },
+        "limit": "Order amount eligible for a proposal · {{amount}}",
+        "partial": "Proposed amount (TRY)",
+        "submit": "Save refund proposal",
+        "saved": "Proposed · {{kind}} · {{amount}}",
+        "readError": "The refund proposal could not be loaded.",
+        "saveError": "The proposal could not be confirmed. Review the order amount and try again."
+      },
       "inspection": {
         "heading": "Returned item inspection",
         "received": "I received and inspected the returned goods",

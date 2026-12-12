@@ -5023,6 +5023,78 @@
         ],
         "type": "object"
       },
+      "ClaimRefundProposalReceipt": {
+        "properties": {
+          "amountMinor": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "type": "string"
+          },
+          "claimId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "TRY"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceClaimRefundProposalKind"
+              }
+            ]
+          },
+          "limitMinor": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claimId",
+          "kind",
+          "amountMinor",
+          "limitMinor",
+          "currency",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ClaimRefundProposalResponse": {
+        "properties": {
+          "canPropose": {
+            "type": "boolean"
+          },
+          "limitMinor": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimRefundProposalReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "proposal",
+          "canPropose",
+          "limitMinor"
+        ],
+        "type": "object"
+      },
       "CommerceClaimEvidenceSide": {
         "enum": [
           "BUYER",
@@ -5043,6 +5115,13 @@
           "DAMAGE",
           "WITHDRAWAL",
           "NOT_RECEIVED"
+        ],
+        "type": "string"
+      },
+      "CommerceClaimRefundProposalKind": {
+        "enum": [
+          "FULL",
+          "PARTIAL"
         ],
         "type": "string"
       },
@@ -34836,6 +34915,49 @@
         ]
       }
     },
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+      "get": {
+        "operationId": "BuyerClaimRefundProposalController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claimId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimRefundProposalResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
     "/api/v1/config-lines/{id}/options": {
       "get": {
         "operationId": "ConfigLinesController_options_v1",
@@ -41718,6 +41840,154 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ClaimInspectionReceipt"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      }
+    },
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+      "get": {
+        "operationId": "VendorClaimRefundProposalController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claimId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimRefundProposalResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "commerce"
+        ]
+      },
+      "post": {
+        "operationId": "VendorClaimRefundProposalController_propose_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orderId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "claimId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "FULL"
+                        ],
+                        "type": "string"
+                      },
+                      "limitMinor": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "limitMinor"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "amountMinor": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "PARTIAL"
+                        ],
+                        "type": "string"
+                      },
+                      "limitMinor": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "limitMinor",
+                      "amountMinor"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimRefundProposalReceipt"
                 }
               }
             },

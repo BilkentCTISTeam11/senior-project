@@ -48,6 +48,9 @@ it('does not register or document commerce routes, even before authentication an
     await t.http().get(`${api}/orders/invalid/claims/invalid/inspection`).set(headers).expect(404);
     await t.http().get('/api/v1/vendor/commerce/orders/invalid/claims/invalid/inspection').set(headers).expect(404);
     await t.http().post('/api/v1/vendor/commerce/orders/invalid/claims/invalid/inspection').set(headers).expect(404);
+    await t.http().get(`${api}/orders/invalid/claims/invalid/proposal`).set(headers).expect(404);
+    await t.http().get('/api/v1/vendor/commerce/orders/invalid/claims/invalid/proposal').set(headers).expect(404);
+    await t.http().post('/api/v1/vendor/commerce/orders/invalid/claims/invalid/proposal').set(headers).expect(404);
     await t.http().get('/api/v1/vendor/commerce/orders/invalid/claims/open').set(headers).expect(404);
     await t.http().post('/api/v1/vendor/commerce/orders/invalid/shipment').set(headers).expect(404);
     await t.http().get('/api/v1/admin/commerce/commission-rules').set(headers).expect(404);

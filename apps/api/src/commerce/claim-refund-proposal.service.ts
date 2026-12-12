@@ -1,0 +1,84 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, type CommerceClaimRefundProposal } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { claimScopeWhere, lockClaimForWrite, sellerClaimWritable, type ClaimScope, type ClaimViewer, type SellerClaimWriter } from './claim-access';
+
+export type RefundProposalInput = { kind: 'FULL'; limitMinor: string } | { kind: 'PARTIAL'; limitMinor: string; amountMinor: string };
+const proposalSelect = { claimId: true, kind: true, amountMinor: true, limitMinor: true, createdAt: true, requestKey: true } as const;
+const claimSelect = {
+  kind: true, closedAt: true, disputeRevision: true, inspection: { select: { claimId: true } },
+  refundProposal: { select: proposalSelect },
+  order: { select: { id: true, checkoutId: true, currency: true, state: true, stateRevision: true, preDisputeState: true, subtotalMinor: true,
+    lines: { select: { id: true, subtotalMinor: true, paymentSplit: { select: { accountId: true, attemptId: true, transactionId: true, grossMinor: true } } } },
+  } },
+} as const satisfies Prisma.CommerceOrderClaimSelect;
+type ProposalCase = Prisma.CommerceOrderClaimGetPayload<{ select: typeof claimSelect }>;
+
+function receipt({ claimId, kind, amountMinor, limitMinor, createdAt }: Pick<CommerceClaimRefundProposal, Exclude<keyof typeof proposalSelect, 'requestKey'>>) {
+  return { claimId, kind, amountMinor: amountMinor.toString(), limitMinor: limitMinor.toString(), currency: 'TRY' as const, createdAt };
+}
+
+async function eligibleLimit(tx: Prisma.TransactionClient, claim: ProposalCase) {
+  const { kind, closedAt, inspection, disputeRevision, order } = claim;
+  if (closedAt || !inspection || (kind !== 'DAMAGE' && kind !== 'WITHDRAWAL') || order.state !== 'DISPUTED' ||
+    order.stateRevision !== disputeRevision || order.preDisputeState === 'REFUND_PENDING' || order.currency !== 'TRY') return null;
+  const first = order.lines[0]?.paymentSplit;
+  if (!first || order.lines.some(({ subtotalMinor, paymentSplit }) => subtotalMinor <= 0n || !paymentSplit ||
+    paymentSplit.attemptId !== first.attemptId || paymentSplit.accountId !== first.accountId || paymentSplit.grossMinor !== subtotalMinor)) return null;
+  if (order.lines.reduce((sum, line) => sum + line.subtotalMinor, 0n) !== order.subtotalMinor) return null;
+
+  const { accountId, attemptId } = first;
+  const held = await tx.commercePaymentAttempt.findMany({
+    where: { checkoutId: order.checkoutId, state: 'HELD' }, select: { id: true, accountId: true, providerPaymentId: true }, take: 2,
+  });
+  if (held.length !== 1 || held[0]?.id !== attemptId || held[0].accountId !== accountId || !held[0].providerPaymentId) return null;
+  const transactionIds = order.lines.map(({ paymentSplit }) => paymentSplit!.transactionId);
+  const owners = await tx.commerceProviderTransaction.count({ where: { accountId, attemptId, transactionId: { in: transactionIds } } });
+  if (owners !== order.lines.length) return null;
+  const refund = await tx.commerceRefundOperation.findFirst({
+    where: { attemptId, accountId, OR: [{ orderLineId: { in: order.lines.map(({ id }) => id) } }, { transactionId: { in: transactionIds } }] },
+    select: { orderLineId: true },
+  });
+  if (refund) return null;
+  const payout = await tx.commercePayoutOperation.findFirst({
+    where: { orderId: order.id, state: { in: ['APPROVAL_DISPATCHING', 'APPROVED', 'REVOCATION_DISPATCHING'] } }, select: { orderLineId: true },
+  });
+  return payout ? null : order.subtotalMinor;
+}
+
+@Injectable()
+export class ClaimRefundProposalService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async read(scope: ClaimScope, viewer: ClaimViewer) {
+    const writable = 'vendorId' in viewer && await sellerClaimWritable(this.prisma, viewer.vendorId);
+    const claim = await this.prisma.commerceOrderClaim.findFirst({ where: claimScopeWhere(scope, viewer), select: claimSelect });
+    if (!claim) throw new NotFoundException('Claim not found.');
+    const limit = writable && !claim.refundProposal ? await eligibleLimit(this.prisma, claim) : null;
+    return { proposal: claim.refundProposal ? receipt(claim.refundProposal) : null, canPropose: limit !== null, limitMinor: limit?.toString() ?? null };
+  }
+
+  async propose(scope: ClaimScope, actor: SellerClaimWriter, requestKey: string, input: RefundProposalInput) {
+    const limit = BigInt(input.limitMinor);
+    const amount = input.kind === 'FULL' ? limit : BigInt(input.amountMinor);
+    return this.prisma.$transaction(async (tx) => {
+      await lockClaimForWrite(tx, scope, actor);
+      const claim = await tx.commerceOrderClaim.findUniqueOrThrow({ where: { id: scope.claimId }, select: claimSelect });
+      const previous = claim.refundProposal;
+      if (previous) {
+        if (previous.requestKey !== requestKey) throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_EXISTS' });
+        if (previous.kind !== input.kind || previous.limitMinor !== limit || previous.amountMinor !== amount) {
+          throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_REPLAY_CONFLICT' });
+        }
+        return receipt(previous);
+      }
+      // Financial workers lock their own plans before the order. Read their ledger here without taking those locks.
+      const current = await eligibleLimit(tx, claim);
+      if (current === null || current !== limit) throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_LIMIT_CHANGED' });
+      if (input.kind === 'PARTIAL' && amount >= current) throw new ConflictException({ code: 'COMMERCE_CLAIM_PROPOSAL_AMOUNT_INVALID' });
+      return receipt(await tx.commerceClaimRefundProposal.create({
+        data: { claimId: scope.claimId, kind: input.kind, amountMinor: amount, limitMinor: current, requestKey }, select: proposalSelect,
+      }));
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+}

@@ -1,38 +1,53 @@
 import { type ApiPaths } from '@keyif/api-client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, isApiError } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { buyerRequest, type Checkout } from './buyer-commerce';
 import { ClaimEvidence } from './ClaimEvidence';
-import { ClaimInspection, claimInspectionQueryKey } from './ClaimInspection';
+import { ClaimInspection, useClaimInspection } from './ClaimInspection';
+import { ClaimRefundProposal } from './ClaimRefundProposal';
 
 type Order = Checkout['orders'][number];
 type ClaimKind = Order['eligibleClaimKinds'][number];
 type Claim = ApiPaths['/api/v1/commerce/orders/{id}/claims/open']['get']['responses'][200]['content']['application/json'];
 
-export function OpenOrderClaim({ orderId, principalId, vendorId }: { orderId: string; principalId: string; vendorId?: string }) {
+type CaseProps = { orderId: string; principalId: string; vendorId?: string; revision: number; canReadShipment?: boolean };
+
+export function OpenOrderClaim({ orderId, principalId, vendorId, revision, canReadShipment = true }: CaseProps) {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const path = `${vendorId ? '/vendor' : ''}/commerce/orders/${orderId}/claims`;
+  const orderPath = `${vendorId ? '/vendor' : ''}/commerce/orders/${orderId}`;
   const principalScope = { id: principalId, vendorId };
   const claim = useQuery({
     queryKey: ['open-order-claim', principalId, vendorId, orderId],
-    queryFn: ({ signal }) => api<Claim>(`${path}/open`, { signal, cache: 'no-store', principalScope }),
+    queryFn: ({ signal }) => api<Claim>(`${orderPath}/claims/open`, { signal, cache: 'no-store', principalScope }),
     gcTime: 0,
     retry: false,
   });
   if (claim.isPending) return <p role="status">{t('common.loading')}</p>;
   if (claim.isError) return <p role="alert">{t('commerce.claim.readError')}</p>;
-  const casePath = `${path}/${claim.data.id}`;
+  const casePath = `${orderPath}/claims/${claim.data.id}`;
   const key = JSON.stringify([principalId, vendorId, casePath]);
   return <div className="space-y-2" key={key}>
     <p className="text-sm font-semibold">{t('commerce.claim.openCase', { reason: t(`commerce.claim.reasons.${claim.data.kind}`) })}</p>
-    <ClaimEvidence path={`${casePath}/evidence`} {...principalScope}
-      onRefresh={() => client.invalidateQueries({ queryKey: claimInspectionQueryKey(`${casePath}/inspection`, principalScope), exact: true })} />
-    <ClaimInspection path={`${casePath}/inspection`} {...principalScope} />
+    <OrderClaimDetails casePath={casePath} shipmentPath={`${orderPath}/shipment`} {...principalScope} revision={revision} canReadShipment={canReadShipment} />
   </div>;
+}
+
+function OrderClaimDetails({ casePath, shipmentPath, id, vendorId, revision, canReadShipment }: {
+  casePath: string; shipmentPath: string; id: string; vendorId?: string; revision: number; canReadShipment: boolean;
+}) {
+  const scope = { id, vendorId };
+  const inspectionPath = `${casePath}/inspection`;
+  const inspection = useClaimInspection(inspectionPath, scope);
+  return <>
+    <ClaimInspection path={inspectionPath} {...scope} result={inspection} />
+    {!inspection.denied && <ClaimEvidence path={`${casePath}/evidence`} {...scope} onRefresh={() => inspection.query.refetch()}
+      comparison={inspection.data?.inspection ? { shipmentPath, canReadShipment } : undefined} />}
+    {inspection.data?.inspection && <ClaimRefundProposal path={`${casePath}/proposal`} {...scope}
+      revision={revision} sellerApproved={Boolean(vendorId) && canReadShipment} />}
+  </>;
 }
 
 export function BuyerOrderClaim({ order, buyerId, refreshing, refresh }: {
@@ -72,7 +87,7 @@ export function BuyerOrderClaim({ order, buyerId, refreshing, refresh }: {
     }
   }
 
-  if (order.hasOpenClaim) return <OpenOrderClaim orderId={order.id} principalId={buyerId} />;
+  if (order.hasOpenClaim) return <OpenOrderClaim orderId={order.id} principalId={buyerId} revision={order.stateRevision} />;
   if (!order.eligibleClaimKinds?.length) return null;
   return <div className="space-y-2 border-t border-ink-200 pt-3">
     <Button type="button" size="sm" variant="secondary" aria-expanded={expanded} disabled={busy || refreshing}

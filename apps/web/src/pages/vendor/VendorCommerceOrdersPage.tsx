@@ -116,7 +116,8 @@ function VendorOrder({ id, principalId, vendorId, approved }: { id: string; prin
     {approved && data.state === 'PAID_HELD' && <VendorShipmentForm path={shipmentPath} id={principalId} vendorId={vendorId}
       revision={data.stateRevision} refreshOrder={() => order.refetch()} />}
     {approved && mayHaveShipment(data.state) && <ShipmentEvidence path={shipmentPath} id={principalId} vendorId={vendorId} />}
-    {data.hasOpenClaim && <OpenOrderClaim orderId={id} principalId={principalId} vendorId={vendorId} />}
+    {data.hasOpenClaim && <OpenOrderClaim orderId={id} principalId={principalId} vendorId={vendorId}
+      revision={data.stateRevision} canReadShipment={approved} />}
   </div>;
 }
 

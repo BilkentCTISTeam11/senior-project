@@ -256,14 +256,16 @@ test('opens private claim evidence on demand and uploads a photo to the correct 
 const inspectedClaim = '12345678-1234-4123-8123-123456789019';
 const inspectionReceipt = { claimId: inspectedClaim, outcome: 'DAMAGED', recordedAt: date };
 
-test('seller unlocks inspection after evidence and recovers the recorded outcome after a lost reply', async ({ page }) => {
+test('seller recovers the inspection and exact refund proposal after lost replies', async ({ page }) => {
   const bearer = await signIn(page, 'VENDOR_USER');
   const path = `/api/v1/vendor/commerce/orders/${orderId}`;
   const casePath = `${path}/claims/${inspectedClaim}`;
   const uploads: { key?: string; body: unknown }[] = [];
+  const proposals: { key?: string; body: unknown }[] = [];
   const batch = { id: photoId, side: 'VENDOR', createdAt: date, photos: [{ id: photoId }] };
   let evidenceUploaded = false;
   let saved = false;
+  let proposalSaved = false;
   await page.route(apiRoute, async (route) => {
     const request = route.request();
     const target = new URL(request.url()).pathname;
@@ -293,6 +295,17 @@ test('seller unlocks inspection after evidence and recovers the recorded outcome
       }
       return route.fulfill({ json: { canRecord: evidenceUploaded && !saved, inspection: saved ? inspectionReceipt : null } });
     }
+    if (target === `${casePath}/proposal`) {
+      expect(request.headers().authorization).toBe(bearer);
+      if (request.method() === 'POST') {
+        proposals.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+        proposalSaved = proposals.length === 2;
+        return route.abort();
+      }
+      return route.fulfill({ json: proposalSaved ? { canPropose: false, limitMinor: null, proposal: {
+        claimId: inspectedClaim, kind: 'PARTIAL', amountMinor: '1250', limitMinor: '1999', currency: 'TRY', createdAt: date,
+      } } : { proposal: null, canPropose: saved, limitMinor: '1999' } });
+    }
     if (target.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
     return route.fulfill({ json: {} });
   });
@@ -315,12 +328,31 @@ test('seller unlocks inspection after evidence and recovers the recorded outcome
     { key: expect.stringMatching(/^[a-f0-9-]{36}$/), body: { received: true, outcome: 'DAMAGED' } },
     { key: uploads[0]?.key, body: { received: true, outcome: 'DAMAGED' } },
   ]);
+  const propose = page.getByRole('button', { name: 'İade teklifini kaydet' });
+  await page.getByLabel('İade türü').selectOption('PARTIAL');
+  await page.getByLabel('Teklif tutarı (TL)').fill('19,99');
+  await expect(propose).toBeDisabled();
+  await page.getByLabel('Teklif tutarı (TL)').fill('12,50');
+  await propose.click();
+  await expect(page.getByText('Teklif doğrulanamadı.', { exact: false })).toBeVisible();
+  await propose.click();
+  await expect(page.getByRole('region', { name: 'İade teklifi' })).toContainText('Teklif edildi · Kısmi iade · ₺12,50');
+  expect(proposals).toEqual([
+    { key: expect.stringMatching(/^[a-f0-9-]{36}$/), body: { kind: 'PARTIAL', amountMinor: '1250', limitMinor: '1999' } },
+    { key: proposals[0]?.key, body: { kind: 'PARTIAL', amountMinor: '1250', limitMinor: '1999' } },
+  ]);
 });
 
-test('buyer sees the seller’s recorded inspection for the affected order', async ({ page }) => {
+test('buyer sees the offer and compares scoped photos with retry and access revalidation', async ({ page }) => {
   const bearer = await signIn(page, 'END_USER');
   const checkoutPath = `/api/v1/commerce/checkouts/${checkoutId}`;
   const claimPath = `/api/v1/commerce/orders/${orderId}/claims`;
+  const casePath = `${claimPath}/${inspectedClaim}`;
+  const shipmentPath = `/api/v1/commerce/orders/${orderId}/shipment`;
+  const evidenceReads: string[] = [];
+  const vendorPhoto = '12345678-1234-4123-8123-123456789021';
+  let shipmentPhotoAvailable = false;
+  let accessRevoked = false;
   await page.route(apiRoute, async (route) => {
     const request = route.request();
     const target = new URL(request.url()).pathname;
@@ -330,10 +362,34 @@ test('buyer sees the seller’s recorded inspection for the affected order', asy
     }] } });
     if (target === `${checkoutPath}/payment/state`) return route.fulfill({ json: { state: 'HELD', canStart: false, canResume: false } });
     if (target === `${claimPath}/open`) return route.fulfill({ json: { id: inspectedClaim, orderId, kind: 'DAMAGE', openedAt: date } });
-    if (target === `${claimPath}/${inspectedClaim}/inspection`) {
+    if (target === `${casePath}/inspection`) {
       expect(request.method()).toBe('GET');
       expect(request.headers().authorization).toBe(bearer);
+      if (accessRevoked) return route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } });
       return route.fulfill({ json: { canRecord: false, inspection: inspectionReceipt } });
+    }
+    if (target === `${casePath}/proposal`) {
+      expect(request.method()).toBe('GET');
+      expect(request.headers().authorization).toBe(bearer);
+      return route.fulfill({ json: { canPropose: false, limitMinor: null, proposal: {
+        claimId: inspectedClaim, kind: 'FULL', amountMinor: '1999', limitMinor: '1999', currency: 'TRY', createdAt: date,
+      } } });
+    }
+    if (target === shipmentPath) return route.fulfill({ json: receipt });
+    if (target === `${casePath}/evidence`) {
+      expect(request.headers().authorization).toBe(bearer);
+      evidenceReads.push(target);
+      return route.fulfill({ json: { claimId: inspectedClaim, canUpload: false, batches: [
+        { id: photoId, side: 'BUYER', createdAt: date, photos: [{ id: photoId }] },
+        { id: vendorPhoto, side: 'VENDOR', createdAt: date, photos: [{ id: vendorPhoto }] },
+      ] } });
+    }
+    if (target === `${shipmentPath}/photos/${photoId}` || target === `${casePath}/evidence/photos/${photoId}` ||
+      target === `${casePath}/evidence/photos/${vendorPhoto}`) {
+      expect(request.headers().authorization).toBe(bearer);
+      evidenceReads.push(target);
+      if (target.startsWith(`${shipmentPath}/`) && !shipmentPhotoAvailable) return route.fulfill({ status: 502, json: { code: 'TEST_FAILURE' } });
+      return route.fulfill({ contentType: 'image/jpeg', body: jpeg });
     }
     if (target.endsWith('/shipment')) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
     return route.fulfill({ json: {} });
@@ -344,4 +400,30 @@ test('buyer sees the seller’s recorded inspection for the affected order', asy
   await expect(inspectedOrder).toContainText('Fixture chair');
   await expect(inspection).toContainText('Satıcının kaydettiği sonuç · Hasar tespit edildi');
   await expect(page.getByRole('button', { name: 'İncelemeyi kaydet' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'İade teklifi' })).toContainText('Teklif edildi · Tam iade · ₺19,99');
+  expect(evidenceReads).toEqual([]);
+  await page.getByRole('button', { name: 'Kanıt fotoğraflarını karşılaştır' }).click();
+  const buyerGroup = page.getByRole('region', { name: 'Alıcının fotoğrafları' });
+  const sellerGroup = page.getByRole('region', { name: 'Satıcının fotoğrafları' });
+  const shipmentGroup = page.getByRole('region', { name: 'Gönderim öncesi' });
+  await expect(buyerGroup.getByRole('img')).toBeVisible();
+  await expect(sellerGroup.getByRole('img')).toBeVisible();
+  const retry = shipmentGroup.getByRole('button', { name: 'Yeniden yükle' });
+  await expect(retry).toBeVisible();
+  shipmentPhotoAvailable = true;
+  await retry.click();
+  const shipmentPhoto = shipmentGroup.getByRole('img');
+  await expect(shipmentPhoto).toBeVisible();
+  const urls = await Promise.all([buyerGroup.getByRole('img'), sellerGroup.getByRole('img'), shipmentPhoto].map((locator) => locator.getAttribute('src')));
+  await page.getByRole('button', { name: 'Kanıt karşılaştırmasını gizle' }).click();
+  await expect(shipmentPhoto).toHaveCount(0);
+  await expect.poll(() => page.evaluate((images) => Promise.all(images.map((src) => fetch(src!).then(() => true, () => false))), urls))
+    .toEqual([false, false, false]);
+  await page.getByRole('button', { name: 'Kanıt fotoğraflarını karşılaştır' }).click();
+  await expect(shipmentPhoto).toBeVisible();
+  accessRevoked = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(inspection).toHaveCount(0);
+  await expect(shipmentPhoto).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'İade teklifi' })).toHaveCount(0);
 });

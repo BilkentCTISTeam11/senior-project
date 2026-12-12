@@ -3576,6 +3576,7 @@ model CommerceOrderClaim {
   dispute CommerceOrderEvent? @relation(fields: [orderId, disputeRevision], references: [orderId, sequence], onDelete: Restrict)
   evidence CommerceClaimEvidence[]
   inspection CommerceClaimInspection?
+  refundProposal CommerceClaimRefundProposal?
 
   @@unique([orderId, requestKey])
   @@unique([orderId, disputeRevision])
@@ -3618,6 +3619,23 @@ enum CommerceClaimInspectionOutcome {
   NO_VISIBLE_ISSUE
   DAMAGED
   INCOMPLETE
+}
+
+enum CommerceClaimRefundProposalKind {
+  FULL
+  PARTIAL
+}
+
+model CommerceClaimRefundProposal {
+  claimId     String @id @map("claim_id")
+  kind        CommerceClaimRefundProposalKind
+  amountMinor BigInt @map("amount_minor")
+  limitMinor  BigInt @map("limit_minor")
+  requestKey  String @map("request_key")
+  createdAt   DateTime @default(now()) @map("created_at")
+  claim CommerceOrderClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+
+  @@map("commerce_claim_refund_proposals")
 }
 
 model CommerceClaimInspection {

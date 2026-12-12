@@ -3664,6 +3664,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimRefundProposalController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -5678,6 +5694,22 @@ export interface paths {
         get: operations["VendorClaimInspectionController_read_v1"];
         put?: never;
         post: operations["VendorClaimInspectionController_record_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimRefundProposalController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimRefundProposalController_propose_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8170,12 +8202,30 @@ export interface components {
             canRecord: boolean;
             inspection: components["schemas"]["ClaimInspectionReceipt"] | null;
         };
+        ClaimRefundProposalReceipt: {
+            amountMinor: string;
+            /** Format: uuid */
+            claimId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            kind: components["schemas"]["CommerceClaimRefundProposalKind"];
+            limitMinor: string;
+        };
+        ClaimRefundProposalResponse: {
+            canPropose: boolean;
+            limitMinor: string | null;
+            proposal: components["schemas"]["ClaimRefundProposalReceipt"] | null;
+        };
         /** @enum {string} */
         CommerceClaimEvidenceSide: "BUYER" | "VENDOR";
         /** @enum {string} */
         CommerceClaimInspectionOutcome: "NO_VISIBLE_ISSUE" | "DAMAGED" | "INCOMPLETE";
         /** @enum {string} */
         CommerceClaimKind: "DAMAGE" | "WITHDRAWAL" | "NOT_RECEIVED";
+        /** @enum {string} */
+        CommerceClaimRefundProposalKind: "FULL" | "PARTIAL";
         /** @enum {string} */
         CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUND_PENDING" | "REFUNDED" | "CANCELLED";
         CommissionHistoryEntry: {
@@ -19806,6 +19856,28 @@ export interface operations {
             };
         };
     };
+    BuyerClaimRefundProposalController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalResponse"];
+                };
+            };
+        };
+    };
     ConfigLinesController_options_v1: {
         parameters: {
             query?: never;
@@ -24073,6 +24145,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClaimInspectionReceipt"];
+                };
+            };
+        };
+    };
+    VendorClaimRefundProposalController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimRefundProposalController_propose_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "FULL";
+                    limitMinor: string;
+                } | {
+                    amountMinor: string;
+                    /** @enum {string} */
+                    kind: "PARTIAL";
+                    limitMinor: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalReceipt"];
                 };
             };
         };
