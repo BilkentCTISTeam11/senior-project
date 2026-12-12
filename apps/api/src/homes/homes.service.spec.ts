@@ -681,6 +681,37 @@ describe('HomesService.get buildingUnit (P3-7 S11a)', () => {
   });
 });
 
+describe('HomesService.get project (B7)', () => {
+  const at = new Date('2026-12-10T10:00:00.000Z');
+  const baseHome = { id: 'home', userId: 'user', name: 'Ev', outerWallThickness: null, northAngle: null, exterior: null, createdAt: at, updatedAt: at, levels: [], spaces: [], connections: [] };
+
+  const read = async (projectHome: { project: { id: string; name: string } } | null) => {
+    const { service } = setup();
+    const db = {
+      home: { findFirst: vi.fn(async () => baseHome) },
+      buildingUnit: { findFirst: vi.fn(async () => null), count: vi.fn(async () => 0) },
+      projectHome: { findUnique: vi.fn(async () => projectHome) },
+      $queryRaw: vi.fn(async () => []),
+    };
+    const view = await service.get('user', 'home', db as never);
+    return { view, projectHomeDb: db.projectHome };
+  };
+
+  it('returns null when the home has no project link', async () => {
+    const { view, projectHomeDb } = await read(null);
+    expect(view.project).toBeNull();
+    expect(projectHomeDb.findUnique).toHaveBeenCalledWith({
+      where: { homeId: 'home' },
+      select: { project: { select: { id: true, name: true } } },
+    });
+  });
+
+  it('returns project id and name when the home is linked to a project', async () => {
+    const { view } = await read({ project: { id: 'proj-1', name: 'Lüks Proje' } });
+    expect(view.project).toEqual({ id: 'proj-1', name: 'Lüks Proje' });
+  });
+});
+
 describe('isVilla (P3-7 S11a predicate)', () => {
   const levels = [{ id: 'l0' }, { id: 'l1' }];
   const spaces = [{ id: 'a', levelId: 'l0' }, { id: 'b', levelId: 'l1' }, { id: 'c', levelId: 'l0' }];
