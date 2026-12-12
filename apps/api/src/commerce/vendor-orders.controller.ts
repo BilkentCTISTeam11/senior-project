@@ -2,7 +2,7 @@ import { Controller, ForbiddenException, Get, Header, NotFoundException, Param, 
 import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
 import { VendorId } from '../common/decorators/vendor-id.decorator';
-import { CommerceOrderState, Role, type Prisma } from '../generated/prisma/client';
+import { CommerceFulfillmentMode, CommerceOrderState, Role, type Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { VendorScoped } from '../tenancy/tenant.guard';
 import { FinancePageQuery, financePageSize } from './commission.controller';
@@ -43,6 +43,7 @@ class VendorOrderLineResponse {
   @ApiProperty() productName!: string;
   @ApiProperty({ type: String, nullable: true }) variantName!: string | null;
   @ApiProperty() quantity!: number;
+  @ApiProperty({ enum: CommerceFulfillmentMode, enumName: 'CommerceFulfillmentMode' }) fulfillmentMode!: CommerceFulfillmentMode;
   @ApiProperty({ type: String }) grossMinor!: string;
   @ApiProperty({ type: Number, nullable: true }) commissionRateBps!: number | null;
   @ApiProperty({ type: String, nullable: true }) commissionMinor!: string | null;
@@ -96,7 +97,7 @@ export class VendorCommerceOrdersController {
         claims: { where: { closedAt: null }, select: { id: true }, take: 1 },
         claimSettlementOutcomes: claimOutcomeDetail,
         lines: { orderBy: { id: 'asc' }, select: {
-          id: true, productName: true, variantName: true, quantity: true, subtotalMinor: true,
+          id: true, productName: true, variantName: true, quantity: true, subtotalMinor: true, fulfillmentMode: true,
           commissionRateBps: true, commissionMinor: true,
         } },
       },

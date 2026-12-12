@@ -1,5 +1,6 @@
 {
   "commerce": {
+    "madeToOrder": "Sipariş üzerine üretilir",
     "claim": {
       "refundOutcome": {
         "title": "Doğrulanan iade",
@@ -119,7 +120,8 @@
       "paymentStatusUnavailable": "Ödeme durumu şu anda yüklenemiyor.",
       "cart": "Sepetim", "viewCart": "Sepeti gör", "checkouts": "Siparişlerim", "checkout": "Sipariş ve ödeme",
       "emptyCart": "Sepetiniz boş.", "unavailable": "Satın alma bilgileri şu anda yüklenemiyor.",
-      "cartChanged": "Sepet veya fiyatlar değişti. Devam etmeden önce güncel tutarı kontrol edin.",
+      "cartChanged": "Sepet, fiyatlar veya üretim bilgisi değişti. Devam etmeden önce sepeti yeniden inceleyin.",
+      "madeToOrderConsentV1": "Bu sepette işaretli ürünlerin siparişim üzerine üretileceğini kabul ediyorum.",
       "cartError": "İşlem doğrulanamadı. Sepeti ve siparişlerinizi kontrol edin.",
       "itemUnavailable": "Ürün şu anda satın alınamıyor", "unavailableLines": "Devam etmek için satın alınamayan ürünleri sepetten kaldırın.",
       "remove": "Kaldır", "decrease": "{{product}} adedini azalt", "increase": "{{product}} adedini artır",

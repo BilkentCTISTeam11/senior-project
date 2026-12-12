@@ -4,6 +4,7 @@ import { StepUpService } from '../src/auth/step-up/step-up.service';
 import { verifyCheckoutWebhook } from '../src/commerce/payments/iyzico-wire';
 import { MARKETPLACE_PAYMENT, PaymentVault } from '../src/commerce/payments/payment-runtime';
 import { type CheckoutResult, type MarketplacePaymentProvider, type PaymentReport } from '../src/commerce/payments/marketplace-provider';
+import { CommercePaymentHoldService } from '../src/commerce/payments/payment-hold.service';
 import { CommercePaymentReservations } from '../src/commerce/payments/payment-reservations';
 import { SandboxPaymentEvidenceService } from '../src/commerce/payments/sandbox-payment-evidence.service';
 import { bearer, createTestApp, registerUser, registerVendor, type TestApp, unique } from './helpers/app';
@@ -56,12 +57,12 @@ const billing = {
   shippingAddress: address, billingAddress: address,
 };
 
-async function createCheckout() {
+async function createCheckout(itemId = productId) {
   const { body: { revision } } = await t.http().get(`${buyerPath}/cart`).set(bearer(customer)).expect(200);
   const cart = (await t.http().put(`${buyerPath}/cart/lines`).set(bearer(customer))
-    .send({ revision, productId, quantity: 1 }).expect(200)).body;
+    .send({ revision, productId: itemId, quantity: 1 }).expect(200)).body;
   const { body: { id } } = await t.http().post(`${buyerPath}/checkouts`).set(bearer(customer)).set('Idempotency-Key', randomUUID())
-    .send({ revision: cart.revision, quoteToken: cart.quoteToken }).expect(201);
+    .send({ revision: cart.revision, quoteToken: cart.quoteToken, madeToOrderConsentVersion: cart.madeToOrderConsentVersion }).expect(201);
   checkoutIds.push(id);
   return id as string;
 }
@@ -304,4 +305,50 @@ it('recovers a lost initialize response only from unambiguous notifications for 
   expect(provider.retrieve).toHaveBeenCalledTimes(4);
   expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).toMatchObject({ state: 'DISPATCHING', tokenDigest: null });
   expect(await t.prisma.commerceStockReservation.findFirstOrThrow({ where: { attemptId: attempt.id } })).toMatchObject({ state: 'ACTIVE' });
+});
+
+it('revalidates frozen made-to-order consent through reservation, redirect, and verified hold', async () => {
+  const listing = await t.prisma.product.create({ data: {
+    vendorId, categoryId, name: 'Made to order fixture', slug: unique('sa5-made-to-order'), price: '19.99',
+    width: 1, depth: 1, height: 1, stock: 1, status: 'ACTIVE',
+    commerceApproval: { create: { vendorId, fulfillmentMode: 'MADE_TO_ORDER' } },
+  } });
+  const switchMode = (fulfillmentMode: 'MADE_TO_ORDER' | 'STOCKED') =>
+    t.prisma.commerceApproval.update({ where: { productId: listing.id }, data: { fulfillmentMode } });
+  const id = await createCheckout(listing.id);
+  const checkout = await t.prisma.commerceCheckout.findUniqueOrThrow({ where: { id } });
+  const reservations = t.app.get(CommercePaymentReservations);
+  const prepare = () => reservations.prepare({ checkoutId: id, buyerId: checkout.buyerId!, accountId,
+    idempotencyKey: randomUUID(), fingerprint: vault.digest('checkout', accountId, 'made-to-order-fixture') });
+  await switchMode('STOCKED');
+  await expect(prepare()).rejects.toMatchObject({ response: { code: 'COMMERCE_CHECKOUT_REQUIRES_REFRESH' } });
+  expect(await t.prisma.commercePaymentAttempt.count({ where: { checkoutId: id } })).toBe(0);
+  await switchMode('MADE_TO_ORDER');
+  const prepared = await prepare();
+  await switchMode('STOCKED');
+  expect(await reservations.claimDispatch(prepared.id, accountId)).toBe(false);
+  expect(await reservations.cancelBeforeDispatch(prepared.id, accountId)).toBe(true);
+
+  await switchMode('MADE_TO_ORDER');
+  const path = `${buyerPath}/checkouts/${id}/payment`;
+  const key = randomUUID();
+  vi.mocked(provider.initialize).mockResolvedValueOnce({ kind: 'ok', value: { token: randomUUID(), hostedUrl: paymentUrl } });
+  const initialize = () => t.http().post(path).set(bearer(customer)).set('Idempotency-Key', key).send(billing);
+  await initialize().expect(200, { state: 'AWAITING_BUYER', hostedUrl: paymentUrl });
+  const dispatched = await t.prisma.commercePaymentAttempt.findFirstOrThrow({ where: { checkoutId: id, state: 'AWAITING_BUYER' } });
+  await switchMode('STOCKED');
+  await initialize().expect(200, { state: 'AWAITING_BUYER', hostedUrl: null });
+  await t.http().get(path).set(bearer(customer)).expect(200, { state: 'AWAITING_BUYER', hostedUrl: null });
+  await t.http().get(path + '/state').set(bearer(customer)).expect(200, { state: 'AWAITING_BUYER', canStart: false, canResume: false });
+
+  const result = await providerEvidence(id);
+  vi.mocked(provider.retrieve).mockResolvedValueOnce({ kind: 'ok', value: result.retrieved });
+  vi.mocked(provider.report).mockResolvedValueOnce({ kind: 'ok', value: result.report });
+  const hold = t.app.get(CommercePaymentHoldService);
+  expect(await hold.accept(dispatched.id)).toEqual({ kind: 'review', reason: 'checkout-ineligible' });
+  expect(await t.prisma.commercePaymentAttempt.findUniqueOrThrow({ where: { id: dispatched.id } })).toMatchObject({
+    state: 'AWAITING_BUYER', tokenDigest: dispatched.tokenDigest, providerPaymentId: null,
+  });
+  expect(await t.prisma.commerceOrder.count({ where: { checkoutId: id, state: 'CREATED' } })).toBe(1);
+  expect(await t.prisma.commerceStockReservation.count({ where: { attemptId: dispatched.id, state: 'ACTIVE' } })).toBe(1);
 });

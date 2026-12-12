@@ -522,3 +522,59 @@ test('seller sees the verified partial amount and the original terms on the open
   await expect(proposal).toContainText('Alıcı teklifi kabul etti.');
   await expect(proposal).not.toContainText('ödeme doğrulaması bekleniyor');
 });
+
+test('buyer accepts the current made-to-order quote before checkout', async ({ page }) => {
+  const bearer = await signIn(page, 'END_USER');
+  const attempts: { auth?: string; body: unknown }[] = [];
+  const original = 'a'.repeat(64);
+  const updated = 'b'.repeat(64);
+  let quoteToken = original;
+  const line = {
+    id: 'chair', productId: orderId, variantId: null, quantity: 1,
+    quote: { productName: 'Fixture chair', variantName: null, subtotalMinor: '1999', fulfillmentMode: 'MADE_TO_ORDER' },
+  };
+  await page.route(apiRoute, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/commerce/cart') {
+      return route.fulfill({ json: { revision: 4, currency: 'TRY', quoteToken, madeToOrderConsentVersion: 1, lines: [line] } });
+    }
+    if (path === '/api/v1/commerce/checkout-readiness') return route.fulfill({ json: { ready: true } });
+    if (path === '/api/v1/commerce/checkouts' && request.method() === 'POST') {
+      attempts.push({ auth: request.headers().authorization, body: request.postDataJSON() });
+      if (quoteToken === original) {
+        quoteToken = updated;
+        return route.fulfill({ status: 409, json: { code: 'COMMERCE_QUOTE_CHANGED' } });
+      }
+      return route.fulfill({ json: { id: checkoutId } });
+    }
+    if (path === `/api/v1/commerce/checkouts/${checkoutId}`) {
+      return route.fulfill({ json: { id: checkoutId, orders: [{
+        id: orderId, state: 'CREATED', stateRevision: 0, subtotalMinor: '1999', lines: [{
+          id: line.id, quantity: line.quantity, ...line.quote,
+        }],
+      }] } });
+    }
+    if (path.endsWith('/payment/state')) return route.fulfill({ json: { state: 'NOT_STARTED', canStart: false, canResume: false } });
+    return route.fulfill({ json: {} });
+  });
+
+  await page.goto('/cart');
+  await expect(page.getByText('Sipariş üzerine üretilir')).toBeVisible();
+  const confirm = page.getByRole('checkbox', { name: /siparişim üzerine üretileceğini kabul ediyorum/ });
+  const proceed = page.getByRole('button', { name: 'Ödemeye devam et' });
+  await expect(confirm).not.toBeChecked();
+  await expect(proceed).toBeDisabled();
+  await confirm.check();
+  await proceed.click();
+  await expect(page.getByRole('alert')).toContainText('üretim bilgisi değişti');
+  await expect(confirm).not.toBeChecked();
+  await expect(proceed).toBeDisabled();
+  await confirm.check();
+  await proceed.click();
+  await expect(page).toHaveURL(new RegExp(`/checkout/${checkoutId}$`));
+  await expect(page.getByText('Sipariş üzerine üretilir')).toBeVisible();
+  expect(attempts).toEqual([original, updated].map((quoteToken) => ({
+    auth: bearer, body: { revision: 4, quoteToken, madeToOrderConsentVersion: 1 },
+  })));
+});

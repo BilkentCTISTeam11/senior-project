@@ -19,7 +19,7 @@ const listingSelect = {
     take: 1,
   },
   assets: { where: { catalogSourceModel: { isNot: null } }, select: { id: true }, take: 1 },
-  commerceApproval: { select: { vendorId: true } },
+  commerceApproval: { select: { vendorId: true, fulfillmentMode: true } },
   configTemplate: { select: { productId: true } },
   modularMappings: { select: { productId: true }, take: 1 },
   paramSpec: { select: { productId: true } },
@@ -71,6 +71,8 @@ function eligible(listing: Listing) {
 }
 
 function selectionPrice(listing: Listing, selection: string, quantity: number, ownReservation = 0) {
+  const fulfillmentMode = listing.commerceApproval?.fulfillmentMode;
+  if (!fulfillmentMode) return null;
   const variant = listing.variants.find(({ id }) => id === selection);
   if (listing.variants.length > 0 ? !variant?.available : selection !== '') return null;
   const inventory = variant ?? listing;
@@ -86,6 +88,7 @@ function selectionPrice(listing: Listing, selection: string, quantity: number, o
     categoryId: listing.categoryId,
     sku: variant?.sku ?? listing.sku,
     quantity,
+    fulfillmentMode,
     unitMinor: BigInt(price.mul(100).toFixed(0)),
   };
 }
@@ -108,5 +111,5 @@ export async function commerceAvailability(db: ListingDb, id: string) {
   if (!listing || !isPurchasable(listing) || !eligible(listing)) return undefined;
   const commerceVariantIds = listing.variants.filter((variant) => selectionPrice(listing, variant.id, 1)).map((variant) => variant.id);
   if (!commerceVariantIds.length && !selectionPrice(listing, '', 1)) return undefined;
-  return { commerceAvailable: true, commerceVariantIds };
+  return { commerceAvailable: true, commerceVariantIds, commerceFulfillmentMode: listing.commerceApproval?.fulfillmentMode };
 }

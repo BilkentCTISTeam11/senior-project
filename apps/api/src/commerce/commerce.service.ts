@@ -4,7 +4,9 @@ import { AppConfigService } from '../config/app-config.service';
 import { Prisma, type CommerceCartLine } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { commerceListings, lineQuote, requireLineQuote } from './listing';
+import { MADE_TO_ORDER_CONSENT_VERSION, lockCommerceApprovals, requiresMadeToOrderConsent } from './made-to-order';
 import { commissionRates } from './commission';
+import { isCommerceSerializationConflict } from './payments/payment-transactions';
 import { buyerCanConfirmDelivery } from './buyer-delivery.service';
 import { eligibleClaimKinds } from './order-claims.service';
 import { claimOutcomeDetail, claimOutcomeReceipt } from './claim-outcome.dto';
@@ -22,7 +24,7 @@ const orderInclude = {
     orderBy: { id: 'asc' },
     select: {
       id: true, productId: true, productName: true, variantId: true, variantName: true, categoryId: true,
-      sku: true, quantity: true, unitMinor: true, subtotalMinor: true,
+      sku: true, quantity: true, unitMinor: true, subtotalMinor: true, fulfillmentMode: true,
     },
   },
 } as const satisfies Prisma.CommerceOrderInclude;
@@ -65,9 +67,7 @@ export class CommerceService {
       try {
         return await this.prisma.$transaction(run, { isolationLevel });
       } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
-        const retryable = error.code === 'P2034' || (error.code === 'P2010' && error.meta?.code === '40001');
-        if (!retryable) throw error;
+        if (!isCommerceSerializationConflict(error)) throw error;
         if (attempt === 3) throw new ConflictException({ code: 'COMMERCE_RETRY', message: 'Retry the request.' });
       }
     }
@@ -89,9 +89,13 @@ export class CommerceService {
     const amounts = lines.map((line) => [
       line.productId, line.variantId, line.vendorId, line.quantity, line.unitMinor.toString(),
     ]);
+    const madeToOrder = requiresMadeToOrderConsent(lines);
+    const payload = madeToOrder
+      ? [buyerId, revision, currency, amounts.map((amount, index) => [...amount, lines[index]!.fulfillmentMode]), MADE_TO_ORDER_CONSENT_VERSION]
+      : [buyerId, revision, currency, amounts];
     return createHmac('sha256', this.config.jwt.accessSecret)
-      .update('renoda/commerce/cart-quote/v1\0')
-      .update(JSON.stringify([buyerId, revision, currency, amounts]))
+      .update(madeToOrder ? 'renoda/commerce/cart-quote/v2\0' : 'renoda/commerce/cart-quote/v1\0')
+      .update(JSON.stringify(payload))
       .digest('hex');
   }
 
@@ -99,6 +103,7 @@ export class CommerceService {
     const products = await commerceListings(tx, lines.map(({ productId }) => productId));
     const quotes = lines.map((line) => lineQuote(products.get(line.productId), line.selection, line.quantity));
     const valid = quotes.filter((line) => line !== null);
+    const quoteToken = lines.length > 0 && valid.length === lines.length ? this.signQuote(buyerId, revision, valid) : null;
     return {
       revision,
       currency,
@@ -106,7 +111,8 @@ export class CommerceService {
         id, productId, variantId: selection || null, quantity,
         quote: quotes[index] ? serializeLine(quotes[index]) : null,
       })),
-      quoteToken: lines.length > 0 && valid.length === lines.length ? this.signQuote(buyerId, revision, valid) : null,
+      quoteToken,
+      ...(quoteToken && requiresMadeToOrderConsent(valid) ? { madeToOrderConsentVersion: MADE_TO_ORDER_CONSENT_VERSION } : {}),
     };
   }
 
@@ -155,8 +161,9 @@ export class CommerceService {
     });
   }
 
-  createCheckout(buyerId: string, requestKey: string, revision: number, quoteToken: string) {
-    const fingerprint = createHash('sha256').update(JSON.stringify([revision, quoteToken])).digest('hex');
+  createCheckout(buyerId: string, requestKey: string, revision: number, quoteToken: string, madeToOrderConsentVersion?: number) {
+    const intent = madeToOrderConsentVersion === undefined ? [revision, quoteToken] : [revision, quoteToken, madeToOrderConsentVersion];
+    const fingerprint = createHash('sha256').update(JSON.stringify(intent)).digest('hex');
     return this.transaction(async (tx) => {
       const cart = await this.lockCart(tx, buyerId);
       const existing = await tx.commerceCheckout.findUnique({
@@ -170,11 +177,18 @@ export class CommerceService {
       this.assertRevision(cart.revision, revision);
       const lines = await this.cartLines(tx, cart.id);
       if (!lines.length) throw new ConflictException({ code: 'COMMERCE_CART_EMPTY' });
-      const products = await commerceListings(tx, lines.map(({ productId }) => productId));
+      const productIds = lines.map(({ productId }) => productId);
+      await lockCommerceApprovals(tx, productIds);
+      const products = await commerceListings(tx, productIds);
       const quotes = lines.map((line) => requireLineQuote(products.get(line.productId), line.selection, line.quantity));
       const expected = this.signQuote(buyerId, revision, quotes);
       if (!timingSafeEqual(Buffer.from(quoteToken, 'hex'), Buffer.from(expected, 'hex'))) {
-        throw new ConflictException({ code: 'COMMERCE_QUOTE_CHANGED', message: 'Review the current cart prices.', cart: await this.cartResponse(tx, buyerId, revision, lines) });
+        throw new ConflictException({ code: 'COMMERCE_QUOTE_CHANGED', message: 'Review the current cart.', cart: await this.cartResponse(tx, buyerId, revision, lines) });
+      }
+
+      const expectedConsent = requiresMadeToOrderConsent(quotes) ? MADE_TO_ORDER_CONSENT_VERSION : undefined;
+      if (madeToOrderConsentVersion !== expectedConsent) {
+        throw new ConflictException({ code: 'COMMERCE_MADE_TO_ORDER_CONSENT_MISMATCH' });
       }
 
       const byVendor = new Map<string, QuotedLine[]>();
@@ -187,6 +201,7 @@ export class CommerceService {
       const checkout = await tx.commerceCheckout.create({
         data: {
           buyerId, requestKey, fingerprint, cartRevision: revision,
+          madeToOrderConsentVersion, madeToOrderConsentedAt: expectedConsent === undefined ? undefined : new Date(),
           orders: {
             create: Array.from(byVendor, ([vendorId, group]) => {
               const orderLines = group.map(({ vendorId, ...line }) => {

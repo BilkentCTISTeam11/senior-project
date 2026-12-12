@@ -6,7 +6,7 @@ import { IsEnum, IsInt, IsUUID, Matches, Max, Min } from 'class-validator';
 import { type AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../common/decorators/roles.decorator';
-import { CommerceClaimKind, CommerceOrderState } from '../generated/prisma/client';
+import { CommerceClaimKind, CommerceFulfillmentMode, CommerceOrderState } from '../generated/prisma/client';
 import { OptionalNotNull, Raw } from '../homes/dto/optional-fields';
 import { CommerceService } from './commerce.service';
 import { SandboxOrdersService } from './payments/sandbox-orders.service';
@@ -55,6 +55,12 @@ class DeleteCartLineQuery {
 
 class CheckoutDto extends ExpectedRevisionDto {
   @ApiProperty({ type: String, pattern: '^[a-f0-9]{64}$' }) @Raw() @Matches(/^[a-f0-9]{64}$/) quoteToken!: string;
+  @ApiPropertyOptional({ type: Number, minimum: 1, description: 'The quoted made-to-order consent version explicitly accepted by the buyer.' })
+  @OptionalNotNull()
+  @IsInt()
+  @Min(1)
+  @Max(MaxRevision)
+  madeToOrderConsentVersion?: number;
 }
 
 class OrdersQuery {
@@ -76,6 +82,7 @@ class LinePriceResponse {
   @ApiProperty({ type: Number }) quantity!: number;
   @ApiProperty({ type: String, description: 'Unit price in kuruş.' }) unitMinor!: string;
   @ApiProperty({ type: String, description: 'Line subtotal in kuruş.' }) subtotalMinor!: string;
+  @ApiProperty({ enum: CommerceFulfillmentMode, enumName: 'CommerceFulfillmentMode' }) fulfillmentMode!: CommerceFulfillmentMode;
 }
 
 class LineQuoteResponse extends LinePriceResponse {
@@ -95,6 +102,7 @@ class CartResponse {
   @ApiProperty({ type: String, enum: ['TRY'] }) currency!: string;
   @ApiProperty({ type: [CartLineResponse] }) lines!: CartLineResponse[];
   @ApiProperty({ type: String, nullable: true }) quoteToken!: string | null;
+  @ApiPropertyOptional({ type: Number }) madeToOrderConsentVersion?: number;
 }
 
 class OrderSummaryResponse {
@@ -182,7 +190,7 @@ export class CommerceController {
     if (!key || !/^[A-Za-z0-9._:-]{16,128}$/.test(key)) {
       throw new BadRequestException({ code: 'COMMERCE_IDEMPOTENCY_KEY_INVALID', message: 'Supply a valid Idempotency-Key.' });
     }
-    return this.commerce.createCheckout(user.id, key, body.revision, body.quoteToken);
+    return this.commerce.createCheckout(user.id, key, body.revision, body.quoteToken, body.madeToOrderConsentVersion);
   }
 
   @Get('checkout-readiness')

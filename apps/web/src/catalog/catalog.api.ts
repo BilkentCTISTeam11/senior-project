@@ -115,6 +115,7 @@ export interface StoreLocation {
 export interface ProductDetail {
   commerceAvailable?: boolean;
   commerceVariantIds?: string[];
+  commerceFulfillmentMode?: 'STOCKED' | 'MADE_TO_ORDER';
   kind?: 'OBJECT' | 'SURFACE';
   /** CV2-18: leaf category slug; absent on an older API. */
   categorySlug?: string;

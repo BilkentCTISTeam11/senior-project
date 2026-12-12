@@ -2,6 +2,7 @@ import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { commerceListings, lineQuote } from '../listing';
+import { checkoutConsentMatches, lockCommerceApprovals } from '../made-to-order';
 import { transitionOrder } from '../order-state';
 import { consumeReservedInventory, inventoryOrder } from './inventory-counters';
 import { MARKETPLACE_PAYMENT, type MarketplaceRuntime, type PaymentVault } from './payment-runtime';
@@ -60,8 +61,11 @@ export class CommercePaymentHoldService {
         AND NOT EXISTS (SELECT 1 FROM account_deletions d WHERE d.user_id = u.id)
       FOR SHARE OF u
     `;
-    const [checkout] = await tx.$queryRaw<{ buyerId: string | null }[]>`
-      SELECT buyer_id AS "buyerId" FROM commerce_checkouts WHERE id = ${checkoutId} FOR UPDATE
+    const [checkout] = await tx.$queryRaw<{
+      buyerId: string | null; madeToOrderConsentVersion: number | null; madeToOrderConsentedAt: Date | null;
+    }[]>`
+      SELECT buyer_id AS "buyerId", made_to_order_consent_version AS "madeToOrderConsentVersion",
+        made_to_order_consented_at AS "madeToOrderConsentedAt" FROM commerce_checkouts WHERE id = ${checkoutId} FOR UPDATE
     `;
     const [attempt] = await tx.$queryRaw<{
       state: (typeof reconcilableStates)[number]; tokenDigest: string | null; providerPaymentId: string | null;
@@ -121,6 +125,7 @@ export class CommercePaymentHoldService {
     }
 
     const lines = orders.flatMap((order) => order.lines.map((line) => ({ ...line, vendorId: order.vendorId })));
+    if (!checkoutConsentMatches(lines, checkout)) return { kind: 'review', reason: 'checkout-ineligible' };
     const byLine = new Map(lines.map((line) => [line.id, line]));
     const splitIds = new Set(splits.map((split) => split.orderLineId));
     if (splits.length !== lines.length || splitIds.size !== lines.length || splits.some((split) => {
@@ -138,11 +143,13 @@ export class CommercePaymentHoldService {
     const productIds = [...new Set(lines.map((line) => line.productId))];
     // Synchronize with takedowns, seller suspension and rights removal, including variant-only orders.
     await tx.$queryRaw`SELECT id FROM products WHERE id = ANY(${productIds}::text[]) ORDER BY id FOR UPDATE`;
-    await tx.$queryRaw`SELECT product_id FROM commerce_approvals WHERE product_id = ANY(${productIds}::text[]) ORDER BY product_id FOR SHARE`;
+    await lockCommerceApprovals(tx, productIds);
     const products = await commerceListings(tx, productIds);
     for (const line of lines) {
       const quote = lineQuote(products.get(line.productId), line.variantId ?? '', line.quantity, line.quantity);
-      if (quote?.vendorId !== line.vendorId || quote?.unitMinor !== line.unitMinor) return { kind: 'review', reason: 'checkout-ineligible' };
+      if (quote?.vendorId !== line.vendorId || quote?.unitMinor !== line.unitMinor || quote?.fulfillmentMode !== line.fulfillmentMode) {
+        return { kind: 'review', reason: 'checkout-ineligible' };
+      }
     }
 
     if (lease && !await ownsPaymentLease(tx, attemptId, accountId, lease)) return { kind: 'pending', reason: 'lease-lost' };

@@ -21,6 +21,7 @@ let vendorAccess: string;
 let buyer: Awaited<ReturnType<typeof registerUser>>;
 let other: Awaited<ReturnType<typeof registerUser>>;
 let checkoutId: string;
+const checkoutIds: string[] = [];
 
 async function shop(name: string) {
   const account = await registerVendor(t, `${stamp} ${name}`);
@@ -48,12 +49,12 @@ function cart(accessToken = buyer.accessToken) {
   return t.http().get(`${commerce}/cart`).set(bearer(accessToken));
 }
 
-function put(productId: string, revision: number, quantity: number, variantId?: string) {
-  return t.http().put(`${commerce}/cart/lines`).set(bearer(buyer.accessToken)).send({ productId, revision, quantity, variantId });
+function put(productId: string, revision: number, quantity: number, variantId?: string, accessToken = buyer.accessToken) {
+  return t.http().put(`${commerce}/cart/lines`).set(bearer(accessToken)).send({ productId, revision, quantity, variantId });
 }
 
-function checkout(requestKey: string, revision: number, quoteToken: string) {
-  return t.http().post(`${commerce}/checkouts`).set(bearer(buyer.accessToken)).set('Idempotency-Key', requestKey).send({ revision, quoteToken });
+function checkout(requestKey: string, revision: number, quoteToken: string, madeToOrderConsentVersion?: unknown, accessToken = buyer.accessToken) {
+  return t.http().post(`${commerce}/checkouts`).set(bearer(accessToken)).set('Idempotency-Key', requestKey).send({ revision, quoteToken, madeToOrderConsentVersion });
 }
 
 beforeAll(async () => {
@@ -74,12 +75,11 @@ afterAll(async () => {
     await t.prisma.catalogSourceModel.deleteMany({ where: { batchId } });
     await t.prisma.catalogSourceProduct.deleteMany({ where: { batchId } });
     await t.prisma.catalogImportBatch.deleteMany({ where: { id: batchId } });
-    if (checkoutId) {
-      await t.prisma.commerceOrderEvent.deleteMany({ where: { order: { checkoutId } } });
-      await t.prisma.commerceOrderLine.deleteMany({ where: { order: { checkoutId } } });
-      await t.prisma.commerceOrder.deleteMany({ where: { checkoutId } });
-      await t.prisma.commerceCheckout.deleteMany({ where: { id: checkoutId } });
-    }
+    const checkoutScope = { checkoutId: { in: checkoutIds } };
+    await t.prisma.commerceOrderEvent.deleteMany({ where: { order: checkoutScope } });
+    await t.prisma.commerceOrderLine.deleteMany({ where: { order: checkoutScope } });
+    await t.prisma.commerceOrder.deleteMany({ where: checkoutScope });
+    await t.prisma.commerceCheckout.deleteMany({ where: { id: { in: checkoutIds } } });
     if (categoryId) await t.prisma.product.deleteMany({ where: { categoryId } });
     await t.prisma.user.deleteMany({ where: { email: { in: emails } } });
     if (categoryId) await t.prisma.category.delete({ where: { id: categoryId } });
@@ -140,6 +140,57 @@ it('rejects every S5 provenance arm, other imported goods and listings lacking a
   }
 });
 
+it('requires explicit consent for a mixed quote and freezes fulfillment evidence across replay', async () => {
+  const customer = await registerUser(t);
+  emails.push(customer.email);
+  const stock = await product(leftVendor, 'mixed-stock');
+  const custom = await product(rightVendor, 'mixed-custom');
+  const where = { productId: custom.id };
+  const changeMode = (fulfillmentMode: 'MADE_TO_ORDER' | 'STOCKED') => (
+    t.prisma.commerceApproval.update({ where, data: { fulfillmentMode } })
+  );
+  const first = (await put(stock.id, 0, 1, undefined, customer.accessToken).expect(200)).body;
+  const stocked = (await put(custom.id, first.revision, 1, undefined, customer.accessToken).expect(200)).body;
+  const key = randomUUID();
+  expect(stocked.madeToOrderConsentVersion).toBeUndefined();
+  expect((await checkout(key, stocked.revision, stocked.quoteToken, 1, customer.accessToken).expect(409)).body.code)
+    .toBe('COMMERCE_MADE_TO_ORDER_CONSENT_MISMATCH');
+  await changeMode('MADE_TO_ORDER');
+  const detail = await t.http().get(`/api/v1/products/${custom.slug}`).expect(200);
+  expect(detail.body).toMatchObject({ commerceAvailable: true, commerceFulfillmentMode: 'MADE_TO_ORDER' });
+  const stale = await checkout(key, stocked.revision, stocked.quoteToken, undefined, customer.accessToken).expect(409);
+  expect(stale.body.code).toBe('COMMERCE_QUOTE_CHANGED');
+  const quote = stale.body.details.cart;
+  expect(quote.revision).toBe(stocked.revision);
+  expect(quote.quoteToken).not.toBe(stocked.quoteToken);
+  expect(quote.madeToOrderConsentVersion).toBe(1);
+  expect(quote.lines).toEqual(expect.arrayContaining([
+    expect.objectContaining({ productId: stock.id, quote: expect.objectContaining({ fulfillmentMode: 'STOCKED' }) }),
+    expect.objectContaining({ productId: custom.id, quote: expect.objectContaining({ fulfillmentMode: 'MADE_TO_ORDER' }) }),
+  ]));
+  await checkout(key, quote.revision, quote.quoteToken, true, customer.accessToken).expect(400);
+  await checkout(key, quote.revision, quote.quoteToken, '1', customer.accessToken).expect(400);
+  for (const version of [undefined, 2]) {
+    expect((await checkout(key, quote.revision, quote.quoteToken, version, customer.accessToken).expect(409)).body.code)
+      .toBe('COMMERCE_MADE_TO_ORDER_CONSENT_MISMATCH');
+  }
+  expect((await cart(customer.accessToken).expect(200)).body.lines).toHaveLength(2);
+  const response = await checkout(key, quote.revision, quote.quoteToken, 1, customer.accessToken).expect(201);
+  const id: string = response.body.id;
+  checkoutIds.push(id);
+  const data = () => t.prisma.commerceCheckout.findUniqueOrThrow({ where: { id } });
+  const recorded = await data();
+  expect(recorded).toMatchObject({ madeToOrderConsentVersion: 1, madeToOrderConsentedAt: expect.any(Date) });
+  await changeMode('STOCKED');
+  expect((await checkout(key, quote.revision, quote.quoteToken, 1, customer.accessToken).expect(201)).body).toEqual(response.body);
+  expect((await checkout(key, quote.revision, quote.quoteToken, undefined, customer.accessToken).expect(409)).body.code).toBe('COMMERCE_IDEMPOTENCY_CONFLICT');
+  expect(await data()).toEqual(recorded);
+  const read = await t.http().get(`${commerce}/checkouts/${id}`).set(bearer(customer.accessToken)).expect(200);
+  expect(read.body.orders).toEqual(expect.arrayContaining([
+    expect.objectContaining({ vendorId: rightVendor, lines: [expect.objectContaining({ fulfillmentMode: 'MADE_TO_ORDER' })] }),
+  ]));
+});
+
 it('splits a revalidated checkout atomically and preserves its order history', async () => {
   const left = await product(leftVendor, 'left');
   const right = await product(rightVendor, 'right');
@@ -177,6 +228,9 @@ it('splits a revalidated checkout atomically and preserves its order history', a
   ]);
   expect(first.status).toBe(201);
   checkoutId = first.body.id;
+  checkoutIds.push(checkoutId);
+  expect(await t.prisma.commerceCheckout.findUniqueOrThrow({ where: { id: checkoutId } }))
+    .toMatchObject({ madeToOrderConsentVersion: null, madeToOrderConsentedAt: null });
   expect(retry.status).toBe(201);
   expect(retry.body).toEqual(first.body);
   expect(first.body.orders).toEqual(expect.arrayContaining([

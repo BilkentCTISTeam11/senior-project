@@ -3394,11 +3394,17 @@ model MailWebhookEvent {
   @@map("mail_webhook_events")
 }
 
+enum CommerceFulfillmentMode {
+  STOCKED
+  MADE_TO_ORDER
+}
+
 /// Explicit enrollment after verification of the seller's commercial rights.
 model CommerceApproval {
   productId    String   @id @map("product_id")
   vendorId     String   @map("vendor_id")
   authorizedAt DateTime @default(now()) @map("authorized_at")
+  fulfillmentMode CommerceFulfillmentMode @default(STOCKED) @map("fulfillment_mode")
   product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   vendor       VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
@@ -3436,6 +3442,8 @@ model CommerceCheckout {
   requestKey  String   @map("request_key")
   fingerprint String
   cartRevision Int     @map("cart_revision")
+  madeToOrderConsentVersion Int? @map("made_to_order_consent_version")
+  madeToOrderConsentedAt DateTime? @map("made_to_order_consented_at")
   createdAt   DateTime @default(now()) @map("created_at")
   buyer       User?    @relation(fields: [buyerId], references: [id], onDelete: SetNull)
   orders      CommerceOrder[]
@@ -3534,6 +3542,7 @@ model CommerceOrderLine {
   commissionMinor   BigInt? @map("commission_minor")
   commissionRuleId  String? @map("commission_rule_id")
   commissionRuleRevision Int? @map("commission_rule_revision")
+  fulfillmentMode   CommerceFulfillmentMode @default(STOCKED) @map("fulfillment_mode")
   order             CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   reservations      CommerceStockReservation[]
   paymentSplit      CommercePaymentSplit?

@@ -8104,6 +8104,7 @@ export interface components {
             /** @enum {string} */
             currency: "TRY";
             lines: components["schemas"]["CartLineResponse"][];
+            madeToOrderConsentVersion?: number;
             quoteToken: string | null;
             revision: number;
         };
@@ -8167,6 +8168,8 @@ export interface components {
             item: "contact" | "tax" | "location" | "catalog";
         };
         CheckoutDto: {
+            /** @description The quoted made-to-order consent version explicitly accepted by the buyer. */
+            madeToOrderConsentVersion?: number;
             quoteToken: string;
             revision: number;
         };
@@ -8267,6 +8270,8 @@ export interface components {
         CommerceClaimRefundProposalKind: "FULL" | "PARTIAL";
         /** @enum {string} */
         CommerceClaimSettlementDisposition: "FULL_CLOSED" | "PARTIAL_REVIEW" | "ORDER_REVIEW";
+        /** @enum {string} */
+        CommerceFulfillmentMode: "STOCKED" | "MADE_TO_ORDER";
         /** @enum {string} */
         CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUND_PENDING" | "REFUNDED" | "CANCELLED";
         CommissionHistoryEntry: {
@@ -10417,6 +10422,7 @@ export interface components {
         LineQuoteResponse: {
             /** Format: uuid */
             categoryId: string;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
             /** Format: uuid */
             productId: string;
             productName: string;
@@ -11319,6 +11325,7 @@ export interface components {
         OrderLineResponse: {
             /** Format: uuid */
             categoryId: string;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -11768,6 +11775,7 @@ export interface components {
             colours: string[];
             /** @description Can be added to a cart when commerce is enabled. */
             commerceAvailable?: boolean;
+            commerceFulfillmentMode?: components["schemas"]["CommerceFulfillmentMode"];
             /** @description Eligible variant IDs. Empty for an eligible product without variants. */
             commerceVariantIds?: string[];
             currency: string;
@@ -13597,6 +13605,7 @@ export interface components {
         VendorOrderLineResponse: {
             commissionMinor: string | null;
             commissionRateBps: number | null;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
             grossMinor: string;
             id: string;
             productName: string;

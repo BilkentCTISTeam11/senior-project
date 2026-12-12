@@ -378,12 +378,15 @@ export function ProductPage() {
           </div>
 
           {p.commerceAvailable && !p.displayOnly && (
-            <AddToCartButton
-              key={`${p.id}:${variantId ?? ''}`}
-              productId={p.id}
-              variantId={variantId}
-              disabled={switching || (p.variants.length > 0 && !(variantId && p.commerceVariantIds?.includes(variantId)))}
-            />
+            <div className="space-y-2">
+              {p.commerceFulfillmentMode === 'MADE_TO_ORDER' && <p className="text-sm">{t('commerce.madeToOrder')}</p>}
+              <AddToCartButton
+                key={`${p.id}:${variantId ?? ''}`}
+                productId={p.id}
+                variantId={variantId}
+                disabled={switching || (p.variants.length > 0 && !(variantId && p.commerceVariantIds?.includes(variantId)))}
+              />
+            </div>
           )}
 
           {(p.materials.length > 0 || p.colours.length > 0) && (

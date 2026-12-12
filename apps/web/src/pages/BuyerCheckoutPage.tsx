@@ -144,7 +144,9 @@ function CheckoutPage({ buyerId, checkoutId }: { buyerId: string; checkoutId: st
           <p className="text-sm font-semibold">{t(`commerce.states.${order.state}`)}</p>
           <ul className="divide-y divide-ink-200">
             {order.lines.map((line) => <li key={line.id} className="flex flex-wrap justify-between gap-2 py-2">
-              <span>{line.quantity} × {line.productName}{line.variantName && ` · ${line.variantName}`}</span>
+              <span>{line.quantity} × {line.productName}{line.variantName && ` · ${line.variantName}`}
+                {line.fulfillmentMode === 'MADE_TO_ORDER' && <span className="block text-sm">{t('commerce.madeToOrder')}</span>}
+              </span>
               <span className="whitespace-nowrap tabular-nums">{formatTry(BigInt(line.subtotalMinor), i18n.language)}</span>
             </li>)}
           </ul>

@@ -4587,6 +4587,9 @@
             },
             "type": "array"
           },
+          "madeToOrderConsentVersion": {
+            "type": "number"
+          },
           "quoteToken": {
             "type": [
               "string",
@@ -4824,6 +4827,11 @@
       },
       "CheckoutDto": {
         "properties": {
+          "madeToOrderConsentVersion": {
+            "description": "The quoted made-to-order consent version explicitly accepted by the buyer.",
+            "minimum": 1,
+            "type": "number"
+          },
           "quoteToken": {
             "pattern": "^[a-f0-9]{64}$",
             "type": "string"
@@ -5225,6 +5233,13 @@
           "FULL_CLOSED",
           "PARTIAL_REVIEW",
           "ORDER_REVIEW"
+        ],
+        "type": "string"
+      },
+      "CommerceFulfillmentMode": {
+        "enum": [
+          "STOCKED",
+          "MADE_TO_ORDER"
         ],
         "type": "string"
       },
@@ -12684,6 +12699,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "fulfillmentMode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceFulfillmentMode"
+              }
+            ]
+          },
           "productId": {
             "format": "uuid",
             "type": "string"
@@ -12735,6 +12757,7 @@
           "quantity",
           "unitMinor",
           "subtotalMinor",
+          "fulfillmentMode",
           "vendorId"
         ],
         "type": "object"
@@ -15811,6 +15834,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "fulfillmentMode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceFulfillmentMode"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -15862,6 +15892,7 @@
           "quantity",
           "unitMinor",
           "subtotalMinor",
+          "fulfillmentMode",
           "id"
         ],
         "type": "object"
@@ -17603,6 +17634,13 @@
           "commerceAvailable": {
             "description": "Can be added to a cart when commerce is enabled.",
             "type": "boolean"
+          },
+          "commerceFulfillmentMode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceFulfillmentMode"
+              }
+            ]
           },
           "commerceVariantIds": {
             "description": "Eligible variant IDs. Empty for an eligible product without variants.",
@@ -24326,6 +24364,13 @@
               "null"
             ]
           },
+          "fulfillmentMode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommerceFulfillmentMode"
+              }
+            ]
+          },
           "grossMinor": {
             "type": "string"
           },
@@ -24350,6 +24395,7 @@
           "productName",
           "variantName",
           "quantity",
+          "fulfillmentMode",
           "grossMinor",
           "commissionRateBps",
           "commissionMinor"

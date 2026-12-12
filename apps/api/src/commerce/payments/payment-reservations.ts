@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { commerceListings, lineQuote, requireLineQuote } from '../listing';
+import { checkoutConsentMatches, lockCommerceApprovals } from '../made-to-order';
 import { changeReservedInventory, inventoryOrder } from './inventory-counters';
 import { paymentTransaction } from './payment-transactions';
 
@@ -24,8 +25,11 @@ export class CommercePaymentReservations {
   prepare(input: PreparePaymentInput) {
     const { checkoutId, buyerId, accountId, idempotencyKey, fingerprint } = input;
     return paymentTransaction(this.prisma, async (tx) => {
-      const [locked] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM commerce_checkouts WHERE id = ${checkoutId} AND buyer_id = ${buyerId} FOR UPDATE
+      const [locked] = await tx.$queryRaw<{
+        madeToOrderConsentVersion: number | null; madeToOrderConsentedAt: Date | null;
+      }[]>`
+        SELECT made_to_order_consent_version AS "madeToOrderConsentVersion", made_to_order_consented_at AS "madeToOrderConsentedAt"
+        FROM commerce_checkouts WHERE id = ${checkoutId} AND buyer_id = ${buyerId} FOR UPDATE
       `;
       if (!locked) throw new NotFoundException('Checkout not found.');
 
@@ -55,10 +59,14 @@ export class CommercePaymentReservations {
       }
 
       const lines = orders.flatMap((order) => order.lines.map((line) => ({ ...line, vendorId: order.vendorId }))).sort(inventoryOrder);
-      const products = await commerceListings(tx, [...new Set(lines.map((line) => line.productId))]);
+      if (!checkoutConsentMatches(lines, locked)) throw new ConflictException({ code: 'COMMERCE_CHECKOUT_REQUIRES_REFRESH' });
+      const productIds = [...new Set(lines.map((line) => line.productId))];
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ANY(${productIds}::text[]) ORDER BY id FOR NO KEY UPDATE`;
+      await lockCommerceApprovals(tx, productIds);
+      const products = await commerceListings(tx, productIds);
       for (const line of lines) {
         const quote = requireLineQuote(products.get(line.productId), line.variantId ?? '', line.quantity);
-        if (quote.vendorId !== line.vendorId || quote.unitMinor !== line.unitMinor) {
+        if (quote.vendorId !== line.vendorId || quote.unitMinor !== line.unitMinor || quote.fulfillmentMode !== line.fulfillmentMode) {
           throw new ConflictException({ code: 'COMMERCE_CHECKOUT_REQUIRES_REFRESH' });
         }
         await changeReservedInventory(tx, line, 1);
@@ -80,22 +88,26 @@ export class CommercePaymentReservations {
       const attempt = await tx.commercePaymentAttempt.findFirst({
         where,
         select: {
-          checkout: { select: { buyerId: true } },
+          checkout: { select: { buyerId: true, madeToOrderConsentVersion: true, madeToOrderConsentedAt: true } },
           reservations: {
             select: {
               state: true, productId: true, variantId: true, quantity: true,
-              orderLine: { select: { unitMinor: true, order: { select: { vendorId: true, state: true } } } },
+              orderLine: { select: { unitMinor: true, fulfillmentMode: true, order: { select: { vendorId: true, state: true } } } },
             },
           },
         },
       });
       if (!attempt?.checkout.buyerId || !attempt.reservations.length) return false;
-      const products = await commerceListings(tx, [...new Set(attempt.reservations.map((line) => line.productId))]);
+      if (!checkoutConsentMatches(attempt.reservations.map(({ orderLine }) => orderLine), attempt.checkout)) return false;
+      const productIds = [...new Set(attempt.reservations.map((line) => line.productId))];
+      await lockCommerceApprovals(tx, productIds);
+      const products = await commerceListings(tx, productIds);
       for (const reservation of attempt.reservations) {
         if (reservation.state !== 'ACTIVE' || reservation.orderLine.order.state !== 'CREATED') return false;
         const { productId, variantId, quantity } = reservation;
         const quote = lineQuote(products.get(productId), variantId ?? '', quantity, quantity);
-        if (quote?.vendorId !== reservation.orderLine.order.vendorId || quote?.unitMinor !== reservation.orderLine.unitMinor) return false;
+        if (quote?.vendorId !== reservation.orderLine.order.vendorId || quote?.unitMinor !== reservation.orderLine.unitMinor
+          || quote?.fulfillmentMode !== reservation.orderLine.fulfillmentMode) return false;
       }
       const update = await tx.commercePaymentAttempt.updateMany({ where, data: { state: 'DISPATCHING', dispatchClaimedAt: new Date() } });
       return update.count === 1;

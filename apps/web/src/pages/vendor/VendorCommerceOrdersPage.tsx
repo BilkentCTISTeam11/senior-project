@@ -26,7 +26,7 @@ type OrderDetail = Order & {
   stateRevision: number;
   hasOpenClaim: boolean;
   verifiedClaimRefund: ClaimRefundReceipt | null;
-  lines: { id: string; productName: string; variantName: string | null; quantity: number; grossMinor: string; commissionRateBps: number | null; commissionMinor: string | null }[];
+  lines: { id: string; productName: string; variantName: string | null; quantity: number; fulfillmentMode: 'STOCKED' | 'MADE_TO_ORDER'; grossMinor: string; commissionRateBps: number | null; commissionMinor: string | null }[];
 };
 const endpoint = '/vendor/commerce/orders';
 
@@ -111,6 +111,7 @@ function VendorOrder({ id, principalId, vendorId, approved }: { id: string; prin
     <ul className="divide-y divide-ink-200 rounded-xl border border-ink-200 bg-white">
       {data.lines.map((line) => <li key={line.id} className="p-4">
         <p className="font-semibold">{line.quantity} × {line.productName}{line.variantName && ` · ${line.variantName}`}</p>
+        {line.fulfillmentMode === 'MADE_TO_ORDER' && <p className="text-sm">{t('commerce.madeToOrder')}</p>}
         <p className="text-sm">{t('commerce.lineBreakdown', {
           gross: labels.money(line.grossMinor), commission: labels.money(line.commissionMinor), rate: labels.rate(line.commissionRateBps),
         })}</p>

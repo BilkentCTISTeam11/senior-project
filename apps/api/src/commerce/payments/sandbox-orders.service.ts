@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { checkoutConsentMatches } from '../made-to-order';
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { type CommercePaymentAttempt, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -110,7 +111,8 @@ export class SandboxOrdersService {
     const state = attempt ? this.visibleState(attempt) : 'NOT_STARTED' as const;
     return { state, canStart: this.checkoutReady && (state === 'NOT_STARTED' || state === 'NO_CHARGE')
       && checkout.orders.length > 0 && checkout.orders.every((order) => order.state === 'CREATED'),
-    canResume: this.checkoutReady && attempt?.accountId === this.payment?.accountId && state === 'AWAITING_BUYER' };
+    canResume: this.checkoutReady && attempt?.accountId === this.payment?.accountId && state === 'AWAITING_BUYER'
+      && await this.checkoutFulfillmentMatches(checkoutId) };
   }
 
   async cancelPreparation(checkoutId: string, buyerId: string) {
@@ -145,9 +147,32 @@ export class SandboxOrdersService {
     return attempt.state;
   }
 
-  private statusResponse(attempt: Pick<CommercePaymentAttempt, 'id' | 'state' | 'hostedPayload' | 'providerPaymentId' | 'reconcileIssue'>) {
+  private async checkoutFulfillmentMatches(checkoutId: string) {
+    const checkout = await this.prisma.commerceCheckout.findUnique({
+      where: { id: checkoutId },
+      select: {
+        madeToOrderConsentVersion: true, madeToOrderConsentedAt: true,
+        orders: { select: { vendorId: true, lines: { select: { productId: true, fulfillmentMode: true } } } },
+      },
+    });
+    if (!checkout) return false;
+    const lines = checkout.orders.flatMap(({ lines, vendorId }) => lines.map((line) => ({ ...line, vendorId })));
+    if (!lines.length || !checkoutConsentMatches(lines, checkout)) return false;
+    const approvals = await this.prisma.commerceApproval.findMany({
+      where: { productId: { in: lines.map(({ productId }) => productId) } },
+      select: { productId: true, vendorId: true, fulfillmentMode: true },
+    });
+    const byProduct = new Map(approvals.map((approval) => [approval.productId, approval]));
+    return lines.every((line) => {
+      const approval = byProduct.get(line.productId);
+      return approval?.vendorId === line.vendorId && approval?.fulfillmentMode === line.fulfillmentMode;
+    });
+  }
+
+  private async statusResponse(attempt: Pick<CommercePaymentAttempt, 'id' | 'checkoutId' | 'state' | 'hostedPayload' | 'providerPaymentId' | 'reconcileIssue'>) {
     const { vault, accountId, checkoutReady } = this.runtime();
-    if (checkoutReady && attempt.state === 'AWAITING_BUYER' && attempt.hostedPayload) {
+    if (checkoutReady && attempt.state === 'AWAITING_BUYER' && attempt.hostedPayload
+      && await this.checkoutFulfillmentMatches(attempt.checkoutId)) {
       try {
         const data = JSON.parse(vault.open(['checkout', accountId, attempt.id], attempt.hostedPayload)) as { hostedUrl: string };
         return { state: attempt.state, hostedUrl: data.hostedUrl };
