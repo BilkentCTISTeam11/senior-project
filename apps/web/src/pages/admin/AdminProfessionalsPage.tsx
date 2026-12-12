@@ -55,6 +55,11 @@ export function AdminProfessionalsPage() {
         <button type="button" {...ROW_PRIMARY} onClick={() => setSelectedId(r.userId)} className="text-left" aria-pressed={r.userId === current}>
           <span className={cn('block font-semibold text-ink-950', r.userId === current && 'text-copper-600')}>{r.name}</span>
           <span className="block text-xs text-ink-500">{r.email}</span>
+          {!r.emailVerified && (
+            <StatusChip tone="warning" className="mt-1">
+              {t('admin.professionals.emailUnverified')}
+            </StatusChip>
+          )}
         </button>
       ),
     },
@@ -155,6 +160,9 @@ function ProfessionalPanel({ userId }: { userId: string }) {
         <p className="text-xs text-ink-500">
           {p.email} · {t('admin.professionals.submittedAt', { date: formatDayTime(p.submittedAt) })}
         </p>
+        {!p.emailVerified && (
+          <p className="mt-3 rounded-[10px] bg-[#fcf0cc] p-3 text-[13px] text-[#b86e14]">{t('admin.professionals.emailUnverifiedHint')}</p>
+        )}
         <div className="mt-3">
           {row(t('professional.fields.title'), t(`professional.titles.${p.title}`))}
           {row(t('professional.fields.officeName'), p.officeName)}
@@ -198,7 +206,7 @@ function ProfessionalPanel({ userId }: { userId: string }) {
           {p.status === 'PENDING' && (
             <>
               <AdminWrite>
-                <Button variant="primary" className={adminButton.primary} onClick={() => setModal('approve')}>
+                <Button variant="primary" className={adminButton.primary} disabled={!p.emailVerified} onClick={() => setModal('approve')}>
                   {t('admin.professionals.approve')}
                 </Button>
               </AdminWrite>

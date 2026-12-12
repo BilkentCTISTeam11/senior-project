@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate } from 'react-router';
 import { isApiError } from '../api/client';
+import { useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -39,13 +40,28 @@ const draftOf = (p: OwnProfessionalProfile | null | undefined): Draft => ({
   websiteUrl: p?.websiteUrl ?? '',
 });
 
+type FieldKey = 'officeName' | 'city' | 'registrationNo' | 'websiteUrl';
+
+/** The API's limits, checked before sending so each field says what is wrong (not one generic line). */
+export function validateDraft(draft: Draft): Partial<Record<FieldKey, 'tooShort' | 'https'>> {
+  const errors: Partial<Record<FieldKey, 'tooShort' | 'https'>> = {};
+  for (const key of ['officeName', 'city', 'registrationNo'] as const) {
+    const value = draft[key].trim();
+    if (value && value.length < 2) errors[key] = 'tooShort';
+  }
+  const url = draft.websiteUrl.trim();
+  if (url && !/^https:\/\/[^\s/]+\.\S+$/i.test(url)) errors.websiteUrl = 'https';
+  return errors;
+}
+
 /** The API's error codes this page explains; anything else falls back to a generic line. */
 const KNOWN_ERRORS = [
   'FILE_TYPE',
   'DOCUMENTS_LIMIT',
-  'PROFESSIONAL_NOT_PENDING',
+  'PROFESSIONAL_DOCUMENTS_LOCKED',
   'PROFESSIONAL_APPROVED',
   'PRIVATE_STORAGE_OFF',
+  'EMAIL_NOT_VERIFIED',
 ];
 function errorText(t: (key: string) => string, error: unknown): string | null {
   if (!error) return null;
@@ -68,10 +84,15 @@ export function ProfessionalPage() {
   const withdraw = useWithdrawProfessional();
   const upload = useUploadProfessionalDocument();
   const remove = useRemoveProfessionalDocument();
+  const me = useMe();
   const picker = useRef<HTMLInputElement>(null);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  // Kept here, not in the form: a first application re-mounts the form (its key changes), which would lose the confirmation.
+  const [saved, setSaved] = useState(false);
 
   const data = profile.data;
+  // Smoke B3: an unverified e-mail cannot apply (the API refuses with EMAIL_NOT_VERIFIED). Unknown while /users/me loads.
+  const emailBlocked = me.data?.emailVerified === false;
 
   if (!principal)
     return <Navigate to="/login" replace state={{ returnTo: '/profile/professional' }} />;
@@ -102,12 +123,27 @@ export function ProfessionalPage() {
 
       {profile.isSuccess && (
         <>
-          <StatusPanel profile={data ?? null} />
+          <StatusPanel
+            profile={data ?? null}
+            blocked={emailBlocked}
+            onSaved={() => setSaved(true)}
+          />
+          {emailBlocked && editable && (
+            <Alert tone="warning">{t('professional.emailNotVerified')}</Alert>
+          )}
+          {saved && (
+            <Alert tone="success">
+              <span role="status">{t('professional.saved')}</span>
+            </Alert>
+          )}
 
           {editable && (
             <ProfessionalForm
               key={`${data?.status ?? 'NONE'}-${data?.submittedAt ?? ''}`}
               profile={data ?? null}
+              blocked={emailBlocked}
+              onSaved={() => setSaved(true)}
+              onEdit={() => setSaved(false)}
             />
           )}
 
@@ -230,18 +266,32 @@ export function ProfessionalPage() {
 }
 
 /** Seeded from the stored profile; re-mounted (by key) when the stored profile changes, so no effect copies props into state. */
-function ProfessionalForm({ profile }: { profile: OwnProfessionalProfile | null }) {
+function ProfessionalForm({
+  profile,
+  blocked,
+  onSaved,
+  onEdit,
+}: {
+  profile: OwnProfessionalProfile | null;
+  blocked: boolean;
+  onSaved: () => void;
+  onEdit: () => void;
+}) {
   const { t } = useTranslation();
   const submit = useSubmitProfessional();
   const [draft, setDraft] = useState<Draft>(() => draftOf(profile));
-  const [saved, setSaved] = useState(false);
+  const [tried, setTried] = useState(false);
+  const errors = validateDraft(draft);
+  const fieldError = (key: FieldKey) =>
+    tried && errors[key] ? t(`professional.fieldErrors.${errors[key]}`) : undefined;
   const set = (key: keyof Draft) => (e: { target: { value: string } }) => {
-    setSaved(false);
+    onEdit();
     setDraft((d) => ({ ...d, [key]: e.target.value }));
   };
   const onSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!draft.title) return;
+    setTried(true);
+    if (!draft.title || blocked || Object.keys(errors).length > 0) return;
     submit.mutate(
       {
         title: draft.title,
@@ -250,7 +300,7 @@ function ProfessionalForm({ profile }: { profile: OwnProfessionalProfile | null 
         registrationNo: draft.registrationNo,
         websiteUrl: draft.websiteUrl,
       },
-      { onSuccess: () => setSaved(true) },
+      { onSuccess: onSaved },
     );
   };
   return (
@@ -285,12 +335,14 @@ function ProfessionalForm({ profile }: { profile: OwnProfessionalProfile | null 
         label={t('professional.fields.officeName')}
         value={draft.officeName}
         onChange={set('officeName')}
+        error={fieldError('officeName')}
         maxLength={120}
       />
       <Field
         label={t('professional.fields.city')}
         value={draft.city}
         onChange={set('city')}
+        error={fieldError('city')}
         maxLength={80}
       />
       <Field
@@ -298,6 +350,7 @@ function ProfessionalForm({ profile }: { profile: OwnProfessionalProfile | null 
         hint={t('professional.fields.registrationNoHint')}
         value={draft.registrationNo}
         onChange={set('registrationNo')}
+        error={fieldError('registrationNo')}
         maxLength={40}
       />
       <Field
@@ -307,26 +360,35 @@ function ProfessionalForm({ profile }: { profile: OwnProfessionalProfile | null 
         placeholder="https://"
         value={draft.websiteUrl}
         onChange={set('websiteUrl')}
+        error={fieldError('websiteUrl')}
         maxLength={300}
       />
       <p className="text-xs text-ink-500">{t('professional.privacy')}</p>
       {submit.error ? (
         <p className="text-xs text-danger-600">{errorText(t, submit.error)}</p>
       ) : null}
-      {saved && !submit.error && (
-        <p className="text-xs text-emerald-700" role="status">
-          {t('professional.saved')}
-        </p>
-      )}
-      <Button type="submit" block loading={submit.isPending} disabled={!draft.title}>
-        {profile ? t('professional.resubmit') : t('professional.submit')}
+      <Button type="submit" block loading={submit.isPending} disabled={!draft.title || blocked}>
+        {!profile
+          ? t('professional.submit')
+          : profile.status === 'PENDING'
+            ? t('professional.resubmit')
+            : t('professional.reapply')}
       </Button>
     </form>
   );
 }
 
-function StatusPanel({ profile }: { profile: OwnProfessionalProfile | null }) {
+function StatusPanel({
+  profile,
+  blocked,
+  onSaved,
+}: {
+  profile: OwnProfessionalProfile | null;
+  blocked: boolean;
+  onSaved: () => void;
+}) {
   const { t } = useTranslation();
+  const reapply = useSubmitProfessional();
   if (!profile) return <Alert tone="info">{t('professional.status.NONE')}</Alert>;
   switch (profile.status) {
     case 'APPROVED':
@@ -349,6 +411,33 @@ function StatusPanel({ profile }: { profile: OwnProfessionalProfile | null }) {
               {t('professional.reason')}: {profile.decisionReason}
             </span>
           )}
+          {/* REJECTED / REVOKED (smoke B2): add the missing proof below, then re-apply with one click (no edit needed). */}
+          <span className="mt-3 block">
+            <Button
+              size="sm"
+              loading={reapply.isPending}
+              disabled={blocked}
+              onClick={() =>
+                reapply.mutate(
+                  {
+                    title: profile.title,
+                    officeName: profile.officeName ?? '',
+                    city: profile.city ?? '',
+                    registrationNo: profile.registrationNo ?? '',
+                    websiteUrl: profile.websiteUrl ?? '',
+                  },
+                  { onSuccess: onSaved },
+                )
+              }
+            >
+              {t('professional.reapply')}
+            </Button>
+          </span>
+          {reapply.error ? (
+            <span className="mt-1 block text-xs text-danger-600">
+              {errorText(t, reapply.error)}
+            </span>
+          ) : null}
         </Alert>
       );
   }

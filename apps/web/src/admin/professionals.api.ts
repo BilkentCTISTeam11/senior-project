@@ -11,6 +11,8 @@ export interface ProfessionalRow {
   name: string;
   /** Masked by the API. */
   email: string;
+  /** Smoke B3: an unverified e-mail cannot be approved (the API answers PROFESSIONAL_EMAIL_UNVERIFIED). */
+  emailVerified: boolean;
   title: string;
   officeName: string | null;
   city: string | null;
@@ -54,9 +56,10 @@ export const useProfessionalDecision = () => {
     mutationFn: ({ userId, action, ...body }: ProfessionalDecision) =>
       api(`/admin/professionals/${userId}/${action}`, { method: 'POST', body }),
     onSuccess: () => void refresh(),
-    // 409: someone else decided, or the applicant changed the data: show the current state.
+    // 409: someone else decided, or the applicant changed the data; 404: the applicant withdrew (smoke B4). Either way the
+    // queue and the panel show the current state again instead of inviting a retry that cannot succeed.
     onError: (error) => {
-      if (isApiError(error) && error.statusCode === 409) void refresh();
+      if (isApiError(error) && (error.statusCode === 409 || error.statusCode === 404)) void refresh();
     },
   });
 };

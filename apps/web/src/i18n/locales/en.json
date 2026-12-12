@@ -1667,7 +1667,9 @@
       "NO_SOURCE_ACCOUNTS": "No active source account is allowlisted.",
       "CONFIG_INVALID": "The table is not valid for the matcher; propose again.",
       "PROFESSIONAL_CHANGED": "The applicant changed the details while you were reviewing. Check the current version and decide again.",
-      "PROFESSIONAL_TRANSITION": "Another decision was taken on this application; showing the current state."
+      "PROFESSIONAL_TRANSITION": "Another decision was taken on this application; showing the current state.",
+      "PROFESSIONAL_NOT_FOUND": "The application was withdrawn or deleted; the queue was refreshed.",
+      "PROFESSIONAL_EMAIL_UNVERIFIED": "Cannot approve: the applicant has not verified their e-mail."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -3180,8 +3182,10 @@
       "rejectBody": "The reason is shown to the applicant and e-mailed. Documents and the registration number are deleted.",
       "revokeTitle": "Revoke the verification of {{name}}?",
       "revokeBody": "The badge disappears at once. The reason is shown to the user.",
-      "internalNote": "Internal note (optional)",
-      "reasonToUser": "Reason shown to the user"
+      "internalNote": "Internal note",
+      "reasonToUser": "Reason shown to the user",
+      "emailUnverified": "E-mail not verified",
+      "emailUnverifiedHint": "The applicant has not verified their e-mail; it cannot be approved until then. You can reject it."
     }
   },
   "common": {
@@ -10712,12 +10716,12 @@
       "NONE": "You have not applied yet. Applying is optional.",
       "PENDING": "Your application is under review. Meanwhile you can update your details and add documents.",
       "APPROVED": "Your profile is verified.",
-      "REJECTED": "Your application was not approved. You can update your details and apply again.",
-      "REVOKED": "Your verification was removed. You can update your details and apply again."
+      "REJECTED": "Your application was not approved. Add the missing document below or fix your details, then apply again.",
+      "REVOKED": "Your verification was removed. Add documents if needed and apply again."
     },
     "documents": {
       "title": "Documents",
-      "hint": "Add proof such as a chamber registration, diploma or portfolio (PDF, JPG or PNG; up to 5 MB).",
+      "hint": "Add proof such as a chamber registration, diploma or portfolio (PDF, JPG or PNG; up to 5 MB). Documents are deleted once a decision is made.",
       "deleted": "The documents were deleted because a decision was made.",
       "choose": "Choose file",
       "limits": "Up to {{max}} documents",
@@ -10728,11 +10732,18 @@
       "FILE_TYPE": "Only PDF, JPG or PNG files can be uploaded.",
       "FILE_TOO_LARGE": "The file is larger than 5 MB.",
       "DOCUMENTS_LIMIT": "You reached the document limit.",
-      "PROFESSIONAL_NOT_PENDING": "Documents can only change while the application is under review.",
       "PROFESSIONAL_APPROVED": "A verified profile cannot be edited; delete it and apply again.",
       "PRIVATE_STORAGE_OFF": "Document upload is not available right now. You can send your application without documents.",
-      "VALIDATION": "Some fields are invalid. The website must start with https://.",
-      "generic": "Something went wrong. Try again."
+      "VALIDATION": "Some fields are invalid; fix the marked fields.",
+      "generic": "Something went wrong. Try again.",
+      "EMAIL_NOT_VERIFIED": "Verify your e-mail address first to apply.",
+      "PROFESSIONAL_DOCUMENTS_LOCKED": "A verified profile has no documents to change."
+    },
+    "reapply": "Apply again",
+    "emailNotVerified": "Verify your e-mail address before applying. Click the link in your inbox; unverified accounts cannot get the badge.",
+    "fieldErrors": {
+      "tooShort": "Enter at least 2 characters or leave it empty.",
+      "https": "The address must start with https:// (e.g. https://example.com)."
     }
   }
 }
