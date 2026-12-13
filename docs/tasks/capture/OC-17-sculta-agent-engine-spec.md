@@ -492,13 +492,25 @@ ALTER TABLE photo_model_versions ADD COLUMN engine TEXT NOT NULL DEFAULT 'FAST'
   tool names), the builds (per build: exit codes, parts, triangles, size deltas, union result), the escalations and the
   admin notes.
 - **Storage keys** (`photo-model-keys.ts` and the API copy `storage-keys.ts`), all under the run prefix so the purge takes
-  them. `parsePhotoModelKey` (`:68`) gains these forms:
-  - `review/photo-model/<runId>/a/<roundId>/t-<seq>.json`: the transcript, write-once per seq (§5.3);
+  them. **As built in S0:** these forms have their own validator, `parsePhotoModelAgentKey`. `parsePhotoModelKey` (`:68`)
+  keeps exactly its three forms, because the worker's `putPhotoModelObject` (`apps/worker/src/storage.ts:166`) and the API's
+  `getPhotoModelObject` (`storage.service.ts:305`) read a `sha256` off every non-build key.
+  - `review/photo-model/<runId>/a/<roundId>/t-<seq>-<callId>.json`: the agent's transcript after a paid call (§5.3);
+  - `…/a/<roundId>/t-<seq>-r<toolUseId>-<writer>.json`: the transcript after tool results. `<writer>` is a UUID the writing
+    claim makes, so two claims after a lease loss never write one object. The review bucket's storage has no conditional
+    put, so the nonce and the CAS on `work.seq`/`work.transcriptSha` are what make a seq write-once. The round's opening
+    message (seq 0) has no tool use and takes a fixed word in its place (A2 chooses it);
+  - `…/a/<roundId>/c<j>-<seq>-…json`: the reviewer's transcript of check j, with the same two suffixes;
+  - bounds: seq 0–999, check 1–9, build 1–64, tool-use id `[0-9A-Za-z_]{1,64}`, key length ≤ 256;
   - (rev 3.1) **no zoom or overview objects are stored.** Photo-derived bytes never go to the review prefix, which the worker
     can read.
   - `…/a/<roundId>/b<k>/{source.py|script.forma}`, written by the API;
-  - `…/a/<roundId>/b<k>/{script.forma,out.glb,front.png,left.png,iso.png,report.json}`, written by the worker (for a Python
-    build, `script.forma` is the program's output);
+  - `…/a/<roundId>/b<k>/w<wait>-<try>/{script.forma,out.glb,front.png,left.png,iso.png,report.json}`, written by the worker:
+    one directory per wait and try, so a late try 1 cannot overwrite try 2's files, nor build k−1's job build k's. The
+    `script.forma` there is the script that was evaluated (for a Python build, the program's output).
+  - `report.json` also carries `build`, `wait` and `tries`. `parsePhotoModelSculptReport(value, {build, wait, tries})`
+    returns null on any mismatch. The API reads the directory of the wait and try the row answered with, so
+    `work.lastBuild` keeps `{build, wait, tries}`.
   - `…/<n>/build.glb` (existing), `…/<n>/script.forma` and `…/<n>/source.py`.
   - The renders keep today's `…/<n>/<sha>-<view>.png` with `PHOTO_MODEL_VIEWS`, so `parseRenders` is unchanged.
 
@@ -826,8 +838,8 @@ lastPassingBuild, checksUsed, check?: {j, seq}}`. On the next claim:
 - **Fix:** the sculpt write-back and the sculpt `expireWorkerDeadline` also match the wait:
   `(EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint = $waitMs`. That is the nonce `waitNonce` already derives from
   (`run-store.ts:225`), so no new column is needed.
-- The S0 job payload carries `{wait, waitMs, build}`. The worker writes its outputs under `b<build>/`, and the API reads
-  only the `b<k>` named in `work.lastBuild`.
+- The S0 job payload carries `{wait, waitMs, build}`. The worker writes its outputs under `b<build>/w<wait>-<try>/` (§3), and
+  the API reads only the build, wait and try named in `work.lastBuild`; the report names the three once more.
 - **Unit test:** start build k's wait, then deliver a write-back carrying build k−1's `waitMs` with try 1 → 0 rows, and no
   `report.json` is read for k.
 

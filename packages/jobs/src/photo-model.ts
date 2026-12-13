@@ -18,10 +18,13 @@
 import { z } from 'zod';
 import type { AssetBudget } from './index.js';
 import { PHOTO_MODEL_RUN_ID } from './photo-model-keys.js';
+import { PHOTO_MODEL_SCULPT_JOB, photoModelSculptJobId, type PhotoModelSculptJob } from './photo-model-sculpt.js';
 
 export * from './photo-model-keys.js';
 /** OC-11 slice 2a: the refinement layer's two jobs share this queue (and this entry, which already carries zod). */
 export * from './refine-jobs.js';
+/** OC-17 part S0: the DETAILED engine's build job (a queue of its own) and its `report.json` share this entry too. */
+export * from './photo-model-sculpt.js';
 /** The budget a rendered version is validated against: the one `process-asset` applies when it is accepted. */
 export type { AssetBudget };
 
@@ -66,7 +69,9 @@ export const isPhotoModelJobType = (type: unknown): type is PhotoModelJobType =>
  * per wait and try, so the re-enqueue after a deadline and a later wait of the same run are new jobs, and a doubled
  * enqueue of the same try is not.
  */
-export function photoModelJobId(job: PhotoModelJob): string {
+export function photoModelJobId(job: PhotoModelJob | PhotoModelSculptJob): string {
+  // OC-17: the build job is not one of this queue's two (`photo-model-sculpt.ts`); its id is `pm-sculpt-<runId>-<wait>-<try>`.
+  if (job.type === PHOTO_MODEL_SCULPT_JOB) return photoModelSculptJobId(job);
   const parsed = photoModelJobSchema.parse(job);
   return parsed.type === PHOTO_MODEL_SCAN_JOB ? `pm-scan-${parsed.runId}-${parsed.wait}-${parsed.tries}` : `pm-render-${parsed.versionId}-${parsed.tries}`;
 }
