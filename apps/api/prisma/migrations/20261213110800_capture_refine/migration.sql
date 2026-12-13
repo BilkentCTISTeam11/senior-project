@@ -12,7 +12,7 @@
 --    and the API's verdict). No free text from a model, no image, no personal data.
 --
 -- Deploy: API and worker of this build. With SCAN_REFINE_ENABLED=false (the default) the worker writes nothing here and the
--- API's runner finds nothing to do. Reviewed rollback: prisma/rollbacks/20261213110800_capture_refine.sql.
+-- API's runner finds nothing to do. Reviewed rollback: prisma/rollbacks/20261116160000_capture_refine.sql.
 SET LOCAL lock_timeout = '10s';
 
 -- CreateTable

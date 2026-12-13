@@ -34,6 +34,9 @@ for f in files:
     p = f'{repo}/{f}'
     if not f or not os.path.isfile(p) or os.path.islink(p):
         continue
+    # Migration files stay byte-identical (Prisma stores their checksum); a comment in them may name an old file.
+    if f.startswith('apps/api/prisma/migrations/'):
+        continue
     try:
         s = open(p, encoding='utf8').read()
     except (UnicodeDecodeError, OSError):

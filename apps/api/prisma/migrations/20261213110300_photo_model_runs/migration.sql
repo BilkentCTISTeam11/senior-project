@@ -14,7 +14,7 @@
 -- outlives what it belongs to: product, vendor, evidence set, scan and user are ON DELETE SET NULL, and a run without a
 -- product, vendor or set is due for the purge, which deletes the row once the files are gone. Versions, corrections and
 -- questions go with their run (CASCADE). An accepted version's asset is SET NULL (the asset is a copy and stands alone).
--- Reviewed rollback: prisma/rollbacks/20261213110300_photo_model_runs.sql.
+-- Reviewed rollback: prisma/rollbacks/20261115120000_photo_model_runs.sql.
 SET LOCAL lock_timeout = '10s';
 
 -- CreateTable

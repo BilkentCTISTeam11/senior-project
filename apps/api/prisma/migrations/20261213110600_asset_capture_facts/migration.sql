@@ -8,7 +8,7 @@
 --
 -- Who reads it: the worker (the closed-side flag, `repair/closed-side.ts`); the asset routes return it as `captureFacts`.
 -- Deploy: the API and the worker of this build together; an older worker never reads the column, an older API never
--- writes it. Reviewed rollback: prisma/rollbacks/20261213110600_asset_capture_facts.sql.
+-- writes it. Reviewed rollback: prisma/rollbacks/20261116140000_asset_capture_facts.sql.
 SET LOCAL lock_timeout = '10s';
 
 ALTER TABLE "assets_3d" ADD COLUMN "capture_facts" JSONB;

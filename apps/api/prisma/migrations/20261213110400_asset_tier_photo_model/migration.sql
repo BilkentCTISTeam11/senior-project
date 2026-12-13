@@ -7,7 +7,7 @@
 -- no judgement: every scan-only branch asks for TIER3_VENDOR_SCAN), the worker's live-mirror input enum.
 --
 -- Deploy: the worker that knows the value (live-mirror-input.ts) goes out with, or before, the API that writes it.
--- Reviewed rollback: prisma/rollbacks/20261213110400_asset_tier_photo_model.sql. PostgreSQL cannot drop an enum value; the
+-- Reviewed rollback: prisma/rollbacks/20261116120000_asset_tier_photo_model.sql. PostgreSQL cannot drop an enum value; the
 -- rollback rebuilds the type, and refuses while any asset carries the value.
 SET LOCAL lock_timeout = '10s';
 

@@ -9,8 +9,8 @@ OC-17 §13. Main keeps moving, so the final merge is run again late; this file s
 |---|---|
 | `78edabc77` | The merge: `feature/object-capture` `2512bab22` + `origin/main` `e8e13731f` (base `21117212f`; 358 ahead, 1146 behind). 40 conflicted files resolved. **Does not typecheck alone.** |
 | `2b61e6514` | Changes to files that merged without a textual conflict but had to change (section 4). Cherry-pick onto the final merge. |
-| `0f76f0698` | The migration rename (section 5). |
-| this commit | This plan and `tools/p0-merge/rename-capture-migrations.py`. |
+| `0f76f0698` + the last commit | The migration rename (section 5); the last commit restores the ten `migration.sql` files to their old bytes. |
+| `d1b5eb834` + the last commit | This plan and `tools/p0-merge/rename-capture-migrations.py`. |
 
 Nothing was pushed, no database other than one throwaway container was touched, no paid call was made.
 
@@ -71,8 +71,10 @@ Behaviour that changed, on purpose:
 
 - The look-ahead and the reserve now see **all API processes**, and the whole-app answer also counts chat and
   existing-feature calls in flight (`appOthersInFlight`).
-- A failing ledger store makes `captureCeilings` throw `AI_ACCOUNTING_FAILED`. Its three callers already treat a throw as
-  "cannot tell" (they catch it).
+- A failing ledger store (Redis down) makes `captureCeilings` throw `AI_ACCOUNTING_FAILED`; before, only a failed spend
+  read could throw. The judge runner (`capture-judge.runner.ts:287`) and the photo-model runner
+  (`photo-model.runner.ts:1141`) catch it. **The refine runner (`refine.runner.ts:211`) does not**: read what its caller
+  does with a throw before live (risk 2).
 
 **The alternative not taken:** a look-ahead from the recorded spend alone, with no store change. It is weaker under
 concurrency: with one build in flight it would tell a second run "fits" and the reserve would then refuse it. The read-only
@@ -90,6 +92,9 @@ const held = await this.budgets.reserve(scopes, this.worstCaseCost(model, 0, max
 // after the count: await held.resize(this.worstCaseCost(model, counted, maxTokens));
 // finally: await held.release();  (after the ledger row is written)
 ```
+
+`converse` must also call `assertAiModelUsableForCapture(model)` after `assertAiModelPriced(model)`, or the OC-12 rule
+(no capture call on Sonnet 5.5) is bypassed.
 
 Simplest: Track A branches A1 from `p0-merge-prep` (or merges it in first), so `converse` never sees the old helpers.
 
@@ -131,7 +136,8 @@ Both sides priced `claude-sonnet-5-5`; main's chat runs on it, our branch marked
 
 Our ten migrations sorted before 45+ that live has applied, and three of their timestamps collide with main's
 (`20261114120000`, `20261115120000`, `20261116120000`). Renamed after main's newest (`20261213100000_s9_bake_limits_fix`),
-order kept, rollback files and all mentions included:
+order kept, rollback files and all mentions included. The ten `migration.sql` files are byte-identical to before (only
+their directories moved), so Prisma's checksums hold; a comment inside them may still name an old rollback file:
 
 | Old | New |
 |---|---|
@@ -155,10 +161,14 @@ To do at the final merge:
 
 1. If main has a migration newer than `20261213110000`, rename again:
    `python3 tools/p0-merge/rename-capture-migrations.py . <YYYYMMDDHHMM after main's newest>` (idempotent; it also moves the
-   rollback files and rewrites the names in text). The OC-17 A1 migration (`2026121410…`) must sort after these ten too.
+   rollback files and rewrites the names in text, never inside a `migration.sql`). It maps from the directory names it
+   finds, so old names that arrive later in new text from `feature/object-capture` are not rewritten: grep for
+   `2026111[456]` afterwards. The committed script differs from the run that made `0f76f0698` (it now skips migration
+   files and rewrites a bare timestamp only when no other migration carries it); only its no-op path was run. The OC-17 A1 migration (`2026121410…`) must sort after these ten too.
 2. **Test databases that applied the old names** (the capture test stack, local dev): either rebuild them, or rename the ten
    rows in `_prisma_migrations` (`UPDATE _prisma_migrations SET migration_name = '<new>' WHERE migration_name = '<old>'`;
-   the checksums do not change, the SQL is byte-identical). Not done here.
+   the checksums do not change, the SQL is byte-identical: `git diff -M --stat 2b61e6514 HEAD -- apps/api/prisma/migrations`
+   shows ten renames with 0 lines). Not done here.
 3. Run `pnpm --filter @keyif/api test:migration-chain` with `CHAIN_BASE_REF=origin/main`.
 
 ## 6. Blender and the GPU on live
@@ -178,17 +188,19 @@ server before the deploy:
 
 ## 7. Checks run, and what they do not cover
 
-`pnpm install` could not run offline (the lockfile's supply-chain policy check needs registry metadata), so nothing was
-installed in the worktree. The checks ran through a scratch mirror of symlinks: merged sources, with the dependencies
+`pnpm install` could not run offline (the lockfile's supply-chain policy check needs registry metadata; skipping that check
+with `--trust-lockfile` was refused by the session's permission rules and not worked around), so nothing was installed in
+the worktree. The test runs left vitest cache files under the main checkout's `apps/{api,web,worker}/node_modules/.vite*`
+(ignored cache directories; nothing else outside the worktree was written). The checks ran through a scratch mirror of symlinks: merged sources, with the dependencies
 installed in the main checkout (the feature branch's set, read-only). Main's new dependencies are missing there.
 
 | Check | Result |
 |---|---|
 | API typecheck (whole `apps/api`, workspace packages from merged sources) | 0 errors |
-| API unit tests (402 files) | 6 608 passed at the first full run; after the fixes every merge-caused failure passes. Left: real-thread tests (need the built `@keyif/photo-model`), two that need a git checkout or `.env`, and one **not from the merge**: `photo-model-admin.spec.ts:322` has a fixed `purgeDueAt` of 2026-12-10 and fails since that date on the feature branch too. |
+| API unit tests (402 files), final run on the last code state | 395 files / 6 906 tests pass; 7 files / 16 tests fail. By their error text (no baseline run was made): 13 start a real worker thread on the package's `.ts` source (`photo-model-builder`, `photo-model.runner`, `photo-model.runner.frame`, `product-capture.controller`; they need the built `@keyif/photo-model`); 2 need a git checkout (`eval-spend-config`, `layout-capture-observer`); 1 is **not from the merge**: `photo-model-admin.spec.ts:322` has a fixed `purgeDueAt` of 2026-12-10 and so fails from that date on the feature branch too. |
 | Prisma schema | valid; client generated; no drift against the migrations (section 5) |
 | OpenAPI export | the merged `AppModule` boots in preview mode; document regenerated |
-| Web tests (686 files) | 8 430 passed; after the fixes 4 files fail only on the missing `vitest-axe`, 3 on perf budgets of this machine |
+| Web tests (686 files), final run | 679 files / 8 434 tests pass; 4 files cannot load (`vitest-axe`, a dependency main added, is not installed); 2 tests fail on time budgets of this machine (`buildingPerf`, `iesLoader`) |
 | Web, mobile, worker typecheck | not reliable in the mirror (type libraries resolve twice). No error in a conflicted file; the duplicate `apiBlob` was found this way. |
 | Worker tests (153 files) | 2 119 passed; with placeholder env the 4 env-bound files pass; 4 of main's catalogue files fail on a child process in the mirror |
 | Mobile jest, package tests, e2e, lint, prettier, builds, Docker images, Swift host tests | **not run** |
@@ -199,7 +211,8 @@ Preferred: keep `p0-merge-prep` and merge into it, so only new conflicts appear.
 
 1. `git fetch origin`; `git checkout p0-merge-prep`.
 2. `git merge feature/object-capture` (the work done since `2512bab22`). Expected conflict: `ai.client.ts` if `converse`
-   was written against the old helpers; port it as in section 3.2.
+   was written against the old helpers; port it as in section 3.2. New text that names an old migration is not caught by
+   git: grep for it (section 5, step 1).
 3. `git merge --no-ff origin/main`. Resolve new conflicts by the rules of section 2.
 4. Generated files, always from scratch: `pnpm install` (network; record the lockfile change), `pnpm db:generate`,
    `pnpm --filter @keyif/api-client check` (exports `openapi.json`, regenerates `schema.d.ts`).
@@ -212,7 +225,8 @@ If a fresh merge is wanted instead (a clean single merge commit on `feature/obje
 1. `git merge --no-ff origin/main` on the feature branch.
 2. For each conflicted path: if neither side changed it since this preparation
    (`git diff --quiet 2512bab22 HEAD -- <path>` and `git diff --quiet e8e13731f origin/main -- <path>`), take the saved
-   resolution: `git checkout p0-merge-prep -- <path>`. Otherwise resolve by section 2, using the saved file as the guide.
+   resolution **from the merge commit, not the branch tip** (the tip also holds the later commits):
+   `git checkout 78edabc77 -- <path>`. Otherwise resolve by section 2, using the saved file as the guide.
 3. `git cherry-pick 2b61e6514` (section 4), then section 5 and steps 4 to 7 above.
 4. Optional, in the clone that runs the merge: `git config rerere.enabled true` and train it from `78edabc77`
    (`contrib/rerere-train.sh 78edabc77`) before step 1. It was not enabled here: the setting and its cache live in the
@@ -223,7 +237,8 @@ If a fresh merge is wanted instead (a clean single merge commit on `feature/obje
 1. **Main moves.** 20 commits arrived between the dry run and this merge. The hot files are `ai.client.ts`, `env.schema.ts`,
    the locale files and `schema.prisma`. Each day adds work; the incremental path keeps it small.
 2. **`inFlight` on main's ledger** is untested against a real Redis (`RedisBudgetStore.held` reads `HVALS`; only the memory
-   store ran). It needs the architect's and a security reviewer's read, and one Redis-backed test.
+   store ran). It needs the architect's and a security reviewer's read, and one Redis-backed test. With Redis down the
+   look-ahead throws; the refine runner's call site has no catch of its own (section 3.1).
 3. **Sonnet 5.5 cache-read price**: 0.20 (main, kept) or 0.10 (ours). Someone reads the pricing page once and fixes the row.
 4. **Vendor ceiling default** is 50 USD (ours) against main's 5. Live sets its own value; `deploy-ai-server.md` explains it.
 5. **Semantic duplicates** do not show as conflicts (`apiBlob`). Typecheck after the real install is the guard; expect more

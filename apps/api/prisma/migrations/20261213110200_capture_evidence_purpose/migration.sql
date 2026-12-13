@@ -4,7 +4,7 @@
 -- A PRODUCT_PHOTOS set is evidence without a scan: its asset_id is always NULL, it carries one photo slot per frame, and it
 -- records a consent text version of at least 2 (version 1 does not cover building a model from photos). What "due" and "live"
 -- mean for it is in the API (src/capture-evidence/evidence-sql.ts): a missing asset makes only a SCAN_FRAMES row due.
--- Reviewed rollback: prisma/rollbacks/20261213110200_capture_evidence_purpose.sql (refuses while a product set is unpurged).
+-- Reviewed rollback: prisma/rollbacks/20261114200000_capture_evidence_purpose.sql (refuses while a product set is unpurged).
 SET LOCAL lock_timeout = '10s';
 
 -- CreateEnum
