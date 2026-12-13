@@ -167,8 +167,19 @@ export function api<T = unknown>(path: string, options?: RequestOptions): Promis
   return apiRequest<T>(path, options);
 }
 
+/**
+ * Authenticated bytes (OC-09 W7: a scan's shoot photos, which the API sends as JPEG through itself and never as a
+ * storage link; private order photos). An `<img>` cannot load an API path: the request needs the bearer header, so the
+ * bytes are fetched here and the caller shows them through an object URL, which it must revoke. Never from, and never
+ * into, the HTTP cache unless the caller says otherwise: these routes answer `private, no-store`. Errors are the API's
+ * JSON, as in `api()`; a refusal without a JSON body (a proxy's) still carries the status.
+ */
 export function apiBlob(path: string, options?: RequestOptions): Promise<Blob> {
-  return apiRequest<Blob>(path, options, (response) => response.blob());
+  return apiRequest<Blob>(path, { cache: 'no-store', ...options }, (response) => response.blob());
+}
+
+function parsedOrUndefined(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 async function apiRequest<T>(path: string, options: RequestOptions = {}, read?: (response: Response) => Promise<T>): Promise<T> {
@@ -216,7 +227,8 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}, read?: 
     }
     const text = await res.text();
     checkScope();
-    const data: unknown = text ? JSON.parse(text) : undefined;
+    // A byte read's refusal may have no JSON body (OC-09 W7); `api()` itself parses as before.
+    const data: unknown = !text ? undefined : read && !res.ok ? parsedOrUndefined(text) : JSON.parse(text);
     if (!res.ok) {
       const b = (data ?? {}) as Partial<ApiErrorBody>;
       // A24/A14/V19: terminate a revoked session.
@@ -340,35 +352,6 @@ export async function apiDownload(path: string, fallbackName: string): Promise<v
   link.download = name;
   link.click();
   URL.revokeObjectURL(url);
-}
-
-/**
- * Authenticated bytes (OC-09 W7: a scan's shoot photos, which the API sends as JPEG through itself and never as a
- * storage link). An `<img>` cannot load an API path: the request needs the bearer header, so the bytes are fetched
- * here and the caller shows them through an object URL, which it must revoke. Errors are the API's JSON, as in `api()`.
- */
-export async function apiBlob(path: string, options: { signal?: AbortSignal } = {}): Promise<Blob> {
-  const run = (): Promise<Response> => {
-    const token = useAuthStore.getState().accessToken;
-    return fetch(`${API_BASE}${path}`, {
-      credentials: 'include',
-      // Never from, and never into, the HTTP cache: the route answers `private, no-store`.
-      cache: 'no-store',
-      signal: options.signal,
-      headers: token ? { authorization: `Bearer ${token}` } : undefined,
-    });
-  };
-  let res = await run();
-  if (res.status === 401 && (await tryRefresh())) res = await run();
-  if (!res.ok) {
-    const b = ((await res.json().catch(() => ({}))) ?? {}) as Partial<ApiErrorBody>;
-    endSessionIfRevoked(b.code);
-    throw new ApiError(
-      { statusCode: b.statusCode ?? res.status, code: b.code ?? 'ERROR', message: b.message ?? res.statusText, details: b.details },
-      { retryAfterSeconds: retryAfterSecondsOf(res.headers?.get('retry-after')) },
-    );
-  }
-  return res.blob();
 }
 
 export const isApiError = (e: unknown): e is ApiError => e instanceof ApiError;

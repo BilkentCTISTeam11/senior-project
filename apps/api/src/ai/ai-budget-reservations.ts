@@ -11,8 +11,8 @@ import { AiError } from './ai.errors';
  * added to all those scopes in the same atomic step. Before this ledger the whole-app and chat checks reserved nothing (N
  * concurrent calls passed on the same headroom) and the capture tally (`CaptureReserves`) covered one process only.
  *
- * Scopes are named by the caller (`app`, `chat`, `capture`, `capture:vendor:<id>`) and keyed per UTC month, so a month's keys
- * never carry into the next one.
+ * Scopes are named by the caller (`app`, `chat`, `capture`, `capture:vendor:<id>`, `capture:build`) and keyed per UTC month, so
+ * a month's keys never carry into the next one.
  *
  * Crash safety: every reserve carries an expiry (`ttlMs`). A process that dies between reserve and release leaks its reserve
  * only until then; expired entries are pruned by the next script run. The TTL must outlive the call (deadline plus the ledger
@@ -35,7 +35,7 @@ import { AiError } from './ai.errors';
  * keys.
  */
 export interface AiBudgetScope {
-  /** `app`, `chat`, `capture` or `capture:vendor:<id>`; part of the Redis key. */
+  /** `app`, `chat`, `capture`, `capture:vendor:<id>` or `capture:build`; part of the Redis key. */
   readonly name: string;
   /** The month's ceiling for this scope, micro-USD. 0 refuses everything. */
   readonly ceiling: bigint;
@@ -72,6 +72,8 @@ export interface AiBudgetStore {
   epoch(epochKey: string): Promise<string>;
   reserve(request: AiBudgetStoreReserve): Promise<AiBudgetStoreResult>;
   release(epochKey: string, keys: readonly string[], id: string): Promise<void>;
+  /** Read only: the sum of the live (unexpired at `nowMs`) reserves of each scope key, in the order given. Writes nothing. */
+  held(keys: readonly string[], nowMs: number): Promise<bigint[]>;
   close(): Promise<void>;
 }
 export const AI_BUDGET_STORE = Symbol('AI_BUDGET_STORE');
@@ -148,6 +150,20 @@ export class RedisBudgetStore implements AiBudgetStore {
   async release(epochKey: string, keys: readonly string[], id: string): Promise<void> {
     await this.redis().eval(RELEASE_SCRIPT, 1 + keys.length, epochKey, ...keys, id);
   }
+  async held(keys: readonly string[], nowMs: number): Promise<bigint[]> {
+    const redis = this.redis();
+    const sums: bigint[] = [];
+    // Plain reads, one per scope: a look-ahead needs no atomicity (it reserves nothing; the real check is the reserve script).
+    for (const key of keys) {
+      let sum = 0n;
+      for (const value of await redis.hvals(key)) {
+        const match = /^(\d+)\|(\d+)$/.exec(value);
+        if (match && Number(match[2]) > nowMs) sum += BigInt(match[1]!);
+      }
+      sums.push(sum);
+    }
+    return sums;
+  }
   async close(): Promise<void> {
     const client = this.client;
     this.client = undefined;
@@ -164,6 +180,10 @@ export const RESERVE_DEFAULT_TTL_MS = 10 * 60_000;
 export const RESERVE_TTL_MARGIN_MS = 5 * 60_000;
 /** Stale-epoch retries of one check. Each retry needs a release to have landed in between, so this is never reached in practice. */
 const MAX_ATTEMPTS = 5;
+
+function scopeKey(month: string, scope: string): string {
+  return `keyif:ai:budget:${month}:${scope}`;
+}
 
 function utcMonth(now: Date): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
@@ -183,7 +203,7 @@ export class AiBudgetReservations implements OnModuleDestroy {
     const id = randomUUID();
     const month = utcMonth(new Date());
     const epochKey = `keyif:ai:budget-epoch:${month}`;
-    const keys = scopes.map((scope) => `keyif:ai:budget:${month}:${scope.name}`);
+    const keys = scopes.map((scope) => scopeKey(month, scope.name));
     const store = this.store;
     const logger = this.logger;
 
@@ -230,6 +250,20 @@ export class AiBudgetReservations implements OnModuleDestroy {
         }
       },
     };
+  }
+
+  /**
+   * A look-ahead (P0 merge; it replaces the in-process `CaptureReserves` tally the capture runners read): per scope, the
+   * recorded spend and the live reserves of all calls in flight, in every process. It reserves nothing, so its answer can be
+   * outdated by the time the caller acts; the binding check is still `reserve`. The reserves are read BEFORE the spend: a call
+   * that books its row and releases between the two reads is then counted in both (the refusing side), never in neither.
+   * Fails like `reserve` does: `AI_ACCOUNTING_FAILED` when the store or a spend read is down.
+   */
+  async inFlight(scopes: readonly AiBudgetScope[]): Promise<{ recorded: bigint; held: bigint }[]> {
+    const month = utcMonth(new Date());
+    const held = await this.guard(() => this.store.held(scopes.map((scope) => scopeKey(month, scope.name)), Date.now()));
+    const recorded = await Promise.all(scopes.map((scope) => scope.recorded()));
+    return scopes.map((_, i) => ({ recorded: recorded[i]!, held: held[i] ?? 0n }));
   }
 
   /** A store failure is sanitised and fails closed, like the lease store, but as an accounting failure (the check itself failed). */

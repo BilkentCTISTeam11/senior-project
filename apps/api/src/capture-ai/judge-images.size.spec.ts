@@ -18,7 +18,7 @@ import { judgeMessage } from './judge-rules';
 const LIMIT = AI_CAPTURE_IMAGE_DATA_CHARS;
 function jpeg(n: number) { const b = Buffer.alloc(n, 7); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; return b; }
 function png(n: number) { const b = Buffer.alloc(n, 7); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b); return b; }
-const imageChars = (msg: ReturnType<typeof judgeMessage>) => captureRequestSize({ messages: [msg] }, Number.POSITIVE_INFINITY).imageDataChars;
+const imageChars = (msg: ReturnType<typeof judgeMessage>) => captureRequestSize({ messages: [msg as Parameters<typeof captureRequestSize>[0]['messages'][number]] }, Number.POSITIVE_INFINITY).imageDataChars;
 
 describe('m6: the frames are sized to what the renders leave of 12 MiB', () => {
   it('the client\'s limit is 12 MiB of base64', () => {

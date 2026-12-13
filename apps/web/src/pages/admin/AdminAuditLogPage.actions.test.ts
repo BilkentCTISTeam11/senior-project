@@ -29,7 +29,9 @@ const TEMPLATE = /`([a-z][a-z_-]*(?:\.[a-z_-]+)*\.)\$\{[^`]*\}`/g;
  * `action:` that is not an action the file writes: a select flag, an action read back and passed on, the entry's own field
  * type (`AuditEntry.action: string;`) and the vendor decision's parameter type (its values are the `vendor.` template's).
  */
-const NOT_WRITTEN = new Set(['true', 'h.action', 'entry.action', 'string;', 'VendorAction']);
+// P0 merge (main): the professional decision's parameter type and two filters that read rows back (`action: { startsWith … }`,
+// `action: { in: […] }`) are not writes either.
+const NOT_WRITTEN = new Set(['true', 'h.action', 'entry.action', 'string;', 'VendorAction', 'ProfessionalAction', "{ startsWith: 'professional.'", '{ in: [setAction']);
 
 const sourceOf = (suffix: string) => {
   const found = Object.entries(apiSources).find(([path]) => path.endsWith(suffix));
@@ -65,6 +67,11 @@ function templateValues(prefix: string): string[] | null {
       const body = /const FROM: Record<ModelRequestStatus, ModelRequestStatus\[\]> = \{([^}]*)\}/.exec(sourceOf('admin/admin-model-requests.controller.ts'))?.[1] ?? '';
       return [...body.matchAll(/(\w+): \[([^\]]*)\]/g)].filter((match) => match[2]!.trim() !== '').map((match) => match[1]!.toLowerCase());
     }
+    case 'professional.': {
+      // P0 merge (main, PRO-V1-1): `professional.${action}`, a ProfessionalAction.
+      const type = /type ProfessionalAction = ([^;]+);/.exec(sourceOf('professional/professional.service.ts'))?.[1] ?? '';
+      return quoted(type);
+    }
     default:
       return null;
   }
@@ -73,7 +80,8 @@ function templateValues(prefix: string): string[] | null {
 function writtenActions(sources: Record<string, string> = apiSources) {
   const constants = new Map<string, string>();
   for (const source of Object.values(sources)) {
-    for (const match of source.matchAll(/\bconst ([A-Z][A-Z0-9_]*_ACTION) = '([^']+)'/g)) constants.set(match[1]!, match[2]!);
+    // P0 merge (main): also a camelCase `const setAction = '…'` (commerce/commission.controller.ts).
+    for (const match of source.matchAll(/\bconst ([A-Z][A-Z0-9_]*_ACTION|[a-z][A-Za-z]*Action) = '([^']+)'/g)) constants.set(match[1]!, match[2]!);
   }
   const actions = new Set<string>();
   const unknownTemplates: string[] = [];
@@ -91,7 +99,10 @@ function writtenActions(sources: Record<string, string> = apiSources) {
     if (literals.length > 0 || rest !== segment) return;
     const bare = rest.trim();
     const constant = constants.get(bare);
+    // P0 merge (main): a choice between constants (`cond ? resetAction : setAction`) writes each of them.
+    const named = NOT_WRITTEN.has(bare) ? [] : (bare.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).filter((word) => constants.has(word));
     if (constant) actions.add(constant);
+    else if (named.length > 0) for (const word of named) actions.add(constants.get(word)!);
     else if (!NOT_WRITTEN.has(bare)) unread.push(`${where}: action: ${bare}`);
   };
   for (const [path, source] of Object.entries(sources)) {
@@ -111,7 +122,10 @@ function writtenActions(sources: Record<string, string> = apiSources) {
     }
     // Review m10: the `action,` / `action }` shorthand is read from its `const action = …;` below. A file that writes the log
     // with the shorthand and has no such declaration is unread: its action could not be checked, so the test fails.
-    if (!declared) {
+    // P0 merge (main): where the file's write is a known template over `action` (`professional.${action}`), a bare `action`
+    // is that parameter passed on, and the template has already been read.
+    const templated = [...source.matchAll(TEMPLATE)].some((match) => match[0].includes('${action}') && (templateValues(match[1]!)?.length ?? 0) > 0);
+    if (!declared && !templated) {
       for (const match of source.matchAll(/(?<![\w.$'"`])(?<!\$\{)\baction\s*(?=[,}]|\r?\n)/g)) {
         const line = source.slice(0, match.index).split('\n').length;
         unread.push(`${path}:${line}: shorthand action without const action`);

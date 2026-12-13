@@ -180,11 +180,11 @@ describe('OC-08 the message', () => {
     const frames = [Buffer.from([0xff, 0xd8, 0xff, 1]), Buffer.from([0xff, 0xd8, 0xff, 2])];
     const message = judgeMessage('CHILD', frames, [{ phase: 'before', view: 'front', data: Buffer.from([0x89, 0x50]) }, { phase: 'after', view: 'front', data: Buffer.from([0x89, 0x51]) }], 'TASK');
     expect(message.role).toBe('user');
-    expect(message.content.map((block) => (block.type === 'text' ? block.text : block.mediaType))).toEqual([
+    expect(message.content.map((block) => (block.type === 'text' ? block.text : 'mediaType' in block ? block.mediaType : block.source.mediaType))).toEqual([
       'Reference photo 1 of 2', 'image/jpeg', 'Reference photo 2 of 2', 'image/jpeg',
       'Render before repair: front', 'image/png', 'Render after repair: front', 'image/png', 'TASK',
     ]);
-    expect(message.content.some((block) => block.type === 'image' && block.cache)).toBe(false);
+    expect(message.content.some((block) => block.type === 'image' && 'cache' in block && block.cache)).toBe(false);
   });
 });
 

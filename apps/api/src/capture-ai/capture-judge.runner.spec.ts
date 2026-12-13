@@ -131,9 +131,9 @@ describe('CaptureJudgeRunner: enrol, claim and run', () => {
     expect(request).not.toHaveProperty('userId');
     expect(request.signal).toBeInstanceOf(AbortSignal);
     expect(h.images(request)).toHaveLength(18);
-    expect(h.images(request).some((block) => block.type === 'image' && block.cache)).toBe(false);
+    expect(h.images(request).some((block) => block.type === 'image' && 'cache' in block && block.cache)).toBe(false);
     // The frames sent are the evidence set's own bytes, in index order.
-    expect(h.images(request).slice(0, 12).map((block) => (block.type === 'image' ? block.data : ''))).toEqual(h.set.data.map((frame) => frame.toString('base64')));
+    expect(h.images(request).slice(0, 12).map((block) => (block.type === 'image' && 'data' in block ? block.data : ''))).toEqual(h.set.data.map((frame) => frame.toString('base64')));
     expect(row).toMatchObject({ status: 'DONE', attempts: 1, model: 'claude-opus-5-5', aiCallId: 'call-1', leaseToken: null, evidenceId: h.set.id, trigger: 'AUTO' });
     expect(row!.answer).toMatchObject({ score: 71, advice: [{ code: 'RESHOOT_CLEAR_SURROUNDINGS', params: {} }, { code: 'ADD_CLOSEUP', params: { part: 'HANDLE' } }] });
     // The stored hash is the one of exactly these inputs.

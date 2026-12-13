@@ -102,7 +102,7 @@ describe('OC-09 A2 admin evidence routes', () => {
         { provide: CaptureEvidenceService, useValue: evidence },
         { provide: CaptureJudgeService, useValue: { requiredConsentVersion: 1 } },
         { provide: PerUserRateCounter, useValue: new PerUserRateCounter() },
-        { provide: AppConfigService, useValue: { isProduction: false, get: () => rate.enabled } },
+        { provide: AppConfigService, useValue: { isProduction: false, get: () => rate.enabled, mfa: { admin: 'off' }, appAdmin: { areas: [] } } },
       ],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });

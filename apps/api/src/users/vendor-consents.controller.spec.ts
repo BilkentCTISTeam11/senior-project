@@ -21,7 +21,8 @@ function context(handler: keyof typeof handlers, user: { id: string; role: strin
 async function guards(handler: keyof typeof handlers, user: { id: string; role: string }, membership: { status: string } | null) {
   const prisma = { vendorMember: { findUnique: vi.fn(async () => (membership ? { vendorId: 'vendor-a', role: 'OWNER', vendor: { status: membership.status } } : null)) } };
   const ctx = context(handler, user) as never;
-  await new RolesGuard(new Reflector(), prisma as unknown as PrismaService).canActivate(ctx);
+  // P0 merge: main's RolesGuard also takes the config (read for admins only; these users are vendors).
+  await new RolesGuard(new Reflector(), prisma as unknown as PrismaService, { mfa: { admin: 'off' }, appAdmin: { areas: [] } } as never).canActivate(ctx);
   const passed = await new TenantGuard(new Reflector(), prisma as unknown as PrismaService).canActivate(ctx);
   return { passed, membershipRead: prisma.vendorMember.findUnique.mock.calls.length > 0 };
 }

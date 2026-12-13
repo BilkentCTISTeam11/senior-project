@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '../config/app-config.service';
 import { AiClient } from '../ai/ai.client';
+import { MemoryBudgetStore } from '../ai/ai-budget-memory-store';
+import { AiBudgetReservations } from '../ai/ai-budget-reservations';
 import { AI_TOKEN_CAPS, type AiImageBlock, type AiRequest } from '../ai/ai.types';
 import type { AiLeaseService } from '../ai/ai-lease.service';
 import type { AiUsageService } from '../ai/ai-usage.service';
@@ -64,7 +66,7 @@ describe('OC-08 judge call through the production client', () => {
     const lease = { subject: `vendor:${VENDOR}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
       { record: vi.fn().mockResolvedValue('call1'), monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,
-      { acquire: vi.fn().mockResolvedValue(lease) } as unknown as AiLeaseService);
+      { acquire: vi.fn().mockResolvedValue(lease) } as unknown as AiLeaseService, new AiBudgetReservations(new MemoryBudgetStore()));
   });
 
   it.each(['CHILD', 'ROOT'] as const)('sends the fullest %s call the budget allows and reads its answer', async (kind) => {

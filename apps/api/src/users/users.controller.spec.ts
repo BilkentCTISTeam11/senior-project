@@ -25,7 +25,7 @@ describe('GET /users/me objectCaptureConsent', () => {
     const prisma = { user: { findUniqueOrThrow: vi.fn(async () => row) } };
     const entitlements = { forUser: vi.fn(async () => ({})) };
     const consents = { objectCaptureStatus: vi.fn(() => status) };
-    const users = new UsersController(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService, 2, DEFAULT_CONSENT_POLICY, {} as AccountDeletionService, consents as unknown as ConsentsService);
+    const users = new UsersController(prisma as unknown as PrismaService, entitlements as unknown as EntitlementsService, 2, DEFAULT_CONSENT_POLICY, {} as AccountDeletionService, consents as unknown as ConsentsService, { isVerified: vi.fn(async () => false) } as never);
     return { users, consents };
   }
 

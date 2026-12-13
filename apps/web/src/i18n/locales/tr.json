@@ -1498,7 +1498,18 @@
         "professional_approve": "Profesyonel doğrulandı",
         "professional_reject": "Profesyonel başvurusu reddedildi",
         "professional_revoke": "Profesyonel doğrulaması kaldırıldı",
-        "professional_document_view": "Profesyonel belgesi açıldı"
+        "professional_document_view": "Profesyonel belgesi açıldı",
+        "account_sessions_close": "Üyenin oturumları kapatıldı",
+        "admin_mfa_enroll": "Giriş kodu kuruldu",
+        "admin_mfa_reset": "Giriş kodu sıfırlandı",
+        "admin_mfa_reset_cli": "Giriş kodu sunucudan sıfırlandı",
+        "mail_undeliverable_clear": "Adresin teslim edilemedi işareti kaldırıldı",
+        "product_light_ies_upload": "Işık profili (IES) yüklendi",
+        "product_light_ies_delete": "Işık profili (IES) silindi",
+        "user_plan": "Kullanıcı planı değiştirildi",
+        "vendor_plan": "Satıcı planı değiştirildi",
+        "commerce_commission_set": "Komisyon oranı belirlendi",
+        "commerce_commission_reset": "Komisyon oranı varsayılana döndürüldü"
       },
       "systemActor": "Sistem",
       "types": {

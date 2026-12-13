@@ -3,6 +3,9 @@ import { z } from 'zod';
 import type { AppConfigService } from '../config/app-config.service';
 import { AiClient } from './ai.client';
 import { aiCostMicroUsd } from './ai-pricing';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AiBudgetReservations } from './ai-budget-reservations';
+import { ledgerReserves } from './__fixtures__/ledger-reserves';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 import type { AiError } from './ai.errors';
@@ -10,8 +13,8 @@ import type { AiImageBlock, AiRequest } from './ai.types';
 
 /**
  * OC-08 08b-1: a capture call may run under a lease subject of its own (`leaseScope: 'judge'` -> `vendor:<id>:judge`), so a
- * vendor's judge and pre-check never answer each other with AI_BUSY. Only the lease subject changes: the in-process reserve and
- * the vendor ceiling stay keyed on `vendorId`. Against a mocked SDK: nothing leaves the process.
+ * vendor's judge and pre-check never answer each other with AI_BUSY. Only the lease subject changes: the reserve (P0 merge: in
+ * main's shared ledger, here its in-memory stand-in) and the vendor ceiling stay keyed on `vendorId`. Against a mocked SDK: nothing leaves the process.
  */
 const mock = vi.hoisted(() => {
   class AnthropicError extends Error {}
@@ -52,6 +55,7 @@ describe('AiClient OC-08: the judge lease scope', () => {
   let acquire: ReturnType<typeof vi.fn>;
   let record: ReturnType<typeof vi.fn>;
   let aiCapture: { precheckModel: string; buildModel: string; judgeModel: string; monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint };
+  let reserves: ReturnType<typeof ledgerReserves>;
   const leaseOf = (subject: string): AiLease => ({ subject, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) });
   const settle = (promise: Promise<unknown>) => promise.then(() => 'resolved', (e: unknown) => (e as AiError).code ?? String(e));
 
@@ -63,9 +67,11 @@ describe('AiClient OC-08: the judge lease scope', () => {
     record = vi.fn().mockResolvedValue('call1');
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
     aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+    const budgetStore = new MemoryBudgetStore();
+    reserves = ledgerReserves(budgetStore);
     client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
       { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,
-      { acquire } as unknown as AiLeaseService);
+      { acquire } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
   });
 
   it('a judge call takes `vendor:<id>:judge`; a call without a scope keeps `vendor:<id>`; the ledger row names the vendor', async () => {
@@ -98,7 +104,7 @@ describe('AiClient OC-08: the judge lease scope', () => {
     mock.count.mockImplementationOnce(() => new Promise((resolve) => { open = () => resolve({ input_tokens: 0 }); }));
     const judge = settle(client.generate(call('capture-judge', V1, { leaseScope: 'judge' })));
     await vi.waitFor(() => expect(open).toBeTypeOf('function'));
-    expect(client.captureReserves.vendorMicroUsd(V1)).toBe(JUDGE_RESERVE);
+    expect(reserves.vendorMicroUsd(V1)).toBe(JUDGE_RESERVE);
     // Same vendor, other lease subject: refused by the reserve, before any SDK request of its own.
     expect(await settle(client.generate(call('capture-precheck', V1)))).toBe('AI_BUDGET_EXCEEDED');
     expect(mock.count).toHaveBeenCalledTimes(1);
@@ -106,7 +112,7 @@ describe('AiClient OC-08: the judge lease scope', () => {
     expect(await settle(client.generate(call('capture-precheck', V2)))).toBe('resolved');
     open();
     expect(await judge).toBe('resolved');
-    expect(client.captureReserves.totalMicroUsd).toBe(0n);
+    expect(reserves.totalMicroUsd).toBe(0n);
   });
 
   it('a caller-owned lease must carry the scoped subject', async () => {
@@ -145,9 +151,10 @@ describe('AiClient.captureCeilings', () => {
     const monthlySpendMicroUsd = vi.fn(async (scope?: unknown) => (scope ? spend.capture ?? 0n : spend.app ?? 0n));
     const vendorMonthlySpendMicroUsd = vi.fn(async () => spend.vendor ?? 0n);
     const acquire = vi.fn();
+    const budgetStore = new MemoryBudgetStore();
     const client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
-      { record: vi.fn(), monthlySpendMicroUsd, vendorMonthlySpendMicroUsd } as unknown as AiUsageService, { acquire } as unknown as AiLeaseService);
-    return { client, acquire, vendorMonthlySpendMicroUsd };
+      { record: vi.fn(), monthlySpendMicroUsd, vendorMonthlySpendMicroUsd } as unknown as AiUsageService, { acquire } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
+    return { client, acquire, vendorMonthlySpendMicroUsd, reserves: ledgerReserves(budgetStore) };
   }
 
   it('one worst-case Opus judge call is 0.52 USD (80K cache write + 6000 output)', () => {
@@ -159,7 +166,7 @@ describe('AiClient.captureCeilings', () => {
     expect(none.vendorMonthlySpendMicroUsd).toHaveBeenCalledWith(V1, expect.arrayContaining(['capture-judge', 'capture-precheck']));
     // One micro-USD more of this vendor's spend, or a reserve of this vendor in flight, crosses its ceiling alone.
     expect(await clientWith({ vendor: 5_000_000n - WORST + 1n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true, build: false });
-    none.client.captureReserves.shift(V1, 0n, 1n);
+    await none.reserves.hold(V1, 1n);
     expect(await none.client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: false, capture: false, vendor: true, build: false });
     // Another vendor's reserve counts for the capture and app ceilings only.
     expect(await none.client.captureCeilings('capture-judge', V2, 6000)).toEqual({ app: false, capture: false, vendor: false, build: false });
@@ -167,9 +174,9 @@ describe('AiClient.captureCeilings', () => {
     expect(await clientWith({ app: 20_000_000n }).client.captureCeilings('capture-judge', V1, 6000)).toEqual({ app: true, capture: false, vendor: false, build: false });
   });
   it('reserves nothing, takes no lease and calls no provider', async () => {
-    const { client, acquire } = clientWith({});
+    const { client, acquire, reserves } = clientWith({});
     await client.captureCeilings('capture-judge', V1, 6000);
-    expect(client.captureReserves.totalMicroUsd).toBe(0n);
+    expect(reserves.totalMicroUsd).toBe(0n);
     expect(acquire).not.toHaveBeenCalled();
     expect(mock.count).not.toHaveBeenCalled();
   });

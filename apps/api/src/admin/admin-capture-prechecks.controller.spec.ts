@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { AppConfigService } from '../config/app-config.service';
 import { VendorCapturePrecheckController } from '../capture-ai/capture-precheck.controller';
 import { CapturePrecheckService } from '../capture-ai/capture-precheck.service';
 import { PRECHECK_HISTORY_MAX } from '../capture-ai/precheck-rules';
@@ -65,7 +66,9 @@ describe('OC-09 A3 admin pre-check history', () => {
     const service = new CapturePrecheckService(store, {} as never, {} as never, {} as never, (async () => undefined) as never);
     const moduleRef = await Test.createTestingModule({
       controllers: [AdminCapturePrechecksController],
-      providers: [{ provide: APP_GUARD, useClass: RolesGuard }, { provide: PrismaService, useValue: prisma }, { provide: CapturePrecheckService, useValue: service }],
+      providers: [{ provide: APP_GUARD, useClass: RolesGuard }, { provide: PrismaService, useValue: prisma }, { provide: CapturePrecheckService, useValue: service },
+        // P0 merge: main's RolesGuard reads the config for admins (sign-in code, phone areas).
+        { provide: AppConfigService, useValue: { mfa: { admin: 'off' }, appAdmin: { areas: [] } } }],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalFilters(new HttpExceptionFilter());

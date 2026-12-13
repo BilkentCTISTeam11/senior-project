@@ -34,7 +34,7 @@ describe('S6 §4.9 self-service plan gate', () => {
   const usersController = (plans: Record<string, ReturnType<typeof row>>) => {
     const prisma = { planDefinition: { findUnique: vi.fn(async ({ where }: { where: { code: string } }) => plans[where.code] ?? null) } };
     const entitlements = { switchUserPlan: vi.fn(async () => ({ refundQuote: null })) };
-    return { controller: new UsersController(prisma as never, entitlements as never, 1, {} as never, {} as never, {} as never), entitlements };
+    return { controller: new UsersController(prisma as never, entitlements as never, 1, {} as never, {} as never, {} as never, {} as never), entitlements };
   };
   const customer = { id: 'u1' } as never;
 

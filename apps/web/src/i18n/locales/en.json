@@ -1499,7 +1499,18 @@
         "professional_approve": "Professional verified",
         "professional_reject": "Professional application rejected",
         "professional_revoke": "Professional verification revoked",
-        "professional_document_view": "Professional document opened"
+        "professional_document_view": "Professional document opened",
+        "account_sessions_close": "Sessions of a member closed",
+        "admin_mfa_enroll": "Sign-in code set up",
+        "admin_mfa_reset": "Sign-in code reset",
+        "admin_mfa_reset_cli": "Sign-in code reset from the server",
+        "mail_undeliverable_clear": "Undeliverable mark of an address cleared",
+        "product_light_ies_upload": "Light profile (IES) uploaded",
+        "product_light_ies_delete": "Light profile (IES) deleted",
+        "user_plan": "User plan changed",
+        "vendor_plan": "Vendor plan changed",
+        "commerce_commission_set": "Commission rate set",
+        "commerce_commission_reset": "Commission rate reset to the default"
       },
       "systemActor": "System",
       "types": {

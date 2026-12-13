@@ -11,6 +11,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SkeletonRunner } from '@keyif/photo-model';
 import { aiCostMicroUsd } from '../ai/ai-pricing';
+import { AuthEventsService } from '../auth/events/auth-events.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { realConsentCheck, type FixtureConsentRow } from '../capture-evidence/__fixtures__/consent-check';
@@ -79,15 +80,16 @@ describe('OC-12 §20.3: POST vendor/product-captures/ai, through the real JWT, r
           get productDepthCaptureApiEnabled() { return state.skeleton; },
           get productCaptureSubmitTest() { return { enabled: false, userIds: [], dir: undefined }; },
           get productCaptureAiTest() { return { enabled: state.ai, userIds: [...state.userIds], ledger: ledgerPath }; },
-          isProduction: false, jwt: { accessSecret: SECRET }, get: (key: string) => key === 'RATE_LIMIT_ENABLED',
+          isProduction: false, jwt: { accessSecret: SECRET }, surfaceRule: { mode: 'off' }, mfa: { admin: 'off' }, appAdmin: { areas: [] }, get: (key: string) => key === 'RATE_LIMIT_ENABLED',
         },
       },
       { provide: PrismaService, useValue: { user: { findUnique: findUser }, vendorMember: { findUnique: findMember } } },
       { provide: JwtService, useValue: jwt },
+      { provide: AuthEventsService, useValue: { enabled: false } },
       { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
       { provide: CaptureEvidenceService, useValue: { assertObjectCaptureConsent: assertConsent } },
     ],
-    exports: [AppConfigService, PrismaService, JwtService, PerUserRateCounter, CaptureEvidenceService],
+    exports: [AppConfigService, PrismaService, JwtService, AuthEventsService, PerUserRateCounter, CaptureEvidenceService],
   })
   class TestInfra {}
 

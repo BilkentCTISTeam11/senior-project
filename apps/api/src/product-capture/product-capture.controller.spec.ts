@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SkeletonRunError, skeletonResultValue, type SkeletonRunner } from '@keyif/photo-model';
+import { AuthEventsService } from '../auth/events/auth-events.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { realConsentCheck, type FixtureConsentRow } from '../capture-evidence/__fixtures__/consent-check';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
@@ -77,13 +78,14 @@ describe('OC-12 S7a E5: POST vendor/product-captures/skeleton, through the real 
   @Global()
   @Module({
     providers: [
-      { provide: AppConfigService, useValue: { get productDepthCaptureApiEnabled() { return state.enabled; }, get productCaptureSubmitTest() { return { ...submit }; }, isProduction: false, jwt: { accessSecret: SECRET }, get: (key: string) => key === 'RATE_LIMIT_ENABLED' } },
+      { provide: AppConfigService, useValue: { get productDepthCaptureApiEnabled() { return state.enabled; }, get productCaptureSubmitTest() { return { ...submit }; }, isProduction: false, jwt: { accessSecret: SECRET }, surfaceRule: { mode: 'off' }, mfa: { admin: 'off' }, appAdmin: { areas: [] }, get: (key: string) => key === 'RATE_LIMIT_ENABLED' } },
       { provide: PrismaService, useValue: { user: { findUnique: findUser }, vendorMember: { findUnique: findMember } } },
       { provide: JwtService, useValue: jwt },
+      { provide: AuthEventsService, useValue: { enabled: false } },
       { provide: PerUserRateCounter, useValue: new PerUserRateCounter(() => clock) },
       { provide: CaptureEvidenceService, useValue: { assertObjectCaptureConsent: assertConsent } },
     ],
-    exports: [AppConfigService, PrismaService, JwtService, PerUserRateCounter, CaptureEvidenceService],
+    exports: [AppConfigService, PrismaService, JwtService, AuthEventsService, PerUserRateCounter, CaptureEvidenceService],
   })
   class TestInfra {}
 

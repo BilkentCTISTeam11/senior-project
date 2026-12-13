@@ -46,6 +46,14 @@ export class MemoryBudgetStore implements AiBudgetStore {
     this.bump(epochKey);
   }
 
+  async held(keys: readonly string[], nowMs: number): Promise<bigint[]> {
+    return keys.map((key) => {
+      let sum = 0n;
+      for (const entry of this.scopes.get(key)?.values() ?? []) if (entry.expiresAtMs > nowMs) sum += entry.amount;
+      return sum;
+    });
+  }
+
   async close(): Promise<void> {
     this.scopes.clear();
   }

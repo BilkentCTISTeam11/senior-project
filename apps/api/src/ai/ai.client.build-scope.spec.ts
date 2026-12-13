@@ -5,6 +5,9 @@ import { PHOTO_MODEL_CALL_LIMITS, photoModelOperationId } from '../photo-model/c
 import { FRAME_SCHEMA } from '../photo-model/prompts';
 import { AiClient } from './ai.client';
 import { aiCostMicroUsd } from './ai-pricing';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AiBudgetReservations } from './ai-budget-reservations';
+import { ledgerReserves } from './__fixtures__/ledger-reserves';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 import type { AiError } from './ai.errors';
@@ -60,6 +63,7 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
   let client: AiClient;
   let acquire: ReturnType<typeof vi.fn>;
   let record: ReturnType<typeof vi.fn>;
+  let reserves: ReturnType<typeof ledgerReserves>;
   let spent: { app: bigint; capture: bigint; build: bigint; vendor: bigint };
   /** When set, the next read of the build features' sum takes its value and then waits here: a check held between read and comparison. */
   let holdBuildRead: (() => Promise<void>) | undefined;
@@ -85,9 +89,11 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
       await hold?.();
       return value;
     });
+    const budgetStore = new MemoryBudgetStore();
+    reserves = ledgerReserves(budgetStore);
     client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
       { record, monthlySpendMicroUsd, vendorMonthlySpendMicroUsd: vi.fn(async () => spent.vendor) } as unknown as AiUsageService,
-      { acquire } as unknown as AiLeaseService);
+      { acquire } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
   });
 
   describe('lease TTL per scope', () => {
@@ -201,7 +207,7 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
       expect(mock.count).toHaveBeenCalledOnce();
       expect(mock.stream).not.toHaveBeenCalled();
       expect(record).not.toHaveBeenCalled();
-      expect([client.captureReserves.totalMicroUsd, client.captureReserves.buildMicroUsd]).toEqual([0n, 0n]);
+      expect([reserves.totalMicroUsd, reserves.buildMicroUsd]).toEqual([0n, 0n]);
     });
     it('build reserves in flight count: of two vendors\' builds against a ceiling that fits one, the second is refused; a judge is not', async () => {
       aiCapture.buildMonthlyBudgetMicroUsd = 2n * BUILD_RESERVE - 1n;
@@ -209,15 +215,15 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
       mock.count.mockImplementationOnce(() => new Promise((resolve) => { open = () => resolve({ input_tokens: 0 }); }));
       const first = settle(client.generate(build(V1)));
       await vi.waitFor(() => expect(open).toBeTypeOf('function'));
-      expect([client.captureReserves.totalMicroUsd, client.captureReserves.buildMicroUsd]).toEqual([BUILD_RESERVE, BUILD_RESERVE]);
+      expect([reserves.totalMicroUsd, reserves.buildMicroUsd]).toEqual([BUILD_RESERVE, BUILD_RESERVE]);
       expect(await settle(client.generate(build(V2)))).toBe('AI_BUDGET_EXCEEDED');
       expect(mock.count).toHaveBeenCalledTimes(1);
       // A judge's reserve is not a build reserve: it passes, and leaves the build tally alone.
       expect(await settle(client.generate(judge(V2)))).toBe('resolved');
-      expect(client.captureReserves.buildMicroUsd).toBe(BUILD_RESERVE);
+      expect(reserves.buildMicroUsd).toBe(BUILD_RESERVE);
       open();
       expect(await first).toBe('resolved');
-      expect([client.captureReserves.totalMicroUsd, client.captureReserves.buildMicroUsd, client.captureReserves.vendorCount]).toEqual([0n, 0n, 0]);
+      expect([reserves.totalMicroUsd, reserves.buildMicroUsd, reserves.vendorCount]).toEqual([0n, 0n, 0]);
     });
     it('review 2: only build reserves count against the build ceiling: with a judge in flight, a ceiling that fits exactly one build admits it', async () => {
       mock.count.mockResolvedValue({ input_tokens: 0 });
@@ -226,17 +232,17 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
       mock.final.mockImplementationOnce(() => new Promise((resolve) => { open = () => resolve(answer); }));
       const first = settle(client.generate(judge(V2)));
       await vi.waitFor(() => expect(open).toBeTypeOf('function'));
-      expect(client.captureReserves.totalMicroUsd).toBeGreaterThan(0n);
-      expect(client.captureReserves.buildMicroUsd).toBe(0n);
+      expect(reserves.totalMicroUsd).toBeGreaterThan(0n);
+      expect(reserves.buildMicroUsd).toBe(0n);
       expect(await settle(client.generate(build(V1)))).toBe('resolved');
       open();
       expect(await first).toBe('resolved');
     });
     it('review 2: in the look-ahead a non-build reserve in flight does not cross the build ceiling', async () => {
       spent.build = aiCapture.buildMonthlyBudgetMicroUsd - BUILD_WORST;
-      client.captureReserves.shift(V2, 0n, 500_000n);
+      await reserves.hold(V2, 500_000n);
       expect(await client.captureCeilings('capture-build', V1, 32_000)).toMatchObject({ build: false });
-      client.captureReserves.shift(V2, 0n, 1n, true);
+      await reserves.hold(V2, 1n, true);
       expect(await client.captureCeilings('capture-build', V1, 32_000)).toMatchObject({ build: true });
     });
     it('review 3: the look-ahead reads a missing build ceiling as 0, as `generate` does', async () => {
@@ -262,29 +268,17 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
       finishA();
       expect(await a).toBe('resolved');
       expect(record).toHaveBeenCalledOnce();
-      // Held for B: A is in neither B's sums nor, without the hold, the reserves.
-      expect(client.captureReserves.buildMicroUsd).toBe(BUILD_RESERVE);
+      // P0 merge (shared ledger): A's release bumped the ledger's epoch, so B's stale sums are not compared: B reads the spend
+      // again, finds A's row there and is refused on it (before the merge the in-process tally held A's release back for B).
+      expect(reserves.buildMicroUsd).toBe(0n);
       compareB();
       expect(await b).toBe('AI_BUDGET_EXCEEDED');
-      // Once B has compared, the held release is applied and nothing is left behind.
-      expect([client.captureReserves.totalMicroUsd, client.captureReserves.buildMicroUsd, client.captureReserves.vendorCount]).toEqual([0n, 0n, 0]);
+      // Nothing is left behind.
+      expect([reserves.totalMicroUsd, reserves.buildMicroUsd, reserves.vendorCount]).toEqual([0n, 0n, 0]);
       // The next check sees A in the recorded spend alone: the same build is still refused, on the row this time.
       expect(await settle(client.generate(build(V2)))).toBe('AI_BUDGET_EXCEEDED');
       spent.build = 0n;
       expect(await settle(client.generate(build(V2)))).toBe('resolved');
-    });
-    it('review 1: releases are held for the look-ahead and for overlapping checks alike, and applied when the last one ends', () => {
-      const reserves = client.captureReserves;
-      reserves.shift(V1, 0n, 10n, true);
-      reserves.beginCheck(); reserves.beginCheck();
-      reserves.release(V1, 10n, true);
-      reserves.endCheck();
-      expect([reserves.totalMicroUsd, reserves.buildMicroUsd, reserves.vendorMicroUsd(V1)]).toEqual([10n, 10n, 10n]);
-      reserves.endCheck();
-      expect([reserves.totalMicroUsd, reserves.buildMicroUsd, reserves.vendorCount]).toEqual([0n, 0n, 0]);
-      reserves.shift(V1, 0n, 5n);
-      reserves.release(V1, 5n);
-      expect(reserves.totalMicroUsd).toBe(0n);
     });
     it('the look-ahead names the build ceiling for a build feature only', async () => {
       const none = { app: false, capture: false, vendor: false, build: false };
@@ -296,7 +290,7 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
       // A build reserve in flight crosses it as recorded spend does.
       spent.build -= 1n;
       expect(await client.captureCeilings('capture-build', V1, 32_000)).toEqual(none);
-      client.captureReserves.shift(V2, 0n, 1n, true);
+      await reserves.hold(V2, 1n, true);
       expect(await client.captureCeilings('capture-build', V1, 32_000)).toEqual({ ...none, build: true });
       expect(acquire).not.toHaveBeenCalled();
       expect(mock.count).not.toHaveBeenCalled();
