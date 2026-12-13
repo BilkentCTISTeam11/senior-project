@@ -290,3 +290,16 @@ iPhone (`isProductDepthCaptureSupported`).
 
 **Outside this spec, each can stop 25 Dec:** P0 merge; consent text released in `@keyif/legal` before TestFlight; the
 owner's reading by 18 Dec; a new native binary for C3 (host tests on the Mac); TestFlight lead time; an admin on 23–25 Dec.
+
+## 15. Owner answers (2026-12-13)
+
+- a. Template question in the vendor build: **not asked** (templateNone from the start).
+- b. Phone copies after a start: **kept 7 days** (today's retention), not deleted.
+- c. Form of address: **"sen"**. Web strings copied into mobile are rewritten to "sen" (and read by the owner).
+- d. Accept: **in the panel page inside the app** (hand-off as §6.5).
+- e. Reading: the owner reads the new and the reachable guided sentences **by 16 Dec** (one artifact page).
+- Admin review on 23–25 Dec: **the owner**.
+- Vendors at launch: **all approved vendors**. Today `PHOTO_MODEL_VENDOR_IDS` empty = nobody and only UUIDs are accepted
+  (`env.schema.ts:28-35,276`), so this needs a small server change (an "all approved vendors" value, e.g. `*`), its own
+  part with tests, plus a monthly cap decision (`AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD`) before the launch.
+- Apple Developer Program: **no account yet; the owner opens it** (TestFlight external review lead time is the risk).
