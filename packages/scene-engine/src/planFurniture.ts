@@ -1,6 +1,7 @@
 import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { footprintCorners } from './geometry';
 import type { PlanEntity, PlanLayer, PlanPoint } from './planDrawing';
+import { clipPlanText } from './planTextMetrics';
 
 /**
  * PRO-V1-3 (docs/tasks/pro/PRO-V1-3-furniture-plan.md): the placed products of a home design on the plan. Pure.
@@ -72,23 +73,14 @@ export const PLAN_FURNITURE_LAYERS: readonly PlanLayer[] = [
 
 /** An item whose bottom is this high (m) or higher is above the plan's cut: wall cabinets, shelves. */
 export const PLAN_FURNITURE_HIGH_Y = 1;
-/** Standard legend text height in mm (matches PLAN_TEXT_HEIGHT at 1/50: 2.5 mm plotted). */
+/** Legend text height in mm when none is given (PLAN_TEXT_HEIGHT: 2.5 mm plotted at 1/50). */
 export const PLAN_FURNITURE_LEGEND_TEXT_HEIGHT = 125;
-/** @deprecated Use legendColumnMaxChars() for width-based clipping. */
-export const PLAN_FURNITURE_NAME_MAX = 40;
-/** @deprecated Use legendColumnMaxChars() for width-based clipping. */
-export const PLAN_FURNITURE_VENDOR_MAX = 28;
 /** Longest front tick, mm (a quarter of the depth when that is shorter). */
 const FRONT_TICK = 150;
 
-const clip = (s: string, max: number): string => {
-  const chars = [...s.trim()];
-  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
-};
-
-/** Clip text to fit a legend column width at the given text height. */
-const clipToColumn = (s: string, columnIndex: 1 | 2, textHeight: number): string =>
-  clip(s, legendColumnMaxChars(columnIndex, textHeight));
+/** Clip a cell by its drawn width so it ends one text height before the next column (Ürün = 1, Satıcı = 2). */
+const clipToColumn = (s: string, column: 1 | 2, textHeight: number): string =>
+  clipPlanText(s, LEGEND_COLUMNS[column + 1]! - LEGEND_COLUMNS[column] - textHeight, textHeight);
 const cm = (m: number): number => Math.round(m * 100);
 const finite = (...v: number[]) => v.every(Number.isFinite);
 
@@ -160,18 +152,8 @@ export function furnitureEntities(f: PlanDrawingFurniture, textHeight: number): 
 }
 
 /** Column x offsets of the legend, mm from its left edge. */
-export const LEGEND_COLUMNS = [0, 500, 3700, 6100, 7900] as const;
+const LEGEND_COLUMNS = [0, 500, 3700, 6100, 7900] as const;
 export const PLAN_FURNITURE_LEGEND_HEADER = ['No', 'Ürün', 'Satıcı', 'Ölçü G×D×Y (cm)', 'Adet'] as const;
-
-/**
- * Max characters that fit in a column, accounting for DXF text width.
- * Uses 0.72 × textHeight as average char width (conservative for wide chars like W, M, Ş).
- */
-export function legendColumnMaxChars(columnIndex: 1 | 2, textHeight: number): number {
-  const width = LEGEND_COLUMNS[columnIndex + 1]! - LEGEND_COLUMNS[columnIndex]!;
-  const charWidth = textHeight * 0.72;
-  return Math.max(1, Math.floor(width / charWidth) - 1); // -1 for ellipsis margin
-}
 
 /** The legend as text rows, top-left at `at` (y grows down the page). */
 export function furnitureLegendEntities(rows: readonly PlanFurnitureLegendRow[], at: PlanPoint, textHeight: number, titleHeight: number): PlanEntity[] {
