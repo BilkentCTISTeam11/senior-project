@@ -303,7 +303,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
   const rooms: PlanDrawingRoom[] = [];
   const report: PlanDrawingReport = { unplaced: [], overlapping: [], unknownSwings: [], unmatchedDoors: [], furnitureNotDrawn: 0 };
   const furnitureItems = options.furniture?.items ?? [];
-  const numbers_ = furnitureNumbers(furnitureItems);
+  const numbers_ = furnitureNumbers(furnitureItems, PLAN_TEXT_HEIGHT);
   const furniture: PlanDrawingFurniture[] = [];
   const drawnSpaces = new Set<string>();
   const spaceById = new Map(input.spaces.map((s) => [s.id, s]));

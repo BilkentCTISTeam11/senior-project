@@ -6,7 +6,7 @@ import { footprintCorners } from './geometry';
 import { rotatePlanPoint } from './homeView';
 import { homePlanDrawing, PLAN_LAYERS, type PlanDrawing, type PlanPoint } from './planDrawing';
 import { planDrawingToDxf } from './planDxf';
-import { PLAN_FURNITURE_LAYER, type PlanFurnitureItem } from './planFurniture';
+import { legendColumnMaxChars, LEGEND_COLUMNS, PLAN_FURNITURE_LAYER, PLAN_FURNITURE_LEGEND_TEXT_HEIGHT, type PlanFurnitureItem } from './planFurniture';
 import { LEVELS, rect, space } from './roomStairTestKit';
 import evimHome from './__fixtures__/evimStairHome.json';
 
@@ -162,11 +162,24 @@ describe('homePlanDrawing furniture: numbers and legend', () => {
     expect(rows.map((r) => r.size)).toEqual(['80×60×75', '100×60×75']);
   });
 
-  it('keeps a long name with its variant inside the name column (at most 40 characters)', () => {
-    const long = 'Çok uzun bir ürün adı ki kolonu taşırabilir ve devam eder';
-    const rows = homePlanDrawing(smallHome(), 'L0', { furniture: { items: [item({ itemId: 'l', spaceId: ROOM, name: long, variantName: 'Antrasit gri kumaş, meşe ayak', vendorName: 'Çok Uzun Satıcı Adı Mobilya Sanayi ve Ticaret A.Ş.' })] } }).furnitureLegend;
-    expect([...rows[0]!.name].length).toBeLessThanOrEqual(40);
-    expect([...rows[0]!.vendor].length).toBeLessThanOrEqual(28);
+  it('clips long names to fit the column drawing width, not a fixed character count', () => {
+    // These names are long enough to overflow the old 40/28 character limits and the new width-based limits.
+    const longProduct = 'Çok Uzun Bir Ürün Adı Ki Kolonu Taşırabilir Ve Devam Eder Çünkü Sonsuza Kadar Uzun';
+    const longVariant = 'Antrasit Gri Kumaş Döşemeli Premium Özel Üretim Koleksiyonu';
+    const longVendor = 'Çok Uzun Satıcı Adı Mobilya Dekorasyon Sanayi ve Ticaret Anonim Şirketi İstanbul';
+    const rows = homePlanDrawing(smallHome(), 'L0', { furniture: { items: [item({ itemId: 'l', spaceId: ROOM, name: longProduct, variantName: longVariant, vendorName: longVendor })] } }).furnitureLegend;
+    // Width-based clip: at 125mm text height, 0.72 factor → ~90mm per char.
+    // Ürün column: 3200mm → ~34 chars max. Satıcı: 2400mm → ~25 chars max.
+    expect([...rows[0]!.name].length).toBeLessThanOrEqual(35);
+    expect([...rows[0]!.vendor].length).toBeLessThanOrEqual(27);
+    expect(rows[0]!.name).toMatch(/…$/);
+    expect(rows[0]!.vendor).toMatch(/…$/);
+  });
+
+  it('leaves names shorter than the column width unclipped', () => {
+    const rows = homePlanDrawing(smallHome(), 'L0', { furniture: { items: [item({ itemId: 's', spaceId: ROOM, name: 'Kısa Ad', variantName: 'Mavi', vendorName: 'Küçük Satıcı' })] } }).furnitureLegend;
+    expect(rows[0]!.name).toBe('Kısa Ad · Mavi');
+    expect(rows[0]!.vendor).toBe('Küçük Satıcı');
   });
 
   it('writes vendor and size (cm, W×D×H) in the legend; a missing vendor is "-"', () => {
@@ -245,5 +258,37 @@ describe('homePlanDrawing furniture: the test home', () => {
       if (process.env.PLAN_FURNITURE_DXF_OUT) writeFileSync(`${process.env.PLAN_FURNITURE_DXF_OUT}/evim-${levelId.slice(0, 8)}.json`, JSON.stringify(drawing.furniture));
     }
     expect([...seen].sort()).toEqual(items.map((i) => i.itemId).sort());
+  });
+});
+
+describe('legendColumnMaxChars: width-based text clipping', () => {
+  it('calculates max characters from column width and text height', () => {
+    // Ürün column (index 1): 3700 - 500 = 3200mm
+    // Satıcı column (index 2): 6100 - 3700 = 2400mm
+    expect(LEGEND_COLUMNS[2]! - LEGEND_COLUMNS[1]!).toBe(3200);
+    expect(LEGEND_COLUMNS[3]! - LEGEND_COLUMNS[2]!).toBe(2400);
+
+    // At standard text height (125mm), 0.72 factor → 90mm per char
+    const nameMax = legendColumnMaxChars(1, PLAN_FURNITURE_LEGEND_TEXT_HEIGHT);
+    const vendorMax = legendColumnMaxChars(2, PLAN_FURNITURE_LEGEND_TEXT_HEIGHT);
+    // 3200/90 - 1 ≈ 34, 2400/90 - 1 ≈ 25
+    expect(nameMax).toBeGreaterThanOrEqual(30);
+    expect(nameMax).toBeLessThanOrEqual(36);
+    expect(vendorMax).toBeGreaterThanOrEqual(22);
+    expect(vendorMax).toBeLessThanOrEqual(28);
+  });
+
+  it('scales with text height (smaller text → more characters)', () => {
+    const standard = legendColumnMaxChars(1, 125);
+    const smaller = legendColumnMaxChars(1, 100);
+    const larger = legendColumnMaxChars(1, 150);
+    expect(smaller).toBeGreaterThan(standard);
+    expect(larger).toBeLessThan(standard);
+  });
+
+  it('never returns less than 1 character', () => {
+    // Even at absurdly large text height
+    expect(legendColumnMaxChars(1, 10000)).toBeGreaterThanOrEqual(1);
+    expect(legendColumnMaxChars(2, 10000)).toBeGreaterThanOrEqual(1);
   });
 });

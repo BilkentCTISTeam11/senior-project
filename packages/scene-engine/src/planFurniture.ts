@@ -72,7 +72,11 @@ export const PLAN_FURNITURE_LAYERS: readonly PlanLayer[] = [
 
 /** An item whose bottom is this high (m) or higher is above the plan's cut: wall cabinets, shelves. */
 export const PLAN_FURNITURE_HIGH_Y = 1;
+/** Standard legend text height in mm (matches PLAN_TEXT_HEIGHT at 1/50: 2.5 mm plotted). */
+export const PLAN_FURNITURE_LEGEND_TEXT_HEIGHT = 125;
+/** @deprecated Use legendColumnMaxChars() for width-based clipping. */
 export const PLAN_FURNITURE_NAME_MAX = 40;
+/** @deprecated Use legendColumnMaxChars() for width-based clipping. */
 export const PLAN_FURNITURE_VENDOR_MAX = 28;
 /** Longest front tick, mm (a quarter of the depth when that is shorter). */
 const FRONT_TICK = 150;
@@ -81,22 +85,31 @@ const clip = (s: string, max: number): string => {
   const chars = [...s.trim()];
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
 };
+
+/** Clip text to fit a legend column width at the given text height. */
+const clipToColumn = (s: string, columnIndex: 1 | 2, textHeight: number): string =>
+  clip(s, legendColumnMaxChars(columnIndex, textHeight));
 const cm = (m: number): number => Math.round(m * 100);
 const finite = (...v: number[]) => v.every(Number.isFinite);
 
 /** The legend key: product + variant + size (cm). */
 const keyOf = (it: PlanFurnitureItem): string => `${it.productId}|${it.variantId ?? ''}|${cm(it.w)}x${cm(it.d)}x${cm(it.h)}`;
-/** Name and ` · variant`, clipped as a whole so the cell stays inside the Ürün column. */
-const rowName = (it: PlanFurnitureItem): string => {
+/** Name and ` · variant`, clipped to fit the Ürün column at the given text height. */
+const rowName = (it: PlanFurnitureItem, textHeight: number): string => {
   const name = it.name.trim() || '-';
-  return clip(it.variantName?.trim() ? `${name} · ${it.variantName.trim()}` : name, PLAN_FURNITURE_NAME_MAX);
+  const full = it.variantName?.trim() ? `${name} · ${it.variantName.trim()}` : name;
+  return clipToColumn(full, 1, textHeight);
 };
 
 /**
  * One number per product + variant + size over ALL the given items (every level), so a number means the same product on every sheet:
  * ordered by name (Turkish collation), then variant name, size, product id and variant id.
+ * @param textHeight Legend text height in mm; defaults to PLAN_FURNITURE_LEGEND_TEXT_HEIGHT (125 mm at 1/50).
  */
-export function furnitureNumbers(items: readonly PlanFurnitureItem[]): Map<string, { number: number; row: Omit<PlanFurnitureLegendRow, 'count' | 'number'> }> {
+export function furnitureNumbers(
+  items: readonly PlanFurnitureItem[],
+  textHeight: number = PLAN_FURNITURE_LEGEND_TEXT_HEIGHT,
+): Map<string, { number: number; row: Omit<PlanFurnitureLegendRow, 'count' | 'number'> }> {
   const firstOf = new Map<string, PlanFurnitureItem>();
   for (const it of items) if (!firstOf.has(keyOf(it))) firstOf.set(keyOf(it), it);
   const byId = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
@@ -105,7 +118,11 @@ export function furnitureNumbers(items: readonly PlanFurnitureItem[]): Map<strin
     || cm(a.w) - cm(b.w) || cm(a.d) - cm(b.d) || cm(a.h) - cm(b.h) || byId(a.productId, b.productId) || byId(a.variantId ?? '', b.variantId ?? ''));
   return new Map(sorted.map(([key, it], i) => [key, {
     number: i + 1,
-    row: { name: rowName(it), vendor: it.vendorName?.trim() ? clip(it.vendorName, PLAN_FURNITURE_VENDOR_MAX) : '-', size: `${cm(it.w)}×${cm(it.d)}×${cm(it.h)}` },
+    row: {
+      name: rowName(it, textHeight),
+      vendor: it.vendorName?.trim() ? clipToColumn(it.vendorName, 2, textHeight) : '-',
+      size: `${cm(it.w)}×${cm(it.d)}×${cm(it.h)}`,
+    },
   }]));
 }
 
@@ -142,9 +159,19 @@ export function furnitureEntities(f: PlanDrawingFurniture, textHeight: number): 
   ];
 }
 
-/** Column x offsets of the legend, mm from its left edge (at 1/50 a 2.5 mm text is about 75 mm per character). */
-const LEGEND_COLUMNS = [0, 500, 3700, 6100, 7900] as const;
+/** Column x offsets of the legend, mm from its left edge. */
+export const LEGEND_COLUMNS = [0, 500, 3700, 6100, 7900] as const;
 export const PLAN_FURNITURE_LEGEND_HEADER = ['No', 'Ürün', 'Satıcı', 'Ölçü G×D×Y (cm)', 'Adet'] as const;
+
+/**
+ * Max characters that fit in a column, accounting for DXF text width.
+ * Uses 0.72 × textHeight as average char width (conservative for wide chars like W, M, Ş).
+ */
+export function legendColumnMaxChars(columnIndex: 1 | 2, textHeight: number): number {
+  const width = LEGEND_COLUMNS[columnIndex + 1]! - LEGEND_COLUMNS[columnIndex]!;
+  const charWidth = textHeight * 0.72;
+  return Math.max(1, Math.floor(width / charWidth) - 1); // -1 for ellipsis margin
+}
 
 /** The legend as text rows, top-left at `at` (y grows down the page). */
 export function furnitureLegendEntities(rows: readonly PlanFurnitureLegendRow[], at: PlanPoint, textHeight: number, titleHeight: number): PlanEntity[] {
