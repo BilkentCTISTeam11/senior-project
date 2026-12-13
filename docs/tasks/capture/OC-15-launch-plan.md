@@ -138,3 +138,14 @@ show no card; native listing keeps owner/finished/BUSY checks and deletes resize
 
 Reviewer's order: merge part + legal track + Apple account start today; P1, P2 on the test stack 13–18 Dec; freeze
 text and sentences 18–20 Dec, then TestFlight; the presentation runs on the test stack; live only if blockers 1–3 close.
+
+## 8. Owner answers (2026-12-13)
+
+1. Legal: "biz zaten avukatla çalışıyoruz, sıkıntı yok." The lawyer owns the consent text and the KVKK side.
+2. Stills as model input: the lawyer accepted "the vendor reviews the chosen stills, then taps upload"; the KVKK text is
+   written by the lawyer. ("Sen orayı düşünme.") Engineering still needs the final text in `@keyif/legal` (draft off,
+   effectiveAt set) before the TestFlight build.
+3. Walk only: **no**. "Satıcı nasıl rahat ediyorsa öyle çekmeli ve buna göre ürün çıkmalı." P1 is replaced: the photo
+   model needs only photos and slots, not poses, so a turned product or a stray "Turned it" no longer blocks the result.
+   The mode question may go (not ask), but turning stays allowed.
+4. Product names from the owner: M07 wardrobe = Atlas, M27 corner sofa = Alfa, M29 chair = Serenity (confirmed).
