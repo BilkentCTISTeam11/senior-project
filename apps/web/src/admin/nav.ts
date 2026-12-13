@@ -117,8 +117,8 @@ export const usersNav: AdminNavItem[] = [
 ];
 
 /** The link an item leads to for this admin, or null when the role covers none of it. */
-export function navTarget(item: AdminNavItem, areas: readonly AdminArea[] | undefined): string | null {
-  if (!item.ready) return null;
+export function navTarget(item: AdminNavItem, areas: readonly AdminArea[] | undefined, commerceAvailable = false): string | null {
+  if (!item.ready || (item.requiresCommerce && !commerceAvailable)) return null;
   // Until /admin/me has answered, show everything (the API still refuses what the role does not cover).
   if (!areas) return item.to;
   if (item.areas.some((a) => areas.includes(a))) {
