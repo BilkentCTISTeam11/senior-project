@@ -2748,6 +2748,233 @@ do {
   check(productCaptureResume(both).map { $0.header.templateConfirmed && !$0.header.templateNone } == true, "confirmed wins over templateNone")
 }
 
+// MARK: - OC-15 P2 §4 (C3): the photo set's stills, their upload copies and the bound product
+
+do {
+  // The still names: only NNN.jpg of a frame index (`\z`: no trailing line break).
+  for name in ["000.jpg", "039.jpg"] { check(isProductDepthStillFile(name), "still file \(name)") }
+  for name in ["040.jpg", "000.ai.jpg", "000.depth", "00.jpg", "000.jpeg", "000.JPG", "../000.jpg", "upload/000.jpg", "000.jpg\n"] {
+    check(!isProductDepthStillFile(name), "not a still file \(name)")
+  }
+  // The pure size rule (fake encoder: bytes by scale and quality).
+  let cap = ProductCaptureUploadLimits.maxBytes, target = ProductCaptureUploadLimits.targetBytes
+  check(cap == 2_048_000 && ProductCaptureUploadLimits.qualities.first == 0.85 && ProductCaptureUploadLimits.longEdge == 2048, "limits")
+  var asked: [(Double, CGFloat)] = []
+  let first = productCaptureFitJpeg(longEdge: 2048) { scale, quality in asked.append((scale, quality)); return Data(count: quality > 0.8 ? target + 1 : target) }
+  check(first?.scale == 1 && first?.data.count == target && asked.count == 2, "the first quality at the target is taken: \(asked)")
+  asked = []
+  let underCap = productCaptureFitJpeg(longEdge: 2048) { scale, quality in asked.append((scale, quality)); return Data(count: quality > 0.8 ? cap : cap + 1) }
+  check(underCap?.scale == 1 && underCap?.data.count == cap && asked.count == ProductCaptureUploadLimits.qualities.count,
+        "no quality at the target: the best one under the cap")
+  let scaled = productCaptureFitJpeg(longEdge: 2048) { scale, _ in Data(count: scale > 0.9 ? cap + 1 : target) }
+  check(scaled.map { near($0.scale, 0.85) } == true, "nothing under the cap at full size: scaled by 0.85 \(String(describing: scaled?.scale))")
+  check(productCaptureFitJpeg(longEdge: 2048) { _, _ in Data(count: cap + 1) } == nil, "nothing ever fits: nil (the loop ends)")
+  check(productCaptureFitJpeg(longEdge: 2048) { _, _ in nil } == nil, "nothing encodes: nil")
+
+  // A JPEG's frame marker, walking the segments up to the scan (a byte search could hit one inside an ICC payload).
+  func frameMarker(_ data: Data) -> UInt8? {
+    let b = [UInt8](data)
+    guard b.count > 4, b[0] == 0xFF, b[1] == 0xD8 else { return nil }
+    var i = 2
+    while i + 3 < b.count {
+      guard b[i] == 0xFF else { return nil }
+      let marker = b[i + 1]
+      if marker == 0xFF { i += 1; continue }
+      if (0xC0...0xCF).contains(marker) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC { return marker }
+      if marker == 0xDA { return nil }
+      i += 2 + (Int(b[i + 2]) << 8 | Int(b[i + 3]))
+    }
+    return nil
+  }
+  func properties(_ data: Data) -> [String: Any] {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let values = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else { return [:] }
+    return values
+  }
+  func noMetadata(_ data: Data) -> Bool {
+    let values = properties(data)
+    let tiff = values[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
+    return values[kCGImagePropertyGPSDictionary as String] == nil && values[kCGImagePropertyMakerAppleDictionary as String] == nil
+      && tiff?[kCGImagePropertyTIFFMake as String] == nil && tiff?[kCGImagePropertyTIFFModel as String] == nil
+  }
+  func pose(cameraUp: SIMD3<Double>) -> [Double] {
+    let x: SIMD3<Double>, y: SIMD3<Double>
+    switch cameraUp {
+    case SIMD3(0, 1, 0): x = SIMD3(1, 0, 0); y = SIMD3(0, 1, 0)
+    case SIMD3(1, 0, 0): x = SIMD3(0, 1, 0); y = SIMD3(-1, 0, 0)
+    case SIMD3(0, -1, 0): x = SIMD3(-1, 0, 0); y = SIMD3(0, -1, 0)
+    default: x = SIMD3(0, -1, 0); y = SIMD3(1, 0, 0)
+    }
+    let z = simd_cross(x, y)
+    return [x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, 0, 1.2, 0, 1]
+  }
+  let context = CIContext()
+  guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { fatalError("FAIL: sRGB") }
+  // A 12 MP still of noise (so the quality ladder and the scale step really run), as the camera stores it.
+  guard let noise = CIFilter(name: "CIRandomGenerator")?.outputImage?.cropped(to: CGRect(x: 0, y: 0, width: 4032, height: 3024)),
+    let noisy = context.jpegRepresentation(of: noise, colorSpace: space, options: [:]) else { fatalError("FAIL: noise still") }
+  // A small still written WITH GPS and maker data: none of it may reach the upload copy.
+  let flat = CIImage(color: CIColor(red: 0.3, green: 0.5, blue: 0.2)).cropped(to: CGRect(x: 0, y: 0, width: 400, height: 200))
+  guard let flatPixels = context.createCGImage(flat, from: flat.extent, format: .RGBA8, colorSpace: space) else { fatalError("FAIL: flat pixels") }
+  let tagged = NSMutableData()
+  guard let destination = CGImageDestinationCreateWithData(tagged, "public.jpeg" as CFString, 1, nil) else { fatalError("FAIL: tagged") }
+  let tags: [CFString: Any] = [
+    kCGImageDestinationLossyCompressionQuality: 0.9,
+    kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 41.0, kCGImagePropertyGPSLatitudeRef: "N",
+                                    kCGImagePropertyGPSLongitude: 29.0, kCGImagePropertyGPSLongitudeRef: "E"] as [CFString: Any],
+    kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "Apple", kCGImagePropertyTIFFModel: "iPhone 15 Pro"] as [CFString: Any],
+  ]
+  CGImageDestinationAddImage(destination, flatPixels, tags as CFDictionary)
+  check(CGImageDestinationFinalize(destination), "tagged still written")
+  let small = tagged as Data
+  check(!noMetadata(small), "the test still does carry GPS and maker data")
+
+  // The encode alone: a 12 MP flat still held upright in portrait (turns 3) is 1536 x 2048 (fits at full size); the small
+  // one turned once swaps its sides and is never enlarged.
+  let big = CIImage(color: CIColor(red: 0.6, green: 0.4, blue: 0.2)).cropped(to: CGRect(x: 0, y: 0, width: 4032, height: 3024))
+  guard let bigJpeg = context.jpegRepresentation(of: big, colorSpace: space, options: [:]),
+    let upright = productCaptureUploadImage(jpeg: bigJpeg, turns: 3, context: context) else { fatalError("FAIL: upright encode") }
+  check(upright.width == 1536 && upright.height == 2048, "12 MP portrait: 1536 x 2048 \(upright.width)x\(upright.height)")
+  guard let swapped = productCaptureUploadImage(jpeg: small, turns: 1, context: context), let swappedImage = CIImage(data: swapped.data)
+  else { fatalError("FAIL: swapped encode") }
+  check(swapped.width == 200 && swapped.height == 400 && Int(swappedImage.extent.width) == 200 && Int(swappedImage.extent.height) == 400,
+        "turns 1 swaps width and height, never enlarged \(swapped.width)x\(swapped.height)")
+  check(frameMarker(swapped.data) == 0xC0 && noMetadata(swapped.data), "baseline (SOF0), no GPS or maker data copied")
+  check(productCaptureUploadImage(jpeg: Data([1, 2, 3]), turns: 0, context: context) == nil, "not a JPEG")
+
+  // The store.
+  let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? ""
+  check(!tmp.isEmpty, "TMPDIR is required for the photo-set store check (run it through run-host-tests.sh)")
+  let root = URL(fileURLWithPath: tmp, isDirectory: true).appendingPathComponent("product-stills-\(UUID().uuidString)", isDirectory: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let store = ProductDepthCaptureStore(root: root)
+  let owner = "vendor-user-1", id = "5c6d7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b", product = "9A1B2C3D-4E5F-4A6B-8C7D-0E1F2A3B4C5D"
+  let options: [String: Any] = ["templateId": "box_cabinet", "againstWall": false, "bottomVisible": false, "declared": NSNull(),
+                                "materialHints": [String: String](), "declaredUnseen": [String](), "templateNone": true, "productId": product]
+  guard let header = ProductCaptureHeader.fromOptions(options, captureId: id, createdAt: Date(timeIntervalSince1970: 0), deviceModel: "iPhone15,3")
+  else { fatalError("FAIL: stills header") }
+  // §14.2: the product, lowercased; anything but a UUID string is dropped and the start still goes on.
+  check(header.productId == product.lowercased(), "productId lowercased \(String(describing: header.productId))")
+  let bads: [Any] = ["not-a-uuid", "../\(product)", 42, NSNull()]
+  for bad in bads {
+    let dropped = ProductCaptureHeader.fromOptions(options.merging(["productId": bad]) { $1 }, captureId: id, createdAt: Date(), deviceModel: "x")
+    check(dropped != nil && dropped?.productId == nil, "a bad productId is dropped, the header kept: \(bad)")
+  }
+  var noProduct = options; noProduct.removeValue(forKey: "productId")
+  check(ProductCaptureHeader.fromOptions(noProduct, captureId: id, createdAt: Date(), deviceModel: "x")?.productId == nil, "absent: nil")
+  guard let draft = productCaptureDraft(header, frames: [], segments: 1), let resumed = productCaptureResume(draft) else { fatalError("FAIL: productId draft") }
+  check(draft["productId"] as? String == product.lowercased() && resumed.header.productId == product.lowercased(), "draft round trip")
+  var plain = header; plain.productId = nil
+  check(productCaptureDraft(plain, frames: [], segments: 1)?["productId"] == nil, "absent from the draft without one")
+  func record(_ index: Int, _ transform: [Double], width: Int, height: Int) -> [String: Any] {
+    ProductCaptureFrameRecord(index: index, segment: 0, role: "view", target: "manual", part: nil, imageWidth: width, imageHeight: height, highResolution: true,
+      depth: nil, maskWidth: nil, maskHeight: nil, intrinsics: [1, 1, 1, 1], transform: transform, light: nil, exposure: nil, sharpness: 0.5,
+      timestamp: Double(index), auto: false).json
+  }
+  // Frames 0 (noise, portrait held upright), 1 (small, landscape) and 2 (a symbolic link to a file outside); 003.jpg is in
+  // no frame.
+  guard let manifest = productCaptureManifest(header, frames: [record(0, pose(cameraUp: SIMD3(-1, 0, 0)), width: 4032, height: 3024),
+                                                               record(1, pose(cameraUp: SIMD3(0, 1, 0)), width: 400, height: 200),
+                                                               record(2, pose(cameraUp: SIMD3(0, 1, 0)), width: 400, height: 200)])
+  else { fatalError("FAIL: stills manifest") }
+  check(manifest["productId"] as? String == product.lowercased(), "the manifest keeps the product")
+  let folder = try store.create(owner, captureId: id)
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 0, jpeg: noisy, depth: nil, confidence: nil, mask: nil)
+  try ProductDepthCaptureStore.writeFrame(in: folder, index: 1, jpeg: small, depth: nil, confidence: nil, mask: nil)
+  let outside = root.appendingPathComponent("outside.jpg")
+  try small.write(to: outside)
+  try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("002.jpg"), withDestinationURL: outside)
+  try small.write(to: folder.appendingPathComponent("003.jpg"))
+  try ProductDepthCaptureStore.writeFinished(in: folder, manifest: manifest, worldMap: Data([7]))
+  do { _ = try store.listStills(owner, captureId: id); check(false, "listed while the host writes") }
+  catch { check((error as? ProductDepthStoreError) == .busy, "list busy while active: \(error)") }
+  do { _ = try store.prepareUploadStills(owner, captureId: id, indices: [0]); check(false, "prepared while the host writes") }
+  catch { check((error as? ProductDepthStoreError) == .busy, "prepare busy while active: \(error)") }
+  do { try store.clearUploadStills(owner, captureId: id); check(false, "cleared while the host writes") }
+  catch { check((error as? ProductDepthStoreError) == .busy, "clear busy while active: \(error)") }
+  store.release(folder, discard: false)
+  let stills = try store.listStills(owner, captureId: id)
+  check(stills.map { $0["index"] as? Int } == [0, 1], "only the manifest's regular stills (no link, no 003): \(stills.map { $0["name"] ?? "" })")
+  check(stills.map { $0["turns"] as? Int } == [3, 0], "turns: portrait held upright 3, landscape 0")
+  check(stills.allSatisfy { ($0["uri"] as? String)?.hasPrefix("file://") == true && ($0["uri"] as? String)?.hasSuffix("/\(id)/\($0["name"] as? String ?? "?")") == true },
+        "file URIs of the originals")
+  check(stills.first?["width"] as? Int == 4032 && stills.first?["role"] as? String == "view" && stills.first?["auto"] as? Bool == false
+        && stills.first?["face"] == nil, "row fields")
+  check(try store.list(owner).first?["productId"] as? String == product.lowercased(), "list() returns the product")
+  // Guards: a path id, another owner, a draft.
+  do { _ = try store.listStills(owner, captureId: "../\(id)"); check(false, "a path was accepted") }
+  catch { check((error as? ProductDepthStoreError) == .invalidArgument, "bad id: \(error)") }
+  do { _ = try store.listStills("other-owner", captureId: id); check(false, "another owner's capture was listed") }
+  catch { check((error as? ProductDepthStoreError) == .notFound, "other owner: \(error)") }
+  let draftId = "6c6d7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b"
+  let draftFolder = try store.create(owner, captureId: draftId)
+  try ProductDepthCaptureStore.writeFrame(in: draftFolder, index: 0, jpeg: small, depth: nil, confidence: nil, mask: nil)
+  store.release(draftFolder, discard: false)
+  do { _ = try store.listStills(owner, captureId: draftId); check(false, "a draft was listed") }
+  catch { check((error as? ProductDepthStoreError) == .notFound, "draft list: \(error)") }
+  do { _ = try store.prepareUploadStills(owner, captureId: draftId, indices: [0]); check(false, "a draft was prepared") }
+  catch { check((error as? ProductDepthStoreError) == .notFound, "draft prepare: \(error)") }
+
+  // Prepare: the copies in the order asked, upright, inside 2048 px, under the cap, baseline, no metadata.
+  let upload = folder.appendingPathComponent("upload", isDirectory: true)
+  let copies = try store.prepareUploadStills(owner, captureId: id, indices: [1, 0], context: context)
+  check(copies.map { $0["index"] as? Int } == [1, 0], "in the order asked")
+  for copy in copies {
+    guard let uri = copy["uri"] as? String, let url = URL(string: uri), let data = try? Data(contentsOf: url), let bytes = copy["bytes"] as? Int,
+      let width = copy["width"] as? Int, let height = copy["height"] as? Int, let decoded = CIImage(data: data) else { check(false, "copy \(copy)"); continue }
+    check(uri.hasSuffix("/\(id)/upload/\(String(format: "%03d", copy["index"] as? Int ?? -1)).jpg"), "upload URI \(uri)")
+    check(bytes == data.count && bytes <= ProductCaptureUploadLimits.maxBytes, "under the cap: \(bytes)")
+    check(max(width, height) <= 2048 && Int(decoded.extent.width) == width && Int(decoded.extent.height) == height, "inside 2048 px: \(width)x\(height)")
+    check(frameMarker(data) == 0xC0, "baseline SOF0")
+    check(noMetadata(data), "no GPS or maker data")
+  }
+  check(copies.first?["width"] as? Int == 400 && copies.first?["height"] as? Int == 200, "landscape small still: as it is, never enlarged")
+  check((copies.last?["width"] as? Int ?? 0) < (copies.last?["height"] as? Int ?? 0), "portrait still turned upright")
+  check(try store.listFiles(owner, captureId: id).isEmpty, "upload/ is not in listFiles")
+  check(try store.listStills(owner, captureId: id).count == 2, "upload/ is not in listStills")
+  // A new prepare clears the earlier copies first.
+  _ = try store.prepareUploadStills(owner, captureId: id, indices: [1], context: context)
+  check(!FileManager.default.fileExists(atPath: upload.appendingPathComponent("000.jpg").path)
+        && FileManager.default.fileExists(atPath: upload.appendingPathComponent("001.jpg").path), "prepare clears upload/ first")
+  // Bad indices (a link, a still in no frame, ...) are refused before anything is touched: the earlier copy stays.
+  let kept = try Data(contentsOf: upload.appendingPathComponent("001.jpg"))
+  for bad in [[Int](), [1, 1], [2], [0, 2], [3], [40], Array(0..<13)] {
+    do { _ = try store.prepareUploadStills(owner, captureId: id, indices: bad, context: context); check(false, "prepared \(bad)") }
+    catch { check((error as? ProductDepthStoreError) == .invalidArgument, "bad indices \(bad): \(error)") }
+  }
+  check((try? Data(contentsOf: upload.appendingPathComponent("001.jpg"))) == kept, "refused indices leave the earlier copies untouched")
+  // A listed still that does not decode (here not a JPEG) is ENCODE_FAILED and leaves no upload/.
+  let original1 = try Data(contentsOf: folder.appendingPathComponent("001.jpg"))
+  try Data([1, 2, 3]).write(to: folder.appendingPathComponent("001.jpg"))
+  do { _ = try store.prepareUploadStills(owner, captureId: id, indices: [1], context: context); check(false, "prepared a broken still") }
+  catch { check((error as? ProductDepthStoreError) == .encodeFailed && !FileManager.default.fileExists(atPath: upload.path), "broken still: \(error)") }
+  try original1.write(to: folder.appendingPathComponent("001.jpg"))
+  // A symbolic link named upload (to a folder outside) is unlinked itself, never followed: clear and prepare still work.
+  let elsewhere = root.appendingPathComponent("elsewhere", isDirectory: true)
+  try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+  try Data([5]).write(to: elsewhere.appendingPathComponent("keep.txt"))
+  try FileManager.default.createSymbolicLink(at: upload, withDestinationURL: elsewhere)
+  try store.clearUploadStills(owner, captureId: id)
+  check((try? FileManager.default.attributesOfItem(atPath: upload.path)) == nil
+        && FileManager.default.fileExists(atPath: elsewhere.appendingPathComponent("keep.txt").path), "clear unlinks the link, the target untouched")
+  try FileManager.default.createSymbolicLink(at: upload, withDestinationURL: elsewhere)
+  _ = try store.prepareUploadStills(owner, captureId: id, indices: [1], context: context)
+  check((try? FileManager.default.attributesOfItem(atPath: upload.path))?[.type] as? FileAttributeType == .typeDirectory
+        && !FileManager.default.fileExists(atPath: elsewhere.appendingPathComponent("001.jpg").path), "prepare replaces the link with a real folder")
+  // Clear removes upload/; clearing again is fine.
+  _ = try store.prepareUploadStills(owner, captureId: id, indices: [1], context: context)
+  try store.clearUploadStills(owner, captureId: id)
+  check(!FileManager.default.fileExists(atPath: upload.path), "clear removes upload/")
+  try store.clearUploadStills(owner, captureId: id)
+  // An append clears upload/ too.
+  _ = try store.prepareUploadStills(owner, captureId: id, indices: [1], context: context)
+  let appended = try store.prepareAppend(owner, captureId: id)
+  check(!FileManager.default.fileExists(atPath: upload.path), "prepareAppend clears upload/")
+  check(appended["productId"] as? String == product.lowercased(), "the append draft keeps the product")
+} catch {
+  check(false, "photo-set store test threw \(error)")
+}
+
 print("ProductCaptureMathTests: OK")
   }
 }

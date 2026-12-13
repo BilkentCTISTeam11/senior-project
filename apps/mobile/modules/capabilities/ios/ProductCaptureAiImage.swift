@@ -104,16 +104,112 @@ func productCaptureAiImage(jpeg: Data, mask: Data?, maskWidth: Int?, maskHeight:
   guard size.width > 0, size.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return .failure(.failed) }
   // CoreImage is y-up: the top-left crop's rows count from the bottom.
   let rect = CGRect(x: crop.x, y: imageHeight - crop.y - crop.height, width: crop.width, height: crop.height)
-  var picture = image.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-  if turns != 0 {
-    picture = picture.transformed(by: CGAffineTransform(rotationAngle: CGFloat(turns) * .pi / 2))
-    picture = picture.transformed(by: CGAffineTransform(translationX: -picture.extent.minX, y: -picture.extent.minY))
-  }
-  let scaleX = CGFloat(size.width) / picture.extent.width, scaleY = CGFloat(size.height) / picture.extent.height
-  picture = picture.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-    .cropped(to: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+  let picture = productCaptureUprightScaled(image.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY)),
+                                            turns: turns, width: size.width, height: size.height)
   let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
   guard let data = context.jpegRepresentation(of: picture, colorSpace: space, options: [quality: ProductCaptureAiImageLimits.jpegQuality])
   else { return .failure(.failed) }
   return .success(ProductCaptureAiJpeg(data: data, width: size.width, height: size.height))
+}
+
+// MARK: - OC-15 P2 §4.2 / §14.1: the shared upright/scale step and the photo set's upload copy of a whole still
+
+/// A picture whose extent starts at (0, 0) turned `turns` counter-clockwise quarter turns (y-up) and scaled to exactly
+/// `width` x `height`, back at (0, 0). The AI crop and the upload copy share it (no crop here).
+func productCaptureUprightScaled(_ image: CIImage, turns: Int, width: Int, height: Int) -> CIImage {
+  var picture = image
+  if turns != 0 {
+    picture = picture.transformed(by: CGAffineTransform(rotationAngle: CGFloat(turns) * .pi / 2))
+    picture = picture.transformed(by: CGAffineTransform(translationX: -picture.extent.minX, y: -picture.extent.minY))
+  }
+  let scaleX = CGFloat(width) / picture.extent.width, scaleY = CGFloat(height) / picture.extent.height
+  return picture.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+    .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
+}
+
+// The upload copy (`ProductDepthCaptureStore.prepareUploadStills`): the whole still (never cropped), turned upright from its
+// own pose, inside 2048 px (never enlarged), a baseline JPEG written through ImageIO from pixels only (no EXIF, GPS or
+// maker data of the original is copied; the orientation is written as 1, the pixels being upright). The server takes at
+// most 2 MB a file (evidence-frames.interceptor.ts) and re-encodes to 2048 px q85 anyway.
+enum ProductCaptureUploadLimits {
+  static let longEdge = 2048
+  /// The qualities tried in order (§14.1: start at 0.85).
+  static let qualities: [CGFloat] = [0.85, 0.78, 0.72, 0.64, 0.56, 0.48, 0.4]
+  /// The first quality at or under this size is taken (§14.1: about 1-1.2 MB a photo).
+  static let targetBytes = 1_200_000
+  /// Hard cap, 2 MiB - 48 KiB (multipart overhead under the server's 2 MB file limit). When no quality reaches the target,
+  /// the best quality under the cap is taken; when none is under the cap, the picture is scaled by `scaleStep` and tried again.
+  static let maxBytes = 2 * 1024 * 1024 - 48 * 1024
+  static let scaleStep = 0.85
+  /// The scale loop stops once the long side would fall under this (an undecodable or absurd picture, never a still).
+  static let minLongEdge = 256
+}
+
+/// The upload copy's JPEG and its size.
+struct ProductCaptureUploadJpeg {
+  let data: Data
+  let width: Int, height: Int
+}
+
+/// The pure size rule: `encode(scale, quality)` gives the JPEG bytes at that scale of the fitted size and that quality
+/// (nil: it did not encode). Per scale (1, 0.85, 0.85^2, ...), the qualities are tried in order: the first at or under
+/// `target` is taken; else the first (best quality) at or under `cap`; else the next scale. Nil when nothing fits before
+/// the long side drops under `minLongEdge`, or nothing encodes.
+func productCaptureFitJpeg(longEdge: Int, qualities: [CGFloat] = ProductCaptureUploadLimits.qualities,
+                           target: Int = ProductCaptureUploadLimits.targetBytes, cap: Int = ProductCaptureUploadLimits.maxBytes,
+                           encode: (Double, CGFloat) -> Data?) -> (data: Data, scale: Double)? {
+  var scale = 1.0
+  while Double(longEdge) * scale >= Double(ProductCaptureUploadLimits.minLongEdge) || scale == 1 {
+    var underCap: Data?
+    for quality in qualities {
+      guard let data = encode(scale, quality) else { return nil }
+      if data.count <= target { return (data, scale) }
+      if underCap == nil && data.count <= cap { underCap = data }
+    }
+    if let underCap { return (underCap, scale) }
+    scale *= ProductCaptureUploadLimits.scaleStep
+  }
+  return nil
+}
+
+/// A baseline JPEG of `image` through ImageIO: only the pixels and the explicit properties (quality, orientation 1, not
+/// progressive); nothing is copied from a source image.
+func productCaptureBaselineJpeg(_ image: CGImage, quality: CGFloat) -> Data? {
+  let data = NSMutableData()
+  guard let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
+  let properties: [CFString: Any] = [
+    kCGImageDestinationLossyCompressionQuality: quality,
+    kCGImagePropertyOrientation: 1,
+    kCGImagePropertyJFIFDictionary: [kCGImagePropertyJFIFIsProgressive: false],
+  ]
+  CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+  return CGImageDestinationFinalize(destination) ? data as Data : nil
+}
+
+/// The upload copy of a stored still: decoded, turned `turns` quarter turns, fitted inside `longEdge` (never enlarged) and
+/// encoded by `productCaptureFitJpeg`. Nil when the JPEG does not decode or nothing fits.
+func productCaptureUploadImage(jpeg: Data, turns: Int, context: CIContext,
+                               longEdge: Int = ProductCaptureUploadLimits.longEdge) -> ProductCaptureUploadJpeg? {
+  guard let image = CIImage(data: jpeg), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+  let imageWidth = Int(image.extent.width.rounded()), imageHeight = Int(image.extent.height.rounded())
+  guard imageWidth > 0, imageHeight > 0 else { return nil }
+  let whole = ProductCapturePixelRect(x: 0, y: 0, width: imageWidth, height: imageHeight)
+  let fitted = productCaptureAiOutputSize(crop: whole, turns: turns, longEdge: longEdge)
+  guard fitted.width > 0, fitted.height > 0 else { return nil }
+  let origin = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+  // One render per scale; every quality of that scale encodes the same pixels.
+  var rendered: (scale: Double, image: CGImage, width: Int, height: Int)?
+  func pixels(_ scale: Double) -> (image: CGImage, width: Int, height: Int)? {
+    if let rendered, rendered.scale == scale { return (rendered.image, rendered.width, rendered.height) }
+    let width = max(1, Int((Double(fitted.width) * scale).rounded())), height = max(1, Int((Double(fitted.height) * scale).rounded()))
+    let picture = productCaptureUprightScaled(origin, turns: turns, width: width, height: height)
+    guard let cg = context.createCGImage(picture, from: CGRect(x: 0, y: 0, width: width, height: height), format: .RGBA8, colorSpace: space)
+    else { return nil }
+    rendered = (scale, cg, width, height)
+    return (cg, width, height)
+  }
+  guard let fit = productCaptureFitJpeg(longEdge: max(fitted.width, fitted.height), encode: { scale, quality in
+    pixels(scale).flatMap { productCaptureBaselineJpeg($0.image, quality: quality) }
+  }), let size = pixels(fit.scale) else { return nil }
+  return ProductCaptureUploadJpeg(data: fit.data, width: size.width, height: size.height)
 }

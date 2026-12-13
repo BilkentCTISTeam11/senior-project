@@ -223,6 +223,17 @@ public class CapabilitiesModule: Module {
     AsyncFunction("listProductDepthCaptureFiles") { (ownerKey: String, captureId: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.listFiles(ownerKey, captureId: captureId) }
     }
+    // OC-15 P2 §4: the review grid's stills and their upright upload copies for the photo set (JS `productCaptureStillSource`;
+    // optional there, so an older client lacks it). Prepare encodes up to 12 stills: off the main queue (Expo's default).
+    AsyncFunction("listProductDepthCaptureStills") { (ownerKey: String, captureId: String, promise: Promise) in
+      productDepthFileWork(promise) { try $0.listStills(ownerKey, captureId: captureId) }
+    }
+    AsyncFunction("prepareProductDepthUploadStills") { (ownerKey: String, captureId: String, indices: [Int], promise: Promise) in
+      productDepthFileWork(promise) { try $0.prepareUploadStills(ownerKey, captureId: captureId, indices: indices) }
+    }
+    AsyncFunction("clearProductDepthUploadStills") { (ownerKey: String, captureId: String, promise: Promise) in
+      productDepthFileWork(promise) { try $0.clearUploadStills(ownerKey, captureId: captureId); return nil }
+    }
     AsyncFunction("deleteProductDepthCapture") { (ownerKey: String, captureId: String, promise: Promise) in
       productDepthFileWork(promise) { try $0.delete(ownerKey, captureId: captureId); return nil }
     }

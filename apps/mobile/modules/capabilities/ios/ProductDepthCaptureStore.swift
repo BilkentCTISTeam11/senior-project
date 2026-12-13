@@ -1,3 +1,4 @@
+import CoreImage
 import CryptoKit
 import Foundation
 
@@ -6,13 +7,15 @@ import Foundation
 // zero-based frame index, three digits) and manifest.json (manifest v2, §12.3), which is written last and atomically: a
 // folder without it is not a finished capture and is never read as one. A paused capture keeps draft.json (rewritten
 // after every still) and world.map (ARKit's world map) instead, and is resumable; prune removes a folder with neither
-// once no host writes it.
+// once no host writes it. OC-15 P2 §4.2: `upload/` holds the upright upload copies of the stills the vendor chose
+// (`prepareUploadStills`), cleared before every prepare, by `clearUploadStills`, by `prepareAppend` and with the capture.
 // Excluded from backup; 14-day retention like the other capture stores. Nothing here is logged.
 
 enum ProductDepthStoreError: Error, Equatable {
-  case invalidArgument, notFound, busy, storage, storageFull
+  case invalidArgument, notFound, busy, storage, storageFull, encodeFailed
   var code: String {
     switch self {
+    case .encodeFailed: return "ENCODE_FAILED"
     case .invalidArgument: return "INVALID_ARGUMENT"
     case .notFound: return "NOT_FOUND"
     case .busy: return "BUSY"
@@ -47,6 +50,13 @@ func productDepthCaptureId(_ value: String) -> String? {
 func isProductDepthUploadFile(_ name: String) -> Bool {
   // `\z`, not `$`: `$` also matches before a final line break (S7b review nit).
   guard name.range(of: "^[0-9]{3}\\.(depth|conf)\\z", options: .regularExpression) != nil, let index = Int(name.prefix(3)) else { return false }
+  return productDepthStem(index) != nil
+}
+
+/// OC-15 P2 §4.1: a still's file name ("000.jpg" ... "039.jpg"), the only files the photo-set listing and its upload
+/// copies take (`\z`: no trailing line break).
+func isProductDepthStillFile(_ name: String) -> Bool {
+  guard name.range(of: "^[0-9]{3}\\.jpg\\z", options: .regularExpression) != nil, let index = Int(name.prefix(3)) else { return false }
   return productDepthStem(index) != nil
 }
 
@@ -219,6 +229,9 @@ struct ProductCaptureHeader {
   /// OC-14 Finding B: the capture's first confirmed lock (`ProductCapturePriorBox`), written once; the draft's `priorBox`
   /// (never the manifest's).
   var priorBox: ProductCapturePriorBox?
+  /// OC-15 P2 §14.2: the catalogue product the capture is for (a lowercase UUID; nil when none was given or it was not a
+  /// UUID). The manifest's, the draft's and the list rows' optional `productId` (absent when nil).
+  var productId: String?
 
   var isValid: Bool {
     productDepthCaptureId(captureId) == captureId && ProductCaptureVocabulary.templates.contains(templateId)
@@ -232,6 +245,7 @@ struct ProductCaptureHeader {
       && ProductCaptureTurnMode(rawValue: captureMode) != nil
       && Set(droppedRequests).count == droppedRequests.count && droppedRequests.allSatisfy { ProductCaptureVocabulary.sides.contains($0) }
       && (priorBox?.isValid ?? true)
+      && (productId.map { productDepthCaptureId($0) == $0 } ?? true)
   }
 
   /// The form's answers from the bridge's options (JS `startGuidedProductCapture`); nil when any of them is malformed.
@@ -264,6 +278,8 @@ struct ProductCaptureHeader {
       guard let words = dropped as? [String] else { return nil }
       header.droppedRequests = words
     }
+    // OC-15 P2 §14.2: the product the capture is for; anything but a UUID string is dropped (never a failed start).
+    header.productId = (options["productId"] as? String).flatMap(productDepthCaptureId)
     return header.isValid ? header : nil
   }
 }
@@ -422,6 +438,8 @@ func productCaptureManifest(_ header: ProductCaptureHeader, frames: [[String: An
   ]
   // P1 follow-up 2: the dropped sides, only when there are some (older readers never see the key).
   if !header.droppedRequests.isEmpty { manifest["droppedRequests"] = header.droppedRequests }
+  // OC-15 P2 §14.2: the product, only when there is one.
+  if let productId = header.productId { manifest["productId"] = productId }
   // A NaN or infinity would raise an Objective-C exception in JSONSerialization, not a Swift error.
   return JSONSerialization.isValidJSONObject(manifest) ? manifest : nil
 }
@@ -448,6 +466,7 @@ func productCaptureDraft(_ header: ProductCaptureHeader, frames: [[String: Any]]
   // finished capture's box (wave 1 Code Review) for its manifest.
   if header.append { draft["append"] = true; draft["appendBox"] = header.appendBox.map { $0 as Any } ?? NSNull() }
   if !header.droppedRequests.isEmpty { draft["droppedRequests"] = header.droppedRequests }
+  if let productId = header.productId { draft["productId"] = productId }
   // OC-14 Finding B: the first lock's front, draft only (absent before a lock).
   if let prior = header.priorBox { draft["priorBox"] = prior.json }
   return JSONSerialization.isValidJSONObject(draft) ? draft : nil
@@ -751,9 +770,12 @@ struct ProductDepthCaptureStore {
       let finished = (try? Data(contentsOf: folder.appendingPathComponent("manifest.json"))).map { ($0, "finished") }
       guard let (data, status) = finished ?? (try? Data(contentsOf: folder.appendingPathComponent("draft.json"))).map({ ($0, "draft") }),
         let manifest = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-      return ["captureId": id, "createdAt": manifest["createdAt"] as? String ?? "", "status": status,
+      var row: [String: Any] = ["captureId": id, "createdAt": manifest["createdAt"] as? String ?? "", "status": status,
               "templateId": manifest["templateId"] as? String ?? "", "frameCount": (manifest["frames"] as? [Any])?.count ?? 0,
               "templateNone": manifest["templateNone"] as? Bool == true]
+      // OC-15 P2 §14.2: the bound product (a mid-capture kill keeps the binding), only a UUID.
+      if let productId = (manifest["productId"] as? String).flatMap(productDepthCaptureId) { row["productId"] = productId }
+      return row
     }
     return entries.sorted { ($0["createdAt"] as? String ?? "") > ($1["createdAt"] as? String ?? "") }
   }
@@ -797,13 +819,18 @@ struct ProductDepthCaptureStore {
     draft["box"] = NSNull()
     draft["append"] = true
     guard productCaptureResume(draft) != nil else { throw ProductDepthStoreError.invalidArgument }
+    // OC-15 P2 §14.6: the upload copies are of the capture as it was; an append clears them.
+    try Self.removeUploadFolder(in: folder)
     try Self.writeDraft(in: folder, draft)
     return draft
   }
 
   /// OC-12 S7b: a finished capture's depth and confidence files, `{name, uri}` with a `file://` URI, in name order. Only a
   /// finished capture (one with `manifest.json`; a draft is NOT_FOUND), never while a host writes it (BUSY). The stills,
-  /// masks, draft and world map are never listed: only these files leave the phone (to the skeleton route).
+  /// masks, draft and world map are never listed. Only these files leave the phone: the depth and confidence files listed
+  /// here (to the test stack's skeleton route) and, OC-15 P2 §4.5, the upright upload copies in `upload/` of the stills the
+  /// vendor chose and sent with "Yükle" (the photo-set route, `prepareUploadStills`). Never the original stills, the
+  /// masks, the draft or the world map.
   func listFiles(_ ownerKey: String, captureId: String) throws -> [[String: String]] {
     Self.lock.lock(); defer { Self.lock.unlock() }
     let folder = try captureFolder(ownerKey, captureId: captureId)
@@ -824,6 +851,117 @@ struct ProductDepthCaptureStore {
       guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, isCapturePathContained(url, in: folder) else { return nil }
       return ["name": name, "uri": url.absoluteString]
     }
+  }
+
+  // MARK: OC-15 P2 §4: the photo set's stills and their upload copies
+
+  static let uploadFolderName = "upload"
+  /// At most this many upload copies at once (the photo set's limit).
+  static let maxUploadStills = 12
+
+  /// A finished capture's folder for the photo-set calls and its manifest's frames (under the lock): BUSY while a host
+  /// writes it, NOT_FOUND without `manifest.json` (a draft), STORAGE_FAILED when the manifest does not read back.
+  private func finishedFrames(_ ownerKey: String, captureId: String) throws -> (folder: URL, frames: [[String: Any]]) {
+    let folder = try captureFolder(ownerKey, captureId: captureId)
+    guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
+    let manifest = folder.appendingPathComponent("manifest.json")
+    guard (try? manifest.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw ProductDepthStoreError.notFound }
+    guard let data = try? Data(contentsOf: manifest), let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let frames = object["frames"] as? [Any] else { throw ProductDepthStoreError.storage }
+    return (folder, frames.compactMap { $0 as? [String: Any] })
+  }
+
+  /// The listing's rows (unlocked; callers hold the lock): one per manifest frame whose `image.file` is its own
+  /// `NNN.jpg`, a regular file inside the capture folder (never a symbolic link or a folder).
+  private static func stillRows(in folder: URL, frames: [[String: Any]]) -> [[String: Any]] {
+    frames.compactMap { frame in
+      guard let index = frame["index"] as? Int, let stem = productDepthStem(index), let image = frame["image"] as? [String: Any],
+        let name = image["file"] as? String, name == "\(stem).jpg", isProductDepthStillFile(name) else { return nil }
+      let url = folder.appendingPathComponent(name, isDirectory: false)
+      guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, isCapturePathContained(url, in: folder) else { return nil }
+      let transform = (frame["transform"] as? [NSNumber])?.map { $0.doubleValue } ?? []
+      var row: [String: Any] = [
+        "index": index, "name": name, "uri": url.absoluteString,
+        "role": frame["role"] as? String ?? "", "target": frame["target"] as? String ?? "",
+        "sharpness": (frame["sharpness"] as? NSNumber)?.doubleValue ?? 0, "auto": frame["auto"] as? Bool == true,
+        "width": image["width"] as? Int ?? 0, "height": image["height"] as? Int ?? 0,
+        "turns": productCaptureUprightTurns(transform),
+      ]
+      if let face = frame["face"] as? String { row["face"] = face }
+      return row
+    }
+  }
+
+  /// OC-15 P2 §4.1: a finished capture's stills for the review grid, read-only, in index order:
+  /// `{index, name, uri, role, target, face?, sharpness, auto, width, height, turns}` (`turns`: the counter-clockwise
+  /// quarter turns that make the still upright, `productCaptureUprightTurns`). Only the stills the manifest's frames name.
+  func listStills(_ ownerKey: String, captureId: String) throws -> [[String: Any]] {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let (folder, frames) = try finishedFrames(ownerKey, captureId: captureId)
+    return Self.stillRows(in: folder, frames: frames)
+  }
+
+  /// OC-15 P2 §4.2: the upload copies of the chosen stills (1-12 distinct indices of listed stills), written to
+  /// `<capture>/upload/NNN.jpg` after `upload/` is cleared: upright, inside 2048 px, a baseline JPEG under the cap with no
+  /// metadata (`productCaptureUploadImage`). Returns `{index, uri, bytes, width, height}` in the order asked. A bad index
+  /// is INVALID_ARGUMENT before anything is touched (the earlier copies stay). After that, all or nothing: a still that
+  /// does not read or encode is ENCODE_FAILED, a write STORAGE_FAILED, and `upload/` is removed again (never a shorter list).
+  func prepareUploadStills(_ ownerKey: String, captureId: String, indices: [Int], context: CIContext = CIContext()) throws -> [[String: Any]] {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let (folder, frames) = try finishedFrames(ownerKey, captureId: captureId)
+    // Validated before anything is removed: bad indices leave the earlier copies as they were.
+    guard (1...Self.maxUploadStills).contains(indices.count), Set(indices).count == indices.count else { throw ProductDepthStoreError.invalidArgument }
+    var byIndex: [Int: (name: String, turns: Int)] = [:]
+    for row in Self.stillRows(in: folder, frames: frames) {
+      if let index = row["index"] as? Int, let name = row["name"] as? String, let turns = row["turns"] as? Int { byIndex[index] = (name, turns) }
+    }
+    guard indices.allSatisfy({ byIndex[$0] != nil }) else { throw ProductDepthStoreError.invalidArgument }
+    do {
+      try Self.removeUploadFolder(in: folder)
+      let upload = folder.appendingPathComponent(Self.uploadFolderName, isDirectory: true)
+      guard isCapturePathContained(upload, in: folder) else { throw ProductDepthStoreError.invalidArgument }
+      do { try Self.prepare(upload) } catch { throw ProductDepthStoreError.storage }
+      return try indices.map { index -> [String: Any] in
+        guard let still = byIndex[index] else { throw ProductDepthStoreError.invalidArgument }
+        let source = folder.appendingPathComponent(still.name, isDirectory: false)
+        let target = upload.appendingPathComponent(still.name, isDirectory: false)
+        guard isCapturePathContained(target, in: upload) else { throw ProductDepthStoreError.invalidArgument }
+        let made: ProductCaptureUploadJpeg? = try autoreleasepool {
+          guard let jpeg = try? Data(contentsOf: source) else { throw ProductDepthStoreError.encodeFailed }
+          return productCaptureUploadImage(jpeg: jpeg, turns: still.turns, context: context)
+        }
+        guard let encoded = made, encoded.data.count <= ProductCaptureUploadLimits.maxBytes else { throw ProductDepthStoreError.encodeFailed }
+        do { try encoded.data.write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        catch { throw ProductDepthStoreError.storage }
+        return ["index": index, "uri": target.absoluteString, "bytes": encoded.data.count, "width": encoded.width, "height": encoded.height]
+      }
+    } catch {
+      try? Self.removeUploadFolder(in: folder)
+      throw error
+    }
+  }
+
+  /// OC-15 P2 §4.3: removes a capture's upload copies (after the photo set is sent, or when the vendor leaves the grid).
+  /// BUSY while a host writes the capture; a capture without `upload/` is fine.
+  func clearUploadStills(_ ownerKey: String, captureId: String) throws {
+    Self.lock.lock(); defer { Self.lock.unlock() }
+    let folder = try captureFolder(ownerKey, captureId: captureId)
+    guard !Self.active.contains(Self.key(folder)) else { throw ProductDepthStoreError.busy }
+    try Self.removeUploadFolder(in: folder)
+  }
+
+  /// Removes `<capture>/upload/` (no lock: callers hold it). Not there is fine; one that stays is STORAGE_FAILED. A
+  /// symbolic link named `upload` (lstat: `attributesOfItem` does not follow the last component) is unlinked itself and
+  /// never followed, so a capture can always be cleared and prepared again.
+  private static func removeUploadFolder(in folder: URL) throws {
+    let upload = folder.appendingPathComponent(uploadFolderName, isDirectory: true)
+    guard let attributes = try? FileManager.default.attributesOfItem(atPath: upload.path) else { return }
+    if attributes[.type] as? FileAttributeType == .typeSymbolicLink {
+      guard unlink(upload.path) == 0 else { throw ProductDepthStoreError.storage }
+      return
+    }
+    guard isCapturePathContained(upload, in: folder) else { throw ProductDepthStoreError.invalidArgument }
+    do { try FileManager.default.removeItem(at: upload) } catch { throw ProductDepthStoreError.storage }
   }
 
   func delete(_ ownerKey: String, captureId: String) throws {

@@ -27,6 +27,11 @@ export type GuidedCaptureForm = {
    */
   templateNone?: true;
   captureMode?: 'both';
+  /**
+   * OC-15 P2 §14.2: the catalogue product the capture is for (a UUID). The native header keeps it (draft, manifest, list
+   * rows) so a capture killed mid-way keeps its binding; anything but a UUID is dropped natively.
+   */
+  productId?: string;
 };
 
 export type GuidedCaptureResult =

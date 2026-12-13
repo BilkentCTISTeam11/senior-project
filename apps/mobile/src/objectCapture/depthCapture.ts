@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
+import { useSession } from '../auth/session';
 import { PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED } from './unreadSentences';
 
 /**
@@ -398,6 +399,8 @@ export type ProductCaptureEntry = {
   captureId: string; createdAt: string; frameCount: number; status: 'finished' | 'draft'; templateId: ProductCaptureTemplateId;
   /** OC-14 template optional: the capture goes on without a template (its `templateId` is the placeholder). */
   templateNone?: boolean;
+  /** OC-15 P2 §14.2: the catalogue product the capture was started for (a lowercase UUID); absent without one. */
+  productId?: string;
 };
 
 type ProductDepthModule = {
@@ -435,7 +438,8 @@ export async function listProductDepthCaptures(ownerKey: string): Promise<Produc
     && typeof row.createdAt === 'string' && Number.isInteger(row.frameCount) && (row.frameCount as number) >= 0
     && (row.status === 'finished' || row.status === 'draft') && oneOf(PRODUCT_CAPTURE_TEMPLATES, row.templateId)
     ? [{ captureId: row.captureId, createdAt: row.createdAt, frameCount: row.frameCount as number, status: row.status, templateId: row.templateId,
-      ...(row.templateNone === true ? { templateNone: true } : {}) }] : []);
+      ...(row.templateNone === true ? { templateNone: true } : {}),
+      ...(typeof row.productId === 'string' && UUID.test(row.productId) ? { productId: row.productId } : {}) }] : []);
 }
 
 /** The parsed manifest; null when it does not pass the parser. */
@@ -523,4 +527,170 @@ export async function deleteProductDepthRecordings(ownerKey: string): Promise<bo
     if (typeof remove !== 'function') return false;
     return (await remove.call(mod, ownerKey)) === true;
   } catch { return false; }
+}
+
+// MARK: - OC-15 P2 §4: the review grid's stills and their upload copies (photo set)
+
+/** A finished capture's still for the review grid (`listProductDepthCaptureStills`): the original, never uploaded. */
+export type ProductCaptureStill = {
+  index: number;
+  /** `NNN.jpg`. */
+  name: string;
+  /** The original still's `file://` URI (sensor landscape; show it turned by `turns`). */
+  uri: string;
+  role: 'view' | 'closeup';
+  target: ProductCaptureTarget;
+  face?: ProductCaptureFace;
+  sharpness: number;
+  auto: boolean;
+  width: number;
+  height: number;
+  /** Counter-clockwise quarter turns (0-3) that make the still upright (native `productCaptureUprightTurns`). */
+  turns: 0 | 1 | 2 | 3;
+};
+/** An upload copy (`prepareProductDepthUploadStills`): upright, at most 2048 px, a baseline JPEG under 2 MiB - 48 KiB. */
+export type ProductCaptureUploadStill = { index: number; uri: string; bytes: number; width: number; height: number };
+export type ProductCaptureStillSource = {
+  /** The stills, malformed rows left out. */
+  list(ownerKey: string, captureId: string): Promise<ProductCaptureStill[]>;
+  /**
+   * Writes the upload copies of 1-12 distinct still indices (the earlier copies are cleared first) and returns them in the
+   * order asked. Rejects (`INVALID_RESPONSE`) unless every row is a pinned upload URI of the index asked: never a shorter
+   * list that would misalign the slots. Rejects BUSY while the capture's upload is in flight (`markUploadInFlight`).
+   */
+  prepare(ownerKey: string, captureId: string, indices: readonly number[]): Promise<ProductCaptureUploadStill[]>;
+  /** Removes the capture's upload copies (and forgets their pins). Rejects BUSY while the capture's upload is in flight. */
+  clear(ownerKey: string, captureId: string): Promise<void>;
+};
+
+const STILL_FILE = /^\d{3}\.jpg$/;
+const MAX_UPLOAD_STILLS = 12;
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 - 48 * 1024;
+/** The upload URIs the last `prepare` returned, per capture; `clear`, a failed `prepare` and a session change forget them. */
+const preparedUris = new Map<string, Set<string>>();
+/**
+ * Captures whose upload copies are being sent (`markUploadInFlight`). The copies have fixed names (`upload/NNN.jpg`), so a
+ * `prepare` or `clear` during the upload would replace or remove the files the request is reading: both refuse (BUSY).
+ */
+const uploadsInFlight = new Set<string>();
+
+/** OC-15 P2 §14.6: the photo-set upload marks its capture while it sends the copies (true) and when it ends (false). */
+export function markUploadInFlight(captureId: string, inFlight: boolean): void {
+  if (inFlight) uploadsInFlight.add(captureId);
+  else uploadsInFlight.delete(captureId);
+}
+
+/** Forgets every pinned upload URI and in-flight mark (sign-out, account switch). */
+export function resetPreparedUploads(): void {
+  preparedUris.clear();
+  uploadsInFlight.clear();
+}
+
+// Sign-out and account switches drop the previous owner's pins (token refreshes keep the same id), as consentDeclines.ts.
+// Guarded: tests that mock the session without `subscribe` still load this module.
+if (typeof useSession.subscribe === 'function') {
+  useSession.subscribe((state, previous) => {
+    if (state.principal?.id !== previous.principal?.id) resetPreparedUploads();
+  });
+}
+
+function uploadBusy(captureId: string): void {
+  if (uploadsInFlight.has(captureId)) throw Object.assign(new Error('BUSY'), { code: 'BUSY' });
+}
+
+/**
+ * OC-15 P2 §14.6: the shape of an upload copy's URI: `file://…/<captureId>/upload/NNN.jpg`, never a recording, no `.` or
+ * `..` segment (also percent-encoded), no query or fragment. The original stills (`…/<captureId>/NNN.jpg`) never match.
+ */
+export function isProductCaptureUploadUri(captureId: string, uri: string): boolean {
+  if (typeof captureId !== 'string' || !UUID.test(captureId) || typeof uri !== 'string') return false;
+  if (!uri.startsWith('file:///') || uri.includes('?') || uri.includes('#') || isRecordingUri(uri)) return false;
+  let decoded: string;
+  try { decoded = decodeURIComponent(uri); } catch { return false; }
+  if ([uri, decoded].some((text) => text.split('/').some((segment) => segment === '..' || segment === '.'))) return false;
+  return new RegExp(`/${captureId}/upload/\\d{3}\\.jpg$`).test(uri);
+}
+
+/**
+ * OC-15 P2 §14.6: the only URIs the photo-set upload may send: an upload copy's shape (`isProductCaptureUploadUri`) AND
+ * returned by this capture's latest `prepare` (not cleared since).
+ */
+export function isPreparedUploadUri(captureId: string, uri: string): boolean {
+  return isProductCaptureUploadUri(captureId, uri) && preparedUris.get(captureId)?.has(uri) === true;
+}
+
+function stillOf(row: unknown): ProductCaptureStill | null {
+  if (!isRecord(row) || !Number.isInteger(row.index) || (row.index as number) < 0 || (row.index as number) >= PRODUCT_CAPTURE_MAX_FRAMES) return null;
+  const index = row.index as number;
+  if (typeof row.name !== 'string' || !STILL_FILE.test(row.name) || row.name !== `${stem(index)}.jpg`) return null;
+  if (typeof row.uri !== 'string' || !row.uri.startsWith('file://') || !row.uri.endsWith(`/${row.name}`) || isRecordingUri(row.uri)) return null;
+  if ((row.role !== 'view' && row.role !== 'closeup') || !oneOf(PRODUCT_CAPTURE_TARGETS, row.target)) return null;
+  if (has(row, 'face') && !oneOf(PRODUCT_CAPTURE_FACES, row.face)) return null;
+  if (!isFiniteNumber(row.sharpness) || row.sharpness < 0 || typeof row.auto !== 'boolean') return null;
+  if (!isEdge(row.width, MAX_IMAGE_EDGE) || !isEdge(row.height, MAX_IMAGE_EDGE)) return null;
+  if (row.turns !== 0 && row.turns !== 1 && row.turns !== 2 && row.turns !== 3) return null;
+  return {
+    index, name: row.name, uri: row.uri, role: row.role, target: row.target,
+    ...(has(row, 'face') ? { face: row.face as ProductCaptureFace } : {}),
+    sharpness: row.sharpness, auto: row.auto, width: row.width, height: row.height, turns: row.turns,
+  };
+}
+
+function invalidResponse(): Error {
+  return Object.assign(new Error('INVALID_RESPONSE'), { code: 'INVALID_RESPONSE' });
+}
+
+type StillModule = {
+  listProductDepthCaptureStills(ownerKey: string, captureId: string): Promise<unknown>;
+  prepareProductDepthUploadStills(ownerKey: string, captureId: string, indices: number[]): Promise<unknown>;
+  clearProductDepthUploadStills(ownerKey: string, captureId: string): Promise<unknown>;
+};
+
+/**
+ * OC-15 P2 §4.4: the native stills and upload copies (`listProductDepthCaptureStills`, `prepareProductDepthUploadStills`,
+ * `clearProductDepthUploadStills`). Optional and outside the `FUNCTIONS` gate, like `productCaptureFileSource`: null when
+ * the native build lacks any of the three (no photo-set upload then).
+ */
+export function productCaptureStillSource(): ProductCaptureStillSource | null {
+  const mod = native() as (ProductDepthModule & Partial<StillModule>) | null;
+  if (!mod || typeof mod.listProductDepthCaptureStills !== 'function' || typeof mod.prepareProductDepthUploadStills !== 'function'
+    || typeof mod.clearProductDepthUploadStills !== 'function') return null;
+  const { listProductDepthCaptureStills: list, prepareProductDepthUploadStills: prepare, clearProductDepthUploadStills: clear } = mod;
+  return {
+    async list(ownerKey, captureId) {
+      const rows = await list.call(mod, ownerKey, captureId);
+      if (!Array.isArray(rows)) return [];
+      return rows.flatMap((row: unknown) => { const still = stillOf(row); return still ? [still] : []; });
+    },
+    async prepare(ownerKey, captureId, indices) {
+      if (!UUID.test(captureId) || indices.length < 1 || indices.length > MAX_UPLOAD_STILLS || new Set(indices).size !== indices.length
+        || !indices.every((i) => Number.isInteger(i) && i >= 0 && i < PRODUCT_CAPTURE_MAX_FRAMES)) {
+        throw Object.assign(new Error('INVALID_ARGUMENT'), { code: 'INVALID_ARGUMENT' });
+      }
+      uploadBusy(captureId);
+      preparedUris.delete(captureId);
+      const rows = await prepare.call(mod, ownerKey, captureId, [...indices]);
+      const out: ProductCaptureUploadStill[] = [];
+      if (Array.isArray(rows) && rows.length === indices.length) {
+        rows.forEach((row: unknown, position) => {
+          if (isRecord(row) && row.index === indices[position] && typeof row.uri === 'string' && isProductCaptureUploadUri(captureId, row.uri)
+            && row.uri.endsWith(`/upload/${stem(indices[position]!)}.jpg`) && Number.isInteger(row.bytes) && (row.bytes as number) > 0
+            && (row.bytes as number) <= MAX_UPLOAD_BYTES && isEdge(row.width, 2048) && isEdge(row.height, 2048)) {
+            out.push({ index: row.index as number, uri: row.uri, bytes: row.bytes as number, width: row.width, height: row.height });
+          }
+        });
+      }
+      if (out.length !== indices.length) {
+        await clear.call(mod, ownerKey, captureId).catch(() => undefined);
+        throw invalidResponse();
+      }
+      preparedUris.set(captureId, new Set(out.map((still) => still.uri)));
+      return out;
+    },
+    async clear(ownerKey, captureId) {
+      uploadBusy(captureId);
+      preparedUris.delete(captureId);
+      await clear.call(mod, ownerKey, captureId);
+    },
+  };
 }
