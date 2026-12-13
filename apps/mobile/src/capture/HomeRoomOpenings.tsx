@@ -143,7 +143,7 @@ const withEffectiveKind = (opening: ReviewOpening | undefined) => opening && { .
  * A 409 reloads the room. Linked openings (`connectedIds`) keep a door type; review edits change no door links unless
  * a later capture layout PUT ("Tekrar dene") rebuilds them from the saved openings (R4, Q5).
  */
-export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, placedSpaceIds, connectedIds, disabled, lockedNote, onClose }: {
+export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, placedSpaceIds, hideNeighbourHints, connectedIds, disabled, lockedNote, onClose }: {
   homeId: string;
   roomId: string;
   roomName: string;
@@ -152,6 +152,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   spaceId?: string;
   /** `placedSpaceIds` of the scan: unplaced rooms give and get no hints. */
   placedSpaceIds?: ReadonlySet<string>;
+  hideNeighbourHints?: boolean;
   connectedIds: readonly string[];
   /**
    * Edits locked (a layout PUT is running again, or the home and its links are not known): the list and plan stay
@@ -246,7 +247,7 @@ export function HomeRoomOpenings({ homeId, roomId, roomName, home, spaceId, plac
   const locked = disabled || saving;
   // P3-2f6f: doors of neighbouring rooms that may be missing here, against the live draft (so an added door clears
   // its hint at once). Spoken once per change.
-  const hints = loaded && !loadFailed ? neighbourDoorHints(home, spaceId, draft, placedSpaceIds) : [];
+  const hints = !hideNeighbourHints && loaded && !loadFailed ? neighbourDoorHints(home, spaceId, draft, placedSpaceIds) : [];
   const hintTexts = hints.map((hint) => t('capture.home.review.neighbourDoorHint', { room: hint.roomName, wall: hint.wallIndex + 1 }));
   // P3-2h §4: linked doors measured at two widths, against the live draft too (an applied action clears its card).
   const mismatches = loaded && !loadFailed ? widthMismatches(home, spaceId, draft, placedSpaceIds) : [];

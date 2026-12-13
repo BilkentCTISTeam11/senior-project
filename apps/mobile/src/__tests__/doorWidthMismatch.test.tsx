@@ -11,6 +11,7 @@ import { fetchReviewRoom, homeKey, saveRoomOpenings, useHome } from '../capture/
 import type * as HomeCaptureApi from '../capture/homeCapture.api';
 import { captureConnections, WIDTH_MISMATCH, type DoorSpace } from '../capture/homeDoors';
 import { buildReviewModel, widthMismatches } from '../capture/homeReview';
+import { SavedRoomOpenings } from '../capture/SavedRoomOpenings';
 import { HomeRoomOpenings } from '../capture/HomeRoomOpenings';
 import { useHomeCaptureStore, type HomeSessionView } from '../capture/homeUploader';
 import { reconcileToSpan, type CapturedOpening } from '../capture/openingEdits';
@@ -326,6 +327,37 @@ describe('the "Açıklıklar" sheet: width mismatch cards (P3-2h §4)', () => {
     await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
     return screen;
   };
+  const openSaved = async (width: number, otherWidth: number, placed = true, otherPlaced = true) => {
+    const living = [{ ...LIVING_OPENING, width }, LIVING_DOOR];
+    const home = fieldHome({ living, hall: [{ ...HALL_DOOR, width: otherWidth }, ...HALL_OTHERS] });
+    jest.mocked(useHome).mockReturnValue({ data: {
+      ...home, spaces: home.spaces.map(s => ({ ...s, placed: s.id === 'living' ? placed : otherPlaced })),
+    } } as never);
+    const detail = roomDetail('r-living', LIVING_POLYGON, 2.7225, living);
+    jest.mocked(fetchReviewRoom).mockResolvedValue(detail as never);
+    jest.mocked(saveRoomOpenings).mockResolvedValue(detail as never);
+    const screen = await wrapSheet(<SavedRoomOpenings homeId="home-1" roomId="r-living" roomName="Living room" spaceId="living" onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('capture-openings')).toBeTruthy());
+    return screen;
+  };
+
+  it('asks in My Rooms and saves the linked width on the existing door', async () => {
+    const screen = await openSaved(LIVING_OPENING.width, HALL_DOOR.width);
+    expect(screen.getByText(/Hangisi doğru/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('home-openings-width-mismatch-wall-0'));
+    await fireEvent.press(screen.getByTestId('home-openings-save'));
+    expect(saveRoomOpenings).toHaveBeenCalledWith('home-1', 'r-living',
+      expect.arrayContaining([expect.objectContaining({ id: LIVING_OPENING.id, width: expect.closeTo(HALL_DOOR.width, 2) })]),
+      expect.any(String));
+  });
+
+  it.each([
+    [1.05, 0.9, true, true], [1, 0.9, true, true], [1.3, 0.9, false, true], [1.3, 0.9, true, false],
+  ] as const)('skips small differences or unplaced rooms (%s, %s, %s, %s)', async (width, other, placed, otherPlaced) => {
+    const screen = await openSaved(width, other, placed, otherPlaced);
+    expect(screen.queryByTestId('home-openings-width-mismatch-0')).toBeNull();
+  });
+
   const disabledOf = (screen: Awaited<ReturnType<typeof open>>, testID: string) => screen.getByTestId(testID).props.accessibilityState.disabled;
 
   it('wide side: the card, "Dar olan doğru, yanları cam", the status, and Save with the kept id and new glazing', async () => {
