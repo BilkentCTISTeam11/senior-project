@@ -232,7 +232,8 @@ describe('client projects (PRO-V1-2)', () => {
     // Try to link the same home to a different project
     const res = await link(u, p2.id, home.homeId).expect(409);
     expect(res.body.code).toBe('HOME_IN_OTHER_PROJECT');
-    expect(res.body.projectName).toBe('First Project');
+    // B4: extra fields go under `details` per HttpExceptionFilter
+    expect(res.body.details.projectName).toBe('First Project');
   });
 
   it('read-only link: the client sees names and thumbnails, no contact data; revoke and expiry close it', async () => {
