@@ -34,12 +34,14 @@
     "@gltf-transform/core": "4.5.0",
     "@gltf-transform/extensions": "4.5.0",
     "@gltf-transform/functions": "4.5.0",
+    "@keyif/catalog-manifest": "workspace:*",
     "@keyif/jobs": "workspace:*",
     "@keyif/photo-model": "workspace:*",
     "@keyif/scene-engine": "workspace:*",
     "@keyif/scene-schema": "workspace:*",
     "bullmq": "6.3.4",
     "dotenv": "17.4.2",
+    "draco3dgltf": "1.5.9",
     "hash-wasm": "4.12.0",
     "ioredis": "6.0.0",
     "meshoptimizer": "1.2.0",
@@ -48,8 +50,7 @@
     "pg": "8.23.0",
     "pino": "10.3.1",
     "sharp": "0.35.4",
-    "zod": "4.6.1",
-    "@keyif/catalog-manifest": "workspace:*"
+    "zod": "4.6.1"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",

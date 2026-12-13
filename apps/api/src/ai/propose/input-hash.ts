@@ -1,3 +1,4 @@
+import { DEFAULT_AI_MODE } from '../../billing/catalogue';
 import { createHash } from 'node:crypto';
 
 /** JSON with object keys sorted at every depth; `undefined` members are dropped like `JSON.stringify` does. */
@@ -14,6 +15,8 @@ export function canonicalJson(value: unknown): string {
 }
 
 export interface ProposalHashInput {
+  /** AI-24: ordered SHA-256 digests of re-encoded images; never image bytes/base64. */
+  imageDigests?: readonly string[];
   designId: string;
   baseVersion: number;
   /** The scene the client sent, or null when the request means "the saved scene". */
@@ -28,6 +31,17 @@ export interface ProposalHashInput {
   locale?: 'tr' | 'en';
   /** AI-20a: existing-item suggestions; on (the default) hashes exactly as before, so earlier receipts still replay. */
   existingSuggestions?: boolean;
+  /** AI-29: a non-default seating intent (flag on, rearrange); absent or auto hashes exactly as before. */
+  seatingIntent?: 'auto' | 'tv' | 'conversation';
+  /** AI-29: a targeted rearrange (the items that may move); absent hashes exactly as before. */
+  moveItemIds?: readonly string[];
+  /** AI-29: the fixed item a targeted move goes next to; absent hashes exactly as before. */
+  moveReferenceItemId?: string;
+  /**
+   * S6 §4.4: the AI mode sets the credit price, so a replay can never return a proposal charged at another price. The default
+   * (`auto`, also what an omitted field means) hashes exactly as before, so pre-S6 receipts still replay.
+   */
+  aiMode?: string;
 }
 
 /**
@@ -35,8 +49,10 @@ export interface ProposalHashInput {
  * not an input (every save, autosave included, increments it), so a lost-response retry after an autosave still replays.
  */
 export function proposalInputHash(input: ProposalHashInput): string {
+  if (input.imageDigests?.some((digest) => !/^[a-f0-9]{64}$/.test(digest))) throw new Error('Invalid image digest');
   const body = {
     v: 2,
+    ...(input.imageDigests?.length ? { imageDigests: [...input.imageDigests] } : {}),
     designId: input.designId,
     baseVersion: input.baseVersion,
     scene: input.scene ?? null,
@@ -47,6 +63,10 @@ export function proposalInputHash(input: ProposalHashInput): string {
     pinned: [...input.pinned].sort(),
     ...(input.locale && input.locale !== 'tr' ? { locale: input.locale } : {}),
     ...(input.existingSuggestions === false ? { existingSuggestions: false } : {}),
+    ...(input.seatingIntent && input.seatingIntent !== 'auto' ? { seatingIntent: input.seatingIntent } : {}),
+    ...(input.moveItemIds?.length ? { moveItemIds: [...input.moveItemIds].sort() } : {}),
+    ...(input.moveItemIds?.length && input.moveReferenceItemId ? { moveReferenceItemId: input.moveReferenceItemId } : {}),
+    ...(input.aiMode && input.aiMode !== DEFAULT_AI_MODE ? { aiMode: input.aiMode } : {}),
   };
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }

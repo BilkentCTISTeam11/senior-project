@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useTranslation } from 'react-i18next';
 import { countedPlacements } from '@keyif/scene-engine';
-import { BrickWall, ChevronLeft } from 'lucide-react';
+import { BrickWall, ChefHat, ChevronLeft, Shirt } from 'lucide-react';
 import { formatPrice, type ProductCard, useInfiniteProducts } from '../../catalog/catalog.api';
 import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api';
 import { Chip, ChipRow } from '../../components/ui/Chip';
@@ -11,6 +11,7 @@ import { useMe } from '../../auth/auth.api';
 import { type FamilySwatch, isPickerMember, trAblativeSuffix } from '../../catalog/family';
 import { cn } from '../../lib/cn';
 import { type EditorProduct, fetchFamily, fetchProductsBatch } from '../editor.api';
+import { prefetchBeddingFamily, prefetchGuestFamilies } from '../beddingPrefetch';
 import { capturedReplaceRefusal, useEditorStore } from '../editor.store';
 import { cardAcceptedBy, hostCategoryScope, onTopReasonKey } from '../guests';
 import { type CatalogNav, catalogEntryKey, catalogQueryKey, readCatalogNav, writeCatalogNav } from '../catalogMemory';
@@ -20,6 +21,12 @@ import { rememberModularSlug } from './ModularSheet';
 import { LoadMoreFooter, useLoadMore } from './LoadMoreFooter';
 import { Sheet } from './Sheet';
 import { useCatalogScrollMemory } from './useCatalogScrollMemory';
+import { DisplayOnlyBadge } from '../../components/catalog/DisplayOnlyBadge';
+
+/** The catalogue's kitchen root (seed `mutfak`): its top shows the "Mutfak tasarla" card. */
+const KITCHEN_BRANCH = 'mutfak';
+/** CV3-09 §7.1: "Dolap tasarla" sits at the top of the storage branch. */
+const STORAGE_BRANCH = 'depolama';
 
 interface Props {
   onClose: () => void;
@@ -185,7 +192,16 @@ export function CatalogSheet({
     mountable: mountable || undefined,
     pageSize: 40,
   };
-  const products = useInfiniteProducts(query, { ...CATALOG_CACHE, enabled: !showSimilar && !branchPending });
+  // MOD-8: the add list (where MOD-4 offers the configurator) shows one card per modular series; replace, add-on-top and the
+  // "similar" view keep single modules.
+  const collapseSeries = mode === 'add' && !addingOnTop;
+  const products = useInfiniteProducts(query, {
+    ...CATALOG_CACHE,
+    enabled: !showSimilar && !branchPending,
+    collapseSeries,
+  });
+  const kitchenEnabled = useEditorStore((s) => s.customFurnitureEnabled && !s.readOnly);
+  const storageEnabled = useEditorStore((s) => s.customFurnitureEnabled && s.customStorageEnabled && !s.readOnly);
   const addItem = useEditorStore((s) => s.addItem);
   const addCurtainToLayer = useEditorStore((s) => s.addCurtainToLayer);
   const layerCount = useEditorStore((s) => s.scene?.curtainRails?.find((r) => r.id === layer?.railId)?.layers?.length ?? 1);
@@ -308,10 +324,16 @@ export function CatalogSheet({
     try {
       if (!plain && mode === 'add' && !addingOnTop && modular && useEditorStore.getState().modularEnabled) {
         rememberModularSlug({ id: modular.systemId, slug: modular.slug });
-        setModularChoice({ productId, slug: modular.slug });
+        // MOD-8: a series card stands for the whole system: it opens the configurator directly (no single/configure choice).
+        if (modular.series) useEditorStore.getState().openModularSheet({ mode: 'new', systemSlug: modular.slug });
+        else setModularChoice({ productId, slug: modular.slug });
         return;
       }
       const [full] = await fetchProductsBatch([productId]);
+      // Task 66-D: a bedding product's size family is read before the store picks the member that fits (a failed read places the chosen one).
+      await prefetchBeddingFamily(full);
+      // …and so are the size families of the bedding on a bed that is being replaced (its guests swap to the new bed's sizes).
+      if (mode === 'replace' && replaceTarget?.kind === 'item') await prefetchGuestFamilies(replaceTarget.id);
       // Re-check after fetching: another placement may have happened while the request was pending.
       const latest = useEditorStore.getState();
       if (replaceTarget?.kind === 'captured' && !latest.room?.capturedObjects.some((object) => object.id === replaceTarget.id)) {
@@ -392,81 +414,98 @@ export function CatalogSheet({
     }
   };
 
-  const renderCard = (p: ProductCard) => (
-    <div
-      key={p.id}
-      data-product-id={p.id}
-      className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
-    >
-      <button
-        type="button"
-        disabled={atLimit || adding === p.id}
-        onClick={() => void add(p.id, false, p.modular ?? null)}
-        className="flex flex-col text-left disabled:opacity-50"
+  const renderCard = (p: ProductCard) => {
+    // MOD-8: a series card shows the system name, its module count and the lowest module price; no family swatches.
+    const series = p.modular?.series ?? null;
+    return (
+      <div
+        key={p.id}
+        data-product-id={p.id}
+        className="flex flex-col overflow-hidden rounded-xl bg-white ring-1 ring-ink-200 transition-shadow hover:ring-emerald-500"
       >
-        <div className="relative aspect-[4/3] bg-ink-100">
-          {p.thumbnailUrl && (
-            <img
-              src={p.thumbnailUrl}
-              alt=""
-              className="size-full object-cover"
-              loading="lazy"
-            />
-          )}
-          <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
-            {p.has3d && (
-              <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
-                3D
-              </span>
+        <button
+          type="button"
+          disabled={atLimit || adding === p.id}
+          onClick={() => void add(p.id, false, p.modular ?? null)}
+          className="flex flex-col text-left disabled:opacity-50"
+        >
+          <div className="relative aspect-[4/3] bg-ink-100">
+            {p.thumbnailUrl && (
+              <img
+                src={p.thumbnailUrl}
+                alt=""
+                className="size-full object-cover"
+                loading="lazy"
+              />
             )}
-            {p.anchorType === 'SURFACE' && (
-              <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
-                {t('catalog.surfaceBadge')}
-              </span>
-            )}
-            {p.mountable && (
-              <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                <BrickWall className="size-3" aria-hidden />
-                {t('catalog.mountableBadge')}
-              </span>
-            )}
-            {p.modular && modularEnabled && (
-              <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
-                {t('catalog.modularBadge')}
+            <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
+              {p.has3d && (
+                <span className="rounded-md bg-ink-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-ink-50">
+                  3D
+                </span>
+              )}
+              {p.anchorType === 'SURFACE' && (
+                <span className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px]">
+                  {t('catalog.surfaceBadge')}
+                </span>
+              )}
+              {p.mountable && (
+                <span className="flex items-center gap-1 rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  <BrickWall className="size-3" aria-hidden />
+                  {t('catalog.mountableBadge')}
+                </span>
+              )}
+              {p.modular && modularEnabled && (
+                <span data-testid="card-modular-badge" className="rounded-md bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink-700">
+                  {t('catalog.modularBadge')}
+                </span>
+              )}
+            </div>
+            {p.bundleItemCount > 0 && (
+              <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {t('catalog.bundleBadge', { count: p.bundleItemCount })}
               </span>
             )}
           </div>
-          {p.bundleItemCount > 0 && (
-            <span className="absolute left-1.5 top-1.5 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-              {t('catalog.bundleBadge', { count: p.bundleItemCount })}
-            </span>
-          )}
-        </div>
-        <div className="p-2">
-          <p className="line-clamp-2 text-[13px] font-medium leading-snug">{p.name}</p>
-          <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
-          <p className="mt-1 text-[13px] font-semibold">
-            {p.family && p.family.priceMin < p.family.priceMax
-              ? t('catalog.family.priceFrom', {
-                  price: formatPrice(p.family.priceMin, p.currency),
-                  suffix: trAblativeSuffix(p.family.priceMin),
-                })
-              : formatPrice(p.price, p.currency)}
-          </p>
-          <p className="text-[11px] text-ink-500">
-            {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)}{' '}
-            cm
-          </p>
-        </div>
-      </button>
-      <CatalogSwatches
-        card={p}
-        disabled={atLimit}
-        busyId={adding}
-        onPick={(swatch) => void add(swatch.productId)}
-      />
-    </div>
-  );
+          <div className="p-2">
+            <p className="line-clamp-2 text-[13px] font-medium leading-snug">{series ? p.modular!.name : p.name}</p>
+            <p className="truncate text-xs text-ink-500">{p.vendor.companyName}</p>
+            <p className="mt-1 text-[13px] font-semibold">
+              {series
+                ? t('catalog.series.modulesFrom', {
+                    price: formatPrice(series.priceMin, series.currency),
+                    suffix: trAblativeSuffix(series.priceMin),
+                  })
+                : p.family && p.family.priceMin < p.family.priceMax
+                ? t('catalog.family.priceFrom', {
+                    price: formatPrice(p.family.priceMin, p.currency),
+                    suffix: trAblativeSuffix(p.family.priceMin),
+                  })
+                : formatPrice(p.price, p.currency)}
+            </p>
+            {p.displayOnly && <DisplayOnlyBadge />}
+            <p className="text-[11px] text-ink-500" data-testid={series ? 'card-series-modules' : undefined}>
+              {series ? (
+                t('catalog.series.modules', { count: series.moduleCount })
+              ) : (
+                <>
+                  {Math.round(p.width * 100)}×{Math.round(p.depth * 100)}×{Math.round(p.height * 100)} cm
+                </>
+              )}
+            </p>
+          </div>
+        </button>
+        {!series && (
+          <CatalogSwatches
+            card={p}
+            disabled={atLimit}
+            busyId={adding}
+            onPick={(swatch) => void add(swatch.productId)}
+          />
+        )}
+      </div>
+    );
+  };
 
   const views = ['similar', 'all'] as const;
   const choice = modularChoice && (
@@ -599,6 +638,36 @@ export function CatalogSheet({
             {t('catalog.mountable')}
           </Chip>
         </div>
+      )}
+      {mode === 'add' && kitchenEnabled && path[0]?.slug === KITCHEN_BRANCH && (
+        // CV3-05a OD1: "Mutfak tasarla" at the top of the Mutfak branch opens the Mutfak tool.
+        <button
+          type="button"
+          data-testid="kitchen-design-card"
+          onClick={() => useEditorStore.getState().openSheet('kitchen')}
+          className="mb-3 flex w-full items-center gap-3 rounded-xl bg-emerald-50 p-3 text-left ring-1 ring-emerald-500 hover:bg-emerald-100"
+        >
+          <ChefHat className="size-6 shrink-0 text-emerald-700" aria-hidden />
+          <span>
+            <span className="block text-sm font-semibold text-ink-950">{t('editor.kitchen.card.title')}</span>
+            <span className="block text-xs text-ink-700">{t('editor.kitchen.card.body')}</span>
+          </span>
+        </button>
+      )}
+      {mode === 'add' && storageEnabled && path[0]?.slug === STORAGE_BRANCH && (
+        // CV3-09h: "Dolap tasarla" at the top of the Depolama branch opens the storage tool (wardrobe first; the setup step offers the rest).
+        <button
+          type="button"
+          data-testid="storage-design-card"
+          onClick={() => useEditorStore.getState().openStorageTool('wardrobe-hinged')}
+          className="mb-3 flex w-full items-center gap-3 rounded-xl bg-emerald-50 p-3 text-left ring-1 ring-emerald-500 hover:bg-emerald-100"
+        >
+          <Shirt className="size-6 shrink-0 text-emerald-700" aria-hidden />
+          <span>
+            <span className="block text-sm font-semibold text-ink-950">{t('editor.storage.card.title')}</span>
+            <span className="block text-xs text-ink-700">{t('editor.storage.card.body')}</span>
+          </span>
+        </button>
       )}
       <p className="mb-3 text-xs text-ink-500">
         {limit === null

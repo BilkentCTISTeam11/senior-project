@@ -4,7 +4,7 @@ import type { AppConfigService } from '../config/app-config.service';
 
 const signed = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => 'signed'));
 vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: signed }));
-const config = { s3: { endpoint: 'http://localhost:9000', region: 'test', bucket: 'public', publicUrl: 'https://cdn.invalid', accessKeyId: 'test', secretAccessKey: 'test', forcePathStyle: true }, corsOrigins: [] } as unknown as AppConfigService;
+const config = { s3: { endpoint: 'http://localhost:9000', region: 'test', bucket: 'public', publicUrl: 'https://cdn.invalid', accessKeyId: 'test', secretAccessKey: 'test', forcePathStyle: true }, corsOrigins: [], assetCorsOrigins: [] } as unknown as AppConfigService;
 const key = `review/scan-repair/asset/before/${'a'.repeat(64)}-front.png`;
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe('AI-08 private preview signing', () => {
@@ -46,5 +46,23 @@ describe('M9-3W purge helpers', () => {
     const service = make(() => { throw new Error('down'); });
     await expect(service.deleteStrict('gen/a/b.glb')).rejects.toThrow('down');
     await expect(service.delete('gen/a/b.glb')).resolves.toBeUndefined();
+  });
+});
+
+describe('subdomains P3b: the bucket CORS rule', () => {
+  it('writes the asset origins (ASSET_CORS_ORIGINS, or CORS_ORIGINS while unset), not the API list', async () => {
+    const origins = ['https://renoda.app', 'https://m.renoda.app', 'https://partner.renoda.app', 'https://admin.renoda.app'];
+    const service = new StorageService({ ...config, corsOrigins: ['https://renoda.app'], assetCorsOrigins: origins } as unknown as AppConfigService);
+    const sent: { constructor: { name: string }; input: Record<string, unknown> }[] = [];
+    vi.spyOn(service.client, 'send').mockImplementation((async (cmd: (typeof sent)[number]) => {
+      sent.push(cmd);
+      return {};
+    }) as never);
+    await service.onModuleInit();
+    const cors = sent.find((c) => c.constructor.name === 'PutBucketCorsCommand');
+    expect(cors?.input).toMatchObject({
+      Bucket: 'public',
+      CORSConfiguration: { CORSRules: [{ AllowedOrigins: origins, AllowedMethods: ['GET', 'HEAD'] }] },
+    });
   });
 });

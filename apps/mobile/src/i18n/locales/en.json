@@ -1,4 +1,66 @@
 {
+  "appLock": {
+    "title": "Renoda is locked",
+    "body": "Confirm it is you to open the admin or store account on this phone.",
+    "prompt": "Unlock Renoda",
+    "cancel": "Cancel",
+    "unlock": "Unlock",
+    "signOut": "Sign out"
+  },
+  "stepUp": {
+    "title": "Confirm it is you",
+    "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
+    "passwordIntro": "This is a sensitive action. Enter your password to continue.",
+    "codeLabel": "Code",
+    "passwordLabel": "Password",
+    "confirm": "Confirm",
+    "window": "You will not be asked again for the next five minutes.",
+    "errors": {
+      "STEP_UP_CODE_INVALID": "That code is not right.",
+      "STEP_UP_PASSWORD_INVALID": "That password is not right.",
+      "STEP_UP_TOO_MANY_ATTEMPTS": "Too many wrong attempts. Wait a few minutes and try again.",
+      "generic": "The check did not go through. Try again."
+    }
+  },
+  "area": {
+    "INDOOR": "Indoor",
+    "OUTDOOR": "Outdoor",
+    "CIRCULATION": "Stairs and circulation",
+    "GARDEN": "Garden",
+    "stairHall": "Stair hall",
+    "other": "Other",
+    "room": "Room",
+    "invalid": "Invalid room, area unavailable",
+    "unplaced": "Unplaced, excluded from the total",
+    "nested": "Overlapping, excluded from the total",
+    "overlapArea": "Overlap of {{n}} m² counted once",
+    "overlap": "Overlapping",
+    "stairs": "Stair opening of {{n}} m² counted downstairs",
+    "gallery": "Double-height opening of {{n}} m² counted downstairs",
+    "tall": "Double height",
+    "minimumArea": "{{type}} below the PAİY 29 minimum area of {{n}} m²",
+    "minimumSide": "{{type}} below the PAİY 29 minimum short side of {{n}} m",
+    "total": "Total ({{placed}}/{{rooms}} rooms placed)",
+    "outside": "Outdoor areas are excluded from the total.",
+    "garden": "The garden is excluded from the total.",
+    "net": "All areas are net areas from the scan. Gross areas are not provided.",
+    "deduct": "Overlapping areas are counted once ({{n}} m² deducted).",
+    "notice": "Draft based on a scan. This unsigned, unapproved draft is neither a measured survey, an architectural project nor a permit. It cannot be used for official purposes (occupancy, permits, renovations, title deeds, condominium registration, insurance or sales). Verify all dimensions and areas. Areas are not official title deed or occupancy figures.",
+    "tolerance": "Tolerance has not been verified.",
+    "netLabel": "net area from the scan",
+    "unknown": "unknown",
+    "columns": [
+      "No",
+      "Room",
+      "Type",
+      "Floor",
+      "Net m²",
+      "Net height (m)",
+      "Short side (m)",
+      "Below 1.80 m (m²)",
+      "Note"
+    ]
+  },
   "roomType": {
     "LIVING": "Living room",
     "DINING": "Dining room",
@@ -17,7 +79,10 @@
     "GYM": "Gym",
     "CLINIC": "Clinic/Care",
     "SCHOOL": "School",
-    "WAREHOUSE": "Warehouse"
+    "WAREHOUSE": "Warehouse",
+    "ENTRANCE": "Entrance",
+    "TERRACE": "Terrace",
+    "GARDEN": "Garden"
   },
   "roleShell": {
     "goToOverview": "Go to overview",
@@ -123,6 +188,10 @@
     "district": "District"
   },
   "gate": {
+    "cart": {
+      "title": "Sign in to add items to your cart",
+      "body": "Your cart is saved to your account."
+    },
     "rooms": {
       "title": "My Rooms needs an account",
       "body": "Sign in to create and save rooms. You can still browse products."
@@ -168,17 +237,29 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
     "credits": "Licences and credits"
   },
+  "planNames": {
+    "user_free": "Free",
+    "user_plus_monthly": "Plus (Monthly)",
+    "user_plus_annual": "Plus (Annual)",
+    "user_pro_monthly": "Pro (Monthly)",
+    "user_pro_annual": "Pro (Annual)",
+    "user_studio_monthly": "Studio (Monthly)",
+    "user_studio_annual": "Studio (Annual)",
+    "user_premium_monthly": "Plus (Monthly)",
+    "user_premium_annual": "Plus (Annual)"
+  },
   "plans": {
     "title": "Choose your plan",
-    "limitTitle": "You've hit a limit on the free plan",
+    "limitTitle": "You’ve reached a plan limit",
+    "limitUsage": "Usage: {{used}} / {{limit}}",
     "chooseTitle": "Pick the plan that fits you",
-    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -187,19 +268,46 @@
     "choose": "Choose {{name}}",
     "stayFree": "Stay on Free",
     "switched": "Plan updated.",
-    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "capabilityNote": "Room scanning requires a LiDAR-capable iOS device.",
     "f": {
-      "rooms_one": "{{n}} home or single room (up to 30 rooms per home)",
-      "rooms_other": "{{n}} homes or single rooms (up to 30 rooms per home)",
-      "designs_one": "{{n}} design",
-      "designs_other": "{{n}} designs",
-      "configurator": "Configurator & templates",
-      "capture": "Room capture with LiDAR (Class A devices)",
-      "ai": "AI design assistant",
-      "placements_one": "{{n}} placement per design",
-      "placements_other": "{{n}} placements per design"
+      "credits": "{{n}} credits per month",
+      "rooms": "Room limit: {{n}}",
+      "placements": "Placements per room: {{n}}",
+      "totalPlacements": "Total placements: {{n}}",
+      "modes": "AI modes: {{modes}}",
+      "capture": "LiDAR room scanning"
     },
-    "select": "Select"
+    "select": "Select",
+    "billingPeriod": "Period shown for plan limits",
+    "limitsForPeriod": "Limits shown: {{period}}",
+    "period": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "tiers": {
+      "user_free": "Free",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Coming soon",
+    "downgrade": "Switch to Free",
+    "confirmDowngrade": "Switch to the Free plan?",
+    "creditCosts": "Credits per action",
+    "creditJob": "Action",
+    "unavailable": "Unavailable",
+    "mode": {
+      "fast": "Fast",
+      "auto": "Automatic",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "job": {
+      "room_design": "Room design",
+      "product_suggestion": "Product suggestion",
+      "chat_message": "Chat message",
+      "realistic_image": "Realistic image"
+    }
   },
   "common": {
     "loading": "Loading…",
@@ -226,6 +334,8 @@
   "catalog": {
     "indicative": "Estimate",
     "indicativeHint": "Estimated price; ask the vendor for a quote.",
+    "displayOnly": "Display product · not for sale",
+    "displayOnlyHint": "This product is only for showing in designs; it cannot be bought, quoted or messaged about.",
     "searchPlaceholder": "Search products, vendors, materials",
     "all": "All",
     "empty": "No products for this selection.",
@@ -242,6 +352,9 @@
     },
     "variants": "Options",
     "standard": "Standard",
+    "addToCart": "Add to cart",
+    "addedToCart": "Added to cart.",
+    "addToCartError": "Could not add this item. Try again.",
     "variantsNote": "Dimensions are the same across all options.",
     "description": "Description",
     "materials": "Material",
@@ -432,7 +545,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your rooms. Delete a room or compare plans to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters.",
         "NETWORK_ERROR": "Could not reach the server. Check your connection and try again.",
         "generic": "Something went wrong. Try again in a little while."
@@ -471,7 +584,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} homes or single rooms used",
+      "quota": "{{used}} / {{limit}} rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -626,13 +739,97 @@
       "days": "{{count}} d ago"
     }
   },
+  "buildings": {
+    "entry": {
+      "title": "My buildings",
+      "summary_one": "{{count}} building",
+      "summary_other": "{{count}} buildings",
+      "label_one": "My buildings, {{count}} building",
+      "label_other": "My buildings, {{count}} buildings"
+    },
+    "listTitle": "My buildings",
+    "screenTitle": "Building",
+    "empty": "No buildings yet",
+    "unavailable": "Buildings are not available on this server yet.",
+    "emptyBody": "You can create buildings on the web.",
+    "loadError": "The building could not be loaded. Check your connection and try again.",
+    "notFound": "Building not found. It may have been deleted, or you may not have access.",
+    "levels_one": "{{count}} level",
+    "levels_other": "{{count}} levels",
+    "units_one": "{{count}} unit",
+    "units_other": "{{count}} units",
+    "unitsTitle": "Units",
+    "unitsEmpty": "This building has no units yet.",
+    "unit": {
+      "unnamed": "Unnamed unit",
+      "number": "No. {{no}}",
+      "estimate": "{{label}} (estimate)",
+      "warnings_one": "{{count}} warning",
+      "warnings_other": "{{count}} warnings",
+      "openHint": "Opens the home"
+    },
+    "kind": {
+      "FLAT": "Flat",
+      "SHOP": "Shop",
+      "OFFICE": "Office",
+      "STORAGE": "Storage",
+      "PARKING": "Parking",
+      "COMMON": "Common area",
+      "TECHNICAL": "Technical",
+      "OTHER": "Other"
+    }
+  },
   "homes": {
+    "designs": {
+      "title": "Home designs",
+      "none": "No home designs in this home yet. Give it a name and create one.",
+      "loadError": "Could not load the home designs.",
+      "namePlaceholder": "Design name (e.g. Summer)",
+      "adopt": "Take the rooms' latest designs into this set",
+      "create": "New home design",
+      "rename": "Rename",
+      "renameNamed": "Rename {{name}}",
+      "deleteNamed": "Delete {{name}}",
+      "deleteConfirm": "Delete “{{name}}”? All its room designs are deleted too. This cannot be undone.",
+      "design": "Design",
+      "designNamed": "Design {{name}}",
+      "unnamedRoom": "Room",
+      "noDesign": "No design yet",
+      "items_one": "Has a design · {{count}} item",
+      "items_other": "Has a design · {{count}} items",
+      "costShow": "Show cost",
+      "costHide": "Hide cost",
+      "costError": "Could not load the cost.",
+      "total": "Total: {{total}}",
+      "subtotal": "Subtotal",
+      "quantity": "{{count}} pcs",
+      "inRooms": "Rooms: {{rooms}}",
+      "inquiryOn": "Inquiries can be sent",
+      "inquiryOff": "The vendor is not taking inquiries right now",
+      "inquiryNote": "Inquiries are sent to a vendor from each room's own design.",
+      "configured": "Custom-size modules for a quote (no price)",
+      "configuredSize": "{{width}} × {{height}} × {{depth}} cm",
+      "runs": "Kitchen worktop and plinths for a quote (no price)",
+      "runKind": {
+        "BASE": "Base cabinet run",
+        "WALL": "Wall cabinet run",
+        "OTHER": "Kitchen run"
+      },
+      "unpriced_one": "{{count}} item has no price and is not in the total.",
+      "unpriced_other": "{{count}} items have no price and are not in the total.",
+      "error": {
+        "quota": "Your design allowance is used up. Upgrade your plan or delete an old design for a new home design.",
+        "limit": "A home can have at most 5 home designs. Delete one for a new one.",
+        "gone": "This home design or room no longer exists. The list was refreshed.",
+        "generic": "That did not work. Check your connection and try again."
+      }
+    },
     "netArea": "{{area}} m² (net area from scan)",
     "areaTable": {
       "title": "Area table",
       "expand": "Expand the table",
       "collapse": "Collapse the table",
-      "caption": "Areas are shown as {{label}} (net area from the scan).",
+      "caption": "Areas are shown as {{label}}.",
       "subtotal": "subtotal"
     },
     "overlap": {
@@ -644,6 +841,71 @@
       "deleteConfirm": "Delete {{name}}?",
       "deleted": "{{name}} deleted"
     },
+    "merge": {
+      "action": "Make one room",
+      "nested": "{{b}} was scanned inside {{a}}. Make one room and keep “{{b}}” as a zone?",
+      "partial": "{{b}} partly overlaps {{a}}. Make them one room?",
+      "title": "Make one room?",
+      "confirm": "Make one room",
+      "changed": "The home changed, try again",
+      "refreshed": "The home changed meanwhile; the summary was refreshed. Check it again before confirming.",
+      "done": "Made one room: {{a}} (“{{b}}” zone).",
+      "doneNoZone": "Made one room: {{a}}.",
+      "fitHint": "Press “Fit to space” in the stair editor.",
+      "zoneSkipped": {
+        "TOO_SMALL": "the zone would be under 2 m²",
+        "TOO_NARROW": "the zone would be narrower than 1.2 m",
+        "NOT_ONE_PIECE": "the zone is not one piece",
+        "ZONE_LIMIT": "the room already has the most zones it can hold",
+        "INVALID": "the zone is not valid"
+      },
+      "lines": {
+        "zone": "{{b}} is removed; {{a}} gets a “{{zone}}” zone ({{area}} m²).",
+        "noZone": "{{b}} is removed. No zone is created: {{reason}}.",
+        "ceiling": "The ceiling takes {{a}}'s height: {{to}} m ({{b}}: {{from}} m).",
+        "floorDelta": "Floor difference {{cm}} cm: the rise of the stair joined to this room changes by {{cm}} cm.",
+        "movedObjects_one": "{{count}} object moves into {{a}}.",
+        "movedObjects_other": "{{count}} objects move into {{a}}.",
+        "movedStructures_one": "{{count}} structure moves into {{a}}.",
+        "movedStructures_other": "{{count}} structures move into {{a}}.",
+        "movedOpenings_one": "{{count}} door or window moves onto a wall of {{a}}.",
+        "movedOpenings_other": "{{count}} doors or windows move onto walls of {{a}}.",
+        "droppedOpenings_one": "{{count}} door or window cannot move and is deleted.",
+        "droppedOpenings_other": "{{count}} doors or windows cannot move and are deleted.",
+        "droppedStructures_one": "{{count}} structure lies outside {{a}} and is deleted.",
+        "droppedStructures_other": "{{count}} structures lie outside {{a}} and are deleted.",
+        "duplicates_one": "{{count}} object seems to be scanned in both rooms; both are kept.",
+        "duplicates_other": "{{count}} objects seem to be scanned in both rooms; both are kept.",
+        "connectionsRemoved_one": "{{count}} connection is deleted.",
+        "connectionsRemoved_other": "{{count}} connections are deleted.",
+        "connectionsRepointed_one": "{{count}} connection moves to {{a}}.",
+        "connectionsRepointed_other": "{{count}} connections move to {{a}}.",
+        "union": "The two rooms merge into one room; the new area is {{area}} m².",
+        "unionEdges_one": "{{count}} wall changes",
+        "unionEdges_other": "{{count}} walls change",
+        "unionReattached_one": "{{count}} door/window moves to a new wall",
+        "unionReattached_other": "{{count}} doors/windows move to a new wall",
+        "unionDropped_one": "{{count}} door/window is removed",
+        "unionDropped_other": "{{count}} doors/windows are removed",
+        "unionColours_one": "{{count}} wall colour is lost",
+        "unionColours_other": "{{count}} wall colours are lost",
+        "irreversible": "This cannot be undone."
+      },
+      "refusal": {
+        "ROOM_HAS_DESIGN": "{{name}} has a design. Remove its items or delete the design first.",
+        "MERGE_FLOOR_MISMATCH": "The two floors differ by more than 30 cm; they cannot be merged.",
+        "MERGE_HAS_AREAS": "The room to be removed has a raised floor or ceiling area; these cannot move, so the rooms cannot be merged.",
+        "MERGE_NOT_NESTED": "These two rooms no longer look nested; the home may have changed.",
+        "MERGE_TOO_LARGE": "The merged room would be too large (at most 150 objects and 20 structures).",
+        "MERGE_TOO_LARGE_CORNERS": "The merged room would be too complex (more than 40 corners); it cannot be merged.",
+        "MERGE_KIND_MISMATCH": "An outdoor area and an indoor room cannot be merged.",
+        "MERGE_NOT_ONE_PIECE": "Merging would leave a hole or two pieces; these rooms cannot be merged.",
+        "MERGE_INVALID": "The merged room would not be valid, so nothing was merged and nothing changed.",
+        "STAIR_ROOM_NOT_ELIGIBLE": "A stair starts in this room; mark the larger room as a stair room first.",
+        "OPENING_ABOVE_CEILING": "A door or window to move is taller than the larger room's ceiling; they cannot be merged.",
+        "OTHER": "Could not merge; nothing changed."
+      }
+    },
     "plan": {
       "stairProjectionLegend": "Dashed line: projection of the stairs from the floor below.",
       "stairWellLegend": "Floor opening: derived from the stair model; it is not a scanned wall opening.",
@@ -654,10 +916,76 @@
       "labelStairs_other": ", {{count}} staircases",
       "stairUp": "Up",
       "stairDown": "Down",
+      "void": "VOID",
       "hint": "Use the list of rooms below to open a room.",
       "levels": "Floors",
       "notPlaced": "Not placed",
       "empty": "No rooms to draw on this floor."
+    },
+    "block": {
+      "cardTitle_one": "{{count}} new room is waiting to be placed",
+      "cardTitle_other": "{{count}} new rooms are waiting to be placed",
+      "cardHint": "This scan has not been placed in the home yet. The rooms are correctly positioned relative to each other; you take the block from beside the plan and put it where it belongs.",
+      "scanRunning": "The scan is still running. You can place it after \"Finish home\".",
+      "place": "Place",
+      "title": "Place the scan",
+      "banner": "The rooms of the new scan move and turn as one piece; their positions relative to each other do not change. Old rooms stay where they are.",
+      "hint": "Drag the block or use the buttons.",
+      "markClear": "No overlap with the old rooms.",
+      "align": {
+        "blockName": "New rooms",
+        "alreadyAligned": "The new rooms already sit against the walls.",
+        "noWall": "No shared wall or door with the rooms of the home was found.",
+        "tooFar": "The shift or turn is too large: move and turn the block closer by hand.",
+        "overlaps": "The new rooms overlap a room of the home: separate the block by hand.",
+        "none": "No correction was found."
+      },
+      "markCrossings_one": "Overlap with the old rooms in {{count}} room pair.",
+      "markCrossings_other": "Overlap with the old rooms in {{count}} room pairs.",
+      "markOverlaps_one": "{{count}} room lies inside an old room.",
+      "markOverlaps_other": "{{count}} rooms lie inside an old room.",
+      "markCheckFailed": "The overlap could not be checked.",
+      "saved": "New rooms placed",
+      "savedLinked": "New rooms placed, door linked",
+      "savedLinkDropped": "New rooms placed. The door was not linked because the block moved off it.",
+      "linkFailed": "New rooms placed, but the door could not be linked.",
+      "linked": "Door linked",
+      "changed": "The home changed elsewhere and was reloaded. The pending scan may have changed; check it and place it again.",
+      "changedKept": "The home changed elsewhere and was reloaded. Your placement was kept; check it and save again.",
+      "linkTitle": "The door link could not be made",
+      "linkRetry": "Link the door",
+      "linkClose": "Close",
+      "linkError": {
+        "inUse": "One of these doors already belongs to another connection.",
+        "unknown": "One of the doors no longer exists.",
+        "changed": "The home changed; try again.",
+        "gone": "The room or the home was not found.",
+        "other": "The link could not be made; try again."
+      },
+      "door": {
+        "open": "Place by door",
+        "close": "Close place by door",
+        "help": "Pick a door of the old plan and a door of the new rooms; the block lands where the two doors face each other.",
+        "oldRooms": "Room of the old plan",
+        "newRooms": "New room",
+        "doors": "Door",
+        "noDoors": "No door to pick.",
+        "kind": {
+          "DOOR": "Door",
+          "OPENING": "Opening"
+        },
+        "row": "{{kind}} {{cm}} cm, wall {{wall}}",
+        "rowInner": "{{kind}} {{cm}} cm, interior wall",
+        "ok": "Door {{cm}} cm, offset {{shift}} cm. Wall gap about {{gap}} cm (estimate).",
+        "ambiguous": "Two placements are possible. Pick one.",
+        "candidate": "Option {{n}} (overlap {{area}} m²)",
+        "level": "These doors are on different floors. The block did not move.",
+        "width": "The door widths differ by {{cm}} cm; they cannot be the same door. The block did not move.",
+        "noMatch": "The doors do not match. Place the block by hand.",
+        "linkNote": "On save these two doors will be linked.",
+        "clear": "Change door",
+        "manual": "Place by hand"
+      }
     },
     "placement": {
       "enter": "Adjust placement",
@@ -1415,6 +1743,8 @@
     "discard": "Discard",
     "retryAvailable": "Message not sent. You can retry it now.",
     "inquiryDisabled": "This vendor is not taking product inquiries right now.",
+    "displayOnly": "This is a display product and not for sale, so no question or quote request can be sent.",
+    "vendorDisplayOnly": "This vendor only shows display products and does not take messages or quote requests.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "vendorSkipped": "{{name}} does not accept messages right now and is skipped."
   },
@@ -1434,6 +1764,23 @@
     "repeat": "New password (repeat)",
     "save": "Save password",
     "mismatch": "Passwords do not match."
+  },
+  "consentHistory": {
+    "title": "Consent history",
+    "active": "Active",
+    "granted": "Granted on {{date}}",
+    "withdrawn": "Withdrawn on {{date}}",
+    "types": {
+      "PRIVACY": "Privacy",
+      "CAPTURE": "Room scan",
+      "CAMERA": "Camera",
+      "MARKETING": "Marketing",
+      "OBJECT_CAPTURE": "Object scan",
+      "DETECTOR": "Object recognition",
+      "OBJECT_PHOTOS": "Object photos",
+      "OBJECT_PHOTOS_GEN": "3D generation from photos",
+      "TRAINING": "Model training"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -1500,7 +1847,7 @@
     "passwordUnchanged": "Choose a different new password.",
     "passwordChanged": "Your password was changed. You were signed out on your other devices.",
     "languageHint": "Choose the language used throughout the app.",
-    "quotaNotification": "You have used {{used}} of {{limit}} homes or single rooms",
+    "quotaNotification": "You have used {{used}} of {{limit}} rooms",
     "notificationsEmptyBody": "Account updates will appear here."
   },
   "mobile": {
@@ -1670,7 +2017,9 @@
     "planNames": {
       "vendor_free": "Vendor Starter",
       "vendor_pro_monthly": "Vendor Pro (Monthly)",
-      "vendor_pro_annual": "Vendor Pro (Annual)"
+      "vendor_pro_annual": "Vendor Pro (Annual)",
+      "vendor_business_monthly": "Vendor Business (Monthly)",
+      "vendor_business_annual": "Vendor Business (Annual)"
     },
     "banner": {
       "APPROVED": "Your account is approved — you can publish your products.",
@@ -1686,7 +2035,9 @@
       "plan": "Plan",
       "noLocations": "No store location added yet.",
       "locationActive": "Active on map",
-      "locationMissing": "Location missing"
+      "locationMissing": "Location missing",
+      "scanCredits": "Scan credits",
+      "scanCreditsValue": "{{balance}} credits ({{monthly}} a month)"
     },
     "nextSteps": {
       "title": "Next steps",
@@ -1815,6 +2166,8 @@
         "laundry": "Laundry",
         "corridor": "Corridor / Hall",
         "stairs": "Stairs",
+        "entrance": "Entrance",
+        "terrace": "Terrace",
         "balcony": "Balcony",
         "storage": "Storage",
         "other": "Other"
@@ -1976,7 +2329,7 @@
         "conflictApply": "Leave out and send",
         "conflictHint": "This scan seems to belong to another account; it cannot be retried.",
         "paused": {
-          "quota": "Your plan's home or single room limit is reached; the remaining rooms wait on this phone.",
+          "quota": "Your plan's room limit is reached; the remaining rooms wait on this phone.",
           "rooms": "A home can have at most {{limit}} rooms. The remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
           "limit": "This home reached its room or floor limit; the remaining rooms wait on this phone. You can delete rooms from this home, then tap 'Try again'.",
           "consent": "Room scan consent is needed; the remaining rooms wait on this phone.",
@@ -2331,7 +2684,7 @@
     },
     "title": "Scan your room",
     "entryBody": "Capture your room’s walls, openings and existing furniture.",
-    "premium": "Available on Premium",
+    "premium": "Requires a plan with room scanning",
     "consentBody": "Room scanning processes your room's measurements, items and colours on your phone. Only this is sent to Renoda: normalized room geometry (walls, openings and item boxes), the item types (including items you mark yourself) and the average colours of the walls, floor, ceiling and items (as colour codes only). Colours are worked out on your phone from the camera view during the scan; the images themselves are never stored or sent. Images, point clouds, meshes and USDZ files stay on your phone. You can choose not to save a scan's colours on the review screen. You can withdraw this consent in Settings; existing rooms remain. Your last 10 raw scans stay on this phone for up to 14 days; these raw scan files are never sent to Renoda. You can share or delete them in Settings → Raw scans. When you scan a home with several rooms, the room geometry may wait on this phone for up to 14 days until it is sent to Renoda; it is deleted when you withdraw this consent or delete the scan.",
     "accept": "I consent to processing and saving my room scan (geometry, item types and colours).",
     "start": "Start scan",

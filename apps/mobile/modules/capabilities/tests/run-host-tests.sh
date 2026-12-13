@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host-compiled Swift tests for the capabilities module (no simulator, no device, no camera).
-# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence productcapture productreplay productcaptureopt  (default: all)
+# Usage: tests/run-host-tests.sh [name ...]   names: detector vote depth depthopt c4 lane laneopt crop surface color util scanstore evidence productcapture productreplay productcaptureopt devicekey  (default: all)
 # `productcapture` also runs `productreplay` and `productcaptureopt` (the silhouette edge pass's cost, -O).
 # `depthopt` is the depth test built with -O (KEYIF_HOST_OPTIMISED=1): the C4 evidence cost limit of 1 ms per frame is checked there.
 # `lane` is the M9-1f surface lane test; `laneopt` is the same built with -O, where the lane cost budget (p95 <= 1.5 ms per inferred frame) is checked.
@@ -31,7 +31,7 @@ productcaptureopt() {
     "$ios/HomeCaptureStore.swift" "$ios/ProductDepthCaptureStore.swift" "$ios/ProductCaptureMath.swift" "$ios/ProductDepthDiagnostics.swift" \
     "$ios/ProductCaptureControls.swift" "$ios/ProductCaptureMeasure.swift" "$ios/ProductCaptureAiImage.swift" "$ios/ProductCaptureTurn.swift" "$here/ProductCaptureCostTests.swift"
 }
-want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore evidence productcapture)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
+want=("$@"); [[ ${#want[@]} -eq 0 ]] && want=(detector vote depth depthopt c4 lane laneopt crop color util scanstore evidence productcapture devicekey)  # `surface` needs the M8-19 fold fixture in /tmp, so it is opt-in
 for t in "${want[@]}"; do
   case $t in
     detector)
@@ -79,6 +79,8 @@ for t in "${want[@]}"; do
       productcaptureopt ;;
     productreplay) productreplay ;;
     productcaptureopt) productcaptureopt ;;
+    devicekey)
+      build DeviceKeyTests "$ios/DeviceKey.swift" "$here/DeviceKeyTests.swift" ;;
     *) echo "unknown test $t"; exit 2 ;;
   esac
 done

@@ -37,9 +37,9 @@ Fix: add an explicit flag. Either `--no-admin` (skip even if the variables are s
 ### 2. Medium — the production password rules are gated on `NODE_ENV=production`, so the local entry point bypasses them
 `apps/api/src/bootstrap/admin.ts:34-45`, `prisma/seed-bootstrap.ts:10-13`, `cli.ts:24`.
 
-`pnpm --filter @keyif/api seed:bootstrap` (documented in deploy-ai-server.md 4.1 as "the same code ... with `DATABASE_URL` pointing at the target") loads `.env` through dotenv and does not set `NODE_ENV`. A developer with `ADMIN_PASSWORD=admin12345` (or the seed default via `.env`) pointing at the live URL gets a live super admin with the public password. The bootstrap is a production-intent tool; only the dev seed needs the lenient default.
+`pnpm --filter @keyif/api seed:bootstrap` (documented in deploy-ai-server.md 4.1 as "the same code ... with `DATABASE_URL` pointing at the target") loads `.env` through dotenv and does not set `NODE_ENV`. A developer with `ADMIN_PASSWORD=<former dev admin default>` (or the seed default via `.env`) pointing at the live URL gets a live super admin with the public password. The bootstrap is a production-intent tool; only the dev seed needs the lenient default.
 
-Fix: in `assertAdminAcceptable` apply the `admin12345` refusal and the 12-character minimum unconditionally, and let `prisma/seed.ts` keep its dev leniency through a parameter (for example `{ lenient: true }`). Alternatively make `seed-bootstrap.ts` default `NODE_ENV` to `production`.
+Fix: in `assertAdminAcceptable` apply the former-dev-default refusal and the 12-character minimum unconditionally, and let `prisma/seed.ts` keep its dev leniency through a parameter (for example `{ lenient: true }`). Alternatively make `seed-bootstrap.ts` default `NODE_ENV` to `production`.
 
 ### 3. Medium — default-plan uniqueness is checked against the code list, not against the database
 `apps/api/src/bootstrap/plans.ts:122-137` (list check), `150-174` (seeding), `168` (sync); `auth.service.ts:564` (`findFirst({ audience, isDefault: true })`, no `orderBy`); `entitlements.service.ts:171`.
@@ -79,7 +79,7 @@ Remaining risk is that nobody has run `node dist/bootstrap/cli.js` from a built 
 ### 7. Low — error output and env details for the admin password
 `apps/api/src/bootstrap/cli.ts:51-53`, `admin.ts:23-24`.
 
-- Confirmed: the plaintext password is never logged. `cli.ts` prints the database name, `NODE_ENV`, plan codes, counts and `admin: created|existing|not requested`. Refusal messages contain only the public default `admin12345`.
+- Confirmed: the plaintext password is never logged. `cli.ts` prints the database name, `NODE_ENV`, plan codes, counts and `admin: created|existing|not requested`. Refusal messages contain only the public dev default.
 - `console.error(\`bootstrap failed: ${error.message}\`)` prints a Prisma error message verbatim. Prisma messages can embed the call site and arguments; at worst the argon2 hash of the admin password, never the plaintext. The runbook tees this output to `$BK/bootstrap-*.txt`. Prefer printing only `error.name`/`code` for non-Error-subclass-we-own cases, or keep as is and accept (hash only).
 - `adminFromEnv` checks `password.trim()` for blankness but uses the untrimmed value. A trailing space from an env file becomes part of the password; nit.
 - Compose `env_file` interpolates `$` and treats ` #` as a comment, so a generated password containing them is silently altered and the admin is created with a different password than intended. Add one line to the runbook: use letters, digits and `-_.` only, and sign in immediately to verify.
@@ -87,7 +87,7 @@ Remaining risk is that nobody has run `node dist/bootstrap/cli.js` from a built 
 ### 8. Low — the dev seed still promotes and overwrites, and only the default password is refused
 `apps/api/prisma/seed.ts:27,32`.
 
-Production `pnpm seed` with a real `ADMIN_PASSWORD` passes the new guard, then upserts the user (existing account promoted to ADMIN, `emailVerified` forced) and seeds the legacy demo vendors with `vendor12345`. The docs say never run it on live; enforce it: `if (process.env.NODE_ENV === 'production') throw` at the top of `main()`, since the bootstrap now exists for that environment.
+Production `pnpm seed` with a real `ADMIN_PASSWORD` passes the new guard, then upserts the user (existing account promoted to ADMIN, `emailVerified` forced) and seeds the legacy demo vendors with the former dev vendor default. The docs say never run it on live; enforce it: `if (process.env.NODE_ENV === 'production') throw` at the top of `main()`, since the bootstrap now exists for that environment.
 
 ### 9. Nit
 - `admin.ts:29` the `/[<>]/` test is subsumed by the e-mail regex plus the placeholder rule; harmless.

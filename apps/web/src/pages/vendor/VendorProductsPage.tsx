@@ -235,6 +235,7 @@ export function VendorProductsPage() {
 
       {data &&
         limit !== null &&
+        !data.entitlements.planHidden &&
         (catalogueEmpty || data.entitlements.activeListings.used >= limit) && (
           <NoticeBanner tone="warning">
             {t('vendorProducts.list.quotaNotice', { plan: planName(t, data.entitlements.plan), limit })}

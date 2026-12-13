@@ -1,6 +1,6 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Controller, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, ServiceUnavailableException } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ASSET_JOB_OPTIONS, ASSET_QUEUE, type AssetJob, type AssetSourceFormat } from '@keyif/jobs';
 import { type Queue } from 'bullmq';
 import { IsOptional, Matches } from 'class-validator';
@@ -16,7 +16,9 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { AssetSourceFormat as SourceFormat, AssetStatus, InteractionType, Role } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, NotOnPhone } from './admin-access';
+import { AiCostsQuery, AiCostsResponseDto } from './admin-ai-costs.dto';
+import { adminAiCosts } from './admin-ai-costs.query';
 import { isPhotoModelAssetTier } from '../capture-evidence/evidence-purpose';
 import { PhotoModelAdminReview } from '../photo-model/photo-model-admin-review';
 
@@ -53,6 +55,8 @@ const QUEUED: AssetStatus[] = [AssetStatus.PENDING, AssetStatus.CONVERTING, Asse
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
 @AdminAreas('settings', 'catalog')
+// M1 / MD1: costs stay on the computer; `catalog` alone would otherwise reach them from the phone.
+@NotOnPhone()
 @Controller('admin/costs')
 export class AdminCostsController {
   constructor(
@@ -160,6 +164,13 @@ export class AdminCostsController {
           && (!isPhotoModelAssetTier(a.tier) || (await this.photoModels?.retryable(a.id)) === true),
       }))),
     };
+  }
+
+  @Get('ai')
+  @ApiOperation({ summary: 'Monthly AI ledger usage, feature and daily costs, top accounts and recent failures (last 12 UTC months)' })
+  @ApiOkResponse({ type: AiCostsResponseDto })
+  ai(@Query() query: AiCostsQuery): Promise<AiCostsResponseDto> {
+    return adminAiCosts(this.prisma, query.month, this.config.ai.monthlyBudgetMicroUsd);
   }
 
   @Post('assets/:id/retry')

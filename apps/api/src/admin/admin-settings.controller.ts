@@ -16,6 +16,7 @@ import { MailerPort } from '../mail/mailer.port';
 import { PrismaService } from '../prisma/prisma.service';
 import { SETTINGS, SettingsService } from '../settings/settings.service';
 import { StorageService } from '../storage/storage.service';
+import { StepUp } from '../auth/step-up/step-up.guard';
 
 /** `configured`: set up, but not something the API can check without sending (e-mail). */
 type ServiceState = 'ok' | 'configured' | 'degraded' | 'down' | 'not_configured';
@@ -61,6 +62,7 @@ export class AdminSettingsController {
   }
 
   @Put('settings')
+  @StepUp('admin.settings')
   @ApiBody({ schema: { type: 'object', additionalProperties: true, example: { 'sla.reportHours': 12 } } })
   @ApiOperation({ summary: 'Change some settings; each key and value is validated; the change is logged' })
   async put(@Body() body: Record<string, unknown>, @CurrentUser() admin: AuthUser) {

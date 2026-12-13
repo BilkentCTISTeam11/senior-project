@@ -20,7 +20,9 @@ import { type AuthUser } from '../../auth/auth.types';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { CustomerOnly } from '../../common/decorators/roles.decorator';
 import { ErrorResponse } from '../../common/error.response';
-import { CaptureHomeRoomDto, CaptureLayoutDto } from './dto/home-capture.dto';
+import { HomeDetailResponse } from '../dto/home.response';
+import { UpdatePlacementsDto } from '../dto/home.dto';
+import { CaptureHomeRoomDto, CaptureLayoutDto, CreateOutlineSpaceDto } from './dto/home-capture.dto';
 import { CaptureHomeRoomResponse, CaptureLayoutResponse } from './dto/home-capture.response';
 import { HomeCaptureService } from './home-capture.service';
 
@@ -65,6 +67,28 @@ export class HomeCaptureController {
     return view;
   }
 
+  @Post(':id/spaces/outline')
+  @ApiOperation({
+    summary: 'Add an ARKit corner-tap outline (garden or terrace) to a home as an OUTDOOR space',
+    description:
+      'P3-2m Rev 3. kind OUTDOOR, roomType TERRACE or GARDEN, source ARKIT (stored as Room.source). The polygon is in the home frame, or in the frame ' +
+      '`placement` maps into it. One transaction under the home lock; owner only (a foreign or unknown home 404 HOME_NOT_FOUND). It uses no unit of ' +
+      'the room quota and needs no capture consent (no scan data). A GARDEN that overlaps the house outline (the indoor rooms of its level) answers ' +
+      '400 GARDEN_OVERLAPS_HOUSE. A garden lies at the ground (elevation from the home exterior). Gardens are outside the home area total and not walkable. ' +
+      'Not idempotent: a replay adds another outline.',
+  })
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiCreatedResponse({ type: CaptureHomeRoomResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse, description: 'VALIDATION_FAILED, POLYGON_INVALID, or GARDEN_OVERLAPS_HOUSE (details.overlapArea)' })
+  @ApiForbiddenResponse({ type: ErrorResponse, description: 'Not a customer account' })
+  @ApiNotFoundResponse({ type: ErrorResponse, description: 'HOME_NOT_FOUND (unknown, another user’s or hidden) or LEVEL_NOT_FOUND' })
+  @ApiConflictResponse({ type: ErrorResponse, description: 'HOME_CHANGED: baseUpdatedAt is stale' })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'HOME_LIMIT (details.limit): 30 rooms' })
+  @ApiTooManyRequestsResponse({ type: ErrorResponse, description: 'RATE_LIMITED' })
+  createOutline(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateOutlineSpaceDto): Promise<CaptureHomeRoomResponse> {
+    return this.capture.createOutline(user.id, id, dto);
+  }
+
   @Put(':id/capture-layout')
   @ApiOperation({
     summary: 'Declarative capture layout: levels, placements and capture-made connections of the home',
@@ -93,5 +117,38 @@ export class HomeCaptureController {
     @Body() dto: CaptureLayoutDto,
   ): Promise<CaptureLayoutResponse> {
     return this.capture.captureLayout(user.id, id, dto);
+  }
+
+  @Put(':id/capture-blocks/:sessionKey/placement')
+  @ApiOperation({
+    summary: 'Place a pending scan (block) of a resumed capture session with explicit poses, in one transaction',
+    description:
+      'P3-5 5b. A block is the set of the home’s live unplaced spaces whose sessionPose.key (GET /homes/:id) is sessionKey. The body names ' +
+      'EVERY member of the block, each with its pose in the home frame (the client sends poses, never deltas); a listed space that is not a ' +
+      'member (placed, another session’s, another home’s, unknown) or a member left out is 409 BLOCK_CHANGED with details { missing, unexpected } ' +
+      'and nothing is written. Owner only, baseUpdatedAt required (409 HOME_CHANGED on a stale base; no no-op shortcut: a retry after a lost ' +
+      'response answers HOME_CHANGED or BLOCK_CHANGED and the client reloads). Each member is written like PUT /homes/:id/placements ' +
+      '(placed, captureManaged false, sessionPose cleared); stairs of a moved lower space are re-based and the stair overlap and solid checks ' +
+      'run (409 STAIR_OVERLAP, 409 STAIR_GEOMETRY_CONFLICT, 422 STAIR_PARAMS as there). Then the CAPTURE stairs whose both ends are members are ' +
+      'seeded (a stair that cannot be seeded stays unseeded). The answer is the home as GET /homes/:id.',
+  })
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOkResponse({ type: HomeDetailResponse })
+  @ApiBadRequestResponse({ type: ErrorResponse, description: 'VALIDATION_FAILED (body, a space listed twice, an empty list, a pose out of range, sessionKey not a UUID)' })
+  @ApiForbiddenResponse({ type: ErrorResponse, description: 'Not a customer account' })
+  @ApiNotFoundResponse({ type: ErrorResponse, description: 'HOME_NOT_FOUND: home unknown, another user’s or soft-deleted' })
+  @ApiConflictResponse({
+    type: ErrorResponse,
+    description: 'HOME_CHANGED (stale baseUpdatedAt), BLOCK_CHANGED (details.missing / details.unexpected: space ids), STAIR_OVERLAP, STAIR_GEOMETRY_CONFLICT',
+  })
+  @ApiUnprocessableEntityResponse({ type: ErrorResponse, description: 'STAIR_PARAMS: a re-based stair would leave the valid range of the home frame' })
+  @ApiTooManyRequestsResponse({ type: ErrorResponse, description: 'RATE_LIMITED' })
+  placeCaptureBlock(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sessionKey', ParseUUIDPipe) sessionKey: string,
+    @Body() dto: UpdatePlacementsDto,
+  ): Promise<HomeDetailResponse> {
+    return this.capture.placeCaptureBlock(user.id, id, sessionKey, dto);
   }
 }

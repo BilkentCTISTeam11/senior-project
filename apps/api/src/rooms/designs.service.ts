@@ -1,6 +1,6 @@
 import { curtainSpecOf } from '../catalog/curtain-spec';
 import { publicContactPrefs } from '../catalog/contact-prefs';
-import { PLACEMENT_CATEGORY_SELECT } from '../catalog/placement';
+import { displayOnlyIds, isDisplayOnlyVendorSlug } from '../catalog/display-only';
 import { assembleRecess } from '../catalog/recess';
 import { AppConfigService } from '../config/app-config.service';
 import { loadCeilingExposure, loadStairCeilingRings } from './ceiling-exposure';
@@ -11,10 +11,13 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 import {
   emptyScene,
+  isStorageModuleType,
   requiredSceneCapabilities,
   undeclarableSceneCapabilities,
   RoomDocumentSchema,
@@ -61,6 +64,7 @@ import {
   changedRailLayers,
   changedMaterialColor,
   changedDesignZoneFamilies,
+  changedWallTreatments,
   designLayerIssues,
   designOf,
   effectiveRoom,
@@ -76,20 +80,21 @@ import {
   openingProductRefs,
   openingProductIds,
   roomOpenings,
-  pricedSurface,
   validateScene,
   type ValidationOptions,
   type ValidationResult,
 } from '@keyif/scene-engine';
-import { PLATFORM_BINDING_SELECT, placeable, TEMPLATE_REF_SELECT, toTemplateRef } from '../config-lines/template-visibility';
-import { EntitlementsService } from '../entitlements/entitlements.service';
+import { placeable, toTemplateRef } from '../config-lines/template-visibility';
+import { EntitlementsService, type PlacementHeadroom, placementRefusal } from '../entitlements/entitlements.service';
 import { HomesService } from '../homes/homes.service';
+import { DesignBakesService } from './design-bakes.service';
 import { type Design, InteractionType, Prisma, UserFeature } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModularCatalogProvider } from './modular-catalog.provider';
 import { PUBLIC_MAPPING_SELECT, publicMappingOf } from '../modular-systems/modular-systems.service';
 import { PUBLIC_PRODUCT_INPUT } from '../catalog/public-where';
 import { placeEventItems } from './place-events';
+import { CATALOGUE_PRODUCT_INCLUDE, pricedProductOf } from './priced-product';
 
 /** CV2-09a1 per-product recess metadata, server-derived from catalogue data only; never client authority. */
 export interface ProductRecessFields extends RecessResolution {
@@ -141,7 +146,11 @@ export const SCENE_FEATURE_CHECKS = {
   'custom-furniture-v1': 'assertCustomFurniture',
   // CV3-04: `custom-furniture-v2` (worktops) is CV3 content too; the CV3 check covers it (run once, see below).
   'custom-furniture-v2': 'assertCustomFurniture',
+  // CV3-09 (review R3): storage content (a storage template item, or `config.interior`) needs CUSTOM_STORAGE_ENABLED; not registry-driven.
+  'custom-furniture-v3': 'assertCustomStorage',
   'modular-v1': 'assertModular',
+  // MOD-7 7b: free members (`pose`) are modular content too; the same check covers them (run once, see `assertFeatures`).
+  'modular-v2': 'assertModular',
   // CV2-04g: `recess-ceiling-v1` needs the catalogue to know which items are recessed ceiling guests, so its client check runs
   // after `catalogFor` (`assertRecessCeilingCapability`); the flag rule needs no write-time check (with RECESS_ENABLED off
   // no item resolves a depth, so no content can be new or changed).
@@ -161,6 +170,16 @@ export const SCENE_FEATURE_CHECKS = {
   'design-zones-v1': 'assertDesignZones',
   'design-walls-v1': 'assertDesignWalls',
   'design-openings-v1': 'assertDesignOpenings',
+  // LV-8f-4: designed frame-only wall openings (their own flag, independent of the walls and skylight flags).
+  'design-wall-openings-v1': 'assertDesignWallOpenings',
+  // CV3-09s: catalogue guests on the lower shelves of storage modules (a new or changed `shelf` needs CUSTOM_STORAGE_ENABLED).
+  'storage-shelf-v1': 'assertShelfHosting',
+  // CV3-10: wall treatments (a new or changed panel / recesses or LED switch needs WALL_TREATMENTS_ENABLED; removal-only edits never do).
+  'wall-treatments-v1': 'assertWallTreatments',
+  // S1-01: saved camera poses (a new id or a changed entry needs SAVED_CAMERAS_ENABLED; deletion and reordering never do).
+  'saved-cameras-v1': 'assertSavedCameras',
+  // S7-02: light profile selection (a new or changed profileId needs LIGHT_PROFILES_ENABLED; removal never does).
+  'light-profiles-v1': 'assertLightProfiles',
 } as const satisfies Record<SceneCapability, string>;
 
 export interface CatalogSnapshot {
@@ -186,8 +205,34 @@ export interface SceneCatalogue {
   visible: ReadonlySet<string>;
 }
 
+/**
+ * P3-7 S6: what `prepareSave` computed and `commitPrepared` writes: the validated, normalised scene with the checks' by-products (catalogue,
+ * validation, cost, the placements to log) and the room's `updated_at` it was validated against.
+ */
+export interface PreparedSave {
+  design: Design;
+  scene: SceneDocument;
+  submitted: SceneDocument;
+  storedScene: SceneDocument;
+  catalogue: SceneCatalogue;
+  openingEnv: (CeilingOpeningEnv & { exposure: CeilingExposure }) | undefined;
+  validation: ValidationResult;
+  cost: CostSummary;
+  dims: Map<string, ProductDims>;
+  newlyPlaced: ReturnType<typeof placeEventItems<{ id: string; productId: string }>>;
+  roomUpdatedAt: Date;
+  /** S6 §4.5: `countedPlacements` of `scene` (what `designs.placement_count` gets unless the write re-normalises). */
+  placementCount: number;
+  /** S6 §4.5: the stored design's counted placements (the grandfather baseline) and the headroom read when the save grew (else null). */
+  placedBefore: number;
+  placementHeadroom: PlacementHeadroom | null;
+}
+
 /** Issues echoed in a `PLACEMENT_BLOCKED` body before it is truncated (as `SCENE_INVALID` truncates its list). */
 export const PLACEMENT_BLOCKED_MAX_ISSUES = 10;
+
+/** The id the placements total leaves out for a design write: null for a home-design member that has no row yet (`new:<roomId>`). */
+export const placementDesignId = (id: string): string | null => (id.startsWith('new:') ? null : id);
 
 /**
  * Response body only, never `validateScene` output: the full validation while it is small (the body is
@@ -214,6 +259,8 @@ export interface DesignView {
   roomId: string;
   /** P3-0: the home of the room's space; null only for designs of legacy rooms without an owner. */
   homeId: string | null;
+  /** P3-7: the home design set this design is a member of; null for a standalone design. */
+  homeDesignId: string | null;
   name: string;
   version: number;
   itemCount: number;
@@ -233,6 +280,8 @@ export interface DesignModularCatalogue {
   systems: {
     id: string;
     status: string;
+    /** MOD-9a: the system kind (SOFA, STORAGE). */
+    kind: string;
     currentRev: number;
     revisions: Record<string, unknown>;
     mapping: ReturnType<typeof publicMappingOf>[];
@@ -242,7 +291,7 @@ export interface DesignModularCatalogue {
 
 /** The design read also tells the editor which gated features this environment offers (CV3-01a Part E). */
 export interface DesignDetail extends DesignSaveResult {
-  features: { customFurniture: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; wallThickness: boolean };
+  features: { customFurniture: boolean; customStorage: boolean; modular: boolean; itemParams: boolean; curtainLayers: boolean; skirting: boolean; materialColor: boolean; designZones: boolean; designWalls: boolean; designOpenings: boolean; designWallOpenings: boolean; wallThickness: boolean; wallTreatments: boolean; savedCameras: boolean; lightProfiles: boolean };
   /**
    * LV-8g spec §4.1: whether the room's ceiling is open to the sky, recomputed on EVERY read (a level added later changes it). Only a hint so the
    * editor can grey the skylight tool out early; the server stays the authority. Present only while `DESIGN_OPENINGS_ENABLED` is on or the
@@ -269,6 +318,7 @@ export class DesignsService {
     private readonly config: AppConfigService,
     private readonly modularCatalogs: ModularCatalogProvider,
     private readonly homes: HomesService,
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
@@ -306,6 +356,7 @@ export class DesignsService {
   private features(): DesignDetail['features'] {
     return {
       customFurniture: this.config.get('CUSTOM_FURNITURE_ENABLED'),
+      customStorage: this.config.get('CUSTOM_STORAGE_ENABLED'),
       modular: this.config.get('MODULAR_ENABLED'),
       itemParams: this.config.get('ITEM_PARAMS_ENABLED'),
       curtainLayers: this.config.get('CURTAIN_LAYERS_ENABLED'),
@@ -314,7 +365,11 @@ export class DesignsService {
       designZones: this.config.get('DESIGN_ZONES_ENABLED'),
       designWalls: this.config.get('DESIGN_WALLS_ENABLED'),
       designOpenings: this.config.get('DESIGN_OPENINGS_ENABLED'),
+      designWallOpenings: this.config.get('DESIGN_WALL_OPENINGS_ENABLED'),
       wallThickness: this.config.get('WALL_THICKNESS_ENABLED'),
+      wallTreatments: this.config.get('WALL_TREATMENTS_ENABLED'),
+      savedCameras: this.config.get('SAVED_CAMERAS_ENABLED'),
+      lightProfiles: this.config.get('LIGHT_PROFILES_ENABLED'),
     };
   }
 
@@ -323,13 +378,19 @@ export class DesignsService {
    * `inquiry=false` can be skipped up front (the server still refuses it with INQUIRY_DISABLED). Only the read
    * endpoint carries it; a save does not pay for the extra query. Absent or non-boolean prefs mean "on".
    */
-  private async withInquiryFlags(cost: CostSummary): Promise<CostSummary> {
+  async withInquiryFlags(cost: CostSummary): Promise<CostSummary> {
     if (!cost.vendors.length) return cost;
     const rows = await this.prisma.vendorProfile.findMany({
       where: { id: { in: cost.vendors.map((v) => v.vendorId) } },
-      select: { id: true, contactPrefs: true },
+      select: { id: true, slug: true, contactPrefs: true },
     });
-    const accepts = new Map(rows.map((r) => [r.id, publicContactPrefs(r.contactPrefs).inquiry]));
+    // S5: a display-only vendor (Açık Katalog) never takes one, whatever its editable prefs say, nor does a vendor whose lines in
+    // this design hold a display product (the licence follows the asset); messaging refuses both too.
+    const shown = await displayOnlyIds(this.prisma, [...cost.lines, ...(cost.surfaceLines ?? [])].map((l) => l.productId));
+    const holdsShown = new Set([...cost.lines, ...(cost.surfaceLines ?? [])].filter((l) => shown.has(l.productId)).map((l) => l.vendorId));
+    const accepts = new Map(
+      rows.map((r) => [r.id, !isDisplayOnlyVendorSlug(r.slug) && !holdsShown.has(r.id) && publicContactPrefs(r.contactPrefs).inquiry]),
+    );
     return { ...cost, vendors: cost.vendors.map((v) => Object.assign({}, v, { acceptsInquiries: accepts.get(v.vendorId) ?? true })) };
   }
 
@@ -338,20 +399,27 @@ export class DesignsService {
       where: { id: roomId, userId, deletedAt: null },
     });
     if (!room) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
-    await this.entitlements.assertUser(userId, 'design.create');
+    // P3-2m review L2: an ARKit outline has no walls or ceiling to design.
+    if (room.source === 'ARKIT') throw new BadRequestException({ code: 'ROOM_NOT_DESIGNABLE', message: 'This area is an outline and cannot be designed.' });
     const scene = emptyScene(roomId);
     // P3-0 §5.2: homeId comes from the room's space (swept into existence when missing), read FOR SHARE so a
     // concurrent move of the room is waited for.
     const design = await this.prisma.$transaction(async (tx) => {
       const home = await this.homes.ensureHome(tx, userId, roomId);
+      // Review 2 A3: the room was live when read above, but a merge or delete may have committed while this transaction waited for the
+      // space lock; `ensureHome` read it again under that lock. Same answer as for a room that was already gone.
+      if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Room not found.' });
+      // The quota check and the insert share this transaction and the user lock, so racing creates cannot pass the last unit together.
+      await this.entitlements.assertDesignCreate(userId, tx);
       return tx.design.create({
         data: {
           userId,
           roomId,
-          homeId: home?.homeId ?? null,
+          homeId: home.homeId,
           name,
           scene: scene as unknown as Prisma.InputJsonValue,
           itemCount: 0,
+          placementCount: 0,
         },
       });
     });
@@ -369,6 +437,32 @@ export class DesignsService {
     capabilities: ReadonlySet<string> = new Set(),
   ): Promise<DesignDetail> {
     const design = await this.owned(userId, id);
+    const prepared = await this.prepareSave(userId, design, input, capabilities);
+    const updated = await this.prisma.$transaction((tx) => this.commitPrepared(tx, userId, prepared, input));
+    return { ...this.view(updated), validation: prepared.validation, cost: prepared.cost, features: this.features() };
+  }
+
+  /**
+   * P3-7 S6 (spec §6.5): everything `save` does before its transaction, extracted unchanged so a design can be validated by a caller that
+   * writes it inside its own transaction (`HomeDesignsService.apply`): the version check against the loaded `design`, the scene parse, the room
+   * snap, the capability and feature gates, the catalogue rules, the product rules, the placement quota and the validation (a BLOCK is the
+   * 400 PLACEMENT_BLOCKED). It writes nothing. `design` is the row as loaded by the caller; the room is read here.
+   */
+  async prepareSave(
+    userId: string,
+    design: Design,
+    input: { scene: unknown; baseVersion: number },
+    capabilities: ReadonlySet<string> = new Set(),
+    shared: {
+      /** A catalogue the caller loaded once for several scenes (`catalogForScenes`); it must cover this scene and the stored one. */
+      catalogue?: SceneCatalogue;
+      /**
+       * The stored scene the FEATURE-FLAG checks compare against instead of the stored one: the stored scene with the restored field put
+       * back, so an undo of stored content is "no change" to a flag that is off now (a restore of a colour after the flag was turned off).
+       */
+      featureBaseline?: SceneDocument;
+    } = {},
+  ): Promise<PreparedSave> {
     if (design.version !== input.baseVersion) {
       throw new ConflictException({
         code: 'VERSION_CONFLICT',
@@ -396,12 +490,12 @@ export class DesignsService {
       });
     const storedScene = withSnappedLayer(SceneDocumentSchema.parse(design.scene), snapPolygon, snapRoom.walls);
     this.assertSceneCapabilities(storedScene, submitted, capabilities);
-    await this.assertFeatures(storedScene, submitted);
+    await this.assertFeatures(shared.featureBaseline ?? storedScene, submitted);
     this.assertItemCount(submitted);
     this.assertRunItems(storedScene, submitted);
     // CV3-01b §6.3: one catalogue load (products, templates, pinned revisions, line options, modular systems) serves the
     // CONFIG_* and COMPOSITION_* checks and the validation below.
-    const catalogue = await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene });
+    const catalogue = shared.catalogue ?? (await this.catalogFor(submitted, undefined, { templates: true, stored: storedScene }));
     this.assertRecessCeilingCapability(storedScene, submitted, catalogue, capabilities);
     this.assertConfiguredItems(storedScene, submitted, catalogue);
     this.assertCompositions(storedScene, submitted, catalogue);
@@ -417,8 +511,12 @@ export class DesignsService {
     const scene = this.normalise(roomDoc, submitted, catalogue, storedScene);
     await this.assertProductRules(roomDoc, scene, storedScene);
     // FR-SUB-10 placement quota. CV2-16c2: up to the room's default-spot cap, listed default spots do not count; CV3 §9: a
-    // kitchen run is one placement, its modules and slotted appliances are free.
-    await this.entitlements.assertUser(userId, 'design.place', countedPlacements(scene, roomDoc));
+    // kitchen run is one placement, its modules and slotted appliances are free. S6 §4.5: per room and in total, grandfathered
+    // (only growth above a limit is refused; `before` is counted from the stored scene, never read from the column).
+    const placementCount = countedPlacements(scene, roomDoc);
+    const placedBefore = countedPlacements(storedScene, effectiveRoom(snapRoom, storedScene));
+    // A home-design member not created yet (`new:<roomId>`, HomeDesignsService.apply) has no row to leave out of the total.
+    const placementHeadroom = await this.entitlements.assertPlacements(userId, placementDesignId(design.id), { before: placedBefore, after: placementCount });
     // C1: an item kept with its stored product and anchor stays saveable after a rule narrowed.
     const { validation, cost, dims } = await this.evaluate(design.roomId, scene, storedScene, undefined, catalogue, roomDoc, openingEnv);
     const roomUpdatedAt = room.updatedAt;
@@ -434,69 +532,91 @@ export class DesignsService {
     // family sibling under the same item id is a placement of the new product; CV2-05v-2c).
     // CV2-16c2: the automatically placed default spots are not a user's placement choice, so they log no PLACE event.
     const newlyPlaced = placeEventItems(storedScene.items, scene, roomDoc, dims);
+    return { design, scene, submitted, storedScene, catalogue, openingEnv, validation, cost, dims, newlyPlaced, roomUpdatedAt, placementCount, placedBefore, placementHeadroom };
+  }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // Task 61-H (review 1): a room edit committed after the check above (e.g. a lower ceiling) must not let this save
-      // through unchecked. Lock the room row (a room PATCH holds it while it writes, so this waits for it and then sees
-      // the new room); if it changed since the validation, validate again against the locked room. The room PATCH in
-      // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
-      const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
-        SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
-      let toWrite = scene;
-      if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
-        // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
-        // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
-        // scene is the one written, so no run pose of the older room is stored.
-        const lockedRoom = effectiveRoom(RoomDocumentSchema.parse(locked.document), submitted);
-        toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
-        const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
-          catalog: catalogue.modular,
-          visible: catalogue.visible,
-        }, openingEnv));
-        if (!recheck.ok)
-          throw new BadRequestException({
-            code: 'PLACEMENT_BLOCKED',
-            message: recheck.issues.find((i) => i.severity === 'BLOCK')!.message,
-            details: blockedDetails(recheck),
-          });
+  /**
+   * The write half of `save` (extracted, behaviour unchanged): inside the caller's transaction, lock the room row, re-validate when the room
+   * changed since `prepareSave`, then the compare-and-set on the version `input.baseVersion`. A lost race is 409 VERSION_CONFLICT.
+   */
+  async commitPrepared(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    prepared: PreparedSave,
+    input: { baseVersion: number; name?: string; autosave?: boolean },
+  ): Promise<Design> {
+    const { design, scene, submitted, storedScene, catalogue, openingEnv, dims, newlyPlaced, roomUpdatedAt } = prepared;
+    const id = design.id;
+
+    // Task 61-H (review 1): a room edit committed after the check above (e.g. a lower ceiling) must not let this save
+    // through unchecked. Lock the room row (a room PATCH holds it while it writes, so this waits for it and then sees
+    // the new room); if it changed since the validation, validate again against the locked room. The room PATCH in
+    // turn re-reads the designs' stamp after its own write, so the opposite order is a 409 there.
+    const [locked] = await tx.$queryRaw<{ updated_at: Date; document: unknown }[]>`
+      SELECT updated_at, document FROM rooms WHERE id = ${design.roomId} FOR SHARE`;
+    let toWrite = scene;
+    let placementCount = prepared.placementCount;
+    if (locked && locked.updated_at.getTime() !== roomUpdatedAt.getTime()) {
+      // Merge with CV3: the scene is normalised again under the locked room (its run poses, CV3-03 §7) and validated
+      // with the same options as `evaluate` (templates and the run geometry baseline under the locked room); that
+      // scene is the one written, so no run pose of the older room is stored.
+      const lockedRoom = effectiveRoom(RoomDocumentSchema.parse(locked.document), submitted);
+      toWrite = this.normalise(lockedRoom, submitted, catalogue, storedScene);
+      placementCount = countedPlacements(toWrite, lockedRoom);
+      // S6 §4.5 review: the count under the locked room may differ from the checked one (a moved default-spot cap): re-checked with
+      // the same grandfather rule, against the headroom read in `prepareSave` (read now, in this transaction, if that save did not grow).
+      if (placementCount > prepared.placementCount && placementCount > prepared.placedBefore) {
+        const headroom = prepared.placementHeadroom ?? (await this.entitlements.placementHeadroom(userId, placementDesignId(design.id), tx));
+        const refusal = placementRefusal(headroom, prepared.placedBefore, placementCount);
+        if (refusal) throw refusal;
       }
-      // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can
-      // never overwrite content the capability guard just let through.
-      const written = await tx.design.updateMany({
-        where: { id, version: input.baseVersion, deletedAt: null },
-        data: {
-          scene: toWrite as unknown as Prisma.InputJsonValue,
-          version: { increment: 1 },
-          itemCount: toWrite.items.length,
-          ...(input.name ? { name: input.name } : {}),
-        },
-      });
-      if (written.count !== 1) {
-        const current = await tx.design.findUnique({ where: { id }, select: { version: true } });
-        throw new ConflictException({
-          code: 'VERSION_CONFLICT',
-          message: 'This design was changed elsewhere. Reload to continue.',
-          details: { currentVersion: current?.version ?? null },
+      const recheck = validateScene(lockedRoom, toWrite, dims, this.validationOptions(lockedRoom, storedScene, dims, catalogue.templates, {
+        catalog: catalogue.modular,
+        visible: catalogue.visible,
+      }, openingEnv));
+      if (!recheck.ok)
+        throw new BadRequestException({
+          code: 'PLACEMENT_BLOCKED',
+          message: recheck.issues.find((i) => i.severity === 'BLOCK')!.message,
+          details: blockedDetails(recheck),
         });
-      }
-      const row = await tx.design.findUniqueOrThrow({ where: { id } });
-      if (newlyPlaced.length > 0) {
-        await tx.interactionEvent.createMany({
-          data: newlyPlaced.map((i) => ({
-            userId,
-            productId: i.productId,
-            type: InteractionType.PLACE,
-            metadata: { designId: id, autosave: Boolean(input.autosave) },
-          })),
-        });
-        await tx.product.updateMany({
-          where: { id: { in: [...new Set(newlyPlaced.map((i) => i.productId))] } },
-          data: { placeCount: { increment: 1 } },
-        });
-      }
-      return row;
+    }
+    // Compare-and-set on the version (S-F3): two saves from one base version cannot both land, so a stale tab can
+    // never overwrite content the capability guard just let through.
+    const written = await tx.design.updateMany({
+      where: { id, version: input.baseVersion, deletedAt: null },
+      data: {
+        scene: toWrite as unknown as Prisma.InputJsonValue,
+        version: { increment: 1 },
+        itemCount: toWrite.items.length,
+        placementCount,
+        ...(input.name ? { name: input.name } : {}),
+      },
     });
-    return { ...this.view(updated), validation, cost, features: this.features() };
+    if (written.count !== 1) {
+      const current = await tx.design.findUnique({ where: { id }, select: { version: true } });
+      throw new ConflictException({
+        code: 'VERSION_CONFLICT',
+        message: 'This design was changed elsewhere. Reload to continue.',
+        details: { currentVersion: current?.version ?? null },
+      });
+    }
+    const row = await tx.design.findUniqueOrThrow({ where: { id } });
+    if (newlyPlaced.length > 0) {
+      await tx.interactionEvent.createMany({
+        data: newlyPlaced.map((i) => ({
+          userId,
+          productId: i.productId,
+          type: InteractionType.PLACE,
+          metadata: { designId: id, autosave: Boolean(input.autosave) },
+        })),
+      });
+      await tx.product.updateMany({
+        where: { id: { in: [...new Set(newlyPlaced.map((i) => i.productId))] } },
+        data: { placeCount: { increment: 1 } },
+      });
+    }
+    return row;
   }
 
   /**
@@ -653,6 +773,7 @@ export class DesignsService {
         return {
           id: systemId,
           status: entry.status,
+          kind: entry.kind,
           currentRev: entry.currentRev,
           revisions: Object.fromEntries([...entry.revisions].sort(([a], [b]) => a - b).map(([rev, payload]) => [String(rev), payload])),
           // Only the rows the provider's mapping holds, so the two reads of one request cannot disagree.
@@ -673,17 +794,25 @@ export class DesignsService {
 
   async duplicate(userId: string, id: string): Promise<DesignView> {
     const design = await this.owned(userId, id);
-    await this.entitlements.assertUser(userId, 'design.create');
+    // S6 §4.5: a copy adds its placements to the total (and, as a new design, is held to the per-room limit); counted afresh, not
+    // copied from the column, which may still hold the migration's backfill.
+    const scene = SceneDocumentSchema.parse(design.scene);
+    const placementCount = countedPlacements(scene, effectiveRoom(await this.roomDocument(design.roomId), scene));
     const copy = await this.prisma.$transaction(async (tx) => {
       const home = await this.homes.ensureHome(tx, userId, design.roomId);
+      // Review 2 A3: the room (soft-deleted with its designs) went away while this transaction waited for the space lock.
+      if (!home) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
+      await this.entitlements.assertDesignCreate(userId, tx);
+      await this.entitlements.assertPlacements(userId, null, { before: 0, after: placementCount }, tx);
       return tx.design.create({
         data: {
           userId,
           roomId: design.roomId,
-          homeId: home?.homeId ?? null,
+          homeId: home.homeId,
           name: `${design.name} (kopya)`,
           scene: design.scene as Prisma.InputJsonValue,
           itemCount: design.itemCount,
+          placementCount,
         },
       });
     });
@@ -693,6 +822,7 @@ export class DesignsService {
   async remove(userId: string, id: string): Promise<void> {
     await this.owned(userId, id);
     await this.prisma.design.update({ where: { id }, data: { deletedAt: new Date() } });
+    await this.bakes?.purgeForDesignIds([id]);
   }
 
   /**
@@ -1073,11 +1203,12 @@ export class DesignsService {
    * layer) needs its flag. Unchanged stored zones and every removal-only edit are always accepted, and so is a pure reorder (it can
    * only repaint stored content), so a design with a stored layer stays editable and cleanable with the flag off.
    */
-  private assertDesignFamily(stored: SceneDocument, scene: SceneDocument, family: 'zones' | 'walls' | 'openings'): void {
+  private assertDesignFamily(stored: SceneDocument, scene: SceneDocument, family: 'zones' | 'walls' | 'openings' | 'wallOpenings'): void {
     const spec = {
       zones: { flag: 'DESIGN_ZONES_ENABLED', feature: 'design-zones-v1', message: 'Floor zones, ceiling zones and ceiling presets are not available yet.' },
       walls: { flag: 'DESIGN_WALLS_ENABLED', feature: 'design-walls-v1', message: 'Wall zones, new walls and joinery are not available yet.' },
       openings: { flag: 'DESIGN_OPENINGS_ENABLED', feature: 'design-openings-v1', message: 'Ceiling openings and designed openings are not available yet.' },
+      wallOpenings: { flag: 'DESIGN_WALL_OPENINGS_ENABLED', feature: 'design-wall-openings-v1', message: 'Wall openings are not available yet.' },
     } as const;
     const { flag, feature, message } = spec[family];
     if (this.config.get(flag)) return;
@@ -1095,6 +1226,10 @@ export class DesignsService {
 
   private assertDesignOpenings(stored: SceneDocument, scene: SceneDocument): void {
     this.assertDesignFamily(stored, scene, 'openings');
+  }
+
+  private assertDesignWallOpenings(stored: SceneDocument, scene: SceneDocument): void {
+    this.assertDesignFamily(stored, scene, 'wallOpenings');
   }
 
   /**
@@ -1160,6 +1295,96 @@ export class DesignsService {
         message: 'A configurable module needs its size and options.',
         details: { itemIds: unconfigured.slice(0, 10).map((item) => item.id) },
       });
+  }
+
+  /**
+   * CV3-09 (review R3): new or changed storage content needs `CUSTOM_STORAGE_ENABLED` (422 `FEATURE_DISABLED
+   * {feature: 'custom-furniture-v3'}`): an item whose template is a storage module type (a filler or end panel carries no
+   * `interior`, so the capability alone would miss it), or any item with a new or changed `config.interior`. Unchanged
+   * stored storage content stays saveable, so turning the flag off never blocks autosave. The flag also needs
+   * `CUSTOM_FURNITURE_ENABLED` (the env schema refuses the other combination at boot; checked here as well).
+   */
+  private async assertCustomStorage(stored: SceneDocument, scene: SceneDocument): Promise<void> {
+    const storage = await this.storageTemplateProductIds(scene);
+    const changed = changedCustomFurniture(stored, scene, storage).items.filter((item) => item.config?.interior !== undefined || storage.has(item.productId));
+    if (!changed.length) return;
+    if (!this.config.get('CUSTOM_STORAGE_ENABLED') || !this.config.get('CUSTOM_FURNITURE_ENABLED'))
+      throw this.featureDisabled('custom-furniture-v3', 'Storage systems are not available yet.');
+  }
+
+  /**
+   * CV3-09s: an item whose `shelf` is new or changed (a new id with one, or another zone/cell) needs `CUSTOM_STORAGE_ENABLED` and
+   * `CUSTOM_FURNITURE_ENABLED` (422 `FEATURE_DISABLED {feature: 'storage-shelf-v1'}`). Stored shelf guests stay saveable with the flag
+   * off (moved within their cell, removed, or taken off the shelf).
+   */
+  private assertShelfHosting(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('CUSTOM_STORAGE_ENABLED') && this.config.get('CUSTOM_FURNITURE_ENABLED')) return;
+    const before = new Map(stored.items.map((item) => [item.id, item.shelf]));
+    const changed = scene.items.some((item) => {
+      if (item.shelf === undefined) return false;
+      const was = before.get(item.id);
+      return was === undefined || was.zone !== item.shelf.zone || was.cell !== item.shelf.cell;
+    });
+    if (changed) throw this.featureDisabled('storage-shelf-v1', 'Placing items on storage shelves is not available yet.');
+  }
+
+  /**
+   * CV3-10 (spec §5): a wall zone whose `panel` or `recesses` is new or changed, or a new `lighting.builtInLedOn` value, needs
+   * `WALL_TREATMENTS_ENABLED` (422 `FEATURE_DISABLED {feature: 'wall-treatments-v1', flag}`). The zone itself is a WALL_ZONE, so
+   * `assertDesignWalls` also asks for DESIGN_WALLS_ENABLED. Stored treatments stay saveable with the flag off; removal is always accepted.
+   */
+  private assertWallTreatments(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('WALL_TREATMENTS_ENABLED')) return;
+    if (changedWallTreatments(stored, scene))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Wall panels, niches and built-in LED are not available yet.',
+        details: { feature: 'wall-treatments-v1', flag: 'WALL_TREATMENTS_ENABLED' },
+      });
+  }
+
+  /**
+   * S1-01 (spec §3): a saved camera whose `id` is not in the stored scene, or whose entry differs from the stored one with the
+   * same id, needs `SAVED_CAMERAS_ENABLED` (422 `FEATURE_DISABLED {feature: 'saved-cameras-v1', flag}`). Stored cameras stay
+   * saveable with the flag off; deletion and reordering are always accepted. The comparison ignores key order.
+   */
+  private assertSavedCameras(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('SAVED_CAMERAS_ENABLED')) return;
+    const was = new Map((stored.cameras ?? []).map((c) => [c.id, c] as const));
+    if ((scene.cameras ?? []).some((c) => { const prev = was.get(c.id); return prev === undefined || !isDeepStrictEqual(prev, c); }))
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Saved cameras are not available yet.',
+        details: { feature: 'saved-cameras-v1', flag: 'SAVED_CAMERAS_ENABLED' },
+      });
+  }
+
+  /**
+   * S7-02 (Işık-2): a new or changed `FixtureLight.profileId` needs `LIGHT_PROFILES_ENABLED` (422 `FEATURE_DISABLED`).
+   * Unchanged stored profiles and removals are always accepted.
+   */
+  private assertLightProfiles(stored: SceneDocument, scene: SceneDocument): void {
+    if (this.config.get('LIGHT_PROFILES_ENABLED')) return;
+    const was = new Map((stored.lighting.fixtures ?? []).map((f) => [f.itemId, f.profileId] as const));
+    if (
+      (scene.lighting.fixtures ?? []).some(
+        (f) => f.profileId !== undefined && was.get(f.itemId) !== f.profileId,
+      )
+    ) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Light profiles are not available yet.',
+        details: { feature: 'light-profiles-v1', flag: 'LIGHT_PROFILES_ENABLED' },
+      });
+    }
+  }
+
+  /** CV3-09: the scene's products whose template has a storage module type (one indexed lookup over the distinct product ids). */
+  private async storageTemplateProductIds(scene: SceneDocument): Promise<Set<string>> {
+    const ids = [...new Set(scene.items.map((i) => i.productId))];
+    if (!ids.length) return new Set();
+    const rows = await this.prisma.productConfigTemplate.findMany({ where: { productId: { in: ids } }, select: { productId: true, moduleType: true } });
+    return new Set(rows.filter((r) => isStorageModuleType(r.moduleType)).map((r) => r.productId));
   }
 
   /**
@@ -1238,28 +1463,64 @@ export class DesignsService {
     return { dims, priced, recess, fixtures };
   }
 
+  /**
+   * P3-7 S4: ONE catalogue load for several scenes (the member designs of a home design set): the union of the item, surface and opening product
+   * ids, the template catalogue over all items (each scene is its own stored baseline, as in `GET /designs/:id`) and the modular catalogue for all
+   * the compositions. A product used by several rooms is read once.
+   */
+  async catalogForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>): Promise<SceneCatalogue> {
+    const items = scenes.flatMap((scene) => scene.items);
+    const ids = [
+      ...new Set([...items.map((i) => i.productId), ...scenes.flatMap((scene) => [...surfaceProductIds(scene), ...openingProductIds(scene)])]),
+    ].filter((id) => !productFilter || productFilter.has(id));
+    return this.loadCatalogue(ids, undefined, items, productFilter, { templates: true, scenes });
+  }
+
+  /**
+   * One modular catalogue for several stored scenes: the compositions of all of them, each scene being its own stored baseline (as
+   * `GET /designs/:id` loads it), in one pass of the provider's `forScene`.
+   */
+  private modularForScenes(scenes: readonly SceneDocument[], productFilter?: ReadonlySet<string>): Promise<ModularCatalog> {
+    const merged = { compositions: scenes.flatMap((s) => s.compositions ?? []) } as unknown as SceneDocument;
+    return this.modularCatalogs.forScene(merged, merged, productFilter);
+  }
+
+  /**
+   * P3-7 S4: the cost of one design against a catalogue loaded by `catalogForScenes` / `catalogFor`, exactly what `evaluate` returns as `cost`
+   * (the run lines from the same derivation) without the validation pass and without the skylight environment (neither feeds a price).
+   * `roomDoc` is the room as designed (`effectiveRoom`).
+   */
+  costOf(roomDoc: RoomDocument, scene: SceneDocument, catalogue: Pick<SceneCatalogue, 'dims' | 'priced' | 'templates'>): CostSummary {
+    const { dims, priced, templates } = catalogue;
+    const runLines = scene.kitchenRuns?.length ? this.runsOf(roomDoc, scene, dims, templates, customFurnitureBaselineOf(scene, templates).runPoses).runLines : [];
+    return summarizeCost(scene, priced, roomDoc, templates, dims, { runLines });
+  }
+
+  /** The run derivation and its parts and cost lines, once (`evaluate` and `costOf` share it, so a price and a validation never disagree). */
+  private runsOf(
+    roomDoc: RoomDocument,
+    scene: SceneDocument,
+    dims: SceneCatalogue['dims'],
+    templates: TemplateCatalog,
+    runPoses: ReturnType<typeof customFurnitureBaselineOf>['runPoses'],
+  ): { parts: ReturnType<typeof runParts>; runLines: RunCostLine[] } {
+    const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, runPoses);
+    const parts = runParts(roomDoc, derived, layout, templates, dims);
+    return { parts, runLines: runCostLinesOf(derived, layout, parts, templates, dims) };
+  }
+
   private async loadCatalogue(
     ids: string[],
     scene: SceneDocument | undefined,
     items: SceneDocument['items'],
     productFilter: ReadonlySet<string> | undefined,
-    options: { templates?: boolean; stored?: SceneDocument },
+    options: { templates?: boolean; stored?: SceneDocument; scenes?: readonly SceneDocument[] },
   ): Promise<SceneCatalogue> {
     const recessOn = this.config.get('RECESS_ENABLED');
     const rows = ids.length
       ? await this.prisma.product.findMany({
           where: { id: { in: ids }, deletedAt: null },
-          include: {
-            surface: true,
-            opening: true,
-            curtain: true,
-            paramSpec: true,
-            vendor: { select: { id: true, slug: true, companyName: true, status: true, ...PLATFORM_BINDING_SELECT } },
-            category: { select: PLACEMENT_CATEGORY_SELECT },
-            variants: { select: { id: true, name: true, priceDelta: true } },
-            configTemplate: { select: TEMPLATE_REF_SELECT },
-            assets: { where: { isCurrent: true, status: 'VALIDATED' }, select: { id: true, version: true, isCurrent: true, status: true, glbUrl: true, heightMap: true, boundsWidth: true, boundsDepth: true, boundsHeight: true, recessDepth: true, recessShape: true }, orderBy: { version: 'desc' }, take: 1 },
-          },
+          include: CATALOGUE_PRODUCT_INCLUDE,
         })
       : [];
     const dims = new Map<string, ProductDims>();
@@ -1273,15 +1534,7 @@ export class DesignsService {
       const visible = placeable(p);
       if (visible) shown.add(p.id);
       if (p.kind === 'SURFACE') {
-        priced.set(p.id, {
-          surface: visible && p.surface ? pricedSurface(p.surface, p.category.slug) : undefined,
-          productId: p.id,
-          name: p.name,
-          price: Number(p.price),
-          currency: p.currency,
-          vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
-          variants: p.variants.map((v) => ({ id: v.id, name: v.name, priceDelta: Number(v.priceDelta) })),
-        });
+        priced.set(p.id, pricedProductOf(p, visible));
         continue;
       }
       const placement = productPlacement(p, p.category.placementRule);
@@ -1323,31 +1576,19 @@ export class DesignsService {
       dims.set(p.id, entry);
       recess.set(p.id, recessFieldsOf(entry));
       fixtures.set(p.id, { productId: p.id, fixtureType: p.fixtureType, width: p.width, depth: p.depth, height: p.height, anchorType: p.anchorType });
-      priced.set(p.id, {
-        opening: visible && p.opening ? { openingType: p.opening.openingType } : undefined,
-        // CV3-01b §6.2: a template product is never priced by its list price or vendor (summarizeCost leaves it unpriced).
-        ...(p.configTemplate ? { configTemplate: { lineId: p.configTemplate.lineId } } : {}),
-        // CV2-16e0b: plumbing for 16e0c; `summarizeCost` does not read it yet.
-        ...(paramSpec ? { paramSpec: { priceUnit: paramSpec.priceUnit, basePrice: paramSpec.basePrice, minBillable: paramSpec.minBillable, revision: paramSpec.revision } } : {}),
-        productId: p.id,
-        name: p.name,
-        price: Number(p.price),
-        currency: p.currency,
-        vendor: { id: p.vendor.id, slug: p.vendor.slug, companyName: p.vendor.companyName },
-        variants: p.variants.map((v) => ({
-          id: v.id,
-          name: v.name,
-          priceDelta: Number(v.priceDelta),
-        })),
-      });
+      priced.set(p.id, pricedProductOf(p, visible, paramSpec));
     }
     const [templates, modular] = await Promise.all([
       options.templates ? this.templateCatalogFor(rows, items) : new Map(),
       // MOD-1a §5: always a catalogue (empty when no system is loaded), never absent: the engine fails open without one. The
       // provider is asked only when the submitted or the stored scene holds modular content.
-      scene && (hasModularContent(scene) || (options.stored && hasModularContent(options.stored)))
-        ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
-        : Promise.resolve<ModularCatalog>(new Map()),
+      options.scenes
+        ? options.scenes.some(hasModularContent)
+          ? this.modularForScenes(options.scenes, productFilter)
+          : Promise.resolve<ModularCatalog>(new Map())
+        : scene && (hasModularContent(scene) || (options.stored && hasModularContent(options.stored)))
+          ? this.modularCatalogs.forScene(scene, options.stored, productFilter)
+          : Promise.resolve<ModularCatalog>(new Map()),
     ]);
     return { dims, priced, recess, fixtures, templates, modular, visible: shown };
   }
@@ -1409,9 +1650,7 @@ export class DesignsService {
     let parts: ReturnType<typeof runParts> | undefined;
     let runLines: RunCostLine[] = [];
     if (scene.kitchenRuns?.length) {
-      const { scene: derived, layout } = deriveRuns(roomDoc, scene, dims, templates, scene, baseline.runPoses);
-      parts = runParts(roomDoc, derived, layout, templates, dims);
-      runLines = runCostLinesOf(derived, layout, parts, templates, dims);
+      ({ parts, runLines } = this.runsOf(roomDoc, scene, dims, templates, baseline.runPoses));
     }
     // LV-8g: loaded here for the callers that did not (AI evaluate); only a design with a skylight pays for it.
     const env = openingEnv ?? (hasSkylight(scene) ? await this.ceilingOpeningEnv(roomId) : undefined);
@@ -1478,6 +1717,7 @@ export class DesignsService {
       id: d.id,
       roomId: d.roomId,
       homeId: d.homeId,
+      homeDesignId: d.homeDesignId,
       name: d.name,
       version: d.version,
       itemCount: d.itemCount,

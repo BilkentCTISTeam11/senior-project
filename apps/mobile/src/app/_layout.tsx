@@ -19,6 +19,7 @@ import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
 import { installDetectorModelSessionClear } from '../capture/detectorState';
 import { DetectorConsentSweep } from '../capture/DetectorConsentSweep';
 import { useEvidenceHousekeeping } from '../objectCapture/useEvidenceHousekeeping';
+import { AppLockGate } from '../auth/AppLockGate';
 
 void SplashScreen.preventAutoHideAsync();
 // Sign-out and account switches remove the detector model, whether or not the capture screen was opened.
@@ -53,6 +54,8 @@ export default function RootLayout() {
             <Stack.Screen name="rooms/home-review" />
             <Stack.Screen name="homes/[id]" />
             <Stack.Screen name="homes/[id]/3d" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
+            <Stack.Screen name="buildings/index" />
+            <Stack.Screen name="buildings/[id]" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
             <Stack.Screen name="rooms/capture-similar" />
             <Stack.Screen name="rooms/[id]/scan-summary" />
             <Stack.Screen name="rooms/templates" />
@@ -106,6 +109,8 @@ export default function RootLayout() {
           </Stack.Protected>
         </Stack>}
         {customer && status === 'authenticated' && <DetectorConsentSweep />}
+        {/* M5: Face ID / passcode lock for admin and vendor accounts (only while DEVICE_BINDING is on). */}
+        <AppLockGate />
         <ToastViewport />
         <StatusBar style="dark" />
       </SafeAreaProvider>

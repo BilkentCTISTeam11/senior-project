@@ -20,19 +20,30 @@ type Audience = 'VENDOR' | 'END_USER';
 type Tab = 'matrix' | 'ai' | 'visual';
 
 const ROWS: Record<Audience, Record<Tab, LimitKey[]>> = {
-  VENDOR: { matrix: ['listingQuota', 'modelQuota', 'visualSearchQuota', 'aiEnabled', 'aiAllowance'], ai: ['aiEnabled', 'aiAllowance'], visual: ['visualSearchQuota'] },
+  VENDOR: { matrix: ['listingQuota', 'modelQuota', 'visualSearchQuota', 'scanCreditsMonthly', 'aiEnabled', 'aiAllowance'], ai: ['aiEnabled', 'aiAllowance'], visual: ['visualSearchQuota'] },
+  // S6: the END_USER credit pool and modes replace the proposal allowance and the separate chat credits.
   END_USER: {
-    matrix: ['roomQuota', 'designQuota', 'placementQuota', 'captureEnabled', 'aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents'],
-    ai: ['aiEnabled', 'aiAllowance', 'aiDailyAttempts', 'aiMonthlyCostCapCents'],
+    matrix: ['roomQuota', 'designQuota', 'placementQuota', 'placementTotalQuota', 'captureEnabled', 'monthlyCredits', 'modes', 'aiEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatDailyMessages'],
+    ai: ['monthlyCredits', 'modes', 'aiEnabled', 'aiDailyAttempts', 'aiMonthlyCostCapCents', 'chatEnabled', 'chatTiers', 'chatDailyMessages'],
     visual: [],
   },
 };
-const BOOLEAN_KEYS: LimitKey[] = ['aiEnabled', 'captureEnabled'];
+/** Array limits edited as a set of checkboxes: the options and their label keys. */
+const ARRAY_OPTIONS: Partial<Record<LimitKey, { options: readonly string[]; label: string }>> = {
+  chatTiers: { options: ['fast', 'balanced', 'strong'], label: 'admin.plans.tiers' },
+  modes: { options: ['fast', 'auto', 'balanced', 'strong'], label: 'admin.plans.modes' },
+};
+const BOOLEAN_KEYS: LimitKey[] = ['aiEnabled', 'captureEnabled', 'chatEnabled'];
 /** Limits stored as "null = unlimited". */
-const NULLABLE_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota'];
+const NULLABLE_KEYS: LimitKey[] = ['listingQuota', 'modelQuota', 'visualSearchQuota', 'roomQuota', 'designQuota', 'placementQuota', 'placementTotalQuota'];
 /** AI-12 F5: NOT NULL plan columns with a minimum of 1; an empty field is invalid, never "unlimited". */
 const MIN_ONE_KEYS: LimitKey[] = ['aiDailyAttempts', 'aiMonthlyCostCapCents'];
-const invalidMinOne = (key: LimitKey, value: unknown) => MIN_ONE_KEYS.includes(key) && !(typeof value === 'number' && Number.isInteger(value) && value >= 1);
+const invalidMinOne = (key: LimitKey, value: unknown) =>
+  (MIN_ONE_KEYS.includes(key) && !(typeof value === 'number' && Number.isInteger(value) && value >= 1)) ||
+  // S6: a plan's modes must contain the default mode (auto): requests without a mode run it.
+  (key === 'modes' && !(Array.isArray(value) && value.includes('auto')));
+const invalidText = (key: LimitKey) => (key === 'modes' ? 'admin.plans.modesNeedAuto' : 'admin.plans.minOne');
+const equalLimit = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const USAGE_OF: Partial<Record<LimitKey, 'products' | 'models' | 'visual' | 'ai'>> = { listingQuota: 'products', modelQuota: 'models', visualSearchQuota: 'visual', aiAllowance: 'ai' };
 
 /**
@@ -104,7 +115,8 @@ export function AdminPlansPage() {
                         <button type="button" onClick={() => select(p)} aria-pressed={p.id === selected?.id} className={cn('text-left uppercase', p.id === selected?.id ? 'text-copper-600' : 'hover:text-ink-950')}>
                           {planName(t, p)}
                           <span className="block text-[11px] font-normal normal-case text-ink-500">
-                            {p.price > 0 ? formatPrice(p.price, p.currency) : t('admin.plans.free')} · {t('admin.plans.members', { count: p.members })}
+                            {p.price > 0 ? formatPrice(p.price, p.currency) : t('admin.plans.free')}
+                            {p.priceUsdCents ? ` · ${t('admin.plans.usd', { price: (p.priceUsdCents / 100).toFixed(2) })}` : ''} · {t('admin.plans.members', { count: p.members })}
                           </span>
                         </button>
                       </th>
@@ -164,13 +176,13 @@ function LimitCell({
   limitKey: LimitKey;
   editable: boolean;
   draft: Partial<Limits>;
-  onChange: (v: number | boolean | null) => void;
+  onChange: (v: number | boolean | string[] | null) => void;
   onSelect: () => void;
 }) {
   const { t } = useTranslation();
   const current = plan.limits[limitKey];
   const value = editable && limitKey in draft ? draft[limitKey]! : current;
-  const changed = editable && limitKey in draft && draft[limitKey] !== current;
+  const changed = editable && limitKey in draft && !equalLimit(draft[limitKey], current);
   const minOne = MIN_ONE_KEYS.includes(limitKey);
   const invalid = editable && limitKey in draft && invalidMinOne(limitKey, draft[limitKey]);
   const usageKey = USAGE_OF[limitKey];
@@ -179,7 +191,25 @@ function LimitCell({
   const label = `${planName(t, plan)} · ${t(`admin.plans.keys.${limitKey}`)}`;
 
   let control;
-  if (BOOLEAN_KEYS.includes(limitKey)) {
+  const arrayOptions = ARRAY_OPTIONS[limitKey];
+  if (arrayOptions) {
+    const tiers: string[] = Array.isArray(value) ? value : [];
+    control = editable ? (
+      <fieldset id={id} aria-label={label} className="space-y-1">
+        {arrayOptions.options.map((tier) => (
+          <label key={tier} className="flex items-center gap-2">
+            <input type="checkbox" checked={tiers.includes(tier)} aria-label={`${label} · ${t(`${arrayOptions.label}.${tier}`)}`}
+              onChange={(e) => onChange(arrayOptions.options.filter((item) => item === tier ? e.target.checked : tiers.includes(item)))} className="size-4 accent-copper-500" />
+            {t(`${arrayOptions.label}.${tier}`)}
+          </label>
+        ))}
+      </fieldset>
+    ) : (
+      <button type="button" onClick={onSelect} className="rounded-md px-1 py-0.5 hover:bg-ink-100">
+        {tiers.length ? tiers.map((tier) => t(`${arrayOptions.label}.${tier}`)).join(', ') : t('admin.plans.off')}
+      </button>
+    );
+  } else if (BOOLEAN_KEYS.includes(limitKey)) {
     control = editable ? (
       <label className="inline-flex items-center gap-2">
         <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} aria-label={label} className="size-4 accent-copper-500" />
@@ -220,7 +250,7 @@ function LimitCell({
   return (
     <div>
       {control}
-      {invalid && <p className="mt-1 text-[11px] text-danger-600">{t('admin.plans.minOne')}</p>}
+      {invalid && <p className="mt-1 text-[11px] text-danger-600">{t(invalidText(limitKey))}</p>}
       {used !== null && <p className="mt-1 text-[11px] text-ink-500">{t('admin.plans.usedThisMonth', { count: used })}</p>}
     </div>
   );
@@ -231,7 +261,7 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
   const update = useUpdatePlan();
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState(false);
-  const changes = useMemo(() => Object.fromEntries(Object.entries(draft).filter(([k, v]) => plan.limits[k as LimitKey] !== v)) as Partial<Limits>, [draft, plan.limits]);
+  const changes = useMemo(() => Object.fromEntries(Object.entries(draft).filter(([k, v]) => !equalLimit(plan.limits[k as LimitKey], v))) as Partial<Limits>, [draft, plan.limits]);
   const keys = Object.keys(changes) as LimitKey[];
   const invalid = keys.some((k) => invalidMinOne(k, changes[k]));
   const preview = usePlanPreview(keys.length && !invalid ? plan.id : undefined, changes);
@@ -254,7 +284,7 @@ function SelectedPlan({ plan, draft, onReset }: { plan: PlanRow; draft: Partial<
           {keys.length === 0 ? (
             <p>{t('admin.plans.impactIdle', { count: plan.members })}</p>
           ) : invalid ? (
-            <p className="text-danger-600">{t('admin.plans.minOne')}</p>
+            <p className="text-danger-600">{t(invalidText(keys.find((k) => invalidMinOne(k, changes[k])) ?? 'aiDailyAttempts'))}</p>
           ) : preview.isPending ? (
             <p role="status">{t('common.loading')}</p>
           ) : preview.isError ? (

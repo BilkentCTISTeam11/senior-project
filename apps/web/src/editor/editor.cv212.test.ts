@@ -27,6 +27,7 @@ const small = roomOf(5, 4);
 const big = roomOf(8, 6);
 
 const product = (id: string, overrides: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id,
   slug: id,
   name: id,

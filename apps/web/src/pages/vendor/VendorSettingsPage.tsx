@@ -22,6 +22,7 @@ import {
   useTeam,
 } from '../../vendor/account.api';
 import { Panel } from '../../vendor/components/ReviewParts';
+import { SessionsList, useMySessions } from '../../auth/SessionsList';
 import { toErrorText } from '../../lib/errorText';
 
 const pill = 'inline-flex h-[26px] shrink-0 items-center rounded-full px-3 text-xs font-semibold';
@@ -39,7 +40,7 @@ const initials = (name: string) =>
  */
 export function VendorSettingsPage() {
   const { t } = useTranslation();
-  const { isOwner, canWrite } = useVendorAccess();
+  const { isOwner, canWrite, vendor } = useVendorAccess();
   const team = useTeam();
   const [inviting, setInviting] = useState(false);
   const canManage = isOwner && canWrite;
@@ -54,12 +55,14 @@ export function VendorSettingsPage() {
           </h1>
           <p className="text-sm text-ink-500">{t('vendorTeam.subtitle')}</p>
         </div>
-        <Link
-          to="/vendor/plan"
-          className="inline-flex h-[38px] items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100"
-        >
-          {t('vendorTeam.planLink')}
-        </Link>
+        {!vendor.entitlements.planHidden && (
+          <Link
+            to="/vendor/plan"
+            className="inline-flex h-[38px] items-center rounded-[9px] border border-ink-200 bg-white px-4 text-sm font-semibold text-ink-950 hover:bg-ink-100"
+          >
+            {t('vendorTeam.planLink')}
+          </Link>
+        )}
         {canManage && (
           <Button size="sm" onClick={() => setInviting((v) => !v)}>
             {t('vendorTeam.add')}
@@ -102,6 +105,14 @@ export function VendorSettingsPage() {
           <ProfilePanel />
           <NotificationsPanel />
           <SecurityPanel />
+          <SessionsList
+            frame={(title, hint, body) => (
+              <Panel title={title}>
+                <p className="mb-3 text-sm text-ink-500">{hint}</p>
+                {body}
+              </Panel>
+            )}
+          />
         </div>
       </div>
     </section>
@@ -362,6 +373,9 @@ function ProfilePanel() {
 
 function SecurityPanel() {
   const { t } = useTranslation();
+  // M3: once the server lists sessions, the "soon" line gives way to the list below.
+  const sessions = useMySessions();
+  const sessionsOn = sessions.data?.off === false;
   return (
     <Panel title={t('vendorTeam.security')}>
       <ul className="divide-y divide-ink-100 text-sm">
@@ -369,10 +383,12 @@ function SecurityPanel() {
           <span className="text-ink-500">{t('vendorTeam.twoFactor')}</span>
           <span className="font-medium text-ink-500">{t('vendorTeam.soon')}</span>
         </li>
-        <li className="flex items-center justify-between py-2.5">
-          <span className="text-ink-500">{t('vendorTeam.sessions')}</span>
-          <span className="font-medium text-ink-500">{t('vendorTeam.soon')}</span>
-        </li>
+        {!sessionsOn && (
+          <li className="flex items-center justify-between py-2.5">
+            <span className="text-ink-500">{t('vendorTeam.sessions')}</span>
+            <span className="font-medium text-ink-500">{t('vendorTeam.soon')}</span>
+          </li>
+        )}
       </ul>
       <Link
         to="/vendor/settings/password"

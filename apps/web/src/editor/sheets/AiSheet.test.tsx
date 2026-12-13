@@ -11,6 +11,8 @@ import type * as I18n from 'react-i18next';
 import { meQueryKey, type Me } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
 import { resetAiStoreForTests, useAiStore } from '../ai/ai.store';
+import type * as BriefPhotos from '../ai/briefPhotos';
+import { prepareBriefPhoto } from '../ai/briefPhotos';
 import { classifyAiError } from '../ai/aiErrors';
 import { chosenProductOf, fixture, itemIdOf, loadFixture, otherProductOf, proposalOf, slotIdOf, unitPriceOf, USER_ITEM_ID } from '../ai/aiTestKit';
 import { fetchProductsBatch } from '../editor.api';
@@ -20,6 +22,7 @@ import { AiError } from './AiError';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
 
+vi.mock('../ai/briefPhotos', async (original) => ({ ...(await original<typeof BriefPhotos>()), prepareBriefPhoto: vi.fn() }));
 vi.mock('../../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof ClientModule>()), api: vi.fn() }));
 vi.mock('../editor.api', async (importOriginal) => ({ ...(await importOriginal<typeof EditorApiModule>()), fetchProductsBatch: vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => {
@@ -59,7 +62,7 @@ let root: Root;
 let host: HTMLDivElement;
 let client: QueryClient;
 const me = (remaining: number, aiEnabled = true, limit: number | null = null): Me =>
-  ({ id: 'u1', entitlements: { aiEnabled, aiAllowanceRemaining: remaining, plan: { code: 'FREE' }, placementsPerDesign: { used: 0, limit } } }) as unknown as Me;
+  ({ id: 'u1', entitlements: { aiEnabled, credits: { total: remaining }, plan: { code: 'FREE' }, placementsPerDesign: { used: 0, limit } } }) as unknown as Me;
 
 function render(onClose = vi.fn()) {
   act(() => root.render(<QueryClientProvider client={client}><MemoryRouter><AiSheet onClose={onClose} /><AiPreviewBanner /></MemoryRouter></QueryClientProvider>));
@@ -107,10 +110,13 @@ beforeEach(() => {
   useAuthStore.setState({ principal: { id: 'u1', email: 'u@x.test', role: 'END_USER' }, accessToken: 't' });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(meQueryKey, me(3));
-  client.setQueryData(['plans', 'END_USER'], [
-    { code: 'FREE', price: 0, aiEnabled: true, aiAllowance: 3 },
-    { code: 'PREMIUM', price: 99, aiEnabled: true, aiAllowance: 50 },
-  ]);
+  client.setQueryData(['plans', 'END_USER'], {
+    jobModes: { room_design: ['auto'], product_suggestion: ['auto'] },
+    creditCosts: { room_design: { auto: 2 }, product_suggestion: { auto: 1 } },
+    plans: [
+    { code: 'FREE', price: 0, monthlyCredits: 3 },
+    { code: 'PREMIUM', price: 99, monthlyCredits: 50 },
+  ] });
   // The editor page has already loaded the room (AiForm reads its name for the examples, AI-12 F2): no fetch here.
   client.setQueryData(['room', 'room-1'], { id: 'room-1', name: '' });
   resetAiStoreForTests();
@@ -201,7 +207,7 @@ describe('form', () => {
 
   it('shows the allowance and validates the brief and the budget', () => {
     render();
-    expect(q('[data-testid="ai-allowance"]')!.textContent).toContain('editor.ai.allowanceOf');
+    expect(q('[data-testid="ai-allowance"]')!.textContent).toContain('editor.ai.allowance');
     click(q('[data-testid="ai-submit"]'));
     expect(text()).toContain('editor.ai.form.briefRequired');
     // AI-14 F8 (D1): the budget is optional: no "required" message for an empty range.
@@ -1089,5 +1095,89 @@ describe('AiError', () => {
   it('renders nothing without a failure', () => {
     act(() => root.render(<QueryClientProvider client={client}><MemoryRouter><AiError /></MemoryRouter></QueryClientProvider>));
     expect(q('[data-testid="ai-error"]')).toBeNull();
+  });
+});
+
+
+describe('AI-24 brief photos', () => {
+  const choose = async (count: number) => {
+    const picker = q('[data-testid="ai-photo-picker"]') as HTMLInputElement;
+    Object.defineProperty(picker, 'files', { configurable: true, value: Array.from({ length: count }, (_, i) => new File(['x'], `photo${i}.jpg`, { type: 'image/jpeg' })) });
+    await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })); });
+  };
+  beforeEach(() => vi.mocked(prepareBriefPhoto).mockReset().mockImplementation(async () => ({ mediaType: 'image/jpeg', data: 'form-only-photo' })));
+
+  it('requires explicit consent before picking and links to the privacy page', async () => {
+    render();
+    expect((q('[data-testid="ai-photo-picker"]') as HTMLInputElement).disabled).toBe(true);
+    expect(host.querySelector('a[href="/privacy"]')).not.toBeNull();
+    click(q('[data-testid="ai-photo-consent"]'));
+    expect((q('[data-testid="ai-photo-picker"]') as HTMLInputElement).disabled).toBe(false);
+    await choose(1);
+    expect(host.querySelectorAll('img[src^="data:image/jpeg"]')).toHaveLength(1);
+    expect(JSON.stringify(ai())).not.toContain('form-only-photo');
+    expect(JSON.stringify(localStorage)).not.toContain('form-only-photo');
+    click(q('[data-testid="ai-photo-consent"]'));
+    expect(host.querySelectorAll('img[src^="data:image/jpeg"]')).toHaveLength(0);
+    expect((q('[data-testid="ai-photo-picker"]') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('caps selection at ten and permits removal', async () => {
+    render(); click(q('[data-testid="ai-photo-consent"]'));
+    await choose(11);
+    expect(prepareBriefPhoto).toHaveBeenCalledTimes(10);
+    expect(host.querySelectorAll('img[src^="data:image/jpeg"]')).toHaveLength(10);
+    expect((q('[data-testid="ai-photo-picker"]') as HTMLInputElement).disabled).toBe(true);
+    expect(text()).toContain('editor.ai.photos.errors.limit');
+    click(host.querySelector('button[aria-label^="editor.ai.photos.remove"]'));
+    expect(host.querySelectorAll('img[src^="data:image/jpeg"]')).toHaveLength(9);
+    expect((q('[data-testid="ai-photo-picker"]') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('submits the photo request shape without putting photos in the form or resumable job state', async () => {
+    apiMock.mockResolvedValue(proposal());
+    render(); fill(); click(q('[data-testid="ai-photo-consent"]')); await choose(1);
+    act(() => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    await flush();
+    const body = (apiMock.mock.calls.find(([path]) => String(path).endsWith('/ai/propose'))![1] as { body: Record<string, unknown> }).body;
+    expect(body).toMatchObject({ images: [{ mediaType: 'image/jpeg', data: 'form-only-photo' }], imageConsent: true });
+    expect(JSON.stringify(ai())).not.toContain('form-only-photo');
+    expect(JSON.stringify(localStorage)).not.toContain('form-only-photo');
+  });
+
+  it.each(['PICK_ONLY', 'PLACE_ONLY'])('does not restore a pending conversion after switching to %s', async (mode) => {
+    let finish!: (photo: Awaited<ReturnType<typeof prepareBriefPhoto>>) => void;
+    vi.mocked(prepareBriefPhoto).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    render(); click(q('[data-testid="ai-photo-consent"]')); await choose(1);
+    expect(text()).toContain('editor.ai.photos.preparing');
+    click(host.querySelector(`input[value="${mode}"]`));
+    await act(async () => { finish({ mediaType: 'image/jpeg', data: 'cancelled-photo' }); });
+    if (mode === 'PLACE_ONLY') click(host.querySelector('input[value="FULL_ROOM"]'));
+    expect(host.querySelectorAll('img[src^="data:image/jpeg"]')).toHaveLength(0);
+    expect((q('[data-testid="ai-photo-consent"]') as HTMLInputElement).checked).toBe(false);
+    expect((q('[data-testid="ai-photo-picker"]') as HTMLInputElement).disabled).toBe(true);
+    expect(text()).not.toContain('editor.ai.photos.preparing');
+    expect(JSON.stringify(ai())).not.toContain('cancelled-photo');
+  });
+
+  it('does not restore a pending conversion after consent is revoked', async () => {
+    let finish!: (photo: Awaited<ReturnType<typeof prepareBriefPhoto>>) => void;
+    vi.mocked(prepareBriefPhoto).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    render(); click(q('[data-testid="ai-photo-consent"]')); await choose(1);
+    click(q('[data-testid="ai-photo-consent"]'));
+    await act(async () => { finish({ mediaType: 'image/jpeg', data: 'revoked-photo' }); });
+    expect(host.querySelectorAll('img[src^="data:image/jpeg"]')).toHaveLength(0);
+    expect((q('[data-testid="ai-photo-picker"]') as HTMLInputElement).disabled).toBe(true);
+    expect(text()).not.toContain('editor.ai.photos.preparing');
+    expect(JSON.stringify(ai())).not.toContain('revoked-photo');
+  });
+
+  it('discards selected photos when switching to placement-only mode', async () => {
+    render(); click(q('[data-testid="ai-photo-consent"]')); await choose(1);
+    click(host.querySelector('input[value="PLACE_ONLY"]'));
+    expect(q('[data-testid="ai-photo-picker"]')).toBeNull();
+    click(host.querySelector('input[value="FULL_ROOM"]'));
+    expect(host.querySelectorAll('img[src^="data:image/jpeg"]')).toHaveLength(0);
+    expect((q('[data-testid="ai-photo-consent"]') as HTMLInputElement).checked).toBe(false);
   });
 });

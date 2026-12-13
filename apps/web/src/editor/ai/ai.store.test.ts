@@ -27,6 +27,15 @@ const proposeCalls = () => apiMock.mock.calls.filter(([path]) => String(path).en
 const proposeBodies = () => proposeCalls().map(([, options]) => (options as { body: { requestKey: string } }).body);
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
+it('AI-29: a targeted move survives only the setForm that sets it; any other edit drops it', () => {
+  ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, moveItemIds: ['a'], moveReferenceItemId: 'b' });
+  expect(ai().form.moveItemIds).toEqual(['a']);
+  ai().setForm({ brief: 'edited by hand' });
+  expect(ai().form.moveItemIds).toBeUndefined();
+  expect(ai().form.moveReferenceItemId).toBeUndefined();
+  expect(ai().form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, brief: 'edited by hand' });
+});
+
 function fillForm(patch = {}) {
   ai().setForm({ brief: 'Sade bir oturma odası', max: 60_000, ...patch });
 }
@@ -50,7 +59,7 @@ afterEach(() => {
 describe('success path', () => {
   it('sends the editor scene and version, locks the editor, then reviews and updates the allowance', async () => {
     const qc = new QueryClient();
-    qc.setQueryData(meQueryKey, { id: 'u1', entitlements: { aiAllowanceRemaining: 3 } } as unknown as Me);
+    qc.setQueryData(meQueryKey, { id: 'u1', entitlements: { credits: { total: 3 } } } as unknown as Me);
     bindAiQueryClient(qc);
     apiMock.mockResolvedValue(proposalJson());
     fillForm();
@@ -66,7 +75,7 @@ describe('success path', () => {
     expect(ai().productsStatus).toBe('ready');
     expect(editor().aiPreview).not.toBeNull();
     expect(editor().scene).toEqual(fixture.request.scene);
-    expect(qc.getQueryData<Me>(meQueryKey)!.entitlements.aiAllowanceRemaining).toBe(2);
+    expect(qc.getQueryData<Me>(meQueryKey)!.entitlements.credits.total).toBe(2);
     expect(ai().replayedNote).toBe(false);
   });
 
@@ -637,5 +646,74 @@ describe('session end (S5, S6)', () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith(RESUME_PREFIX))).toHaveLength(2);
     purgeForeignResume('u1');
     expect(Object.keys(localStorage).filter((k) => k.startsWith(RESUME_PREFIX))).toEqual([resumeStorageKey('u1', 'd1')]);
+  });
+});
+
+describe('AI-24 photo request privacy', () => {
+  const photos = [{ mediaType: 'image/jpeg' as const, data: 'request-only-photo' }];
+
+  it('sends photos once, keeps them out of store/storage and fetches a resumed job with GET only', async () => {
+    apiMock.mockResolvedValue(proposalJson());
+    fillForm();
+    expect(ai().submit(photos)).toBe(true);
+    expect(JSON.stringify(ai())).not.toContain('request-only-photo');
+    const stored = localStorage.getItem(resumeStorageKey('u1', 'design-1'))!;
+    expect(stored).not.toContain('request-only-photo');
+    expect(stored).not.toContain('images');
+    expect(stored).not.toContain('imageConsent');
+    expect(JSON.parse(stored).receiptOnly).toBe(true);
+    await settle();
+    expect(proposeBodies()[0]).toMatchObject({ images: photos, imageConsent: true });
+    expect(ai().request?.body).not.toHaveProperty('images');
+    expect(ai().request?.body).not.toHaveProperty('imageConsent');
+    const key = ai().request!.requestKey;
+    ai().later();
+    ai().fetchResume();
+    await settle();
+    expect(apiMock.mock.calls.at(-1)).toEqual([`/designs/design-1/ai/proposals/${encodeURIComponent(key)}`, expect.objectContaining({ signal: expect.any(AbortSignal) })]);
+    expect(proposeCalls()).toHaveLength(1);
+  });
+
+  it('uses receipt-only GET for automatic retries after an unknown photo request outcome', async () => {
+    apiMock.mockRejectedValueOnce(new TypeError('network')).mockResolvedValue(proposalJson({ replayed: true }));
+    fillForm(); ai().submit(photos); await settle();
+    expect(ai().pendingNote).toBe('retry');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(proposeCalls()).toHaveLength(1);
+    expect(apiMock.mock.calls[1]![0]).toContain('/ai/proposals/');
+    expect(apiMock.mock.calls[1]![1]).not.toHaveProperty('body');
+    expect(ai().phase).toBe('review');
+    expect(JSON.stringify(ai())).not.toContain('request-only-photo');
+  });
+
+  it('never reuses the old photo key for a new text-only request', async () => {
+    apiMock.mockResolvedValue(proposalJson());
+    fillForm(); ai().submit(photos); await settle();
+    const first = ai().request!.requestKey;
+    ai().backToForm();
+    expect(ai().submit()).toBe(true);
+    expect(ai().request!.requestKey).not.toBe(first);
+    expect(ai().request).not.toHaveProperty('receiptOnly');
+    await settle();
+    expect(proposeBodies()[1]).not.toHaveProperty('images');
+  });
+
+  it('refuses photos in PLACE_ONLY and more than ten without sending or creating a resume entry', async () => {
+    fillForm({ mode: 'PLACE_ONLY', moveConsent: true });
+    expect(ai().submit(photos)).toBe(false);
+    fillForm({ mode: 'FULL_ROOM' });
+    expect(ai().submit(Array.from({ length: 11 }, () => photos[0]!))).toBe(false);
+    await settle(); expect(apiMock).not.toHaveBeenCalled();
+    expect(readResume('u1', 'design-1')).toBeNull();
+  });
+
+  it('strips transient images at the storage boundary and rejects any image-bearing stored entry', () => {
+    const body = { ...structuredClone(fixture.request), images: photos, imageConsent: true as const };
+    writeResume('u1', 'design-1', { userId: 'u1', requestKey: body.requestKey, body, sentAt: Date.now(), receiptOnly: true });
+    expect(localStorage.getItem(resumeStorageKey('u1', 'design-1'))).not.toContain('request-only-photo');
+    expect(readResume('u1', 'design-1')?.body).not.toHaveProperty('images');
+    localStorage.setItem(resumeStorageKey('u1', 'design-1'), JSON.stringify({ userId: 'u1', requestKey: body.requestKey, body, sentAt: Date.now() }));
+    expect(readResume('u1', 'design-1')).toBeNull();
+    expect(localStorage.getItem(resumeStorageKey('u1', 'design-1'))).toBeNull();
   });
 });

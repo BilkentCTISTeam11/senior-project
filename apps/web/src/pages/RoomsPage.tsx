@@ -1,3 +1,4 @@
+import { quotaParams } from '@keyif/api-client';
 import {
   ChevronDown,
   Copy,
@@ -23,6 +24,8 @@ import { Card, SectionLabel } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { HomePlanThumb } from '../rooms/HomePlanThumb';
 import { useHomes } from '../rooms/homes.api';
+import { modularCopy } from '../configurator/modularCopy';
+import { fetchModularById } from '../configurator/modular.api';
 import { composeSearch, useOpenRoom } from '../rooms/useOpenRoom';
 import { groupRoomsByHome } from '../rooms/savedHomes';
 import { FloorPlanSvg } from '../rooms/FloorPlanSvg';
@@ -56,9 +59,15 @@ type DialogState =
 
 /** MOD-FIX-01 E: the module count of a valid `compose` draft next to `place` (same cap as `composeSearch`), else null. */
 function composeModuleCount(value: string | null, place: string): number | null {
+  return composeFacts(value, place)?.count ?? null;
+}
+
+/** The module count and the system id of a valid `compose` draft next to `place`, else null. */
+function composeFacts(value: string | null, place: string): { count: number; systemId: string } | null {
   if (!place || !value || value.length > COMPOSE_PARAM_MAX) return null;
   const decoded = decodeComposeDraft(value);
-  return decoded.ok ? decoded.draft.m.length : null;
+  // MOD-7 7b: free members (ottomans, `o`) are modules of the group too, as the configurator counts them.
+  return decoded.ok ? { count: decoded.draft.m.length + (decoded.draft.o?.length ?? 0), systemId: decoded.draft.s } : null;
 }
 
 /** Screen 16 — My Rooms · saved designs [FR-ROOM-06 · FR-DSN-12 · UC-24]: one row per room, "Aç" opens the latest design. */
@@ -70,7 +79,22 @@ export function RoomsPage() {
   const editorSearch = place + composeSearch(new URLSearchParams(location.search).get('compose'), place);
   // MOD-FIX-01 E: a configurator hand-off names the sofa and its module count; anything else keeps the product banner.
   const composeCount = composeModuleCount(new URLSearchParams(location.search).get('compose'), place);
-  const composeName = (location.state as { composeName?: unknown } | null)?.composeName;
+  const stateName = (location.state as { composeName?: unknown } | null)?.composeName;
+  const stateKind = (location.state as { composeKind?: unknown } | null)?.composeKind;
+  // MOD-9d: the navigation state does not survive a sign-in or sign-up redirect, an embed hand-off or a shared link, so the
+  // system the draft names is read then (public, ACTIVE only); a failed read keeps the generic sofa wording as before.
+  const composeSystemId = typeof stateName === 'string' && stateName ? null : (composeFacts(new URLSearchParams(location.search).get('compose'), place)?.systemId ?? null);
+  const [composeSystem, setComposeSystem] = useState<{ id: string; name: string; kind: unknown } | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (composeSystemId) void fetchModularById(composeSystemId).then((view) => { if (active) setComposeSystem({ id: composeSystemId, name: view.system.name, kind: view.system.kind }); }).catch(() => {});
+    return () => { active = false; };
+  }, [composeSystemId]);
+  const lookedUp = composeSystemId && composeSystem?.id === composeSystemId ? composeSystem : null;
+  const composeName = lookedUp ? lookedUp.name : stateName;
+  // MOD-9c: a storage hand-off reads "… raf sistemi"; no kind (an unknown system) keeps the sofa wording.
+  const composeKind = (lookedUp ? lookedUp.kind : stateKind) === 'STORAGE' ? 'STORAGE' : null;
+  const copy = modularCopy(composeKind);
   const [productName, setProductName] = useState('');
   useEffect(() => {
     let active = true;
@@ -80,7 +104,7 @@ export function RoomsPage() {
   const placeLabel =
     composeCount !== null
       ? t('placement.chooseComposition', {
-          name: typeof composeName === 'string' && composeName ? t('placement.systemSofa', { system: composeName }) : t('placement.sofa'),
+          name: typeof composeName === 'string' && composeName ? t(copy('placement.systemSofa'), { system: composeName }) : t(copy('placement.sofa')),
           count: composeCount,
         })
       : t('placement.choose', { name: productName || t('placement.product') });
@@ -102,12 +126,12 @@ export function RoomsPage() {
 
   if (me.isPending) return <p className="text-ink-500">{t('common.loading')}</p>;
   if (!place && me.data?.onboardingSeen === false && !dismissed) {
-    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${place}`)} />;
+    return <RoomsOnboarding onComplete={() => navigate(`/rooms/new${editorSearch}`)} />;
   }
 
   const failOrQuota = (error: unknown) => {
     if (isApiError(error) && error.code === 'QUOTA_EXCEEDED') {
-      navigate('/plans', { state: { reason: 'quota' } });
+      navigate('/plans', { state: quotaParams(error.details) });
       return;
     }
     setActionError(error);
@@ -148,6 +172,8 @@ export function RoomsPage() {
 
   const groups = groupRoomsByHome(rooms.data ?? [], homes.data, i18n.resolvedLanguage);
   const quota = me.data?.entitlements.rooms;
+  // PRO-V1-2: client projects are a Pro tool; a downgraded user still reaches /projects by its address.
+  const showProjects = me.data?.entitlements.proTools === true;
   const busy =
     createDesign.isPending ||
     updateRoom.isPending ||
@@ -330,6 +356,14 @@ export function RoomsPage() {
           )}
         </div>
         <div className="flex items-center gap-2">
+          {!place && showProjects && (
+            <Link
+              to="/projects"
+              className="inline-flex h-9 items-center rounded-lg border border-ink-200 bg-white px-3 text-[13px] font-semibold text-ink-950 hover:bg-ink-100"
+            >
+              {t('projects.myProjects')}
+            </Link>
+          )}
           {!place && (
             <Link
               to="/buildings"
@@ -339,7 +373,7 @@ export function RoomsPage() {
             </Link>
           )}
           <Link
-            to={`/rooms/new${place}`}
+            to={`/rooms/new${editorSearch}`}
             className="inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-500 px-3 text-[13px] font-semibold text-white hover:bg-emerald-600"
           >
             <Plus className="size-4" aria-hidden />
@@ -363,7 +397,7 @@ export function RoomsPage() {
           <h2 className="mt-3 text-lg font-semibold">{t('rooms.list.empty')}</h2>
           <p className="mt-1 text-sm text-ink-500">{t('rooms.list.emptyBody')}</p>
           <Link
-            to={`/rooms/new${place}`}
+            to={`/rooms/new${editorSearch}`}
             className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-emerald-500 px-5 text-sm font-semibold text-white hover:bg-emerald-600"
           >
             <Plus className="size-4" aria-hidden />

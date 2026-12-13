@@ -1,4 +1,225 @@
 {
+  "commerce": {
+    "madeToOrder": "Made to order",
+    "claim": {
+      "refundOutcome": {
+        "title": "Verified refund",
+        "FULL": "Full refund verified · {{amount}}",
+        "PARTIAL": "Partial refund verified · {{amount}}",
+        "disposition": {
+          "FULL_CLOSED": "The case was closed.",
+          "PARTIAL_REVIEW": "The case remains open for review of the remaining payment.",
+          "ORDER_REVIEW": "The order status requires review."
+        }
+      },
+      "comparison": {
+        "show": "Compare evidence photos",
+        "hide": "Hide evidence comparison",
+        "shipment": "Before shipment",
+        "shipmentUnavailable": "Shipment photos are unavailable.",
+        "retry": "Retry loading"
+      },
+      "proposal": {
+        "title": "Refund proposal",
+        "kind": "Refund type",
+        "choose": "Choose a refund type",
+        "kinds": {
+          "FULL": "Full refund",
+          "PARTIAL": "Partial refund"
+        },
+        "limit": "Order amount eligible for a proposal · {{amount}}",
+        "partial": "Proposed amount (TRY)",
+        "submit": "Save refund proposal",
+        "saved": "Proposed · {{kind}} · {{amount}}",
+        "disputeGuidance": "If you could not reach an agreement, the Ministry of Trade explains Consumer Arbitration Committees and the available application routes.",
+        "disputeGuidanceLink": "Ministry of Trade guidance (Turkish)",
+        "verifiedAcceptance": "The buyer accepted the proposal.",
+        "accept": "Accept proposal",
+        "decline": "Decline proposal",
+        "cancelDecision": "Back",
+        "confirm": {
+          "ACCEPTED": "Confirm that you accept the proposal: {{kind}} · {{amount}}.",
+          "DECLINED": "Confirm that you decline the proposal: {{kind}} · {{amount}}. The case will stay open."
+        },
+        "submitDecision": {
+          "ACCEPTED": "Confirm acceptance",
+          "DECLINED": "Confirm decline"
+        },
+        "decisions": {
+          "ACCEPTED": "The buyer accepted. The refund is pending verification.",
+          "DECLINED": "The buyer declined the proposal."
+        },
+        "responseError": "The decision could not be confirmed. Reload the case or try again.",
+        "readError": "The refund proposal could not be loaded.",
+        "saveError": "The proposal could not be confirmed. Review the order amount and try again."
+      },
+      "inspection": {
+        "heading": "Returned item inspection",
+        "received": "I received and inspected the returned goods",
+        "outcome": "Inspection result",
+        "choose": "Choose a result",
+        "submit": "Save inspection",
+        "saved": "Seller’s recorded result · {{outcome}}",
+        "readError": "The inspection could not be loaded.",
+        "saveError": "The inspection could not be confirmed. Try again or reload the case.",
+        "outcomes": {
+          "NO_VISIBLE_ISSUE": "No visible issue",
+          "DAMAGED": "Damage found",
+          "INCOMPLETE": "Missing item or parts"
+        }
+      },
+      "evidence": {
+        "show": "View evidence photos",
+        "hide": "Hide evidence photos",
+        "add": "Evidence photos",
+        "upload": "Upload photos",
+        "instructions": "Add 1–3 JPEG, PNG or WebP photos up to 3 MB each. Keep addresses, shipping labels and identity documents out of the frame.",
+        "invalid": "Choose 1–3 valid photos, up to 3 MB each.",
+        "saveError": "The upload couldn’t be verified. Check the photos before trying again.",
+        "readError": "Evidence photos could not be loaded.",
+        "empty": "This claim has no photos yet.",
+        "alt": "{{side}} · {{index}}",
+        "sides": {"BUYER":"Buyer photos","VENDOR":"Seller photos"}
+      },
+      "open": "Report a problem",
+      "reason": "Reason for the claim",
+      "chooseReason": "Choose a reason",
+      "explanation": "Open a case for review on this order.",
+      "submit": "Open claim",
+      "openCase": "Open claim · {{reason}}",
+      "changed": "The order changed. Check the current order details.",
+      "submitError": "We couldn’t verify the claim. Check the order before trying again.",
+      "readError": "The open claim could not be loaded.",
+      "reasons": {"DAMAGE":"Damaged or defective item","WITHDRAWAL":"Return or withdrawal request","NOT_RECEIVED":"Item not received"}
+    },
+    "delivery": {
+      "open": "I received the package",
+      "prompt": "Confirm delivery for this order once you have received the package.",
+      "confirm": "Confirm delivery",
+      "recorded": "Your delivery confirmation was recorded.",
+      "changed": "The order status changed. Check the current status.",
+      "unverified": "We couldn’t verify the delivery confirmation. Check the order status before trying again."
+    },
+    "shipment": {
+      "title": "Shipment",
+      "tracking": "Tracking number",
+      "shippedAt": "Shipped on",
+      "dispatch": "Dispatch order",
+      "photos": "Package photos",
+      "instructions": "Add 1–3 JPEG, PNG or WebP photos, up to 3 MB each. Photograph the packaged item and keep addresses and shipping labels out of the frame.",
+      "submit": "Record shipment",
+      "trackingInvalid": "Enter a tracking number with 3–64 letters, digits, spaces or hyphens. Start with a letter or digit.",
+      "photosInvalid": "Select 1–3 JPEG, PNG or WebP photos, each up to 3 MB.",
+      "stale": "The order changed. Check the current order details before trying again.",
+      "saveError": "We could not verify the shipment. Check the order status before trying again.",
+      "loadError": "Shipment details could not be loaded.",
+      "photoError": "The shipment photo could not be loaded.",
+      "showPhotos": "View shipment photos",
+      "hidePhotos": "Hide shipment photos",
+      "photoAlt": "Shipment photo {{index}}"
+    },
+    "buyer": {
+      "paymentStatusUnavailable": "The payment status is currently unavailable.",
+      "cart": "My cart", "viewCart": "View cart", "checkouts": "My orders", "checkout": "Order and payment",
+      "emptyCart": "Your cart is empty.", "unavailable": "Purchase information is currently unavailable.",
+      "cartChanged": "The cart, prices, or fulfillment details have changed. Review your cart before continuing.",
+      "madeToOrderConsentV1": "I agree that the marked items in this cart will be made to order.",
+      "cartError": "We could not verify the request. Check your cart and orders.",
+      "itemUnavailable": "This item is currently unavailable", "unavailableLines": "Remove unavailable items to continue.",
+      "remove": "Remove", "decrease": "Decrease quantity for {{product}}", "increase": "Increase quantity for {{product}}",
+      "total": "Total {{amount}}", "checkoutClosed": "Payment is currently unavailable.", "continue": "Continue to checkout",
+      "billingDetails": "Buyer and billing details", "sandboxNotice": "Enter your test account’s sample details. Enter card information on the iyzico page.",
+      "shippingAddress": "Shipping address", "billingAddress": "Billing address", "sameAddress": "Billing address is the same as shipping",
+      "toPayment": "Continue to iyzico", "resumePayment": "Resume payment", "refreshStatus": "Refresh status", "cancelPreparation": "Cancel payment preparation",
+      "newBuyerPaymentLimit": "This payment exceeds the amount limit for new accounts.",
+      "paymentError": "We could not verify the payment request. Check the status before trying again.", "billingInvalid": "Check the buyer and address details.",
+      "fields": { "name": "First name", "surname": "Last name", "identityNumber": "Identity number", "gsmNumber": "Phone (+ country code)", "address": "Address", "city": "City", "country": "Country", "zipCode": "Postal code (optional)" },
+      "states": { "NOT_STARTED": "Payment has not started.", "INITIALIZING": "Payment is being prepared.", "DISPATCHING": "Payment details are being verified.", "AWAITING_BUYER": "Complete your payment on iyzico.", "RECONCILING": "The payment result is being verified.", "HELD": "Payment verified.", "NO_CHARGE": "No charge was made.", "COMPENSATED": "Refund verified." }
+    },
+    "enrollment": {
+      "title": "Payment account enrollment",
+      "unavailable": "Sandbox payment enrollment is currently unavailable.",
+      "sandboxNotice": "This enrollment is for the iyzico sandbox. Enter your test account’s sample details.",
+      "legalType": "Legal type",
+      "optional": "optional",
+      "submit": "Submit enrollment",
+      "recheck": "Recheck enrollment",
+      "invalid": "Check the details you entered.",
+      "saveError": "The request could not be completed. Check the enrollment status and try again.",
+      "states": { "NOT_STARTED": "Payment account enrollment is pending.", "SUBMITTING": "Enrollment is being submitted.", "RECONCILING": "Enrollment is awaiting verification.", "ACTIVE": "The sandbox payment account is active." },
+      "types": { "PERSONAL": "Individual", "PRIVATE_COMPANY": "Sole proprietorship", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited or joint-stock company" },
+      "fields": { "name": "Store name", "email": "Email", "gsmNumber": "Phone (+ country code)", "iban": "IBAN (without spaces)", "contactName": "First name", "contactSurname": "Last name", "identityNumber": "Identity number", "taxNumber": "Tax number", "legalCompanyTitle": "Registered company name", "taxOffice": "Tax office", "address": "Address" }
+    },
+    "bankChange": {
+      "title": "Change payout IBAN",
+      "notice": "Use a test IBAN provided for the iyzico Sandbox.",
+      "iban": "New sandbox IBAN (no spaces)",
+      "submit": "Request IBAN change",
+      "recheck": "Recheck the change",
+      "invalid": "Enter a valid Turkish test IBAN.",
+      "error": "We couldn’t verify the IBAN change. Check its status.",
+      "states": {
+        "DISPATCHING": "Waiting for iyzico to verify the IBAN change.",
+        "VERIFIED": "iyzico verified the sandbox IBAN."
+      }
+    },
+    "paymentReturnTitle": "Payment result",
+    "paymentReturnMessage": "The payment status updates after the provider’s result is verified.",
+    "commissionRules": "Commission rules",
+    "precedence": "The vendor and category rule takes priority, followed by the vendor rule, the category rule and the default ({{rate}}).",
+    "newRule": "New rule",
+    "editRule": "Edit rule",
+    "scope": "Rule scope",
+    "scopePair": "Vendor and category",
+    "scopeVendor": "Vendor",
+    "scopeCategory": "Category",
+    "findVendor": "Search vendors",
+    "chooseVendor": "Choose a vendor",
+    "chooseCategory": "Choose a category",
+    "ratePercent": "Commission rate (%)",
+    "resetRate": "Remove the override",
+    "note": "Reason for the change",
+    "staleRule": "This rule changed. Review its current rate before saving again.",
+    "reloadRule": "Review current rule",
+    "currentRate": "Current rate",
+    "ruleError": "Could not save the commission rule.",
+    "loadError": "Could not load the data.",
+    "noRules": "No overrides.",
+    "previous": "Previous",
+    "next": "Next",
+    "history": "Change history",
+    "inherited": "Inherited",
+    "orders": "Orders",
+    "orderDetails": "Order details",
+    "status": "Status",
+    "gross": "Gross",
+    "commission": "Commission",
+    "net": "Net",
+    "noOrders": "No orders yet.",
+    "unavailable": "Unavailable",
+    "unpaidBreakdown": "Payment is pending. The net amount is calculated from the order.",
+    "lineBreakdown": "{{gross}} gross · {{commission}} commission ({{rate}})",
+    "states": {
+      "CREATED": "Awaiting payment",
+      "PAID_HELD": "Payment held",
+      "SHIPPED": "Shipped",
+      "DELIVERED": "Delivered",
+      "CONFIRMED": "Delivery confirmed",
+      "DISPUTED": "In dispute",
+      "REFUNDED": "Refunded",
+      "REFUND_PENDING": "Refund pending",
+      "CANCELLED": "Cancelled"
+    }
+  },
+  "stepUp": {
+    "title": "Confirm it is you",
+    "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
+    "passwordIntro": "This is a sensitive action. Enter your password to continue.",
+    "codeLabel": "Code",
+    "passwordLabel": "Password",
+    "confirm": "Confirm",
+    "window": "You will not be asked again for the next five minutes."
+  },
   "assetIssues": {
     "TRIANGLES_OVER_BUDGET": "The model has {{count}} triangles; the limit is {{limit}}. Export with a lower detail preset.",
     "FILE_OVER_BUDGET": "The converted model is {{mb}} MB; the limit is {{limit}} MB. Reduce texture size or mesh detail.",
@@ -20,11 +241,18 @@
     "USDZ_SOURCE_CONVERSION": "The USDZ file could not be converted."
   },
   "apiErrors": {
+    "STEP_UP_REQUIRED": "This action needs a fresh check. Try again and confirm it.",
+    "STEP_UP_CODE_INVALID": "That code is not right.",
+    "STEP_UP_PASSWORD_INVALID": "That password is not right.",
+    "STEP_UP_TOO_MANY_ATTEMPTS": "Too many wrong attempts. Wait a few minutes and try again.",
+    "STEP_UP_APP_UPDATE": "Update the app to confirm this action, or do it on the computer.",
     "ROOM_TOO_MANY_DESIGNS": "This room has more than 50 designs, so a door or window change cannot be applied to all of them. Delete some designs and try again.",
     "ROOM_DESIGNS_CHANGED": "A design of this room was saved at the same time, so the room was not saved. Try again.",
     "POLYGON_INVALID": "The room's shape is invalid: walls must not cross and every corner must be distinct.",
     "POLYGON_TOO_LARGE": "A room can be at most 1000 m across.",
     "INQUIRY_DISABLED": "This vendor is not taking product inquiries right now.",
+    "PRODUCT_DISPLAY_ONLY": "This is a display product and not for sale, so no question or quote request can be sent.",
+    "VENDOR_DISPLAY_ONLY": "This vendor only shows display products and does not take messages or quote requests.",
     "VENDOR_MEMBERSHIP_ENDED": "You are no longer on this vendor team; you have been signed out.",
     "NOT_FOUND": "Not found. It may have been deleted, or you may not have access.",
     "FORBIDDEN": "You are not allowed to do this.",
@@ -37,6 +265,10 @@
     "FAMILY_CONSTRAINT": "This change would break the rules of the option set this product belongs to. Reload and try again.",
     "QUOTA_EXCEEDED": "Your plan quota is used up. Upgrade your plan to continue.",
     "FEATURE_NOT_IN_PLAN": "This feature is available on paid plans.",
+    "CREDITS_EXHAUSTED": "Your credits for this month have run out. Compare plans to continue.",
+    "MODE_NOT_IN_PLAN": "This mode is available on paid plans.",
+    "MODE_UNAVAILABLE": "This mode is not available for this job yet.",
+    "PLAN_ADMIN_ONLY": "Paid plans are set up by the Renoda team for now; payments are not open yet.",
     "ASSET_IN_REVIEW": "The 3D model is in admin review; the listing stays a draft until it is approved.",
     "PHOTO_MODEL_NOT_LINKED": "This model's version was accepted again later; this model cannot be approved. Review the newer one.",
     "PHOTO_MODEL_CONSENT_GONE": "The photos of this model, or the consent to use them, are no longer valid; the model cannot be published and is turned down automatically.",
@@ -85,6 +317,7 @@
     "PREFS_INVALID": "Invalid notification preferences.",
     "PLAN_UNKNOWN": "Plan not found.",
     "INVALID_CREDENTIALS": "Wrong e-mail or password.",
+    "ACCESS_EXPIRED": "Your console session has ended. Reload the page to sign in again.",
     "TOKEN_INVALID": "The link has expired or is invalid.",
     "PASSWORD_INCORRECT": "The current password is wrong.",
     "PASSWORD_UNCHANGED": "The new password must differ from the old one.",
@@ -98,15 +331,30 @@
     "ROOM_CHANGED": "The room changed elsewhere; it was refreshed, try again.",
     "RETYPE_KEY_INVALID": "Choose a valid type for this scanned item.",
     "RETYPE_ANCHOR": "This type does not support where this added or detected item is placed (wall, floor or ceiling).",
-    "CAPTURED_NOT_FOUND": "This scanned item could not be found."
+    "CAPTURED_NOT_FOUND": "This scanned item could not be found.",
+    "SESSION_MFA_REQUIRED": "This session was opened without a sign-in code. Sign out and sign in again.",
+    "ADMIN_NOT_ON_PHONE": "This part is not available on the phone; use the admin console on a computer.",
+    "MFA_ENROLL_REQUIRED": "Your account is ready. Sign in to continue; you will be asked to set up a sign-in code.",
+    "MFA_ENROLL_ON_CONSOLE": "Your account is ready. Sign in on the admin console (on a computer) to set up your sign-in code.",
+    "MFA_REQUIRED": "Sign in and enter your sign-in code.",
+    "WRONG_SURFACE": "This account cannot sign in at this address. Use the sign-in page for your type of account."
   },
   "planNames": {
     "user_free": "Free",
-    "user_premium_monthly": "Premium (Monthly)",
-    "user_premium_annual": "Premium (Annual)",
+    "user_plus_monthly": "Plus (Monthly)",
+    "user_plus_annual": "Plus (Annual)",
+    "user_pro_monthly": "Pro (Monthly)",
+    "user_pro_annual": "Pro (Annual)",
+    "user_studio_monthly": "Studio (Monthly)",
+    "user_studio_annual": "Studio (Annual)",
+    "user_premium_monthly": "Plus (Monthly)",
+    "user_premium_annual": "Plus (Annual)",
+    "vendor_application": "Application",
     "vendor_free": "Vendor Starter",
     "vendor_pro_monthly": "Vendor Pro (Monthly)",
-    "vendor_pro_annual": "Vendor Pro (Annual)"
+    "vendor_pro_annual": "Vendor Pro (Annual)",
+    "vendor_business_monthly": "Vendor Business (Monthly)",
+    "vendor_business_annual": "Vendor Business (Annual)"
   },
   "roomTemplateNames": {
     "living-room": "Living Room",
@@ -213,6 +461,7 @@
     "district": "District"
   },
   "gate": {
+    "checkout": { "title": "Sign in to view your cart and orders." },
     "rooms": {
       "title": "My Rooms needs an account"
     },
@@ -247,7 +496,7 @@
     "settingsMeta": "account info, language",
     "privacy": "Privacy & consents",
     "notifications": "Notifications",
-    "roomsUsed": "{{used}} / {{limit}} homes or single rooms used",
+    "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
@@ -255,9 +504,10 @@
   },
   "plans": {
     "title": "Choose your plan",
-    "limitTitle": "You've hit a limit on the free plan",
+    "limitTitle": "You’ve reached a plan limit",
+    "limitUsage": "Usage: {{used}} / {{limit}}",
     "chooseTitle": "Pick the plan that fits you",
-    "noPayment": "No payment step — selecting a plan changes your entitlements directly.",
+    "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -266,15 +516,46 @@
     "choose": "Choose {{name}}",
     "stayFree": "Stay on Free",
     "switched": "Plan updated.",
-    "capabilityNote": "Room capture is only available on LiDAR-equipped iOS devices; this screen explains, it never blocks the flow.",
+    "capabilityNote": "Room scanning requires a LiDAR-capable iOS device.",
     "f": {
-      "rooms": "{{rooms}} homes or single rooms (up to 30 rooms per home) · {{designs}} designs",
-      "configurator": "Configurator & templates",
-      "capture": "Room capture with LiDAR (Class A devices)",
-      "ai": "AI design assistant",
-      "placements": "{{n}} placements per design"
+      "credits": "{{n}} credits per month",
+      "rooms": "Room limit: {{n}}",
+      "placements": "Placements per room: {{n}}",
+      "totalPlacements": "Total placements: {{n}}",
+      "modes": "AI modes: {{modes}}",
+      "capture": "LiDAR room scanning"
     },
-    "select": "Select"
+    "select": "Select",
+    "billingPeriod": "Period shown for plan limits",
+    "limitsForPeriod": "Limits shown: {{period}}",
+    "period": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "tiers": {
+      "user_free": "Free",
+      "user_plus": "Plus",
+      "user_pro": "Pro",
+      "user_studio": "Studio"
+    },
+    "comingSoon": "Coming soon",
+    "downgrade": "Switch to Free",
+    "confirmDowngrade": "Switch to the Free plan?",
+    "creditCosts": "Credits per action",
+    "creditJob": "Action",
+    "unavailable": "Unavailable",
+    "mode": {
+      "fast": "Fast",
+      "auto": "Automatic",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "job": {
+      "room_design": "Room design",
+      "product_suggestion": "Product suggestion",
+      "chat_message": "Chat message",
+      "realistic_image": "Realistic image"
+    }
   },
   "vendor": {
     "status": {
@@ -525,6 +806,39 @@
       "DRAPE": "Drape (fon)",
       "BLACKOUT": "Blackout (karartma)"
     },
+    "lightProfile": {
+      "heading": "Light profile (IES)",
+      "help": "Choose the photometric distribution used in render and light baking. Users can switch only within the allowed profiles for this type.",
+      "subtypeLabel": "Luminaire subtype",
+      "subtypeAuto": "Automatic (from category / recess)",
+      "subtypes": {
+        "spot": "Spot",
+        "track-spot": "Track spot",
+        "downlight": "Recessed downlight",
+        "wall-washer": "Wall washer",
+        "pendant": "Pendant",
+        "ceiling-flush": "Flush ceiling"
+      },
+      "profileLabel": "Default light profile",
+      "profileDefault": "Type default",
+      "lumensLabel": "Luminous flux (lumens)",
+      "cctLabel": "Colour temperature (Kelvin)",
+      "optionalPlaceholder": "Profile default",
+      "customIesTitle": "Manufacturer IES file (optional)",
+      "customIesHelp": "Upload a luminaire's own LM-63 .ies photometric file. Source URL and licence/terms are required.",
+      "saveFirstHint": "Save the product as a draft first to upload an IES file.",
+      "iesFileLabel": "IES file (.ies, max 512 KB)",
+      "sourceUrlLabel": "Source URL (https://...)",
+      "licenceTermsLabel": "Licence / terms",
+      "licenceTermsPlaceholder": "e.g. Manufacturer visualisation permission, CC0",
+      "uploadIes": "Upload IES file",
+      "removeIes": "Remove IES file",
+      "iesUploaded": "Manufacturer IES file uploaded.",
+      "iesRemoved": "Manufacturer IES file removed.",
+      "iesFileRequired": "Please select an .ies file.",
+      "sourceUrlRequired": "Source URL is required.",
+      "licenceTermsRequired": "Licence / terms are required."
+    },
     "validation": {
       "name": "Product name must be 2–140 characters.",
       "description": "Description can be up to 4000 characters.",
@@ -553,7 +867,25 @@
       "previewHint": "How the product will look to customers."
     },
     "ai": {
-      "soon": "The AI assistant arrives in a later step."
+      "generate": "Suggest with AI",
+      "loading": "Preparing suggestions…",
+      "usage": "AI usage this month: {{used}} / {{limit}}",
+      "usageLoading": "Loading AI usage…",
+      "usageUnavailable": "AI usage could not be loaded.",
+      "saveFirst": "Save the product before requesting AI suggestions.",
+      "saveHint": "Suggestions use the saved product details and photos. After applying them, save the product with the normal Save button.",
+      "description": "Suggested description",
+      "applyDescription": "Apply description",
+      "applyTags": "Apply tags",
+      "appliedDescription": "The description was copied to the Basic tab. Save the product to keep it.",
+      "appliedTags": "The tags were copied to the Basic tab. Save the product to keep them.",
+      "errors": {
+        "quota": "You have reached your AI usage limit for this month.",
+        "off": "Your plan does not include the AI assistant.",
+        "notConfigured": "The AI assistant is currently unavailable. Please try again later.",
+        "invalidOutput": "The AI suggestion could not be used. Please try again.",
+        "network": "Suggestions could not be loaded. Check your connection and try again."
+      }
     },
     "preview": {
       "untitled": "Untitled product",
@@ -584,7 +916,6 @@
       "placement": "Anchors and fixtures",
       "proxyMeshes": "Proxy meshes",
       "systemSettings": "System settings",
-      "profile": "Profile settings",
       "policies": "Policies",
       "queue": "Reports & appeals",
       "messageReports": "Message reports",
@@ -593,7 +924,9 @@
       "analytics": "Analytics",
       "plans": "Plans & limits",
       "costs": "Costs & infrastructure",
-      "modularSystems": "Modular systems"
+      "modularSystems": "Modular systems",
+      "profile": "Profile settings",
+      "professionals": "Professionals"
     },
     "table": {
       "records": "{{count}} records",
@@ -1128,7 +1461,6 @@
         "user_warn": "User warned",
         "user_suspend": "User suspended",
         "user_unsuspend": "Suspension lifted",
-        "user_features": "Features changed",
         "message_report_view": "Message report viewed",
         "message_report_no_violation": "Message report: no violation",
         "message_report_warn": "Message report: warning",
@@ -1162,7 +1494,12 @@
         "match-calibration_propose": "Threshold table proposed",
         "match-calibration_approve": "Threshold table approved",
         "match-calibration_reject": "Threshold table rejected",
-        "match-calibration_revoke": "Threshold table revoked"
+        "match-calibration_revoke": "Threshold table revoked",
+        "user_features": "Features changed",
+        "professional_approve": "Professional verified",
+        "professional_reject": "Professional application rejected",
+        "professional_revoke": "Professional verification revoked",
+        "professional_document_view": "Professional document opened"
       },
       "systemActor": "System",
       "types": {
@@ -1957,7 +2294,7 @@
       "ASSET_NOT_FAILED": "This job is no longer failed.",
       "ASSET_NOT_RETRYABLE": "This job cannot be retried here: its source file is gone, it belongs to a repaired version, or the vendor has to accept the photo model's version again.",
       "MODULAR_SLUG_TAKEN": "This URL key is used by another system.",
-      "MODULAR_CATEGORY_INVALID": "The category must be Modular sofas or one of its subcategories.",
+      "MODULAR_CATEGORY_INVALID": "The category must be the root of the chosen kind (Modular sofas for a sofa, Storage for a shelf system) or one of its subcategories.",
       "MODULAR_VENDOR_INVALID": "This vendor was not found.",
       "MODULAR_STATUS_INVALID": "The system cannot take this status. Reasons below.",
       "MODULAR_PAYLOAD_INVALID": "The revision is not valid. Reasons below.",
@@ -1980,7 +2317,11 @@
       "CONFIG_NOT_APPROVED": "Only an approved table can be revoked.",
       "UNKNOWN_EMBEDDER": "The labelled runs do not name their embedding model; label again.",
       "NO_SOURCE_ACCOUNTS": "No active source account is allowlisted.",
-      "CONFIG_INVALID": "The table is not valid for the matcher; propose again."
+      "CONFIG_INVALID": "The table is not valid for the matcher; propose again.",
+      "PROFESSIONAL_CHANGED": "The applicant changed the details while you were reviewing. Check the current version and decide again.",
+      "PROFESSIONAL_TRANSITION": "Another decision was taken on this application; showing the current state.",
+      "PROFESSIONAL_NOT_FOUND": "The application was withdrawn or deleted; the queue was refreshed.",
+      "PROFESSIONAL_EMAIL_UNVERIFIED": "Cannot approve: the applicant has not verified their e-mail."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -2444,6 +2785,10 @@
       "manage": "Manage",
       "openInvites": "Open invitations",
       "inviteExpired": "Expired",
+      "undeliverable": "Mail does not reach this address",
+      "undeliverableHint": "A mail to it bounced or the recipient complained; no new mail is sent to this address.",
+      "undeliverableClear": "Clear the mark",
+      "undeliverableConfirm": "Can the address receive mail now? Once cleared, mails are sent again. Remove it from the Resend suppression list as well.",
       "inviteUntil": "Until {{date}}",
       "resend": "Invite again",
       "revoke": "Withdraw",
@@ -2476,7 +2821,10 @@
       "disableBody": "Console access ends at once and sessions are closed. It can be enabled again.",
       "enable": "Enable again",
       "enableTitle": "Enable {{name}} again?",
-      "enabledNote": "Enabled again"
+      "enabledNote": "Enabled again",
+      "resetMfa": "Reset sign-in code",
+      "resetMfaTitle": "Reset the sign-in code of {{name}}?",
+      "resetMfaBody": "Use this if they lost their phone. Their code and recovery codes are removed and their sessions closed; they set up a new code on the console at the next sign-in."
     },
     "queue": {
       "title": "Reports & Appeals",
@@ -2727,6 +3075,15 @@
       "lift": "{{change}} views",
       "groupLine": "{{products}} products · avg {{views}}"
     },
+    "planAssignment": {
+      "title": "Assign a plan",
+      "current": "Current plan: {{plan}}",
+      "select": "Plan",
+      "placeholder": "Choose a plan",
+      "note": "Audit note (optional)",
+      "apply": "Assign plan",
+      "saved": "Plan assigned."
+    },
     "plans": {
       "title": "Plans, Quotas & AI Limits",
       "subtitle": "Manage plan limits and this month's use in one place.",
@@ -2759,7 +3116,14 @@
         "aiAllowance": "AI allowance",
         "captureEnabled": "Room scan",
         "aiDailyAttempts": "AI attempts / day",
-        "aiMonthlyCostCapCents": "AI cost cap / month (US cents)"
+        "aiMonthlyCostCapCents": "AI cost cap / month (US cents)",
+        "chatEnabled": "Chat enabled",
+        "chatTiers": "Chat tiers",
+        "chatDailyMessages": "Chat messages / day",
+        "monthlyCredits": "Credits / month",
+        "modes": "AI modes",
+        "placementTotalQuota": "Placements in total",
+        "scanCreditsMonthly": "Scan credits / month"
       },
       "on": "On",
       "off": "Off",
@@ -2777,9 +3141,9 @@
           "note": "The vendor portal warns at 80% (no e-mail). The visual search quota is display-only for now."
         },
         "END_USER": {
-          "stop": "When homes or single rooms, designs or the AI allowance run out, no new one can be created.",
+          "stop": "Room, design and placement limits apply to new work. AI actions use credits.",
           "keep": "Lowering a limit does not delete existing rooms or designs.",
-          "note": "The AI allowance is per calendar month and a change applies at once: remaining = new allowance minus this month's proposals. AI attempts per day and the monthly cost cap are at least 1."
+          "note": "Plan credits renew every calendar month. Changes apply immediately and credits spent this month are deducted from the plan balance."
         }
       },
       "impact": "Effect of the change",
@@ -2795,8 +3159,10 @@
         "models_other": "{{count}} vendors over the new 3D limit this month",
         "visualSearch_one": "{{count}} vendor over the new visual search limit this month",
         "visualSearch_other": "{{count}} vendors over the new visual search limit this month",
-        "rooms_one": "{{count}} customer over the new home or single room limit",
-        "rooms_other": "{{count}} customers over the new home or single room limit"
+        "rooms_one": "{{count}} customer over the new room limit",
+        "rooms_other": "{{count}} customers over the new room limit",
+        "credits_one": "{{count}} customer has already used the new monthly credits this month (no credits left)",
+        "credits_other": "{{count}} customers have already used the new monthly credits this month (no credits left)"
       },
       "note": "Release note",
       "notePlaceholder": "Write why it changes (added to the activity log)…",
@@ -2806,7 +3172,20 @@
       "saved": "Plan updated.",
       "confirmTitle": "Update {{name}}?",
       "confirmBody_one": "{{changes}} change; {{count}} member is affected. The change applies at once and is logged.",
-      "confirmBody_other": "{{changes}} change; {{count}} members are affected. The change applies at once and is logged."
+      "confirmBody_other": "{{changes}} change; {{count}} members are affected. The change applies at once and is logged.",
+      "tiers": {
+        "fast": "Fast",
+        "balanced": "Balanced",
+        "strong": "Strong"
+      },
+      "modes": {
+        "fast": "Fast",
+        "auto": "Auto",
+        "balanced": "Balanced",
+        "strong": "Strong"
+      },
+      "usd": "USD {{price}}",
+      "modesNeedAuto": "Auto must stay on (requests without a mode use it)."
     },
     "costs": {
       "title": "Costs & Infrastructure",
@@ -2851,7 +3230,47 @@
       "noReason": "No failure reason recorded.",
       "retry": "Retry",
       "inspect": "Inspect",
-      "retried": "The job was queued again."
+      "retried": "The job was queued again.",
+      "aiUsage": {
+        "title": "AI usage",
+        "subtitle": "Measured provider costs in USD for the selected UTC month.",
+        "calls": "Calls",
+        "successRate": "Success rate",
+        "cost": "Cost (USD)",
+        "budget": "Monthly budget",
+        "noBudget": "Budget is zero",
+        "budgetUsed": "{{percent}} of the monthly budget used",
+        "inputTokens": "Input tokens",
+        "outputTokens": "Output tokens",
+        "cacheReadTokens": "Cache-read tokens",
+        "cacheWriteTokens": "Cache-write tokens",
+        "daily": "Daily cost",
+        "utc": "Dates and times are UTC.",
+        "features": "Usage by feature",
+        "feature": "Feature",
+        "duration": "Duration (ms)",
+        "milliseconds": "{{count}} ms",
+        "topUsers": "Top 10 users by cost",
+        "topVendors": "Top 10 vendors by cost",
+        "name": "Name",
+        "failures": "Recent failures (last 20)",
+        "date": "Date",
+        "outcome": "Outcome",
+        "stopReason": "Stop reason",
+        "empty": "No AI calls in this month.",
+        "noFailures": "No failed AI calls in this month.",
+        "noSubjects": "No attributed calls in this month.",
+        "warning": "AI spending has reached 80% of the monthly budget.",
+        "exceeded": "AI requests have stopped because the budget is exhausted.",
+        "outcomes": {
+          "success": "Success",
+          "refusal": "Refusal",
+          "truncated": "Truncated",
+          "invalid_output": "Invalid output",
+          "provider_error": "Provider error",
+          "aborted": "Aborted"
+        }
+      }
     },
     "family": {
       "title": "Product family",
@@ -2949,6 +3368,11 @@
       },
       "rev": "Rev {{rev}}",
       "coveragePresets": "Presets that would break: {{presets}}",
+      "kinds": {
+        "SOFA": "Sofa",
+        "STORAGE": "Shelving / storage",
+        "WARDROBE": "Wardrobe"
+      },
       "moduleTypes": {
         "ARM_LEFT": "Arm left",
         "ARM_RIGHT": "Arm right",
@@ -2957,7 +3381,10 @@
         "CORNER_SOFA_LEFT": "Corner sofa (arm left)",
         "CORNER_SOFA_RIGHT": "Corner sofa (arm right)",
         "CHAISE": "Chaise",
-        "OTTOMAN": "Ottoman"
+        "CONSOLE": "Console / table",
+        "OTTOMAN": "Ottoman",
+        "UNIT": "Unit",
+        "CORNER_UNIT": "Corner unit"
       },
       "sides": {
         "LEFT": "left",
@@ -2993,7 +3420,10 @@
         "slug": "URL key",
         "slugInvalid": "2–80 characters: lowercase letters, digits and hyphens. “revisions” and “by-product” are reserved.",
         "category": "Category",
-        "submit": "Create"
+        "submit": "Create",
+        "kind": "Type",
+        "kindSofa": "Sofa",
+        "kindStorage": "Shelving / storage"
       },
       "general": {
         "title": "General",
@@ -3005,6 +3435,7 @@
         "slug": "URL key",
         "createdAt": "Created",
         "updatedAt": "Updated",
+        "kind": "Type",
         "actions": {
           "publish": "Publish",
           "republish": "Publish again",
@@ -3077,6 +3508,11 @@
         "rules": "Rules",
         "maxModules": "Max modules (1–8)",
         "openEnd": "Open end",
+        "openEndOptions": {
+          "WARN": "Warn",
+          "BLOCK": "Block",
+          "ALLOW": "Allow (armless series)"
+        },
         "history": "Revision history",
         "noRevisions": "No revisions yet.",
         "revisionUnavailable": "This revision could not be read.",
@@ -3141,6 +3577,8 @@
         "connector-face": "Connector “{{b}}” of module {{a}} is more than 5 mm off its face.",
         "connector-mates": "The mating of connector “{{b}}” of module {{a}} is wrong.",
         "free": "{{a}}: only an ottoman is free, and it has no connectors.",
+        "type-kind": "{{a}}: this module type is not allowed in this kind of system.",
+        "free-kind": "{{a}}: free modules exist only in sofa systems.",
         "preset-module": "Preset “{{a}}” uses the unknown module “{{b}}”.",
         "preset-layout": "Preset “{{a}}” cannot be laid out: {{reason}}",
         "preset-overlap": "Modules of preset “{{a}}” overlap.",
@@ -3358,6 +3796,48 @@
         "none": "No data"
       },
       "nextPage": "Next tasks"
+    },
+    "professionals": {
+      "title": "Professional applications",
+      "subtitle": "The verified-professional badge is given only by an approval here; a Pro plan never gives it.",
+      "columns": {
+        "user": "Applicant",
+        "title": "Title",
+        "submitted": "Applied",
+        "decided": "Decided",
+        "documents": "Docs"
+      },
+      "status": {
+        "PENDING": "To review",
+        "APPROVED": "Verified",
+        "REJECTED": "Rejected",
+        "REVOKED": "Revoked"
+      },
+      "search": "Search name, e-mail or office",
+      "filterLabel": "Status",
+      "listTitle": "Applications",
+      "empty": "No applications in this status.",
+      "submittedAt": "Applied: {{date}}",
+      "openWebsite": "Open website",
+      "documents": "Documents",
+      "noDocuments": "No documents attached.",
+      "documentsDeleted": "Documents were deleted at the decision.",
+      "documentsAudited": "Every document opening is written to the activity log. Documents are deleted at the decision.",
+      "approve": "Verify",
+      "reject": "Reject",
+      "revoke": "Revoke verification",
+      "rulesTitle": "What to check",
+      "rulesBody": "Do the title, chamber registration or diploma and portfolio match? The badge shows no title. Accepted documents and the retention period await a team decision.",
+      "approveTitle": "Verify {{name}}?",
+      "approveBody": "The badge shows at once; documents are deleted. The note stays in the activity log only.",
+      "rejectTitle": "Reject {{name}}?",
+      "rejectBody": "The reason is shown to the applicant and e-mailed. Documents and the registration number are deleted.",
+      "revokeTitle": "Revoke the verification of {{name}}?",
+      "revokeBody": "The badge disappears at once. The reason is shown to the user.",
+      "internalNote": "Internal note",
+      "reasonToUser": "Reason shown to the user",
+      "emailUnverified": "E-mail not verified",
+      "emailUnverifiedHint": "The applicant has not verified their e-mail; it cannot be approved until then. You can reject it."
     }
   },
   "common": {
@@ -3475,6 +3955,17 @@
     },
     "mountableBadge": "Wall-mount",
     "modularBadge": "Modular",
+    "series": {
+      "label": "Modular series",
+      "modules_one": "{{count}} module",
+      "modules_other": "{{count}} modules",
+      "modulesFrom": "Modules from {{price}}",
+      "colours": "Colours",
+      "configureIn": "Configure {{name}} in {{label}}",
+      "more": "+{{count}}",
+      "moreColours_one": "{{count}} more colour",
+      "moreColours_other": "{{count}} more colours"
+    },
     "modularPart": "This product is part of the <b>{{name}}</b> modular series",
     "configure": "Configure",
     "emptyMountable": "No wall-mountable products for this selection.",
@@ -3493,6 +3984,9 @@
     },
     "variants": "Options",
     "standard": "Standard",
+    "addToCart": "Add to cart",
+    "addedToCart": "Added to cart.",
+    "addToCartError": "Could not add this item. Try again.",
     "variantsNote": "Dimensions are the same across all options.",
     "description": "Description",
     "materials": "Material",
@@ -3524,7 +4018,9 @@
       "moreOptions_other": "{{count}} more options"
     },
     "indicative": "Estimate",
-    "indicativeHint": "Estimated price; ask the vendor for a quote."
+    "indicativeHint": "Estimated price; ask the vendor for a quote.",
+    "displayOnly": "Display product · not for sale",
+    "displayOnlyHint": "This product is only for showing in designs; it cannot be bought, quoted or messaged about."
   },
   "favorites": {
     "title": "Favorites",
@@ -3660,7 +4156,7 @@
     "list": {
       "title": "My Rooms",
       "create": "Create room",
-      "quota": "{{used}} / {{limit}} homes or single rooms used",
+      "quota": "{{used}} / {{limit}} rooms used",
       "empty": "You have no rooms yet",
       "emptyBody": "Draw your first room or start from a ready-made template.",
       "roomMeta": "{{area}} m² · {{ceiling}} m ceiling · {{designs}} designs",
@@ -3738,6 +4234,9 @@
       "removeWindow": "Remove window",
       "tapEdge": "Choose an opening type, then tap the wall where you want to add it.",
       "wall": "Wall",
+      "toolLabel": "Add:",
+      "wallFull": "No free space left on wall {{number}}.",
+      "numbered": "{{type}} {{number}}",
       "wallNumber": "Wall {{number}}",
       "width": "Opening width (cm)",
       "offset": "Distance from wall start (cm)",
@@ -3888,7 +4387,7 @@
         "AI_INPUT_TOO_LARGE": "The description is too long. Shorten it and try again.",
         "AI_INTERNAL": "Something unexpected went wrong. Try again in a little while.",
         "FEATURE_NOT_IN_PLAN": "Creating rooms with AI is not part of your plan.",
-        "QUOTA_EXCEEDED": "You have used all your homes or single rooms. Upgrade your plan or delete an old home or room to create a new one.",
+        "QUOTA_EXCEEDED": "You have used all your rooms. Delete a room or compare plans to create a new one.",
         "VALIDATION_FAILED": "The description must be {{min}}–{{max}} characters."
       }
     }
@@ -3946,17 +4445,11 @@
       "northWest": "north-west"
     },
     "fixture": "Fixture",
-    "priorityShadowSource": "Priority shadow source",
-    "lightQuality": "Realistic panel light",
-    "lightQualityHint": "Panel and linear lights shine from their whole face. Uses more graphics power; computers only.",
     "lamps": "Lamps",
     "noFixture": "No lighting product in the room yet. Add a chandelier or floor lamp from the catalog.",
-    "noFixtureLight": "Automatic",
-    "castsShadow": "Casts shadow",
     "addLamp": "Add a lamp from the catalog.",
     "lightOnOff": "{{name}} light on/off",
     "toggleLight": "Light on/off",
-    "glowOnly": "glow only",
     "allLamps": "All lamps",
     "allLampsOnOff": "Switch all lamps on/off",
     "defaultSpots": "Default spots",
@@ -3967,6 +4460,11 @@
     "capturedLightsCount_one": "{{count}} scanned light",
     "capturedLightsCount_other": "{{count}} scanned lights",
     "capturedLightsOnOff": "Switch scanned lights on/off",
+    "builtInLed": "Hidden LED",
+    "builtInLedCount_one": "{{count}} strip · panels, niches and storage",
+    "builtInLedCount_other": "{{count}} strips · panels, niches and storage",
+    "builtInLedOnOff": "Switch hidden LED on/off",
+    "builtInLedNote": "Stays priced while off.",
     "defaultSpotsRemove": "Remove default spots",
     "defaultSpotsAdded_one": "{{count}} ceiling spot added",
     "defaultSpotsAdded_other": "{{count}} ceiling spots added",
@@ -3976,9 +4474,11 @@
     "lowLightAdvice": "Add or switch on lamps.",
     "lowLightAnnounce": "Lighting is too low",
     "defaultSpotsHeldOff": "Default spots are off; switch them on first.",
-    "lampPriorityHint": "Of the {{total}} lamps that are on, at most {{slots}} lights cast real light; nearby spots are merged into one light. Order: the lamp chosen as priority shadow source, then chandeliers, pendants and ceiling lights, spots and panel lights, floor lamps and linear lights, table lamps, wall lamps and LED strips; within a kind, the one nearest the room centre comes first. Lamps without a light only glow.",
+    "renderOnlyNote": "Used by the render and light baking",
+    "lightProfileCaption": "Light profile",
+    "manufacturerProfile": "Manufacturer profile (IES)",
     "lightState": {
-      "lit": "casts light",
+      "on": "on",
       "off": "off"
     },
     "on": "On",
@@ -3992,7 +4492,32 @@
     "cool": "Cool 5500 K",
     "cct3000": "3000 K",
     "cct6500": "Cool 6500 K",
-    "lightingNote": "Light changes with the exterior light and the chosen fixture; this is not a photometric simulation.",
+    "lightingNote": "Light changes with the exterior light; lamps only glow here, their real light is computed by the render and light baking. This is not a photometric simulation.",
+    "bake": {
+      "title": "Light baking",
+      "description": "Computes realistic day and night lightmaps. Once baked, they load instantly in walkthroughs and on mobile.",
+      "button": "Bake lighting",
+      "runningButton": "Baking lighting…",
+      "runningTitle": "Baking lighting",
+      "cancel": "Cancel",
+      "cancelled": "Light baking cancelled.",
+      "phoneNote": "Light baking runs on desktop — lighting you bake on desktop appears automatically on your phone.",
+      "noWebGpuNote": "Light baking requires a desktop browser with WebGPU support.",
+      "sceneNotReady": "3D scene is not ready yet. Please try again in a moment.",
+      "nightDarkNotice": "Night lighting was baked dark — no interior lamps were turned on.",
+      "lastBaked": "Latest lightmap ready ({{resolution}} px).",
+      "staleLabel": "Lighting is out of date",
+      "rebakeAction": "Re-bake",
+      "freshBadge": "Up to date",
+      "renderFromBake": "Instant shot from baked light",
+      "renderFromBakeHint": "Instant capture (baked lightmap active)",
+      "phase": {
+        "preparing": "Preparing",
+        "baking-day": "Baking day",
+        "baking-night": "Baking night",
+        "uploading": "Uploading"
+      }
+    },
     "variant": "Option",
     "noVariants": "This product has no vendor-defined options.",
     "sheet": {
@@ -4039,6 +4564,10 @@
     "unsaved": "Unsaved changes",
     "saved": "Saved · v{{v}}",
     "conflict": "This design was changed elsewhere.",
+    "switch": {
+      "notReady": "The design is not loaded yet",
+      "unsaved": "There are unsaved changes"
+    },
     "reload": "Reload",
     "blockedSave": "Could not save: {{reason}}",
     "rotateLeft": "Rotate left",
@@ -4136,6 +4665,7 @@
     "walkthrough": {
       "enter": "Walk through",
       "exit": "Exit tour",
+      "dayNightLabel": "Day and night lighting switch",
       "hintTitle": "Room walkthrough",
       "hint": "Click to look around · WASD/arrow keys walk · Shift run · Z/C turn · R restart · Esc pause · Q exit · On-screen controls also work",
       "touchHint": "Use the joystick to walk and drag the room to look around · Turn buttons rotate · Use Exit tour to leave",
@@ -4163,6 +4693,25 @@
     "openingDraftHint": "Drag it into position on the wall, then confirm.",
     "openingDraftConfirm": "Confirm",
     "openingDraftCancel": "Cancel",
+    "designWallOpenings": {
+      "unavailable": "To place the curtain, you need to add a window to this wall.",
+      "badge": "Design",
+      "hint": "Exists in this design only; the scanned room data does not change.",
+      "remove": "Delete",
+      "removeWithRails": "Delete (the {{count}} curtain rail(s) over it go too)",
+      "moveHint": "To move it, delete it and add it again.",
+      "refusal": {
+        "WALL_IDS_MISSING": "The walls of this older scan are not numbered, so a design-only window cannot be added to this wall.",
+        "WALL_NOT_FOUND": "This wall was not found; the room may have changed.",
+        "WALL_SHARED": "This wall is shared with the neighbouring room; a design-only window cannot be added to it.",
+        "DESIGN_ZONE_OUTSIDE_ROOM": "The window runs past the end of the wall.",
+        "DESIGN_ZONE_GEOMETRY": "The window's size or height is not valid (it may not fit under the ceiling).",
+        "DESIGN_ZONE_ORPHAN": "The window's wall no longer exists.",
+        "WALL_OPENING_OVERLAPS_OPENING": "There is already a window or door here; they cannot overlap.",
+        "WALL_OPENING_OVER_SOLID": "A wall lining, niche, built-in joinery or new wall is here; a window cannot be opened.",
+        "DESIGN_ZONES_OVER_CAP": "A design can hold at most 8 design windows."
+      }
+    },
     "removeOpening": "Remove",
     "openingWidth": "Width (cm)",
     "openingHeight": "Height (cm)",
@@ -4284,6 +4833,44 @@
     "customizeRoom": "Customize room",
     "customization": "Customize",
     "camera": "Camera",
+    "cameras": {
+      "save": "Save this view",
+      "nameLabel": "Camera name",
+      "defaultName": "Camera {{n}}",
+      "confirmSave": "Save",
+      "confirmRename": "Save",
+      "cancel": "Cancel",
+      "listLabel": "Saved cameras",
+      "more": "Options for {{name}}",
+      "rename": "Rename",
+      "delete": "Delete",
+      "deleteConfirm": "Delete “{{name}}”?",
+      "readOnly": "A read-only design cannot save cameras.",
+      "aiLocked": "Cameras cannot be saved while an AI proposal runs.",
+      "locked": "Cameras cannot be changed in this design right now.",
+      "unavailableView": "Only the 3D, 3D top-down, dollhouse and elevation views can be saved.",
+      "unavailableInspect": "Leave the product inspection to save this view.",
+      "busy": "The camera is still moving; try again when it stops.",
+      "disabled": "Saving cameras is turned off here.",
+      "nameEmpty": "Enter a name.",
+      "nameTooLong": "A name can be at most 60 characters.",
+      "nameTaken": "A camera with this name already exists.",
+      "limit": "At most {{max}} cameras can be saved.",
+      "missing": "This camera no longer exists.",
+      "wallMissing": "This camera's wall no longer exists.",
+      "invalid": "This view could not be saved."
+    },
+    "presentation": {
+      "enter": "Presentation mode",
+      "exit": "Exit presentation",
+      "outline": "Selection outline",
+      "sizeLabel": "Size label",
+      "unavailableView": "Presentation mode is available in the 3D views only (not in the plan or the walkthrough).",
+      "aiLocked": "Presentation mode is not available while an AI proposal is in progress.",
+      "modularOpen": "Presentation mode is not available while the modular editor is open.",
+      "renderOpen": "Presentation mode is not available while the render view is open.",
+      "draftOpen": "Finish or cancel the kitchen draft first, then presentation mode is available."
+    },
     "zoom": "Zoom",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
@@ -4636,6 +5223,13 @@
       "CEILING_OPENING_OVERLAPS_AREA": "A skylight must lie in the flat main ceiling, clear of dropped ceiling areas and the ceiling frame.",
       "CEILING_OPENING_OVERLAPS_CUT": "A ceiling opening overlaps another cut in the ceiling.",
       "CEILING_OPENING_CLEARANCE": "A skylight needs 50 cm of flat ceiling to the walls and to other openings.",
+      "WALL_OPENING_OVERLAPS_OPENING": "The window or door added to this design overlaps another window or door on the same wall, so it is not drawn.",
+      "WALL_OPENING_OVER_SOLID": "The window or door added to this design would sit over a wall lining, niche, built-in cupboard or new wall, so it is not drawn.",
+      "RECESS_OUTSIDE_ZONE": "A niche must lie inside its wall panel, with 5 cm of panel around it.",
+      "RECESS_OVERLAP": "Two niches overlap or are closer than 5 cm.",
+      "RECESS_TOO_DEEP": "This niche is deeper than the build-out allows; 1.8 cm of board must stay behind it.",
+      "RECESS_OVER_OPENING": "A niche would cut into a door or window.",
+      "RECESS_NEEDS_LINING": "A niche needs the wall built out by at least 10 cm.",
       "CEILING_OPENING_ITEM": "A ceiling item is too close to a ceiling opening.",
       "CEILING_OPENING_STAIRWELL": "A skylight cannot be combined with a stairwell opening in the same ceiling.",
       "CEILING_OPENING_NOT_TOP_STOREY": "A skylight needs a room on the top storey; another room lies above this one.",
@@ -4727,6 +5321,7 @@
       "RUN_PART_INVALID": "This kitchen run part (plinth, worktop or cornice, or its finish) is not possible here.",
       "WORKTOP_CUTOUT_UNCUT": "The worktop cannot be cut for this built-in item here.",
       "WORKTOP_CORNER_OPEN": "The worktop cannot close this kitchen corner.",
+      "STORAGE_FRONT_BLOCKED": "A door or drawer of this storage module cannot open here: something stands in its way.",
       "COMPOSITION_UNKNOWN": "This module belongs to a modular group that does not exist.",
       "COMPOSITION_DUPLICATE_ID": "Two modular groups have the same id.",
       "COMPOSITION_MEMBER_MISMATCH": "The modules of this group do not match its items.",
@@ -4798,7 +5393,15 @@
       "tapHost": "Tap the top or the body of a piece of furniture",
       "touchPrompt": "Tap the furniture you want to put it on, then tap Place. Tap Cancel to stop.",
       "deleteGuests_one": "The item on it will also be deleted",
-      "deleteGuests_other": "The {{count}} items on it will also be deleted"
+      "deleteGuests_other": "The {{count}} items on it will also be deleted",
+      "topLevel": "Top surface",
+      "shelfLevel": "Section {{bay}} · Shelf {{shelf}}",
+      "openDoors": "Open the cabinet doors first to place it on a shelf",
+      "shelf-missing": "This shelf no longer exists",
+      "shelf-zone": "Items cannot go in this section",
+      "shelf-footprint": "The item does not fit on this shelf",
+      "shelf-height": "The item is too tall for this shelf",
+      "shelf-recess": "A recessed item cannot go on a shelf"
     },
     "recess": {
       "noHost": "No worktop here can take this built-in item. Add a worktop or a kitchen/vanity unit that accepts built-in items first.",
@@ -5048,12 +5651,12 @@
       "affectsDesigns_other": "This changes all {{count}} designs of this room."
     },
     "ai": {
-      "open": "AI assistant",
+      "open": "Open Renoda AI",
       "title": "Design with AI",
       "waiting": "Waiting for the AI proposal",
-      "allowance": "Proposals left this month: {{n}}",
-      "allowanceOf": "Proposals left this month: {{n}} / {{total}}",
-      "costLine": "Each successful proposal uses 1 credit; nothing is charged on an error.",
+      "allowance": "Shared credits left: {{n}}",
+      "costLine": "{{mode}} · {{n}} credits per successful proposal",
+      "insufficientCredits": "You do not have enough credits for this proposal.",
       "promise": "Nothing changes before you apply.",
       "submit": "Propose",
       "brief": {
@@ -5307,13 +5910,13 @@
       },
       "confirm": {
         "discard": "The proposal will be deleted; the allowance is not refunded.",
-        "again": "A new proposal uses 1 credit ({{n}} left).",
-        "placeAll": "A new proposal uses 1 credit ({{n}} left). The products you chose will be placed."
+        "again": "Discard this review and return to the proposal form?",
+        "placeAll": "Start a new proposal to place the selected products?"
       },
       "upsell": {
-        "empty": "You have used this month's proposals. Premium has {{n}} per month.",
-        "emptyPremium": "Try again when your credits renew.",
-        "noPlan": "The AI assistant is not in your plan.",
+        "empty": "You have no credits left.",
+        "renew": "Try again when your credits renew.",
+        "noPlan": "Renoda AI is not in your plan.",
         "cta": "See plans"
       },
       "preview": {
@@ -5380,7 +5983,10 @@
         "SCENE_ROOM_MISMATCH": "The design could not be read. Reload the page.",
         "AI_PROPOSAL_INVALID": "Something went wrong. Try again later.",
         "PAYLOAD_TOO_LARGE": "The request is too large. Remove some items and retry.",
-        "FEATURE_NOT_IN_PLAN": "The AI assistant is not in your plan.",
+        "FEATURE_NOT_IN_PLAN": "Renoda AI is not in your plan.",
+        "CREDITS_EXHAUSTED": "Your Renoda AI credits for this month have run out.",
+        "MODE_NOT_IN_PLAN": "This mode is not in your plan.",
+        "MODE_UNAVAILABLE": "This mode is not available for room proposals yet.",
         "NOT_FOUND": "Design not found.",
         "VERSION_CONFLICT": "This design was changed elsewhere.",
         "VERSION_CONFLICT_REFRESH": "The design changed; request the proposal again with the current design.",
@@ -5397,8 +6003,12 @@
         "AI_TIMEOUT": "The answer took too long. You were not charged; try again.",
         "AI_UNAVAILABLE": "The AI is not responding. Try again later.",
         "AI_NOT_CONFIGURED": "The AI is not responding. Try again later.",
-        "AI_BUDGET_EXCEEDED": "The AI assistant is paused for this month.",
-        "AI_INTERNAL": "Something went wrong. Try again later."
+        "AI_BUDGET_EXCEEDED": "Renoda AI is paused for this month.",
+        "AI_INTERNAL": "Something went wrong. Try again later.",
+        "IMAGE_CONSENT_REQUIRED": "Confirm your explicit consent before sending photos.",
+        "IMAGES_NOT_ALLOWED": "Photos cannot be used in placement-only mode.",
+        "IMAGE_INVALID": "The photos could not be decoded. Choose JPEG, PNG or WebP photos.",
+        "IMAGE_TOO_LARGE": "Each photo must be no larger than 4 MB."
       },
       "quota": {
         "ai_propose": "You have used this month's proposals.",
@@ -5419,6 +6029,23 @@
         "WALL_TIME": "The proposal took too long. You were not charged; try again.",
         "OFF_TOPIC": "I can only help with designing your room. Describe the room you want. Your proposal allowance was not used, but this counts as one of today's tries.",
         "generic": "The proposal could not be prepared. You were not charged; try again."
+      },
+      "photos": {
+        "title": "Add photos (optional)",
+        "consent": "I explicitly consent to sending my photos to the AI provider only for this proposal; the photos are not stored.",
+        "privacy": "Privacy notice",
+        "pick": "Choose photos",
+        "hint": "{{count}} / {{max}} photos. JPEG, PNG, WebP or supported HEIC; photos are used only for style, colour and material.",
+        "preparing": "Preparing photos…",
+        "thumbnail": "Photo {{count}}",
+        "remove": "Remove photo {{count}}",
+        "errors": {
+          "limit": "You can add up to 10 photos.",
+          "type": "Choose JPEG, PNG, WebP or HEIC photos. Video is not supported.",
+          "size": "Each photo must be no larger than 4 MB.",
+          "decode": "This photo could not be opened. If HEIC is unsupported, export it as JPEG."
+        },
+        "resumeHint": "Photos are not sent again. You can fetch a completed proposal; attach photos again for a new proposal."
       }
     },
     "family": {
@@ -5509,7 +6136,801 @@
     },
     "run": {
       "locked": "Modules of a kitchen run can only be deleted for now.",
-      "deleteRun": "This is the last module of its kitchen run: the run is deleted too."
+      "deleteRun": "This is the last module of its kitchen run: the run is deleted too.",
+      "useKitchen": "Kitchen modules are edited with the Kitchen tool: select the module and use its toolbar or the Kitchen panel."
+    },
+    "customDesign": {
+      "title": "Custom design",
+      "intro": "Made-to-measure pieces. Pick a type, point at a wall, and we set the rest up together.",
+      "group": {
+        "kitchen": "Kitchen",
+        "storage": "Storage",
+        "wall": "Wall design"
+      },
+      "card": {
+        "kitchen": {
+          "title": "Kitchen",
+          "body": "Pick the walls; cabinets, sink and worktop are placed for you."
+        },
+        "wardrobe": {
+          "title": "Wardrobe",
+          "body": "Hinged, sliding or open; up to the ceiling, with its interior."
+        },
+        "bookcase": {
+          "title": "Bookcase",
+          "body": "A bookcase made to the wall; open shelves or glazed."
+        },
+        "tv": {
+          "title": "TV unit",
+          "body": "A low TV unit with drawers or open compartments."
+        },
+        "vestiyer": {
+          "title": "Hall unit",
+          "body": "A shallow hall unit with hanging space and drawers."
+        },
+        "wallPanel": {
+          "title": "Wall panel",
+          "body": "Framed (boiserie) or flat panels, with optional hidden LED."
+        },
+        "wainscot": {
+          "title": "Wood panelling",
+          "body": "Slatted or tongue-and-groove panelling, full or half height."
+        }
+      },
+      "start": "Start",
+      "soon": "Coming soon",
+      "estimateHint": "An estimated range is shown",
+      "mine": "Custom work in my design",
+      "storageRun": "Storage",
+      "runModules": "{{count}} modules"
+    },
+    "storage": {
+      "interior": {
+        "zoneLed": "All LEDs in this section",
+        "ledCells": "LED under each level, numbered from the top",
+        "ledCellTop": "{{n}} · top",
+        "ledCell": "Level {{n}}",
+        "ledCellBottom": "{{n}} · bottom",
+        "ledOn": "On",
+        "ledOffState": "Off",
+        "title": "Interior",
+        "elevation": "Front view",
+        "zoneTitle": "Bay {{bay}}, zone {{zone}}",
+        "selectHint": "Tap the area you want to change",
+        "remainder": "remaining space",
+        "zoneLabel": "{{bay}}, {{kind}}, {{front}}, {{cm}} cm",
+        "zoneLabelRest": "{{bay}}, {{kind}}, {{front}}, remaining area ({{cm}} cm)",
+        "kind": {
+          "SHELVES": "Shelves",
+          "HANG": "Hanging",
+          "DRAWERS": "Drawers",
+          "label": "Zone type"
+        },
+        "front": {
+          "OPEN": "No door",
+          "DOOR": "Door",
+          "GLASS": "Glass",
+          "label": "Door"
+        },
+        "count": {
+          "SHELVES": "Shelves",
+          "DRAWERS": "Drawers"
+        },
+        "height": "Height",
+        "width": "Bay width",
+        "cm": "{{cm}} cm",
+        "minus": "Decrease {{label}} ({{cm}} cm)",
+        "plus": "Increase {{label}} ({{cm}} cm)",
+        "countMinus": "Decrease {{label}}",
+        "countPlus": "Increase {{label}}",
+        "addZone": "Split across",
+        "removeZone": "Delete zone",
+        "bay": {
+          "title": "Bay",
+          "menu": "Bay actions",
+          "add": "Add a bay",
+          "remove": "Delete bay",
+          "split": "Split down",
+          "equalize": "Distribute evenly",
+          "copy": "Copy this bay to all bays",
+          "hinge": "Hinge side",
+          "hingeL": "Left",
+          "hingeR": "Right"
+        },
+        "presets": {
+          "title": "Ready layouts",
+          "longHang": "Long hanging",
+          "doubleHang": "Double hanging",
+          "shelves": "Shelves",
+          "drawersHang": "Drawers + hanging",
+          "bookcase": "Bookcase",
+          "bookcaseDoors": "Bookcase with lower doors",
+          "hintAll": "The layout you pick goes into every column of every section.",
+          "needsBox": "Needs a top cupboard",
+          "addBox": "Add top cupboard",
+          "addBoxBadge": "+ Top cupboard",
+          "addBoxLong": "Add the top cupboard and apply the layout",
+          "hintOne": "The layout you pick goes into every column of this section."
+        },
+        "reset": "Reset to default",
+        "stale": "This interior does not fit the module's present size. You can reset it to the default.",
+        "dividerH": "Bay {{bay}}: boundary of zones {{zone}} and {{next}}",
+        "dividerV": "Boundary of bays {{bay}} and {{next}}",
+        "dividerHint": "Drag, or move 1 cm with Alt + arrow keys",
+        "blocked": "Bay {{bay}}, zone {{zone}}: the door or drawer cannot open here, something stands in its way.",
+        "refuse": {
+          "zones-cap": "A module can have at most 24 zones.",
+          "size-cap": "The interior is too detailed; simplify it a little.",
+          "bays-cap": "This module takes no more bays.",
+          "bay-zones-cap": "A bay of this module can have at most {{max}} zones.",
+          "last-bay": "This module is at its minimum number of bays.",
+          "last-zone": "A bay keeps at least one zone.",
+          "fixed-bays": "A corner module's bay widths come from its legs and cannot be changed.",
+          "kind-unavailable": "This module does not offer that zone type.",
+          "front-unavailable": "This module does not offer that front.",
+          "count-range": "Shelves 0-8, drawers 1-5.",
+          "bounds": "That size is outside the allowed range.",
+          "nothing": "That change is not possible."
+        },
+        "reason": {
+          "interior-shape": "The number of bays, a bay width or the number of zones does not suit this module.",
+          "zone-kind": "This module cannot have that zone type.",
+          "zone-front": "That front is not possible here (sliding: all open, corner: all the same).",
+          "zone-height": "A zone height is not right: shelf gap at least 12 cm, hanging at least 80 cm, 12-32 cm per drawer.",
+          "zone-count": "The shelf or drawer count does not suit this zone.",
+          "door-width": "A door is too wide; narrow the bay or split it.",
+          "front-height": "The door set is too tall; add a top cupboard or split the zone.",
+          "drawer-height": "The drawer height is not right (12-32 cm).",
+          "shelf-pitch": "Shelves need at least 12 cm between them.",
+          "top-box": "At least 1.20 m must stay clear below the top cupboard.",
+          "panel-width": "A sliding panel must be 55-125 cm wide.",
+          "envelope": "This size does not suit the module."
+        },
+        "splitH": "Split across",
+        "splitV": "Split down",
+        "delete": "Delete",
+        "more": "More",
+        "zoneTitleWords": "{{kind}} · {{cm}} cm",
+        "bayPos": {
+          "left": "Left column",
+          "middle": "Middle column",
+          "right": "Right column"
+        },
+        "bayNumber": "Column {{n}}",
+        "applyToBay": "Ready layout for this column",
+        "cell": {
+          "count": "{{kind}} ×{{n}}"
+        },
+        "heightWrite": "Type the height"
+      },
+      "title": "Storage",
+      "shape": {
+        "straight": "Single wall",
+        "L": "L corner",
+        "U": "U corner"
+      },
+      "unavailable": "The storage tool is unavailable right now.",
+      "card": {
+        "title": "Design storage",
+        "body": "Pick the wall; a wardrobe, bookcase, TV unit or hall unit is made to measure."
+      },
+      "step": {
+        "pick": "Pick the wall",
+        "setup": {
+          "wardrobe": "Set up the wardrobe",
+          "bookcase": "Set up the bookcase",
+          "tv": "Set up the TV unit",
+          "vestiyer": "Set up the hall unit"
+        }
+      },
+      "run": {
+        "wardrobe": "Wardrobe",
+        "bookcase": "Bookcase",
+        "tv": "TV unit",
+        "vestiyer": "Hall unit"
+      },
+      "pick": {
+        "hint": {
+          "wardrobe": "Pick a wall; for an L or U, pick two or three adjacent walls.",
+          "bookcase": "Pick a wall; for an L or U, pick two or three adjacent walls.",
+          "tv": "Pick a wall for the TV unit.",
+          "vestiyer": "Pick a wall for the hall unit."
+        }
+      },
+      "row": {
+        "type": "Type",
+        "height": "Height",
+        "depth": "Depth",
+        "frontStyle": "Front style",
+        "topBox": "Top cupboard",
+        "panels": "Sliding panels",
+        "metal": "Metal colour",
+        "glassTint": "Glass colour",
+        "decor": "Show interior decor",
+        "led": "LED lighting"
+      },
+      "ceiling": "Up to the ceiling",
+      "heightNow": "Now {{cm}} cm",
+      "skipped": "{{count}} module(s) did not take this value; it is outside their size range.",
+      "type": {
+        "wardrobe-hinged": "Hinged",
+        "wardrobe-sliding": "Sliding",
+        "wardrobe-open": "Open"
+      },
+      "option": {
+        "frontStyle": {
+          "flat": "Flat",
+          "shaker": "Framed",
+          "fluted": "Fluted",
+          "cane": "Cane"
+        },
+        "metal": {
+          "chrome": "Chrome",
+          "black": "Black",
+          "bronze": "Bronze"
+        },
+        "glassTint": {
+          "clear": "Clear",
+          "bronze": "Bronze",
+          "fume": "Smoked"
+        },
+        "topBox": {
+          "none": "No top cupboard",
+          "cm": "{{cm}} cm"
+        },
+        "panels": {
+          "n": "{{count}} panels"
+        }
+      },
+      "warning": {
+        "ceilingLow": "The ceiling is low: the height was shortened to fit it on this wall.",
+        "cornerPlain": "The corner is a plain joint, without a corner section.",
+        "nothingFits": "No room is left for a section on this wall."
+      },
+      "closeAll": "Close all",
+      "newRun": "Add new storage",
+      "runLabel": "Storage {{n}}",
+      "palette": {
+        "group": {
+          "storage": "Storage",
+          "storageCorner": "Corner",
+          "storageFiller": "Fillers and panels"
+        }
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Front",
+          "handle": "Handle",
+          "carcass": "Carcass"
+        },
+        "scope": {
+          "run": "This storage",
+          "module": "This module"
+        },
+        "total": {
+          "run": "Storage total",
+          "module": "Module total"
+        }
+      },
+      "open": "Open",
+      "close": "Close",
+      "openLabel": {
+        "doors": "Open the doors",
+        "drawers": "Open the drawers",
+        "panels": "Open the panels"
+      },
+      "closeLabel": {
+        "doors": "Close the doors",
+        "drawers": "Close the drawers",
+        "panels": "Close the panels"
+      },
+      "announce": {
+        "doorsOpened": "Doors opened",
+        "doorsClosed": "Doors closed",
+        "drawerOpened": "Drawer opened",
+        "drawerClosed": "Drawer closed"
+      },
+      "estimate": {
+        "title": "Storage (estimate)",
+        "label": "Renoda estimate, not binding",
+        "chipShort": "~₺{{low}}–{{high}}k",
+        "chip": "+ Storage ~{{low}}–{{high}} estimate",
+        "chipSr": "Storage estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "excluded": "The grand total does not include the storage estimate.",
+        "total": "Storage total",
+        "totalSr": "Storage total about {{low}} to {{high}} lira, VAT included, estimate"
+      },
+      "flow": {
+        "stepsLabel": "Steps",
+        "stepBack": "Back to {{name}}",
+        "step": {
+          "wall": "Wall",
+          "type": "Type & size",
+          "interior": "Interior",
+          "look": "Look"
+        },
+        "wallTitle": "Pick the wall for the wardrobe",
+        "legendShort": "Doors and windows are marked",
+        "legendToggle": "What the marks mean",
+        "interiorTitle": "How will you use the inside?",
+        "interiorLater": "You can change each section later.",
+        "interiorFixed": "This unit comes with a ready layout; you can change it later.",
+        "presetsLabel": "Interior",
+        "fit": "{{count}} sections on a {{m}} m wall",
+        "heightResolved": "Height: {{cm}} cm",
+        "lookTitle": "Door, handle and body",
+        "summary": "{{type}} · {{m}} m × {{cm}} cm · {{interior}}",
+        "presetSkipped": "{{count}} section(s) could not take this layout; left standard.",
+        "presetSkippedAhead": "{{count}} section(s) cannot take this layout (too small); they keep the standard layout.",
+        "preset": {
+          "standard": {
+            "wardrobe": {
+              "name": "Hanging + drawers",
+              "use": "Everyday"
+            },
+            "other": {
+              "name": "Standard",
+              "use": "Ready layout"
+            }
+          },
+          "longHang": {
+            "name": "Long hanging",
+            "use": "Coats, dresses"
+          },
+          "doubleHang": {
+            "name": "Double hanging",
+            "use": "Shirts, trousers"
+          },
+          "drawersHang": {
+            "name": "With drawers",
+            "use": "Folded clothes and underwear"
+          },
+          "shelves": {
+            "name": "Shelves",
+            "use": "Folded clothes"
+          },
+          "bookcase": {
+            "name": "Bookcase",
+            "use": "Books and objects"
+          },
+          "bookcaseDoors": {
+            "name": "Bookcase with lower doors",
+            "use": "Closed storage below"
+          }
+        },
+        "topBoxAdded": "A {{cm}} cm top cupboard was added to reach the ceiling.",
+        "fitSpan": "{{count}} sections across {{m}} m",
+        "width": {
+          "title": "Width",
+          "wall": "Whole wall",
+          "walls": "All walls",
+          "chosen": "{{cm}} cm",
+          "stepperLabel": "Width of the unit",
+          "dec10": "Decrease the width by 10 cm",
+          "dec1": "Decrease the width by 1 cm",
+          "inc1": "Increase the width by 1 cm",
+          "inc10": "Increase the width by 10 cm",
+          "value": "{{cm}} cm",
+          "free": "{{cm}} cm of the wall stays free",
+          "full": "Covers the whole wall",
+          "countLabel": "Number of sections",
+          "countChip_one": "{{count}} section · {{cm}} cm",
+          "countChip_other": "{{count}} sections · {{cm}} cm",
+          "alignLabel": "Place on the wall",
+          "left": "Left",
+          "center": "Centre",
+          "right": "Right",
+          "multi": "A corner layout uses all the walls you picked; you can change the width later in the Size tab."
+        }
+      },
+      "editor": {
+        "all": "All",
+        "stripLabel": "Sections",
+        "stripAll": "All sections",
+        "stripOne": "Section {{n}}, {{cm}} cm",
+        "allHint": "Applies to every section",
+        "oneHint": "Only section {{n}}",
+        "lookAllScope": "Every section changes",
+        "lookOneScope": "Only section {{n}} changes",
+        "ledHint": "A thin LED strip under every shelf level and each hanging section; a priced option, added to the estimate.",
+        "lookReset": "Back to the wardrobe's look",
+        "lookResetDone": "Section {{n}} is back to the wardrobe's look",
+        "tabsLabel": "Editing tabs",
+        "tab": {
+          "interior": "Interior",
+          "look": "Look",
+          "size": "Size"
+        },
+        "tapHint": "Tap the area you want to change",
+        "done": "Done",
+        "more": "More options",
+        "skipped": "Could not apply to {{count}} section(s)",
+        "appliedAll": "Applied to every section",
+        "appliedOne": "Applied to section {{n}}",
+        "appliedSkipped": "Applied to {{applied}} section(s); could not apply to {{skipped}}",
+        "dragNeedsOne": "Pick one section to drag",
+        "widthsHidden": "Some widths don't fit this section",
+        "widthsWhy": "Show the reasons",
+        "summary": "{{m}} m · {{cm}} cm · {{count}} section(s)",
+        "estimateLine": "Estimate\n{{low}}–{{high}}",
+        "noInterior": "This section has no interior; change its size on the Size tab.",
+        "addSection": "Add section",
+        "removeSection": "Delete this section",
+        "heightNowBox": "Now {{cm}} cm, with a {{box}} cm top cupboard above",
+        "scopeLook": "Door, handle and body",
+        "sizeAllHint": "Height and depth change for every section from All.",
+        "edit": "Edit"
+      },
+      "shelf": {
+        "reseated_one": "{{count}} item repositioned",
+        "reseated_other": "{{count}} items repositioned",
+        "toFloor_one": "{{count}} item no longer fits on a shelf and was moved to the floor",
+        "toFloor_other": "{{count}} items no longer fit on a shelf and were moved to the floor",
+        "removed_one": "{{count}} item no longer fits on its shelf or in front of it and was removed (undo brings it back)",
+        "removed_other": "{{count}} items no longer fit on their shelves or in front of them and were removed (undo brings them back)"
+      }
+    },
+    "kitchen": {
+      "unavailable": "The Kitchen tool is not available right now.",
+      "chain": {
+        "empty": "Pick at least one wall first.",
+        "tooMany": "You can pick at most three walls.",
+        "notAdjacent": "The picked walls must be next to each other.",
+        "faceMixed": "A partition face must be picked on its own, not together with room walls.",
+        "hasRun": "This wall already has a custom-design run.",
+        "unknownWall": "This wall was not found; try reopening the room."
+      },
+      "aisle": {
+        "refuseU": "Only {{cm}} cm is left between facing units; a U kitchen needs at least 90 cm. Try an L.",
+        "narrow": "Only {{cm}} cm of walkway is left in front of the units; at least 100 cm is recommended."
+      },
+      "limit": {
+        "runs": "A design can hold at most {{limit}} custom-design runs.",
+        "modules": "A design can hold at most {{limit}} custom-design modules."
+      },
+      "refuse": {
+        "config": "This module cannot be made with this size or option.",
+        "overflow": "The module does not fit at the end of the run.",
+        "occupied": "Another module is in this position.",
+        "opening": "The module would cover a door opening.",
+        "corner": "The module would enter the corner clearance.",
+        "obstacle": "The module would meet a window, door or tall unit zone.",
+        "cornerModule": "A corner module must stay at the corner end of its run.",
+        "cornerSwap": "A corner module cannot swap places; change the corner type in the Run tab.",
+        "noNeighbour": "There is no adjoining module in this direction.",
+        "kind": "This module cannot go into this run (base and wall units are separate runs).",
+        "otherLine": "This module belongs to a different kitchen line; pick one from the same line.",
+        "noWall": "There is no suitable wall to attach the run to.",
+        "block": "This change could not be made: {{reason}}",
+        "nothing": "There is nothing to change.",
+        "detached": "This run is not attached to a wall; reattach it first.",
+        "notACorner": "No two runs meet at a corner here.",
+        "notAllowed": "This corner type cannot be used at this corner.",
+        "dragging": "Finish the drag in progress first.",
+        "wallTooLow": "The ceiling is too low for wall units on this wall.",
+        "notDragging": "This change can only be made during a drag.",
+        "cornerChoice": "The chosen corner type does not fit this corner.",
+        "span": "This width cannot be built.",
+        "spanNearest": "This width cannot be built; the nearest is {{cm}} cm."
+      },
+      "shortWorktop": "The worktop is {{cm}} cm in total; at least 180 cm is recommended for comfortable work.",
+      "wallTooLow": "The ceiling is {{cm}} cm; no wall units were placed on this wall.",
+      "ceilingCheck": "The ceiling looks {{cm}} cm high; check the measurement.",
+      "fridgeNoWall": "No run end has a side wall for the fridge; it was placed at the end of the run.",
+      "fridgeNoSpace": "There was no room left for the fridge.",
+      "tallTooHigh": "The {{what}} was left out: it does not fit under the ceiling.",
+      "tallScribe": "The tall unit stands flush to the wall; a filler will be scribed during fitting.",
+      "cornerLeftEmpty": "No module fits one corner; it was left empty.",
+      "noSink": "The sink unit could not be placed.",
+      "noCookingZone": "No suitable place was found for the cooking zone.",
+      "panelSkipped": "An end panel was not added: {{reason}}",
+      "panelReason": {
+        "fixed-corner": "the run starts at a corner",
+        "corner": "it would enter the corner clearance",
+        "inset": "there is no room up to the wall",
+        "gap": "the gap is too narrow for a panel",
+        "obstacle": "a door, window or obstacle is there",
+        "wall": "it would leave the room",
+        "occupied": "a module is there"
+      },
+      "noGo": {
+        "base": "base units",
+        "wall": "wall units",
+        "petek": "No {{what}} were placed here because of the radiator.",
+        "kombi": "No {{what}} were placed here because of the combi boiler.",
+        "termosifon": "No {{what}} were placed here because of the water heater.",
+        "klima": "No {{what}} were placed here because of the air conditioner.",
+        "other": "No {{what}} were placed here because of an obstacle.",
+        "petekMove": "Consider moving the radiator."
+      },
+      "role": {
+        "fridgeTall": "built-in fridge unit",
+        "ovenTall": "tall oven unit",
+        "tall": "pantry unit"
+      },
+      "freeStretch": "{{cm}} cm left free (no module fits).",
+      "lookSkipped_one": "{{count}} module does not offer this finish and was left unchanged.",
+      "lookSkipped_other": "{{count}} modules do not offer this finish and were left unchanged.",
+      "title": "Kitchen",
+      "entry": "Custom design",
+      "card": {
+        "title": "Design a kitchen",
+        "body": "Pick the walls; units, sink and worktop are laid out for you."
+      },
+      "pick": {
+        "wall": "Wall {{n}}",
+        "face": "Partition {{n}}, side {{side}}",
+        "list": "Walls",
+        "hint": "Tap the walls for the kitchen (up to three adjoining walls, or one partition face).",
+        "hasRun": "has a kitchen",
+        "order": "order {{n}}",
+        "feature": {
+          "DOOR": "door",
+          "WINDOW": "window",
+          "noGo": "boiler, radiator, water heater, air conditioner",
+          "hasRun": "has a kitchen"
+        }
+      },
+      "shape": {
+        "straight": "Straight kitchen",
+        "L": "L-shaped kitchen",
+        "U": "U-shaped kitchen"
+      },
+      "next": "Continue",
+      "create": "Create",
+      "done": "Kitchen created. Runs: {{runs}} · modules: {{modules}}.",
+      "corner": {
+        "title": "Corners",
+        "n": "Corner {{n}}",
+        "L": "L corner",
+        "BLIND": "Blind corner",
+        "NONE": "No corner unit",
+        "lBlocked": "An L corner does not fit: there is a {{what}} within 90 cm of the corner.",
+        "what": {
+          "door": "door",
+          "window": "window",
+          "tall": "tall unit",
+          "noGo": "boiler, radiator or similar",
+          "structure": "column or partition",
+          "wallEnd": "wall end",
+          "angle": "corner that is not square",
+          "run": "another run",
+          "step": "floor step"
+        },
+        "blindBlocked": "Neither wall has room for a blind corner.",
+        "noneBlocked": "There is no room for a plain corner joint.",
+        "continuingWall": "Continuing wall",
+        "lBlockedAngle": "An L corner does not fit: the corner is not square.",
+        "leftEmpty": "No module fits this corner; it is left empty."
+      },
+      "fridge": {
+        "title": "Fridge",
+        "solo": "Freestanding",
+        "builtIn": "Built-in",
+        "none": "Not in the kitchen",
+        "width": "Fridge width",
+        "noTemplate": "This line has no built-in fridge unit."
+      },
+      "extras": {
+        "ovenTall": "Tall oven unit",
+        "pantry": "Pantry unit"
+      },
+      "wallUnits": "Wall units",
+      "wallHeight": {
+        "title": "Wall unit height",
+        "auto": "From the ceiling",
+        "fromCeiling": "{{cm}} cm (ceiling {{ceiling}} m)"
+      },
+      "ceilingClose": "Close up to the ceiling ({{cm}} cm cornice)",
+      "fill": {
+        "title": "Filling",
+        "auto": "Fill automatically",
+        "empty": "Start empty"
+      },
+      "endPanels": "End panels at open ends",
+      "doorSegment": "Other side of the door ({{cm}} cm, +1 placement)",
+      "look": {
+        "title": "Look",
+        "frontFinish": "Fronts",
+        "handle": "Handle",
+        "carcass": "Carcass",
+        "worktop": "Worktop"
+      },
+      "summary": {
+        "title": "Summary",
+        "counts": "Runs: {{runs}} · modules: {{modules}}",
+        "sink": "Sink placed.",
+        "cookingZone": "Cooking zone reserved.",
+        "fridge": {
+          "SOLO": "A {{cm}} cm gap for a freestanding fridge.",
+          "BUILT_IN": "A built-in fridge unit.",
+          "NONE": "No fridge in the kitchen."
+        }
+      },
+      "overQuota": "This design is over its plan's placement limit; remove items or upgrade your plan to save it.",
+      "plans": "Plans",
+      "quotaHint": "Turning wall units off halves the number of runs.",
+      "module": {
+        "position": "Position",
+        "title": "Module",
+        "width": "Width",
+        "custom": "Custom",
+        "widthCm": "Width, cm",
+        "height": "Height",
+        "depth": "Depth",
+        "topAligned": "Wall units are aligned at the top.",
+        "blindSideFollows": "follows the corner",
+        "changeType": "Change type",
+        "minus": "{{label}} −{{cm}} cm",
+        "plus": "{{label}} +{{cm}} cm",
+        "swapLeft": "Swap with the one on the left",
+        "swapRight": "Swap with the one on the right",
+        "adjust": "Adjust",
+        "listTitle": "Modules in the runs ({{count}})",
+        "group": {
+          "size": "Dimensions",
+          "position": "Position",
+          "type": "Type",
+          "more": "More options"
+        },
+        "runLabel": "Run {{n}}, {{kind}}",
+        "kind": {
+          "BASE": "Base",
+          "WALL": "Wall"
+        },
+        "row": "{{run}}, module {{n}}: {{name}}, {{cm}} cm",
+        "adjustNamed": "Adjust {{name}}",
+        "removed": "{{name}} removed.",
+        "removedWith": "{{name}} and {{n}} items attached to it removed. Use Undo to bring them back.",
+        "runRemoved": "Run removed. Use Undo to bring it back.",
+        "positionNow": "Position: {{cm}} cm from the start of the run.",
+        "positionValue": "{{cm}} cm from the start of the run",
+        "moveLeft": "{{label}}: {{cm}} cm to the left",
+        "moveRight": "{{label}}: {{cm}} cm to the right"
+      },
+      "plansLeave": "There are unsaved changes. If you go to the plans page they are lost. Continue?",
+      "estimate": {
+        "title": "Kitchen (estimate)",
+        "chip": "+ Kitchen ~{{low}}–{{high}} estimate",
+        "chipSr": "Kitchen estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "excluded": "The grand total does not include the kitchen estimate.",
+        "includedSr": "included in the other lines, estimate",
+        "moduleFallback": "Module",
+        "vat": "incl. VAT",
+        "module": "{{name}} · {{cm}} cm",
+        "total": "Kitchen total",
+        "totalSr": "Kitchen total about {{low}} to {{high}} lira, VAT included, estimate",
+        "disclaimer": "Prices are estimates calculated with Renoda reference rates and are not binding."
+      },
+      "picker": {
+        "title": {
+          "frontFinish": "Front",
+          "handle": "Handle",
+          "carcass": "Carcass",
+          "worktop": "Worktop"
+        },
+        "entry": {
+          "section": "Look",
+          "worktopRun": "Worktop (this run)"
+        },
+        "scope": {
+          "label": "Apply to",
+          "kitchen": "Whole kitchen",
+          "run": "This run",
+          "module": "This module"
+        },
+        "sameAsRun": "Same as the run: {{name}}",
+        "mixed": "Mixed",
+        "current": "Now: {{name}}",
+        "delta": {
+          "included": "Included",
+          "plus": "+{{price}}",
+          "minus": "−{{price}}",
+          "moreSr": "{{amount}} lira more",
+          "lessSr": "{{amount}} lira less",
+          "noneSr": "no price change"
+        },
+        "hint": "Prices are the difference from the current choice, incl. VAT. Press Enter to choose.",
+        "mixedHint": "Mixed: differences are against the most common choice.",
+        "unchanged": "No change.",
+        "dialogTitle": "{{kind}} choice",
+        "notSet": "Not set",
+        "scopeTotal": "{{scope}}: {{total}}",
+        "selected": "Selected",
+        "total": {
+          "kitchen": "Kitchen total",
+          "run": "Run total",
+          "module": "Module total"
+        },
+        "range": "about {{low}} to {{high}}",
+        "vat": "incl. VAT",
+        "disclaimer": "Prices are estimates from Renoda reference rates and are not binding. Ask the makers for a quote.",
+        "single": "Only option",
+        "done": "Done",
+        "options": "{{kind}} options",
+        "applied": "{{kind}}: {{name}} applied.",
+        "appliedDelta": "{{kind}}: {{name}} applied, {{delta}}.",
+        "skipped": "{{count}} modules do not take this option.",
+        "unavailable": "This option is not available for this module."
+      },
+      "palette": {
+        "title": "Modules",
+        "closeTargets": "Stop picking a place",
+        "pickTarget": "Pick a place below, or tap a + mark in the 3D view.",
+        "group": {
+          "base": "Base",
+          "wall": "Wall",
+          "tall": "Tall",
+          "corner": "Corner",
+          "filler": "Fillers and panels"
+        },
+        "noTarget": "There is no place for this module.",
+        "targets": "Places to add it",
+        "target": {
+          "start": "{{run}}, at the start, {{cm}} cm",
+          "end": "{{run}}, at the end, {{cm}} cm",
+          "between": "Between {{a}} and {{b}}, {{cm}} cm",
+          "gap": "{{run}}, in the gap, {{cm}} cm"
+        }
+      },
+      "modulePicker": {
+        "title": "Add a module",
+        "add": "Add a module",
+        "tabs": "Module groups",
+        "tabSpoken": "{{count}} modules",
+        "size": "{{w}}×{{d}}×{{h}} cm",
+        "sizeSr": "width {{w}}, depth {{d}}, height {{h}} centimetres",
+        "price": "~{{price}}",
+        "priceSr": "about {{amount}} lira, VAT included, estimate",
+        "hint": "Prices are estimates, VAT included. Select a module to add it.",
+        "empty": "No modules on this line",
+        "replaceTitle": "Replace module",
+        "replaceHint": "Prices are estimates, VAT included. Select a module to replace it with.",
+        "replaced": "Replaced with {{name}}",
+        "current": "Selected",
+        "currentSpoken": "{{name}} is already selected",
+        "added": "{{name}} added",
+        "pickPlace": "{{name}} · choose a place",
+        "reason": {
+          "noRun": "No run in this kitchen can take this module.",
+          "config": "This module cannot be added right now.",
+          "noPlace": "No place for it.",
+          "refused": "This module cannot be added right now."
+        }
+      },
+      "newKitchen": "New kitchen",
+      "option": {
+        "hinge": "Hinge",
+        "shelves": "Shelves",
+        "drawers": "Drawers",
+        "drawerSplit": "Drawer layout",
+        "glass": "Glass door",
+        "doors": "Doors",
+        "blindSide": "Blind side",
+        "fridgeSplit": "Fridge split"
+      },
+      "optionValue": {
+        "hinge": {
+          "L": "Left",
+          "R": "Right"
+        },
+        "glass": {
+          "true": "Glass",
+          "false": "Solid"
+        },
+        "drawerSplit": {
+          "equal": "Equal",
+          "top-small": "Small top"
+        },
+        "blindSide": {
+          "L": "Left",
+          "R": "Right"
+        }
+      },
+      "step": {
+        "pick": "Pick the walls",
+        "setup": "Set up the kitchen"
+      }
     },
     "grandTotalValue": "Grand total: {{price}}",
     "issuesPanel": {
@@ -5525,6 +6946,9 @@
       "announce_other": "{{count}} new issues: {{list}}",
       "openingLabel": "{{type}}, wall {{n}}",
       "designLabel": "Whole design"
+    },
+    "bedding": {
+      "noSize": "No size of this product fits this bed. Pick another bed or product."
     },
     "match": {
       "readyOpenings_one": "Suggestions for doors and windows are ready ({{count}})",
@@ -5782,7 +7206,22 @@
       "failedDeadline": "Suggestions could not be prepared",
       "summaryReview_one": "{{count}} object awaits your OK",
       "summaryReview_other": "{{count}} objects await your OK",
-      "undoLast": "Undo this action"
+      "undoLast": "Undo this action",
+      "offer": {
+        "title": "Is it one of these products?",
+        "intro": "Similarity alone is not enough: you pick the right product. If it is none of them, the scanned object keeps its generated model.",
+        "rank": "{{n}}.",
+        "score": "Similarity {{n}}%",
+        "image": "Image",
+        "dimensions": "Size",
+        "categoryColour": "Category/colour",
+        "noValue": "n/a",
+        "choose": "This one",
+        "none": "None of these — keep the generated model",
+        "empty": "No similar product in the catalogue; the generated model stays.",
+        "part": "{{label}} {{value}}",
+        "percent": "{{n}}%"
+      }
     },
     "guests": {
       "title": "On top",
@@ -6231,9 +7670,157 @@
         "GENERIC": "The wall thickness could not be saved. Reload and try again.",
         "FEATURE_DISABLED": "Wall thickness is not available in this environment yet."
       }
+    },
+    "aiPanel": {
+      "title": "Renoda AI",
+      "back": "Back to Renoda AI home",
+      "historyShort": "History",
+      "newChatShort": "New chat",
+      "eyebrow": "Renoda AI",
+      "homeTitle": "Let’s design your room together",
+      "subtitle": "Choose a method or describe what you have in mind.",
+      "design": "Design my room with AI",
+      "designHint": "Set dimensions, style and budget to get a room proposal.",
+      "rearrange": "Rearrange the layout",
+      "rearrangeHint": "Find a new layout for your existing furniture.",
+      "emptyRoom": "Add at least one product to your design before rearranging.",
+      "chat": "Find products / ask",
+      "chatHint": "Get product ideas or ask about dimensions and budget.",
+      "proposal": "Pending AI proposal",
+      "pending": "Preparing your proposal…",
+      "ready": "Proposal ready · {{n}} products",
+      "unfinished": "You have an unfinished proposal",
+      "review": "Review",
+      "discard": "Discard",
+      "actionsMenu": "Actions and add a photo",
+      "photo": "Add a photo",
+      "suggestions": {
+        "chair": "Beige armchair under 5000 TRY",
+        "fit": "Will this sofa fit my room?",
+        "budget": "Split my budget"
+      }
+    },
+    "wallTool": {
+      "family": {
+        "lambri": "Wood panelling",
+        "panel": "Wall panel"
+      },
+      "style": {
+        "SLAT": "Slatted",
+        "BOARD": "Tongue and groove",
+        "FRAMED": "Framed",
+        "FLAT": "Flat panel"
+      },
+      "pickTitle": "Pick the wall for the panelling",
+      "pickHint": "It fills the longest stretch between doors and windows; you adjust the size next.",
+      "keepWall": "Stay on this wall",
+      "changeWall": "Change wall",
+      "styleTitle": "Style",
+      "heightTitle": "Height",
+      "height": {
+        "full": "Up to the ceiling",
+        "half": "Half height",
+        "top": "Top edge"
+      },
+      "spanTitle": "Along the wall",
+      "span": {
+        "from": "Start",
+        "to": "End",
+        "width": "Width {{m}} m",
+        "fill": "Fill the gap"
+      },
+      "finishTitle": "Colour and texture",
+      "finish": {
+        "oak-light": "Light oak",
+        "oak-dark": "Dark oak",
+        "walnut": "Walnut",
+        "oak-grey": "Grey oak",
+        "white-matt": "Matt white",
+        "anthracite-matt": "Matt anthracite",
+        "lake-white-silk": "Silk white lacquer",
+        "cream-matt": "Matt cream",
+        "greige-matt": "Matt greige",
+        "sage-matt": "Matt sage",
+        "navy-matt": "Matt navy"
+      },
+      "led": {
+        "title": "Hidden LED",
+        "NONE": "None",
+        "TOP": "Top",
+        "BOTTOM": "Bottom",
+        "BOTH": "Both",
+        "note": "Warm white (3000 K), in the shadow gap at the panel edge."
+      },
+      "cm": "{{cm}} cm",
+      "minus": "{{label}}: {{cm}} cm less",
+      "plus": "{{label}}: {{cm}} cm more",
+      "remove": "Remove",
+      "done": "Done",
+      "hubRow": "· {{style}} · Wall {{n}}",
+      "errors": {
+        "wallFull": "This wall has no free stretch between its doors and windows.",
+        "spanShort": "A panel must be at least {{min}} cm long.",
+        "halfRange": "Half height can be {{min}}–{{max}} cm.",
+        "recessCap": "A panel can have at most {{max}} niches.",
+        "recessNoRoom": "There is no room left for another niche in this panel.",
+        "recessSmall": "A niche must be at least {{min}} cm.",
+        "tvLoading": "The storage catalogue is loading; try again in a moment.",
+        "tvUnavailable": "A TV unit cannot be added right now.",
+        "tvNoRoom": "This wall has no room for the TV unit and the panels.",
+        "tvLimit": "Your plan allows at most {{limit}} items in this design; the TV unit could not be added."
+      },
+      "estimate": {
+        "title": "Walls (estimate)",
+        "chip": "+ Walls ~{{low}}–{{high}} estimate",
+        "chipSr": "Walls estimate, VAT included, about {{low}} to {{high}} lira. Open the cost summary.",
+        "line": "Estimate {{low}}–{{high}}",
+        "total": "Walls total",
+        "totalSr": "Walls total about {{low}} to {{high}} lira, VAT included, estimate",
+        "excluded": "The grand total does not include the walls estimate.",
+        "recess_one": "{{count}} niche",
+        "recess_other": "{{count}} niches"
+      },
+      "less": "{{label}}: less",
+      "more": "{{label}}: more",
+      "preset": {
+        "title": "Layout",
+        "single": {
+          "lambri": "Panelling only",
+          "panel": "Panel only"
+        },
+        "tv": "TV wall",
+        "tvHint": "The wall you pick gets a TV unit, a slatted band above it and lit niches with shelves on both sides. One undo step."
+      },
+      "group": {
+        "title": "TV wall parts",
+        "left": "Left panel",
+        "centre": "Centre band",
+        "right": "Right panel",
+        "part": "Part {{n}}",
+        "removeAll": "Delete all",
+        "unitNote": "The TV unit is a storage run of its own; edit it from the storage card. \"Delete all\" keeps it.",
+        "hubRow": "· Wall {{n}}"
+      },
+      "recess": {
+        "title": "Niches and shelves",
+        "add": "Add niche",
+        "n": "Niche {{n}}",
+        "hint": "For niches the panel comes at least 10 cm off the wall; shelves are evenly spaced.",
+        "lining": "Depth off the wall",
+        "from": "From the panel's left",
+        "width": "Width",
+        "bottom": "Above the floor",
+        "height": "Height",
+        "depth": "Depth",
+        "shelves": "Shelves",
+        "led": "Niche LED (3000 K)",
+        "remove": "Remove niche",
+        "depthNote": "At this depth a niche can be at most {{max}} cm deep."
+      }
     }
   },
   "messages": {
+    "checkoutSafety": "Use Renoda checkout for eligible products. Keep card details, passwords and verification codes out of messages.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
     "emptyVendor": "No inquiries yet.",
@@ -6295,6 +7882,25 @@
     "missingToken": "This reset link is incomplete or broken. Request a new one.",
     "expired": "This link has expired or has already been used.",
     "success": "Your password was reset and you were signed out on all devices. Sign in with your new password."
+  },
+  "consentHistory": {
+    "title": "Consent history",
+    "active": "Active",
+    "granted": "Granted on {{date}}",
+    "withdrawn": "Withdrawn on {{date}}",
+    "types": {
+      "PRIVACY": "Privacy",
+      "CAPTURE": "Room scan",
+      "CAMERA": "Camera",
+      "MARKETING": "Marketing",
+      "OBJECT_CAPTURE": "Object scan",
+      "DETECTOR": "Object recognition",
+      "OBJECT_PHOTOS": "Object photos",
+      "OBJECT_PHOTOS_GEN": "3D generation from photos",
+      "TRAINING": "Model training"
+    },
+    "withdraw": "Withdraw",
+    "confirm": "Withdraw room scan consent? Your saved rooms will stay. Scanned object photos and their generated 3D models will be deleted. You will need to consent again before scanning."
   },
   "settings": {
     "title": "Settings",
@@ -7098,25 +8704,18 @@
     "invalidHint": "Ask the super admin who invited you for a new link.",
     "emailTaken": "This e-mail already has a Renoda account; an invitation only creates new accounts."
   },
+  "adminLogin": {
+    "title": "Sign in to the console",
+    "subtitle": "The Renoda admin console is open to admin accounts only.",
+    "inviteOnly": "Admin accounts are created by invitation only. If you do not have one, ask a super admin to invite you."
+  },
   "vendorPlan": {
     "title": "Plan and quota",
-    "subtitle": "Compare the plans (no payment needed) and follow your usage limits.",
-    "change": "Change plan",
-    "ownerOnly": "Only the account owner can change the plan.",
+    "subtitle": "Your plan, usage limits and scan credits.",
     "plan": "Plan",
     "currentPlan": "Current plan",
     "active": "Active plan",
-    "select": "Choose this plan",
     "unlimited": "Unlimited",
-    "free": "Free",
-    "period_NONE": "forever",
-    "period_MONTHLY": "month",
-    "period_ANNUAL": "year",
-    "summary": "{{products}} products · {{models}} models",
-    "ai_one": "{{value}} AI description",
-    "ai_other": "{{value}} AI descriptions",
-    "visualSearch": "{{value}} visual searches",
-    "noCard": "No card details needed",
     "usage": "Quota usage",
     "usageNote": "AI descriptions, 3D models and visual searches reset at the start of each month; products shows your published listings.",
     "quota": {
@@ -7132,11 +8731,46 @@
     "period": "Quota period",
     "periodBody_one": "Renews in {{count}} day, on {{date}}.",
     "periodBody_other": "Renews in {{count}} days, on {{date}}.",
-    "explore": "See higher plans",
     "toSettings": "Go to team and notification settings",
     "errors": {
       "PLAN_UNKNOWN": "That plan does not exist.",
-      "VENDOR_OWNER_ONLY": "Only the account owner can change the plan."
+      "VENDOR_OWNER_ONLY": "Only the account owner can change the plan.",
+      "PLAN_APPLICATION_PENDING": "You cannot choose a plan while your application is open. Listing terms will be announced separately."
+    },
+    "application": {
+      "title_pending": "Your application is under review",
+      "title_approved": "Your application is approved",
+      "title_closed": "Listing is not open",
+      "terms": "Listing terms will be announced separately. You do not need to choose a plan or pay anything now.",
+      "body_pending": "Our team is reviewing your application and will tell you the result by e-mail. Meanwhile you can prepare your store details and documents.",
+      "body_approved": "Publishing products opens once the listing terms are settled. We will write to you about them separately.",
+      "body_closed": "See the overview page for the status of your account.",
+      "card": "Application stage",
+      "listingsClosed": "Not open yet",
+      "toHome": "Back to overview",
+      "subtitle": "Your application and the listing terms.",
+      "bannerApproved": "Your account is approved. Publishing products opens once the listing terms are settled."
+    },
+    "contact": "Contact us to change your plan. Paid vendor plans are set up by the Renoda team for now; payments are not open yet.",
+    "contactAction": "Contact us",
+    "tierNames": {
+      "vendor_pro": "Vendor Pro",
+      "vendor_business": "Vendor Business"
+    },
+    "perMonth": "{{price}} / month",
+    "perYear": "{{price}} / year",
+    "listings_one": "{{value}} product listing",
+    "listings_other": "{{value}} product listings",
+    "listingsUnlimited": "Unlimited product listings",
+    "scan": {
+      "title": "Scan credits",
+      "balance_one": "{{value}} credit",
+      "balance_other": "{{value}} credits",
+      "monthly": "{{value}} scan credits a month",
+      "carry": "Unused credits accumulate for up to 3 months; the oldest credits are spent first.",
+      "carryShort": "Unused credits accumulate for 3 months",
+      "cost": "One product scan costs 10 credits. Uploading a ready 3D model is free.",
+      "nextExpiry": "{{value}} credits are usable until {{date}}."
     }
   },
   "vendorTeam": {
@@ -7572,10 +9206,91 @@
       "generic": "The document could not be uploaded. Try again."
     }
   },
+  "partner": {
+    "handoff": {
+      "title": "Become a vendor",
+      "body": "Apply as a vendor for your store. The application opens on the separate vendor site."
+    },
+    "landing": {
+      "eyebrow": "Renoda vendor application",
+      "title": "Your products, in the buyer’s room, at their real size",
+      "body": "On Renoda, buyers scan their rooms, place furniture at its real size and write to the vendor of the product they like. If you sell furniture, lighting or decoration, you can apply with your store.",
+      "howTitle": "How the application works today",
+      "step1": "Fill in the application: company name, tax number, your contact details and at least one store address.",
+      "step2": "Our team reviews every application one by one and e-mails you the outcome.",
+      "step3": "You cannot add products before your application is approved. We will write to applicants separately about when, and on what terms, listing opens.",
+      "emailNote": "Use your business e-mail for the vendor account. An address you already use for a buyer account cannot open a vendor account.",
+      "apply": "Apply",
+      "signIn": "Sign in",
+      "toPanel": "Go to the vendor portal",
+      "toStorefront": "Browse Renoda as a buyer"
+    },
+    "login": {
+      "title": "Vendor sign-in",
+      "subtitle": "Sign in to see your store, products, messages and the status of your application.",
+      "apply": "Apply as a vendor"
+    },
+    "apply": {
+      "heading": "Vendor application",
+      "subtitle": "Tell us about your company and store. We will review your application and e-mail you the outcome.",
+      "intro": "You cannot add products before your application is approved. We will write to you separately about when, and on what terms, listing opens. You can see the status of your application in the vendor portal.",
+      "emailHint": "Use your business e-mail. The address of your buyer account cannot be used here.",
+      "submittedBody": "We will review your company details and e-mail you the outcome. We will also write to you separately about when, and on what terms, listing opens. Meanwhile you can see the status of your application in the vendor portal.",
+      "errors": {
+        "EMAIL_TAKEN": "An account with this e-mail already exists. Use a separate business e-mail for the vendor account. If this is your vendor account, sign in."
+      }
+    },
+    "wrongSurface": {
+      "vendorAccount": "This is a vendor account. Vendors sign in at a separate address.",
+      "toVendorLogin": "Go to vendor sign-in",
+      "buyerAccount": "This is a buyer account; only vendor accounts can open the vendor portal. To become a vendor, apply separately with your business e-mail.",
+      "toBuyerLogin": "Go to buyer sign-in"
+    },
+    "verifyBack": "Back to the vendor page"
+  },
   "productPreview": {
     "loading": "Loading 3D model…",
     "error": "The 3D preview could not be loaded.",
     "dimensions": "Width × depth × height in centimetres"
+  },
+  "area": {
+    "INDOOR": "Indoor",
+    "OUTDOOR": "Outdoor",
+    "CIRCULATION": "Stairs and circulation",
+    "GARDEN": "Garden",
+    "stairHall": "Stair hall",
+    "other": "Other",
+    "room": "Room",
+    "invalid": "Invalid room, area unavailable",
+    "unplaced": "Unplaced, excluded from the total",
+    "nested": "Overlapping, excluded from the total",
+    "overlapArea": "Overlap of {{n}} m² counted once",
+    "overlap": "Overlapping",
+    "stairs": "Stair opening of {{n}} m² counted downstairs",
+    "gallery": "Double-height opening of {{n}} m² counted downstairs",
+    "tall": "Double height",
+    "minimumArea": "{{type}} below the PAİY 29 minimum area of {{n}} m²",
+    "minimumSide": "{{type}} below the PAİY 29 minimum short side of {{n}} m",
+    "total": "Total ({{placed}}/{{rooms}} rooms placed)",
+    "outside": "Outdoor areas are excluded from the total.",
+    "garden": "The garden is excluded from the total.",
+    "net": "All areas are net areas from the scan. Gross areas are not provided.",
+    "deduct": "Overlapping areas are counted once ({{n}} m² deducted).",
+    "notice": "Draft based on a scan. This unsigned, unapproved draft is neither a measured survey, an architectural project nor a permit. It cannot be used for official purposes (occupancy, permits, renovations, title deeds, condominium registration, insurance or sales). Verify all dimensions and areas. Areas are not official title deed or occupancy figures.",
+    "tolerance": "Tolerance has not been verified.",
+    "netLabel": "net area from the scan",
+    "unknown": "unknown",
+    "columns": [
+      "No",
+      "Room",
+      "Type",
+      "Floor",
+      "Net m²",
+      "Net height (m)",
+      "Short side (m)",
+      "Below 1.80 m (m²)",
+      "Note"
+    ]
   },
   "roomType": {
     "LIVING": "Living room",
@@ -7595,7 +9310,10 @@
     "GYM": "Gym",
     "CLINIC": "Clinic/Care",
     "SCHOOL": "School",
-    "WAREHOUSE": "Warehouse"
+    "WAREHOUSE": "Warehouse",
+    "ENTRANCE": "Entrance",
+    "TERRACE": "Terrace",
+    "GARDEN": "Garden"
   },
   "reviews": {
     "title": {
@@ -7759,13 +9477,77 @@
     "invalid": "This invite is invalid, used or expired",
     "ownDesign": "You already own this design",
     "quota": "Your current plan allows up to {{limit}} {{action}}. This action would use {{used}}.",
-    "rooms": "homes or single rooms",
+    "rooms": "rooms",
     "designs": "designs",
     "placements": "placed products",
     "plans": "Compare plans",
     "accepted": "Design copied to your account"
   },
   "homes": {
+    "leave": {
+      "bothTitle": "Unsaved changes",
+      "bothBody": "If you leave this page, your placement and exterior changes are lost.",
+      "bothConfirm": "Leave and discard"
+    },
+    "exterior": {
+      "title": "Exterior",
+      "intro": "Set how the home looks from the outside. This is an approximate view, not a measurement, survey or permit drawing.",
+      "roofType": "Roof type",
+      "roofTypes": {
+        "GABLE": "Gable",
+        "HIP": "Hip",
+        "SHED": "Shed",
+        "FLAT": "Flat"
+      },
+      "pitch": "Roof pitch (°)",
+      "pitchHint": "Left empty, {{value}}° is used.",
+      "overhang": "Eave overhang (m)",
+      "overhangHint": "Left empty, {{value}} m is used.",
+      "floorAbove": "Height above the ground (m)",
+      "floorAboveHint": "How many metres the lowest floor of the home is above the ground. 0 = the ground floor is at ground level.",
+      "range": "Enter a number from {{min}} to {{max}}.",
+      "wallDefault": "Outer wall thickness: {{thickness}} m (estimate)",
+      "wallSet": "Outer wall thickness: {{thickness}} m",
+      "doorsTitle": "Doors that open to the outside",
+      "doorsHelp": "Nothing was scanned behind these doors. Until you say what they are, they are drawn as plain wall.",
+      "doorRow": "{{room}}, door {{width}} m: where does it open?",
+      "doorAnswer": {
+        "BALCONY": "Balcony",
+        "UNSCANNED_ROOM": "Unscanned room",
+        "EXTERIOR_DOOR": "Exterior door"
+      },
+      "roofRefused": "The roof you chose does not fit this plan: {{reason}} A flat roof is shown.",
+      "roofRefusal": {
+        "NOT_RECTILINEAR": "the plan has a wall that is not at a right angle (a diagonal wall).",
+        "HOLES": "there is an inner courtyard or void under the roof.",
+        "TOO_MANY_WINGS": "the plan splits into too many wings.",
+        "WING_TOO_NARROW": "a wing is narrower than 1.5 m.",
+        "DEGENERATE": "the plan is too tangled for a roof.",
+        "OTHER": "the shape of this plan cannot be closed with the chosen roof."
+      },
+      "saved": "Exterior saved.",
+      "resetDone": "Exterior reset to the defaults.",
+      "undo": "Undo changes",
+      "reset": "Reset to default",
+      "resetTitle": "Reset the exterior to the default?",
+      "resetBody": "Your roof, height and door answers are deleted. The home is shown with a gable roof (30°) and estimated values.",
+      "resetConfirm": "Yes, reset",
+      "changed": "The home was changed elsewhere and reloaded. Your draft is still here; check it and save again.",
+      "tooLarge": "The exterior settings are too large.",
+      "invalidWhole": "Could not save: the settings are invalid.",
+      "invalidAt": "Could not save: {{field}} is invalid.",
+      "pathRoofType": "Roof type",
+      "pathPitch": "Roof pitch",
+      "pathOverhang": "Eave overhang",
+      "pathFloor": "Height above the ground",
+      "pathDoors": "Door answers",
+      "discardTitle": "Unsaved exterior changes",
+      "discardBody": "If you leave this page, the exterior changes are lost.",
+      "discardConfirm": "Leave and discard",
+      "keepEditing": "Keep editing",
+      "approx": "The exterior is approximate and may be incomplete; it is not a survey or a permit drawing.",
+      "wallEstimate": "Outer wall thickness assumed: {{thickness}} m (estimate)"
+    },
     "overlap": {
       "pair": "{{a}} and {{b}} overlap by {{share}}%",
       "hint": "The same place may have been scanned twice",
@@ -7773,6 +9555,71 @@
       "keep": "Keep both",
       "which": "Which one to delete?",
       "deleteNamed": "Delete {{name}}"
+    },
+    "merge": {
+      "action": "Make one room",
+      "nested": "{{b}} was scanned inside {{a}}. Make one room and keep “{{b}}” as a zone?",
+      "partial": "{{b}} partly overlaps {{a}}. Make them one room?",
+      "title": "Make one room?",
+      "confirm": "Make one room",
+      "rechecked": "The home changed meanwhile; the summary was prepared again. Please check it again.",
+      "changed": "The home changed, try again",
+      "done": "Made one room: {{a}} (“{{b}}” zone).",
+      "doneNoZone": "Made one room: {{a}}.",
+      "fitHint": "Press “Fit to space” in the stair editor.",
+      "zoneSkipped": {
+        "TOO_SMALL": "the zone would be under 2 m²",
+        "TOO_NARROW": "the zone would be narrower than 1.2 m",
+        "NOT_ONE_PIECE": "the zone is not one piece",
+        "ZONE_LIMIT": "the room already has the most zones it can hold",
+        "INVALID": "the zone is not valid"
+      },
+      "lines": {
+        "zone": "{{b}} is removed; {{a}} gets a “{{zone}}” zone ({{area}} m²).",
+        "noZone": "{{b}} is removed. No zone is created: {{reason}}.",
+        "ceiling": "The ceiling takes {{a}}'s height: {{to}} m ({{b}}: {{from}} m).",
+        "floorDelta": "Floor difference {{cm}} cm: the rise of the stair joined to this room changes by {{cm}} cm.",
+        "movedObjects_one": "{{count}} object moves into {{a}}.",
+        "movedObjects_other": "{{count}} objects move into {{a}}.",
+        "movedStructures_one": "{{count}} structure moves into {{a}}.",
+        "movedStructures_other": "{{count}} structures move into {{a}}.",
+        "movedOpenings_one": "{{count}} door or window moves onto a wall of {{a}}.",
+        "movedOpenings_other": "{{count}} doors or windows move onto walls of {{a}}.",
+        "droppedOpenings_one": "{{count}} door or window cannot move and is deleted.",
+        "droppedOpenings_other": "{{count}} doors or windows cannot move and are deleted.",
+        "droppedStructures_one": "{{count}} structure lies outside {{a}} and is deleted.",
+        "droppedStructures_other": "{{count}} structures lie outside {{a}} and are deleted.",
+        "duplicates_one": "{{count}} object seems to be scanned in both rooms; both are kept.",
+        "duplicates_other": "{{count}} objects seem to be scanned in both rooms; both are kept.",
+        "connectionsRemoved_one": "{{count}} connection is deleted.",
+        "connectionsRemoved_other": "{{count}} connections are deleted.",
+        "connectionsRepointed_one": "{{count}} connection moves to {{a}}.",
+        "connectionsRepointed_other": "{{count}} connections move to {{a}}.",
+        "union": "The two rooms merge into one room; the new area is {{area}} m².",
+        "unionEdges_one": "{{count}} wall changes",
+        "unionEdges_other": "{{count}} walls change",
+        "unionReattached_one": "{{count}} door/window moves to a new wall",
+        "unionReattached_other": "{{count}} doors/windows move to a new wall",
+        "unionDropped_one": "{{count}} door/window is removed",
+        "unionDropped_other": "{{count}} doors/windows are removed",
+        "unionColours_one": "{{count}} wall colour is lost",
+        "unionColours_other": "{{count}} wall colours are lost",
+        "irreversible": "This cannot be undone."
+      },
+      "refusal": {
+        "ROOM_HAS_DESIGN": "{{name}} has a design. Remove its items or delete the design first.",
+        "MERGE_FLOOR_MISMATCH": "The two floors differ by more than 30 cm; they cannot be merged.",
+        "MERGE_HAS_AREAS": "The room to be removed has a raised floor or ceiling area; these cannot move, so the rooms cannot be merged.",
+        "MERGE_NOT_NESTED": "These two rooms no longer look nested; the home may have changed.",
+        "MERGE_TOO_LARGE": "The merged room would be too large (at most 150 objects and 20 structures).",
+        "MERGE_TOO_LARGE_CORNERS": "The merged room would be too complex (more than 40 corners); it cannot be merged.",
+        "MERGE_KIND_MISMATCH": "An outdoor area and an indoor room cannot be merged.",
+        "MERGE_NOT_ONE_PIECE": "Merging would leave a hole or two pieces; these rooms cannot be merged.",
+        "MERGE_INVALID": "The merged room would not be valid, so nothing was merged and nothing changed.",
+        "STAIR_ROOM_NOT_ELIGIBLE": "A stair starts in this room; mark the larger room as a stair room first.",
+        "OPENING_ABOVE_CEILING": "A door or window to move is taller than the larger room's ceiling; they cannot be merged.",
+        "OTHER": "Could not merge; nothing changed."
+      }
     },
     "embed": {
       "onlyThisLevel": "Only this level"
@@ -7810,6 +9657,49 @@
     "renameLevel": "Rename level",
     "renameLevelNamed": "Rename level {{name}}",
     "renameRoom": "Rename room",
+    "zones": {
+      "title": "Zones",
+      "hint": "Split an open-plan room into zones, such as a kitchen and a dining corner.",
+      "cut": "Split with a line",
+      "area": "Draw an area",
+      "planOnly": "Switch to the Plan view to draw a zone.",
+      "unavailable": "A room that is not placed or not valid cannot have zones drawn.",
+      "none": "This room has no zones.",
+      "cutFirst": "Tap the first point of the line. It snaps to walls and corners.",
+      "cutSecond": "Tap the second point.",
+      "areaPoints": "Tap the corners ({{count}} points). Finish by tapping the first point or “Close area”.",
+      "closeArea": "Close area",
+      "escape": "Press Esc to cancel.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "sideN": "Zone {{n}}",
+      "sideName": "Name of zone {{n}}",
+      "sideType": "Type of zone {{n}}",
+      "sideBlank": "A side left without a name stays part of the room itself.",
+      "newZone": "New zone",
+      "name": "Zone name",
+      "type": "Type",
+      "typeNone": "No type",
+      "typeOf": "Type of {{name}}",
+      "rename": "Rename {{name}}",
+      "delete": "Delete zone {{name}}",
+      "confirmDelete": "Delete the zone “{{name}}”?",
+      "mergedNote": "It came from a merged room; deleting it does not bring the room back.",
+      "deleteYes": "Delete",
+      "error": {
+        "limit": "A room can have at most 8 zones.",
+        "tooSmall": "The part of the zone inside the room must be at least 2 m² and 1.2 m wide.",
+        "tooNarrow": "A zone must be at least 1.2 m wide.",
+        "overlap": "Zones cannot overlap.",
+        "outside": "The zone leaves the room.",
+        "shape": "Invalid shape: the edges must not cross.",
+        "name": "The zone name must be 1 to 40 characters.",
+        "noCut": "This line does not split the room in two.",
+        "invalid": "The zone is not valid.",
+        "changed": "The room changed elsewhere and was reloaded. Try again.",
+        "save": "The zones could not be saved. Try again."
+      }
+    },
     "openInEditor": "Open in editor",
     "doorLinks_one": "{{count}} door link",
     "doorLinks_other": "{{count}} door links",
@@ -7843,6 +9733,7 @@
       "labelStairs_other": ", {{count}} staircases",
       "stairUp": "Up",
       "stairDown": "Down",
+      "void": "VOID",
       "hint": "Use the room list below, or Tab to a room and press Enter. Plus, minus and 0 zoom the plan.",
       "levels": "Levels",
       "notPlaced": "Not placed",
@@ -7916,6 +9807,13 @@
         "pin": "Pin",
         "pinNote": "A pinned room stays where it is in the drift proposal.",
         "none": "No drift to fix was found",
+        "blockButtonTitle": "Aligns the new block as one piece to the rest of the home by moving it as little as possible. The other rooms stay where they are. Nothing is saved until you press Save.",
+        "scopeBlock": "new block",
+        "blockAligned": "The block is already aligned with the rest of the home",
+        "blockNothing": "This block shares no wall or door with the rest of the home",
+        "blockFar": "The shift or turn is too large; move and turn the block closer by hand.",
+        "blockOverlaps": "The new block overlaps a room of the home; separate the block by hand.",
+        "blockGeneric": "No correction was found",
         "computing": "Calculating…",
         "scopeLevel": "this level",
         "scopeHome": "whole home",
@@ -7941,7 +9839,45 @@
         "stairParams": "With this placement a stair would leave its valid range; move the room less.",
         "stairSolid": "With this placement a stair would run into a wall, column or another solid; move the room a little.",
         "stairSolidUnresolved": "The geometry around a stair could not be verified for this placement; nothing was saved."
+      },
+      "block": {
+        "label": "Scan to place",
+        "banner": "The newly scanned rooms stand beside the plan as one block. Drag and turn the block; the rooms keep their positions relative to each other. Nothing is stored until you press Save.",
+        "afterNote": "If you cancel, the scan stays pending.",
+        "hint": "Drag a room: the whole block moves together (Esc cancels the drag). Arrow keys move the block 1 cm (Shift: 5 cm); [ and ] or R and Shift+R turn it 1°; Ctrl+Z or Cmd+Z undoes.",
+        "title_one": "New scan: {{count}} room",
+        "title_other": "New scan: {{count}} rooms",
+        "marks": "Overlapping old rooms: {{overlaps}} · crossing walls: {{crossings}}",
+        "marksNone": "No overlap with the old rooms.",
+        "doorTool": "Place at a door",
+        "doorHintNew": "Click a door of one of the new rooms.",
+        "doorHintOld": "Now click a door of an old room (switch to its level if it is on another one).",
+        "doorPickLabel": "Door of {{room}}",
+        "snap": {
+          "ok": "Door {{width}} cm. Width difference {{delta}} cm, wall gap ≈ {{gap}} cm (an estimate; a door match is not a measurement).",
+          "AMBIGUOUS": "Two placements are possible; choose one.",
+          "LEVEL": "These two doors are on different levels; nothing was placed.",
+          "WIDTH": "The door widths differ by {{delta}} cm, so they cannot be the same door; nothing was placed.",
+          "NO_MATCH": "The doors did not match; nothing was placed. You can place the block by hand."
+        },
+        "candidates": "Placement options",
+        "candidate": "Option {{n}} ({{area}} m² overlap with the old rooms)",
+        "changed": "The home changed, try again",
+        "gone": "This scan is no longer waiting to be placed; it may have been placed elsewhere or deleted.",
+        "close": "Close",
+        "savedTitle": "The rooms were placed",
+        "linkFailed": "The rooms were placed but the door link could not be created.",
+        "linkRetry": "Link the door",
+        "saveOverlap_one": "The new rooms overlap the old ones ({{count}} pair of rooms).",
+        "saveOverlap_other": "The new rooms overlap the old ones ({{count}} pairs of rooms)."
       }
+    },
+    "block": {
+      "label": "Pending scans",
+      "pending_one": "{{count}} new room is waiting to be placed",
+      "pending_other": "{{count}} new rooms are waiting to be placed",
+      "place": "Place",
+      "placeNth": "Place the {{count}} rooms of scan {{n}}"
     },
     "stairs": {
       "heading": "Stairs",
@@ -8456,6 +10392,7 @@
       "label": "Home overview",
       "approx": "Approximate, produced from the scan",
       "stairHallNoOpenings": "The stair hall has no door or opening: add one in the room editor",
+      "floorCutFailed": "{{names}}: the floor opening to the level below could not be drawn, so the floor is shown closed",
       "roofSchematic": "The roof is schematic",
       "unplaced_one": "{{count}} room is not placed yet",
       "unplaced_other": "{{count}} rooms are not placed yet",
@@ -8484,7 +10421,19 @@
       "levelUp": "▲ {{name}}",
       "levelDown": "▼ {{name}}",
       "levelUpLabel": "Go to the level above: {{name}}",
-      "levelDownLabel": "Go to the level below: {{name}}"
+      "levelDownLabel": "Go to the level below: {{name}}",
+      "walkEnter": "Walk",
+      "walkEnterLabel": "Walk through the home",
+      "walkLabel": "Walk through the home",
+      "walkExit": "Exit",
+      "walkReset": "Back to start",
+      "walkRooms": "Rooms",
+      "walkLift": "Go to level: {{name}}",
+      "walkLevel": "Level: {{name}}",
+      "walkHere": "{{room}} · {{level}}",
+      "walkOnStair": "On the stair · {{room}} · {{level}}",
+      "walkHint": "W A S D or arrows: walk · drag: look around · R: back to start · Esc: exit",
+      "walkHintTouch": "left: walk · right: look around"
     }
   },
   "configurator": {
@@ -8518,10 +10467,20 @@
       "pickerTitle": "Module to add",
       "close": "Close"
     },
+    "free": {
+      "add": "Add ottoman",
+      "addNamed": "Add ottoman: {{name}}",
+      "placement": "Ottoman position",
+      "left": "Left",
+      "front": "Front",
+      "right": "Right",
+      "nudgeHint": "Arrow keys move it by 5 cm"
+    },
     "summary": {
       "total": "Total",
       "modules": "{{count}} modules in total",
       "dimensions": "{{width}} × {{depth}} cm",
+      "dimensionsHeight": "{{width}} × {{depth}} × {{height}} cm",
       "legs": "Legs: {{legs}} cm",
       "unpriced": "{{count}} modules have no price"
     },
@@ -8567,7 +10526,13 @@
       "compose-system": "The shared layout belongs to another system; started from a ready-made layout.",
       "fallback": "That could not be done.",
       "from-unknown": "This product is not part of this system; started from the first layout.",
-      "compose-unavailable": "This layout cannot be carried to a room."
+      "compose-unavailable": "This layout cannot be carried to a room.",
+      "not-free": "This module cannot be placed freely.",
+      "max-free": "The ottoman limit is reached.",
+      "pose": "The ottoman cannot go there.",
+      "free": "An ottoman cannot be joined to the sofa.",
+      "last-module-free": "Keep at least one seat module to keep the ottoman.",
+      "too-far": "The ottoman can be at most 2 m from the sofa."
     }
   },
   "legal": {
@@ -9248,7 +11213,112 @@
     "rateLimited": "Asked too often. Wait a moment and try again.",
     "retry": "Try again"
   },
+  "modularStorage": {
+    "configurator": {
+      "loading": "Loading the shelf system…",
+      "finish": {
+        "group": "Colour (whole shelf system)"
+      },
+      "canvas": {
+        "alt": "Shelf system preview. Size: {{dimensions}}. Modules: {{modules}}.",
+        "altNoSize": "Shelf system preview. Modules: {{modules}}."
+      }
+    },
+    "editor": {
+      "modular": {
+        "lastModule": "The last module cannot be removed. Delete the shelf system.",
+        "toolbar": "Shelf system tools",
+        "toolbarHint": "Arrow keys: nudge the shelf system 5 cm. R: turn 15°.",
+        "deleteTitle": "What should be deleted?",
+        "deleteBody": "Remove one module or delete the whole shelf system.",
+        "deleteGroupGuests": "{{count}} item(s) on the shelf system go too.",
+        "removeGroup": "Delete shelf system",
+        "sheetTitle": "Shelf system configurator",
+        "sheetUnavailable": "This shelf system can't be opened right now.",
+        "failed": "The shelf system could not be placed. Try again."
+      }
+    },
+    "placement": {
+      "systemSofa": "{{system}} shelf system",
+      "sofa": "modular shelf system"
+    }
+  },
   "buildings": {
+    "exterior": {
+      "title": "Exterior",
+      "intro": "Set how the building looks from the outside. It is made approximately from the unit boxes and the scanned windows.",
+      "approx": "The exterior is made approximately from the unit boxes; it is not a survey, an elevation or a permit drawing.",
+      "markingHint": "Mark the entrance: tap the ground-floor facade of the building.",
+      "loading": "Loading the facade data…",
+      "loadFailed": "The facade data could not be loaded.",
+      "empty": "No placed, scanned unit, so there is no exterior to draw.",
+      "roofType": "Roof type",
+      "roofTypes": {
+        "GABLE": "Gable",
+        "HIP": "Hip",
+        "SHED": "Shed",
+        "FLAT": "Flat"
+      },
+      "roofDefault": "If you choose none, a hip roof is used.",
+      "pitch": "Roof pitch (°)",
+      "pitchHint": "Left empty, {{value}}° is used.",
+      "wall": "Outer wall thickness (m)",
+      "wallHint": "One value for the whole building. Left empty, {{value}} m (estimate) is used.",
+      "floorAbove": "Height above the ground (m)",
+      "floorAboveHint": "How many metres the ground-floor slab is above the ground. 0 = the ground floor is at ground level.",
+      "range": "Enter a number from {{min}} to {{max}}.",
+      "height": "Building height about {{value}} m (estimate).",
+      "doorsTitle": "Doors that open to the outside",
+      "doorsHelp": "Nothing was scanned behind these doors. Until you say what they are, they are drawn as plain wall.",
+      "doorsCount_one": "{{count}} door waits for an answer.",
+      "doorsCount_other": "{{count}} doors wait for an answer.",
+      "doorsNone": "No door waits for an answer.",
+      "doorRow": "Door {{n}}, {{level}}, {{width}} m: where does it open?",
+      "doorAnswer": {
+        "BALCONY": "Balcony",
+        "UNSCANNED_ROOM": "Unscanned room",
+        "EXTERIOR_DOOR": "Exterior door"
+      },
+      "allBalcony": "Make all balcony guards",
+      "allBalconyOn": "Every unanswered door is drawn as a balcony guard (no balcony is added, the hint “Scan the balcony” shows).",
+      "allBalconyUndo": "Ask each door separately",
+      "entranceTitle": "Building entrance",
+      "entranceHelp": "The main entrance is in the unscanned common area; until you mark it, no door and no road are drawn.",
+      "entranceMark": "Mark the entrance",
+      "entranceMarking": "Marking… (tap the 3D view)",
+      "entranceClear": "Clear the entrance",
+      "entranceSet": "Entrance marked. The drawn door and road are estimates.",
+      "entranceNone": "No entrance marked: no door and no road are drawn.",
+      "entranceStale": "The marked point is not within 3 m of any ground-floor facade and was ignored. Mark the entrance again.",
+      "notes": {
+        "LEVEL_UNSUPPORTED": "Some levels stand over no scanned unit; the building may be partly scanned.",
+        "BUILDING_HOLE_FILLED": "Enclosed voids such as a stair core or a courtyard were filled in (estimate).",
+        "LEVEL_APPROXIMATE": "On some levels the unit outlines could not be merged; the units are drawn side by side (approximate).",
+        "ID_COLLISION": "The exterior could not be built: two units use the same id.",
+        "NO_LEVELS": "There is no scanned room to draw.",
+        "UNIT_UNPLACED": "Units that are not placed were not drawn."
+      },
+      "roofRefused_one": "The roof you chose does not fit {{count}} wing; a flat roof is shown there.",
+      "roofRefused_other": "The roof you chose does not fit {{count}} wings; a flat roof is shown there.",
+      "save": "Save",
+      "saved": "Exterior saved.",
+      "resetDone": "Exterior reset to the defaults.",
+      "undo": "Undo changes",
+      "reset": "Reset to default",
+      "resetConfirm": "Your roof, height, entrance and door answers are deleted. Are you sure?",
+      "resetYes": "Yes, reset",
+      "changed": "The building was changed elsewhere and reloaded. Your draft is still here; check it and save again.",
+      "tooLarge": "The exterior settings are too large.",
+      "tooManyDoors": "Too many doors were answered one by one; use “Make all balcony guards”.",
+      "invalidWhole": "Could not save: the settings are invalid.",
+      "invalidAt": "Could not save: {{field}} is invalid.",
+      "pathRoofType": "Roof type",
+      "pathPitch": "Roof pitch",
+      "pathWall": "Outer wall thickness",
+      "pathFloor": "Height above the ground",
+      "pathDoors": "Door answers",
+      "pathEntrance": "Entrance"
+    },
     "title": "My buildings",
     "myBuildings": "My buildings",
     "new": "New building",
@@ -9264,6 +11334,7 @@
     "invalidNumber": "Enter a valid number",
     "loadFailed": "Could not load the building. Check your connection and try again.",
     "retry": "Try again",
+    "refreshFailed": "Could not refresh the building. You are looking at the version loaded earlier.",
     "changed": "This record changed while you were looking; the latest version is loaded. Check your change and save again.",
     "delete": "Delete building",
     "deleteYes": "Yes, delete",
@@ -9273,6 +11344,21 @@
       "name": "Building name",
       "blockName": "Block",
       "kind": "Type"
+    },
+    "tabs": {
+      "label": "Building views",
+      "plan": "Plan",
+      "view3d": "3D",
+      "layout": "Arrange"
+    },
+    "north": {
+      "label": "North (°)",
+      "hint": "0° means north points to the top of the plan. The angle turns counter-clockwise: 90° points north to the left, 180° down, 270° to the right. Leave empty if you do not know it.",
+      "clear": "Clear north",
+      "invalid": "Enter 0 to 359.9",
+      "preview": "North points {{deg}}° counter-clockwise from the top of the plan",
+      "notSet": "North not set",
+      "short": "N"
     },
     "kind": {
       "RESIDENTIAL": "Residential",
@@ -9310,7 +11396,10 @@
       "add": "Add level",
       "moveUp": "Move {{name}} up",
       "moveDown": "Move {{name}} down",
-      "delete": "Delete level {{name}}"
+      "delete": "Delete level {{name}}",
+      "deleteConfirm": "Delete level {{name}}? Units mapped to it must be remapped first.",
+      "deleteYes": "Yes, delete",
+      "deleteYesNamed": "Yes, delete level {{name}}"
     },
     "units": {
       "title": "Units",
@@ -9330,6 +11419,14 @@
       "edit": "Unit: {{name}}",
       "remove": "Remove",
       "removeNamed": "Remove {{name}} from the building",
+      "removeConfirm": "Remove {{name}} from the building? The home itself is kept.",
+      "removeYes": "Yes, remove",
+      "removeYesNamed": "Yes, remove {{name}}",
+      "bbNo": "Independent section no (BB no)",
+      "deedGrossArea": "Title-deed gross area (m²)",
+      "deedHint": "Your own declaration. Shown only; it never enters the net-area totals.",
+      "invalidDeed": "Enter an area above 0 and up to 1,000,000",
+      "rotationAuto": "Set from the home's walls so they sit square to the building grid.",
       "by": "Base elevation (m)",
       "byHint": "Building elevation of the home's zero point",
       "placement": "Placement",
@@ -9371,6 +11468,97 @@
       "unplacedTitle": "Not placed",
       "unplaced": "not placed"
     },
+    "view3d": {
+      "title": "3D view",
+      "label_one": "3D view of a building with {{count}} unit",
+      "label_other": "3D view of a building with {{count}} units",
+      "caption": "Approximate placement",
+      "hint": "Drag to turn, pinch or scroll to zoom, tap a unit.",
+      "loadFailed": "Could not load the 3D view. Check your connection and try again.",
+      "empty": "No placed unit yet",
+      "emptyHint": "Place a home on a level and it appears here.",
+      "unavailable": "The 3D view could not be opened on this device.",
+      "levels": "Levels",
+      "allLevels": "All levels",
+      "mode": "Show",
+      "upTo": "Up to this level",
+      "only": "Only this level",
+      "reset": "Reset view",
+      "pickUnit": "Pick a unit",
+      "noUnit": "None",
+      "northLegend": "The green arrow points north.",
+      "card": {
+        "number": "No {{no}}",
+        "levels": "Level: {{levels}}",
+        "open": "Open home",
+        "close": "Close",
+        "warnings": "Warnings",
+        "unnamed": "Unnamed home"
+      },
+      "warning": {
+        "ELEVATION_MISMATCH": "{{level}}: the home's floor differs from the level by {{cm}} cm",
+        "CLEAR_HEIGHT": "{{level}}: the ceiling of {{value}} m does not fit the storey (at most {{limit}} m)",
+        "UNMAPPED_LEVEL": "A level of this home is not mapped to a building level",
+        "OVERLAP": "{{level}}: overlaps {{other}} by {{area}} m²"
+      }
+    },
+    "layout": {
+      "title": "Arrange units",
+      "levels": "Choose level",
+      "hint": "Drag a unit to move it. Select a unit, then use the buttons or the keyboard to turn and nudge it.",
+      "caption": "Approximate placement. Overlaps are a warning and never block saving.",
+      "svgTitle": "Layout of {{level}}",
+      "svgDesc": "{{count}} placed units; select one to move or turn it",
+      "empty": "No placed unit on this level yet.",
+      "unitAria": "Unit {{name}}. Select to move or turn it.",
+      "trayTitle": "Not placed on this level",
+      "trayEmpty": "Every unit of this level is placed.",
+      "place": "Place",
+      "placeNamed": "Place {{name}} on the plan",
+      "placing": "Placing…",
+      "noOutline": "This unit has no rooms on this level, so there is no outline to place.",
+      "homeFailed": "Could not read {{name}}, so it was not placed. Try again.",
+      "snap": "Snap to neighbours",
+      "snapHint": "Keeps a 20 cm party wall between units and squares a unit to the building grid. Hold Alt to switch it off while dragging.",
+      "selected": "Selected: {{name}}",
+      "selectHint": "Select a unit to move or turn it.",
+      "pose": "x {{x}} m · z {{z}} m · {{rot}}°",
+      "turnGroup": "Turn the selected unit",
+      "turnCw": "Turn {{deg}}° clockwise",
+      "turnCcw": "Turn {{deg}}° counter-clockwise",
+      "unplace": "Remove from plan",
+      "keys": "Keys: arrows move 1 cm (Shift: 10 cm); [ and ] turn 1°; Shift with them turns 90°; Ctrl+Z undoes.",
+      "undo": "Undo",
+      "redo": "Redo",
+      "discard": "Discard changes",
+      "changed_one": "{{count}} unit changed",
+      "changed_other": "{{count}} units changed",
+      "unchanged": "No changes",
+      "overlapsTitle": "Overlapping units",
+      "overlap": "{{a}} and {{b}} overlap by {{area}} m². This is only a warning; you can still save.",
+      "conflict": "These units changed while you were arranging: {{names}}. They were reloaded and your changes to them were dropped; your other changes are kept. Check and save again.",
+      "gone": "These units are no longer in this building: {{names}}. Your changes to them were dropped.",
+      "dialog": {
+        "title": "Leave without saving?",
+        "body_one": "{{count}} unit has unsaved placement changes.",
+        "body_other": "{{count}} units have unsaved placement changes.",
+        "stay": "Stay",
+        "leave": "Leave without saving"
+      }
+    },
+    "warnings": {
+      "title": "Warnings",
+      "column": "Warnings",
+      "elevationHigh": "Level height mismatch ({{level}}): the home's floor is {{cm}} cm above the level (at most {{limit}} cm allowed).",
+      "elevationLow": "Level height mismatch ({{level}}): the home's floor is {{cm}} cm below the level (at most {{limit}} cm allowed).",
+      "clearHeight": "{{level}}: ceiling height {{value}} m is taller than the storey allows, please check (limit {{limit}} m).",
+      "unmappedLevel": "A level mapping points to a building level that no longer exists, please check.",
+      "unmappedHomeLevel": "A home level with placed rooms is not mapped to a building level; check the level mapping.",
+      "overlap": "{{level}}: overlaps {{other}} by {{area}} m² (warning; saving is not blocked).",
+      "otherUnit": "another unit",
+      "unknownLevel": "a level",
+      "summary": "{{label}} (estimate)"
+    },
     "errors": {
       "QUOTA_EXCEEDED": "Your plan has no building allowance left.",
       "LEVEL_ORDER_BREAKS_MAPPING": "This level order would break a unit's level mapping; change the mapping first.",
@@ -9408,7 +11596,9 @@
       "CAMERA_MODE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
       "NOT_PERSPECTIVE": "Render works from inside the room only. Choose the walkthrough view in the Camera menu.",
       "NO_SOURCE": "The view is not ready yet. Try again in a moment.",
-      "NO_ROOM": "The room has not loaded yet."
+      "NO_ROOM": "The room has not loaded yet.",
+      "TOO_LARGE": "This aspect ratio is too tall for the Shot size (7.5 MP at most). Pick a smaller size or another camera.",
+      "CAMERA_NOT_READY": "The saved camera did not get ready. Pick it again or use the current view."
     },
     "failureTitle": "Render stopped",
     "failures": {
@@ -9444,6 +11634,12 @@
     "size": "Size",
     "sizeStandard": "Standard (1280)",
     "sizeLarge": "Large (1920)",
+    "sizeShot": "Shot · 2400 px",
+    "budget": "Time",
+    "budgetFast": "Fast · 60 s",
+    "budgetQuality": "High quality · 240 s",
+    "camera": "Camera",
+    "cameraCurrent": "Current view",
     "saveFailed": "The image could not be saved.",
     "imageAlt": "Rendered image",
     "notes": {
@@ -9454,6 +11650,613 @@
       "loading": "{{name}}: not drawn because its model has not loaded",
       "interiorDoors": "Light through interior doors was counted as daylight",
       "more": "and {{count}} more"
+    }
+  },
+  "homeDesigns": {
+    "title": "Designs",
+    "intro": "Create a named set to design the rooms of the home together: each room's design lives in the set and you see the cost for a level or the whole home.",
+    "empty": "This home has no home designs yet.",
+    "new": "New home design",
+    "name": "Design name",
+    "namePlaceholder": "e.g. Summer",
+    "adopt": "Take the rooms' latest designs into this set",
+    "adoptHint": "If ticked, each room's newest standalone design moves into the set and stops counting separately. Otherwise the set starts empty.",
+    "create": "Create",
+    "cancel": "Cancel",
+    "limit": "A home can have at most {{max}} home designs. Delete one to add another.",
+    "open": "Open",
+    "openNamed": "Open the design {{name}}",
+    "rename": "Rename",
+    "renameNamed": "Rename the design {{name}}",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteNamed": "Delete the design {{name}}",
+    "confirmTitle": "Delete \"{{name}}\"?",
+    "confirmBody": "All room designs inside the set are deleted too. This cannot be undone.",
+    "confirmDelete": "Yes, delete",
+    "rooms": "Designed in {{count}} rooms",
+    "itemsInRooms": "Designed in {{rooms}} rooms · {{items}} products",
+    "notAvailable": "Home designs are not available on this server yet.",
+    "notFound": "This home design was not found.",
+    "back": "Back to the home",
+    "stageTitle": "The home in this design",
+    "scope": {
+      "title": "Scope",
+      "hint": "The cost is calculated for the scope you choose. Choosing changes nothing.",
+      "wholeHome": "Whole home",
+      "level": "This level: {{name}}",
+      "rooms": "Chosen rooms",
+      "summary": "{{count}} rooms chosen",
+      "none": "No room is chosen.",
+      "select": "Choose {{name}}",
+      "levelGroup": "{{name}}"
+    },
+    "room": {
+      "design": "Design",
+      "designNamed": "Design {{name}}",
+      "noDesign": "No design yet",
+      "hasDesign": "Designed · {{count}} products",
+      "opening": "Opening…"
+    },
+    "cost": {
+      "title": "Cost",
+      "loading": "Calculating the cost…",
+      "empty": "No priced products in the chosen rooms yet.",
+      "noMembers": "The chosen rooms have no design in this set.",
+      "perRoom": "By room",
+      "roomItems": "{{count}} products",
+      "total": "Total",
+      "products": "Products (by vendor)",
+      "quantity": "{{count}} pcs",
+      "inRooms": "Rooms: {{rooms}}",
+      "inquiryOn": "Inquiries accepted",
+      "inquiryOff": "Vendor is not taking inquiries right now",
+      "inquiryNote": "An inquiry to a vendor is sent from each room's own design.",
+      "unpriced": "{{count}} products have no price and are not in the total.",
+      "configured": "Sized modules for a quote (no price)",
+      "runs": "Kitchen worktop and plinths for a quote (no price)",
+      "packNote": "Surface packs are rounded per room; with the same tile in two rooms the total is an upper bound.",
+      "surfaces": "Finishes",
+      "runKind": {
+        "BASE": "Base cabinet run",
+        "WALL": "Wall cabinet run",
+        "OTHER": "Kitchen run"
+      },
+      "csv": "Download CSV",
+      "csvCols": {
+        "section": "Section",
+        "name": "Name",
+        "vendor": "Vendor",
+        "rooms": "Rooms",
+        "quantity": "Quantity",
+        "unitPrice": "Unit price",
+        "total": "Amount"
+      },
+      "retry": "Try again"
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Your design quota is full. Upgrade your plan or delete an old design for a new home design.",
+      "HOME_LIMIT": "A home can have at most 5 home designs. Delete one to add another."
+    },
+    "bulk": {
+      "title": "Bulk finish",
+      "hint": "Apply the same finish to the {{count}} rooms of the chosen scope at once. You see the rooms first, then confirm.",
+      "opLabel": "What to apply to",
+      "ops": {
+        "SET_FLOOR": "Floor",
+        "SET_DEFAULT_WALL": "Walls",
+        "SET_CEILING": "Ceiling",
+        "SET_BASEBOARD": "Baseboard"
+      },
+      "search": "Search finishes",
+      "empty": "No products for this finish type.",
+      "more": "Load more",
+      "chosen": "Chosen: {{name}}",
+      "review": "Review rooms",
+      "dialogTitle": "Applies to {{count}} rooms",
+      "summary": {
+        "SET_FLOOR": "The floor becomes “{{material}}”.",
+        "SET_DEFAULT_WALL": "The walls become “{{material}}”.",
+        "SET_CEILING": "The ceiling becomes “{{material}}”.",
+        "SET_BASEBOARD": "The baseboard becomes “{{material}}”."
+      },
+      "newDesign": "This room has no design yet; applying creates one.",
+      "zonesNote": {
+        "SET_FLOOR": "Zone floors in the rooms (if any) keep their own finish; only the room's main floor changes.",
+        "SET_CEILING": "Ceiling zones in the rooms (if any) keep their own finish; only the room's main ceiling changes."
+      },
+      "undoNote": "After applying, \"Undo\" restores everything in one step; it closes if a room is changed elsewhere meanwhile.",
+      "confirm": "Apply",
+      "applied": "Bulk finish applied",
+      "undo": "Undo",
+      "undone": "Bulk finish undone",
+      "dismiss": "Dismiss",
+      "undoBlocked": "The rooms changed since, undo is closed.",
+      "zonesKept": "Keeping their own finish: {{parts}}.",
+      "blockedRoom": "{{name}}: {{reason}}",
+      "blockedReason": "Could not be applied in this room.",
+      "errors": {
+        "VERSION_CONFLICT": "Some rooms changed elsewhere, the page was refreshed. Try again.",
+        "PLACEMENT_BLOCKED": "Nothing was applied; these rooms have a problem:",
+        "FEATURE_DISABLED": "Free colours are not available yet; choose a catalogue product."
+      },
+      "nothingChanged": "The rooms already had this finish; nothing changed.",
+      "keptParts": {
+        "walls": "{{count}} wall(s)",
+        "zones": "{{count}} zone(s)",
+        "structures": "{{count}} column / interior wall(s)",
+        "baseboardOverrides": "{{count}} baseboard override(s)"
+      },
+      "preview": {
+        "loading": "Checking the rooms…",
+        "changes": "Changes",
+        "same": "Already the same",
+        "kept": "Keeps its own finish ({{parts}})",
+        "blocked": "Blocked: {{reason}}"
+      }
+    }
+  },
+  "assistant": {
+    "dictation": {
+      "open": "Type with your voice",
+      "start": "Start dictation",
+      "stop": "Stop dictation",
+      "close": "Close dictation settings",
+      "language": "Spoken language",
+      "privacy": "Your browser or its provider may process your audio using its speech service. Renoda does not record audio. Review the text and press Send yourself.",
+      "starting": "Waiting for microphone permission…",
+      "listening": "Listening… Press the microphone button to finish. Up to 60 seconds.",
+      "stopping": "Finishing dictation…",
+      "interim": "Provisional transcript",
+      "errors": {
+        "permission": "Microphone or speech recognition permission was denied. Check Safari/site permissions and your device’s Siri settings, then try again.",
+        "microphone": "The microphone is unavailable. Check that it is connected and not blocked by another app.",
+        "network": "The speech service could not be reached. Check your internet connection and try again.",
+        "noSpeech": "No speech was detected. Start again and speak towards the microphone.",
+        "language": "This language is unavailable on your device. Try the other language or your keyboard’s dictation feature.",
+        "failed": "Dictation could not start. Try again or use your device’s keyboard dictation.",
+        "unsupported": "Voice typing is unavailable in this browser. Click the message box and use your device’s keyboard dictation instead.",
+        "limit": "Your message has reached the 4,000-character limit."
+      }
+    },
+    "title": "Renoda AI",
+    "subtitle": "Find your next piece with Renoda",
+    "new": "New chat",
+    "history": "Chat history",
+    "untitled": "New chat",
+    "delete": "Delete",
+    "deleteTitle": "Delete chat: {{title}}",
+    "noHistory": "No conversations yet.",
+    "more": "Load more",
+    "messages": "Renoda AI conversation",
+    "loading": "Loading…",
+    "welcome": "What are you looking for at home?",
+    "intro": "Find products, compare options and explore ideas within your budget.",
+    "prompts": {
+      "chairs": "Find comfortable sofas for a small living room.",
+      "compare": "I would like to compare two dining tables.",
+      "budget": "Help me plan a workspace with a 20,000 TRY budget."
+    },
+    "you": "You",
+    "partial": "The answer was interrupted. Send a new message to continue.",
+    "priceUnavailable": "Price unavailable",
+    "viewProduct": "View product",
+    "thinking": "Renoda AI is preparing an answer…",
+    "tools": {
+      "search_products": "Searching the catalogue…",
+      "get_product": "Checking product details…",
+      "compare_products": "Comparing…",
+      "vendor_locations": "Looking up store locations…",
+      "get_my_rooms": "Checking your rooms…",
+      "get_my_design": "Reading your design…",
+      "check_fit": "Checking fit…",
+      "propose_placement": "Preparing a placement card…",
+      "propose_rearrange": "Preparing a rearrangement…",
+      "propose_replace": "Preparing a replacement…",
+      "propose_wall_finish": "Preparing the wall paint…",
+      "propose_opening_product": "Checking the door or window fit…",
+      "propose_remove": "Preparing the removal…",
+      "plan_budget": "Splitting the budget…",
+      "delegate": "Shortlisting products…",
+      "draft_inquiry": "Preparing a message draft",
+      "configure_modular": "Preparing a modular configuration",
+      "visual_search": "Finding style-based matches",
+      "unknown": "Design step"
+    },
+    "toolFallback": "Design step",
+    "toolStatus": {
+      "started": "Working",
+      "done": "Done",
+      "error": "No result"
+    },
+    "notices": {
+      "budget_capped": "Automatic used a model within this message’s cost limit.",
+      "tier_capped": "A stronger mode is recommended for this question; the best mode in your plan was used.",
+      "refusal": "I cannot help with this request. Try another question about your home or furniture.",
+      "max_tokens": "I shortened the answer. Ask me to continue if you need more."
+    },
+    "errors": {
+      "CHAT_UPGRADE_REQUIRED": "Upgrade your plan to use this mode.",
+      "CREDITS_EXHAUSTED": "Your credits for this month have run out.",
+      "CHAT_TURN_LIMIT": "The answer was cut because it got too long. Try a shorter question or split it into parts.",
+      "CHAT_DAILY_LIMIT": "You have reached your daily message limit. Try again tomorrow.",
+      "CHAT_TOO_LONG": "This conversation is getting long. Start a new chat.",
+      "AI_NOT_CONFIGURED": "Renoda AI is currently unavailable.",
+      "AI_BUDGET_EXCEEDED": "Renoda AI has reached its usage limit. Please try again later.",
+      "CHAT_FAILED": "The answer could not be completed. Send a new message to try again.",
+      "CHAT_BUSY": "Your previous message is still being answered. Send again when it finishes.",
+      "CHAT_RATE_LIMITED": "Renoda AI is busy right now. Try again in a minute.",
+      "CHAT_TIMEOUT": "The answer took too long. Try again.",
+      "CHAT_DISABLED": "Chat is unavailable on your plan.",
+      "AI_RATE_LIMITED": "Too many requests. Please try again shortly.",
+      "TOKEN_INVALID": "Your session has expired. Please sign in again.",
+      "NOT_FOUND": "The room or design was not found.",
+      "IMAGE_INVALID": "Choose a valid JPEG, PNG or WebP photo.",
+      "IMAGE_TOO_LARGE": "Choose a photo up to 4 MB.",
+      "IMAGE_CONSENT_REQUIRED": "Allow the photo to be sent to Anthropic first.",
+      "IMAGE_REQUIRED": "Attach a photo to this message to find style-based matches.",
+      "IMAGES_NOT_ALLOWED": "Photos are available only when signed in."
+    },
+    "upgrade": "Your current plan: {{plan}}. Explore plans for more chat access.",
+    "plans": "View plans",
+    "continueFast": "Continue with Fast",
+    "requiredMode": "Requested mode: {{mode}}",
+    "disabled": "Renoda AI is currently unavailable.",
+    "signIn": "Sign in to chat",
+    "mode": "Answer mode",
+    "modes": {
+      "auto": "Automatic",
+      "fast": "Fast",
+      "balanced": "Balanced",
+      "strong": "Strong"
+    },
+    "upgradeMode": "Upgrade plan",
+    "credits": "{{credits}} credits · {{daily}} messages left today",
+    "creditCost": "{{n}} credits per message",
+    "input": "Write a message to Renoda AI…",
+    "keyboard": "Enter: send · Shift+Enter: new line",
+    "stop": "Stop",
+    "stopped": "Stopped",
+    "retry": "Try again",
+    "send": "Send",
+    "close": "Close Renoda AI",
+    "mapLabel": "Map of {{vendor}}'s stores",
+    "openMap": "Open on the stores page",
+    "jumpToLatest": "Jump to latest",
+    "fullPage": "Open full page",
+    "design": {
+      "placement": "Place in design",
+      "pending": "Placement proposal ready",
+      "reviewHint": "Review and apply the proposal in the editor. No products have been placed yet.",
+      "fit": "Rough fit check",
+      "fits": "The size check suggests it may fit",
+      "doesNotFit": "Placement needs checking",
+      "budget": "Estimated budget split",
+      "category": "Category",
+      "share": "Allocated budget",
+      "brief": "Place my selected products in my room. Do not move existing products.",
+      "blocked": "Review or discard the previous AI proposal before starting this action.",
+      "rearrange": "Arrange existing items",
+      "rearrangeBrief": "Tidy the layout of my existing items without adding products.",
+      "replace": "Replace {{from}} with {{to}}",
+      "item": "this item",
+      "replaceTitle": "Swap item",
+      "replaceCurrent": "Now",
+      "replaceNew": "New",
+      "replaceCta": "Replace",
+      "replaceHint": "Confirm to replace this item in the editor. You can undo the change.",
+      "replacePrice": "Price",
+      "replaceSize": "Size",
+      "replaceFit": "Fit",
+      "priceSame": "same price",
+      "sameSize": "same size",
+      "fitOk": "fits",
+      "fitWider": "{{cm}} cm wider",
+      "fitNarrower": "{{cm}} cm narrower",
+      "fit_collides": "collides with another item",
+      "fit_outside": "does not fit the room or wall",
+      "fit_walkway": "narrows a walkway",
+      "replacing": "Replacing…",
+      "replaceDone": "Replaced",
+      "replaceUndo": "Undo",
+      "undoStale": "Other changes were made afterwards, so it cannot be undone from here.",
+      "undoInEditor": "Open the design in the editor to undo.",
+      "wallFinish": "Paint walls",
+      "wallFinishPending": "Wall paint proposal ready",
+      "wallFinishAll": "All walls",
+      "wallFinishWalls_one": "Wall {{walls}}",
+      "wallFinishWalls_other": "Walls {{walls}}",
+      "wallFinishClose": "This is the closest available paint to the colour you asked for, not an exact match.",
+      "wallFinishHint": "Applying paints the walls in the editor. You can undo the change.",
+      "wallFinishApply": "Paint walls",
+      "wallFinished": "The walls were painted. You can undo the change.",
+      "wallFinishUnavailable": "This paint is no longer available or the wall does not exist. Nothing was changed.",
+      "wallFinishing": "Painting…",
+      "wallFinishDone": "Walls painted",
+      "openingApplying": "Fitting…",
+      "openingDone": "Fitted",
+      "proposalOpening": "Opening…",
+      "proposalOpened": "Opened in the AI panel. Review it there.",
+      "proposalFailed": "Could not prepare the proposal. Try again.",
+      "wallFinishFallback": "The paint product is no longer for sale; the nearest library colour was applied. You can undo the change.",
+      "openingProduct": "Fit a door or window",
+      "openingProductPending": "Door or window proposal ready",
+      "opening": {
+        "DOOR": "Door",
+        "WINDOW": "Window"
+      },
+      "openingOnWall": "{{kind}} on wall {{wall}}",
+      "openingInterior": "{{kind}} in an interior wall",
+      "openingReplaces": "replaces {{name}}",
+      "openingFits": "It fits the opening as it is.",
+      "openingResize": "The opening will be resized to {{size}} to match the product.",
+      "openingSillKept": "The window keeps its sill height ({{cm}} cm).",
+      "openingSillSet": "The door sets the sill to {{cm}} cm.",
+      "openingHint": "Applying fits the product in the editor. Undo takes the product back; a changed opening size stays.",
+      "openingApply": "Fit it",
+      "openingProductApplied": "The door or window was fitted. Undo takes the product back; a changed opening size stays.",
+      "openingProductUnavailable": "This product is no longer available or no longer fits the opening. Nothing was changed.",
+      "openingMissing": "That opening no longer exists. Nothing was changed.",
+      "openingProductFailed": "The product could not be fitted. Nothing was changed.",
+      "itemMissing": "The item is no longer in this design. Nothing was changed.",
+      "replaced": "The product was replaced. You can undo the change.",
+      "remove": "Remove {{names}}",
+      "removeTitle": "Remove from this design",
+      "removeAlso": "Removed together with it",
+      "removeSaving": "Saves",
+      "removeHint": "Removing takes it out of the design in the editor. You can undo the change.",
+      "removeCta": "Remove",
+      "removing": "Removing…",
+      "removeDone": "Removed",
+      "removed": "Removed from the design. You can undo the change.",
+      "removeModular": "This is part of a modular sofa group. Remove it in the editor (Remove module or Delete sofa). Nothing was changed.",
+      "cannotStart": "Review the AI form requirements before starting this action.",
+      "nothingToArrange": "There are no items to arrange in this design.",
+      "showPrevious": "Show previous proposal",
+      "discardAndStart": "Discard and start the new action",
+      "reasons": {
+        "UNKNOWN_DIMENSIONS": "Some dimensions are unknown.",
+        "ROOM_TOO_SMALL": "The room appears too small.",
+        "INSUFFICIENT_FREE_FLOOR": "There may not be enough free floor space.",
+        "WALKWAY_TIGHT": "Walkways may be tight.",
+        "DOOR_TOO_NARROW": "The product may not pass through the door.",
+        "ROUGH_CHECK_ONLY": "This is a rough check; review the final placement in the editor."
+      }
+    },
+    "commerce": {
+      "inquiry": "Message draft",
+      "reviewInquiry": "Review and edit this draft. It is sent only when you press Send on the next screen.",
+      "openDraft": "Review message",
+      "modular": "Modular configuration",
+      "openConfigurator": "Review in configurator"
+    },
+    "photo": {
+      "consent": "I agree to send this photo to Anthropic for style-based product suggestions. Renoda does not save the photo.",
+      "options": "Photo options",
+      "attach": "Attach photo",
+      "reading": "Reading photo…",
+      "preview": "Selected photo",
+      "remove": "Remove photo",
+      "prompt": "Find products with a similar style to this photo",
+      "placeholder": "[Photo attached · not saved]"
+    }
+  },
+  "mfa": {
+    "restart": "Sign in again",
+    "code": {
+      "title": "Verification code",
+      "body": "Enter the six-digit code from your authenticator app.",
+      "recoveryBody": "Enter one of the recovery codes you saved at set-up. Each code works once.",
+      "label": "Six-digit code",
+      "recoveryLabel": "Recovery code",
+      "submit": "Verify",
+      "useRecovery": "My phone isn't with me: use a recovery code",
+      "useApp": "Use the code from the authenticator app"
+    },
+    "enroll": {
+      "title": "Set up a sign-in code",
+      "body": "The admin console asks for a code after the password. Scan this QR code with an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and the like).",
+      "qrLabel": "QR code for the authenticator app",
+      "manual": "Can't scan it? Type this key into the app:",
+      "submit": "Verify the code and finish"
+    },
+    "recovery": {
+      "title": "Your recovery codes",
+      "body": "If you lose your phone, these codes let you in. Each works once and they are not shown again: write them down or save them somewhere safe now.",
+      "saved": "I've saved them, continue"
+    },
+    "errors": {
+      "MFA_CODE_INVALID": "That code isn't right. Enter the current code from the app.",
+      "MFA_TOO_MANY_ATTEMPTS": "Too many wrong codes. Wait a few minutes and sign in again.",
+      "MFA_TICKET_INVALID": "This sign-in step expired. Sign in again.",
+      "MFA_ENROLL_ON_CONSOLE": "Set up your sign-in code on the admin console (on a computer) first.",
+      "MFA_ALREADY_ENABLED": "A sign-in code is already set up for this account.",
+      "MFA_ENROLL_NOT_STARTED": "The set-up was interrupted. Sign in again.",
+      "MFA_DISABLED": "Sign-in codes are not turned on for this account."
+    }
+  },
+  "mySessions": {
+    "title": "Signed-in devices",
+    "hint": "Where your account is signed in. Close any session you do not recognise, then change your password.",
+    "thisDevice": "This device",
+    "signedIn": "Signed in {{date}}",
+    "lastActive": "Last active {{date}}",
+    "country": "Country: {{country}}",
+    "surface": {
+      "app": "Phone app",
+      "consumer": "Website",
+      "partner": "Partner portal",
+      "admin": "Admin console",
+      "all": "Website"
+    },
+    "close": "Sign out",
+    "closeOthers": "Sign out everywhere else",
+    "closed": "That session was signed out.",
+    "closedOthers": "Signed out of {{count}} other sessions.",
+    "onlyThis": "This is the only device signed in.",
+    "error": "The session list could not be loaded."
+  },
+  "professional": {
+    "badge": "Verified professional",
+    "title": "Professional profile",
+    "verifiedShort": "Verified",
+    "intro": "If you are an interior architect or designer, have your profile verified by the Renoda team. Once verified, a badge shows on your profile and on the requests you send to vendors. It is independent of your plan: Pro opens tools, only verification gives the badge.",
+    "privacy": "We ask only for what we need: do not enter an ID number, address or phone. Documents you upload are deleted once a decision is made.",
+    "saved": "Your application is saved; the team will review it.",
+    "submit": "Send application",
+    "resubmit": "Save details",
+    "reason": "Reason",
+    "withdraw": "Delete professional profile",
+    "withdrawHint": "You can delete your profile and documents at any time; the badge goes too.",
+    "withdrawConfirm": "Yes, delete",
+    "fields": {
+      "title": "Title",
+      "titlePlaceholder": "Choose",
+      "titleHint": "Only the team sees your title; the badge does not show it.",
+      "officeName": "Office or studio name",
+      "city": "City",
+      "registrationNo": "Chamber registration no.",
+      "registrationNoHint": "Optional; speeds up verification.",
+      "websiteUrl": "Website or portfolio (https)"
+    },
+    "titles": {
+      "INTERIOR_ARCHITECT": "Interior architect",
+      "INTERIOR_DESIGNER": "Interior designer",
+      "ARCHITECT": "Architect",
+      "OTHER": "Other"
+    },
+    "status": {
+      "NONE": "You have not applied yet. Applying is optional.",
+      "PENDING": "Your application is under review. Meanwhile you can update your details and add documents.",
+      "APPROVED": "Your profile is verified.",
+      "REJECTED": "Your application was not approved. Add the missing document below or fix your details, then apply again.",
+      "REVOKED": "Your verification was removed. Add documents if needed and apply again."
+    },
+    "documents": {
+      "title": "Documents",
+      "hint": "Add proof such as a chamber registration, diploma or portfolio (PDF, JPG or PNG; up to 5 MB). Documents are deleted once a decision is made.",
+      "deleted": "The documents were deleted because a decision was made.",
+      "choose": "Choose file",
+      "limits": "Up to {{max}} documents",
+      "remove": "Remove",
+      "removeDoc": "Remove {{name}}"
+    },
+    "errors": {
+      "FILE_TYPE": "Only PDF, JPG or PNG files can be uploaded.",
+      "FILE_TOO_LARGE": "The file is larger than 5 MB.",
+      "DOCUMENTS_LIMIT": "You reached the document limit.",
+      "PROFESSIONAL_APPROVED": "A verified profile cannot be edited; delete it and apply again.",
+      "PRIVATE_STORAGE_OFF": "Document upload is not available right now. You can send your application without documents.",
+      "VALIDATION": "Some fields are invalid; fix the marked fields.",
+      "generic": "Something went wrong. Try again.",
+      "EMAIL_NOT_VERIFIED": "Verify your e-mail address first to apply.",
+      "PROFESSIONAL_DOCUMENTS_LOCKED": "A verified profile has no documents to change."
+    },
+    "reapply": "Apply again",
+    "emailNotVerified": "Verify your e-mail address before applying. Click the link in your inbox; unverified accounts cannot get the badge.",
+    "fieldErrors": {
+      "tooShort": "Enter at least 2 characters or leave it empty.",
+      "https": "The address must start with https:// (e.g. https://example.com)."
+    }
+  },
+  "projects": {
+    "title": "My projects",
+    "myProjects": "My projects",
+    "new": "New project",
+    "create": "Open project",
+    "proOnly": "Client projects come with the Pro plan.",
+    "seePlans": "See plans",
+    "filterAll": "All",
+    "status": {
+      "ACTIVE": "Active",
+      "ON_HOLD": "On hold",
+      "COMPLETED": "Completed",
+      "ARCHIVED": "Archived"
+    },
+    "empty": "No projects yet",
+    "emptyBody": "After upgrading to Pro, open one project per client and link their homes and designs.",
+    "emptyFiltered": "No projects with this status",
+    "homeCount_one": "{{count}} home",
+    "homeCount_other": "{{count}} homes",
+    "noClient": "No client",
+    "newClient": "New client",
+    "noClientYet": "No client is linked to this project yet.",
+    "clientPrivacy": "Client contact details (e-mail, phone, note) are visible to you only; they never appear in a share link. The project name is visible — if it includes the client's name, anyone with the link sees it.",
+    "fields": {
+      "name": "Project name",
+      "status": "Status",
+      "note": "Note",
+      "client": "Client",
+      "clientName": "Client name",
+      "clientEmail": "E-mail",
+      "clientPhone": "Phone",
+      "clientNote": "Client note"
+    },
+    "details": "Project details",
+    "saved": "Saved",
+    "client": "Client",
+    "changeClient": "Change client",
+    "assignClient": "Link client",
+    "removeClient": "Remove client",
+    "deleteClient": "Delete client",
+    "confirmDeleteClient": "Delete this client record entirely?",
+    "clientDeleted": "Client deleted",
+    "clientSharedWarning_one": "This client is used in {{count}} project; changes affect them all.",
+    "clientSharedWarning_other": "This client is used in {{count}} projects; changes affect them all.",
+    "homes": "Homes and designs",
+    "noHomes": "No home is linked to this project.",
+    "noDesigns": "No designs yet.",
+    "homeMeta": "{{levels}} levels · {{rooms}} rooms",
+    "setMeta_one": "{{count}} room design",
+    "setMeta_other": "{{count}} room designs",
+    "addHome": "Link a home",
+    "pickHome": "Choose a home",
+    "noCandidateHomes": "No other home to link",
+    "linkHome": "Link",
+    "unlinkHome": "Remove from project",
+    "homesHint": "A home can be in one project only. Removing it from the project does not delete the home or its designs.",
+    "shares": "Read-only link for the client",
+    "sharesHint": "With this link your client sees the project name, status, homes and design names; they cannot change anything. Contact details are not shown.",
+    "shareExpiry": "Valid for",
+    "shareForever": "No expiry",
+    "shareDays_one": "{{count}} day",
+    "shareDays_other": "{{count}} days",
+    "createShare": "Create link",
+    "copy": "Copy",
+    "copied": "Link copied",
+    "copyFailed": "Could not copy; select the link by hand.",
+    "shareRow": "Created {{created}} · Expires {{expires}}",
+    "revokeShare": "Revoke",
+    "inactiveShares_one": "{{count}} inactive link",
+    "inactiveShares_other": "{{count}} inactive links",
+    "shareRevoked": "Revoked {{date}}",
+    "shareExpired": "Expired {{date}}",
+    "noShares": "No share links have been created for this project.",
+    "delete": "Delete project",
+    "deleteYes": "Yes, delete",
+    "deleteConfirm": "Delete the project \"{{name}}\"?",
+    "deleteNote": "The project, its home links and share links are deleted; homes and designs stay.",
+    "loadFailed": "The project could not be loaded.",
+    "retry": "Try again",
+    "errors": {
+      "NOT_FOUND": "Project not found.",
+      "FEATURE_NOT_IN_PLAN": "Client projects come with the Pro plan.",
+      "PROJECT_LIMIT": "You can have at most 100 projects.",
+      "CLIENT_LIMIT": "You can have at most 200 clients.",
+      "HOME_IN_OTHER_PROJECT": "This home is linked to another project. Remove it there first.",
+      "HOME_IN_OTHER_PROJECT_NAMED": "This home is linked to \"{{projectName}}\". Remove it from that project first.",
+      "PROJECT_HOME_LIMIT": "A project can have at most 10 homes.",
+      "SHARE_LIMIT": "This project has 5 active links. Revoke one to create another.",
+      "CLIENT_IN_USE": "This client still has projects."
+    },
+    "public": {
+      "kicker": "Project",
+      "meta": "{{designer}} · {{status}} · Updated {{date}}",
+      "empty": "This project has no homes yet.",
+      "rooms_one": "{{count}} room",
+      "rooms_other": "{{count}} rooms",
+      "readOnly": "This page is read-only.",
+      "gone": "This link is invalid, expired or revoked."
     }
   }
 }

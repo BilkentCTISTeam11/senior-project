@@ -104,3 +104,9 @@ it('activePreconditions words the server rules from a validate result', () => {
   expect(activePreconditions({ currentRev: null }, validateResult(), 'dove')).toEqual(['no-revision']);
   expect(activePreconditions({ currentRev: 1 }, validateResult(), 'dove')).toEqual(['payload:preset-overlap:straight', 'coverage:straight', 'hidden:a:dove']);
 });
+
+it('MOD-9c: shows the kind read-only (no control to change it)', () => {
+  act(() => root.render(<GeneralTab system={detail({ kind: 'STORAGE' })} />));
+  expect(host.querySelector('[data-testid="system-kind"]')!.textContent).toBe('admin.modular.kinds.STORAGE');
+  expect(host.querySelector('[data-testid="system-kind"]')!.closest('dd, div')!.querySelector('input, select')).toBeNull();
+});

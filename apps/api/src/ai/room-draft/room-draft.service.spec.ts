@@ -36,7 +36,7 @@ function rig(script: Out[] | ((request: AiRequest<unknown>, index: number) => Ou
   const leases = { acquire: vi.fn(async (subject: string) => { order.push('lease'); if (opts.busy) throw new AiError('AI_BUSY'); return { ...lease, subject }; }) };
   const entitlements = {
     assertUser: vi.fn(async (_u: string, action: string) => { order.push(`assert:${action}`); opts.entitlements?.[action]?.(); }),
-    consumeAiProposal: vi.fn(), forUser: vi.fn(async () => ({ aiAllowanceRemaining: 3, aiDailyAttempts: 10, aiMonthlyCostCapCents: opts.capCents ?? 50 })),
+    consumeAiProposal: vi.fn(), forUser: vi.fn(async () => ({ credits: { total: 3 }, aiDailyAttempts: 10, aiMonthlyCostCapCents: opts.capCents ?? 50 })),
   };
   const usage = {
     countOperationsSince: vi.fn(async (userId: string, features: readonly string[], _since?: Date) => { order.push('count'); return new Set(ledger.filter((r) => r.userId === userId && features.includes(r.feature)).map((r) => r.operationId)).size; }),
@@ -378,4 +378,17 @@ describe('RoomDraftDto', () => {
     expect((await errors({ text: 'salon', locale: 'de' })).length).toBeGreaterThan(0);
     expect((await errors({ text: 5 })).length).toBeGreaterThan(0);
   });
+});
+
+
+it('returns an outward balcony door beside an inward-left normal door without a retry', async () => {
+  const r = rig([emptyPlan({ name: 'Living room', width: 6, depth: 7, openings: [
+    openingOf({ type: 'DOOR', compass: 'N', swing: 'OUTWARD_LEFT' }),
+    openingOf({ type: 'DOOR', compass: 'S', swing: 'INWARD_LEFT' }),
+    openingOf({ type: 'WINDOW', compass: 'E', swing: 'NONE' }),
+  ] })]);
+  const out = await r.service.draft('u1', dto({ text: '6x7 living room, two doors, one for balcony opens outwards and one for normal door inward left, one normal window', locale: 'en' }), signal());
+  expect(out.document.openings.map((o) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT', 'NONE']);
+  expect(out.draft.body.openings.map((o) => o.swing)).toEqual(['OUTWARD_LEFT', 'INWARD_LEFT', 'NONE']);
+  expect(r.ai.generate).toHaveBeenCalledOnce();
 });

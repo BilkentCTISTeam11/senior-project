@@ -24,6 +24,8 @@ import { AdminModelRequestsController } from './admin-model-requests.controller'
 import { AdminPlacementController } from './admin-placement.controller';
 import { AdminPlansController } from './admin-plans.controller';
 import { AdminPoliciesController } from './admin-policies.controller';
+import { AdminProfessionalsController } from './admin-professionals.controller';
+import { ProfessionalModule } from '../professional/professional.module';
 import { AdminProductFamilyService } from './admin-product-family.service';
 import { AdminProductModerationService } from './admin-product-moderation.service';
 import { AdminProductsController } from './admin-products.controller';
@@ -38,12 +40,14 @@ import { AdminVendorInsightsService } from './admin-vendor-insights.service';
 import { AdminVendorReviewController } from './admin-vendor-review.controller';
 import { AdminVendorsController } from './admin-vendors.controller';
 
+import { AdminAccountSessionsController } from './admin-account-sessions.controller';
 @Module({
   // The connection is configured once in AssetsModule; Tier 1 deliveries enqueue on the same asset queue.
   // OC-10a part 10: PhotoModelModule (stores only) gives the asset review its photo-model hooks (`PhotoModelAdminReview`).
-  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, CaptureAiModule, PhotoModelModule, ConsentPolicyModule],
+  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, CaptureAiModule, PhotoModelModule, ConsentPolicyModule, ProfessionalModule],
   controllers: [
     AdminVendorsController,
+    AdminProfessionalsController,
     AdminAssetsController,
     // OC-09 A2 / A3: shoot photos for the reviewing admin; a product's pre-check history.
     AdminAssetEvidenceController,
@@ -62,6 +66,7 @@ import { AdminVendorsController } from './admin-vendors.controller';
     AdminSettingsController,
     AdminTeamController,
     AdminUsersController,
+    AdminAccountSessionsController,
     AdminMessageReportsController,
     AdminQueueController,
     AdminInsightsController,

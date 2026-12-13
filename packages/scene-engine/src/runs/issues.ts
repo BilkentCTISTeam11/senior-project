@@ -3,11 +3,12 @@
  * structures; they come out as BLOCKs here and `validateScene` softens a G issue whose key the stored scene's
  * geometric baseline holds (§6.3). W codes are always WARNINGs. Every issue carries `details.runId`.
  */
-import { FLOOR_TALL_MIN_HEIGHT } from '../carcass/constants';
-import type { IssueCode, PlacementIssue } from '../validation';
+import type { SceneDocument } from '@keyif/scene-schema';
+import type { IssueCode, PlacementIssue, ProductDims } from '../validation';
 import { CORNER_GAP_TOL, RUN_EPS, WINDOW_WORKTOP_CLEARANCE } from './constants';
 import { alongInterval } from './frame';
 import { gapSuggestion } from './layout';
+import { type ObstacleRoom, gapExplained, isBaseHeightMember as isBaseHeight, isTallMember as isTall, memberBottom as bottomOf, runObstacleIndex, runObstaclesIn, runWallKey as wallKey } from './obstacles';
 import { isDoorLike } from './openings';
 import type { CornerResolution, RunLayout, RunMember, RunsLayout } from './types';
 
@@ -18,18 +19,20 @@ export const RUN_GEOMETRIC_CODES: ReadonlySet<IssueCode> = new Set<IssueCode>([
 ]);
 
 const mm = (metres: number) => Math.round(metres * 1000) / 1000;
-const BASE_FAMILY = new Set(['BASE', 'BASE_SINK', 'BASE_DRAWER', 'BASE_CORNER_L', 'BASE_CORNER_BLIND']);
-
-const isTall = (m: RunMember) => m.moduleType === 'TALL' || m.moduleType === 'TALL_APPLIANCE' || m.height > FLOOR_TALL_MIN_HEIGHT;
-/** A base-height member: the BASE family, and fillers / end panels up to `FLOOR_TALL_MIN_HEIGHT`. */
-const isBaseHeight = (m: RunMember) =>
-  m.moduleType !== null && (BASE_FAMILY.has(m.moduleType) || ((m.moduleType === 'FILLER' || m.moduleType === 'END_PANEL') && m.height <= FLOOR_TALL_MIN_HEIGHT));
-const bottomOf = (m: RunMember) => (m.pose ?? m.item).position.y;
 const meets = (a0: number, a1: number, b0: number, b1: number, eps = 1e-6) => Math.min(a1, b1) - Math.max(a0, b0) > eps;
-const wallKey = (l: RunLayout) => ('wallId' in l.run.wall ? `w:${l.run.wall.wallId}` : `s:${l.run.wall.structureId}:${l.run.wall.side}`);
 
-export function runIssues(layout: RunsLayout): PlacementIssue[] {
+/**
+ * With `scene` (and `dims` for the no-go items), a `RUN_GAP` that the run's obstacles explain is not reported
+ * (CV3-05a ADR-05a-3); the obstacle index is built once, so the cost stays linear in the items.
+ */
+export function runIssues(
+  layout: RunsLayout,
+  scene?: Pick<SceneDocument, 'items'>,
+  dims?: ReadonlyMap<string, ProductDims> | null,
+  room?: ObstacleRoom,
+): PlacementIssue[] {
   const issues: PlacementIssue[] = [];
+  let index: ReturnType<typeof runObstacleIndex> | undefined;
   const block = (issue: Omit<PlacementIssue, 'severity'>) => issues.push({ ...issue, severity: 'BLOCK' });
   const warn = (issue: Omit<PlacementIssue, 'severity'>) => issues.push({ ...issue, severity: 'WARNING' });
 
@@ -64,6 +67,17 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
         for (const m of hit) block({ code: 'RUN_OPENING_CONFLICT', itemIds: [m.item.id], message: 'This kitchen run crosses a door.', details });
         continue;
       }
+      if (l.lineKind === 'STORAGE') {
+        // CV3-09 §4.6: no worktop and no splash. A storage member is judged by its own top: a sill lower than the top
+        // is `RUN_OPENING_CONFLICT` (never `WALL_UNIT_OVER_WINDOW`, however tall the module is).
+        for (const m of l.members)
+          if (meets(o.t0, o.t1, m.t0, m.t1) && o.sill < bottomOf(m) + m.height - RUN_EPS)
+            block({
+              code: 'RUN_OPENING_CONFLICT', itemIds: [m.item.id], message: 'A window sill is lower than the top of this storage module.',
+              details: { runId, openingId: o.openingId, kind: 'window', key: `${o.openingId}:window`, line: 'storage' },
+            });
+        continue;
+      }
       if (l.run.kind === 'BASE')
         for (const m of l.members)
           if (isBaseHeight(m) && meets(o.t0, o.t1, m.t0, m.t1) && o.sill < bottomOf(m) + m.height + WINDOW_WORKTOP_CLEARANCE)
@@ -78,11 +92,14 @@ export function runIssues(layout: RunsLayout): PlacementIssue[] {
             details: { runId, openingId: o.openingId, key: `${o.openingId}:window` },
           });
     }
-    for (const g of l.gaps)
+    const obstacles = scene && l.gaps.length ? runObstaclesIn(l, (index ??= runObstacleIndex(layout, scene, dims, room))) : [];
+    for (const g of l.gaps) {
+      if (obstacles.length && gapExplained(g.t0, g.t0 + g.width, obstacles)) continue;
       warn({
         code: 'RUN_GAP', itemIds: [], message: 'There is a gap in this kitchen run.',
         details: { runId, t0: mm(g.t0), width: mm(g.width), suggestion: g.suggestion },
       });
+    }
   }
 
   // Runs on one wall or face: spans of one kind must not overlap; wall units must clear tall base-run members.
@@ -171,6 +188,6 @@ const sideOf = (c: CornerResolution, runId: string) => (c.runs[1] === runId ? 's
 
 /** Fillers, end panels and panel-only wall fillers have no fronts that a corner could hide. */
 function hasFronts(m: RunMember): boolean {
-  if (m.moduleType === 'FILLER' || m.moduleType === 'END_PANEL') return false;
+  if (m.moduleType === 'FILLER' || m.moduleType === 'END_PANEL' || m.moduleType === 'STORAGE_FILLER' || m.moduleType === 'STORAGE_END_PANEL') return false;
   return m.item.config?.options?.panelOnly !== true;
 }

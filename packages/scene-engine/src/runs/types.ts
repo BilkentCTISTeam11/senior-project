@@ -1,6 +1,7 @@
 /** CV3-03 §5 — run engine types (shared by the frame, layout, corner, opening and issue modules). */
 import type { ConfigModuleType, KitchenRun, PlacedItem, Vec3 } from '@keyif/scene-schema';
 import type { WallSegment } from '../polygon';
+import type { ConfigLineKind } from '../templateCatalog';
 
 export type RunKind = KitchenRun['kind'];
 export type RunSide = 'start' | 'end';
@@ -70,6 +71,11 @@ export interface OpeningSpan {
 
 export interface RunLayout {
   run: KitchenRun;
+  /**
+   * CV3-09 R10: the kind of the line the run's members come from (read from the template catalogue, the line kind first),
+   * or null when no member's template is known. `STORAGE` makes it a storage run: no worktop, no cornice.
+   */
+  lineKind: ConfigLineKind | null;
   frame: RunFrame | null;
   detach?: RunDetach;
   /** Placed members, by `t0`. */

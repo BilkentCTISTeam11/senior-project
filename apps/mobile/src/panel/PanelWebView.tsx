@@ -15,12 +15,17 @@ import { colors } from '../theme';
 import { CLEAR_PANEL_STORAGE, createPanelTrust, isSameDocumentHistoryUpdate, panelOpenWindow, panelUrl, isPanelPasswordPath, type PanelScope } from './model';
 import { PanelStatus } from './PanelStatus';
 import { usePanelBridge } from './usePanelBridge';
+import { useStepUpPrompt } from './StepUpPrompt';
 import type { PanelHandle } from './handle';
 
 const origin = originOf(WEB_URL) ?? WEB_URL;
 
 export interface PanelWebViewProps {
   prefix: PanelScope; path: string; title: string; close: () => void; onHomeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void;
+  /** P3-6q: the page's open room was cleared there (second tap, level change); the host may close what it showed for that room. */
+  onHomeRoomCleared?: () => void;
+  /** P3-8a R3-8: the building page's "Evi aç" (`buildingUnit/open`): open this unit's home. */
+  onBuildingUnitOpen?: (homeId: string) => void;
   /** P3-6g: the page confirmed it shows a draft revision. */
   onDraftApplied?: (rev: number) => void;
   /** P3-6h: the 3B camera azimuth (radians) the page reports while the user orbits. */
@@ -45,7 +50,7 @@ export interface PanelWebViewProps {
   headerActions?: ReactNode;
 }
 
-export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed, onPanelPath, onScanProduct, headerActions }: PanelWebViewProps) {
+export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, onHomeRoomCleared, onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, onReady, onNotReady, handleRef, bare, onLoadFailed, onPanelPath, onScanProduct, headerActions }: PanelWebViewProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const webRef = useRef<WebView | null>(null);
@@ -85,7 +90,9 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
     if (!readyRef.current) loadFailed.current?.(detail);
   }, []);
   const reload = useCallback(() => webRef.current?.reload(), []);
-  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, onDraftApplied, onCameraAzimuth, onStairDrag, onPanelPath, onScanProduct });
+  // M4: the page's `auth/stepUp` is answered with a native prompt (the code is never typed into the WebView).
+  const stepUpPrompt = useStepUpPrompt();
+  const bridge = usePanelBridge(prefix, send, { reload, close: leave, fail, homeRoomSelected: onHomeRoomSelected, homeRoomCleared: onHomeRoomCleared, buildingUnitOpen: onBuildingUnitOpen, onDraftApplied, onCameraAzimuth, onStairDrag, stepUp: stepUpPrompt.ask, onPanelPath, onScanProduct });
   const followUrl = (url: string) => { if (onPanelPath && originOf(url) === origin) onPanelPath(url.slice(origin.length) || '/'); };
   const { ready, resetReady, onMessage, back } = bridge;
   const readyCallback = useRef(onReady);
@@ -129,7 +136,7 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
         key={mount}
         ref={attach}
         source={{ uri: panelUrl(WEB_URL, path) }}
-        injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ locale: i18n.language === 'en' ? 'en' : 'tr' }, origin)}
+        injectedJavaScriptBeforeContentLoaded={injectedBootstrap({ locale: i18n.language === 'en' ? 'en' : 'tr', stepUp: true }, origin)}
         injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={(request) => {
@@ -186,5 +193,6 @@ export function PanelWebView({ prefix, path, title, close, onHomeRoomSelected, o
       />}
       {(!token || !ready || error) && <PanelStatus error={error} retry={load} />}
     </View>
+    {stepUpPrompt.prompt}
   </View>;
 }

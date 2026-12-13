@@ -1,9 +1,12 @@
+import { quotaParams } from '@keyif/api-client';
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
-import { type MouseEvent, useMemo, useState } from 'react';
+import { type MouseEvent, type PointerEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   ensureCounterClockwise,
+  findFreeOffsetOnWall,
+  offsetAtPoint,
   polygonArea,
   validatePolygon,
   wallsOf,
@@ -48,6 +51,8 @@ const SWINGS: SwingDirection[] = ['INWARD_LEFT', 'INWARD_RIGHT', 'OUTWARD_LEFT',
 const GRID_WIDTH = 600;
 const GRID_HEIGHT = 480;
 const GRID_SCALE = 50;
+/** Keeps the pinned plan compact: about a quarter of the screen on phones/tablets, the viewport minus chrome on desktop. */
+const PLAN_SVG_CLASS = 'max-h-[28vh] w-auto lg:max-h-[calc(100vh-14rem)]';
 
 function roomDocument(
   floorPolygon: Vec2[],
@@ -102,6 +107,15 @@ export function RoomConfiguratorPage() {
   const [closed, setClosed] = useState(false);
   const [freeformOpenings, setFreeformOpenings] = useState<RoomOpening[]>([]);
   const [openingTool, setOpeningTool] = useState<OpeningType>('DOOR');
+  // The door/window whose card is hovered or being edited; the plan emphasises the same opening (and the reverse).
+  const [activeOpening, setActiveOpening] = useState<string | null>(null);
+  // "No room on this wall" after a tap that could not place the picked opening; fades after a few seconds.
+  const [openingNotice, setOpeningNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openingNotice) return;
+    const timer = window.setTimeout(() => setOpeningNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [openingNotice]);
   const [selectedEdge, setSelectedEdge] = useState<number>();
   const [edgeLengthCm, setEdgeLengthCm] = useState('');
   const [serverEdges, setServerEdges] = useState<number[]>([]);
@@ -159,6 +173,8 @@ export function RoomConfiguratorPage() {
     mode === 'quick' ? quickPolygon : closed ? normalizedPoints : null,
     mode === 'quick' ? quickOpenings : freeformOpenings,
   );
+  // The opening cards exist (and the plan must stay visible beside them) in quick mode and once a freeform room is closed.
+  const hasOpeningEditor = mode === 'quick' || (closed && freeformDoc !== null);
   const busy = createRect.isPending || createPolygon.isPending || createDesign.isPending;
 
   const setActiveMode = (next: Mode) => {
@@ -239,12 +255,17 @@ export function RoomConfiguratorPage() {
     );
   };
 
+  /** Plan -> card: bring the tapped opening's card into view (below the pinned plan) and focus its first field. */
+  const focusOpeningCard = (openingId: string) => {
+    const card = document.getElementById(`opening-card-${openingId}`);
+    if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    card.querySelector<HTMLElement>('select, input')?.focus({ preventScroll: true });
+  };
+
   const handleGridClick = (event: MouseEvent<SVGSVGElement>) => {
     if (closed) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = (((event.clientX - rect.left) / rect.width) * GRID_WIDTH) / GRID_SCALE;
-    const z = (((event.clientY - rect.top) / rect.height) * GRID_HEIGHT) / GRID_SCALE;
-    const snapped: Vec2 = [Math.round(x * 10) / 10, Math.round(z * 10) / 10];
+    const snapped = snapToGrid(event);
     if (
       points.length >= 3 &&
       Math.hypot(snapped[0] - points[0]![0], snapped[1] - points[0]![1]) <= 0.3
@@ -297,7 +318,11 @@ export function RoomConfiguratorPage() {
     setServerEdges([]);
   };
 
-  const addOpening = (edgeIndex: number) => {
+  /**
+   * A tap on a wall adds the picked type where the user tapped. If that spot is taken the opening goes to the nearest
+   * free gap on the wall, and if the wall has no room left nothing is added (a stacked pair would be refused on save).
+   */
+  const addOpening = (edgeIndex: number, along?: number) => {
     if (!freeformDoc || freeformOpenings.length >= 20) return;
     const wall = wallsOf(freeformDoc.floorPolygon)[edgeIndex];
     if (!wall) return;
@@ -305,6 +330,15 @@ export function RoomConfiguratorPage() {
       openingTool === 'DOOR' ? 0.9 : 1.2,
       Math.max(0.3, wall.length - 0.1),
     );
+    const onWall = freeformOpenings.filter((existing) => existing.wallIndex === edgeIndex);
+    const offset =
+      (along === undefined ? null : offsetAtPoint(onWall, wall.length, openingWidth, along)) ??
+      findFreeOffsetOnWall(onWall, wall.length, openingWidth);
+    if (offset === null) {
+      setOpeningNotice(t('rooms.openings.wallFull', { number: edgeIndex + 1 }));
+      return;
+    }
+    setOpeningNotice(null);
     const opening: RoomOpening = {
       id: `opening-${Date.now()}-${freeformOpenings.length}`,
       wallIndex: edgeIndex,
@@ -312,7 +346,7 @@ export function RoomConfiguratorPage() {
       width: openingWidth,
       height: openingTool === 'DOOR' ? 2.1 : 1.2,
       sillHeight: openingTool === 'DOOR' ? 0 : 0.9,
-      offset: Math.max(0, (wall.length - openingWidth) / 2),
+      offset,
       swing: openingTool === 'DOOR' ? 'INWARD_LEFT' : 'NONE',
     };
     setFreeformOpenings((current) => [...current, opening]);
@@ -399,10 +433,10 @@ export function RoomConfiguratorPage() {
             });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
       // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
-      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'))}`);
+      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'), search.get('compose'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
-        navigate('/plans', { state: { reason: 'quota' } });
+        navigate('/plans', { state: quotaParams(value.details) });
         return;
       }
       setError(value);
@@ -459,14 +493,35 @@ export function RoomConfiguratorPage() {
           {fieldError || (toErrorText(t, error))}
         </Alert>
       )}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
-        <div className="overflow-hidden rounded-2xl bg-ink-100 p-3">
+      {/* Single column below lg is a flex column (not a grid) so the plan can stay pinned while the opening cards scroll. */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
+        <div
+          data-testid="plan-panel"
+          className={cn(
+            'overflow-hidden rounded-2xl bg-ink-100 p-3',
+            // Wide screens: the plan column stays in view while the right column (opening cards) scrolls.
+            'lg:sticky lg:top-24 lg:self-start',
+            // Narrow screens: once there are walls to put openings on, the plan stays pinned as a compact preview
+            // under the (fixed height) app header; before that, the drawing grid scrolls normally.
+            hasOpeningEditor &&
+              'sticky top-[3.6rem] z-10 shadow-[0_6px_14px_rgba(26,23,20,0.12)] md:top-[4.6rem] lg:shadow-none',
+          )}
+        >
           {mode === 'quick' ? (
-            <div className="flex min-h-72 items-center justify-center rounded-xl bg-ink-50">
-              <FloorPlanSvg document={quickDoc} width={600} height={400} showDimensions />
+            <div className="flex min-h-72 items-center justify-center rounded-xl bg-ink-50 max-lg:min-h-0">
+              <FloorPlanSvg
+                document={quickDoc}
+                width={600}
+                height={400}
+                showDimensions
+                numberOpenings
+                activeOpeningId={activeOpening}
+                onOpeningClick={focusOpeningCard}
+                className={PLAN_SVG_CLASS}
+              />
             </div>
           ) : closed && freeformDoc ? (
-            <div className="relative flex min-h-72 items-center justify-center bg-[linear-gradient(to_right,#d9d2c8_1px,transparent_1px),linear-gradient(to_bottom,#d9d2c8_1px,transparent_1px)] bg-[size:50px_50px]">
+            <div className="relative flex min-h-72 items-center justify-center max-lg:min-h-0 bg-[linear-gradient(to_right,#d9d2c8_1px,transparent_1px),linear-gradient(to_bottom,#d9d2c8_1px,transparent_1px)] bg-[size:50px_50px]">
               <FloorPlanSvg
                 document={freeformDoc}
                 width={GRID_WIDTH}
@@ -475,14 +530,50 @@ export function RoomConfiguratorPage() {
                 highlightEdges={invalidEdges}
                 onEdgeClick={addOpening}
                 onDimensionClick={selectDimension}
+                numberOpenings
+                activeOpeningId={activeOpening}
+                onOpeningClick={focusOpeningCard}
+                className={PLAN_SVG_CLASS}
               />
             </div>
           ) : (
             <FreeformGrid points={points} invalidEdges={invalidEdges} onClick={handleGridClick} />
           )}
+          {/* Below lg the pinned plan stays short: the type picker and the undo/clear buttons share one row. */}
+          <div className="max-lg:flex max-lg:items-center max-lg:gap-2">
+          {mode === 'freeform' && closed && freeformDoc && (
+            // The type picker lives with the plan (which stays pinned), so a door or window can be picked and tapped
+            // onto a wall while the opening cards are scrolled far below.
+            <div data-testid="opening-tools" className="mt-3 flex items-center gap-2 max-lg:mt-3">
+              <span className="text-sm text-ink-500">{t('rooms.openings.toolLabel')}</span>
+              <Chip
+                active={openingTool === 'DOOR'}
+                onClick={() => {
+                  setOpeningTool('DOOR');
+                  setOpeningNotice(null);
+                }}
+              >
+                {t('rooms.openings.DOOR')}
+              </Chip>
+              <Chip
+                active={openingTool === 'WINDOW'}
+                onClick={() => {
+                  setOpeningTool('WINDOW');
+                  setOpeningNotice(null);
+                }}
+              >
+                {t('rooms.openings.WINDOW')}
+              </Chip>
+            </div>
+          )}
           {mode === 'freeform' && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-ink-500">
+            <div
+              className={cn(
+                'mt-3 flex flex-wrap items-center justify-between gap-2 max-lg:flex-1',
+                closed && 'max-lg:justify-end',
+              )}
+            >
+              <p className={cn('text-sm text-ink-500', closed && 'max-lg:hidden')}>
                 {closed
                   ? t('rooms.configurator.area', {
                       area: polygonArea(normalizedPoints).toLocaleString(
@@ -504,7 +595,7 @@ export function RoomConfiguratorPage() {
                   onClick={undoPoint}
                 >
                   <Undo2 className="size-4" aria-hidden />
-                  {t('rooms.configurator.undo')}
+                  <span className={cn(closed && 'max-lg:sr-only')}>{t('rooms.configurator.undo')}</span>
                 </Button>
                 <Button
                   type="button"
@@ -514,10 +605,16 @@ export function RoomConfiguratorPage() {
                   onClick={clearPoints}
                 >
                   <RotateCcw className="size-4" aria-hidden />
-                  {t('rooms.configurator.clear')}
+                  <span className={cn(closed && 'max-lg:sr-only')}>{t('rooms.configurator.clear')}</span>
                 </Button>
               </div>
             </div>
+          )}
+          </div>
+          {openingNotice && (
+            <p data-testid="opening-notice" role="status" className="mt-2 text-sm text-danger-600">
+              {openingNotice}
+            </p>
           )}
         </div>
 
@@ -579,25 +676,19 @@ export function RoomConfiguratorPage() {
               polygon={quickPolygon}
               openings={quickOpenings}
               setOpenings={setQuickOpenings}
+              onActiveChange={setActiveOpening}
               allowWindowToggle
             />
           ) : closed && freeformDoc ? (
             <Card className="p-4">
               <SectionLabel>{t('rooms.openings.title')}</SectionLabel>
               <p className="mt-2 text-sm text-ink-500">{t('rooms.openings.tapEdge')}</p>
-              <div className="mt-3 flex gap-2">
-                <Chip active={openingTool === 'DOOR'} onClick={() => setOpeningTool('DOOR')}>
-                  {t('rooms.openings.DOOR')}
-                </Chip>
-                <Chip active={openingTool === 'WINDOW'} onClick={() => setOpeningTool('WINDOW')}>
-                  {t('rooms.openings.WINDOW')}
-                </Chip>
-              </div>
               {freeformOpenings.length > 0 && (
                 <OpeningEditors
                   polygon={normalizedPoints}
                   openings={freeformOpenings}
                   setOpenings={setFreeformOpenings}
+                  onActiveChange={setActiveOpening}
                   embedded
                 />
               )}
@@ -616,6 +707,46 @@ export function RoomConfiguratorPage() {
   );
 }
 
+/** Pointer position on the grid in metres, snapped to 10 cm like a click. */
+function snapToGrid(event: {
+  clientX: number;
+  clientY: number;
+  currentTarget: SVGSVGElement;
+}): Vec2 {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const x = (((event.clientX - rect.left) / rect.width) * GRID_WIDTH) / GRID_SCALE;
+  const z = (((event.clientY - rect.top) / rect.height) * GRID_HEIGHT) / GRID_SCALE;
+  return [Math.round(x * 10) / 10, Math.round(z * 10) / 10];
+}
+
+function EdgeLength({ from, to, live = false }: { from: Vec2; to: Vec2; live?: boolean }) {
+  const { t } = useTranslation();
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (length < 0.05) return null;
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  // Offset the label to the side of the segment so it never sits on the stroke.
+  const nx = -dy / (length || 1);
+  const ny = dx / (length || 1);
+  const x = ((from[0] + to[0]) / 2) * GRID_SCALE + nx * 20;
+  const y = ((from[1] + to[1]) / 2) * GRID_SCALE + ny * 20;
+  return (
+    <text
+      data-testid={live ? 'freeform-live-length' : 'freeform-edge-length'}
+      x={x}
+      y={y}
+      textAnchor="middle"
+      dominantBaseline="middle"
+      className={cn(
+        'pointer-events-none select-none text-[17px] font-semibold [paint-order:stroke] stroke-ink-50 stroke-[5]',
+        live ? 'fill-emerald-700' : 'fill-ink-700',
+      )}
+    >
+      {t('rooms.units.metres', { value: length.toFixed(2) })}
+    </text>
+  );
+}
+
 function FreeformGrid({
   points,
   invalidEdges,
@@ -627,12 +758,26 @@ function FreeformGrid({
 }) {
   const { t } = useTranslation();
   const edgeSet = new Set(invalidEdges);
+  const [cursor, setCursor] = useState<Vec2 | null>(null);
+  const first = points[0];
+  const last = points[points.length - 1];
+  const closing =
+    cursor !== null &&
+    first !== undefined &&
+    points.length >= 3 &&
+    Math.hypot(cursor[0] - first[0], cursor[1] - first[1]) <= 0.3;
+  // While hovering the first corner the live segment snaps onto it, showing what a click will close.
+  const target = closing ? first! : cursor;
+  const onMove = (event: PointerEvent<SVGSVGElement>) => setCursor(snapToGrid(event));
   return (
     <svg
       data-testid="freeform-grid"
       viewBox={`0 0 ${GRID_WIDTH} ${GRID_HEIGHT}`}
-      className="aspect-[5/4] w-full cursor-crosshair rounded-xl bg-ink-50"
+      className="aspect-[5/4] w-full cursor-crosshair touch-none rounded-xl bg-ink-50"
       onClick={onClick}
+      onPointerMove={onMove}
+      onPointerDown={onMove}
+      onPointerLeave={() => setCursor(null)}
       role="application"
       aria-label={t('rooms.configurator.gridLabel')}
     >
@@ -655,10 +800,47 @@ function FreeformGrid({
             y1={point[1] * GRID_SCALE}
             x2={next[0] * GRID_SCALE}
             y2={next[1] * GRID_SCALE}
+            strokeLinecap="round"
             className={cn('stroke-ink-900 stroke-[4]', edgeSet.has(index) && 'stroke-danger-600')}
           />
         ) : null;
       })}
+      {points.map((point, index) => {
+        const next = points[index + 1];
+        return next ? <EdgeLength key={`len-${index}`} from={point} to={next} /> : null;
+      })}
+      {last && target && (
+        <g>
+          <line
+            data-testid="freeform-live-line"
+            x1={last[0] * GRID_SCALE}
+            y1={last[1] * GRID_SCALE}
+            x2={target[0] * GRID_SCALE}
+            y2={target[1] * GRID_SCALE}
+            strokeLinecap="round"
+            strokeDasharray="8 6"
+            className="pointer-events-none stroke-emerald-600 stroke-[3]"
+          />
+          <EdgeLength from={last} to={target} live />
+        </g>
+      )}
+      {cursor && !closing && (
+        <circle
+          cx={cursor[0] * GRID_SCALE}
+          cy={cursor[1] * GRID_SCALE}
+          r={4}
+          className="pointer-events-none fill-emerald-600/60"
+        />
+      )}
+      {closing && first && (
+        <circle
+          data-testid="freeform-close-hint"
+          cx={first[0] * GRID_SCALE}
+          cy={first[1] * GRID_SCALE}
+          r={14}
+          className="pointer-events-none fill-emerald-500/20 stroke-emerald-600 stroke-[2]"
+        />
+      )}
       {points.map((point, index) => (
         <circle
           key={`point-${index}`}
@@ -681,17 +863,29 @@ function OpeningEditors({
   polygon,
   openings,
   setOpenings,
+  onActiveChange,
   allowWindowToggle = false,
   embedded = false,
 }: {
   polygon: Vec2[];
   openings: RoomOpening[];
   setOpenings: (openings: RoomOpening[]) => void;
+  /** Reports the opening whose card is hovered or focused (null when none), so the plan can emphasise it. */
+  onActiveChange?: (openingId: string | null) => void;
   allowWindowToggle?: boolean;
   embedded?: boolean;
 }) {
   const { t } = useTranslation();
   const walls = wallsOf(polygon);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  // A removed card never fires blur/leave, so an id that is no longer in the list counts as nothing.
+  const liveId = (id: string | null) => (id && openings.some((opening) => opening.id === id) ? id : null);
+  const activeId = liveId(hoveredId) ?? liveId(focusedId);
+  useEffect(() => {
+    onActiveChange?.(activeId);
+  }, [activeId, onActiveChange]);
+  useEffect(() => () => onActiveChange?.(null), [onActiveChange]);
   const update = (index: number, patch: Partial<RoomOpening>) =>
     setOpenings(
       openings.map((opening, itemIndex) =>
@@ -735,9 +929,34 @@ function OpeningEditors({
       )}
       <div className="mt-3 space-y-4">
         {openings.map((opening, index) => (
-          <div key={opening.id} className="space-y-3 rounded-xl border border-ink-200 p-3">
+          <div
+            key={opening.id}
+            id={`opening-card-${opening.id}`}
+            data-testid="opening-card"
+            data-active={opening.id === activeId || undefined}
+            // Below lg the plan is pinned above the cards, so a card scrolled into view must stop under it.
+            className={cn(
+              'scroll-mt-[calc(32vh+9rem)] space-y-3 rounded-xl border p-3 transition-colors lg:scroll-mt-28',
+              opening.id === activeId
+                ? 'border-emerald-600 bg-emerald-100/40 ring-1 ring-emerald-600'
+                : 'border-ink-200',
+            )}
+            onPointerEnter={() => setHoveredId(opening.id)}
+            onPointerLeave={() => setHoveredId((current) => (current === opening.id ? null : current))}
+            onFocus={() => setFocusedId(opening.id)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setFocusedId((current) => (current === opening.id ? null : current));
+              }
+            }}
+          >
             <div className="flex items-center justify-between">
-              <p className="font-medium">{t(`rooms.openings.${opening.type}`)}</p>
+              <p className="font-medium">
+                {t('rooms.openings.numbered', {
+                  number: index + 1,
+                  type: t(`rooms.openings.${opening.type}`),
+                })}
+              </p>
               {(embedded || (allowWindowToggle && opening.type === 'WINDOW' && windowCount > 1)) && (
                 <button
                   type="button"

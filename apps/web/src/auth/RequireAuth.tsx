@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
+import { NavigateToSurface } from '../surface/crossSurface';
 import { type Role, usePrincipal } from './auth.store';
 import { GuestGate } from './GuestGate';
 
@@ -7,7 +8,7 @@ import { GuestGate } from './GuestGate';
  * FR-ACC-08: a guest attempting an account-only action sees the sign-in prompt that
  * explains what the account is for, then returns to the attempted action.
  */
-export function RequireAuth({ children, feature }: { children: ReactNode; feature?: 'rooms' | 'messages' | 'profile' | 'favorites' }) {
+export function RequireAuth({ children, feature }: { children: ReactNode; feature?: 'rooms' | 'messages' | 'profile' | 'favorites' | 'checkout' }) {
   const principal = usePrincipal();
   if (!principal) return <GuestGate feature={feature ?? 'rooms'} />;
   return <>{children}</>;
@@ -16,12 +17,12 @@ export function RequireAuth({ children, feature }: { children: ReactNode; featur
 /**
  * Vendor and admin accounts have no customer side: the storefront, rooms and the customer editor send them to their
  * own console (vendor portal or admin panel), whatever the vendor status, team role or admin role (the API refuses
- * their customer calls too).
+ * their customer calls too). Once the hosts are split (P5) that console is on the partner or admin host.
  */
 export function CommerceOnly({ children }: { children: ReactNode }) {
   const principal = usePrincipal();
-  if (principal?.role === 'VENDOR_USER') return <Navigate to="/vendor" replace />;
-  if (principal?.role === 'ADMIN') return <Navigate to="/admin" replace />;
+  if (principal?.role === 'VENDOR_USER') return <NavigateToSurface surface="partner" to="/vendor" />;
+  if (principal?.role === 'ADMIN') return <NavigateToSurface surface="admin" to="/admin" />;
   return <>{children}</>;
 }
 

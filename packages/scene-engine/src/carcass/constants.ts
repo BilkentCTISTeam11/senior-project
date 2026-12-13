@@ -143,18 +143,75 @@ export const FLOOR_TALL_MIN_HEIGHT = 1.2;
 
 // ───────────────────────────── materials (§7) ─────────────────────────────
 
-export type MaterialSlot = 'carcass' | 'front' | 'handle' | 'glass';
-export const MATERIAL_SLOTS: readonly MaterialSlot[] = ['carcass', 'front', 'handle', 'glass'];
+/**
+ * `metal` (CV3-09 §4.4: hanging rails, tracks, glass-door frames) is used by storage parts only; kitchen modules never
+ * emit a metal part, so their meshes, budgets and goldens are unchanged. `MATERIAL_SLOTS` has five entries.
+ */
+export type MaterialSlot = 'carcass' | 'front' | 'handle' | 'glass' | 'metal';
+export const MATERIAL_SLOTS: readonly MaterialSlot[] = ['carcass', 'front', 'handle', 'glass', 'metal'];
 
 /**
  * The renderer material keys (CV3-02 §7). Line option entries name one in `materialKey`; `glass.clear` is selected by
  * the `glass` option for GLASS_PANE parts and is never a front choice.
  */
 export const CABINET_MATERIAL_KEYS = {
-  front: ['front.white-matt', 'front.white-gloss', 'front.grey-light', 'front.anthracite-matt', 'front.oak-light', 'front.walnut'],
-  carcass: ['carcass.white', 'carcass.anthracite', 'carcass.oak-light'],
-  handle: ['handle.bar-steel', 'handle.bar-black', 'handle.knob-steel', 'handle.gola'],
+  // CV3-05a5a: the entries after the first six / three / four are the add-only options of the owner-approved market list
+  // (flat colours; wood keys share the procedural grain); the order is the line data's order.
+  front: [
+    'front.white-matt',
+    'front.white-gloss',
+    'front.grey-light',
+    'front.anthracite-matt',
+    'front.oak-light',
+    'front.walnut',
+    'front.cream-matt',
+    'front.greige-matt',
+    'front.oak-grey',
+    'front.oak-dark',
+    'front.sage-matt',
+    'front.navy-matt',
+    'front.lake-white-silk',
+    'front.lake-black-matt',
+    'front.lake-green-deep',
+    'front.lake-navy-deep',
+    // CV3-09f: the add-only keys of the Renoda Dolap storage line (flat colours, no new textures; the kitchen line keeps its sixteen).
+    'front.sand-matt',
+    'front.mink-matt',
+    'front.cashmere-matt',
+    'front.lake-cream-matt',
+    'front.lake-cashmere-matt',
+    'front.lake-gloss-anthracite',
+  ],
+  carcass: [
+    'carcass.white',
+    'carcass.anthracite',
+    'carcass.oak-light',
+    'carcass.grey-light',
+    'carcass.black-matt',
+    // CV3-09f (storage line).
+    'carcass.cream-gloss',
+    'carcass.sand-beige',
+    'carcass.walnut',
+    'carcass.mink',
+    'carcass.cashmere',
+  ],
+  handle: [
+    'handle.bar-steel',
+    'handle.bar-black',
+    'handle.knob-steel',
+    'handle.gola',
+    'handle.knob-black',
+    'handle.bar-gold',
+    'handle.bar-bronze',
+    'handle.profile-black',
+    'handle.push-open',
+    // CV3-09f (storage line).
+    'handle.knob-bronze',
+    'handle.profile-bronze',
+  ],
   glass: ['glass.clear'],
+  // CV3-09 §3.3: the declared `metal` option values map to `metal.<value>` (chrome, black, bronze).
+  metal: ['metal.chrome', 'metal.black', 'metal.bronze'],
 } as const satisfies Record<MaterialSlot, readonly string[]>;
 export type CabinetMaterialKey = (typeof CABINET_MATERIAL_KEYS)[MaterialSlot][number];
 
@@ -168,6 +225,11 @@ export const WORKTOP_MATERIAL_KEYS = [
   'worktop.oak',
   'worktop.black-compact',
   'worktop.white-quartz',
+  'worktop.dark-stone-lam',
+  'worktop.oak-solid',
+  'worktop.granite-grey',
+  'worktop.quartz-anthracite',
+  'worktop.porcelain-marble',
 ] as const;
 export type WorktopMaterialKey = (typeof WORKTOP_MATERIAL_KEYS)[number];
 /** CV3-04 §3: the worktop key drawn when the run's line offers no visible worktop option. */
@@ -175,7 +237,15 @@ export const WORKTOP_DEFAULT_MATERIAL_KEY: WorktopMaterialKey = 'worktop.white-s
 /** CV3-04 §3: what a plinth or cornice shows when no finish names anything (the front slot's default look). */
 export const FRONT_DEFAULT_MATERIAL_KEY = 'front.white-matt';
 /** The material keys drawn with wood grain (their UVs follow the part's length). */
-export const GRAIN_MATERIAL_KEYS: ReadonlySet<string> = new Set(['front.oak-light', 'front.walnut', 'carcass.oak-light', 'worktop.oak']);
+export const GRAIN_MATERIAL_KEYS: ReadonlySet<string> = new Set([
+  'front.oak-light',
+  'front.walnut',
+  'front.oak-grey',
+  'front.oak-dark',
+  'carcass.oak-light',
+  'worktop.oak',
+  'worktop.oak-solid',
+]);
 
 /** Handle geometry: a bar, a knob, or gola (no handle part; a recessed rail on the carcass). */
 export type HandleStyle = 'bar' | 'knob' | 'gola';

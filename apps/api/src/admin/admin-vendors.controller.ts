@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiConflictResponse, ApiOkResponse, ApiOperation, ApiPro
 import { Transform } from 'class-transformer';
 import { IsDateString, IsEnum, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { type Response } from 'express';
-import { AdminAreas } from './admin-access';
+import { AdminAreas, NotOnPhone } from './admin-access';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
 import { type AuthUser } from '../auth/auth.types';
@@ -18,7 +18,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ApiErrorDto } from '../common/dto/api-error.response';
 import { AdminVendorBindOwnerService, BindOwnerDto } from './admin-vendor-bind-owner.service';
 import { ACTIVE_WINDOW_DAYS, AdminVendorInsightsService } from './admin-vendor-insights.service';
+import { isPanelDemoVendorSlug } from '../common/demo-vendors';
 import { isPlatformVendor, PLATFORM_VENDOR_LOCKED } from '../config-lines/platform-owner';
+import { StepUp } from '../auth/step-up/step-up.guard';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { AssignPlanDto, assertSuperAdmin } from './admin-users.controller';
 
 class BindOwnerResponse {
   @ApiProperty({ type: String }) vendorId!: string;
@@ -122,6 +126,7 @@ export class AdminVendorsController {
     private readonly audit: AuditService,
     private readonly insights: AdminVendorInsightsService,
     private readonly bindOwnerService: AdminVendorBindOwnerService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   @Get()
@@ -165,6 +170,7 @@ export class AdminVendorsController {
   }
 
   @Get('export.csv')
+  @NotOnPhone()
   @ApiOperation({ summary: 'Every vendor matching the filters as CSV (A01 "Dışa Aktar"; streamed, never truncated)' })
   @ApiProduces('text/csv')
   async export(@Query() query: VendorFilterQuery, @Res() res: Response): Promise<void> {
@@ -245,6 +251,7 @@ export class AdminVendorsController {
     return {
       ...rest,
       isPlatform: platform !== null,
+      planAssignmentAllowed: platform === null && !isPanelDemoVendorSlug(vendor.slug),
       averageRating: Number(vendor.averageRating),
       plan: { ...vendor.plan, price: Number(vendor.plan.price) },
       latestAppeal: appeals[0] ?? null,
@@ -288,6 +295,7 @@ export class AdminVendorsController {
    * method is held by SUPER_ADMIN alone (ANALYST is read-only).
    */
   @Post(':id/bind-owner')
+  @StepUp('admin.vendor.bind_owner')
   @HttpCode(200)
   @AdminAreas('admins')
   @ApiOperation({ summary: 'Bind an importer-bound vendor to its real owner mailbox (superadmin); a password reset mail follows' })
@@ -295,6 +303,32 @@ export class AdminVendorsController {
   @ApiConflictResponse({ type: ApiErrorDto, description: 'VENDOR_NOT_IMPORTED, VENDOR_ALREADY_BOUND or EMAIL_TAKEN' })
   bindOwner(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BindOwnerDto, @CurrentUser() admin: AuthUser) {
     return this.bindOwnerService.bindOwner(id, dto.email, admin.id);
+  }
+
+  /**
+   * S6 §4.9 (owner Q3): assign any VENDOR plan to a store, paid ones included and also to an applicant (the store's own
+   * `POST /vendor/me/plan` cannot pick a paid plan while payments are off). Audited in the switch's transaction.
+   */
+  @Post(':id/plan')
+  @StepUp('admin.vendor.plan')
+  @AdminAreas('settings')
+  @NotOnPhone()
+  @ApiOperation({ summary: "Assign a store's plan (any VENDOR plan, SUPER_ADMIN); audited with the previous plan" })
+  async assignPlan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignPlanDto, @CurrentUser() admin: AuthUser) {
+    assertSuperAdmin(admin);
+    const vendor = await this.prisma.vendorProfile.findUnique({ where: { id }, select: { companyName: true } });
+    if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
+    // CV3-01b §3.3: the platform line owner is managed by the system.
+    if (await isPlatformVendor(this.prisma, id)) throw new ConflictException(PLATFORM_VENDOR_LOCKED);
+    return this.entitlements.switchVendorPlan(id, dto.planCode, {
+      by: 'admin',
+      inTx: async (tx, change) => {
+        await this.audit.record(
+          { actorId: admin.id, action: 'vendor.plan', targetType: 'vendor', targetId: id, targetLabel: vendor.companyName, note: dto.note?.trim(), metadata: { from: change.from.code, to: change.to.code } },
+          tx,
+        );
+      },
+    });
   }
 
   private where(query: VendorFilterQuery): Prisma.VendorProfileWhereInput {
@@ -347,6 +381,8 @@ export class AdminVendorsController {
 
     if (action === 'suspend') void this.mail.sendVendorSuspended(vendor.user.email, vendor.companyName, note ?? undefined);
     else if (action === 'reopen') void this.mail.sendVendorReopened(vendor.user.email, vendor.companyName);
+    // A lifted suspension is not a first approval ("Tebrikler, onaylandı" was sent here before).
+    else if (action === 'reinstate') void this.mail.sendVendorReinstated(vendor.user.email, vendor.companyName);
     else void this.mail.sendVendorDecision(vendor.user.email, vendor.companyName, action !== 'reject', action === 'reject' ? (note ?? undefined) : undefined);
     return { id: vendor.id, status: vendor.status, decidedAt: vendor.decidedAt };
   }

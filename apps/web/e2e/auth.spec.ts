@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 const stamp = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -130,7 +131,7 @@ test.describe('guest first launch and account flows', () => {
 
     await page.goto('/login');
     await page.getByLabel('E-posta').fill('admin@keyif.local');
-    await page.getByLabel('Şifre').fill('admin12345');
+    await page.getByLabel('Şifre').fill(seedAdminPassword());
     await page.getByRole('button', { name: 'Giriş yap' }).click();
     await expect(page).toHaveURL('/admin');
     const card = page

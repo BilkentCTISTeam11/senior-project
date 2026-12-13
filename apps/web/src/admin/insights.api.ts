@@ -39,8 +39,10 @@ export interface Analytics {
   };
 }
 
-export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled' | 'aiDailyAttempts' | 'aiMonthlyCostCapCents';
-export type Limits = Record<LimitKey, number | boolean | null>;
+/** S6: END_USER plans are edited through monthlyCredits / modes / placementTotalQuota; aiAllowance is a vendor limit only. */
+export type LimitKey = 'listingQuota' | 'modelQuota' | 'visualSearchQuota' | 'scanCreditsMonthly' | 'roomQuota' | 'designQuota' | 'placementQuota' | 'placementTotalQuota' | 'monthlyCredits' | 'modes' | 'aiEnabled' | 'aiAllowance' | 'captureEnabled' | 'aiDailyAttempts' | 'aiMonthlyCostCapCents' | 'chatEnabled' | 'chatTiers' | 'chatDailyMessages';
+/** Only the keys of the plan's own audience are present. */
+export type Limits = Partial<Record<LimitKey, number | boolean | string[] | null>>;
 
 export interface PlanRow {
   id: string;
@@ -50,6 +52,8 @@ export interface PlanRow {
   period: 'NONE' | 'MONTHLY' | 'ANNUAL';
   price: number;
   currency: string;
+  /** S6: the row's USD price for its period (read-only). */
+  priceUsdCents?: number | null;
   isDefault: boolean;
   limits: Limits;
   members: number;
@@ -96,6 +100,29 @@ export interface CostsOverview {
   }[];
 }
 
+/** AI-23: costs are integer micro-USD strings to preserve the API ledger's BigInt precision. */
+export interface AiCostsOverview {
+  month: string;
+  threshold: 'ok' | 'warning' | 'exceeded';
+  totals: {
+    calls: number; successfulCalls: number; costMicroUsd: string;
+    inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
+    budgetMicroUsd: string; usedPercent: number | null;
+  };
+  byFeature: {
+    feature: string; calls: number;
+    outcomes: Record<'success' | 'refusal' | 'truncated' | 'invalid_output' | 'provider_error' | 'aborted', number>;
+    inputTokens: number; outputTokens: number; costMicroUsd: string; avgDurationMs: number;
+  }[];
+  byDay: { date: string; calls: number; costMicroUsd: string }[];
+  topUsers: { id: string; name: string; calls: number; costMicroUsd: string }[];
+  topVendors: { id: string; name: string; calls: number; costMicroUsd: string }[];
+  recentFailures: { createdAt: string; feature: string; outcome: string; stopReason: string | null; durationMs: number }[];
+}
+
+export const useAiCosts = (month: string) =>
+  useQuery({ queryKey: ['admin', 'costs', 'ai', month], queryFn: () => api<AiCostsOverview>(`/admin/costs/ai?month=${month}`) });
+
 export const useOverview = () => useQuery({ queryKey: ['admin', 'overview'], queryFn: () => api<Overview>('/admin/overview'), refetchInterval: 60_000 });
 
 export const analyticsQuery = (filter: { days: Period; categoryId?: string; vendorId?: string }) => {
@@ -107,7 +134,7 @@ export const analyticsQuery = (filter: { days: Period; categoryId?: string; vend
 export const useAnalytics = (filter: { days: Period; categoryId?: string; vendorId?: string }) =>
   useQuery({ queryKey: ['admin', 'analytics', filter], queryFn: () => api<Analytics>(`/admin/analytics?${analyticsQuery(filter)}`), placeholderData: keepPreviousData });
 
-export const usePlans = () => useQuery({ queryKey: ['admin', 'plans'], queryFn: () => api<PlansOverview>('/admin/plans') });
+export const usePlans = (enabled = true) => useQuery({ queryKey: ['admin', 'plans'], queryFn: () => api<PlansOverview>('/admin/plans'), enabled });
 export const usePlanPreview = (planId: string | undefined, limits: Partial<Limits>) =>
   useQuery({
     queryKey: ['admin', 'plans', 'preview', planId, limits],

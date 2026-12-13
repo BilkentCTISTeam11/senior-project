@@ -46,13 +46,21 @@ export function AiSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => setSheetSnap(SNAP_BY_PHASE[phase]), [phase, setSheetSnap]);
   return (
     <Sheet title={t('editor.ai.title')} onClose={onClose}>
+      <AiSheetContent onClose={onClose} />
+    </Sheet>
+  );
+}
+
+/** Shared phase views: the unified panel and legacy wrapper render the same existing logic. */
+export function AiSheetContent({ onClose }: { onClose: () => void }) {
+  const phase = useAiStore((s) => s.phase);
+  return <>
       {phase === 'idle' && <AiForm />}
       {phase === 'pending' && <AiPending onClose={onClose} />}
       {phase === 'review' && <AiReview />}
       {phase === 'error' && <AiError onClose={onClose} />}
       {phase === 'applied' && <AiApplied onClose={onClose} />}
-    </Sheet>
-  );
+  </>;
 }
 
 /** Floating pill while the panel is closed and a request runs or a result waits; it reopens the panel. */

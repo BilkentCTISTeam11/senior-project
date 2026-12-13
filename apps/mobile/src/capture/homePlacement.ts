@@ -32,7 +32,9 @@ export const CHIP_SPACE: Record<HomeCaptureChip, { kind: SpaceKind; roomType: Ro
   laundry: { kind: 'ROOM', roomType: 'LAUNDRY' },
   corridor: { kind: 'CORRIDOR', roomType: 'HALLWAY' },
   stairs: { kind: 'STAIR_HALL', roomType: null },
+  entrance: { kind: 'ROOM', roomType: 'ENTRANCE' },
   balcony: { kind: 'OUTDOOR', roomType: 'OUTDOOR' },
+  terrace: { kind: 'OUTDOOR', roomType: 'TERRACE' }, // display only: never a picker option (Rev 3)
   storage: { kind: 'OTHER', roomType: null },
   other: { kind: 'OTHER', roomType: null },
 };

@@ -8,17 +8,22 @@ import {
 import {
   CONFIG_FINISH_KINDS,
   CONFIG_MODULE_ANCHOR,
-  CONFIG_MODULE_CATEGORY_SLUG,
-  CONFIG_PAYLOAD_VERSION,
+  CONFIG_MODULE_CATEGORY_SLUGS,
+  isConfigModuleCategorySlug,
+  lineKindOfModuleType,
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
-  ConfigRevisionPayloadSchema,
   PlacedItemConfigSchema,
+  configPayloadVersionFor,
+  configRevisionPayloadSchemaFor,
+  isStorageModuleType,
   configLineOptionsChangeIssues,
+  lineOptionsPriceIssues,
+  RENODA_REFERENCE_CARD_V1,
   configRevisionPayloadIssues,
   type ConfigContentIssue,
   type ConfigModuleType,
-  type ConfigRevisionPayload,
+  type ConfigRevisionPayloadAny,
   type PlacedItemConfig,
 } from '@keyif/scene-schema';
 import {
@@ -169,7 +174,7 @@ export class ConfigLinesService {
         templates: {
           orderBy: [{ createdAt: 'asc' }, { productId: 'asc' }],
           select: {
-            productId: true, moduleType: true, currentRev: true,
+            productId: true, moduleType: true, currentRev: true, seedKey: true,
             product: {
               select: {
                 name: true, slug: true, anchorType: true, width: true, height: true, depth: true,
@@ -182,7 +187,8 @@ export class ConfigLinesService {
         },
       },
     });
-    if (!line) throw notFound();
+    // CV3-09 §6: a storage line is not served while CUSTOM_STORAGE_ENABLED is off.
+    if (!line || (line.kind === 'STORAGE' && !this.storageEnabled())) throw notFound();
     const options = ConfigLineOptionsSchema.parse(line.options);
     const { templates, ...rest } = line;
     return {
@@ -196,6 +202,8 @@ export class ConfigLinesService {
           name: t.product.name,
           slug: t.product.slug,
           moduleType: t.moduleType,
+          /** CV3-09h: the seed's stable key (null for a template an admin authored): the storage tool maps its presets to templates by it. */
+          seedKey: t.seedKey,
           anchorType: t.product.anchorType,
           width: t.product.width,
           height: t.product.height,
@@ -413,13 +421,19 @@ export class ConfigLinesService {
    * concurrent second create of the same seed template fails instead of duplicating it.
    */
   async createTemplate(lineId: string, dto: CreateConfigTemplateDto, admin: AuthUser, { seedKey }: { seedKey?: string } = {}) {
-    const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true } });
+    const line = await this.prisma.configLine.findUnique({ where: { id: lineId }, select: { id: true, ownerVendorId: true, ownerKind: true, kind: true } });
     if (!line) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
     if (line.ownerKind !== 'PLATFORM')
       throw new ConflictException({ code: 'CONFIG_LINE_NOT_PLATFORM', message: 'Only platform lines are authored here.' });
-    const category = await this.prisma.category.findUnique({ where: { slug: CONFIG_MODULE_CATEGORY_SLUG }, select: { id: true } });
+    this.assertModuleTypeFitsLine(dto.moduleType, line.kind);
+    // The seed CLI (operator-run, `seedKey`) may author storage templates before the flag is on: they stay invisible while it is off.
+    if (isStorageModuleType(dto.moduleType) && !seedKey && !this.storageEnabled())
+      throw new ConflictException({ code: 'FEATURE_DISABLED', message: 'Storage systems are not enabled in this environment.', details: { feature: 'custom-furniture-v3' } });
+    // CV3-09 R4: the template's category is the reserved leaf of its line's kind.
+    const leafSlug = CONFIG_MODULE_CATEGORY_SLUGS[line.kind];
+    const category = await this.prisma.category.findUnique({ where: { slug: leafSlug }, select: { id: true } });
     if (!category)
-      throw new ConflictException({ code: 'CONFIG_CATEGORY_MISSING', message: `The ${CONFIG_MODULE_CATEGORY_SLUG} category is missing.` });
+      throw new ConflictException({ code: 'CONFIG_CATEGORY_MISSING', message: `The ${leafSlug} category is missing.` });
     const dims = { width: dto.width, height: dto.height, depth: dto.depth };
     const payload = await this.parsePayload(dto.payload, dims, dto.moduleType);
     const name = dto.name.trim();
@@ -443,11 +457,11 @@ export class ConfigLinesService {
             select: { id: true, name: true, slug: true },
           });
           // Revision first, then the template whose pointer names it (native FK, no deferral needed).
-          await this.insertRevision(tx, product.id, 1, payload, admin);
+          await this.insertRevision(tx, product.id, 1, dto.moduleType, payload, admin);
           await tx.productConfigTemplate.create({ data: { productId: product.id, lineId, moduleType: dto.moduleType, currentRev: 1, ...(seedKey ? { seedKey } : {}) } });
           await this.markModerated(tx, product.id, admin);
           await this.audit.record(
-            { actorId: admin.id, action: 'config.template.create', targetType: 'product', targetId: product.id, targetLabel: product.name, metadata: { lineId, moduleType: dto.moduleType, rev: 1, payloadVersion: CONFIG_PAYLOAD_VERSION, ...(seedKey ? { seedKey } : {}) } },
+            { actorId: admin.id, action: 'config.template.create', targetType: 'product', targetId: product.id, targetLabel: product.name, metadata: { lineId, moduleType: dto.moduleType, rev: 1, payloadVersion: configPayloadVersionFor(dto.moduleType), ...(seedKey ? { seedKey } : {}) } },
             tx,
           );
           return { productId: product.id, slug: product.slug, lineId, moduleType: dto.moduleType, currentRev: 1 };
@@ -487,13 +501,13 @@ export class ConfigLinesService {
       return await this.prisma.$transaction(async (tx) => {
         await this.assertFeasible(tx, template.lineId, template.moduleType, payload, dims);
         // Two appends from one base revision: the second waits on the (product_id, rev) key and fails with P2002.
-        await this.insertRevision(tx, productId, rev, payload, admin);
+        await this.insertRevision(tx, productId, rev, template.moduleType, payload, admin);
         const moved = await tx.productConfigTemplate.updateMany({ where: { productId, currentRev: dto.baseRev }, data: { currentRev: rev } });
         if (moved.count !== 1) throw new ConflictException({ code: 'REVISION_CONFLICT', message: 'A newer revision was saved meanwhile.' });
         if (resized) await tx.product.update({ where: { id: productId }, data: dims });
         await this.markModerated(tx, productId, admin);
         await this.audit.record(
-          { actorId: admin.id, action: 'config.revision.create', targetType: 'product', targetId: productId, targetLabel: template.product.name, metadata: { lineId: template.lineId, moduleType: template.moduleType, baseRev: dto.baseRev, rev, payloadVersion: CONFIG_PAYLOAD_VERSION, ...(resized ? { before: stored, after: dims } : {}) } },
+          { actorId: admin.id, action: 'config.revision.create', targetType: 'product', targetId: productId, targetLabel: template.product.name, metadata: { lineId: template.lineId, moduleType: template.moduleType, baseRev: dto.baseRev, rev, payloadVersion: configPayloadVersionFor(template.moduleType), ...(resized ? { before: stored, after: dims } : {}) } },
           tx,
         );
         return { productId, currentRev: rev, ...dims };
@@ -507,9 +521,23 @@ export class ConfigLinesService {
 
   // ───────────────────────── internals ─────────────────────────
 
-  private insertRevision(tx: Tx, productId: string, rev: number, payload: ConfigRevisionPayload, admin: AuthUser) {
+  /**
+   * CV3-09f: a storage module type is authored on a STORAGE line only, every other type on a KITCHEN line (the line kind picks the
+   * reserved category leaf, and a template in the wrong leaf is refused by the DB trigger anyway). 09a's refusal of storage types
+   * (`CONFIG_MODULE_TYPE_UNAVAILABLE`) is lifted; the kind check replaces it.
+   */
+  private assertModuleTypeFitsLine(moduleType: ConfigModuleType, lineKind: 'KITCHEN' | 'STORAGE'): void {
+    if (lineKindOfModuleType(moduleType) !== lineKind)
+      throw new BadRequestException({ code: 'CONFIG_MODULE_TYPE_LINE_MISMATCH', message: `A ${moduleType} template belongs to a ${lineKindOfModuleType(moduleType)} line.`, details: { moduleType, lineKind } });
+  }
+
+  private storageEnabled(): boolean {
+    return Boolean(this.config.get('CUSTOM_STORAGE_ENABLED')) && Boolean(this.config.get('CUSTOM_FURNITURE_ENABLED'));
+  }
+
+  private insertRevision(tx: Tx, productId: string, rev: number, moduleType: ConfigModuleType, payload: ConfigRevisionPayloadAny, admin: AuthUser) {
     return tx.productConfigTemplateRev.create({
-      data: { productId, rev, payloadVersion: CONFIG_PAYLOAD_VERSION, payload: payload as Prisma.InputJsonValue, createdById: admin.id },
+      data: { productId, rev, payloadVersion: configPayloadVersionFor(moduleType), payload: payload as Prisma.InputJsonValue, createdById: admin.id },
     });
   }
 
@@ -523,6 +551,10 @@ export class ConfigLinesService {
   private parseOptions(value: unknown) {
     const parsed = ConfigLineOptionsSchema.safeParse(value);
     if (!parsed.success) throw invalid('CONFIG_OPTIONS_INVALID', zodIssues(parsed.error));
+    // CV3-05a5a: price-shape rules against the Renoda reference card, on create and on every option change (CV3-07: a
+    // vendor card is checked against its lines the same way).
+    const priceIssues = lineOptionsPriceIssues(parsed.data, RENODA_REFERENCE_CARD_V1);
+    if (priceIssues.length) throw invalid('CONFIG_OPTIONS_INVALID', priceIssues);
     return parsed.data;
   }
 
@@ -540,7 +572,7 @@ export class ConfigLinesService {
    * it FOR UPDATE) and check every size × declared value against the carcass read under that lock; 422 with the first
    * infeasible combination.
    */
-  private async assertFeasible(tx: Tx, lineId: string, moduleType: ConfigModuleType, payload: ConfigRevisionPayload, dims: { width: number; height: number; depth: number }) {
+  private async assertFeasible(tx: Tx, lineId: string, moduleType: ConfigModuleType, payload: ConfigRevisionPayloadAny, dims: { width: number; height: number; depth: number }) {
     const [row] = await tx.$queryRaw<{ carcass_defaults: unknown }[]>`SELECT carcass_defaults FROM config_lines WHERE id = ${lineId} FOR SHARE`;
     if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Line not found.' });
     const found = carcassFeasibility(moduleType, payload, lineCarcassOf(row.carcass_defaults), dims);
@@ -558,7 +590,7 @@ export class ConfigLinesService {
       select: { productId: true, moduleType: true, product: { select: { width: true, height: true, depth: true } }, currentRevision: { select: { payloadVersion: true, payload: true } } },
     });
     for (const t of templates) {
-      const parsed = t.currentRevision.payloadVersion === CONFIG_PAYLOAD_VERSION ? ConfigRevisionPayloadSchema.safeParse(t.currentRevision.payload) : undefined;
+      const parsed = configRevisionPayloadSchemaFor(t.currentRevision.payloadVersion)?.safeParse(t.currentRevision.payload);
       const found = parsed?.success ? carcassFeasibility(t.moduleType, parsed.data, line, t.product) : { reason: 'unsupported' as const };
       if (found)
         throw invalid('CONFIG_CARCASS_INVALID', [{ path: `templates.${t.productId}`, code: found.reason }], { infeasible: { productId: t.productId, ...found } });
@@ -566,16 +598,17 @@ export class ConfigLinesService {
   }
 
   /**
-   * §3.1 write-time validation: the version-1 schema, the pure rules (`configRevisionPayloadIssues`), slot categories that
+   * §3.1 write-time validation: the schema of the module type's payload version (1; 2 for storage), the pure rules (`configRevisionPayloadIssues`), slot categories that
    * exist and are leaves, and the product's size resolving as the default configuration (every option has a default).
    * CV3-02a §5: the well-known option registry for the module type. Feasibility needs the line carcass under a lock and
    * runs in the write transaction (`assertFeasible`).
    */
-  private async parsePayload(value: unknown, dims: { width: number; height: number; depth: number }, moduleType: ConfigModuleType): Promise<ConfigRevisionPayload> {
-    const parsed = ConfigRevisionPayloadSchema.safeParse(value);
+  private async parsePayload(value: unknown, dims: { width: number; height: number; depth: number }, moduleType: ConfigModuleType): Promise<ConfigRevisionPayloadAny> {
+    // CV3-09a (R9): the schema of the version this module type writes (2 for the storage carcass types, else 1).
+    const parsed = configRevisionPayloadSchemaFor(configPayloadVersionFor(moduleType))!.safeParse(value);
     if (!parsed.success) throw invalid('CONFIG_PAYLOAD_INVALID', zodIssues(parsed.error));
     const payload = parsed.data;
-    const issues = configRevisionPayloadIssues(payload);
+    const issues = configRevisionPayloadIssues(payload, moduleType);
     const categoryIds = [...new Set((payload.slots ?? []).flatMap((s) => s.acceptsCategoryIds))];
     if (categoryIds.length) {
       // Review C8: an existing leaf, not the reserved module leaf, and visible (neither it nor an ancestor HIDDEN).
@@ -589,7 +622,7 @@ export class ConfigLinesService {
           const c = found.get(id);
           const code = !c
             ? 'category-unknown'
-            : c.slug === CONFIG_MODULE_CATEGORY_SLUG
+            : isConfigModuleCategorySlug(c.slug)
               ? 'category-reserved'
               : [c.status, c.parent?.status, c.parent?.parent?.status].includes('HIDDEN')
                 ? 'category-hidden'

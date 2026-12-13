@@ -3,6 +3,7 @@ jest.mock('react-native-reanimated', () => jest.requireActual('../test-utils/ges
 jest.mock('react-native-worklets', () => jest.requireActual('../test-utils/gestureMocks').workletsMock());
 jest.mock('../capture/HomeRoomOpenings', () => ({ HomeRoomOpenings: () => null }));
 jest.mock('../capture/homeCapture.api', () => ({ useHomes: () => ({ data: [], isError: false }) }));
+jest.mock('../api/serverCapabilities', () => ({ ...jest.requireActual('../api/serverCapabilities'), useServerCapability: () => false })); // P3-8a R3-8: the Rooms tab reads `/health` for the buildings row; no real request here
 jest.mock('../messaging/messaging.api', () => ({ useUnreadCount: () => ({ data: { unread: 0 } }) }));
 import { render } from '@testing-library/react-native';
 import DiscoverScreen from '../app/(tabs)/index';
@@ -25,8 +26,13 @@ jest.mock('../catalog/catalog', () => ({
   useProductsInfinite: () => ({ data: { pages: [{ items: [] }] }, isPending: false, isError: false, isRefetching: false, isFetchingNextPage: false }),
 }));
 
+it('renders the Discover title as the wordmark, announced as a header named Renoda', async () => {
+  useSession.setState({ status: 'guest', principal: null, accessToken: null, accessExpiresAt: null });
+  const { getByRole } = await render(<DiscoverScreen />);
+  expect(getByRole('header', { name: i18n.t('app.name') })).toBeTruthy();
+});
+
 it.each([
-  ['app.name', DiscoverScreen],
   ['gate.rooms.title', RoomsScreen],
   ['gate.messages.title', MessagesScreen],
   ['nav.profile', ProfileScreen],

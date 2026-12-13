@@ -4,7 +4,7 @@
  */
 import { CONFIG_MODULE_ANCHOR, type ConfigModuleType, type KitchenRun, type SceneDocument } from '@keyif/scene-schema';
 import { runPlinthHeightOf } from '../carcass/constants';
-import type { TemplateCatalog, TemplateCatalogEntry } from '../templateCatalog';
+import { isStorageEntry, type TemplateCatalog, type TemplateCatalogEntry } from '../templateCatalog';
 import type { PlacementIssue } from '../validation';
 import { RUN_EPS } from './constants';
 import { fixedSideOf } from './frame';
@@ -16,9 +16,11 @@ type Issue = Omit<PlacementIssue, 'severity'>;
 
 const BASE_RUN_TYPES: ReadonlySet<ConfigModuleType> = new Set([
   'BASE', 'BASE_SINK', 'BASE_DRAWER', 'BASE_CORNER_L', 'BASE_CORNER_BLIND', 'TALL', 'TALL_APPLIANCE', 'FILLER', 'END_PANEL',
+  // CV3-09 §4.6: the five storage types stand in floor runs (`kind: 'BASE'`); none joins a WALL run.
+  'STORAGE', 'STORAGE_SLIDING', 'STORAGE_CORNER', 'STORAGE_FILLER', 'STORAGE_END_PANEL',
 ]);
 const WALL_RUN_TYPES: ReadonlySet<ConfigModuleType> = new Set(['WALL', 'WALL_CORNER']);
-const CORNER_TYPES: ReadonlySet<ConfigModuleType> = new Set(['BASE_CORNER_L', 'BASE_CORNER_BLIND', 'WALL_CORNER']);
+const CORNER_TYPES: ReadonlySet<ConfigModuleType> = new Set(['BASE_CORNER_L', 'BASE_CORNER_BLIND', 'WALL_CORNER', 'STORAGE_CORNER']);
 
 /** I2: the module types a run of this kind holds. */
 export const runKindAccepts = (kind: KitchenRun['kind'], moduleType: ConfigModuleType): boolean =>
@@ -26,12 +28,14 @@ export const runKindAccepts = (kind: KitchenRun['kind'], moduleType: ConfigModul
 
 /** The wall end a corner module's corner is on, from its type and `blindSide` (null for a straight module). */
 function cornerSide(moduleType: ConfigModuleType, item: Item): RunSide | null {
-  if (moduleType === 'BASE_CORNER_L' || moduleType === 'WALL_CORNER') return 'start';
+  if (moduleType === 'BASE_CORNER_L' || moduleType === 'WALL_CORNER' || moduleType === 'STORAGE_CORNER') return 'start';
   if (moduleType === 'BASE_CORNER_BLIND') return item.config?.options?.blindSide === 'R' ? 'end' : 'start';
   return null;
 }
 
-interface Placed { item: Item; t0: number; t1: number; moduleType: ConfigModuleType | null }
+/** A placed member as the structural rules read it (no room needed). */
+export interface PlacedRunMember { item: Item; t0: number; t1: number; moduleType: ConfigModuleType | null }
+type Placed = PlacedRunMember;
 
 /** The placed member nearest a wall end of `run`, by the run's own `t` (no room needed). */
 function endOf(run: KitchenRun, members: readonly Placed[], side: RunSide): Placed | undefined {
@@ -43,17 +47,28 @@ function endOf(run: KitchenRun, members: readonly Placed[], side: RunSide): Plac
   return best;
 }
 
+/**
+ * `CORNER_MODULE_MISPLACED` (m14, O3), exported for the 05a mid-drag check (§5.3): a corner or blind module must be its
+ * run's end member on its corner side, with a corner there, on a room wall. False for any other module.
+ */
+export function cornerModuleMisplaced(run: KitchenRun, members: readonly PlacedRunMember[], m: PlacedRunMember): boolean {
+  if (m.moduleType === null || !CORNER_TYPES.has(m.moduleType)) return false;
+  const side = cornerSide(m.moduleType, m.item)!;
+  return 'structureId' in run.wall || run.corners?.[side] === undefined || endOf(run, members, side) !== m;
+}
+
 type PartField = 'plinth' | 'cornice' | 'worktop';
-type PartReason = 'plinth-on-wall' | 'worktop-on-wall' | 'cornice-on-base' | 'unknown-finish';
+type PartReason = 'plinth-on-wall' | 'worktop-on-wall' | 'cornice-on-base' | 'not-applicable' | 'unknown-finish';
 
 /**
  * CV3-04 §6 `RUN_PART_INVALID` (S, M3): a plinth or worktop on a WALL run, a cornice on a BASE run, or a finish that is
  * not a **visible** option of the run's line (`frontFinish` for the plinth and the cornice, `worktop` for the worktop).
  * The finish checks run only with the line's reads known (`entry`: one line, `lineCarcassKnown`). The key names the id,
  * so a stored run keeping a now-hidden finish is a WARNING (the stored baseline has the key), a switch to another bad id
- * a BLOCK.
+ * a BLOCK. CV3-09 R10: a **storage** run (its line's kind, `storage`) has no worktop and no cornice at all: either one set
+ * on it is `not-applicable`.
  */
-function runPartIssues(run: KitchenRun, entry: TemplateCatalogEntry | undefined): Issue[] {
+function runPartIssues(run: KitchenRun, entry: TemplateCatalogEntry | undefined, storage: boolean): Issue[] {
   const issues: Issue[] = [];
   const push = (reason: PartReason, field: PartField, id: string) =>
     issues.push({
@@ -73,7 +88,8 @@ function runPartIssues(run: KitchenRun, entry: TemplateCatalogEntry | undefined)
   ];
   for (const [field, id, kind, allowed] of fields) {
     if (id === undefined) continue;
-    if (!allowed) push(field === 'cornice' ? 'cornice-on-base' : field === 'plinth' ? 'plinth-on-wall' : 'worktop-on-wall', field, id);
+    if (storage && field !== 'plinth') push('not-applicable', field, id);
+    else if (!allowed) push(field === 'cornice' ? 'cornice-on-base' : field === 'plinth' ? 'plinth-on-wall' : 'worktop-on-wall', field, id);
     else if (entry && !visible(kind, id)) push('unknown-finish', field, id);
   }
   return issues;
@@ -145,7 +161,11 @@ export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | n
     const entry = lines.size === 1 ? members.map((m) => templates?.get(m.item.productId)).find((e) => e?.lineCarcassKnown) : undefined;
     if (run.plinth && entry && Math.abs(run.plinth.height - runPlinthHeightOf(entry.lineCarcass)) > 1e-6)
       issues.push({ code: 'RUN_PLINTH_MISMATCH', itemIds: [], message: "The plinth height must be the line's plinth height.", details: { runId } });
-    issues.push(...runPartIssues(run, entry));
+    const storage = members.some((m) => {
+      const known = templates?.get(m.item.productId);
+      return known !== undefined && isStorageEntry(known);
+    });
+    issues.push(...runPartIssues(run, entry, storage));
 
     // Corners (I7): only on room walls, between runs of one kind, and at a fixed end only with no inset.
     for (const side of ['start', 'end'] as const) {
@@ -162,9 +182,7 @@ export function runStructuralIssues(scene: Scene, templates: TemplateCatalog | n
 
     // A corner or blind module must be its run's end module on its corner side, with a corner there (m14, O3).
     for (const m of members) {
-      if (m.moduleType === null || !CORNER_TYPES.has(m.moduleType)) continue;
-      const side = cornerSide(m.moduleType, m.item)!;
-      if (onFace || run.corners?.[side] === undefined || endOf(run, members, side) !== m)
+      if (cornerModuleMisplaced(run, members, m))
         issues.push({
           code: 'CORNER_MODULE_MISPLACED', itemIds: [m.item.id], message: 'A corner module must stand at a kitchen corner, facing it.',
           details: { runId },

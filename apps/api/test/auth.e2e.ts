@@ -133,10 +133,12 @@ describe('auth (FR-ACC-01/03/04/07/08/10)', () => {
   });
 
   it('vendor registration creates a PENDING vendor with a location, usable but not approved', async () => {
-    const v = await registerVendor(t);
+    const v = await registerVendor(t, undefined, { plan: 'application' });
     const me = await t.http().get('/api/v1/vendor/me').set(bearer(v.accessToken)).expect(200);
     expect(me.body.status).toBe('PENDING');
     expect(me.body.locations).toHaveLength(1);
-    expect(me.body.entitlements.plan.code).toBe('vendor_free');
+    // P7 (D3): an application, not a plan offer.
+    expect(me.body.entitlements.plan.code).toBe('vendor_application');
+    expect(me.body.entitlements.activeListings).toEqual({ used: 0, limit: 0 });
   });
 });

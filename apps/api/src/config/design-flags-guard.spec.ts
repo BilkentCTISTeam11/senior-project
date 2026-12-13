@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const REPO = join(__dirname, '../../../..');
 describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) => {
   const text = readFileSync(join(REPO, file), 'utf8');
-  it.each(['DESIGN_ZONES_ENABLED', 'DESIGN_WALLS_ENABLED', 'DESIGN_OPENINGS_ENABLED'])('%s is present and false', (flag) => {
+  it.each(['DESIGN_ZONES_ENABLED', 'DESIGN_WALLS_ENABLED', 'DESIGN_OPENINGS_ENABLED', 'DESIGN_WALL_OPENINGS_ENABLED'])('%s is present and false', (flag) => {
     const line = text.split('\n').find((l) => l.startsWith(`${flag}=`));
     expect(line).toBe(`${flag}=false`);
   });
@@ -19,5 +19,21 @@ describe.each(['.env.example', 'infra/.env.production.example'])('%s', (file) =>
   // LV-8k: the wall thickness flag is off in every example until the wall panel field ships.
   it('WALL_THICKNESS_ENABLED is present and false', () => {
     expect(text.split('\n').find((l) => l.startsWith('WALL_THICKNESS_ENABLED='))).toBe('WALL_THICKNESS_ENABLED=false');
+  });
+  // CV3-10: the wall treatments flag is off in every example until the owner round.
+  it('WALL_TREATMENTS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('WALL_TREATMENTS_ENABLED='))).toBe('WALL_TREATMENTS_ENABLED=false');
+  });
+  // S1-01: the saved cameras flag is off in every example until the owner turns it on.
+  it('SAVED_CAMERAS_ENABLED is present and false', () => {
+    expect(text.split('\n').find((l) => l.startsWith('SAVED_CAMERAS_ENABLED='))).toBe('SAVED_CAMERAS_ENABLED=false');
+  });
+});
+
+/** CV3-09a: the storage flag is documented and off in every example until the storage editor ships. */
+describe.each(['.env.example', 'infra/.env.production.example'])('%s (CV3-09a)', (file) => {
+  it('CUSTOM_STORAGE_ENABLED is present and false', () => {
+    const text = readFileSync(join(REPO, file), 'utf8');
+    expect(text.split('\n').find((l) => l.startsWith('CUSTOM_STORAGE_ENABLED='))).toBe('CUSTOM_STORAGE_ENABLED=false');
   });
 });

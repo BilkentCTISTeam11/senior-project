@@ -1,10 +1,32 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PlanAudience, type Prisma, Role, SubscriptionStatus } from '../generated/prisma/client';
+import { VENDOR_APPLICATION_PLAN } from '../bootstrap/plans';
+import { isPanelDemoVendorSlug } from '../common/demo-vendors';
+import { type AiMode, type CreditJob } from '../billing/catalogue';
+import { type CreditBalance, CreditsService, type RefundQuote, type ResolvedPlan } from '../billing/credits.service';
+import { assertSelfServePlan } from '../billing/plan-gate';
+import { ensureVendorScanGrants } from '../billing/vendor-scan-credits.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { utcMonth, withUserLock } from './user-lock';
+
+export { utcMonth } from './user-lock';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
 export type UserAction =
-  'room.create' | 'design.create' | 'design.place' | 'capture' | 'ai.propose' | 'ai.room.draft' | 'building.create';
+  'room.create' | 'design.create' | 'capture' | 'ai.room.draft' | 'building.create' | 'project.create' | 'client.create';
+
+/** S6 §4.5: which limit a QUOTA_EXCEEDED is about, so a client can word it (rooms, placements in one room, placements in all). */
+export type QuotaScope = 'room' | 'perRoom' | 'total';
+
+/**
+ * S6 §4.5: the placement limits of one design write: the plan's per-room and total limits and `others`, the SUM of
+ * `designs.placement_count` over the user's other live designs.
+ */
+export interface PlacementHeadroom {
+  perRoom: number | null;
+  total: number | null;
+  others: number;
+}
 export type VendorAction = 'listing.activate';
 
 export interface AiProposalContext {
@@ -13,12 +35,16 @@ export interface AiProposalContext {
   inputHash: string;
 }
 
+/** S6 §4.4: what a proposal is charged as (room_design for FULL_ROOM / PLACE_ONLY, product_suggestion for PICK_ONLY). */
+export interface AiProposalCharge {
+  job: CreditJob;
+  mode: AiMode;
+}
+
 // eslint-disable-next-line no-control-regex -- U+0000 is exactly what JSONB rejects
 const UNSAFE_JSONB_TEXT = /\u0000|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const jsonbSafe = (text: string): boolean => !UNSAFE_JSONB_TEXT.test(text);
 type PlanRow = NonNullable<Awaited<ReturnType<PrismaService['planDefinition']['findFirst']>>>;
-export const utcMonth = (date: Date): Date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
-const nextUtcMonth = (date: Date): Date => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
 
 export interface QuotaLine {
   used: number;
@@ -30,31 +56,96 @@ export interface UserEntitlements {
   rooms: QuotaLine;
   designs: QuotaLine;
   placementsPerDesign: QuotaLine;
+  /** S6 §4.5: placements across all of the user's live designs (SUM of `designs.placement_count`). */
+  placementsTotal: QuotaLine;
   captureEnabled: boolean;
   aiEnabled: boolean;
-  aiAllowanceRemaining: number;
+  /** S6 §4.3: the credit pool (plan bucket of this UTC month, promo, add-on). Zero for vendor and admin accounts. */
+  credits: CreditBalance;
+  /** S6 §4.1: the AI modes the user may choose explicitly (plan column). */
+  modes: string[];
   /** AI-12 F5: distinct AI proposals the user may start per UTC day (plan column, admin-editable). */
   aiDailyAttempts: number;
   /** AI-12 F5: the user's UTC-month AI spend ceiling in US cents (plan column, admin-editable). */
   aiMonthlyCostCapCents: number;
   variantsEnabled: boolean;
+  /** S7-03 (Işık-3): max lightmap atlas resolution (px) and stored bakes per design. */
+  bakeMaxResolution: number;
+  bakeMaxPerDesign: number;
+  /** PRO-V1-1: the plan's Pro tools flag (Pro and Studio). Not a professional badge: see ProfessionalService. */
+  proTools: boolean;
+}
+
+/**
+ * What a client sees of the entitlements: the hidden safety limits (`aiDailyAttempts`, `aiMonthlyCostCapCents`) stay
+ * server-side (S6 §4.3: never shown; no client reads them). Used by `GET /users/me`, the plan switch and the admin grant.
+ */
+export type PublicUserEntitlements = Omit<UserEntitlements, 'aiDailyAttempts' | 'aiMonthlyCostCapCents'>;
+export function publicEntitlements<T extends UserEntitlements>(ent: T): Omit<T, 'aiDailyAttempts' | 'aiMonthlyCostCapCents'> {
+  const { aiDailyAttempts: _attempts, aiMonthlyCostCapCents: _cap, ...rest } = ent;
+  return rest;
+}
+
+export interface UserPlanChange {
+  from: { id: string; code: string };
+  to: { id: string; code: string };
+  refundQuote: RefundQuote | null;
+}
+
+export interface VendorPlanChange {
+  from: { id: string; code: string };
+  to: { id: string; code: string };
 }
 
 export interface VendorEntitlements {
   plan: { id: string; code: string; name: string; period: string };
+  /** S4-01 §2: the panel shows no plan name or price (the panel demo store, in every environment). */
+  planHidden: boolean;
   activeListings: QuotaLine;
 }
 
+export class PlanChangeNotAllowedException extends ForbiddenException {
+  constructor() {
+    super({ code: 'PLAN_CHANGE_NOT_ALLOWED', message: 'This store cannot change its plan.' });
+  }
+}
+
 export class QuotaExceededException extends ForbiddenException {
-  constructor(action: string, line: QuotaLine) {
+  constructor(action: string, line: QuotaLine, scope?: QuotaScope) {
     super({
       code: 'QUOTA_EXCEEDED',
       action,
       used: line.used,
       limit: line.limit,
+      ...(scope ? { scope } : {}),
       message: 'Your current plan does not allow this. Compare plans to continue.',
     });
   }
+}
+
+/**
+ * S6 §4.5 grandfather rule, pure: a design write is refused only when it increases a count above its limit (`after > limit &&
+ * after > before`), first per room, then in total (`used` is the count after the write in that scope). `before` is the counted
+ * placements of the design as stored (0 for a new design), `after` what the write leaves. A design above a lowered limit stays
+ * savable while it does not grow.
+ */
+export function placementRefusal(h: PlacementHeadroom, before: number, after: number): QuotaExceededException | null {
+  if (after <= before) return null;
+  if (h.perRoom !== null && after > h.perRoom) return new QuotaExceededException('design.place', { used: after, limit: h.perRoom }, 'perRoom');
+  const total = h.others + after;
+  if (h.total !== null && total > h.total) return new QuotaExceededException('design.place', { used: total, limit: h.total }, 'total');
+  return null;
+}
+
+/**
+ * How many placements may still be added to a design that holds `current` and was stored with `before` (null = unlimited; never
+ * negative). The inverse of `placementRefusal`: each limit is lifted to `before` (grandfathered), so `current + left` is never refused.
+ */
+export function placementsLeft(h: PlacementHeadroom, before: number, current: number): number | null {
+  const perRoom = h.perRoom === null ? null : Math.max(h.perRoom, before) - current;
+  const total = h.total === null ? null : Math.max(h.total - h.others, before) - current;
+  const left = perRoom === null ? total : total === null ? perRoom : Math.min(perRoom, total);
+  return left === null ? null : Math.max(0, left);
 }
 
 export class FeatureNotInPlanException extends ForbiddenException {
@@ -69,7 +160,10 @@ export class FeatureNotInPlanException extends ForbiddenException {
 
 @Injectable()
 export class EntitlementsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly credits: CreditsService,
+  ) {}
 
   // ───────────────────────── end users ─────────────────────────
 
@@ -77,8 +171,9 @@ export class EntitlementsService {
     userId: string,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<UserEntitlements> {
-    // S-2: the common case is a plain read. The per-user lock (and its transaction) is only taken when a write may be
-    // needed: first initialisation of a legacy account, or an END_USER row whose allowance month has rolled over (or was reset to NULL).
+    // S-2: the common case is a plain read. The per-user lock (and its transaction) is only taken when a write is needed: the
+    // first initialisation of a legacy END_USER account without a subscription. S6: credits are ledger sums, so a new month
+    // needs no write (the allowance refresh and its compare-and-set are gone).
     const readOnly = await this.readOnlySubscription(userId, db);
     if (readOnly) return this.entitlementsOf(userId, readOnly, db);
     return this.withUserLock(userId, db, (tx) => this.forUserLocked(userId, tx));
@@ -90,42 +185,52 @@ export class EntitlementsService {
 
   private async entitlementsOf(
     userId: string,
-    sub: { plan: PlanRow; aiAllowanceRemaining: number },
+    sub: { plan: PlanRow; customer: boolean },
     db: Prisma.TransactionClient,
   ): Promise<UserEntitlements> {
-    const [rooms, designs] = await Promise.all([
-      this.countRoomUnits(userId, db),
-      db.design.count({ where: { userId, deletedAt: null } }),
-    ]);
     const plan = sub.plan;
+    const [rooms, designs, placements, credits] = await Promise.all([
+      this.countRooms(userId, db),
+      this.countDesignUnits(userId, db),
+      this.sumPlacements(userId, null, db),
+      this.credits.balanceFor(userId, sub.customer ? plan.monthlyCredits : null, db),
+    ]);
     return {
       plan: { id: plan.id, code: plan.code, name: plan.name, period: plan.period },
       rooms: { used: rooms, limit: plan.roomQuota },
       designs: { used: designs, limit: plan.designQuota },
       placementsPerDesign: { used: 0, limit: plan.placementQuota },
+      placementsTotal: { used: placements, limit: plan.placementTotalQuota },
       captureEnabled: plan.captureEnabled,
-      aiEnabled: plan.aiEnabled,
-      aiAllowanceRemaining: sub.aiAllowanceRemaining,
+      // Vendor and admin accounts can never spend: the AI pre-checks answer FEATURE_NOT_IN_PLAN, not CREDITS_EXHAUSTED.
+      aiEnabled: sub.customer && plan.aiEnabled,
+      credits,
+      modes: [...plan.modes],
       aiDailyAttempts: plan.aiDailyAttempts,
       aiMonthlyCostCapCents: plan.aiMonthlyCostCapCents,
       variantsEnabled: plan.variantsEnabled,
+      bakeMaxResolution: plan.bakeMaxResolution ?? 1024,
+      bakeMaxPerDesign: plan.bakeMaxPerDesign ?? 2,
+      // Vendor and admin accounts never get END_USER Pro tools, whatever plan row they resolve to.
+      proTools: sub.customer && plan.proTools,
     };
   }
 
-  /**
-   * Throws 403 with a machine-readable code when the action is not allowed.
-   * `count` is the number that would exist after the action (e.g. items in the design being saved).
-   */
+  async currentUserPlan(userId: string): Promise<{ code: string; name: string }> {
+    const { plan } = await this.credits.planOf(userId, this.prisma);
+    return { code: plan.code, name: plan.name };
+  }
+
+  /** Throws 403 with a machine-readable code when the action is not allowed (placements: `assertPlacements`). */
   async assertUser(
     userId: string,
     action: UserAction,
-    count?: number,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     const ent = await this.forUser(userId, db);
     switch (action) {
       case 'room.create':
-        this.check(action, { used: ent.rooms.used + 1, limit: ent.rooms.limit });
+        this.check(action, { used: ent.rooms.used + 1, limit: ent.rooms.limit }, 'room');
         return;
       case 'design.create':
         this.check(action, { used: ent.designs.used + 1, limit: ent.designs.limit });
@@ -136,14 +241,13 @@ export class EntitlementsService {
         this.check(action, { used: (await db.building.count({ where: { userId } })) + 1, limit: sub.plan.buildingQuota });
         return;
       }
-      case 'design.place':
-        this.check(action, { used: count ?? 0, limit: ent.placementsPerDesign.limit });
-        return;
       case 'capture':
         if (!ent.captureEnabled) throw new FeatureNotInPlanException(action);
         return;
-      case 'ai.propose':
-        this.assertAiPropose(ent);
+      // PRO-V1-2: client projects are a Pro tool. Only a create is gated: after a downgrade existing projects stay readable and editable.
+      case 'project.create':
+      case 'client.create':
+        if (!ent.proTools) throw new FeatureNotInPlanException(action);
         return;
       case 'ai.room.draft': {
         // AI-05: a draft needs a plan with AI enabled but never touches the proposal allowance. Non-customer accounts
@@ -156,16 +260,56 @@ export class EntitlementsService {
   }
 
   /**
-   * P3-quota §3: the room-create quota check inside the caller's transaction. Takes the user lock (held to commit, so two
-   * first-room creates of one user cannot both pass), counts the user's units and throws the same QUOTA_EXCEEDED as
-   * `assertUser('room.create')`. A create that adds a room to a home that already has a live room skips this call.
-   * Lock order across the API: home lock first, then this user lock.
+   * P3-quota §3 + S6 §4.5: the room-create quota check inside the caller's transaction, for `added` new rooms. Takes the user lock
+   * (held to commit, so two creates of one user cannot both pass), counts the user's live rooms (every room counts: a room of a
+   * multi-room home or of a building, an outdoor outline) and throws the same QUOTA_EXCEEDED (`scope: 'room'`) as
+   * `assertUser('room.create')`. Every room-creating path calls it. Lock order across the API: home lock first, then this user lock.
    */
-  async assertRoomCreate(userId: string, tx: Prisma.TransactionClient): Promise<void> {
+  async assertRoomCreate(userId: string, tx: Prisma.TransactionClient, added = 1): Promise<void> {
     await this.withUserLock(userId, tx, async (db) => {
       const sub = await this.activeSubscription(userId, db);
-      const used = await this.countRoomUnits(userId, db);
-      this.check('room.create', { used: used + 1, limit: sub.plan.roomQuota });
+      const used = await this.countRooms(userId, db);
+      this.check('room.create', { used: used + added, limit: sub.plan.roomQuota }, 'room');
+    });
+  }
+
+  /**
+   * S6 §4.5: the placement limits for a write of design `designId` (null for a design not stored yet). Not under the user lock: two
+   * concurrent saves may overshoot the total a little (accepted for a storage limit).
+   */
+  async placementHeadroom(userId: string, designId: string | null, db: Prisma.TransactionClient = this.prisma): Promise<PlacementHeadroom> {
+    const [{ plan }, others] = await Promise.all([this.credits.planOf(userId, db), this.sumPlacements(userId, designId, db)]);
+    return { perRoom: plan.placementQuota, total: plan.placementTotalQuota, others };
+  }
+
+  /**
+   * S6 §4.5: the placement check of a design write (save, AI proposal, shared copy, duplicate), grandfathered (`placementRefusal`):
+   * refused only when the write grows a count above its limit; a write that does not grow reads nothing (and returns null). Throws
+   * QUOTA_EXCEEDED with `scope` perRoom or total; returns the headroom it read, so a caller can re-check a changed count against it.
+   */
+  async assertPlacements(
+    userId: string,
+    designId: string | null,
+    counts: { before: number; after: number },
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<PlacementHeadroom | null> {
+    if (counts.after <= counts.before) return null;
+    const headroom = await this.placementHeadroom(userId, designId, db);
+    const refusal = placementRefusal(headroom, counts.before, counts.after);
+    if (refusal) throw refusal;
+    return headroom;
+  }
+
+  /**
+   * The standalone design create / duplicate quota check inside the caller's transaction, under the user lock (held to commit, so a standalone
+   * create, a duplicate and a home design set create of one user cannot all pass at the last unit). Same QUOTA_EXCEEDED as
+   * `assertUser('design.create')`, which takes no lock in its common (read-only) case. Lock order: home / space rows first, then this lock.
+   */
+  async assertDesignCreate(userId: string, tx: Prisma.TransactionClient): Promise<void> {
+    await this.withUserLock(userId, tx, async (db) => {
+      const sub = await this.activeSubscription(userId, db);
+      const used = await this.countDesignUnits(userId, db);
+      this.check('design.create', { used: used + 1, limit: sub.plan.designQuota });
     });
   }
 
@@ -183,14 +327,44 @@ export class EntitlementsService {
     });
   }
 
-  /** The `ai.propose` check on entitlements already read (AI-12 F5: the propose lease reuses one in-lease `forUser`). */
-  assertAiPropose(ent: UserEntitlements): void {
-    if (!ent.aiEnabled) throw new FeatureNotInPlanException('ai.propose');
-    if (ent.aiAllowanceRemaining <= 0) throw new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
+  /**
+   * P3-7 Rev 4: the quota check of creating a home design set, inside the caller's transaction, under the user lock (held to commit, so two
+   * creates of one user cannot both pass). Lock order across the API: home row (FOR NO KEY UPDATE), then this user lock, then the adopted designs.
+   * `inLock` runs under the user lock: the caller counts its per-home set cap, locks the standalone designs the new set adopts and returns how
+   * many it adopted. The set is one unit (a member design is no unit of its own) and every adopted standalone design stops being one, so the
+   * check is `used - adopted + 1 <= limit`: adopting at a full quota passes. Same QUOTA_EXCEEDED as `assertUser('design.create')`.
+   */
+  async assertDesignUnitCreate(userId: string, tx: Prisma.TransactionClient, inLock: () => Promise<number>): Promise<void> {
+    await this.withUserLock(userId, tx, async (db) => {
+      const adopted = await inLock();
+      const sub = await this.activeSubscription(userId, db);
+      const used = await this.countDesignUnits(userId, db);
+      this.check('design.create', { used: used - adopted + 1, limit: sub.plan.designQuota });
+    });
   }
 
-  /** FR-SUB-13: plan selection changes entitlements directly; no payment step (CON-02). */
-  async switchUserPlan(userId: string, planCode: string): Promise<UserEntitlements> {
+  /**
+   * The `ai.propose` check on entitlements already read (AI-12 F5: the propose lease reuses one in-lease `forUser`). S6: a plan
+   * with AI, then the credit gates of the job and mode (MODE_UNAVAILABLE, MODE_NOT_IN_PLAN, CREDITS_EXHAUSTED).
+   */
+  assertAiPropose(ent: UserEntitlements, charge: AiProposalCharge): void {
+    if (!ent.aiEnabled) throw new FeatureNotInPlanException('ai.propose');
+    this.credits.assertCanSpend(ent, charge.job, charge.mode);
+  }
+
+  /**
+   * FR-SUB-13: a plan switch changes entitlements directly (no payment step). S6 §4.9: who may pick which plan is the caller's
+   * gate (`POST /users/me/plan` takes the default free plan only, the admin route any END_USER plan); this method only switches.
+   * A switch never refills the month's plan credits: the balance is the new plan's monthly credits minus the PLAN-bucket spend
+   * of this UTC month across every subscription. `refundQuote` is the display-only figure for leaving the previous plan
+   * (unused plan credits plus any full future annual months; null for a free plan). `inTx` runs in the same transaction, under
+   * the user lock (the admin route writes its audit row there).
+   */
+  async switchUserPlan(
+    userId: string,
+    planCode: string,
+    inTx?: (tx: Prisma.TransactionClient, change: UserPlanChange) => Promise<void>,
+  ): Promise<UserEntitlements & { refundQuote: RefundQuote | null }> {
     const plan = await this.prisma.planDefinition.findUnique({ where: { code: planCode } });
     if (!plan || plan.audience !== PlanAudience.END_USER) {
       throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
@@ -199,20 +373,20 @@ export class EntitlementsService {
       const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
       // Unreachable through the customer-only route; a role error, not a misleading plan-gating one (N-8).
       if (user.role !== Role.END_USER) throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
-      // AI-12 F5 (M3): every END_USER plan refills per UTC month and a switch never grants a fresh full allowance:
-      // remaining is the new plan's allowance minus this month's receipts across ALL of the user's subscriptions.
-      const periodStart = utcMonth(new Date());
-      const remaining = await this.monthlyAllowanceRemaining(userId, periodStart, plan.aiAllowance, db);
+      // The quote is taken under the lock, before the switch: the plan being left and its unused credits this month.
+      const { plan: fromPlan, subscriptionId, subscriptionPeriod } = await this.credits.planOf(userId, db);
+      // Already on it: nothing is rewritten (no new subscription row, no audit, no quote).
+      if (subscriptionId && fromPlan.id === plan.id) return { ...(await this.forUserLocked(userId, db)), refundQuote: null };
+      const now = new Date();
+      const before = await this.credits.balanceFor(userId, fromPlan.monthlyCredits, db, now);
+      const refundQuote = this.credits.refundQuote(fromPlan, before.plan.remaining, subscriptionPeriod, now);
       await db.userSubscription.updateMany({
         where: { userId, status: SubscriptionStatus.ACTIVE },
         data: { status: SubscriptionStatus.CANCELLED },
       });
-      await db.userSubscription.create({
-        data: {
-          userId, planId: plan.id, aiAllowanceRemaining: remaining, aiAllowancePeriodStart: periodStart,
-        },
-      });
-      return this.forUserLocked(userId, db);
+      await db.userSubscription.create({ data: { userId, planId: plan.id } });
+      await inTx?.(db, { from: { id: fromPlan.id, code: fromPlan.code }, to: { id: plan.id, code: plan.code }, refundQuote });
+      return { ...(await this.forUserLocked(userId, db)), refundQuote };
     });
   }
 
@@ -226,11 +400,16 @@ export class EntitlementsService {
     return receipt;
   }
 
-  /** Charge a complete, validated proposal, never an individual provider call or editor acceptance. */
+  /**
+   * Charge a complete, validated proposal, never an individual provider call or editor acceptance. S6 §4.4: the credit charge
+   * (`proposal:<requestKey>`, the job and mode's price) and the receipt are written in one transaction under the user lock; the
+   * receipt stays the replay guard and records what was charged. A stored receipt replays without charging.
+   */
   async consumeAiProposal(
     userId: string,
     context: AiProposalContext,
     proposal: Prisma.InputJsonObject,
+    charge: AiProposalCharge,
     db: Prisma.TransactionClient = this.prisma,
   ) {
     this.validateProposalContext(context);
@@ -262,20 +441,20 @@ export class EntitlementsService {
         if (existing.inputHash !== context.inputHash) this.idempotencyConflict();
         return existing;
       }
-      const subscription = await this.activeSubscription(userId, tx, finalizedAt);
-      if (!subscription.plan.aiEnabled || !('id' in subscription)) throw new FeatureNotInPlanException('ai.propose');
-      const consumed = await tx.userSubscription.updateMany({
-        where: { id: subscription.id, userId, status: SubscriptionStatus.ACTIVE, aiAllowanceRemaining: { gt: 0 } },
-        data: { aiAllowanceRemaining: { decrement: 1 } },
-      });
-      if (consumed.count !== 1) throw new QuotaExceededException('ai.propose', { used: 0, limit: 0 });
+      const subscription = await this.activeSubscription(userId, tx);
+      if (!subscription.customer || !subscription.plan.aiEnabled || !subscription.subscriptionId) throw new FeatureNotInPlanException('ai.propose');
+      // Throws MODE_NOT_IN_PLAN / CREDITS_EXHAUSTED when a plan switch or an admin edit happened mid-run: nothing is stored.
+      const { operation } = await this.credits.spend(userId, { ...charge, operationKey: `proposal:${context.requestKey}` }, tx);
       return tx.aiProposalReceipt.create({
         data: {
           userId, requestKey: context.requestKey, inputHash: context.inputHash,
-          subscriptionId: subscription.id,
-          allowancePeriodStart: subscription.aiAllowancePeriodStart ?? utcMonth(finalizedAt),
+          subscriptionId: subscription.subscriptionId,
+          allowancePeriodStart: utcMonth(finalizedAt),
           createdAt: finalizedAt,
           proposalJson: snapshot,
+          credits: operation.cost,
+          aiMode: operation.mode,
+          operationId: operation.id,
         },
       });
     });
@@ -298,6 +477,7 @@ export class EntitlementsService {
         name: vendor.plan.name,
         period: vendor.plan.period,
       },
+      planHidden: isPanelDemoVendorSlug(vendor.slug),
       activeListings: { used: active, limit: vendor.plan.listingQuota },
     };
   }
@@ -313,134 +493,116 @@ export class EntitlementsService {
     }
   }
 
-  async switchVendorPlan(vendorId: string, planCode: string): Promise<VendorEntitlements> {
-    const plan = await this.prisma.planDefinition.findUnique({ where: { code: planCode } });
-    if (!plan || plan.audience !== PlanAudience.VENDOR) {
-      throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
-    }
-    await this.prisma.vendorProfile.update({ where: { id: vendorId }, data: { planId: plan.id } });
+  /**
+   * `by: 'self'` (the vendor's own `POST /vendor/me/plan`): an applicant cannot pick a plan, a hidden plan is never offered and
+   * a paid plan is admin-only while payments are off (S6 §4.9, `assertSelfServePlan`). `by: 'admin'` (`POST
+   * /admin/vendors/:id/plan`) may assign any VENDOR plan, including to an applicant; `inTx` runs in the switch's transaction
+   * (the admin route writes its audit row there).
+   */
+  async switchVendorPlan(
+    vendorId: string,
+    planCode: string,
+    options: { by?: 'self' | 'admin'; inTx?: (tx: Prisma.TransactionClient, change: VendorPlanChange) => Promise<void> } = {},
+  ): Promise<VendorEntitlements> {
+    const by = options.by ?? 'self';
+    await this.prisma.$transaction(async (tx) => {
+      // The row lock makes the audited `from` the plan this write replaces.
+      await tx.$queryRaw`SELECT id FROM vendor_profiles WHERE id = ${vendorId} FOR NO KEY UPDATE`;
+      const current = await tx.vendorProfile.findUniqueOrThrow({
+        where: { id: vendorId },
+        select: { planId: true, slug: true, plan: { select: { id: true, code: true } } },
+      });
+      if (isPanelDemoVendorSlug(current.slug)) throw new PlanChangeNotAllowedException();
+      const plan = await tx.planDefinition.findUnique({ where: { code: planCode } });
+      if (!plan || plan.audience !== PlanAudience.VENDOR) {
+        throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
+      }
+      if (current.planId === plan.id) return;
+      if (by === 'self') {
+        // P7 (D3): an applicant cannot pick a plan itself (no plan is promised before the listing terms exist), and a plan
+        // that is not public (the platform plan, the application plan) is never self-service.
+        if (current.plan.code === VENDOR_APPLICATION_PLAN)
+          throw new ForbiddenException({ code: 'PLAN_APPLICATION_PENDING', message: 'Listing terms will be announced separately.' });
+        if (!plan.isPublic) throw new ForbiddenException({ code: 'PLAN_UNKNOWN', message: 'Unknown plan.' });
+        assertSelfServePlan(plan);
+      }
+      // S6-5: grant the old plan's missing scan-credit months first (at its rate), then restart the plan month.
+      const switchedAt = new Date();
+      await ensureVendorScanGrants(tx, vendorId, switchedAt);
+      await tx.vendorProfile.update({ where: { id: vendorId }, data: { planId: plan.id, planStartedAt: switchedAt } });
+      await options.inTx?.(tx, { from: { id: current.plan.id, code: current.plan.code }, to: { id: plan.id, code: plan.code } });
+    });
     return this.forVendor(vendorId);
   }
 
   // ───────────────────────── internals ─────────────────────────
 
-  private check(action: string, line: QuotaLine): void {
+  private check(action: string, line: QuotaLine, scope?: QuotaScope): void {
     if (line.limit !== null && line.used > line.limit)
-      throw new QuotaExceededException(action, line);
+      throw new QuotaExceededException(action, line, scope);
   }
 
   /**
-   * P3-quota §2 + P3-8a §8: `rooms.used` counts units, not rooms: the distinct buildings that hold a home with a live room of
-   * the user (a building counts as one unit), the distinct homes outside any building that hold a live room, plus every
-   * live room without a home space (legacy rows). A soft-deleted home's unit row stays but its rooms are deleted, so it adds
-   * nothing. User-owned rooms are never templates (templates have no owner), the filter is kept for safety. Uses
-   * rooms_user_id_idx, the unique home_spaces.room_id and the primary key of building_units.
+   * S6 §4.5 ("each room of a villa counts as one room"): `rooms.used` is the user's live, non-template rooms, with no building or
+   * home collapsing (an outdoor outline is a room too). User-owned rooms are never templates (templates have no owner), the filter
+   * is kept for safety. Uses rooms_user_id_idx.
    */
-  private async countRoomUnits(userId: string, db: Prisma.TransactionClient): Promise<number> {
+  private async countRooms(userId: string, db: Prisma.TransactionClient): Promise<number> {
+    return db.room.count({ where: { userId, deletedAt: null, isTemplate: false } });
+  }
+
+  /**
+   * S6 §4.5: the SUM of `designs.placement_count` over the user's live designs (standalone and set members), leaving out the designs
+   * of a deleted home (as the design units do) and `exceptId`. Uses designs_user_id_idx.
+   */
+  private async sumPlacements(userId: string, exceptId: string | null, db: Prisma.TransactionClient): Promise<number> {
     const [row] = await db.$queryRaw<{ n: number }[]>`
-      SELECT count(DISTINCT COALESCE(bu.building_id, s.home_id, r.id))::int AS n
-        FROM rooms r LEFT JOIN home_spaces s ON s.room_id = r.id
-                     LEFT JOIN building_units bu ON bu.home_id = s.home_id
-       WHERE r.user_id = ${userId} AND r.deleted_at IS NULL AND r.is_template = false`;
+      SELECT COALESCE(SUM(d.placement_count), 0)::int AS n
+        FROM designs d LEFT JOIN homes h ON h.id = d.home_id
+       WHERE d.user_id = ${userId} AND d.deleted_at IS NULL AND (h.id IS NULL OR h.deleted_at IS NULL)
+         AND (${exceptId}::text IS NULL OR d.id <> ${exceptId})`;
     return row?.n ?? 0;
   }
 
-  private async activeSubscription(userId: string, db: Prisma.TransactionClient, now = new Date(), attempt = 0): Promise<
-    | NonNullable<Awaited<ReturnType<typeof this.findActive>>>
-    | { plan: PlanRow; aiAllowanceRemaining: number }
-  > {
-    const sub = await this.findActive(userId, db);
-    if (sub) {
-      const periodStart = utcMonth(now);
-      if (sub.plan.audience === PlanAudience.END_USER && sub.aiAllowancePeriodStart?.getTime() !== periodStart.getTime()) {
-        const aiAllowanceRemaining = await this.monthlyAllowanceRemaining(userId, periodStart, sub.plan.aiAllowance, db);
-        // AI-12 F5 review: compare-and-set on the period start that was read. An admin allowance edit resets it to NULL
-        // outside the user lock; if that happened meanwhile, this refresh (computed from the old allowance) must not
-        // overwrite it, so re-read and recompute instead.
-        const claimed = await db.userSubscription.updateMany({
-          where: { id: sub.id, status: SubscriptionStatus.ACTIVE, aiAllowancePeriodStart: sub.aiAllowancePeriodStart },
-          data: { aiAllowanceRemaining, aiAllowancePeriodStart: periodStart },
-        });
-        if (claimed.count === 0) {
-          if (attempt >= 3) throw new ConflictException({ code: 'AI_ALLOWANCE_BUSY', message: 'The AI allowance changed meanwhile; try again.' });
-          return this.activeSubscription(userId, db, now, attempt + 1);
-        }
-        return { ...sub, aiAllowanceRemaining, aiAllowancePeriodStart: periodStart };
-      }
-      return sub;
-    }
-    // Legacy accounts without a subscription fall back to the default end-user plan.
-    const plan = await this.defaultEndUserPlan(db);
-    // Vendor and admin accounts have no customer side: report the default limits (GET /users/me keeps its shape) but
-    // never subscribe them to an end-user plan. Their customer routes answer 403 before any quota is checked.
-    const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
-    if (user.role !== Role.END_USER) return { plan, aiAllowanceRemaining: 0 };
-    const periodStart = utcMonth(now);
-    return db.userSubscription.create({
-      data: {
-        userId, planId: plan.id,
-        aiAllowanceRemaining: await this.monthlyAllowanceRemaining(userId, periodStart, plan.aiAllowance, db),
-        aiAllowancePeriodStart: periodStart,
-      },
-      include: { plan: true },
-    });
-  }
-
-  private findActive(userId: string, db: Prisma.TransactionClient) {
-    return db.userSubscription.findFirst({
-      where: { userId, status: SubscriptionStatus.ACTIVE },
-      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-      include: { plan: true },
-    });
-  }
-
-  /** Lock-free read for the common path; null means "initialise or refresh under the lock". */
-  private async readOnlySubscription(userId: string, db: Prisma.TransactionClient, now = new Date()) {
-    const sub = await db.userSubscription.findFirst({
-      where: { userId, status: SubscriptionStatus.ACTIVE },
-      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-      include: { plan: true },
-    });
-    if (sub) {
-      const stale = sub.plan.audience === PlanAudience.END_USER && sub.aiAllowancePeriodStart?.getTime() !== utcMonth(now).getTime();
-      return stale ? null : sub;
-    }
-    // Vendor/admin accounts never get a row: answer with the default limits, no write and no lock.
-    const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true } });
-    if (user.role === Role.END_USER) return null;
-    const plan = await this.defaultEndUserPlan(db);
-    return { plan, aiAllowanceRemaining: 0 };
-  }
-
-  private defaultEndUserPlan(db: Prisma.TransactionClient) {
-    return db.planDefinition.findFirstOrThrow({
-      where: { audience: PlanAudience.END_USER, isDefault: true },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    });
+  /**
+   * P3-7 Rev 4: `designs.used` counts units: every live design that is not a member of a set, plus every live set of a live home (a set is
+   * one unit with or without members; a member design adds nothing, and neither does a set of a deleted home).
+   */
+  private async countDesignUnits(userId: string, db: Prisma.TransactionClient): Promise<number> {
+    const [standalone, sets] = await Promise.all([
+      db.design.count({ where: { userId, deletedAt: null, homeDesignId: null } }),
+      db.homeDesign.count({ where: { userId, deletedAt: null, home: { deletedAt: null } } }),
+    ]);
+    return standalone + sets;
   }
 
   /**
-   * `allowance` is the plan row's `aiAllowance` (admin-editable, per UTC month for every END_USER plan), never a constant.
-   * Receipts are counted by user, so across every subscription the user had this month (AI-12 F5, M3).
+   * The plan the user is on (one resolution for entitlements and credits: `CreditsService.planOf`), with a subscription
+   * created on the default plan for a legacy END_USER account without one (call under the user lock). Vendor and admin
+   * accounts have no customer side: they read the default limits (GET /users/me keeps its shape) and are never subscribed.
    */
-  private async monthlyAllowanceRemaining(
-    userId: string, periodStart: Date, allowance: number, db: Prisma.TransactionClient,
-  ): Promise<number> {
-    const used = await db.aiProposalReceipt.count({
-      where: { userId, createdAt: { gte: periodStart, lt: nextUtcMonth(periodStart) } },
-    });
-    return Math.max(0, allowance - used);
+  private async activeSubscription(userId: string, db: Prisma.TransactionClient): Promise<ResolvedPlan> {
+    const resolved = await this.credits.planOf(userId, db);
+    if (!resolved.customer || resolved.subscriptionId) return resolved;
+    const created = await db.userSubscription.create({ data: { userId, planId: resolved.plan.id } });
+    return {
+      ...resolved,
+      subscriptionId: created.id,
+      subscriptionPeriod: { startedAt: created.startedAt, expiresAt: created.expiresAt },
+    };
   }
 
-  private async withUserLock<T>(
+  /** Lock-free read for the common path; null means "initialise under the lock" (a legacy END_USER without a subscription). */
+  private async readOnlySubscription(userId: string, db: Prisma.TransactionClient): Promise<ResolvedPlan | null> {
+    const resolved = await this.credits.planOf(userId, db);
+    return resolved.customer && !resolved.subscriptionId ? null : resolved;
+  }
+
+  /** See `entitlements/user-lock.ts` for the lock and the lock order across the API. */
+  private withUserLock<T>(
     userId: string, db: Prisma.TransactionClient, action: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    if (db === this.prisma) return this.prisma.$transaction((tx) => this.withUserLock(userId, tx, action));
-    // NO KEY UPDATE still serialises every locker (they conflict with each other) but, unlike FOR UPDATE, does not
-    // conflict with the FOR KEY SHARE that any FK insert referencing users takes: no blocked inserts and no
-    // KEY SHARE -> UPDATE upgrade deadlock when a caller transaction already inserted a user-referencing row (S-1).
-    await db.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
-    return action(db);
+    return withUserLock(this.prisma, userId, db, action);
   }
 
   private validateProposalContext(context: AiProposalContext): void {

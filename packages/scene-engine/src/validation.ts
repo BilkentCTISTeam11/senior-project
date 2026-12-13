@@ -21,7 +21,7 @@ import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, sli
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
 import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
-import { softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
+import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
   isCeilingRecessGuest,
@@ -79,6 +79,9 @@ import { compositionReport, structuralCompositionIssues, type ModularBaseline, t
 import { deriveRuns } from './runs/layout';
 import { RUN_GEOMETRIC_CODES, runIssues } from './runs/issues';
 import { runParts, type RunPartsResult } from './runs/parts';
+import { storageFrontIssues } from './storage/front';
+import { shelfCellKey, shelfSupport, type ShelfHost } from './storage/cells';
+import { storageShelfHost } from './storage/shelfHost';
 import { itemWallSegment } from './runs/walls';
 import type { RunsLayout } from './runs/types';
 
@@ -332,6 +335,8 @@ export type IssueCode =
   | 'RUN_PART_INVALID'
   | 'WORKTOP_CUTOUT_UNCUT'
   | 'WORKTOP_CORNER_OPEN'
+  // CV3-09 storage run fronts (storage/front.ts)
+  | 'STORAGE_FRONT_BLOCKED'
   // MOD-1a modular compositions (compositions.ts)
   | 'COMPOSITION_UNKNOWN'
   | 'COMPOSITION_DUPLICATE_ID'
@@ -1014,6 +1019,48 @@ export function runGeometryBaselineOf(
   return keys;
 }
 
+/**
+ * MOD-9b: the per-item room checks (`itemIssues`: boundary, opening frame, structure, door swing, …) of the named items
+ * only, with the context `validateScene` builds for this scene (no runs, no floor-pair or walkway pass). The storage
+ * orient-to-wall search (`orientedStorageSpot`) uses it to skip a wall stretch where a member would hit an opening frame
+ * or a door swing, so it judges exactly as validation does. Items without dims are skipped.
+ */
+export function itemRoomIssues(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  itemIds: Iterable<string>,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): PlacementIssue[] {
+  return itemRoomChecker(room, scene, products, options)(scene, itemIds);
+}
+
+/**
+ * MOD-9b: {@link itemRoomIssues} for many candidate poses of the same items: the room context (walls, door arcs, opening
+ * frames, structures) is built once from `scene`, and each call checks the named items of the scene it is given (the same
+ * scene with those items moved). The room must not change between calls.
+ */
+export function itemRoomChecker(
+  room: RoomDocument,
+  scene: SceneDocument,
+  products: ReadonlyMap<string, ProductDims>,
+  options: Pick<ValidationOptions, 'walkwayWidth' | 'wallTolerance'> = {},
+): (scene: SceneDocument, itemIds: Iterable<string>) => PlacementIssue[] {
+  const polygon = ensureCounterClockwise(room.floorPolygon);
+  const base = itemCheckContext(room, scene, polygon, { ...DEFAULTS, ...options }, undefined, products);
+  return (current, itemIds) => {
+    const ids = new Set(itemIds);
+    const ctx = { ...base, scene: current };
+    const issues: PlacementIssue[] = [];
+    for (const item of current.items) {
+      if (!ids.has(item.id)) continue;
+      const p = placedEntryOf(item, products, polygon);
+      if (p) issues.push(...itemIssues(p, ctx));
+    }
+    return issues;
+  };
+}
+
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /**
@@ -1161,6 +1208,12 @@ export function validateScene(
   /** Items with a vertical issue: the headroom warnings below do not pile onto them. */
   const verticalIssueIds = new Set<string>();
 
+  // CV3-09s: the shelf host of each storage host, built once (its derived pose, the editor's layout).
+  const shelfHosts = new Map<string, ShelfHost | null>();
+  const shelfHostFor = (host: PlacedEntry): ShelfHost | null => {
+    if (!shelfHosts.has(host.id)) shelfHosts.set(host.id, storageShelfHost(host.item, templates, polygon));
+    return shelfHosts.get(host.id)!;
+  };
   const recessed: { id: string; hostId: string; corners: Vec2[] }[] = [];
   const seenItemIds = new Set<string>();
   for (const p of placed) {
@@ -1209,7 +1262,29 @@ export function validateScene(
         const saved = opt.previousSurfaceBindings?.get(p.id);
         const sameBinding = saved?.productId === p.item.productId &&
           saved.parentItemId === host.id && saved.hostProductId === host.item.productId;
-        if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
+        if (p.item.shelf) {
+          // CV3-09s §3.4: a shelf guest stands on a cell of a storage module, judged by `shelfSupport` against the host's layout
+          // (its derived pose). Without a template catalogue the cells are unknown: no shelf judgement (as the other template rules).
+          if (templates) {
+            const shelfHost = shelfHostFor(host);
+            if (!shelfHost) block('shelf-invalid');
+            else {
+              if (!hostCarriesGuest(host.dims, p.dims)) {
+                if (sameBinding) issues.push({
+                  code: 'SURFACE_HOST_NO_LONGER_ALLOWED', severity: 'WARNING', itemIds: [p.id, host.id],
+                  message: 'The saved supporting surface no longer accepts new items.',
+                });
+                else block('host-disabled');
+              }
+              const y = p.item.position.y;
+              const support = shelfSupport(shelfHost, p.item.shelf, p.fp, p.dims.height, {
+                recessed: isRecessGuest(p.dims), ...(Number.isFinite(y) ? { baseY: y } : {}),
+              });
+              if (!support.supported) block(support.reason);
+              else if (!Number.isFinite(y)) block('base-height');
+            }
+          }
+        } else if (isRecessGuest(p.dims) && p.dims.recessShape === 'CIRCLE') {
           // CV2-04g: a CIRCLE flange only recesses into the ceiling; on a surface it is a loud shape BLOCK, never a cutout.
           block('recess-shape');
         } else if (isRecessGuest(p.dims)) {
@@ -1236,7 +1311,8 @@ export function validateScene(
           // A request that cannot be honoured (invalid depth/shape/no current asset) never degrades silently.
           if (p.dims.recessPlacementReason) block(p.dims.recessPlacementReason);
           // Task 63: a soft host (sofa, bed) accepts only its listed guest categories, at the seat plane.
-          const carries = host.dims.carriesItems === true;
+          // 66-D: a bedding guest is never carried through `carriesItems`; only the soft-host list admits it.
+          const carries = hostCarriesGuest(host.dims, p.dims);
           const seatFraction = carries ? null : softSeatFraction(host.dims, host.anchor, p.dims);
           if (!carries && seatFraction === null) {
             if (sameBinding) issues.push({
@@ -1264,6 +1340,12 @@ export function validateScene(
       }
     }
 
+    // CV3-09s §3.4: `shelf` belongs to a SURFACE guest only, never with a `host`, a `slot` or a `runId`.
+    if (p.item.shelf && (p.anchor !== 'SURFACE' || p.item.host !== undefined || p.item.slot !== undefined || p.item.runId !== undefined))
+      issues.push({
+        code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [p.id],
+        message: 'This item needs a valid supporting surface.', details: { reason: 'shelf-invalid' },
+      });
     // CV2-04g: a ceiling item whose product resolves a recess depth must be a circular SPOT (the rest is in `ceilingRecessIssues`).
     if (ceilingRecessShapeMismatch(p))
       issues.push({
@@ -1325,6 +1407,8 @@ export function validateScene(
   for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
     const a = guests[i]!, b = guests[j]!;
     if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
+    // CV3-09s §3.4: guests on different levels of one host (the top, or two shelf cells) never overlap.
+    if (levelKey(a.item) !== levelKey(b.item)) continue;
     const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
     if (ra && rb) {
       // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
@@ -1332,7 +1416,7 @@ export function validateScene(
       if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
         issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
           message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
-    } else if (convexPolygonsOverlap(a.corners, b.corners))
+    } else if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims))
       issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
         message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
   }
@@ -1549,7 +1633,9 @@ export function validateScene(
   issues.push(...paramSpecIssues(scene, products, opt.previousItemParams));
   issues.push(...customFurnitureIssues(scene, opt.previousCustomFurniture, templates));
   // §6.3 step 7: the geometric (G) and warning (W) run issues come after the structural ones.
-  issues.push(...runIssues(layout));
+  issues.push(...runIssues(layout, scene, products, room));
+  // CV3-09 §4.8: a storage door or drawer that cannot open (static geometry; never the editor's open state).
+  if (layout.runs.size) issues.push(...storageFrontIssues(room, scene, layout, templates, products));
   // CV3-04 §6: the run-part warnings, from the same `runParts` call the renderer uses. Review mn4: a caller that already
   // holds the result for this scene (the editor's `runPartsFor` selector, 04c) passes it instead of computing it again.
   if (layout.runs.size) issues.push(...(opt.runParts ?? runParts(room, scene, layout, templates, products)).issues);
@@ -1839,4 +1925,9 @@ function projectAlongWall(x: number, z: number, wall: WallSegment): number {
 
 function label(anchor: AnchorType): string {
   return { FLOOR: 'floor', WALL: 'wall', CEILING: 'ceiling', SURFACE: 'surface' }[anchor];
+}
+
+/** CV3-09s §3.4: the level a SURFACE guest stands on: `top`, or its shelf cell key (`b2z1:0`). */
+function levelKey(item: Pick<PlacedItem, 'shelf'>): string {
+  return item.shelf ? shelfCellKey(item.shelf) : 'top';
 }

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { parsePlanCatalogue, type PlanCatalogue } from '@keyif/api-client';
 import { api, type TokenPair } from '../api/client';
 import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
@@ -16,10 +17,26 @@ export interface UserEntitlements {
   rooms: QuotaLine;
   designs: QuotaLine;
   placementsPerDesign: QuotaLine;
+  /** S6: placements across all designs (the limit; `used` is counted from S6-3 on). */
+  placementsTotal?: QuotaLine;
   captureEnabled: boolean;
   aiEnabled: boolean;
-  aiAllowanceRemaining: number;
+  /** S6: the credit pool (plan bucket of this UTC month, promo, add-on). */
+  credits: CreditBalance;
+  /** S6: AI modes the user may choose explicitly. */
+  modes: string[];
   variantsEnabled: boolean;
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
+  /** PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge. */
+  proTools?: boolean;
+}
+
+export interface CreditBalance {
+  plan: { limit: number; used: number; remaining: number; periodStart: string; periodEnd: string };
+  promo: number;
+  addon: number;
+  total: number;
 }
 
 export interface Me {
@@ -32,6 +49,8 @@ export interface Me {
   locale: string;
   createdAt: string;
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
+  /** PRO-V1-1: an admin-approved professional profile (the badge); a plan never sets it. Optional for older API builds. */
+  verifiedProfessional?: boolean;
   entitlements: UserEntitlements;
   consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion?: number | null }[];
   /** The OBJECT_CAPTURE policy as the server applies it (OC-08 part 4). Absent from a server older than this page. */
@@ -43,24 +62,28 @@ export interface Me {
   };
 }
 
+/** S6 §4.8: one public END_USER plan of `GET /plans` (a whitelisted field set; vendor plans are never public). */
 export interface PlanDefinition {
-  id: string;
-  audience: 'VENDOR' | 'END_USER';
   code: string;
   name: string;
   period: 'NONE' | 'MONTHLY' | 'ANNUAL';
+  /** Fixed TL price of the period. */
   price: number;
   currency: string;
-  listingQuota: number | null;
+  priceUsdCents: number | null;
+  monthlyCredits: number;
   roomQuota: number | null;
-  designQuota: number | null;
   placementQuota: number | null;
+  placementTotalQuota: number | null;
   captureEnabled: boolean;
-  aiEnabled: boolean;
-  aiAllowance: number;
-  variantsEnabled: boolean;
+  modes: string[];
+  bakeMaxResolution?: number;
+  bakeMaxPerDesign?: number;
   isDefault: boolean;
+  sortOrder: number;
 }
+
+export type PlanList = PlanCatalogue;
 
 export const meQueryKey = ['me'] as const;
 
@@ -74,10 +97,11 @@ export function useMe(enabled = true) {
   });
 }
 
-export function usePlans(audience: 'END_USER' | 'VENDOR') {
+/** The public END_USER plans (S6: vendor plans are never public; their screens read `GET /vendor/plan`). */
+export function usePlanCatalogue() {
   return useQuery({
-    queryKey: ['plans', audience],
-    queryFn: () => api<PlanDefinition[]>(`/plans?audience=${audience}`, { anonymous: true }),
+    queryKey: ['plans', 'END_USER'],
+    queryFn: () => api<PlanList>('/plans?audience=END_USER', { anonymous: true }).then(parsePlanCatalogue),
     staleTime: 5 * 60_000,
   });
 }
@@ -136,6 +160,14 @@ export function useDeleteAccount() {
   return useMutation({
     mutationFn: (vars: { password: string }) =>
       api<{ status: 'scheduled'; hardDeleteAt: string; purge: 'done' | 'pending' }>('/users/me/delete', { method: 'POST', body: vars }),
+  });
+}
+
+export function useWithdrawCaptureConsent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>('/users/me/consents/capture/withdraw', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meQueryKey }),
   });
 }
 

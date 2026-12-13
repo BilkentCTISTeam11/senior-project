@@ -9,6 +9,7 @@ import { selectRunParts, useEditorStore } from '../editor.store';
 import { RunPartsLayer } from './RunPartsLayer';
 import { configuredModulePlan, ConfiguredItemMesh } from './ConfiguredItemMesh';
 import { PlacedItemMesh } from './PlacedItemMesh';
+import { RECESS_PROGRAM_KEY } from './recessMaterials';
 import { shellFade } from './shellFade';
 import { lineCatalog, lineProducts, PERF_PARTITION_ROOM, PERF_ROOM, PERF_RUNS_ROOM, perfPartitionScene, perfRunsScene, perfScene, productIdOf } from './cabinetTestKit';
 
@@ -167,9 +168,10 @@ describe('CV3-03 §10 perf scene with real runs', () => {
     const parts = runPartMeshes();
     const draws = modules.meshes + parts.length;
     const tris = modules.tris + parts.reduce((sum, mesh) => sum + triangles(mesh), 0);
-    // Every module still draws its carcass (the dishwasher door, whose only carcass parts were its zones, loses that
-    // mesh); the run members draw no plinth or worktop of their own.
-    expect(modules.meshes).toBe(baseline.meshes - 1);
+    // Every module still draws its carcass, except two whose only carcass parts were their zones and so lose that mesh:
+    // the dishwasher door, and (D13/R12) the end panel, whose panel is now in the front finish and whose standalone
+    // carcass was only its worktop stub. The run members draw no plinth or worktop of their own.
+    expect(modules.meshes).toBe(baseline.meshes - 2);
     expect(modules.tris).toBeLessThan(baseline.tris);
     expect(modules.meshes).toBeLessThanOrEqual(100);
     // 3 base runs × (worktop + plinth) + 3 wall runs × cornice.
@@ -484,7 +486,8 @@ describe('ConfiguredItemMesh (CV3-02 §9)', () => {
         </group>
       </>,
     );
-    const hooked = (material: Material) => Object.prototype.hasOwnProperty.call(material, 'onBeforeCompile');
+    // The cabinet materials carry the edge-band hook (09r-2) from the start, so the recess hook is told by its program cache key.
+    const hooked = (material: Material) => material.customProgramCacheKey().includes(RECESS_PROGRAM_KEY);
     const hostMeshes = slotMeshes(sceneRoot().getObjectByName('host')!);
     const otherMeshes = slotMeshes(sceneRoot().getObjectByName('other')!);
     expect(hostMeshes.length).toBeGreaterThan(0);

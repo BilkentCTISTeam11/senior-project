@@ -88,13 +88,14 @@ async function openAndPropose(page: Page, designId: string) {
   await page.goto(`/editor/${designId}`);
   await expect(page.getByTestId('editor')).toBeVisible();
   await page.getByTestId('ai-fab').click();
-  await expect(page.getByTestId('editor-sheet-panel')).toBeVisible();
+  await page.getByRole('button', { name: 'Odayı AI ile tasarla', exact: false }).first().click();
+  await expect(page.getByRole('dialog', { name: /Renoda AI/i })).toBeVisible();
   await page.getByLabel(/Odanı anlat/).fill('Sade ve sıcak bir oturma odası');
   await page.getByLabel(/En çok/).fill('60000');
   await page.getByTestId('ai-submit').click();
 }
 
-test('the rail button opens the form; the sheet is modal while the form is shown', async ({ page }) => {
+test('the single AI rail button opens Home and its design action opens the form', async ({ page }) => {
   test.setTimeout(90_000);
   const { designId, roomId } = await setup(page);
   await mockAi(page, designId, roomId);
@@ -102,7 +103,8 @@ test('the rail button opens the form; the sheet is modal while the form is shown
   await expect(page.getByTestId('editor')).toBeVisible();
   await expect(page.getByTestId('ai-fab')).toBeVisible();
   await page.getByTestId('ai-fab').click();
-  await expect(page.getByTestId('editor-sheet-panel')).toBeVisible();
+  await page.getByRole('button', { name: 'Odayı AI ile tasarla', exact: false }).first().click();
+  await expect(page.getByRole('dialog', { name: /Renoda AI/i })).toBeVisible();
   await expect(page.getByTestId('ai-allowance')).toContainText('Bu ay kalan öneri hakkı');
   await expect(page.getByTestId('ai-submit')).toBeVisible();
 });
@@ -113,8 +115,7 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   const calls = await mockAi(page, designId, roomId, { delayMs: 1500 });
   await openAndPropose(page, designId);
 
-  // Pending: the shared sheet opens at small (title row only), so the progress text is attached but not visible there; the save
-  // pill stays disabled.
+  // Pending remains in the unified proposal view with a pinned status strip; the save pill stays disabled.
   await expect(page.getByTestId('ai-pending')).toBeAttached();
   await expect(page.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
 
@@ -122,7 +123,7 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
   for (const slot of ['s1', 's7', 's8']) await expect(page.getByTestId(`ai-review-row-${slot}`)).toBeVisible();
   await expect(page.getByTestId('ai-preview-banner')).toHaveText('Önizleme — henüz uygulanmadı');
-  await expect(page.getByTestId('editor-sheet-panel').locator('button.absolute.inset-0')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: /Renoda AI/i }).locator('button.absolute.inset-0')).toHaveCount(0);
   const viewport = page.viewportSize()!;
   const box = (await page.getByTestId('ai-apply').boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
@@ -142,9 +143,11 @@ test('pending, review, toggling, preview banner, Uygula (one undo step) and the 
   expect((calls.accept[0] as { applied: { itemCount: number } }).applied.itemCount).toBe(4);
   const running = page.getByTestId('running-total');
   const applied = await running.textContent();
-  // Applied also opens at small: raise the sheet (End on its slider) to reach "Geri al".
-  await page.getByTestId('sheet-handle').focus();
-  await page.keyboard.press('End');
+  // Raise a collapsed phone sheet if necessary; desktop uses the same unified panel.
+  if (await page.getByTestId('sheet-handle').isVisible()) {
+    await page.getByTestId('sheet-handle').focus();
+    await page.keyboard.press('End');
+  }
   await page.getByTestId('ai-undo').click();
   await expect(running).not.toHaveText(applied!);
 });
@@ -196,12 +199,13 @@ test('allowance 0 shows the upsell instead of the button', async ({ page }) => {
   await mockAi(page, designId, roomId);
   await page.route('**/api/v1/users/me', async (route) => {
     const response = await route.fetch();
-    const me = (await response.json()) as { entitlements: Record<string, unknown> };
-    me.entitlements.aiAllowanceRemaining = 0;
+    const me = (await response.json()) as { entitlements: { credits: { total: number } } };
+    me.entitlements.credits.total = 0;
     await route.fulfill({ response, json: me });
   });
   await page.goto(`/editor/${designId}`);
   await page.getByTestId('ai-fab').click();
+  await page.getByRole('button', { name: 'Odayı AI ile tasarla', exact: false }).first().click();
   await expect(page.getByTestId('ai-upsell')).toBeVisible();
   await expect(page.getByTestId('ai-submit')).toHaveCount(0);
 });
@@ -217,7 +221,7 @@ for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
     const box = (await page.getByTestId('ai-apply').boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(size.height);
-    await expect(page.getByTestId('editor-sheet-panel').locator('button.absolute.inset-0')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: /Renoda AI/i }).locator('button.absolute.inset-0')).toHaveCount(0);
   });
 
   // The shared editor sheet (60-A): small / half / full by drag or keys, closed with its close button. DOM drags work here
@@ -229,7 +233,7 @@ for (const size of [{ width: 412, height: 915 }, { width: 360, height: 640 }]) {
     await mockAi(page, designId, roomId);
     await openAndPropose(page, designId);
     await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 20_000 });
-    const sheet = page.getByTestId('editor-sheet-panel');
+    const sheet = page.getByRole('dialog', { name: /Renoda AI/i });
     const handle = page.getByTestId('sheet-handle');
     await expect(sheet).toHaveAttribute('data-snap', 'half');
     await expect(sheet.locator('button.absolute.inset-0')).toHaveCount(0);

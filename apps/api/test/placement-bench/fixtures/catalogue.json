@@ -1,0 +1,258 @@
+{
+  "mercan-ikili-kanepe": {
+    "source": "seed/catalog.json#products/0",
+    "category": "kanepe",
+    "name": "mercan-ikili-kanepe",
+    "price": 58900,
+    "width": 1.68,
+    "depth": 0.88,
+    "height": 0.84,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "ada-uc-kisilik-kanepe": {
+    "source": "seed/catalog.json#products/1",
+    "category": "kanepe",
+    "name": "ada-uc-kisilik-kanepe",
+    "price": 74900,
+    "width": 2.18,
+    "depth": 0.94,
+    "height": 0.82,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "peri-keten-berjer": {
+    "source": "seed/catalog.json#products/3",
+    "category": "berjer",
+    "name": "peri-keten-berjer",
+    "price": 28400,
+    "width": 0.74,
+    "depth": 0.78,
+    "height": 0.86,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "yalin-cift-kisilik-yatak": {
+    "source": "seed/catalog.json#products/4",
+    "category": "yatak",
+    "name": "yalin-cift-kisilik-yatak",
+    "price": 63500,
+    "width": 1.72,
+    "depth": 2.14,
+    "height": 1.05,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "ceviz-cekmeceli-komodin": {
+    "source": "seed/catalog.json#products/5",
+    "category": "komodin",
+    "name": "ceviz-cekmeceli-komodin",
+    "price": 14900,
+    "width": 0.48,
+    "depth": 0.4,
+    "height": 0.55,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "arca-dort-kapili-gardirop": {
+    "source": "seed/catalog.json#products/6",
+    "category": "gardirop",
+    "name": "arca-dort-kapili-gardirop",
+    "price": 89900,
+    "width": 2.2,
+    "depth": 0.62,
+    "height": 2.18,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "liman-alti-kisilik-yemek-masasi": {
+    "source": "seed/catalog.json#products/7",
+    "category": "yemek-masasi",
+    "name": "liman-alti-kisilik-yemek-masasi",
+    "price": 47900,
+    "width": 1.8,
+    "depth": 0.9,
+    "height": 0.76,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "doruk-dosemeli-sandalye": {
+    "source": "seed/catalog.json#products/8",
+    "category": "sandalye",
+    "name": "doruk-dosemeli-sandalye",
+    "price": 11900,
+    "width": 0.48,
+    "depth": 0.53,
+    "height": 0.84,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "yuvarlak-mese-sehpa": {
+    "source": "seed/catalog.json#products/9",
+    "category": "sehpa",
+    "name": "yuvarlak-mese-sehpa",
+    "price": 17500,
+    "width": 0.88,
+    "depth": 0.88,
+    "height": 0.42,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "rota-acik-kitaplik": {
+    "source": "seed/catalog.json#products/10",
+    "category": "kitaplik",
+    "name": "rota-acik-kitaplik",
+    "price": 26900,
+    "width": 0.92,
+    "depth": 0.32,
+    "height": 1.85,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "keten-dokulu-salon-halisi": {
+    "source": "seed/catalog.json#products/11",
+    "category": "hali",
+    "name": "keten-dokulu-salon-halisi",
+    "price": 21400,
+    "width": 2.0,
+    "depth": 3.0,
+    "height": 0.015,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "cam-ustlu-orta-sehpa": {
+    "source": "seed/catalog.json#products/19",
+    "category": "sehpa",
+    "name": "cam-ustlu-orta-sehpa",
+    "price": 23200,
+    "width": 1.1,
+    "depth": 0.62,
+    "height": 0.4,
+    "anchor": "FLOOR",
+    "fixtureType": "NONE"
+  },
+  "yel-kavisli-lambader": {
+    "source": "seed/catalog.json#products/23",
+    "category": "lambader",
+    "name": "yel-kavisli-lambader",
+    "price": 24500,
+    "width": 0.52,
+    "depth": 0.52,
+    "height": 1.72,
+    "anchor": "FLOOR",
+    "fixtureType": "FLOOR_LAMP"
+  },
+  "golden-tv": {
+    "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+    "category": "televizyon",
+    "name": "golden-tv",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 0.906,
+    "depth": 0.298,
+    "height": 0.554,
+    "anchor": "SURFACE",
+    "allowed": [
+      "SURFACE",
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  },
+  "golden-coffee": {
+    "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+    "category": "sehpa",
+    "name": "golden-coffee",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 1.016,
+    "depth": 0.483,
+    "height": 0.457,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  },
+  "golden-loveseat": {
+    "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+    "category": "kanepe",
+    "name": "golden-loveseat",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 1.838,
+    "depth": 0.95,
+    "height": 0.963,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  },
+  "golden-wing": {
+    "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+    "category": "berjer",
+    "name": "golden-wing",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 0.861,
+    "depth": 0.984,
+    "height": 1.064,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  },
+  "golden-sofa": {
+    "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+    "category": "kanepe",
+    "name": "golden-sofa",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 1.987,
+    "depth": 0.956,
+    "height": 0.847,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  },
+  "golden-tvstand": {
+    "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+    "category": "tv-unitesi",
+    "name": "golden-tvstand",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 1.4,
+    "depth": 0.42,
+    "height": 0.31,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": true,
+    "fixtureType": "NONE"
+  },
+  "golden-rug": {
+    "source": "packages/scene-engine/src/layout/__fixtures__/ai-rearrange-living.json",
+    "category": "hali",
+    "name": "golden-rug",
+    "price": 10000,
+    "priceSynthetic": true,
+    "width": 2.444,
+    "depth": 1.531,
+    "height": 0.023,
+    "anchor": "FLOOR",
+    "allowed": [
+      "FLOOR"
+    ],
+    "carriesItems": false,
+    "fixtureType": "NONE"
+  }
+}

@@ -56,16 +56,51 @@ env:
     ASSET_MAX_FILE_BYTES=5242880
     ASSET_MAX_TEXTURE_PX=2048
     ADMIN_EMAIL=admin@keyif.local
-    ADMIN_PASSWORD=admin12345
     BLENDER_MODE=off
+    AI_CHAT_ENABLED=true
     WORKER_CONCURRENCY=1
     WORKER_TMP_DIR=./tmp
 
 jobs:
+  # Decides which of the jobs below a change needs (see docs/ci-cost.md). Any doubt (push, manual run, diff failure,
+  # shared package/lockfile/root config/workflow change) runs everything. Plain git, no third-party actions.
+  changes:
+    name: Select jobs
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
+    timeout-minutes: 5
+    outputs:
+      run_verify: ${{ steps.classify.outputs.run_verify }}
+      run_api_e2e: ${{ steps.classify.outputs.run_api_e2e }}
+      run_mobile: ${{ steps.classify.outputs.run_mobile }}
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # Fail safe: if the script itself breaks, run everything rather than nothing.
+          if out=$(bash .github/scripts/classify-changes.sh); then
+            :
+          else
+            out=$(printf 'run_verify=true\nrun_api_e2e=true\nrun_mobile=true\ndocs_only=false\n')
+          fi
+          printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
+
   # README "Verification" row 1: whole-repo lint, typecheck and unit tests. No live
   # services needed — nothing under src/**/*.spec.ts talks to Postgres/Redis/S3.
   verify:
     name: Lint, typecheck, unit tests
+    needs: changes
+    # Run when the classifier says so, or when it failed (never skip on doubt). !cancelled() instead of always() so a
+    # cancelled run (concurrency) stops. A skipped job shows as skipped, not failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run_verify == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
     timeout-minutes: ${{ fromJSON(vars.CI_VERIFY_TIMEOUT_MIN || '20') }}
     # The self-hosted runner is a shared Mac (load average often 30-60): timing budgets and timeouts in tests are multiplied by this
@@ -115,6 +150,11 @@ jobs:
         run: pnpm lint
 
       - name: Typecheck
+        # apps/web's `tsc -b` peaks near Node's default ~2 GB heap (measured 1.8-2.1 GB on main, 2026-12-12) and was killed
+        # by "JavaScript heap out of memory" on ubuntu-latest (mirror run 48984703574). The limit only stops the OOM; the
+        # type check itself is unchanged.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm typecheck
 
       - name: Unit tests
@@ -130,6 +170,10 @@ jobs:
   # README lists them as separate, non-per-push checks.
   api-e2e:
     name: API integration tests (live stack)
+    needs: changes
+    # Run when the classifier says so, or when it failed (never skip on doubt). !cancelled() instead of always() so a
+    # cancelled run (concurrency) stops. A skipped job shows as skipped, not failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run_api_e2e == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
     timeout-minutes: ${{ fromJSON(vars.CI_API_TIMEOUT_MIN || '30') }}
     env:
@@ -163,8 +207,9 @@ jobs:
         # Only the keyif-ci project; the developer stack `keyif` is never addressed.
         run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml down -v --remove-orphans || true
 
-      - name: Start Postgres (PostGIS + pgvector), Valkey and object storage
-        run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml up -d --wait postgres valkey s3
+      - name: Start Postgres (PostGIS + pgvector), Valkey, object storage and the mail sink
+        # Mailpit only collects mail on loopback (apps/api/test/mail-flows.e2e.ts reads it); nothing is delivered anywhere.
+        run: docker compose -p keyif-ci -f infra/docker-compose.yml -f infra/docker-compose.ci.yml up -d --wait postgres valkey s3 mailpit
 
       - name: Wait for object storage to accept requests
         run: |
@@ -200,6 +245,15 @@ jobs:
       - name: Generated API client is up to date
         # Exports the OpenAPI document, regenerates packages/api-client and fails when the committed files differ.
         run: pnpm --filter @keyif/api-client check
+
+      - name: Seed account passwords (random per run)
+        # No password is written in the repo: the seed accounts get fresh random values for this run only.
+        run: |
+          for name in ADMIN_PASSWORD SEED_VENDOR_PASSWORD; do
+            value=$(openssl rand -base64 24 | tr -d '/+=\n')
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
 
       - name: Seed (plans + admin + demo catalog)
         run: pnpm seed
@@ -242,6 +296,10 @@ jobs:
   # heavier checks and are not run per push.
   mobile-export:
     name: Mobile bundle (iOS, Android, web)
+    needs: changes
+    # Run when the classifier says so, or when it failed (never skip on doubt). !cancelled() instead of always() so a
+    # cancelled run (concurrency) stops. A skipped job shows as skipped, not failed.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.run_mobile == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["self-hosted","macOS","keyif-ci"]') }}
     timeout-minutes: ${{ fromJSON(vars.CI_MOBILE_TIMEOUT_MIN || '20') }}
     steps:

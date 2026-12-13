@@ -1,25 +1,16 @@
 import { publicContactPrefs } from '../catalog/contact-prefs';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { SceneDocumentSchema, RoomDocumentSchema } from '@keyif/scene-schema';
-import { effectiveRoom, summarizeCost, type CostLine, type VendorSubtotal } from '@keyif/scene-engine';
+import { SceneDocumentSchema } from '@keyif/scene-schema';
 import { type AuthUser } from '../auth/auth.types';
 import { InquiryStatus, InteractionType, type MessageReportReason, Prisma, ReportSide, Role, VendorStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DesignsService } from '../rooms/designs.service';
+import { assertPurchasable, assertVendorSells, DISPLAY_ONLY_PRODUCT_SELECT, displayOnlyIds, PRODUCT_DISPLAY_ONLY } from '../catalog/display-only';
+import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
+import { buildDesignSnapshot } from './design-snapshot';
 
-export interface DesignSnapshot {
-  designName: string;
-  roomName: string;
-  version: number;
-  capturedAt: string;
-  currency: string;
-  total: number;
-  vendors: VendorSubtotal[];
-  lines: Omit<CostLine, 'itemId'>[];
-  surfaceLines?: ReturnType<typeof summarizeCost>['surfaceLines'];
-  otherVendorCount: number;
-}
+export type { DesignSnapshot } from './design-snapshot';
 
 export interface ThreadSummary {
   id: string;
@@ -70,8 +61,13 @@ export class MessagingService {
     let vendorId = input.vendorId;
     let productId: string | null = null;
     if (input.productId) {
-      const product = await this.prisma.product.findFirst({ where: { id: input.productId, status: 'ACTIVE', deletedAt: null, takenDownAt: null, vendor: { status: 'APPROVED' } } });
+      const product = await this.prisma.product.findFirst({
+        where: { id: input.productId, ...PUBLIC_PRODUCT_INPUT },
+        include: { vendor: { select: { slug: true } }, ...DISPLAY_ONLY_PRODUCT_SELECT },
+      });
       if (!product) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Product not found.' });
+      // S5: a display product (Açık Katalog / ABO) takes no inquiry, whatever the vendor's editable contact preferences say.
+      assertPurchasable(product);
       vendorId = product.vendorId;
       productId = product.id;
     }
@@ -81,10 +77,12 @@ export class MessagingService {
         message: 'Choose a product or a vendor to ask.',
       });
     const vendor = await this.prisma.vendorProfile.findFirst({
-      where: { id: vendorId, status: 'APPROVED' },
+      where: { id: vendorId, ...PUBLIC_VENDOR_INPUT },
       include: { user: { select: { email: true } } },
     });
     if (!vendor) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Vendor not found.' });
+    // S5: nor does a display-only vendor (vendor-level and design inquiries), before the editable contact preferences.
+    assertVendorSells(vendor);
     // CV2-05g / F15: a vendor who switched inquiries off (or nobody serves yet, e.g. an imported catalogue
     // vendor) takes no new inquiry thread (product or design), whatever client or deep link asked. Existing threads, product questions
     // and reviews never pass through here.
@@ -129,7 +127,8 @@ export class MessagingService {
     });
     void this.mail.sendInquiryNotification(
       vendor.user.email,
-      sender?.name ?? user.email,
+      // Never the customer's address: the vendor sees the name only.
+      sender?.name?.trim() || 'Bir müşteri',
       input.body,
       thread.id,
       'vendor',
@@ -221,6 +220,13 @@ export class MessagingService {
     }
     if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
     if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Renoda team.' });
+    // S5: a thread opened before the display-only rule (or while a vendor switch was on) takes no new customer message for a
+    // display-only vendor or product; the vendor side may still answer.
+    if (!isVendorSide) {
+      assertVendorSells(thread.vendor);
+      if (thread.productId && (await displayOnlyIds(this.prisma, [thread.productId])).size)
+        throw new ConflictException({ code: PRODUCT_DISPLAY_ONLY, message: 'This is a display product and is not for sale.' });
+    }
     const attachment =
       !isVendorSide && input.designId
         ? await this.designAttachment(user.id, input.designId, thread.vendorId)
@@ -363,27 +369,19 @@ export class MessagingService {
     if (!design) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' });
     const scene = SceneDocumentSchema.parse(design.scene);
     const { priced } = await this.designs.catalogFor(scene);
-    const cost = summarizeCost(scene, priced, effectiveRoom(RoomDocumentSchema.parse(design.room.document), scene));
-    const vendors = cost.vendors.filter((v) => v.vendorId === recipientVendorId);
-    const lines = cost.lines.filter((l) => l.vendorId === recipientVendorId);
-    const snapshot: DesignSnapshot = {
-      designName: design.name,
+    const snapshot = buildDesignSnapshot({
+      design,
       roomName: design.room.name,
-      version: design.version,
-      capturedAt: new Date().toISOString(),
-      surfaceLines: cost.surfaceLines.filter((line) => line.vendorId === recipientVendorId),
-      currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,
-      total: vendors[0]?.subtotal ?? 0,
-      otherVendorCount: cost.vendors.length - vendors.length,
-      vendors,
-      lines: lines.map((l) => ({
-        productId: l.productId,
-        name: l.name,
-        variantName: l.variantName,
-        unitPrice: l.unitPrice,
-        vendorId: l.vendorId,
-      })),
-    };
+      scene,
+      room: design.room.document,
+      priced,
+      recipientVendorId,
+      capturedAt: new Date(),
+    });
+    // S5: the licence follows the asset; a display-only line (an ABO product, under any vendor) is never sent out as a quoted line.
+    const quotedIds = [...snapshot.lines.map((l) => l.productId), ...(snapshot.surfaceLines ?? []).map((l) => l.productId)];
+    if ((await displayOnlyIds(this.prisma, quotedIds)).size)
+      throw new ConflictException({ code: PRODUCT_DISPLAY_ONLY, message: 'This design holds display products that are not for sale.' });
     // Plain JSON for the Json column (Prisma's InputJsonValue rejects typed arrays of interfaces).
     const summary = JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonObject;
     return { designId: design.id, summary };

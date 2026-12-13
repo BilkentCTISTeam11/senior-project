@@ -12,7 +12,7 @@ import { DEFAULT_STYLE_VOCABULARY } from '../../src/ai/propose/vocabulary';
 import { uuid, World } from '../../src/ai/propose/__fixtures__/world';
 import { emptyScene } from '@keyif/scene-schema';
 import { describeLive, liveAi, liveConfig, printTable } from './guard';
-import { MemoryLeaseStore, RecordingUsage } from './live-support';
+import { MemoryLeaseStore, RecordingUsage, memoryBudgets } from './live-support';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -28,7 +28,7 @@ function rig() {
   const config = liveConfig();
   const usage = new RecordingUsage();
   const leases = new AiLeaseService(config, new MemoryLeaseStore());
-  const client = new AiClient(config, usage as unknown as AiUsageService, leases);
+  const client = new AiClient(config, usage as unknown as AiUsageService, leases, memoryBudgets());
   return { config, usage, leases, client };
 }
 

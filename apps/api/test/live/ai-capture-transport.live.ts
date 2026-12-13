@@ -12,7 +12,7 @@ import type { AiUsageService } from '../../src/ai/ai-usage.service';
 import type { AiCallRecord, AiRequest } from '../../src/ai/ai.types';
 import { estimatePromptTokens } from '../../src/photo-model/image-budget';
 import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
-import { MemoryLeaseStore, RecordingUsage } from './live-support';
+import { MemoryLeaseStore, RecordingUsage, memoryBudgets } from './live-support';
 
 /**
  * OC-04 04b live check (opt-in, paid, never in CI). Two calls through the real `AiClient` (streaming, images, the capture budget
@@ -123,7 +123,7 @@ describe.skipIf(!ENABLED)('live OC-04 04b: capture transport through the real Ai
     expect(config.aiCapture.precheckModel).toBe('claude-haiku-5-5');
     expect(config.aiCapture.buildModel).toBe('claude-opus-5-5');
     const usage = new LedgeredUsage();
-    const client = new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore()));
+    const client = new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore()), memoryBudgets());
     // Observe the count the client makes (it does not return it): wrap countTokens on the client's one cached SDK instance.
     const sdk = (client as unknown as { client(key: string, baseUrl: string): Anthropic }).client(ai.key, ai.baseUrl);
     const counted: number[] = [];

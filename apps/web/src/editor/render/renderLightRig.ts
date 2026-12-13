@@ -27,6 +27,7 @@ import {
   type RenderRgb,
   type RenderVec3,
 } from '@keyif/scene-engine';
+import { iesSpotIntensityCandela, type ParsedIesProfile } from './iesTexture';
 
 /**
  * LV-8i-1b: the physical light rig of the render scene, from the inventory (`renderLights` + `renderDaylight`). Units as calibrated by
@@ -79,14 +80,22 @@ export interface RigReport {
   curtainPushed: { openingId: string; by: number }[];
 }
 
-/** LV-8i: one fixture as a tracer light; the light's `userData.renderLight` is the inventory id. */
-export function fixtureLight(source: RenderLight): Object3D[] {
+/** LV-8i + S7-03: one fixture as a tracer light; attaches `iesMap` when an IES profile texture is supplied. */
+export function fixtureLight(source: RenderLight, ies?: ParsedIesProfile): Object3D[] {
   // LV-8i: the engine always gives a spot its beam (default 100 degrees); the web default is explicit so a hand-built light cannot fall to the
   // photometry module's own 180 degree fallback.
   const light: RenderLight = source.kind === 'SPOT' && source.beamDeg === undefined ? { ...source, beamDeg: DEFAULT_RENDER_BEAM_DEG } : source;
   const e = renderEmission(light);
   const out: Object3D[] = [];
-  if ('candela' in e && e.kind === 'POINT') {
+  if (ies && light.lumens > 0) {
+    // S7-03 (B-2): IES SpotLight covers full 0..180° tilt in three-gpu-pathtracer LightsInfoNode.js.
+    const candela = iesSpotIntensityCandela(ies, light.lumens);
+    const l = new SpotLight(linear(e.colour), candela, 0, MAX_SPOT_HALF_ANGLE, 0, 2);
+    (l as SpotLight & { iesMap?: DataTexture }).iesMap = ies.texture;
+    l.position.copy(vec(light.position));
+    l.target.position.copy(vec(light.position)).add(vec(light.direction));
+    out.push(l, l.target);
+  } else if ('candela' in e && e.kind === 'POINT') {
     const l = new PointLight(linear(e.colour), e.candela, 0, 2);
     l.position.copy(vec(light.position));
     out.push(l);
@@ -272,14 +281,19 @@ export function applyEnvironment(scene: Scene, daylight: RenderDaylight): { skyN
 
 export const newRigReport = (): RigReport & DaylightExtras => ({ point: 0, spot: 0, rect: 0, disc: 0, daylightEmitters: 0, estimated: 0, curtainPushed: [], unknownExposure: [], curtainFallback: [] });
 
-export function fixtureLights(lighting: RenderLighting, report: RigReport): Object3D[] {
+export function fixtureLights(
+  lighting: RenderLighting,
+  report: RigReport,
+  iesByLightId?: ReadonlyMap<string, ParsedIesProfile>,
+): Object3D[] {
   const out: Object3D[] = [];
   for (const light of lighting.lights) {
     // LV-8i: a light with no lumens is off (and the room is dark when nothing else shines).
     if (!(light.lumens > 0)) continue;
-    out.push(...fixtureLight(light));
-    if (light.kind === 'POINT') report.point++;
-    else if (light.kind === 'SPOT') report.spot++;
+    const ies = iesByLightId?.get(light.id);
+    out.push(...fixtureLight(light, ies));
+    if (ies || light.kind === 'SPOT') report.spot++;
+    else if (light.kind === 'POINT') report.point++;
     else if (light.kind === 'AREA_DISC') report.disc++;
     else report.rect++;
     if (light.estimated) report.estimated++;

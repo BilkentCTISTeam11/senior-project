@@ -173,7 +173,15 @@ export interface AiMergeContext {
 /** Id of the single synthetic "Kaplamalar" row used for FINISH slots without a `target`. */
 export const FINISHES_SLOT_ID = '__finishes';
 
+/** AI-24: one-request memory only. Never put these objects in the AI store or resume entries. */
+export interface BriefImage {
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
+  data: string;
+}
+
 export interface ProposeBody {
+  images?: BriefImage[];
+  imageConsent?: true;
   requestKey: string;
   baseVersion: number;
   brief: string;
@@ -182,6 +190,9 @@ export interface ProposeBody {
   mode: AiMode;
   allowMoveManual?: true;
   pinnedProductIds?: string[];
+  /** AI-29 targeted move: ids of the design's own items that may move (with allowMoveManual); all others stay fixed. */
+  moveItemIds?: string[];
+  moveReferenceItemId?: string;
   /** AI-15: the UI language for the designer notes; part of the server's request hash (tr hashes like no locale). */
   locale?: AiNoteLocale;
   scene: SceneDocument;

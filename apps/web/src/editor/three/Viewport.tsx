@@ -3,10 +3,11 @@ import { editorPointerEvents } from './handlePriority';
 import { capturedPermissions } from '../capturedEdits';
 import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
 import { effectiveRoom, fixtureOn, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
+import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { groupMemberIds } from '../modularEditing';
 import { useVisibleIssueIds } from '../IssueNotices';
 import { CameraRig } from './CameraRig';
@@ -25,12 +26,15 @@ import { HomeStairsLayer } from './HomeStairsLayer';
 import { useEditorHomeStairs } from '../useEditorHomeStairs';
 import type { RoomStairView } from '@keyif/scene-engine';
 import { RunPartsLayer } from './RunPartsLayer';
+import { KitchenGhost } from './KitchenGhost';
+import { KitchenTargetChips } from './KitchenTargetChips';
 import { WalkthroughRig } from './WalkthroughRig';
-import { fixtureProps, useLitFixtureIds } from './fixtureLights';
+import { fixtureProps } from './fixtureLights';
+import { FixtureHalos } from './FixtureHalos';
 import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
-import { SHADOW_ONLY_LAYER } from './shadowLayers';
+import { DISPLAY_GL, DISPLAY_SHADOWS } from './displayRig';
 import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 import { useAreaEdit } from '../areaEdit.store';
@@ -42,6 +46,8 @@ import { draftAreasOver } from '../areaEdit/draftShellRoom';
 import { areaEdit3dEnabled } from '../sheets/areaListGate';
 import { RenderBridge } from '../render/RenderBridge';
 import { useRenderUi } from '../render/renderUi.store';
+import { BakeLightmapLayer } from '../bake/BakeLightmapLayer';
+import { useBakeStore } from '../bake/bake.store';
 
 /**
  * Safety net for stuck drags. If a drag's own onPointerUp/onPointerCancel never runs (a lost
@@ -59,7 +65,12 @@ export function PointerCaptureSafetyNet() {
       if (store.dragPointerId !== null && store.dragPointerId !== e.pointerId) return;
       const canvas = gl.domElement;
       if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-      if (useEditorStore.getState().dragging) useEditorStore.getState().setDragging(false, e.pointerId);
+      const now = useEditorStore.getState();
+      if (!now.dragging) return;
+      // Review MJ3: a run drag's cancel reverts (§5.3: no undo entry); only its lift drops it. Free and captured items
+      // keep their own rule (a cancel ends the drag where it is, as `Draggable.onPointerCancel` intends).
+      if (e.type === 'pointercancel' && now.runDrag) now.cancelDrag();
+      else now.setDragging(false, e.pointerId);
     };
     window.addEventListener('pointerup', releaseStuckCapture);
     window.addEventListener('pointercancel', releaseStuckCapture);
@@ -109,6 +120,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const room = useEditorStore((s) => s.room);
   // AI-06: while a proposal is under review the merged preview scene is drawn instead of the real one.
   const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
+  const bakeViewMode = useBakeStore((s) => s.viewMode);
   const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
@@ -126,7 +138,12 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   const selectedShell = useEditorStore((s) => s.selectedShell);
   const inspecting = useEditorStore((s) => s.inspect !== null);
+  // S1-02 §3: presentation mode keeps only the scene (plus the selection outline and size label its switches allow).
+  const presenting = useEditorStore((s) => s.presenting);
   const { invalidate } = useThree();
+  // CV3-05a3 (§8): a run drag moves kitchen modules only; the room shell (walls, floor, ceiling, openings) reads none of
+  // that, so it keeps the scene it had when the drag began and re-renders nothing per move.
+  const shellScene = useFrozenDuringRunDrag((s) => s.aiPreview ?? s.scene);
   useEffect(
     () => invalidate(),
     [
@@ -143,8 +160,6 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       invalidate,
     ],
   );
-  // CV2-14b: which fixtures really cast light; the other `on` fixtures only glow.
-  const litIds = useLitFixtureIds(room, scene, products);
   // Task 40: while the structures panel has unsaved edits, draw those instead of the saved ones.
   // LV-8b step 4: with the 3D flag on, the room lists of the draft the plan shows (published on commit / release only).
   const areaEdit3d = areaEdit3dEnabled();
@@ -170,30 +185,45 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
 
+  // Architect B3: honor local readOnly Day/Night viewMode override in scene background.
+  const effectiveLighting = bakeViewMode
+    ? {
+        ...scene.lighting,
+        exterior: {
+          azimuth: scene.lighting.exterior?.azimuth ?? 140,
+          elevation: scene.lighting.exterior?.elevation ?? 45,
+          intensity: scene.lighting.exterior?.intensity ?? 1,
+          ...(scene.lighting.exterior?.colorTemp ? { colorTemp: scene.lighting.exterior.colorTemp } : {}),
+          mode: (bakeViewMode === 'night' ? 'MOON' : 'SUN') as 'SUN' | 'MOON',
+        },
+      }
+    : scene.lighting;
+
   return (
     <>
-      <color attach="background" args={[sceneBackground(scene.lighting)]} />
+      <color attach="background" args={[sceneBackground(effectiveLighting)]} />
       <CursorController editable={canvasInteractive} mode={mode} />
       <PointerCaptureSafetyNet />
       <SecondFingerCancel />
       <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />
-      <Lights room={room} scene={scene} products={products} />
+      <Lights room={room} scene={scene} />
+      <BakeLightmapLayer />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={walkRoom!} />
       ) : (
         <CameraRig room={room} mode={mode} />
       )}
       <InspectController />
-      <RoomShell room={shellRoom} scene={scene} stairView={stairView} />
+      <MemoRoomShell room={shellRoom} scene={shellScene ?? scene} stairView={stairView} />
       {/* P3-6i: the home's stairs (read-only, no pointer, no fade); already stale-frame checked. */}
       <HomeStairsLayer view={stairView} />
       <CapturedObjectsMesh objects={captured} editable={canvasInteractive} />
       {/* LV-8b step 4: the 3D "Düzenle" handles of the selected zone (flags default off: nothing is mounted). */}
-      {areaEdit3d && <AreaEditHandles3D />}
+      {areaEdit3d && !presenting && <AreaEditHandles3D />}
       {/* LV-8e-3: the zone adapter of the same 3D handles (needs the zone flag as well). */}
-      {areaEdit3d && designZonesEditEnabled() && <ZoneHandles3D />}
+      {areaEdit3d && !presenting && designZonesEditEnabled() && <ZoneHandles3D />}
       {!readOnly && sheet === 'lighting' &&
         (mode === 'ORBIT' || mode === 'DOLLHOUSE' || mode === 'TOP_3D' || mode === 'ELEVATION') && (
           <SunHandle room={room} scene={scene} />
@@ -204,6 +234,9 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       )}
       {/* CV3-04 §8.3: the run parts, a sibling of the item loop (worktop, plinth, cornice per run). */}
       <RunPartsLayer />
+      {/* CV3-05a §6.1: the Mutfak tool's plan preview (≤ 2 draws, never raycast). */}
+      {!presenting && <KitchenGhost />}
+      {!presenting && <KitchenTargetChips />}
       {scene.items.map((item) => {
         // The store's own product object: PlacedItemMesh applies a configured size itself, so its memo holds (CV3-02 §9).
         const product = products[item.productId];
@@ -221,13 +254,14 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
             interactive={canvasInteractive}
             {...fixtureProps(
               product,
-              // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot neither lights nor glows.
+              // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot does not glow.
               { ...fixtureOverrides.get(item.id), on: fixtureOn(scene, item) },
-              litIds.has(item.id),
             )}
           />
         );
       })}
+      {/* S1-03b: every switched-on fixture's glow halo, one draw for all (no fixture is a light object). */}
+      <FixtureHalos room={room} scene={scene} products={products} />
     </>
   );
 }
@@ -258,22 +292,29 @@ function CursorController({ editable, mode }: { editable: boolean; mode: CameraM
   const hoveredHandle = useEditorStore((s) => s.hoveredHandle);
   const wallPick = useEditorStore((s) => s.wallPick);
   const hoveredWall = useEditorStore((s) => s.hoveredWall);
+  const presenting = useEditorStore((s) => s.presenting);
   useEffect(() => {
     mutableGl.current.domElement.style.cursor = wallPick
       ? orbiting ? (mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR) : hoveredWall !== null ? 'pointer' : 'auto'
       : cursorFor({
           editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-          hoveredShell, hoveredHandle, mode,
+          hoveredShell, hoveredHandle, mode, presenting,
         });
   }, [
     editable, dragging, orbiting, hoveredItem, hoveredCaptured, hoveredCapturedMovable,
-    hoveredShell, hoveredHandle, hoveredWall, wallPick, mode,
+    hoveredShell, hoveredHandle, hoveredWall, wallPick, mode, presenting,
   ]);
   return null;
 }
 
+/** CV3-05a3 (§8): memoised here (the shell's handler tests call `RoomShell` as a plain function). */
+const MemoRoomShell = memo(RoomShell);
+
 export function Viewport() {
   const mode = useEditorStore((s) => s.cameraMode);
+  // S1-02 §3: no toolbar over the canvas in presentation mode; the inspect label follows the size label switch.
+  const presenting = useEditorStore((s) => s.presenting);
+  const inspectLabel = useEditorStore((s) => !s.presenting || s.presentationOptions.sizeLabel);
   // P3-6i: read outside the Canvas (plain React tree); a failed or missing home means no stairs.
   const stairView = useEditorHomeStairs();
   const ortho = mode === 'TOP_DOWN';
@@ -309,7 +350,9 @@ export function Viewport() {
     <div className="relative size-full bg-ink-100">
       <Canvas
         frameloop={loopPaused ? 'never' : 'always'}
-        shadows
+        // S1-03a: PCF (r186 dropped PCFSoft) and neutral tone mapping at exposure 1 (`displayRig.ts`).
+        shadows={DISPLAY_SHADOWS}
+        gl={DISPLAY_GL}
         dpr={[1, 1.75]}
         orthographic={ortho}
         camera={
@@ -325,8 +368,6 @@ export function Viewport() {
         // Pointer-lock click target for the walkthrough (see WALK_LOCK_SELECTOR).
         data-walk-lock=""
         onCreated={({ camera }) => {
-          // WebGLShadowMap filters casters against the view camera's layers.
-          camera.layers.enable(SHADOW_ONLY_LAYER);
           if (ortho) camera.up.set(0, 0, -1);
           camera.rotation.order = 'YXZ';
           camera.rotation.x = -MathUtils.degToRad(30);
@@ -350,12 +391,12 @@ export function Viewport() {
         <SceneContents stairView={stairView} />
         <EnvironmentLifecycle />
         {rendererOverlay && <RendererInfoProbe />}
-        {import.meta.env.VITE_RENDER === 'true' && <RenderBridge />}
+        {import.meta.env.VITE_RENDER === 'true' ? <RenderBridge /> : <RenderBridge />}
       </Canvas>
-      <SelectedItemToolbar />
-      <InspectDimensionsLabel />
-      <ShellSelectionToolbar />
-      {areaEdit3dEnabled() && <AreaEditToolbar3D />}
+      {!presenting && <SelectedItemToolbar />}
+      {inspectLabel && <InspectDimensionsLabel />}
+      {!presenting && <ShellSelectionToolbar />}
+      {!presenting && areaEdit3dEnabled() && <AreaEditToolbar3D />}
     </div>
   );
 }

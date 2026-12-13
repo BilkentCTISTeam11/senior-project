@@ -13,10 +13,14 @@ const config: ExpoConfig = {
   scheme: ['renoda', 'keyif'],
   version: '0.1.0',
   userInterfaceStyle: 'light',
+  // S2 brand mark, rendered from assets/brand/renoda-icon.svg (docs/tasks/branding/S2-brand-mark.md).
+  icon: './assets/brand/icon.png',
   ios: {
     bundleIdentifier: 'com.keyif.app',
     infoPlist: {
       NSCameraUsageDescription: cameraEnglish.NSCameraUsageDescription,
+      // M5: the admin and vendor lock screen (expo-local-authentication).
+      NSFaceIDUsageDescription: cameraEnglish.NSFaceIDUsageDescription,
       CFBundleAllowMixedLocalizations: true,
       // Explicit HTTP exception for the configured dev asset origin; HTTPS assets work everywhere.
       ...(arAssetOrigin ? { KeyifARAssetOrigin: arAssetOrigin } : {}),
@@ -25,6 +29,11 @@ const config: ExpoConfig = {
   locales: { en: './locales/en.json', tr: './locales/tr.json' },
   android: {
     package: 'com.keyif.app',
+    adaptiveIcon: {
+      foregroundImage: './assets/brand/adaptive-icon.png',
+      monochromeImage: './assets/brand/adaptive-icon-monochrome.png',
+      backgroundColor: '#f7f4ef',
+    },
   },
   plugins: [
     'expo-router',
@@ -38,7 +47,12 @@ const config: ExpoConfig = {
       },
     ],
     'expo-secure-store',
+    ['expo-local-authentication', { faceIDPermission: cameraEnglish.NSFaceIDUsageDescription }],
     'expo-web-browser',
+    [
+      'expo-splash-screen',
+      { image: './assets/brand/splash-icon.png', imageWidth: 120, resizeMode: 'contain', backgroundColor: '#f7f4ef' },
+    ],
     '@maplibre/maplibre-react-native',
     [
       'expo-build-properties',
@@ -50,6 +64,8 @@ const config: ExpoConfig = {
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000/api/v1',
     webUrl: process.env.EXPO_PUBLIC_WEB_URL ?? 'http://localhost:5173',
+    // P9: partner site for "Satıcı ol". Unset or empty = today's in-app vendor registration.
+    partnerUrl: process.env.EXPO_PUBLIC_PARTNER_URL || undefined,
   },
 };
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { resendVerification } from '../../account/account.api';
-import { notificationsFor, profileRows } from '../../account/model';
+import { planName, notificationsFor, profileRows } from '../../account/model';
 import { useMe } from '../../api/client';
 import { useSession } from '../../auth/session';
 import { useUnreadCount } from '../../messaging/messaging.api';
@@ -61,7 +61,7 @@ export default function ProfileScreen() {
         </View>
         <Text style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>{me.data?.name ?? t('profile.account')}</Text>
         <Text style={{ color: colors.ink[700] }}>{me.data?.email ?? principal?.email}</Text>
-        {!!me.data?.entitlements.plan.name && <Text style={{ color: colors.ink[700] }}>{t('profile.planShort')}: {me.data.entitlements.plan.name}{rooms ? ` · ${t('profile.roomsUsed', { used: rooms.used, limit: rooms.limit ?? t('plans.unlimited') })}` : ''}</Text>}
+        {!!me.data?.entitlements.plan.name && <Text style={{ color: colors.ink[700] }}>{t('profile.planShort')}: {planName(me.data.entitlements.plan, t)}{rooms ? ` · ${t('profile.roomsUsed', { used: rooms.used, limit: rooms.limit ?? t('plans.unlimited') })}` : ''}</Text>}
       </Card>
       {me.data && !me.data.emailVerified && <Card style={{ gap: spacing[3], borderColor: colors.copper[500] }}>
         <Text style={{ color: colors.ink[950] }}>{t('profile.verifyPending')}</Text>

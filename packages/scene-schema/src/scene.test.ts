@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LightOpticSchema, isLegacyBaseboard, isSkirtingBaseboard, parseSceneDocument } from './index';
+import { LightOpticSchema, SceneDocumentSchema, WallZoneSchema, designZoneProductIds, isLegacyBaseboard, isSkirtingBaseboard, parseSceneDocument } from './index';
 
 const legacy = {
   schemaVersion: 1,
@@ -399,5 +399,60 @@ describe('scene baseboard skirting-v1 fields (CV2-25a1)', () => {
     expect(isSkirtingBaseboard(old)).toBe(false);
     expect(isSkirtingBaseboard({ ...old, key: 'skirting/oak' })).toBe(true);
     expect(isSkirtingBaseboard({ ...old, matchFloor: true })).toBe(true);
+  });
+});
+
+describe('CV3-10 wall treatments (WALL_ZONE panel / recesses, lighting.builtInLedOn)', () => {
+  const lining = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0.5, to: 2.5, protrusion: 0.15 };
+  const recess = { id: 'r1', from: 1, to: 1.6, bottom: 0.9, top: 1.8, depth: 0.12, shelves: 2, led: true };
+  const P = '00000000-0000-4000-8000-0000000000bb';
+
+  it('an old scene (lining, niche, lighting) parses byte-equal, with no new keys', () => {
+    const raw = {
+      schemaVersion: 1, roomId: 'r', items: [],
+      designZones: [lining, { id: 'n', kind: 'WALL_ZONE', wallId: 'w0', from: 3, to: 3.5, niche: 0.05 }],
+      lighting: { preset: 'WARM_EVENING', fixtureItemId: null, defaultSpotsOn: false },
+    };
+    const parsed = SceneDocumentSchema.parse(raw);
+    expect(parsed.designZones).toEqual(raw.designZones);
+    expect(parsed.lighting).toEqual(raw.lighting);
+    expect(JSON.stringify(SceneDocumentSchema.parse(JSON.parse(JSON.stringify(parsed))))).toBe(JSON.stringify(parsed));
+  });
+
+  it('panel, recesses, groupId and builtInLedOn round-trip unchanged', () => {
+    const zone = { ...lining, groupId: 'tvwall', panel: { style: 'SLAT', slatWidth: 0.03, slatDepth: 0.02, slatGap: 0.015, backBoard: true, led: 'TOP', finish: { key: 'storage/oak' } }, recesses: [recess] };
+    const raw = { schemaVersion: 1, roomId: 'r', items: [], designZones: [zone], lighting: { preset: 'DAYLIGHT', fixtureItemId: null, builtInLedOn: false } };
+    const parsed = SceneDocumentSchema.parse(raw);
+    expect(parsed.designZones).toEqual(raw.designZones);
+    expect(parsed.lighting).toEqual(raw.lighting);
+    expect(JSON.stringify(SceneDocumentSchema.parse(JSON.parse(JSON.stringify(parsed))))).toBe(JSON.stringify(parsed));
+    for (const style of ['BOARD', 'FRAMED', 'FLAT']) expect(WallZoneSchema.safeParse({ ...lining, panel: { style } }).success).toBe(true);
+  });
+
+  it('style parameters, recess depth, shelves and the recess count are bounded', () => {
+    for (const panel of [{ style: 'SLAT', slatWidth: 0.01 }, { style: 'SLAT', slatGap: 0.05 }, { style: 'BOARD', boardWidth: 0.2 }, { style: 'FRAMED', moulding: 0.1 }, { style: 'WAVE' }, { style: 'SLAT', led: 'LEFT' }])
+      expect(WallZoneSchema.safeParse({ ...lining, panel }).success, JSON.stringify(panel)).toBe(false);
+    for (const bad of [{ depth: 0.35 }, { depth: 0.01 }, { shelves: 7 }, { shelves: 1.5 }, { top: 0.8 }, { to: 0.9 }])
+      expect(WallZoneSchema.safeParse({ ...lining, recesses: [{ ...recess, ...bad }] }).success, JSON.stringify(bad)).toBe(false);
+    const five = [0, 1, 2, 3, 4].map((i) => ({ ...recess, id: `r${i}` }));
+    expect(WallZoneSchema.safeParse({ ...lining, recesses: five }).success).toBe(false);
+    expect(WallZoneSchema.safeParse({ ...lining, recesses: five.slice(0, 4) }).success).toBe(true);
+  });
+
+  it('a panel or recesses need a lining (protrusion); never with a body niche; recess ids are unique', () => {
+    const { protrusion: _p, ...bare } = lining;
+    const messages = (zone: object) => {
+      const r = WallZoneSchema.safeParse(zone);
+      return r.success ? [] : r.error.issues.map((i) => i.message);
+    };
+    expect(messages({ ...bare, panel: { style: 'FLAT' } })).toContain('WALL_PANEL_NEEDS_LINING');
+    expect(messages({ ...bare, recesses: [recess] })).toContain('RECESS_NEEDS_LINING');
+    expect(messages({ ...bare, niche: 0.05, recesses: [recess] })).toContain('RECESS_NEEDS_LINING');
+    expect(messages({ ...lining, recesses: [recess, { ...recess, from: 1.8, to: 2.2 }] })).toContain('RECESS_ID_DUPLICATE');
+  });
+
+  it('designZoneProductIds lists a panel finish and a recess back finish product', () => {
+    const zone = WallZoneSchema.parse({ ...lining, panel: { style: 'FLAT', finish: { key: 'wall/x', productId: P } }, recesses: [{ ...recess, backFinish: { key: 'wall/x', productId: P } }] });
+    expect(designZoneProductIds([zone])).toEqual([P]);
   });
 });

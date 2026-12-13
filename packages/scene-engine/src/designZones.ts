@@ -11,10 +11,13 @@ import {
   CEILING_OPENING_LIMITS,
   DESIGN_ID_PREFIX,
   DESIGN_LIMITS,
+  WALL_OPENING_LIMITS,
+  kindAllowed,
   designZoneFamilies,
   designZoneFinish,
   designZoneVertexTotal,
   designZonesBytes,
+  hasWallTreatment,
   isDesignZoneOfKind,
   type CeilingArea,
   type CeilingFrame,
@@ -22,12 +25,18 @@ import {
   type DesignZone,
   type MaterialRef,
   type RaisedArea,
+  type RoomOpening,
+  type WallOpening,
+  type WallPanel,
+  type WallRecess,
+  WALL_TREATMENT_LIMITS,
   type RoomDocument,
   type RoomStructure,
   type RoomWall,
   type SceneDocument,
   type Vec2,
 } from '@keyif/scene-schema';
+import { apertureRectanglesOverlap } from './openings';
 import { CEILING_MAX, RAISED_MAX, RAISED_MIN_AREA } from './areaLimits';
 import { boundaryDistance, ceilingOpeningCorners, openingMeetsNonFlatCeiling, type CeilingOpeningEnv, type ResolvedCeilingOpening } from './ceilingOpenings';
 import { cachedTriangles, normalizeHoleWinding, overlapPieces, regionArea, regionTriangles } from './areaRegion';
@@ -77,7 +86,16 @@ export type DesignIssueCode =
   | 'CEILING_OPENING_STAIRWELL'
   | 'CEILING_OPENING_NOT_TOP_STOREY'
   | 'CEILING_OPENING_TOP_UNKNOWN'
-  | 'CEILING_OPENING_PRODUCT_SIZE';
+  | 'CEILING_OPENING_PRODUCT_SIZE'
+  // LV-8f-4: the designed wall opening. Both drop the opening (scanned facts and designed solids win).
+  | 'WALL_OPENING_OVERLAPS_OPENING'
+  | 'WALL_OPENING_OVER_SOLID'
+  // CV3-10 (spec §4.3): a recess of a wall treatment lining. Not a drop: the zone applies without that recess (details.recessId).
+  | 'RECESS_OUTSIDE_ZONE'
+  | 'RECESS_OVERLAP'
+  | 'RECESS_TOO_DEEP'
+  | 'RECESS_OVER_OPENING'
+  | 'RECESS_NEEDS_LINING';
 
 export interface DesignZoneIssue {
   code: DesignIssueCode;
@@ -147,6 +165,10 @@ export interface ResolvedWallZone {
   niche?: number;
   /** The depth the niche is drawn and built at: `min(niche, nicheMax)`; present exactly when `niche` is. */
   nicheDepth?: number;
+  /** CV3-10: the zone's relief panel, as stored (only on a lining; `wallTreatments.ts` builds its parts). */
+  panel?: WallPanel;
+  /** CV3-10: the recesses that apply, in stored order; one that fails a `RECESS_*` rule is left out (the zone still applies). Absent when none was stored. */
+  recesses?: WallRecess[];
 }
 /**
  * LV-8f §3.4: a solid the design adds that is NOT a structure: every joinery box and a lining that does not span floor to ceiling. Placement
@@ -176,6 +198,14 @@ export interface ResolvedJoinery {
   topY: number;
   finish?: MaterialRef;
 }
+/** LV-8f-4: a designed wall opening that applied; the effective `RoomOpening` itself is `room.openings` entry `openingId` (`dz:<zoneId>`). */
+export interface ResolvedWallOpening {
+  zoneId: string;
+  openingId: string;
+  wallId: string;
+  wallIndex: number;
+  createdByItemId?: string;
+}
 export interface ResolvedStructureFinish {
   structureId: string;
   material: MaterialRef;
@@ -194,9 +224,11 @@ export interface ResolvedDesign {
   obstacles: readonly DesignObstacle[];
   /** LV-8g: the skylights that applied (checked against the merged room), each with its plan outline; feeds `ceilingOpeningHoles`. */
   ceilingOpenings: readonly ResolvedCeilingOpening[];
+  /** LV-8f-4: the designed wall openings that applied, in array order (each is also appended to the merged room's `openings`). */
+  wallOpenings: readonly ResolvedWallOpening[];
   /** The effective finish of every synthetic structure a design added (`NEW_WALL`). */
   structureFinishes: readonly ResolvedStructureFinish[];
-  /** Dropped zones and why. One kind is NOT a drop: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports. */
+  /** Dropped zones and why. NOT drops: `WALL_ZONE_NICHE_TOO_DEEP` keeps the zone (rendered clamped) and only reports; the `RECESS_*` codes keep the zone without that recess. */
   conflicts: readonly DesignZoneIssue[];
 }
 
@@ -208,6 +240,7 @@ export const EMPTY_DESIGN: ResolvedDesign = Object.freeze({
   joinery: Object.freeze([]) as readonly ResolvedJoinery[],
   obstacles: Object.freeze([]) as readonly DesignObstacle[],
   ceilingOpenings: Object.freeze([]) as readonly ResolvedCeilingOpening[],
+  wallOpenings: Object.freeze([]) as readonly ResolvedWallOpening[],
   structureFinishes: Object.freeze([]) as readonly ResolvedStructureFinish[],
   conflicts: Object.freeze([]) as readonly DesignZoneIssue[],
 });
@@ -342,6 +375,10 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   const acceptedWallRects: { zoneId: string; wallIndex: number; from: number; to: number; bottom: number; top: number }[] = [];
   /** Collected in the loop, checked after it against the merged room (a ceiling preset later in the array is already an area then). */
   const openingCandidates: CeilingOpening[] = [];
+  /** LV-8f-4: designed wall openings, checked after the loop so designed solids win whatever the array order. */
+  const wallOpeningCandidates: WallOpening[] = [];
+  const solidWallRects: { zoneId: string; wallIndex: number; from: number; to: number; bottom: number; top: number }[] = [];
+  const newWallBoxes: { zoneId: string; structure: RoomStructure; corners: Vec2[] }[] = [];
   const structureFinishes: ResolvedStructureFinish[] = [];
   const seen = new Set<string>();
 
@@ -507,7 +544,42 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         nicheDepth = Math.min(zone.niche, cap);
         if (zone.niche > cap + 1e-9) conflicts.push({ code: 'WALL_ZONE_NICHE_TOO_DEEP', zoneId: zone.id, details: { niche: zone.niche, max: cap } });
       }
+      // CV3-10 §4.3: each recess is checked on its own; a failing one is reported (`RECESS_*`, details.recessId) and left out, the lining stays.
+      let recesses: WallRecess[] | undefined;
+      if (zone.recesses !== undefined && zone.protrusion !== undefined) {
+        const L = WALL_TREATMENT_LIMITS;
+        const protrusion = zone.protrusion;
+        recesses = [];
+        for (const recess of zone.recesses) {
+          const refuse = (code: DesignIssueCode, details: Record<string, string | number> = {}): void => {
+            conflicts.push({ code, zoneId: zone.id, details: { recessId: recess.id, ...details } });
+          };
+          if (protrusion < L.recessMinLining - 1e-9) refuse('RECESS_NEEDS_LINING', { protrusion, min: L.recessMinLining });
+          else if (recess.depth > protrusion - L.recessBackBoard + 1e-9) refuse('RECESS_TOO_DEEP', { depth: recess.depth, max: m(protrusion - L.recessBackBoard) });
+          else if (
+            recess.from < zone.from + L.recessMargin - 1e-9 || recess.to > zone.to - L.recessMargin + 1e-9 ||
+            recess.bottom < bottom + L.recessMargin - 1e-9 || recess.top > top - L.recessMargin + 1e-9
+          )
+            refuse('RECESS_OUTSIDE_ZONE');
+          else {
+            const hit = openingsOn(wallIndex).find(
+              (o) => Math.min(recess.to, o.offset + o.width) - Math.max(recess.from, o.offset) > -L.recessMargin &&
+                Math.min(recess.top, o.sillHeight + o.height) - Math.max(recess.bottom, o.sillHeight) > -L.recessMargin,
+            );
+            // Rectangles closer than the margin on both axes overlap (5 cm of lining stays between two recesses).
+            const other = recesses.find(
+              (r) => Math.min(recess.to, r.to) - Math.max(recess.from, r.from) > -L.recessMargin + 1e-9 &&
+                Math.min(recess.top, r.top) - Math.max(recess.bottom, r.bottom) > -L.recessMargin + 1e-9,
+            );
+            if (hit) refuse('RECESS_OVER_OPENING', { openingId: hit.id });
+            else if (other) refuse('RECESS_OVERLAP', { otherRecessId: other.id });
+            else recesses.push(recess);
+          }
+        }
+      }
       acceptedWallRects.push({ zoneId: zone.id, wallIndex, from: zone.from, to: zone.to, bottom, top });
+      // LV-8f-4: only a lining or a niche is a solid for a designed opening (a finish-only zone is paint).
+      if (zone.protrusion !== undefined || zone.niche !== undefined) solidWallRects.push({ zoneId: zone.id, wallIndex, from: zone.from, to: zone.to, bottom, top });
       if (footprint && zone.protrusion !== undefined) {
         if (bottom <= OPENING_TOLERANCE && top >= room.ceilingHeight - OPENING_TOLERANCE) {
           // Floor to ceiling: a real structure (collision, skirting, floor and ceiling area). The room POLYGON is never changed.
@@ -545,6 +617,8 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         ...(zone.finish ? { finish: zone.finish } : {}),
         ...(zone.protrusion !== undefined ? { protrusion: zone.protrusion } : {}),
         ...(zone.niche !== undefined ? { niche: zone.niche, nicheDepth: nicheDepth! } : {}),
+        ...(zone.panel !== undefined && zone.protrusion !== undefined ? { panel: zone.panel } : {}),
+        ...(recesses !== undefined ? { recesses } : {}),
       });
       continue;
     }
@@ -593,6 +667,7 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
         continue;
       }
       addedStructures.push(structure);
+      newWallBoxes.push({ zoneId: zone.id, structure, corners });
       if (zone.finish) structureFinishes.push({ structureId: structure.id, material: zone.finish });
       continue;
     }
@@ -649,6 +724,12 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
       });
       // `productId` (reserved for CV3/modular) is carried in storage only: ignored here and never priced (spec §3.1, owner answer 2).
       obstacles.push({ zoneId: zone.id, footprint, baseY: zone.baseY, topY, kind: 'joinery' });
+      solidWallRects.push({ zoneId: zone.id, wallIndex, from: zone.from, to: zone.to, bottom: zone.baseY, top: topY });
+      continue;
+    }
+
+    if (isDesignZoneOfKind(zone, 'WALL_OPENING')) {
+      wallOpeningCandidates.push(zone);
       continue;
     }
 
@@ -659,8 +740,80 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
     // An unknown kind (ADR §5.5) is kept in storage and ignored here.
   }
 
+  // ───── LV-8f-4: designed wall openings (frame-only), after every solid so a new opening never deletes an earlier choice ─────
+  const addedOpenings: RoomOpening[] = [];
+  const wallOpenings: ResolvedWallOpening[] = [];
+  const WO = WALL_OPENING_LIMITS;
+  const inRange = (n: number, lo: number, hi: number): boolean => Number.isFinite(n) && n >= lo - 1e-9 && n <= hi + 1e-9;
+  for (const zone of wallOpeningCandidates) {
+    const wallIndex = wallIndexOf(zone.wallId);
+    const wall = walls[wallIndex];
+    if (!wall) {
+      drop('DESIGN_ZONE_ORPHAN', zone.id, { wallId: zone.wallId });
+      continue;
+    }
+    // The schema holds the structure; these bounds guard plain data and stored garbage (never thrown).
+    const sill = zone.sillHeight;
+    if ((zone.type !== 'WINDOW' && zone.type !== 'DOOR') || !inRange(zone.width, WO.minWidth, WO.maxWidth) || !inRange(zone.height, WO.minHeight, WO.maxHeight) || !inRange(sill, 0, WO.maxSill) || !Number.isFinite(zone.along)) {
+      drop('DESIGN_ZONE_GEOMETRY', zone.id, { reason: 'opening-size' });
+      continue;
+    }
+    if (sill + zone.height > room.ceilingHeight + 1e-6) {
+      drop('DESIGN_ZONE_GEOMETRY', zone.id, { reason: 'above-ceiling', ceilingHeight: room.ceilingHeight });
+      continue;
+    }
+    const offset = zone.along - zone.width / 2;
+    if (offset < -SPAN_TOLERANCE || offset + zone.width > wall.length + SPAN_TOLERANCE) {
+      drop('DESIGN_ZONE_OUTSIDE_ROOM', zone.id, { wallId: zone.wallId });
+      continue;
+    }
+    const opening: RoomOpening = {
+      id: `${DESIGN_ID_PREFIX}${zone.id}`,
+      wallIndex,
+      type: zone.type,
+      width: zone.width,
+      height: zone.height,
+      sillHeight: sill,
+      offset: m(Math.max(0, offset)),
+      swing: zone.swing ?? 'NONE',
+      ...(zone.openingKind !== undefined && kindAllowed(zone.openingKind, zone.type) ? { kind: zone.openingKind } : {}),
+    };
+    // Scanned facts win, then the earlier designed opening (touching edge to edge is fine).
+    const clash = [...room.openings, ...addedOpenings].find((o) => o.wallIndex === wallIndex && apertureRectanglesOverlap(o, opening));
+    if (clash) {
+      drop('WALL_OPENING_OVERLAPS_OPENING', zone.id, { otherId: clash.id });
+      continue;
+    }
+    // Designed solids (lining, niche, joinery, new wall) within the 5 cm margin along the wall.
+    const a = opening.offset - WO.solidMargin, b = opening.offset + opening.width + WO.solidMargin;
+    const top = sill + opening.height;
+    const solid =
+      solidWallRects.find((r) => r.wallIndex === wallIndex && Math.min(b, r.to) - Math.max(a, r.from) > OPENING_TOLERANCE && Math.min(top, r.top) - Math.max(sill, r.bottom) > OPENING_TOLERANCE) ??
+      newWallBoxes.find((nw) => {
+        if (isHangingWall(nw.structure) && structureBottom(nw.structure, room.ceilingHeight) >= top - OPENING_TOLERANCE) return false;
+        const M = NEW_WALL_OPENING_MARGIN;
+        return convexPolygonsOverlap(nw.corners, [onWall(wall, a, -M), onWall(wall, b, -M), onWall(wall, b, M), onWall(wall, a, M)]);
+      });
+    if (solid) {
+      drop('WALL_OPENING_OVER_SOLID', zone.id, { otherZoneId: solid.zoneId });
+      continue;
+    }
+    addedOpenings.push(opening);
+    wallOpenings.push({ zoneId: zone.id, openingId: opening.id, wallId: zone.wallId, wallIndex, ...(zone.createdByItemId !== undefined ? { createdByItemId: zone.createdByItemId } : {}) });
+  }
+  // A finish-only wall zone loses the area of a designed opening in it, like a scanned one (linings and niches cannot overlap an opening).
+  if (addedOpenings.length)
+    wallZones.forEach((z, i) => {
+      if (z.protrusion !== undefined || z.niche !== undefined) return;
+      const cut = addedOpenings
+        .filter((o) => o.wallIndex === z.wallIndex)
+        .reduce((sum, o) => sum + Math.max(0, Math.min(z.to, o.offset + o.width) - Math.max(z.from, o.offset)) * Math.max(0, Math.min(z.top, o.sillHeight + o.height) - Math.max(z.bottom ?? 0, o.sillHeight)), 0);
+      if (cut > 0) wallZones[i] = { ...z, area: m(Math.max(0, z.area - cut)) };
+    });
+
   const merged: RoomDocument = {
     ...room,
+    ...(addedOpenings.length ? { openings: [...room.openings, ...addedOpenings] } : {}),
     ...(addedRaised.length ? { raisedAreas: [...room.raisedAreas, ...addedRaised] } : {}),
     ...(addedCeiling.length ? { ceilingAreas: [...room.ceilingAreas, ...addedCeiling] } : {}),
     ...(addedStructures.length ? { structures: [...(room.structures ?? []), ...addedStructures] } : {}),
@@ -827,7 +980,7 @@ export function resolveDesign(room: RoomDocument, zones: readonly DesignZone[]):
   });
   return {
     room: merged,
-    design: { floorFinishes: settled, ceilingFinishes, ceilingZones, wallZones, joinery, obstacles: stood, ceilingOpenings, structureFinishes, conflicts },
+    design: { floorFinishes: settled, ceilingFinishes, ceilingZones, wallZones, joinery, obstacles: stood, ceilingOpenings, wallOpenings, structureFinishes, conflicts },
   };
 }
 
@@ -873,6 +1026,13 @@ const MESSAGES: Record<DesignIssueCode, string> = {
   CEILING_OPENING_NOT_TOP_STOREY: 'A skylight needs a room on the top storey; another room lies above this one.',
   CEILING_OPENING_TOP_UNKNOWN: 'Is this the top storey? A skylight needs a roof above the room.',
   CEILING_OPENING_PRODUCT_SIZE: 'The skylight product does not fit the opening size (2 cm tolerance).',
+  WALL_OPENING_OVERLAPS_OPENING: 'A designed window or door overlaps a door or window on the same wall.',
+  WALL_OPENING_OVER_SOLID: 'A designed window or door would sit over a wall lining, niche, joinery or new wall.',
+  RECESS_OUTSIDE_ZONE: 'A niche must lie inside its wall panel with 5 cm of panel around it.',
+  RECESS_OVERLAP: 'Two niches of one wall panel overlap or are closer than 5 cm.',
+  RECESS_TOO_DEEP: 'A niche is deeper than the build-out allows (1.8 cm of board stays behind it).',
+  RECESS_OVER_OPENING: 'A niche would cut into a door or window.',
+  RECESS_NEEDS_LINING: 'A niche needs a build-out of at least 10 cm.',
 };
 
 /**
@@ -911,6 +1071,7 @@ export function designLayerIssues(
     ['NEW_WALL', 'newWalls', DESIGN_LIMITS.newWalls],
     ['JOINERY', 'joinery', DESIGN_LIMITS.joinery],
     ['CEILING_OPENING', 'ceilingOpenings', DESIGN_LIMITS.ceilingOpenings],
+    ['WALL_OPENING', 'wallOpenings', DESIGN_LIMITS.wallOpenings],
   ] as const)
     limit('DESIGN_ZONES_OVER_CAP', count(zones, kind), cap, count(previous, kind), { list: key });
   limit('DESIGN_VERTEX_LIMIT', designZoneVertexTotal(zones), DESIGN_LIMITS.vertices, designZoneVertexTotal(previous), {});
@@ -918,13 +1079,20 @@ export function designLayerIssues(
 
   for (const conflict of resolved.conflicts) {
     // A frame conflict, an over-cap drop or an orphan caused by a later room edit is stale when the zone itself is unchanged.
-    push(conflict.code, previous === undefined || changed(conflict.zoneId) ? 'BLOCK' : 'WARNING', [conflict.zoneId], conflict.details);
+    // N2: a NEW or changed solid (lining, niche, joinery, new wall) that would cover a stored designed opening is a BLOCK too (the user sees why, instead of the window vanishing).
+    const other = conflict.code === 'WALL_OPENING_OVER_SOLID' && typeof conflict.details?.otherZoneId === 'string' ? conflict.details.otherZoneId : undefined;
+    const severity = previous === undefined || changed(conflict.zoneId) || (other !== undefined && changed(other)) ? 'BLOCK' : 'WARNING';
+    push(conflict.code, severity, other !== undefined ? [conflict.zoneId, other] : [conflict.zoneId], conflict.details);
   }
   // LV-8e/8f: floor, ceiling and wall zone finishes and a new wall's finish may be a catalogue product (priced through `surfaceReferences`).
   // Joinery is never priced (owner answer 2) and a ceiling preset is blocked by Q4, so a product on them would render but never be priced: refused
   // with the kind in the details.
   for (const zone of zones)
     if (designZoneFinish(zone)?.productId !== undefined && (isDesignZoneOfKind(zone, 'JOINERY') || isDesignZoneOfKind(zone, 'CEILING_PRESET')))
+      push('DESIGN_ZONE_PRODUCT_UNSUPPORTED', previous === undefined || changed(zone.id) ? 'BLOCK' : 'WARNING', [zone.id], { kind: zone.kind });
+  // LV-8f-4: the reserved `productId` slot of a designed wall opening is refused (like joinery); the opening itself still applies.
+  for (const zone of zones)
+    if (isDesignZoneOfKind(zone, 'WALL_OPENING') && zone.productId !== undefined)
       push('DESIGN_ZONE_PRODUCT_UNSUPPORTED', previous === undefined || changed(zone.id) ? 'BLOCK' : 'WARNING', [zone.id], { kind: zone.kind });
   // LV-8g: the facts only the API knows (`env`, absent = not evaluated). A stored skylight that a later level or stair now contradicts only warns.
   if (env)
@@ -952,7 +1120,7 @@ export function designLayerIssues(
 export function changedDesignZoneFamilies(
   before: Partial<Pick<SceneDocument, 'designZones'>>,
   after: Partial<Pick<SceneDocument, 'designZones'>>,
-): { zones: boolean; walls: boolean; openings: boolean } {
+): { zones: boolean; walls: boolean; openings: boolean; wallOpenings: boolean } {
   const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
   const changed = (after.designZones ?? []).filter((z) => was.get(z.id) !== JSON.stringify(z));
   // The order of designed rises is NOT cosmetic: of two overlapping rises the earlier wins, so reordering flips which one applies.
@@ -968,6 +1136,21 @@ export function changedDesignZoneFamilies(
 export function changedCeilingPresets(before: Partial<Pick<SceneDocument, 'designZones'>>, after: Partial<Pick<SceneDocument, 'designZones'>>): string[] {
   const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
   return (after.designZones ?? []).filter((z) => isDesignZoneOfKind(z, 'CEILING_PRESET') && was.get(z.id) !== JSON.stringify(z)).map((z) => z.id);
+}
+
+/**
+ * CV3-10 (spec §5): the feature-flag change test of `wall-treatments-v1` (like `changedDesignZoneFamilies`): true when `after` holds a wall zone
+ * with a panel or recesses that is new or whose content differs from the zone of the same id in `before`, or sets `lighting.builtInLedOn` to a
+ * value other than the stored one. Removing a panel, recesses or the switch never counts; a reorder is not a change.
+ */
+export function changedWallTreatments(
+  before: Partial<Pick<SceneDocument, 'designZones' | 'lighting'>>,
+  after: Partial<Pick<SceneDocument, 'designZones' | 'lighting'>>,
+): boolean {
+  const was = new Map((before.designZones ?? []).map((z) => [z.id, JSON.stringify(z)] as const));
+  const zones = (after.designZones ?? []).some((z) => hasWallTreatment(z) && was.get(z.id) !== JSON.stringify(z));
+  const led = after.lighting?.builtInLedOn;
+  return zones || (led !== undefined && led !== before.lighting?.builtInLedOn);
 }
 
 // ───────────────────────────── re-anchoring (§6.1) ─────────────────────────────
@@ -1044,6 +1227,44 @@ function snappedWallHeights(zone: { top?: number | undefined; bottom?: number | 
   return { ...(top !== undefined ? { top } : {}), ...(bottom !== undefined ? { bottom } : {}) };
 }
 
+const mm3 = (v: number): number => Math.round(v * 1000) / 1000;
+const within = (v: number, [min, max]: readonly [number, number, number?]): number => Math.min(max, Math.max(min, v));
+
+/**
+ * CV3-10-3: a panel's chair rail is a coordinate (1 cm, like the zone); its profile sizes (slat, board, inset, moulding: 8-150 mm) round to
+ * 1 mm so a free value carries no float noise but a 15 mm çıta stays 15 mm. Each stays inside its schema range.
+ */
+function snappedPanel(panel: WallPanel): WallPanel {
+  const L = WALL_TREATMENT_LIMITS;
+  const at = (v: number | undefined, r: readonly [number, number, number], round: (n: number) => number) => (v === undefined ? undefined : within(round(v), r));
+  const fields = {
+    slatWidth: at(panel.slatWidth, L.slat.width, mm3),
+    slatDepth: at(panel.slatDepth, L.slat.depth, mm3),
+    slatGap: at(panel.slatGap, L.slat.gap, mm3),
+    boardWidth: at(panel.boardWidth, L.board.width, mm3),
+    railHeight: at(panel.railHeight, L.framed.rail, cm2),
+    frameInset: at(panel.frameInset, L.framed.inset, mm3),
+    moulding: at(panel.moulding, L.framed.moulding, mm3),
+  };
+  const next = { ...panel };
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined) (next as Record<string, unknown>)[k] = v;
+  return next;
+}
+
+/** CV3-10-3: a recess's span, heights and depth at 1 cm (depth inside its schema range); a snap that would collapse a pair keeps that pair. */
+function snappedRecess(recess: WallRecess): WallRecess {
+  const from = cm2(recess.from);
+  const to = cm2(recess.to);
+  const bottom = Math.max(0, cm2(recess.bottom));
+  const top = cm2(recess.top);
+  return {
+    ...recess,
+    ...(from < to ? { from, to } : {}),
+    ...(bottom < top ? { bottom, top } : {}),
+    depth: within(cm2(recess.depth), WALL_TREATMENT_LIMITS.recessDepth as unknown as readonly [number, number]),
+  };
+}
+
 /**
  * LV-8e byte-budget decision: every server write path (save, check, AI proposals, copy) snaps the layer's coordinates to 1 cm BEFORE
  * `designLayerIssues` and before the stored-versus-incoming `changed(zone)` comparison (callers snap BOTH sides, so an unrounded stored
@@ -1095,6 +1316,8 @@ export function snapDesignZones(
           ...zone, ...sp, ...snappedWallHeights(zone),
           ...(zone.protrusion !== undefined ? { protrusion: Math.min(0.3, atLeast(zone.protrusion, 0.01)) } : {}),
           ...(zone.niche !== undefined ? { niche: Math.min(0.25, atLeast(zone.niche, 0.02)) } : {}),
+          ...(zone.panel ? { panel: snappedPanel(zone.panel) } : {}),
+          ...(zone.recesses ? { recesses: zone.recesses.map(snappedRecess) } : {}),
         };
     } else if (isDesignZoneOfKind(zone, 'JOINERY')) {
       const sp = span(zone);
@@ -1103,6 +1326,13 @@ export function snapDesignZones(
           ...zone, ...sp,
           depth: Math.min(0.8, atLeast(zone.depth, 0.15)), height: Math.min(10, atLeast(zone.height, 0.2)), baseY: Math.min(2.4, Math.max(0, cm2(zone.baseY))),
         };
+    } else if (isDesignZoneOfKind(zone, 'WALL_OPENING')) {
+      // LV-8f-4: centre, size and sill to 1 cm; the centre is kept on its wall (width/2 from either end) when the wall length is known.
+      const width = Math.max(0.01, cm2(zone.width));
+      const len = lengthOf(zone.wallId);
+      let along = Math.max(0, cm2(zone.along));
+      if (len !== undefined && len - width / 2 >= width / 2) along = Math.min(Math.max(along, cm2(width / 2)), cm2(len - width / 2));
+      next = { ...zone, along, width, height: Math.max(0.01, cm2(zone.height)), sillHeight: Math.max(0, cm2(zone.sillHeight)) };
     } else if (isDesignZoneOfKind(zone, 'NEW_WALL') || isDesignZoneOfKind(zone, 'CEILING_OPENING')) {
       next = { ...zone, x: cm2(zone.x), z: cm2(zone.z), width: cm2(zone.width), depth: cm2(zone.depth), rotationY: (deg(zone.rotationY) * Math.PI) / 180 };
       if (isDesignZoneOfKind(zone, 'NEW_WALL') && zone.drop !== undefined) next = { ...next, drop: atLeast(zone.drop, 0.01) } as DesignZone;

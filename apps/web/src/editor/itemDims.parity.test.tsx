@@ -22,6 +22,7 @@ const room: RoomDocument = {
 };
 // Its measured model (0.8 × 0.6 × 0.9) describes the template's default only.
 const template: EditorProduct = {
+  displayOnly: false,
   id: 'template', slug: 'template', name: 'Alt modül', price: 0, currency: 'TRY', width: 0.6, depth: 0.56, height: 0.72,
   anchorType: 'FLOOR', allowedAnchors: ['FLOOR', 'WALL'], categorySlug: 'mutfak-dolabi', fixtureType: 'NONE',
   thumbnailUrl: null, available: true, vendor: { id: 'v', slug: 'v', companyName: 'Renoda' }, variants: [],

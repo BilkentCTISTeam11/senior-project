@@ -10,7 +10,8 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
  *
  *  - each spot is placed flush under the ceiling (y + height = ceiling height) and stays there after the editor loads it;
  *  - the Lighting panel lists one lamp row per spot; the master switch turns both off and on;
- *  - evening preset: the viewport is brighter with the spots on than off (the Glow 1/0 uniform itself is unit-tested in fixtureGlow.test.tsx);
+ *  - evening preset: the viewport is brighter with the spots on than off (S1-03b: glow and halo only; the Glow 1/0 uniform itself is
+ *    unit-tested in fixtureGlow.test.tsx);
  *  - the cost sheet lists each spot with its price and "Tahmini";
  *  - rev 4/5 size family: the editor catalogue shows the slim family as one card; picking its Ø150 swatch places Ø150 flush; the Seçenek
  *    sheet swaps it to Ø80 in place (same item, re-pinned to the new height) and the cost follows the new price.
@@ -278,7 +279,8 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   timer.mark('lamps-off');
-  // State wait (no fixed sleep): the viewport darkens once the switched-off lights are rendered.
+  // State wait (no fixed sleep): the viewport darkens once the switched-off spots are rendered (S1-03b: their glow and halo go; the
+  // live view has no lamp light any more).
   await expect
     .poll(async () => luminance(page, await page.screenshot({ timeout: 90_000 })), {
       timeout: 60_000,

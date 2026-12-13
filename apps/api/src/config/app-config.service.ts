@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
+import { availableParallelism } from 'node:os';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-band';
 import type { RefineSettings } from '../capture-ai/refine-plan';
 import type { ReviewGateSettings } from '../capture-ai/review-gate';
 import { type Env, photoModelVendorIdsOf, submitTestUserIdsOf } from './env.schema';
+import { type AdminArea, DEFAULT_APP_ADMIN_AREAS, parseAdminAreas } from '../admin/admin-areas';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
+import { type SurfaceOrigins } from '../common/surface';
 
 export interface ConsentEvidenceKey {
   /** First 8 hex characters of the key's SHA-256: names the key in `consent_evidence.key_id` without revealing it. */
@@ -15,6 +18,12 @@ export interface ConsentEvidenceKey {
 }
 const DEV_CONSENT_EVIDENCE_KEY = 'dev-only-consent-evidence-key-not-for-production';
 const keyWithId = (key: string): ConsentEvidenceKey => ({ id: createHash('sha256').update(key).digest('hex').slice(0, 8), key });
+
+/** Who a mail link is for: the consumer site, the vendor (partner) site or the admin console (subdomains P2). */
+export type MailAudience = 'web' | 'partner' | 'admin';
+
+/** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
+export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -40,6 +49,23 @@ export class AppConfigService {
       monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_MONTHLY_BUDGET_USD') * 1_000_000)),
       leaseTtlSeconds: this.get('AI_LEASE_TTL_SECONDS'),
       draftDailyLimit: this.get('AI_DRAFT_DAILY_LIMIT'),
+    };
+  }
+
+  get aiEnrich(): { model: string } {
+    return { model: this.get('AI_ENRICH_MODEL') };
+  }
+
+  /** `monthlyBudgetMicroUsd`: the chat features' own ceiling (AI-30), or null when AI_CHAT_MONTHLY_BUDGET_USD is unset. */
+  get chat(): { enabled: boolean; anonEnabled: boolean; fast: string; balanced: string; strong: string; monthlyBudgetMicroUsd: bigint | null } {
+    const budget = this.get('AI_CHAT_MONTHLY_BUDGET_USD');
+    return {
+      monthlyBudgetMicroUsd: budget === undefined ? null : BigInt(Math.round(budget * 1_000_000)),
+      enabled: this.get('AI_CHAT_ENABLED'),
+      anonEnabled: this.get('AI_CHAT_ANON_ENABLED'),
+      fast: this.get('AI_CHAT_MODEL_FAST'),
+      balanced: this.get('AI_CHAT_MODEL_BALANCED'),
+      strong: this.get('AI_CHAT_MODEL_STRONG'),
     };
   }
 
@@ -151,6 +177,11 @@ export class AppConfigService {
     };
   }
 
+  /** The AI layout solver pool: `AI_SOLVER_WORKERS` (default max(1, min(2, CPUs - 1)); 0 = inline) and the per-solve timeout. */
+  get aiSolver(): { workers: number; timeoutMs: number } {
+    return { workers: this.get('AI_SOLVER_WORKERS') ?? defaultSolverWorkers(), timeoutMs: this.get('AI_SOLVER_TIMEOUT_MS') };
+  }
+
   /** AI-19 F: the dev/phone layout-capture directory (validated by `validateEnv`), or null when off. */
   get layoutCaptureDir(): string | null {
     const dir = this.get('AI_CAPTURE_LAYOUT_DIR')?.trim();
@@ -159,6 +190,22 @@ export class AppConfigService {
 
   get isTest(): boolean {
     return this.get('NODE_ENV') === 'test';
+  }
+
+  get commerceAutoConfirmHours(): number {
+    return this.get('COMMERCE_AUTO_CONFIRM_HOURS');
+  }
+
+  get commerceShipmentTimeoutHours(): number {
+    return this.get('COMMERCE_SHIPMENT_TIMEOUT_HOURS');
+  }
+
+  get sandboxPayoutEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_PAYOUT_ENABLED') === 'on';
+  }
+
+  get sandboxClaimRefundsEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED') === 'on';
   }
 
   get logLevel(): Env['LOG_LEVEL'] {
@@ -177,6 +224,16 @@ export class AppConfigService {
     return this.get('WEB_PUBLIC_URL');
   }
 
+  /**
+   * Subdomains P2: the base of a mail link for its audience (`web` = consumers, `partner` = vendors, `admin` = admins). An unset
+   * PARTNER_PUBLIC_URL / ADMIN_PUBLIC_URL falls back to WEB_PUBLIC_URL unchanged, so links stay what they were.
+   */
+  publicUrlFor(audience: MailAudience): string {
+    if (audience === 'partner') return this.get('PARTNER_PUBLIC_URL') ?? this.webUrl;
+    if (audience === 'admin') return this.get('ADMIN_PUBLIC_URL') ?? this.webUrl;
+    return this.webUrl;
+  }
+
   get corsOrigins(): string[] {
     return this.get('CORS_ORIGINS')
       .split(',')
@@ -184,8 +241,71 @@ export class AppConfigService {
       .filter(Boolean);
   }
 
+  /** Subdomains P3b: the asset bucket's CORS origins. ASSET_CORS_ORIGINS, or CORS_ORIGINS while it is unset (today's rule). */
+  get assetCorsOrigins(): string[] {
+    const raw = this.get('ASSET_CORS_ORIGINS');
+    if (raw === undefined) return this.corsOrigins;
+    return raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  /** Subdomains P3b: the public origin of each surface, for the Origin check on cookie refresh and logout. */
+  get surfaceOrigins(): SurfaceOrigins {
+    return { web: this.webUrl, partner: this.publicUrlFor('partner'), admin: this.publicUrlFor('admin'), cors: this.corsOrigins };
+  }
+
   get redisUrl(): string {
     return this.get('REDIS_URL');
+  }
+
+  /** M1: the admin toolbox on the phone (`app` surface). `sessionTtl` unset = no cap. */
+  get appAdmin(): { areas: readonly AdminArea[]; sessionTtl: string | undefined } {
+    const raw = this.get('APP_ADMIN_AREAS');
+    return { areas: raw ? parseAdminAreas(raw).areas : DEFAULT_APP_ADMIN_AREAS, sessionTtl: this.get('APP_ADMIN_SESSION_TTL') };
+  }
+
+  /**
+   * M2: the sign-in code settings. `keys` is empty while both flags are off and no key is set; ids are the first 8 hex
+   * characters of the key's SHA-256 (as for consent evidence), so a row names its key without revealing it.
+   */
+  get mfa(): {
+    admin: 'off' | 'optional' | 'required';
+    vendor: 'off' | 'optional';
+    keys: { current: ConsentEvidenceKey | null; previous: ConsentEvidenceKey | null };
+  } {
+    const current = this.get('MFA_ENCRYPTION_KEY');
+    const previous = this.get('MFA_ENCRYPTION_KEY_PREVIOUS');
+    return {
+      admin: this.get('MFA_ADMIN'),
+      vendor: this.get('MFA_VENDOR'),
+      keys: { current: current ? keyWithId(current) : null, previous: previous ? keyWithId(previous) : null },
+    };
+  }
+
+  /** M3: sign-in records and session list, the new-device mail, and the per-account wait after wrong passwords. */
+  get authEvents(): { enabled: boolean; newDeviceMail: boolean; loginBackoff: boolean } {
+    return {
+      enabled: this.get('AUTH_EVENTS') === 'on',
+      newDeviceMail: this.get('AUTH_EVENTS') === 'on' && this.get('AUTH_NEW_DEVICE_MAIL') === 'on',
+      loginBackoff: this.get('LOGIN_BACKOFF') === 'on',
+    };
+  }
+
+  /** M4: the fresh check before risky actions (`off`, `log`, `enforce`). Read on every request. */
+  get stepUp(): 'off' | 'log' | 'enforce' {
+    return this.get('STEP_UP');
+  }
+
+  /** M5: sessions bound to a key on the phone (`off`, `log`, `enforce`). Read on every request. */
+  get deviceBinding(): 'off' | 'log' | 'enforce' {
+    return this.get('DEVICE_BINDING');
+  }
+
+  /** Subdomains P3a: the role-by-surface rule (`off`, `log`, `enforce`) and whether admins may use the phone. Read on every request. */
+  get surfaceRule(): { mode: 'off' | 'log' | 'enforce'; appAdmin: boolean } {
+    return { mode: this.get('SURFACE_ENFORCEMENT'), appAdmin: this.get('APP_SURFACE_ADMIN') !== 'false' };
   }
 
   get jwt(): {
@@ -288,6 +408,8 @@ export class AppConfigService {
     smtpHost: string;
     smtpPort: number;
     resendApiKey: string;
+    bounceTracking: boolean;
+    resendWebhookSecret: string;
   } {
     return {
       provider: this.get('MAIL_PROVIDER'),
@@ -295,6 +417,8 @@ export class AppConfigService {
       smtpHost: this.get('SMTP_HOST'),
       smtpPort: this.get('SMTP_PORT'),
       resendApiKey: this.get('RESEND_API_KEY'),
+      bounceTracking: this.get('MAIL_BOUNCE_TRACKING') === 'on',
+      resendWebhookSecret: this.get('RESEND_WEBHOOK_SECRET'),
     };
   }
 
@@ -303,20 +427,6 @@ export class AppConfigService {
       maxTriangles: this.get('ASSET_MAX_TRIANGLES'),
       maxFileBytes: this.get('ASSET_MAX_FILE_BYTES'),
       maxTexturePx: this.get('ASSET_MAX_TEXTURE_PX'),
-    };
-  }
-
-  get freeTier(): {
-    userRooms: number;
-    userDesigns: number;
-    userPlacements: number;
-    vendorListings: number;
-  } {
-    return {
-      userRooms: this.get('PLAN_FREE_USER_ROOMS'),
-      userDesigns: this.get('PLAN_FREE_USER_DESIGNS'),
-      userPlacements: this.get('PLAN_FREE_USER_PLACEMENTS'),
-      vendorListings: this.get('PLAN_FREE_VENDOR_LISTINGS'),
     };
   }
 }

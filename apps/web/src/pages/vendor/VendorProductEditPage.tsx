@@ -1,7 +1,9 @@
 import { SurfaceSpecFields, surfaceWasteProblems } from '../../vendor/SurfaceSpecFields';
 import { CurtainTypeField } from '../../vendor/CurtainTypeField';
+import { LightProfileFields, type LightProfileFormValue } from '../../vendor/LightProfileFields';
 import { OpeningSpecFields, openingSpecBody, openingSpecProblems } from '../../vendor/OpeningSpecFields';
 import { defaultSurface, type CurtainType, type SurfaceSpec, type OpeningSpec } from '../../vendor/products.api';
+import { VendorListingAssistant, type ListingDraft } from '../../vendor/components/VendorListingAssistant';
 import { VendorFamilyCard } from '../../vendor/components/FamilyContext';
 import {
   ArrowDown,
@@ -9,9 +11,14 @@ import {
   ArrowRight,
   ArrowUp,
   Box,
+  Eye,
+  FileText,
   ImagePlus,
+  Layers,
+  type LucideIcon,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -23,7 +30,7 @@ import { type CategoryNode, useCategoryTree } from '../../catalog/categories.api
 import { categoryLevels, categoryTreeForKind, nodeAtPath } from './categorySelection';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Card, SectionLabel } from '../../components/ui/Card';
+import { Card } from '../../components/ui/Card';
 import { ChipsInput } from '../../components/ui/ChipsInput';
 import { NoticeBanner } from '../../components/ui/NoticeBanner';
 import { Field, Select, SteppedNumberField, TextArea } from '../../components/ui/Field';
@@ -82,6 +89,7 @@ interface ProductFormState {
   heightCm: string;
   anchorType: AnchorType;
   fixtureType: FixtureType;
+  lightProfile: LightProfileFormValue;
   materials: string[];
   colours: string[];
   styleTags: string[];
@@ -95,6 +103,7 @@ interface ProductFormState {
 
 type EditorTab = 'basic' | 'media' | 'variants' | 'ai' | 'preview';
 const TABS: EditorTab[] = ['basic', 'media', 'variants', 'ai', 'preview'];
+const TAB_ICONS: Record<EditorTab, LucideIcon> = { basic: FileText, media: ImagePlus, variants: Layers, ai: Sparkles, preview: Eye };
 /** Which tab holds each field, to bring the user to the first tab with a validation error. */
 const FIELD_TAB: Partial<Record<keyof ProductFormState | 'form', EditorTab>> = {
   variants: 'variants',
@@ -150,6 +159,7 @@ const emptyForm = (): ProductFormState => ({
   heightCm: '',
   anchorType: 'FLOOR',
   fixtureType: 'NONE',
+  lightProfile: { lightType: '', profileId: '', lumens: '', cct: '' },
   materials: [],
   colours: [],
   styleTags: [],
@@ -204,6 +214,20 @@ function inputFromForm(form: ProductFormState, isCurtain: boolean): ProductInput
     // CV2-21: only a perde OBJECT sends the type field (an unset choice removes it). Elsewhere it is left out, so a row kept from an
     // earlier perde category is never touched (R8 option a).
     curtain: form.kind === 'OBJECT' && isCurtain ? (form.curtainType ? { curtainType: form.curtainType } : null) : undefined,
+    // S7-02 (Işık-2): only lighting OBJECT products send lightSpec; omitted when fixtureType is NONE.
+    lightSpec:
+      form.kind === 'OBJECT' && form.fixtureType !== 'NONE'
+        ? (() => {
+            const lp = form.lightProfile;
+            const lightType = lp.lightType || null;
+            const profileId = lp.profileId || null;
+            const lumens = lp.lumens.trim() ? Number(lp.lumens) : null;
+            const cct = lp.cct.trim() ? Number(lp.cct) : null;
+            return lightType === null && profileId === null && lumens === null && cct === null
+              ? null
+              : { lightType, profileId, lumens, cct };
+          })()
+        : undefined,
     name: form.name.trim(),
     description: form.description.trim() || undefined,
     categoryId: form.categoryId,
@@ -277,6 +301,7 @@ export function VendorProductEditPage() {
   const [serverError, setServerError] = useState<unknown>();
   const [saveStatus, setSaveStatus] = useState('');
   const [tab, setTab] = useState<EditorTab>('basic');
+  const [listingDraft, setListingDraft] = useState<{ productId: string | undefined; draft: ListingDraft } | null>(null);
   const [uploadStates, setUploadStates] = useState<Record<string, UploadState>>({});
   const [assetUploadState, setAssetUploadState] = useState<UploadState | null>(null);
   const [assetError, setAssetError] = useState<unknown>();
@@ -300,6 +325,12 @@ export function VendorProductEditPage() {
       heightCm: String(Math.round(value.height * 10000) / 100),
       anchorType: value.anchorType,
       fixtureType: value.fixtureType ?? 'NONE',
+      lightProfile: {
+        lightType: value.lightSpec?.lightType ?? '',
+        profileId: value.lightSpec?.profileId ?? '',
+        lumens: value.lightSpec?.lumens != null ? String(value.lightSpec.lumens) : '',
+        cct: value.lightSpec?.cct != null ? String(value.lightSpec.cct) : '',
+      },
       materials: value.materials ?? [],
       colours: value.colours ?? [],
       styleTags: value.styleTags ?? [],
@@ -716,23 +747,30 @@ export function VendorProductEditPage() {
       <div
         role="tablist"
         aria-label={t('vendorProducts.tabs.label')}
-        className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-ink-200 bg-white p-2"
+        className="mb-5 flex gap-1 overflow-x-auto rounded-2xl bg-ink-100 p-1"
       >
-        {TABS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            onClick={() => setTab(value)}
-            className={cn(
-              'min-w-[7.5rem] flex-1 whitespace-nowrap rounded-[9px] px-4 py-2.5 text-left text-[13px] font-semibold transition-colors',
-              tab === value ? 'bg-emerald-100 text-emerald-600' : 'bg-white text-ink-700 hover:bg-ink-100',
-            )}
-          >
-            {t(`vendorProducts.tabs.${value}`)}
-          </button>
-        ))}
+        {TABS.map((value) => {
+          const Icon = TAB_ICONS[value];
+          const active = tab === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(value)}
+              className={cn(
+                'flex min-h-11 min-w-[8rem] flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40',
+                active
+                  ? 'bg-white text-ink-950 shadow-sm ring-1 ring-ink-200'
+                  : 'text-ink-600 hover:bg-white/60 hover:text-ink-900',
+              )}
+            >
+              <Icon className={cn('size-4 shrink-0', active ? 'text-emerald-600' : 'text-ink-500')} aria-hidden />
+              {t(`vendorProducts.tabs.${value}`)}
+            </button>
+          );
+        })}
       </div>
       <p className="mb-3 min-h-5 text-sm text-ink-500" role="status">
         {saveStatus}
@@ -777,10 +815,11 @@ export function VendorProductEditPage() {
         )}
 
         <FormSection tab="basic" title={t('surfaceProducts.kind')}>
-          <fieldset>
-            <legend>{t('surfaceProducts.kind')}</legend>
+          <fieldset className="flex flex-wrap gap-x-6 gap-y-2">
+            {/* The section title already shows the label; the legend stays for screen readers. */}
+            <legend className="sr-only">{t('surfaceProducts.kind')}</legend>
             {(['OBJECT', 'SURFACE'] as const).map((kind) => (
-              <label key={kind} className="mr-4 inline-flex gap-2">
+              <label key={kind} className="inline-flex min-h-11 items-center gap-2">
                 <input
                   type="radio"
                   name="productKind"
@@ -983,19 +1022,41 @@ export function VendorProductEditPage() {
             </div>
           </fieldset>
           {showFixture && (
-            <Select
-              className="mt-4 max-w-md"
-              label={t('vendorProducts.fields.fixtureType')}
-              value={form.fixtureType}
-              error={errors.fixtureType}
-              onChange={(event) => setField('fixtureType', event.target.value as FixtureType)}
-            >
-              {FIXTURES.map((fixture) => (
-                <option key={fixture} value={fixture}>
-                  {t(`vendorProducts.fixtures.${fixture}`)}
-                </option>
-              ))}
-            </Select>
+            <>
+              <Select
+                className="mt-4 max-w-md"
+                label={t('vendorProducts.fields.fixtureType')}
+                value={form.fixtureType}
+                error={errors.fixtureType}
+                onChange={(event) => {
+                  const nextFixture = event.target.value as FixtureType;
+                  setForm((prev) => ({
+                    ...prev,
+                    fixtureType: nextFixture,
+                    lightProfile:
+                      nextFixture === prev.fixtureType
+                        ? prev.lightProfile
+                        : { ...prev.lightProfile, lightType: '', profileId: '' },
+                  }));
+                }}
+              >
+                {FIXTURES.map((fixture) => (
+                  <option key={fixture} value={fixture}>
+                    {t(`vendorProducts.fixtures.${fixture}`)}
+                  </option>
+                ))}
+              </Select>
+              {form.fixtureType !== 'NONE' && (
+                <LightProfileFields
+                  productId={id}
+                  fixtureType={form.fixtureType}
+                  categorySlug={leafCategory?.slug}
+                  value={form.lightProfile}
+                  customIes={product.data?.lightSpec?.customIes ?? null}
+                  onChange={(lightProfile) => setField('lightProfile', lightProfile)}
+                />
+              )}
+            </>
           )}
         </FormSection>
 
@@ -1429,7 +1490,20 @@ export function VendorProductEditPage() {
         </FormSection>
         )}
 
-        {tab === 'ai' && <AiPlaceholder />}
+        {tab === 'ai' && (
+          <VendorListingAssistant
+            key={id ?? 'new'}
+            productId={id}
+            draft={listingDraft && listingDraft.productId === id ? listingDraft.draft : null}
+            onDraft={(draft) => setListingDraft({ productId: id, draft })}
+            onApplyDescription={(description) => setField('description', description)}
+            onApplyTags={(tags) => {
+              setField('materials', tags.materials);
+              setField('colours', tags.colours);
+              setField('styleTags', tags.styleTags);
+            }}
+          />
+        )}
         {tab === 'preview' && (
           <ProductPreview
             form={form}
@@ -1466,14 +1540,17 @@ function FormSection({
   if (active !== tab) return null;
   return (
     <section className="mb-6 break-inside-avoid">
-      <div className="mb-2 flex items-end justify-between gap-3">
-        <div>
-          <SectionLabel>{title}</SectionLabel>
-          {description && <p className="mt-1 px-1 text-sm text-ink-500">{description}</p>}
+      {/* The title sits in the card's own header so each section reads as one block, not a caption above a box. */}
+      <Card className="overflow-hidden p-0">
+        <div className="flex items-start justify-between gap-3 border-b border-ink-200 bg-ink-50 px-4 py-3">
+          <div>
+            <h2 className="text-base font-semibold text-ink-950">{title}</h2>
+            {description && <p className="mt-0.5 text-sm text-ink-500">{description}</p>}
+          </div>
+          {action}
         </div>
-        {action}
-      </div>
-      <Card className="p-4">{children}</Card>
+        <div className="p-4">{children}</div>
+      </Card>
     </section>
   );
 }
@@ -1639,17 +1716,6 @@ function VariantSummary({ form }: { form: ProductFormState }) {
         {t('vendorProducts.variants.summary', { count: form.variants.length, active: enabled })}
       </span>
     </div>
-  );
-}
-
-/** V10 lands in Faz 5; the tab exists now so the editor matches the Figma navigation. */
-function AiPlaceholder() {
-  const { t } = useTranslation();
-  return (
-    <Card className="border-dashed bg-ink-50 p-6 text-sm text-ink-500 lg:[column-span:all]">
-      <p className="font-semibold text-ink-700">{t('vendorProducts.tabs.ai')}</p>
-      <p className="mt-1">{t('vendorProducts.ai.soon')}</p>
-    </Card>
   );
 }
 

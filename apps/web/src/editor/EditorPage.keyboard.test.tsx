@@ -13,6 +13,7 @@ vi.mock('./useOpeningsPersist', () => ({ useApplyOpeningProduct: () => vi.fn() }
 vi.mock('react-router', () => ({
   useParams: () => ({ designId: 'loading-design' }),
   useNavigate: () => vi.fn(),
+  useLocation: () => ({ key: 'test', state: null }),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
 }));
 vi.mock('react-i18next', async (importOriginal) => ({
@@ -31,6 +32,7 @@ vi.mock('./three/Viewport', () => ({ Viewport: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 const product: EditorProduct = {
+  displayOnly: false,
   id: 'p',
   slug: 'p',
   name: 'P',

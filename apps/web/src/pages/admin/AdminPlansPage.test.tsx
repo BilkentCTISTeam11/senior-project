@@ -21,9 +21,11 @@ vi.mock('react-i18next', async (original) => ({
   }),
 }));
 
+// S6: an END_USER plan's limits (no aiAllowance, no chat credits; monthly credits and modes instead).
 const limits = (over: Partial<PlanRow['limits']> = {}): PlanRow['limits'] => ({
-  listingQuota: null, modelQuota: null, visualSearchQuota: null, roomQuota: 10, designQuota: 30, placementQuota: 200,
-  aiEnabled: true, aiAllowance: 300, captureEnabled: true, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200, ...over,
+  roomQuota: 10, designQuota: 30, placementQuota: 200, placementTotalQuota: 6000, monthlyCredits: 400, modes: ['fast', 'auto', 'balanced', 'strong'],
+  chatEnabled: true, chatTiers: ['fast', 'balanced'], chatDailyMessages: 30,
+  aiEnabled: true, captureEnabled: true, aiDailyAttempts: 30, aiMonthlyCostCapCents: 200, ...over,
 });
 const plan = (id: string, code: string, over: Partial<PlanRow['limits']> = {}): PlanRow => ({
   id, code, name: code, audience: 'END_USER', period: 'MONTHLY', price: 149, currency: 'TRY', isDefault: false,
@@ -31,7 +33,7 @@ const plan = (id: string, code: string, over: Partial<PlanRow['limits']> = {}): 
 });
 const overview: PlansOverview = {
   month: { start: '2026-11-01T00:00:00.000Z', end: '2026-12-01T00:00:00.000Z' },
-  plans: [plan('free', 'user_free', { aiAllowance: 10, aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }), plan('premium', 'user_premium_monthly')],
+  plans: [plan('free', 'user_free', { monthlyCredits: 20, modes: ['fast', 'auto'], aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 }), plan('premium', 'user_pro_monthly')],
   endUserAiThisMonth: 0,
 };
 
@@ -92,7 +94,9 @@ it('AI-12 F5: customer plans show AI attempts / day and the monthly cost cap, ne
   expect(buttons('50').length).toBeGreaterThan(0);
   await click(buttons(en.admin.plans.tabs.ai)[0]!);
   const aiRows = Array.from(container.querySelectorAll('tbody th')).map((th) => th.textContent);
-  expect(aiRows).toEqual([en.admin.plans.keys.aiEnabled, en.admin.plans.keys.aiAllowance, en.admin.plans.keys.aiDailyAttempts, en.admin.plans.keys.aiMonthlyCostCapCents]);
+  expect(aiRows).toEqual([en.admin.plans.keys.monthlyCredits, en.admin.plans.keys.modes, en.admin.plans.keys.aiEnabled, en.admin.plans.keys.aiDailyAttempts, en.admin.plans.keys.aiMonthlyCostCapCents, en.admin.plans.keys.chatEnabled, en.admin.plans.keys.chatTiers, en.admin.plans.keys.chatDailyMessages]);
+  // The free plan's modes are shown by name; Pro shows all four.
+  expect(buttons(`${en.admin.plans.modes.fast}, ${en.admin.plans.modes.auto}`).length).toBeGreaterThan(0);
 });
 
 it.each([['empty', ''], ['zero', '0']])('AI-12 F5: an %s AI limit is invalid, previews nothing and cannot be published', async (_label, value) => {
@@ -121,4 +125,27 @@ it('AI-12 F5: a valid change previews and publishes the new value against the ol
     method: 'PATCH',
     body: { limits: { aiMonthlyCostCapCents: 250 }, expected: { aiMonthlyCostCapCents: 200 }, note: 'Maliyet sınırı' },
   });
+});
+
+it('AI-25: edits chat tiers as an array and publishes with an array compare-and-set value', async () => {
+  const tier = container.querySelector<HTMLInputElement>('#limit-premium-chatTiers input:last-of-type');
+  const tiers = container.querySelectorAll<HTMLInputElement>('#limit-premium-chatTiers input');
+  expect(tier).not.toBeNull();
+  expect(tiers).toHaveLength(3);
+  await click(tiers[2]!);
+  await type(container.querySelector<HTMLTextAreaElement>('#plan-note')!, 'Chat tier update');
+  await settle();
+  expect(mocks.api).toHaveBeenCalledWith('/admin/plans/premium/preview', expect.objectContaining({ body: { limits: { chatTiers: ['fast', 'balanced', 'strong'] } } }));
+  await click(publish());
+  await click(buttons(en.admin.plans.publish).at(-1)!);
+  await settle();
+  expect(mocks.api).toHaveBeenCalledWith('/admin/plans/premium', { method: 'PATCH', body: { limits: { chatTiers: ['fast', 'balanced', 'strong'] }, expected: { chatTiers: ['fast', 'balanced'] }, note: 'Chat tier update' } });
+});
+
+it('AI-25: returning chat tiers to their original values leaves no pending change', async () => {
+  const strong = container.querySelectorAll<HTMLInputElement>('#limit-premium-chatTiers input')[2]!;
+  await click(strong);
+  await click(strong);
+  await type(container.querySelector<HTMLTextAreaElement>('#plan-note')!, 'Chat tier update');
+  expect(publish().disabled).toBe(true);
 });

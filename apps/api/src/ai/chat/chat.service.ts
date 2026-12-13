@@ -1,0 +1,582 @@
+import type { ContentBlock, ImageBlockParam, MessageParam, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { decodeComposeDraft } from '@keyif/scene-schema';
+import { AppConfigService } from '../../config/app-config.service';
+import { Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AiClient, CHAT_RESPONSE_TOKENS, MAX_PROMPT_TOKENS, worstCaseCost } from '../ai.client';
+import { AiHttpException } from '../ai-http';
+import { AiError, AiChatCreditsError } from '../ai.errors';
+import { AiLeaseService, type AiLease } from '../ai-lease.service';
+import { AiUsageService } from '../ai-usage.service';
+import { AiUserLimitsService } from '../ai-user-limits.service';
+import type { AiChatResult } from '../ai.types';
+import { ChatAccessService } from './chat-access.service';
+import { ChatError, type ChatEvent, type ChatMode, type ChatTier, type ProductCard, type StoreMap, type Placement, type Fit, type BudgetSplit, type InquiryDraft, type ModularConfiguration } from './chat.events';
+import { type AnonymousChatDto, type ChatMessageDto } from './chat.dto';
+import { chatSystem } from './chat.prompt';
+import { ChatRouter } from './router';
+import { ChatTools, untrustedData } from './tools';
+import { ChatDelegate } from './delegate';
+import { ChatCommerceTools } from './commerce-tools';
+import { ChatVisualSearch } from './visual-search';
+import { prepareChatImage } from './visual-images';
+import { completeToolHistory, DETAIL_ROW_LIMIT, fitHistory, FETCH_ROW_LIMIT, omittedNote, usableRows } from './history-window';
+
+/**
+ * Per-turn tool loop cap (was 6: a few retried or chained searches ended the turn with "Bu konuşma uzadı"). Reaching it now
+ * makes one last tool-free call that answers from what was found. The conversation itself has no turn or row cap any more:
+ * only the newest turns reach the model (history-window.ts), so a long conversation continues.
+ */
+const TOOL_ROUNDS = 12;
+/** Output allowance of the tool-free wrap-up call, on top of the turn's normal 4000-token budget. */
+const WRAP_UP_TOKENS = 1500;
+/** A tool round that would leave less than this much of the turn's 4000 output tokens triggers the wrap-up, so a long chain never ends on max_tokens. */
+const WRAP_UP_FLOOR = 800;
+const WRAP_UP_HINT = 'The tool-call budget for this turn is used up. Do not call any more tools. Answer now from what the tools already returned: say briefly what you found or did, what is still missing, and suggest one concrete next step for the user. Never claim an action happened if it only produced a pending card.';
+const REFUSAL = 'Bu isteğe yardımcı olamıyorum. Ev, mobilya veya katalog hakkında başka bir soru sorabilirsiniz.';
+const INCOMPLETE = 'Bu istek için birçok adım denedim ama net bir sonuca ulaşamadım. İsteğinizi biraz daha ayrıntılı yazarsanız kaldığımız yerden devam edebilirim.';
+const cardSchema = z.object({
+  id: z.string().uuid(), slug: z.string(), name: z.string(), price: z.number(), currency: z.string(),
+  vendor: z.string(), category: z.string(), dimsCm: z.object({ width: z.number(), depth: z.number(), height: z.number() }),
+  colours: z.array(z.string()), styleTags: z.array(z.string()), image: z.string().nullable(),
+});
+const cutoff = () => new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+const blocks = (content: unknown): ContentBlock[] => Array.isArray(content) ? content as ContentBlock[] : [];
+const textOf = (content: unknown) => blocks(content).filter((block) => block.type === 'text').map((block) => block.text).join('');
+const json = (content: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(content)) as Prisma.InputJsonValue;
+const reservation = (model: string) => worstCaseCost(model, MAX_PROMPT_TOKENS, CHAT_RESPONSE_TOKENS);
+
+/**
+ * Only a disconnect, a budget/credit/cost-cap refusal or a ChatError ends the turn. Any other tool failure (a worker
+ * timeout, provider 5xx, invalid output, ...) is reported to the model as TOOL_FAILED so the paid turn can still answer.
+ */
+function isFatalToolError(error: unknown): boolean {
+  if (error instanceof ChatError || error instanceof AiChatCreditsError) return true;
+  if (error instanceof AiError) return error.code === 'AI_ABORTED' || error.code === 'AI_BUDGET_EXCEEDED';
+  return error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED';
+}
+
+/** Rebuild only allowlisted product references, never raw tool results, thinking or signatures, for HTTP history. */
+export function productsFromHistory(content: unknown): ProductCard[] {
+  const out: ProductCard[] = [];
+  for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
+    if (block.type !== 'tool_result' || typeof block.content !== 'string') continue;
+    const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
+    if (!match) continue;
+    try {
+      const value = JSON.parse(match[1]!) as { items?: unknown[] };
+      for (const candidate of Array.isArray(value.items) ? value.items : [value]) {
+        const result = cardSchema.safeParse(candidate);
+        if (result.success) out.push(result.data);
+      }
+    } catch { /* Historical invalid tool payloads are never rendered. */ }
+  }
+  return out.slice(0, 10);
+}
+/** Products the answer names, by product link (`/p/<slug>`, the prompt's form) or by id (older answers). */
+export function referencedProducts(text: string, products: Iterable<ProductCard>): ProductCard[] {
+  return [...products]
+    .filter((product) => text.includes(product.id) || text.includes(`/p/${product.slug}`) || text.includes(`/p/${encodeURIComponent(product.slug)}`))
+    .slice(0, 10);
+}
+
+const mapSchema = z.object({
+  kind: z.literal('store_map'), vendorName: z.string(), vendorSlug: z.string(),
+  locations: z.array(z.object({ id: z.string(), name: z.string(), address: z.string(), city: z.string(), district: z.string().nullable(), latitude: z.number(), longitude: z.number() })).max(10),
+});
+/** The last store map a turn's tool results carried, for HTTP history (allowlisted fields only). */
+export function mapFromHistory(content: unknown): StoreMap | undefined {
+  let found: StoreMap | undefined;
+  for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
+    if (block.type !== 'tool_result' || typeof block.content !== 'string') continue;
+    const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
+    if (!match) continue;
+    try {
+      const value = mapSchema.safeParse(JSON.parse(match[1]!));
+      if (value.success) { const { kind: _kind, ...map } = value.data; found = map; }
+    } catch { /* Historical invalid tool payloads are never rendered. */ }
+  }
+  return found;
+}
+
+const wallFinishPaintSchema = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('product'), productId: z.string().uuid(), slug: z.string().max(200), name: z.string().max(160), vendor: z.string().max(160), image: z.string().nullable(), hex: z.string().regex(/^#[0-9a-f]{6}$/), key: z.string().min(1).max(80), deltaE: z.number().finite().nonnegative() }),
+  z.object({ source: z.literal('library'), key: z.string().min(1).max(80), hex: z.string().regex(/^#[0-9a-f]{6}$/), deltaE: z.number().finite().nonnegative() }),
+]);
+const replaceCurrentSchema = z.object({ price: z.number().finite().nonnegative().optional(), currency: z.string().max(10).optional(),
+  dimsCm: z.object({ width: z.number().finite().positive(), depth: z.number().finite().positive(), height: z.number().finite().positive() }).optional() });
+const removeItemCardSchema = z.object({ itemId: z.string().min(1).max(128), name: z.string().max(160), image: z.string().nullable(), price: z.number().finite().nonnegative().optional() });
+const placementPayloadSchema = z.union([
+  z.object({ kind: z.literal('place').optional(), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
+  z.object({ kind: z.literal('rearrange'), designId: z.string().uuid(), products: z.tuple([]), note: z.string().max(200).optional(), seatingIntent: z.enum(['auto', 'tv', 'conversation']).optional(), moveItemIds: z.array(z.string().min(1).max(128)).min(1).max(8).optional(), moveReferenceItemId: z.string().min(1).max(128).optional() }),
+  z.object({ kind: z.literal('replace'), designId: z.string().uuid(), itemId: z.string().min(1).max(128), product: cardSchema, itemName: z.string().max(160).optional(), current: replaceCurrentSchema.optional() }),
+  z.object({ kind: z.literal('remove'), designId: z.string().uuid(), items: z.array(removeItemCardSchema).min(1).max(8), alsoRemoved: z.array(removeItemCardSchema).max(40).optional(), saving: z.number().finite().positive().optional(), currency: z.string().max(10).optional() }),
+  z.object({ kind: z.literal('wall_finish'), designId: z.string().uuid(), walls: z.array(z.number().int().min(1).max(40)).min(1).max(40), allWalls: z.boolean(), requestedHex: z.string().regex(/^#[0-9a-f]{6}$/).nullable(), paint: wallFinishPaintSchema }),
+  z.object({ kind: z.literal('opening_product'), designId: z.string().uuid(), opening: z.object({ id: z.string().min(1).max(64), type: z.enum(['DOOR', 'WINDOW']), wallNumber: z.number().int().min(1).max(40).nullable(), widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive(), sillCm: z.number().finite().nonnegative() }),
+    product: cardSchema, fit: z.enum(['fits', 'resize']), resizeTo: z.object({ widthCm: z.number().finite().positive(), heightCm: z.number().finite().positive() }).optional(), sillKeptCm: z.number().finite().nonnegative().optional(), sillSetCm: z.number().finite().nonnegative().optional(), replaces: z.string().max(160).optional() }),
+]);
+const designCardSchemas = {
+  placement: z.union([
+    z.object({ kind: z.literal('placement'), placement: placementPayloadSchema }),
+    z.object({ kind: z.literal('placement'), designId: z.string().uuid(), products: z.array(cardSchema).min(1).max(6) }),
+  ]),
+  fit: z.object({ kind: z.literal('fit'), designId: z.string().uuid(), productId: z.string().uuid(), fits: z.boolean(), reasons: z.array(z.string().max(200)).max(10) }),
+  inquiry: z.object({ kind: z.literal('inquiry'), productId: z.string().uuid(), productSlug: z.string().min(1).max(200), productName: z.string().max(160), vendorName: z.string().max(160), body: z.string().min(1).max(2000) }),
+  modular: z.object({ kind: z.literal('modular'), systemId: z.string().uuid(), systemSlug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(200), systemName: z.string().max(160), url: z.string().max(2500), summary: z.string().max(600) }).refine((card) => {
+    const base = `/configure/${encodeURIComponent(card.systemSlug)}`;
+    if (card.url === base) return true;
+    if (!card.url.startsWith(`${base}?compose=`)) return false;
+    const params = new URLSearchParams(card.url.slice(base.length + 1));
+    if ([...params.keys()].length !== 1 || !params.has('compose')) return false;
+    const decoded = decodeComposeDraft(params.get('compose')!);
+    return decoded.ok && decoded.draft.s === card.systemId;
+  }),
+  budget: z.object({ kind: z.literal('budget'), budgetTry: z.number().finite().nonnegative(), rows: z.array(z.object({ category: z.string().max(120), shareTry: z.number().finite().nonnegative() })).max(20) }),
+};
+/** A turn keeps every inquiry draft its tools prepared, up to this many. */
+const INQUIRY_CARD_LIMIT = 3;
+type DesignCards = { placement?: Placement; fit?: Fit; budget?: BudgetSplit; inquiries?: InquiryDraft[]; modular?: ModularConfiguration };
+const ONE_CARD_HINT = 'Only one change card per turn. Tell the user this change will be prepared next, after they apply the current card.';
+/** A change card (the single placement slot) already exists in this turn. */
+const cardTaken = (cards: DesignCards) => cards.placement !== undefined;
+/** Later single cards replace earlier ones; inquiry drafts accumulate. */
+function mergeDesignCards(base: DesignCards, next: DesignCards): DesignCards {
+  const inquiries = [...(base.inquiries ?? []), ...(next.inquiries ?? [])].slice(0, INQUIRY_CARD_LIMIT);
+  return { ...base, ...next, ...(inquiries.length ? { inquiries } : {}) };
+}
+/** Replay structured cards only from validated tool results, never from generated text. */
+export function designCardsFromHistory(content: unknown): DesignCards {
+  const out: DesignCards = {};
+  for (const block of Array.isArray(content) ? content as Record<string, unknown>[] : []) {
+    if (block.type !== 'tool_result' || typeof block.content !== 'string' || block.is_error) continue;
+    const match = /^<UNTRUSTED_DATA>\n([\s\S]*)\n<\/UNTRUSTED_DATA>$/.exec(block.content);
+    if (!match) continue;
+    try {
+      const raw: unknown = JSON.parse(match[1]!);
+      const placement = designCardSchemas.placement.safeParse(raw);
+      const fit = designCardSchemas.fit.safeParse(raw);
+      const budget = designCardSchemas.budget.safeParse(raw);
+      const inquiry = designCardSchemas.inquiry.safeParse(raw);
+      const modular = designCardSchemas.modular.safeParse(raw);
+      if (placement.success) {
+        if ('placement' in placement.data) out.placement = placement.data.placement;
+        else { const { kind: _kind, ...value } = placement.data; out.placement = value; }
+      }
+      if (fit.success) { const { kind: _kind, ...value } = fit.data; out.fit = value; }
+      if (inquiry.success && (out.inquiries?.length ?? 0) < INQUIRY_CARD_LIMIT) { const { kind: _kind, ...value } = inquiry.data; (out.inquiries ??= []).push(value); }
+      if (modular.success) { const { kind: _kind, ...value } = modular.data; out.modular = value; }
+      if (budget.success) { const { kind: _kind, ...value } = budget.data; out.budget = value; }
+    } catch { /* Ignore malformed historical cards. */ }
+  }
+  return out;
+}
+
+export { completeToolHistory };
+
+@Injectable()
+export class ChatService {
+  private readonly logger = new Logger(ChatService.name);
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: ChatAccessService,
+    private readonly router: ChatRouter,
+    private readonly tools: ChatTools,
+    private readonly ai: AiClient,
+    private readonly leases: AiLeaseService,
+    private readonly limits: AiUserLimitsService,
+    private readonly usage: AiUsageService,
+    private readonly config: AppConfigService,
+    private readonly delegate: ChatDelegate,
+    private readonly commerce: ChatCommerceTools,
+    private readonly visual: ChatVisualSearch,
+  ) {}
+
+  private configured() {
+    if (!this.config.chat.enabled) throw new ChatError('CHAT_DISABLED');
+    if (!this.config.ai.key.trim()) throw new ChatError('AI_NOT_CONFIGURED');
+  }
+  async owned(userId: string, id: string) {
+    const row = await this.prisma.aiConversation.findFirst({ where: { id, userId, deletedAt: null, updatedAt: { gte: cutoff() } } });
+    if (!row) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    return row;
+  }
+  async status(userId: string) {
+    const { monthlyCostCapMicroUsd: _cap, customer: _customer, ...status } = await this.access.status(userId);
+    return { ...status, enabled: status.enabled && this.config.chat.enabled };
+  }
+  async create(userId: string) {
+    if (!this.config.chat.enabled) throw new NotFoundException({ code: 'CHAT_DISABLED', message: 'Chat is disabled.' });
+    return this.prisma.aiConversation.create({ data: { userId, title: 'Yeni konuşma' }, select: { id: true } });
+  }
+  async list(userId: string, page = 1) {
+    const items = await this.prisma.aiConversation.findMany({
+      where: { userId, deletedAt: null, updatedAt: { gte: cutoff() } }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * 20, take: 21, select: { id: true, title: true, createdAt: true, updatedAt: true },
+    });
+    return { items: items.slice(0, 20), page, hasMore: items.length > 20 };
+  }
+  async detail(userId: string, id: string) {
+    const conversation = await this.owned(userId, id);
+    // The newest rows, in order; a window that starts mid-turn begins at its first user message.
+    const newest = await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: DETAIL_ROW_LIMIT });
+    const rows = newest.reverse();
+    const firstTurn = rows.findIndex((row) => row.role === 'user' && blocks(row.content).some((block) => block.type === 'text'));
+    rows.splice(0, Math.max(0, firstTurn));
+    const products = new Map<string, ProductCard>();
+    let pendingMap: StoreMap | undefined;
+    let pendingDesignCards: DesignCards = {};
+    return { id, title: conversation.title, messages: rows.flatMap((row) => {
+      for (const product of productsFromHistory(row.content)) products.set(product.id, product);
+      pendingMap = mapFromHistory(row.content) ?? pendingMap;
+      pendingDesignCards = mergeDesignCards(pendingDesignCards, designCardsFromHistory(row.content));
+      // A tool round (an assistant row with tool_use) is private: its prose is scratch text that the live stream discarded
+      // (reset_text), so a reload must not show it either, and it does not consume the pending map or cards.
+      const terminalAssistant = row.role === 'assistant' && !blocks(row.content).some((block) => block.type === 'tool_use');
+      if (row.role === 'assistant' && !terminalAssistant) return [];
+      const text = textOf(row.content);
+      if (!text) return [];
+      // Only real user text and the final assistant text are exposed. A store map belongs to the first assistant answer
+      // after the tool round that found it.
+      const map = row.role === 'assistant' ? pendingMap : undefined;
+      const designCards = terminalAssistant && !row.truncated && text !== REFUSAL ? pendingDesignCards : {};
+      // Intermediate tool-use prose does not establish action success. Keep cards pending until a terminal answer;
+      // refusal/truncation or the next real user turn drops them instead of resurrecting an unconfirmed action.
+      if (terminalAssistant || row.role === 'user') pendingDesignCards = {};
+      if (row.role === 'assistant') pendingMap = undefined;
+      if (row.role === 'user') pendingMap = undefined;
+      return [{ id: row.id, role: row.role, text, tier: row.tier, truncated: row.truncated, products: row.role === 'assistant' ? referencedProducts(text, products.values()) : [], ...(map ? { map } : {}), ...designCards, createdAt: row.createdAt }];
+    }) };
+  }
+  async remove(userId: string, id: string) {
+    const lease = await this.leases.acquire(`user:${userId}`);
+    try {
+      await this.owned(userId, id);
+      await this.prisma.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { deletedAt: new Date() } });
+    } finally { await lease.release(); }
+  }
+
+  async send(userId: string, id: string, dto: ChatMessageDto, emit: (event: ChatEvent) => void, signal: AbortSignal) {
+    let lease: AiLease | undefined;
+    /** Set once the turn's credits are charged (S6 §4.4); the refund rule needs it. */
+    let charged: string | undefined;
+    try {
+      this.configured();
+      const text = dto.text.trim();
+      if (!text) throw new ChatError('CHAT_FAILED');
+      lease = await this.leases.acquire(`user:${userId}`);
+      // Recheck ownership under the lease; no stale deleted conversation may start a paid turn.
+      const conversation = await this.owned(userId, id);
+      if (dto.designId) await this.tools.assertDesignOwner(userId, dto.designId);
+      const mode: ChatMode = dto.mode ?? 'auto';
+      const status = await this.access.assertTurn(userId, mode);
+      // Newest rows only; whole turns, with a crashed (unmatched tool_use) turn skipped instead of ending the conversation.
+      const stored = (await this.prisma.aiChatMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: FETCH_ROW_LIMIT })).reverse();
+      const history = usableRows(stored);
+      await this.limits.assertUserMonthlyBudget(userId, reservation(this.config.chat.fast), status.monthlyCostCapMicroUsd);
+      // Image decoding (sharp) is CPU work, so it only runs once the credit, history and budget checks have passed.
+      const image = await prepareChatImage(dto.image, dto.imageConsent);
+      const storedText = image ? `${text}\n[Fotoğraf eklendi; saklanmadı.]` : text;
+      if (signal.aborted) throw new AiError('AI_ABORTED');
+      // S6 §4.4: one credit charge per user message, after every turn check, under the lease. Router, tool rounds, delegate
+      // and visual_search are included in it.
+      const operationId = `chat-${randomUUID()}`;
+      await this.access.charge(userId, mode, operationId);
+      charged = operationId;
+      await this.prisma.$transaction(async (tx) => {
+        await tx.aiChatMessage.create({ data: { conversationId: id, role: 'user', content: [{ type: 'text', text: storedText }] } });
+        await tx.aiConversation.updateMany({ where: { id, userId, deletedAt: null }, data: { title: conversation.title === 'Yeni konuşma' ? text.slice(0, 80) : conversation.title, updatedAt: new Date() } });
+      });
+      // The monthly cost cap was checked just above (before the charge) with a full-call reserve, which covers the classifier.
+      const routeBudget = await this.access.turnBudgetMicroUsd(mode, operationId);
+      const route = await this.router.choose({
+        text, conversationLength: history.length, mode, status, userId, operationId, lease, signal, designId: dto.designId,
+        hasImage: Boolean(image), maxCostMicroUsd: routeBudget,
+        refreshBudget: () => this.access.turnBudgetMicroUsd(mode, operationId),
+      });
+      emit({ event: 'tier', data: { tier: route.tier, model: route.model, reason: route.reason } });
+      if (route.notice) emit({ event: 'notice', data: route.notice });
+      // A real new user turn may change tier, tools or design context. Prior-turn signed thinking is optional and
+      // bound to its original prefix; drop it here only. Current tool-loop thinking below stays byte-for-byte intact.
+      const messages: MessageParam[] = history.flatMap((row) => {
+        const content = blocks(row.content).filter((block) => block.type !== 'thinking' && block.type !== 'redacted_thinking');
+        return row.role === 'assistant' && !content.length ? [] : [{ role: row.role as 'user' | 'assistant', content }];
+      });
+      messages.push({ role: 'user', content: [{ type: 'text', text: image ? `${text}\n[A consented photo is available for visual_search in this turn only. Use visual_search for style-based catalogue matches.]` : text }] });
+      await this.loop({
+        userId, conversationId: id, operationId, tier: route.tier, toolTier: route.toolTier, model: route.model,
+        messages, lease, emit, signal, designId: dto.designId, image, mode, monthlyCostCapMicroUsd: status.monthlyCostCapMicroUsd,
+      });
+    } catch (error) {
+      // S6 §4.4: refund only a server-side failure before any billed provider call; a client abort is never refunded.
+      if (charged && !signal.aborted) await this.access.refundUnbilled(userId, charged);
+      if (!signal.aborted) emit(this.errorEvent(error));
+    } finally { await lease?.release(); }
+  }
+
+  /** Authenticated identity never comes from a tool argument. Anonymous history is ephemeral text only. */
+  async anonymous(dto: AnonymousChatDto, emit: (event: ChatEvent) => void, signal: AbortSignal) {
+    if (!this.config.chat.anonEnabled || !this.config.chat.enabled) throw new NotFoundException();
+    try {
+      this.configured();
+      if (dto.image !== undefined || dto.imageConsent !== undefined) throw new ChatError('IMAGES_NOT_ALLOWED');
+      if (dto.designId) throw new ChatError('NOT_FOUND');
+      if (dto.mode && !['auto', 'fast'].includes(dto.mode)) throw new ChatError('CHAT_UPGRADE_REQUIRED', { requiredTier: dto.mode });
+      if (!dto.text.trim()) throw new ChatError('CHAT_FAILED');
+      const history = dto.history ?? [];
+      if (history.length > 20 || history.some((row, index) => row.role !== (index % 2 ? 'assistant' : 'user')) || history.length % 2 !== 0) throw new ChatError('CHAT_FAILED');
+      const messages: MessageParam[] = history.map((row) => ({ role: row.role, content: [{ type: 'text', text: row.text }] }));
+      messages.push({ role: 'user', content: [{ type: 'text', text: dto.text.trim() }] });
+      emit({ event: 'tier', data: { tier: 'fast', model: this.config.chat.fast, reason: 'anonymous' } });
+      await this.loop({ operationId: `chat-anon-${randomUUID()}`, tier: 'fast', model: this.config.chat.fast, messages, emit, signal });
+    } catch (error) { if (!signal.aborted) emit(this.errorEvent(error)); }
+  }
+
+  private async loop(ctx: {
+    userId?: string; conversationId?: string; operationId: string; tier: ChatTier; toolTier?: ChatTier; model: string;
+    messages: MessageParam[]; designId?: string; image?: ImageBlockParam; lease?: AiLease; emit: (event: ChatEvent) => void; signal: AbortSignal;
+    /** Signed-in turns: the chosen mode and the plan's monthly AI cost cap, for the per-call cost budget. */
+    mode?: ChatMode; monthlyCostCapMicroUsd?: bigint;
+  }) {
+    const products = new Map<string, ProductCard>();
+    for (const message of ctx.messages) for (const product of productsFromHistory(message.content)) products.set(product.id, product);
+    let rounds = 0;
+    let delegated = 0;
+    let visualSearched = false;
+    let outputTokens = 0;
+    let turnMap: StoreMap | undefined;
+    const turnCards: DesignCards = {};
+    const canUseOwnerTools = Boolean(ctx.userId && (ctx.toolTier ?? ctx.tier) !== 'fast');
+    const canDelegate = canUseOwnerTools;
+    const publicTools = new Set(['search_products', 'get_product', 'compare_products', 'vendor_locations']);
+    const catalogueTools = this.tools.definitionsFor(canUseOwnerTools ? ctx.userId : undefined).filter((tool) => canUseOwnerTools || publicTools.has(tool.name));
+    // Same condition as the design tools above: without them the prompt says design changes need Balanced mode (O7).
+    const system = chatSystem(canUseOwnerTools);
+    const definitions = [...catalogueTools, ...(canUseOwnerTools ? this.commerce.definitions : []), ...(ctx.userId && ctx.image ? [this.visual.definition] : []), ...(canDelegate ? [this.delegate.definition] : [])];
+    for (;;) {
+      if (ctx.signal.aborted) throw new AiError('AI_ABORTED');
+      // The cap is checked before the call: with the budget used up the model answers once more, without tools, from what it has.
+      const wrapUp = rounds >= TOOL_ROUNDS || (rounds > 0 && CHAT_RESPONSE_TOKENS - outputTokens < WRAP_UP_FLOOR);
+      let partial = '';
+      /** True once this round started a tool call: the prose it streamed is scratch text. */
+      let toolRound = false;
+      let result: AiChatResult;
+      try {
+        // S6: the turn is paid already; a round checks only the provider-cost limits: the monthly cap (AI_BUDGET_EXCEEDED),
+        // then the turn ceiling (CHAT_TURN_LIMIT).
+        let maxCostMicroUsd: bigint | undefined;
+        if (ctx.userId && ctx.monthlyCostCapMicroUsd !== undefined) {
+          await this.limits.assertUserMonthlyBudget(ctx.userId, reservation(ctx.model), ctx.monthlyCostCapMicroUsd);
+          maxCostMicroUsd = await this.access.turnBudgetMicroUsd(ctx.mode ?? 'auto', ctx.operationId);
+        }
+        // Only the newest whole turns are sent; the stored conversation is never cut.
+        const window = fitHistory(ctx.messages);
+        const note = omittedNote(window);
+        result = await this.ai.streamChat({
+          feature: 'chat', model: ctx.model, userId: ctx.userId, operationId: ctx.operationId,
+          stableSystemBlocks: system.length,
+          system: [
+            ...system,
+            ...(note ? [{ type: 'text' as const, text: note }] : []),
+            ...(ctx.designId ? [{ type: 'text' as const, text: `Verified open design context: ${ctx.designId}. Use this designId for design tools unless the user asks for another owned design.` }] : []),
+            ...(wrapUp ? [{ type: 'text' as const, text: WRAP_UP_HINT }] : []),
+          ], messages: window.messages, tools: definitions, effort: ctx.tier === 'fast' || wrapUp ? 'low' : 'medium',
+          ...(wrapUp ? { toolChoice: 'none' as const } : {}),
+          maxTokens: wrapUp ? WRAP_UP_TOKENS : Math.max(1, CHAT_RESPONSE_TOKENS - outputTokens), lease: ctx.lease, signal: ctx.signal, maxCostMicroUsd,
+          onToolUse: () => { toolRound = true; },
+          onText: (text) => { partial += text; if (!ctx.signal.aborted) ctx.emit({ event: 'delta', data: { text } }); },
+        });
+      } catch (error) {
+        if (error instanceof AiError && error.code === 'AI_REFUSAL') {
+          this.logger.log({ code: 'CHAT_REFUSAL', category: 'provider' });
+          ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+          ctx.emit({ event: 'notice', data: { code: 'refusal' } });
+          ctx.emit({ event: 'delta', data: { text: REFUSAL } });
+          const lastMessageId = await this.save(ctx, [{ type: 'text', text: REFUSAL }], undefined, false);
+          await this.finish(ctx, lastMessageId);
+          return;
+        }
+        if (wrapUp && !partial && !ctx.signal.aborted && !isFatalToolError(error)) {
+          // The extra tool-free call failed (provider error): still end with a plain answer, never a failed turn. Budget, credit,
+          // abort and chat errors stay fatal and propagate.
+          this.logger.warn({ code: 'CHAT_WRAP_UP_FAILED', rounds });
+          ctx.emit({ event: 'delta', data: { text: INCOMPLETE } });
+          const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], undefined, true);
+          await this.finish(ctx, lastMessageId); return;
+        }
+        // Prose streamed in a round that was heading into a tool call is scratch text, never the visible truncated answer.
+        const visible = toolRound ? '' : partial;
+        if (visible || ctx.signal.aborted) {
+          await this.save(ctx, [{ type: 'text', text: visible || 'Yanıt kesildi.' }], undefined, true);
+        }
+        throw error;
+      }
+      outputTokens += result.usage.outputTokens;
+      const reason = result.message.stop_reason;
+      if (reason === 'refusal') { // Fake/alternate clients may return refusals instead of throwing.
+        ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+        ctx.emit({ event: 'notice', data: { code: 'refusal' } });
+        ctx.emit({ event: 'delta', data: { text: REFUSAL } });
+        const lastMessageId = await this.save(ctx, [{ type: 'text', text: REFUSAL }], result, false);
+        await this.finish(ctx, lastMessageId); return;
+      }
+      if (reason === 'max_tokens' || (!wrapUp && outputTokens >= CHAT_RESPONSE_TOKENS)) {
+        ctx.emit({ event: 'notice', data: { code: 'max_tokens' } });
+        const text = textOf(result.message.content) || (wrapUp ? INCOMPLETE : 'Yanıt sınırına ulaştım. Daha kısa bir soruyla devam edebilirsiniz.');
+        if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
+        const lastMessageId = await this.save(ctx, [{ type: 'text', text }], result, true);
+        ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
+        await this.finish(ctx, lastMessageId); return;
+      }
+      if (!['end_turn', 'tool_use'].includes(reason ?? '')) throw new ChatError('CHAT_FAILED');
+      const calls = result.message.content.filter((block) => block.type === 'tool_use');
+      if (reason === 'tool_use' && calls.length) {
+        if (wrapUp) {
+          // The model ignored "no tools". End the turn with a plain partial answer, never an error or a "conversation too long" text.
+          this.logger.warn({ code: 'CHAT_WRAP_UP_TOOL_CALL', rounds });
+          ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+          ctx.emit({ event: 'delta', data: { text: INCOMPLETE } });
+          const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], result, true);
+          await this.finish(ctx, lastMessageId); return;
+        }
+        // O1: prose the model streamed in a round that ends in tool_use is scratch text ("Now I'll look for ..."), not part of the
+        // answer. The client discards what it showed (reset_text) and `detail` does not show tool_use rows. The stored and replayed
+        // assistant message stays exactly as the provider returned it (thinking, text, tool_use): dropping the text block is
+        // unverified against interleaved thinking and could make the provider reject every later request.
+        if (partial.trim() || blocks(result.message.content).some((block) => block.type === 'text' && block.text.trim())) ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+        await this.save(ctx, result.message.content, result, false);
+        ctx.messages.push({ role: 'assistant', content: result.message.content });
+        const results: ToolResultBlockParam[] = [];
+        let fatalToolError: unknown;
+        for (const call of calls) {
+          const toolName = definitions.some((tool) => tool.name === call.name) ? call.name : 'unknown';
+          ctx.emit({ event: 'tool', data: { name: toolName, status: 'started' } });
+          let output: import('./tools').ChatToolResult;
+          try {
+            if (ctx.signal.aborted || calls.length > 10 || fatalToolError) {
+              output = { content: untrustedData({ error: 'TOOL_CANCELLED' }), is_error: true };
+            } else if (toolName === 'unknown') {
+              output = { content: untrustedData({ error: 'UNKNOWN_TOOL' }), is_error: true };
+            } else if (call.name === 'visual_search') {
+              if (!ctx.userId || !ctx.image || visualSearched) {
+                output = { content: untrustedData({ error: 'IMAGE_REQUIRED' }), is_error: true };
+              } else {
+                visualSearched = true;
+                output = await this.visual.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal, mode: ctx.mode }, ctx.image);
+              }
+            } else if (this.commerce.definitions.some((tool) => tool.name === call.name)) {
+              output = await this.commerce.execute(call.name, call.input, ctx.userId);
+            } else if (call.name === 'delegate') {
+              if (!canDelegate || !ctx.userId || delegated >= 2) {
+                output = { content: untrustedData({ error: 'DELEGATE_UNAVAILABLE' }), is_error: true };
+              } else {
+                delegated += 1;
+                output = await this.delegate.execute(call.input, { userId: ctx.userId, operationId: ctx.operationId, lease: ctx.lease, signal: ctx.signal, mode: ctx.mode });
+              }
+            } else if (call.name.startsWith('propose_') && cardTaken(turnCards)) {
+              // Y1: one change card per turn. The first card stays; this call is not executed.
+              output = { content: untrustedData({ error: 'ONE_CARD_PER_TURN', hint: ONE_CARD_HINT }), is_error: true };
+            } else {
+              output = await this.tools.execute(call.name, call.input, ctx.userId);
+            }
+          } catch (error) {
+            if (isFatalToolError(error)) fatalToolError = error;
+            output = { content: untrustedData({ error: 'TOOL_FAILED' }), is_error: true };
+          }
+          results.push({ type: 'tool_result', tool_use_id: call.id, content: output.content, ...(output.is_error ? { is_error: true } : {}) });
+          for (const product of output.products ?? []) products.set(product.id, product);
+          if (output.map) turnMap = output.map;
+          if (ctx.userId && !output.is_error) {
+            if (output.placement) turnCards.placement = output.placement;
+            if (output.fit) turnCards.fit = output.fit;
+            if (output.budget) turnCards.budget = output.budget;
+            if (output.inquiry) turnCards.inquiries = mergeDesignCards(turnCards, { inquiries: [output.inquiry] }).inquiries;
+            if (output.modular) turnCards.modular = output.modular;
+          }
+          ctx.emit({ event: 'tool', data: { name: toolName, status: output.is_error ? 'error' : 'done' } });
+        }
+        await this.save(ctx, results, undefined, false, 'user');
+        ctx.messages.push({ role: 'user', content: results });
+        if (fatalToolError) throw fatalToolError;
+        if (ctx.signal.aborted) {
+          await this.save(ctx, [{ type: 'text', text: 'Yanıt kesildi.' }], undefined, true);
+          return;
+        }
+        rounds += 1; continue;
+      }
+      if (calls.length) throw new ChatError('CHAT_FAILED');
+      const text = textOf(result.message.content);
+      if (!text.trim() && wrapUp) {
+        ctx.emit({ event: 'notice', data: { code: 'reset_text' } });
+        ctx.emit({ event: 'delta', data: { text: INCOMPLETE } });
+        const lastMessageId = await this.save(ctx, [{ type: 'text', text: INCOMPLETE }], result, true);
+        await this.finish(ctx, lastMessageId); return;
+      }
+      if (!text.trim()) throw new ChatError('CHAT_FAILED');
+      if (!partial && text) ctx.emit({ event: 'delta', data: { text } });
+      const lastMessageId = await this.save(ctx, result.message.content, result, false);
+      ctx.emit({ event: 'products', data: { items: referencedProducts(text, products.values()) } });
+      if (turnCards.placement) ctx.emit({ event: 'placement', data: turnCards.placement });
+      if (turnCards.fit) ctx.emit({ event: 'fit', data: turnCards.fit });
+      if (turnCards.budget) ctx.emit({ event: 'budget', data: turnCards.budget });
+      for (const inquiry of turnCards.inquiries ?? []) ctx.emit({ event: 'inquiry', data: inquiry });
+      if (turnCards.modular) ctx.emit({ event: 'modular', data: turnCards.modular });
+      if (turnMap?.locations.length) ctx.emit({ event: 'map', data: turnMap });
+      await this.finish(ctx, lastMessageId); return;
+    }
+  }
+
+  private async save(ctx: { conversationId?: string; tier: ChatTier; model: string; operationId: string }, content: unknown, result: AiChatResult | undefined, truncated: boolean, role = 'assistant') {
+    if (!ctx.conversationId) return randomUUID();
+    let measured = result;
+    if (!measured && role === 'assistant') {
+      // The streaming client accounts failures before throwing. Only the ledger's value-free last row is copied.
+      try {
+        const rows = (await this.usage.operationUsage(ctx.operationId)).rows;
+        const last = rows.at(-1);
+        if (last) measured = { usage: { inputTokens: last.inputTokens ?? 0, outputTokens: last.outputTokens ?? 0, cacheReadTokens: last.cacheReadTokens ?? 0, cacheWriteTokens: last.cacheWriteTokens ?? 0 }, costMicroUsd: last.costMicroUsd ?? 0n } as AiChatResult;
+      } catch { /* Keep the partial text even when ledger inspection is unavailable. */ }
+    }
+    const row = await this.prisma.aiChatMessage.create({ data: {
+      conversationId: ctx.conversationId, role, content: json(content), tier: ctx.tier, model: ctx.model, truncated,
+      inputTokens: measured?.usage.inputTokens ?? 0, outputTokens: measured?.usage.outputTokens ?? 0,
+      cacheReadTokens: measured?.usage.cacheReadTokens ?? 0, cacheWriteTokens: measured?.usage.cacheWriteTokens ?? 0,
+      costMicroUsd: measured?.costMicroUsd ?? 0n,
+    } });
+    await this.prisma.aiConversation.updateMany({ where: { id: ctx.conversationId, deletedAt: null }, data: { updatedAt: new Date() } });
+    return row.id;
+  }
+  private async finish(ctx: { userId?: string; emit: (event: ChatEvent) => void; signal: AbortSignal }, messageId: string) {
+    if (ctx.signal.aborted) return;
+    if (ctx.userId) {
+      // S6: creditsLeft = the whole pool, creditsUsed = plan credits used this month.
+      const status = await this.access.status(ctx.userId);
+      ctx.emit({ event: 'usage', data: { creditsUsed: status.creditsUsed, creditsLeft: status.creditsLeft, dailyLeft: status.dailyLeft } });
+    }
+    ctx.emit({ event: 'done', data: { messageId } });
+  }
+  private errorEvent(error: unknown): ChatEvent {
+    // Content-free diagnostics: class and code only, plus the provider's own cause message (no user text) so a CHAT_FAILED is traceable.
+    if (!(error instanceof NotFoundException) && !(error instanceof AiChatCreditsError)) {
+      const cause = (error as { cause?: unknown })?.cause;
+      this.logger.warn({ code: 'CHAT_TURN_FAILED', kind: (error as Error)?.constructor?.name, errorCode: (error as { code?: string })?.code,
+        cause: cause instanceof Error ? `${cause.constructor.name}: ${cause.message}`.slice(0, 300) : undefined,
+        message: error instanceof Error && !(error instanceof ChatError) ? error.message.slice(0, 300) : undefined,
+        at: error instanceof TypeError ? error.stack?.split('\n').slice(1, 5).map((line) => line.trim()).join(' | ') : undefined });
+    }
+    if (error instanceof AiHttpException && error.publicCode === 'AI_USER_BUDGET_EXCEEDED') return { event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } };
+    // S6: AiChatCreditsError is the turn's provider-cost ceiling (the answer got too long), not the credit pool.
+    if (error instanceof AiChatCreditsError) return { event: 'error', data: { code: 'CHAT_TURN_LIMIT' } };
+    if (error instanceof NotFoundException) return { event: 'error', data: { code: 'NOT_FOUND' } };
+    if (error instanceof ChatError) return { event: 'error', data: { code: error.code, ...error.details } } as ChatEvent;
+    if (error instanceof AiError) {
+      const code = error.code === 'AI_BUDGET_EXCEEDED' || error.code === 'AI_NOT_CONFIGURED' ? error.code
+        : error.code === 'AI_INPUT_TOO_LARGE' ? 'CHAT_TOO_LONG'
+        : error.code === 'AI_BUSY' ? 'CHAT_BUSY' : error.code === 'AI_RATE_LIMITED' ? 'CHAT_RATE_LIMITED' : error.code === 'AI_TIMEOUT' ? 'CHAT_TIMEOUT' : 'CHAT_FAILED';
+      return { event: 'error', data: { code } };
+    }
+    return { event: 'error', data: { code: 'CHAT_FAILED' } };
+  }
+}

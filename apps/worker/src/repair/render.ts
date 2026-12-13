@@ -1,11 +1,26 @@
 import { readFile } from 'node:fs/promises';
 import { blenderWorkspace } from '../convert.js';
+import { config } from '../config.js';
+import { parseBlenderGpuDevices, runWithBlenderGpu, type BlenderGpuSettings } from '../blender/gpu.js';
 import { boundsSchema, VIEWS, VIEW_DIRECTIONS, type AnalysisReport, type View } from './contracts.js';
 export { VIEW_DIRECTIONS };
-export async function renderScan(glb: Buffer, bounds: AnalysisReport['bounds'], signal?: AbortSignal): Promise<Record<View,Buffer>> {
+
+/** From the validated config; a config without the GPU fields (older env, partial test doubles) means "off". */
+export const blenderGpuSettings = (): BlenderGpuSettings => {
+  const c = config as Partial<typeof config>;
+  if (c.BLENDER_GPU !== 'auto') return { mode: 'off', devices: ['OPTIX', 'CUDA'], minFreeMb: 0 };
+  return { mode: 'auto', devices: parseBlenderGpuDevices(c.BLENDER_GPU_DEVICES ?? 'OPTIX,CUDA'), minFreeMb: c.BLENDER_GPU_MIN_FREE_MB ?? 2048 };
+};
+
+/**
+ * The six review previews (Cycles). With BLENDER_GPU=auto the render may run on the GPU; a GPU run that fails is repeated
+ * once on the CPU (`runWithBlenderGpu`), so the GPU can only make a preview faster, never make it fail.
+ */
+export async function renderScan(glb: Buffer, bounds: AnalysisReport['bounds'], signal?: AbortSignal, gpu: BlenderGpuSettings = blenderGpuSettings()): Promise<Record<View,Buffer>> {
   const frame = boundsSchema.parse(bounds);
   const python = await readFile(new URL('./render.py',import.meta.url),'utf8');
-  const outputs = await blenderWorkspace(glb,'glb',python,VIEWS.map(v => `${v}.png` as const),[JSON.stringify(frame)],signal);
+  const outputs = await runWithBlenderGpu(python, gpu,
+    (script) => blenderWorkspace(glb,'glb',script,VIEWS.map(v => `${v}.png` as const),[JSON.stringify(frame)],signal), 'repair render', signal);
   return Object.fromEntries(VIEWS.map(v => [v,outputs[`${v}.png`]!])) as Record<View,Buffer>;
 }
 /** glTF Y-up to Blender Z-up: (x,y,z) -> (x,-z,y). */

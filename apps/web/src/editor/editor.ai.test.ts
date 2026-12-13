@@ -111,6 +111,14 @@ describe('editing lock', () => {
     expect(store().sheet).toBeNull();
   });
 
+  it('openSheet(ai) lands in the unified panel, not in a separate sheet', async () => {
+    const { useAiPanelStore } = await import('./ai-panel/ai-panel.store');
+    useAiPanelStore.setState({ view: 'home' });
+    store().openSheet('ai');
+    expect(store().sheet).toBe('ai');
+    expect(useAiPanelStore.getState().view).toBe('proposal');
+  });
+
   it('the preview does not touch scene, past or dirty', () => {
     const scene = store().scene;
     store().setAiPhase('review');

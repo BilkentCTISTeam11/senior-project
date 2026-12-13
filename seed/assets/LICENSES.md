@@ -84,3 +84,47 @@ The existing seed models are reused with their recorded conversions above. New m
 | `proxy-meshes/plant.glb` | `pottedPlant.glb` | [Furniture Kit](https://kenney.nl/assets/furniture-kit) | Kenney | CC0 1.0 | `(2.593614, 1.834815, 2.277792)` |
 
 The Furniture Kit has no dishwasher model; that kind keeps the box fallback until the team adds one.
+
+## Panel demo store products (S4-01)
+
+The development-only panel demo store `renoda-ornek-magaza` (`apps/api/prisma/dev/seed-panel-demo-vendor.ts`, data in
+`apps/api/prisma/dev/panel-demo-data.ts`, table `PANEL_DEMO_PRODUCTS`) reuses the registered model files above: Kenney
+Furniture Kit models (CC0 1.0) and models generated in code by `apps/api/prisma/seed/generateBuildingElementModels.ts`
+(CC0 1.0, no upstream). The store uses no ABO / Açık Katalog items. Names, descriptions and prices are the demo store's own.
+
+The nine Kenney furniture files in `seed/assets/panel-demo-models` derive from the matching file in
+`seed/assets/models` with the `-forward` suffix removed. Each keeps the original mesh data and adds a glTF root
+rotated 180° around Y so its front faces +Z in the editor, panel preview and studio renders. The derivatives retain
+Kenney's CC0 1.0 licence. The original source files are listed in the register above.
+
+`seed/assets/images` holds flat placeholder fills (gradients and plain colours from the repository's start, e.g. the
+placeholders `generateBuildingElementModels.ts` writes), not product photos; the demo store does not use them.
+
+### Rendered product images (`seed/assets/panel-demo-images`)
+
+Each demo product has one image, `seed/assets/panel-demo-images/<slug>.jpg` (1200 × 900 JPEG), rendered from the
+product's own model file by `apps/api/prisma/dev/render-panel-demo-images.ts`
+(`pnpm --filter @keyif/api render:panel-demo-images`): three.js in Playwright's headless Chromium, a plain studio
+background, an environment light and one key light, no other input. An image is a derived render of its model, so it
+carries the model's licence (CC0 1.0); its source model is listed below.
+
+| Demo product | Model file | Upstream | Author | Licence | Image (`seed/assets/panel-demo-images`) |
+| --- | --- | --- | --- | --- | --- |
+| `ornek-lina-uclu-kanepe` | `panel-demo-models/sofa-forward.glb` | `loungeSofaLong.obj` | Kenney | CC0 1.0 | `ornek-lina-uclu-kanepe.jpg` |
+| `ornek-pera-berjer` | `panel-demo-models/armchair-forward.glb` | `loungeChair.obj` | Kenney | CC0 1.0 | `ornek-pera-berjer.jpg` |
+| `ornek-mira-orta-sehpa` | `panel-demo-models/coffee-table-forward.glb` | `tableCoffee.obj` | Kenney | CC0 1.0 | `ornek-mira-orta-sehpa.jpg` |
+| `ornek-nova-salon-halisi` | `panel-demo-models/rug-forward.glb` | `rugRectangle.obj` | Kenney | CC0 1.0 | `ornek-nova-salon-halisi.jpg` |
+| `ornek-sevda-lambader` | `panel-demo-models/floor-lamp-forward.glb` | `lampRoundFloor.obj` | Kenney | CC0 1.0 | `ornek-sevda-lambader.jpg` |
+| `ornek-asude-yemek-masasi` | `panel-demo-models/dining-table-forward.glb` | `table.obj` | Kenney | CC0 1.0 | `ornek-asude-yemek-masasi.jpg` |
+| `ornek-ela-sandalye` | `panel-demo-models/dining-chair-forward.glb` | `chairCushion.obj` | Kenney | CC0 1.0 | `ornek-ela-sandalye.jpg` |
+| `ornek-ruya-cift-kisilik-karyola` | `panel-demo-models/bed-forward.glb` | `bedDouble.obj` | Kenney | CC0 1.0 | `ornek-ruya-cift-kisilik-karyola.jpg` |
+| `ornek-zeren-komodin` | `panel-demo-models/nightstand-forward.glb` | `cabinetBedDrawerTable.obj` | Kenney | CC0 1.0 | `ornek-zeren-komodin.jpg` |
+| `ornek-yesil-salon-bitkisi` | `proxy-meshes/plant.glb` | `pottedPlant.glb` | Kenney | CC0 1.0 | `ornek-yesil-salon-bitkisi.jpg` |
+| `ornek-gece-karartma-perde` | `curtain-blackout.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-gece-karartma-perde.jpg` |
+| `ornek-sabah-tul-perde` | `curtain-sheer.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-sabah-tul-perde.jpg` |
+| `ornek-bahar-fon-perde` | `curtain-patterned.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-bahar-fon-perde.jpg` |
+| `ornek-tek-kanat-pencere` | `window-single.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-tek-kanat-pencere.jpg` |
+| `ornek-cift-kanat-pencere` | `window-double.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-cift-kanat-pencere.jpg` |
+| `ornek-sade-lake-ic-kapi` | `door-flat.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-sade-lake-ic-kapi.jpg` |
+| `ornek-isik-camli-ic-kapi` | `door-glazed.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-isik-camli-ic-kapi.jpg` |
+| `ornek-klasik-panel-kapi` | `door-paneled.glb` | none (generated) | Renoda | CC0 1.0 (generated) | `ornek-klasik-panel-kapi.jpg` |

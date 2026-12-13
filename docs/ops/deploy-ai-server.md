@@ -20,6 +20,7 @@ phone ───https──> m.renoda.app ───┤
 | `renoda.app`        | browsers (team, advisor, invited investors) | Cloudflare Access + app login                        |
 | `m.renoda.app`      | the mobile app (API and the editor WebView) | app login only; sign-up and `/docs` return 404 there |
 | `assets.renoda.app` | product photos and GLBs (R2 public bucket)  | none (random object keys)                            |
+| `www.renoda.app`    | the public landing pages (LP-01, §1b)       | none (static pages only; no app, no API)             |
 
 Access cannot sit in front of `m.renoda.app` because the native app cannot complete its browser
 login. The app has no "close registration" setting, so `infra/Caddyfile.tunnel` blocks
@@ -41,10 +42,11 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    forwards; there are no mailboxes to sign in to.
 3. **R2**: create the bucket `renoda-demo`. Settings → _Custom Domains_ → `assets.renoda.app`.
    _Manage API tokens_ → create a token for this bucket and note the access key, secret and the
-   S3 endpoint. The API applies the bucket's CORS rule from `CORS_ORIGINS` on every start (the
+   S3 endpoint. The API applies the bucket's CORS rule from `ASSET_CORS_ORIGINS` (unset = `CORS_ORIGINS`) on every start (the
    editor loads GLBs with XHR); that needs an **Admin Read & Write** token. With an _Object Read &
    Write_ token, add the rule by hand instead: origins `https://renoda.app` and
-   `https://m.renoda.app`, methods `GET`, `HEAD`.
+   `https://m.renoda.app`, methods `GET`, `HEAD` (with the partner and admin hosts also `https://partner.renoda.app` and
+   `https://admin.renoda.app`; keep the same list in `ASSET_CORS_ORIGINS`).
    Create a second bucket `renoda-backups` for database dumps: no custom domain, public access
    (r2.dev) left disabled, a lifecycle rule that deletes objects after 30 days and a bucket lock
    rule that keeps them for 7 days (an Admin token used by the API covers every bucket, so the
@@ -84,6 +86,93 @@ The domain `renoda.app` is registered with Cloudflare Registrar, so its DNS is a
    empty, do not add `m.` or `assets.`). Identity: _One-time PIN_. Policy _Allow_ → _Emails_: the
    six invited addresses (the five of us with the addresses we actually read, plus the advisor).
    Add an investor's e-mail here before a demo and remove it afterwards. Free up to 50 users.
+
+## 1a. partner.renoda.app and admin.renoda.app (Cloudflare steps for the founder)
+
+Plan: [subdomains-partner-admin.md](../architecture/subdomains-partner-admin.md) (sections 4.2 to 4.7). The same server and the
+same `web:80` serve every host; Caddy (`infra/Caddyfile.tunnel`) decides from the host name what each one may show. Which host
+is which is set in `infra/.env.production` (`ADMIN_HOST`, `PARTNER_HOST`, the "Compose / Cloudflare" block of the example
+file). With those lines empty every host shows everything, as before. `admin.renoda.app` is already live behind Access
+(since 2026-12-01). The steps below are written for the founder, in Turkish.
+
+**partner.renoda.app (satıcı sitesi) — sıra önemli: önce kapı (Access), sonra yol (tunnel).** Ters sırada yaparsan site
+arada birkaç dakika herkese açık kalır.
+
+1. **Zero Trust → Access → Applications → Add an application → Self-hosted.**
+   - Ad: `Renoda Partner`. Domain: `partner.renoda.app`. Path boş kalsın.
+   - Giriş yöntemi: _One-time PIN_ (e-postaya gelen kod), `renoda.app` ile aynı.
+   - Policy: _Allow_ → _Emails_: davet ettiğin satıcıların ve ekibin adresleri. Burası **davet listesi**: listede olmayan
+     kimse sayfayı göremez. Lansmana kadar böyle kalacak (karar D2).
+   - Kaydet.
+2. **Zero Trust → Networks → Tunnels → `renoda-demo` → Public hostnames → Add a public hostname.**
+   - Subdomain `partner`, domain `renoda.app`, service `HTTP`, URL `web:80` (diğer iki adresle aynı).
+   - Kaydet. Gizli pencerede `https://partner.renoda.app` aç: önce Cloudflare'in kod ekranı gelmeli. Gelmiyorsa tunnel
+     satırını hemen sil ve 1. adımı kontrol et.
+3. **R2 → `renoda-demo` → Settings → CORS policy:** izinli adreslere `https://partner.renoda.app` ve
+   `https://admin.renoda.app` ekle (yöntemler `GET`, `HEAD`), mevcut iki adresin yanına. Satıcı ve yönetici panelleri 3D
+   modelleri buradan yüklüyor; eklenmezse modeller o adreslerde açılmaz.
+4. **Sunucuda** (deploy eden kişi yapar): `infra/.env.production` içinde `PARTNER_HOST=partner.renoda.app` yaz ve normal
+   deploy'u çalıştır. **Bu satır yazılıp deploy edilmeden listeye ekipten olmayan kimseyi ekleme:** o zamana kadar
+   partner adresi de her şeyi gösterir (yönetim sayfaları dahil, yine de giriş ister).
+5. **Kontrol:** gizli pencerede `https://partner.renoda.app/admin` açılmamalı ("bulunamadı"), `https://partner.renoda.app/vendor`
+   satıcı girişine gitmeli.
+
+Davet listesine yeni bir satıcı eklemek: _Access → Applications → Renoda Partner → Policies → Emails_ satırına adresi ekle.
+Çıkarmak için sil. Satıcı kaydı herkese açıldığında (lansman) bu Access uygulaması kaldırılır; bu ayrı bir karar.
+
+**admin.renoda.app (yönetim) — zaten açık.** Tek kontrol: tunnel'daki `admin.renoda.app` satırında _Protect with Access_
+açık olsun (Access uygulamasının adı yanlış yazılsa bile kapı kapalı kalır). Yeni bir yönetici eklemeden önce adresini
+"Renoda Admin" Access listesine ekle.
+
+What each host shows once its line is set (checked by `infra/test/surface-matrix.sh`, which needs only Docker and no secrets):
+
+| Host | Answers 404 there | Notes |
+| --- | --- | --- |
+| `partner.renoda.app` (`PARTNER_HOST`) | admin API, `/admin/**`, `/admin-invite`, consumer sign-up API, admin invites, `/docs`, `/p/*`, `/v/*`, sitemap | robots.txt allows only the landing page |
+| `admin.renoda.app` (`ADMIN_HOST`) | vendor API and `/vendor/**`, vendor and consumer sign-up (pages and API), vendor invites, `/verify-email`, `/p/*`, `/v/*`, sitemap | `/` goes to `/admin`; `X-Frame-Options: DENY`; HTML `Cache-Control: no-store`; robots `Disallow: /`; the only host with `/docs` once the split is on |
+| `m.renoda.app` with `MOBILE_SURFACE=app` | sign-up and `/docs` (as before), admin invites (API and page) | admin and vendor panels stay (D1); `APP_ADMIN=off` removes admin there at once; never a redirect |
+| `renoda.app` with `SURFACE_DEFAULT=consumer` (stage 2 only) | admin and vendor API, vendor sign-up and invites, admin invites, `/docs`, the panels | with `LEGACY_PANEL_REDIRECTS=on` the old panel addresses redirect (302) to the partner or admin host instead |
+
+Every path not in that table is not filtered by host; the API's own role checks decide. Rollback: empty the lines and
+redeploy (`VITE_SURFACE_HOSTS` is baked into the web image, so the deploy rebuilds it). The Cloudflare host names may stay.
+
+## 1b. www.renoda.app — public landing pages (LP-01; Cloudflare steps for the founder)
+
+Spec: [LP-01-spec.md](../tasks/landing/LP-01-spec.md) §4. The landing (`apps/landing`) is built into the same web image and
+served by the same Caddy, but only on `LANDING_HOST`: a separate site in `infra/Caddyfile.tunnel` that serves nothing but
+`/srv/landing` (the app, `/api`, `/docs`, `/admin`, `/vendor`, `/p/*`, `/v/*` answer the landing 404 page there). Every
+other host is unchanged (`infra/test/surface-matrix.sh`, profiles `landing` and `landing-index`). This host has **no Access**
+on purpose, so the order matters.
+
+**Sıra önemli: önce sunucu, sonra yol (tunnel).** Tunnel satırı `LANDING_HOST` canlıya çıkmadan eklenirse
+`www.renoda.app` tüm uygulamayı (API ve `/docs` dahil) Access olmadan herkese açar.
+
+1. **Sunucuda** (deploy eden kişi): `infra/.env.production` içinde `LANDING_HOST=www.renoda.app` yaz ve normal deploy'u
+   çalıştır. Diğer `LANDING_*` satırları boş kalsın (fiyat yok, butonlar `mailto:info@renoda.app`, arama motorlarına kapalı).
+   Kontrol, sunucuda: `docker compose … exec web wget -qSO- --header 'Host: www.renoda.app' http://localhost/` landing
+   sayfasını, aynı komut `/api/v1/health` için 404 döndürmeli.
+   Ayrıca DNS ve tunnel'da `www`'yu şimdiden `web:80`'e gönderen bir kayıt olmadığından emin ol (ör. `*.renoda.app` joker
+   public hostname); varsa `www` 1. adım canlıya çıkmadan açık kalır. Var olan bir `www` DNS kaydı ya da www→apex
+   yönlendirme kuralı yeni hostname ile çakışır: önce onları kaldır.
+2. **Zero Trust → Access → Applications:** `www.renoda.app`'i kapsayan bir uygulama olmasın. `*.renoda.app` gibi bir
+   joker uygulama varsa `www.renoda.app` için ayrı bir uygulama ekle, policy: _Bypass_ → _Everyone_.
+3. **Zero Trust → Networks → Tunnels → `renoda-demo` → Public hostnames → Add a public hostname:** subdomain `www`,
+   domain `renoda.app`, service `HTTP`, URL `web:80`. _Protect with Access_ kapalı.
+4. **Bu alan adı için Cloudflare özellikleri kapalı olsun:** Web Analytics otomatik ekleme (lansmana kadar analitik yok,
+   D10), _Email Address Obfuscation_ (`mailto:` bağlantılarını değiştirip sayfaya script ekler) ve _Rocket Loader_. Açık
+   kalırlarsa sayfanın güvenlik politikası (CSP) bunları engeller ya da kararlar bozulur. Bunlar alan adı geneli
+   ayarlarsa, yalnızca `www.renoda.app` için bir _Configuration Rule_ ile kapat.
+5. **Kontrol:** gizli pencerede `https://www.renoda.app` kod sormadan açılmalı; `https://www.renoda.app/api/v1/health` ve
+   `https://www.renoda.app/admin` "Sayfa bulunamadı" göstermeli; `https://renoda.app` hâlâ Access kodu istemeli.
+   Sondaki noktalı ad da aynı kalmalı: `https://www.renoda.app./api/v1/health` → 404. _Always Use HTTPS_ `www` için açık
+   olsun (Caddy yalnızca http konuşur, HSTS göndermez).
+
+**Geri alma, ters sırada:** önce tunnel'daki `www` satırını sil, sonra `LANDING_HOST=` satırını boşalt ve deploy et.
+`www` için açılan Bypass Access uygulamasını ve DNS kaydını ancak tunnel satırı silindikten sonra kaldır.
+
+`SEO_INDEXING` (the app) stays off; the landing has its own `LANDING_INDEXING` (build arg and Caddy `X-Robots-Tag`). Pricing
+(`LANDING_SHOW_PRICING`) and the CTA switch to the app (`LANDING_CTA_MODE=app`, `LANDING_APP_URL`, `LANDING_PARTNER_URL`) are
+launch decisions; each is a rebuild of the web image through the normal deploy.
 
 ## 2. The server (once)
 
@@ -296,6 +385,26 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
          7. run `…/20261116120000_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds
             the enum, rewriting `assets_3d` under an exclusive lock: off-peak), then restart API and worker.
 
+**Render build (S1-04)**: the editor's Render action (the WebGPU path tracer, LV-8i) is a web build flag,
+`VITE_RENDER`. Only `true` turns it on; empty (the default in `infra/.env.production.example`, the tunnel compose
+`web.build.args` and `infra/docker/web.Dockerfile`) builds a bundle with no render code and no denoiser weights.
+**renoda.app stays off: leave `VITE_RENDER` empty in `infra/.env.production`.** Never `export VITE_RENDER` (or any
+`VITE_*` build variable) in the server shell: Compose interpolation prefers shell variables over `--env-file`, so
+`deploy.sh` would bake it into renoda.app. Switching it on there is a later owner
+decision with its own conditions (`docs/tasks/S1-04-render-build-flag.md` §2.1: S1-03 live, a real-GPU test, the bundle
+cost measured, the product decision, then the owner's go). Until then a render-enabled build runs only in one of these ways:
+
+- (a) Local dev: `VITE_RENDER=true` in the repo-root `.env`, then `pnpm dev`.
+- (b) A local production-like build: `VITE_RENDER=true pnpm --filter @keyif/web build`, then
+  `pnpm --filter @keyif/web preview`. Set it in the command's environment: it wins over the repo-root `.env`
+  (`envDir: '../..'`), which would otherwise leak in.
+- (c) An image: `docker build -f infra/docker/web.Dockerfile --build-arg VITE_RENDER=true -t <own-name>:<tag> .`
+  under its **own repository name**, never `renoda/web:*`. `deploy.sh` keeps only the three newest `renoda/web` tags for
+  rollback and removes the rest, so a stray render tag there could push a real rollback build out (and a `local` tag
+  could be picked up by the compose files). Remove it with `docker image rm <own-name>:<tag>` (the exact tag, no prune).
+
+Serving such a build on an Access-protected host is a later owner decision; this release adds no service or host for it.
+
 **Blender on the server (OC-02, from this release on)**:
 
 0. Once, before the first deploy of this release: add `BLENDER_RUNNER_TOKEN=<value>` to `infra/.env.production`, with a
@@ -380,15 +489,15 @@ c exec -T api node /app/api/dist/bootstrap/cli.js --expect-database keyif
 It upserts the plan definitions (create-only) and the room templates (database rows only). The admin is created only
 with `--create-admin`, and then `ADMIN_EMAIL` and `ADMIN_PASSWORD` must both be set in the environment the running
 container was created with (`exec` does not see later edits of `infra/.env.production`); without the flag they are
-ignored. The bootstrap refuses `admin12345`, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
+ignored. The bootstrap refuses the former dev admin default, a placeholder or fewer than 12 characters. No catalogue, vendors, products or
 demo users, no R2. Safe to re-run. Details, expected output and checks:
 [CV2-05h-ops-runbook.md](../tasks/catalog/CV2-05h-ops-runbook.md) step 2.1. From a development machine the same code is
 `pnpm --filter @keyif/api seed:bootstrap --expect-database <name>` with `DATABASE_URL` pointing at the target.
 
 ### 4.2 Legacy demo seed (**wrong for the live database; do not run**)
 
-`pnpm seed` is the development seed. Against `renoda.app` it would create the admin with the default credentials unless
-`ADMIN_*` are set, the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with the public password `vendor12345`
+`pnpm seed` is the development seed. Against `renoda.app` it would create (and re-set the password of) the admin and
+the legacy demo vendors `lal-ev`, `mera-form` and `odak-nesne` with development passwords
 (`seed/catalog.json`; `m.renoda.app` is reachable without Access) and the legacy demo products, and upload their files to
 R2. The owner has decided those vendors and products go away, so live gets the real catalogue only through the importer
 (runbook sections 3 to 5), after 4.1. The earlier instructions here (SSH tunnel to `127.0.0.1:5433` plus `pnpm seed` and

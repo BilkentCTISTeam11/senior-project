@@ -10,7 +10,7 @@ import { CATEGORY_SLUGS, SURFACE_CATEGORIES } from '../../../src/ai/propose/voca
 import { ProductsService } from '../../../src/catalog/products.service';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { DesignsService } from '../../../src/rooms/designs.service';
-import { MemoryLeaseStore, RecordingUsage } from '../live-support';
+import { MemoryLeaseStore, RecordingUsage, memoryBudgets } from '../live-support';
 import { DEFAULT_OPTIONS, type PipelineOptions } from '../../../src/ai/propose/stage-runner';
 import { CHUNK_MAX_ITEMS } from '../../../src/ai/propose/relation-chunks';
 import { evalChunkMaxItems } from './run-cell';
@@ -204,7 +204,7 @@ describe.skipIf(!ENABLED)('AI-07 eval: proposal pipeline over the fixture catalo
       })(),
       newRig: async () => {
         const usage = new RecordingUsage();
-        return { usage, ai: new AiClient(config, usage as never, leases), acquire: (subject) => leases.acquire(subject) };
+        return { usage, ai: new AiClient(config, usage as never, leases, memoryBudgets()), acquire: (subject) => leases.acquire(subject) };
       },
     };
   }, 120_000);

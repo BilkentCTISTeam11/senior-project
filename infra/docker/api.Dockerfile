@@ -28,23 +28,35 @@ COPY tsconfig.base.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
 COPY apps/worker ./apps/worker
-# Room templates for the production bootstrap (`node /app/api/dist/bootstrap/cli.js`); database rows only, no catalogue.
-COPY seed/rooms ./seed/rooms
 RUN pnpm --filter './packages/*' build \
  && pnpm --filter @keyif/api prisma:generate \
  && pnpm --filter @keyif/api build \
  && pnpm --filter @keyif/worker build \
  && pnpm --filter @keyif/api deploy --prod --legacy /out/api \
  && pnpm --filter @keyif/worker deploy --prod --legacy /out/worker
+# No development seed and no env templates in the image (owner decision 2026-11-30). `pnpm deploy` copies the whole package,
+# so the seed code under apps/api/prisma goes here; runtime needs only prisma/schema.prisma + prisma/migrations (`migrate deploy`).
+# The room templates of the production bootstrap are runtime assets (apps/api/assets/rooms -> /app/api/assets/rooms).
+# The TypeScript sources and tests (fixtures and eval seed data among them) are not needed either: the image runs dist/.
+# The 24 CC0 IES light profiles (S7-02) are a runtime asset too, for `node dist/catalog/light-profiles-cli.js` (S9 audit):
+# copied out of the seed directory before it goes (prisma/seed/ies -> /app/api/assets/light-profiles).
+RUN mkdir -p /out/api/assets \
+ && cp -r /out/api/prisma/seed/ies /out/api/assets/light-profiles \
+ && rm -rf /out/api/prisma/seed /out/api/prisma/seed.ts /out/api/prisma/seed-bootstrap.ts /out/api/prisma/dev \
+   /out/api/src /out/api/test \
+ && find /out -name node_modules -prune -o \( -name '.env' -o -name '.env.*' -o -name '*.example' \) -print -exec rm -rf {} + \
+ && test -f /out/api/assets/rooms/index.json \
+ && test -f /out/api/assets/light-profiles/profiles.json \
+ && test ! -e /out/api/seed && test ! -e /out/worker/seed
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 RUN useradd -m -u 10001 app
 COPY --from=build --chown=app:app /out /app
-COPY --from=build --chown=app:app /app/seed/rooms /app/seed/rooms
-# Prisma CLI is needed at runtime for `migrate deploy`.
-COPY --from=build --chown=app:app /app/apps/api/prisma /app/api/prisma
+# Prisma CLI is needed at runtime for `migrate deploy`: the schema and the migrations only (no seed code).
+COPY --from=build --chown=app:app /app/apps/api/prisma/schema.prisma /app/api/prisma/schema.prisma
+COPY --from=build --chown=app:app /app/apps/api/prisma/migrations /app/api/prisma/migrations
 COPY --from=build --chown=app:app /app/apps/api/prisma.config.ts /app/api/prisma.config.ts
 # The commit this image was built from (infra/docker-compose.tunnel.yml passes IMAGE_TAG). The catalogue importer
 # records it as `catalog_import_batches.tool_commit` and infra/catalog-import.sh refuses an image whose revision is not

@@ -55,6 +55,11 @@ export class ProductQueryDto {
   @IsEnum(RoomType)
   roomType?: RoomType;
 
+  /** Optional catalogue dimensions in centimetres; applied before pagination and counts. */
+  @ApiPropertyOptional({ type: Number }) @IsOptional() @IsNumber() @Min(0) maxWidthCm?: number;
+  @ApiPropertyOptional({ type: Number }) @IsOptional() @IsNumber() @Min(0) maxDepthCm?: number;
+  @ApiPropertyOptional({ type: Number }) @IsOptional() @IsNumber() @Min(0) maxHeightCm?: number;
+
   @ApiPropertyOptional({ type: Number })
   @IsOptional()
   @IsNumber()
@@ -123,6 +128,17 @@ export class ProductQueryDto {
   @IsOptional()
   @IsEnum(AnchorType)
   allowsAnchor?: AnchorType;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    default: false,
+    description:
+      'MOD-8: also collapse the modules of one ACTIVE modular system to one card (with `modular.series`). Ignored while modular systems are disabled.',
+  })
+  @IsOptional()
+  @Transform(toStrictBool)
+  @IsBoolean()
+  collapseSeries?: boolean;
 
   @ApiPropertyOptional({ enum: ProductSort, default: ProductSort.RELEVANCE })
   @IsOptional()

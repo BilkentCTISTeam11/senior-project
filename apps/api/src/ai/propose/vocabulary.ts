@@ -190,11 +190,11 @@ export const DEFAULT_BUDGET_SHARE: Readonly<Record<BudgetKey, number>> = {
 export const isSurfaceCategory = (slug: string): boolean => slug in SURFACE_CATEGORIES;
 
 export const ROOM_TYPES = [
-  'BATHROOM', 'BEDROOM', 'DINING', 'HALLWAY', 'KIDS', 'KITCHEN', 'LAUNDRY', 'LIVING', 'OFFICE', 'OUTDOOR', 'RETAIL', 'STUDY', 'WC',
+  'BATHROOM', 'BEDROOM', 'DINING', 'ENTRANCE', 'GARDEN', 'HALLWAY', 'KIDS', 'KITCHEN', 'LAUNDRY', 'LIVING', 'OFFICE', 'OUTDOOR', 'RETAIL', 'STUDY', 'TERRACE', 'WC',
 ] as const satisfies readonly RoomType[];
 
 export const ROOM_TYPE_LABEL_TR: Readonly<Record<(typeof ROOM_TYPES)[number], string>> = {
-  BATHROOM: 'Banyo', BEDROOM: 'Yatak odası', DINING: 'Yemek odası', HALLWAY: 'Koridor', KIDS: 'Çocuk odası', KITCHEN: 'Mutfak',
+  BATHROOM: 'Banyo', BEDROOM: 'Yatak odası', DINING: 'Yemek odası', ENTRANCE: 'Giriş', GARDEN: 'Bahçe', TERRACE: 'Teras', HALLWAY: 'Koridor', KIDS: 'Çocuk odası', KITCHEN: 'Mutfak',
   LAUNDRY: 'Çamaşır odası', LIVING: 'Salon', OFFICE: 'Ofis', OUTDOOR: 'Dış mekan', RETAIL: 'Mağaza', STUDY: 'Çalışma odası', WC: 'WC',
 };
 

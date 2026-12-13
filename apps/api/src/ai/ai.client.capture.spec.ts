@@ -5,6 +5,8 @@ import type { AppConfigService } from '../config/app-config.service';
 import { AiClient, captureRequestSize } from './ai.client';
 import type { AiError } from './ai.errors';
 import { AI_CAPTURE_FEATURES, isCaptureBuildFeature, type AiFeature, type AiImageBlock, type AiInputMessage, type AiRequest } from './ai.types';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AiBudgetReservations } from './ai-budget-reservations';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 
@@ -78,10 +80,11 @@ describe('AiClient OC-04 04b: capture transport', () => {
   let client: AiClient;
   let record: ReturnType<typeof vi.fn>;
   let acquire: ReturnType<typeof vi.fn>;
+  let budgetStore: MemoryBudgetStore;
   let lease: { subject: string; renew: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
   let ai: { key: string; model: string; baseUrl: string; monthlyBudgetMicroUsd: bigint; leaseTtlSeconds: number };
   const settle = (promise: Promise<unknown>) => promise.then(() => 'resolved', (e: unknown) => (e as AiError).code ?? String(e));
-  const reserves = () => client.captureReserves.totalMicroUsd;
+  const reserves = () => budgetStore.reserved('capture');
   const nothingSent = () => {
     expect(acquire).not.toHaveBeenCalled(); expect(mock.count).not.toHaveBeenCalled();
     expect(mock.stream).not.toHaveBeenCalled(); expect(mock.create).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
@@ -98,9 +101,10 @@ describe('AiClient OC-04 04b: capture transport', () => {
     record = vi.fn().mockResolvedValue('call1');
     lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     acquire = vi.fn().mockResolvedValue(lease);
-    client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
+    budgetStore = new MemoryBudgetStore();
+    client = new AiClient({ ai, aiCapture, aiEnrich: { model: 'claude-haiku-5-5' } } as unknown as AppConfigService,
       { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,
-      { acquire } as unknown as AiLeaseService);
+      { acquire } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
   });
 
   describe('malformed requests', () => {

@@ -81,6 +81,8 @@ export function classifyAiError(error: unknown, editorVersion: number): AiErrorC
     };
   }
   if (code === 'FEATURE_NOT_IN_PLAN') return { ...base, kind: 'definitive', action: 'upsell' };
+  // S6: the credit pool cannot pay, or the chosen mode is not in the plan: the plans CTA, nothing was charged.
+  if (code === 'CREDITS_EXHAUSTED' || code === 'MODE_NOT_IN_PLAN') return { ...base, kind: 'definitive', action: 'upsell', reason: 'ai_propose' };
   if (DISPLAY_CODES.has(code)) return { ...base, kind: 'display', action: 'retry' };
   if (status === 429) {
     return NO_RETRY_429.has(code)
@@ -105,7 +107,14 @@ export const ERROR_CODES = [
   'SCENE_ROOM_MISMATCH',
   'AI_PROPOSAL_INVALID',
   'PAYLOAD_TOO_LARGE',
+  'IMAGE_CONSENT_REQUIRED',
+  'IMAGES_NOT_ALLOWED',
+  'IMAGE_INVALID',
+  'IMAGE_TOO_LARGE',
   'FEATURE_NOT_IN_PLAN',
+  'CREDITS_EXHAUSTED',
+  'MODE_NOT_IN_PLAN',
+  'MODE_UNAVAILABLE',
   'NOT_FOUND',
   'VERSION_CONFLICT',
   'VERSION_CONFLICT_REFRESH',

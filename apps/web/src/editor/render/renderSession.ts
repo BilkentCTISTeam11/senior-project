@@ -21,14 +21,14 @@ import type { OpenTracerResult, RenderTracerModule, SampleCounts, TracerApi, Tra
  * - Exposure and tone mapping are applied to the stored HDR image at paint / export time (`rgba`, `png`), so the slider never re-renders.
  */
 
-/** Named defaults (spec 8i-1c): 400 samples per pixel or 60 s of accumulating, whichever comes first, at 1280 on the long side. */
+/** Named defaults (spec 8i-1c): 400 samples per pixel or 60 s of accumulating, whichever comes first. The sizes and the user's time budget
+ * (S1-04) are in `renderChoices.ts`. */
 export const RENDER_TARGET_SAMPLES = 400;
 export const RENDER_TIME_CAP_S = 60;
-export const RENDER_LONG_SIDE = { standard: 1280, large: 1920 } as const;
-export type RenderSizeChoice = keyof typeof RENDER_LONG_SIDE;
 /** How often the sample count is read back, and how often the picture is refreshed while it converges. */
 export const PROGRESS_INTERVAL_MS = 500;
 export const PREVIEW_INTERVAL_MS = 1500;
+/** The denoiser's default timeout; the session's `denoiseTimeoutMs` overrides it (S1-04 quality budget: 120 s). */
 export const DENOISE_TIMEOUT_MS = 60_000;
 /** A cancel waits this long for a stuck GPU job to give way; then the session is force-released (frame loop resumed, resources dropped). */
 export const CANCEL_RELEASE_MS = 3000;
@@ -114,6 +114,8 @@ export interface StartRenderOptions {
   release?: () => void;
   targetSamples?: number;
   timeCapSeconds?: number;
+  /** S1-04: how long the denoiser may take before the undenoised picture is kept (default `DENOISE_TIMEOUT_MS`). */
+  denoiseTimeoutMs?: number;
   /** The scene's white point (`report.illuminantRgb`); neutral when absent. The white balance works from it. */
   illuminant?: readonly [number, number, number];
 }
@@ -130,6 +132,7 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 export function startRender(options: StartRenderOptions, deps: RenderDeps): RenderHandle {
   const target = options.targetSamples ?? RENDER_TARGET_SAMPLES;
   const cap = options.timeCapSeconds ?? RENDER_TIME_CAP_S;
+  const denoiseTimeoutMs = options.denoiseTimeoutMs ?? DENOISE_TIMEOUT_MS;
   const progress: RenderProgress = {
     phase: 'preparing',
     samples: 0,
@@ -325,7 +328,7 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
       emit();
       let denoiseError: string | undefined;
       try {
-        const denoised = await guard(active.denoise({ signal: abort.signal, timeoutMs: DENOISE_TIMEOUT_MS }));
+        const denoised = await guard(active.denoise({ signal: abort.signal, timeoutMs: denoiseTimeoutMs }));
         setImage(denoised, false);
         progress.denoise = 'ok';
       } catch (error) {

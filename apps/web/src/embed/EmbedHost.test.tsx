@@ -67,7 +67,7 @@ describe('EmbedHost', () => {
   beforeEach(() => {
     resetEmbedForTests();
     useAuthStore.getState().setTokens({ accessToken: fakeToken() });
-    useEditorStore.setState({ sheet: null, dirty: false, version: 0 });
+    useEditorStore.setState({ sheet: null, dirty: false, version: 0, presenting: false });
   });
   afterEach(() => {
     delete window.ReactNativeWebView;
@@ -108,6 +108,21 @@ describe('EmbedHost', () => {
 
     act(() => window.__keyifHostReceive?.(JSON.stringify({ type: 'host/back' })));
     expect(useEditorStore.getState().sheet).toBeNull();
+    expect(posted(postMessage).filter((m) => m.type === 'nav')).toEqual([]);
+
+    act(() => window.__keyifHostReceive?.({ type: 'host/back' }));
+    expect(posted(postMessage)).toContainEqual({ type: 'nav', path: '/rooms' });
+    view.unmount();
+  });
+
+  it('embedded: host back leaves presentation mode first (no nav), then asks to leave', () => {
+    const postMessage = vi.fn();
+    window.ReactNativeWebView = { postMessage };
+    const view = renderEditorRoute();
+    act(() => useEditorStore.setState({ presenting: true }));
+
+    act(() => window.__keyifHostReceive?.({ type: 'host/back' }));
+    expect(useEditorStore.getState().presenting).toBe(false);
     expect(posted(postMessage).filter((m) => m.type === 'nav')).toEqual([]);
 
     act(() => window.__keyifHostReceive?.({ type: 'host/back' }));

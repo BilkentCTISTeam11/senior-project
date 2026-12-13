@@ -20,9 +20,10 @@ const NOW = new Date('2026-11-10T12:00:00Z');
 type Marks = Partial<Record<'sessionsRevokedAt' | 'dataPurgedAt' | 'contentRemovedAt' | 'notifiedAt' | 'anonymisedAt', Date | null>>;
 
 /** A recording stand-in for Prisma: every `model.op` call is logged; the few reads the service needs return canned rows. */
-function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; purge?: 'done' | 'pending'; training?: 'done' | 'pending'; purgeThrowsFor?: string; due?: string[]; stale?: string[]; overdueDays?: number } = {}) {
+function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; purge?: 'done' | 'pending'; training?: 'done' | 'pending'; purgeThrowsFor?: string; due?: string[]; stale?: string[]; overdueDays?: number; bakesFail?: boolean; pendingBakes?: string[] } = {}) {
   const calls: string[] = [];
   const roomUpdates: { data?: Record<string, unknown> }[] = [];
+  const queries: { op: string; args: unknown }[] = []; // S9: the arguments of the bake-purge reads
   const raw: { sql: string; values: unknown[] }[] = [];
   const evidence: string[] = [];
   const marks = { sessionsRevokedAt: null, dataPurgedAt: null, contentRemovedAt: null, notifiedAt: null, anonymisedAt: null, ...over.marks };
@@ -35,11 +36,22 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
     'accountDeletion.updateMany': { count: 1 },
     'productReview.findMany': [{ productId: 'p1' }, { productId: 'p1' }],
     'storeReview.findMany': [{ vendorId: 'v1' }],
+    // S9: the account's designs whose bake prefixes the purge lists (one design, one bake object).
+    'design.findMany': [{ id: 'd1' }],
   };
   const seen = new Set<string>();
   const model = (name: string) => new Proxy({}, {
-    get: (_t, op: string) => async (args?: { where?: { userId?: { gt?: string }; anonymisedAt?: unknown } }) => {
+    get: (_t, op: string) => async (args?: { where?: { userId?: { gt?: string }; anonymisedAt?: unknown; dataPurgedAt?: unknown } }) => {
       calls.push(`${name}.${op}`);
+      if ((name === 'design' && op === 'findMany') || (name === 'accountDeletion' && op === 'findMany' && args?.where && 'dataPurgedAt' in args.where)) {
+        queries.push({ op: `${name}.${op}`, args });
+      }
+      // S9: the daily retry of open bake purges (anonymised, data purge still open, not yet due).
+      if (name === 'accountDeletion' && op === 'findMany' && args?.where && 'dataPurgedAt' in args.where) {
+        const fresh = (over.pendingBakes ?? []).filter((id) => !seen.has(`bakes:${id}`));
+        fresh.forEach((id) => seen.add(`bakes:${id}`));
+        return fresh.map((userId) => ({ userId }));
+      }
       if (name === 'room' && op === 'updateMany') roomUpdates.push(args as { data?: Record<string, unknown> });
       if (name === 'accountDeletion' && op === 'findMany') {
         const ids = args?.where?.anonymisedAt === null ? (over.stale ?? []) : (over.due ?? []);
@@ -70,8 +82,18 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const counter = new PerUserRateCounter();
   const training = { purge: vi.fn(async (_id: string, _reason: string) => over.training ?? 'done') };
   const config = { get: () => 'postgresql://u:p@localhost:5432/db?schema=public' };
-  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never);
-  return { service, calls, roomUpdates, raw, evidence, crops, reviews, mail, counter, training };
+  const professional = {
+    purgeForAccount: vi.fn(async () => { calls.push('professional.purge'); return ['professionals/u/documents/a.pdf']; }),
+    deleteObjects: vi.fn(async () => { calls.push('professional.objects'); }),
+  };
+  const projects = { purgeForAccount: vi.fn(async () => { calls.push('projects.purge'); }) };
+  // S9: the public bake objects under `bakes/<designId>/`.
+  const storage = {
+    listKeys: vi.fn(async (prefix: string) => { calls.push(`bakes.list:${prefix}`); return [`${prefix}b1/day-shell.webp`]; }),
+    deleteStrict: vi.fn(async () => { calls.push('bakes.delete'); if (over.bakesFail) throw new Error('storage down'); }),
+  };
+  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never, professional as never, projects as never, storage as never);
+  return { service, calls, roomUpdates, raw, evidence, crops, reviews, mail, counter, training, storage, queries };
 }
 const idx = (calls: string[], name: string) => calls.indexOf(name);
 
@@ -122,13 +144,26 @@ describe('AccountDeletionService.request', () => {
     const h = harness();
     const result = await h.service.request(USER, 'pw', NOW);
     expect(result).toEqual({ status: 'scheduled', hardDeleteAt: '2026-12-10T00:00:00.000Z'.replace('00:00', '12:00'), purge: 'done' });
-    const order = ['refreshToken.updateMany', 'purge', 'room.updateMany', 'mail', 'user.update', 'evidence:account_deleted'].map((c) => idx(h.calls, c));
+    const order = ['refreshToken.updateMany', 'purge', 'room.updateMany', 'mail', 'user.update', 'commerceClaimInspection.updateMany',
+      'evidence:account_deleted'].map((c) => idx(h.calls, c));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(h.evidence).toEqual(['purge_done', 'account_deleted', 'purge_request']);
     expect(h.reviews.recomputeProduct).toHaveBeenCalledTimes(1); // two reviews of one product: counted once
     expect(h.reviews.recomputeVendor).toHaveBeenCalledTimes(1);
     for (const c of ['message.updateMany', 'tenantAccessLog.updateMany', 'productQuestion.updateMany', 'inquiryThread.updateMany', 'designShare.deleteMany']) expect(h.calls).toContain(c);
+  });
+
+  it('AI-30 O8: deletes the user\'s AI chat conversations (messages cascade) in the content step, once', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(h.calls.filter((c) => c === 'aiConversation.deleteMany')).toHaveLength(1);
+    expect(idx(h.calls, 'aiConversation.deleteMany')).toBeLessThan(idx(h.calls, 'room.updateMany'));
+    expect(idx(h.calls, 'aiConversation.deleteMany')).toBeGreaterThan(idx(h.calls, 'purge'));
+    const resumed = harness({ marks: { sessionsRevokedAt: NOW, dataPurgedAt: NOW, contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls).not.toContain('aiConversation.deleteMany');
   });
 
   it('the content step soft-deletes the rooms and clears their detection summary in the same write (M9-4 P3)', async () => {
@@ -166,6 +201,31 @@ describe('AccountDeletionService.request', () => {
     expect(resumed.calls).not.toContain('building.deleteMany');
   });
 
+  it('removes the professional profile in the content step and its documents after that commit (PRO-V1-1)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(idx(h.calls, 'professional.purge')).toBeGreaterThan(idx(h.calls, 'building.deleteMany'));
+    expect(idx(h.calls, 'professional.purge')).toBeLessThan(idx(h.calls, 'professional.objects'));
+    expect(idx(h.calls, 'professional.objects')).toBeLessThan(idx(h.calls, 'user.update'));
+    const resumed = harness({ marks: { contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls).not.toContain('professional.purge');
+  });
+
+  it('removes clients, projects and project share links in the content step and again with the anonymisation (PRO-V1-2)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(idx(h.calls, 'projects.purge')).toBeGreaterThan(idx(h.calls, 'building.deleteMany'));
+    expect(idx(h.calls, 'projects.purge')).toBeLessThan(idx(h.calls, 'user.update'));
+    expect(h.calls.filter((c) => c === 'projects.purge')).toHaveLength(2); // the second sweeps a write still in flight after step 3
+    expect(h.calls.lastIndexOf('projects.purge')).toBeGreaterThan(idx(h.calls, 'user.update'));
+    const resumed = harness({ marks: { contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls.filter((c) => c === 'projects.purge')).toHaveLength(1); // the anonymisation's sweep only
+  });
+
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {
     verifyPassword.mockResolvedValue(true);
     const ok = harness();
@@ -200,6 +260,48 @@ describe('AccountDeletionService.request', () => {
     verifyPassword.mockResolvedValue(true);
     await done.service.request(USER, 'pw', NOW);
     expect(done.evidence).toEqual([]);
+  });
+});
+
+describe('AccountDeletionService S9 bake purge (KVKK)', () => {
+  it('purges the bake objects in the object-data step and once more after the content step soft-deleted the designs', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    const result = await h.service.request(USER, 'pw', NOW);
+    expect(result.purge).toBe('done');
+    const lists = h.calls.map((c, i) => (c === 'bakes.list:bakes/d1/' ? i : -1)).filter((i) => i >= 0);
+    const softDelete = idx(h.calls, 'design.updateMany');
+    expect(lists).toHaveLength(2);
+    expect(lists[0]!).toBeLessThan(idx(h.calls, 'evidence:purge_done'));
+    expect(lists[1]!).toBeGreaterThan(softDelete);
+    expect(h.calls).toContain('designBake.deleteMany');
+    // Every design of this account, live or soft-deleted (no deleted_at filter), paged by id.
+    for (const q of h.queries.filter((x) => x.op === 'design.findMany')) {
+      expect(q.args).toMatchObject({ where: { userId: USER }, select: { id: true }, orderBy: { id: 'asc' } });
+      expect((q.args as { where: object }).where).not.toHaveProperty('deletedAt');
+    }
+  });
+
+  it('a late upload whose objects fail after the content step reopens the object-data step (purge_pending, marker cleared)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    let call = 0;
+    h.storage.deleteStrict.mockImplementation(async () => { call++; if (call > 1) throw new Error('storage down'); });
+    const result = await h.service.request(USER, 'pw', NOW);
+    expect(result.purge).toBe('pending');
+    expect(h.evidence).toEqual(expect.arrayContaining(['purge_done', 'purge_pending']));
+    expect(h.evidence.indexOf('purge_pending')).toBeGreaterThan(h.evidence.indexOf('purge_done'));
+  });
+
+  it('a bake object that cannot be deleted makes the purge pending (marker stays open), keeps its rows and still anonymises', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness({ bakesFail: true });
+    const result = await h.service.request(USER, 'pw', NOW);
+    expect(result.purge).toBe('pending');
+    expect(h.evidence).toContain('purge_pending');
+    expect(h.evidence).not.toContain('purge_done');
+    expect(h.calls).not.toContain('designBake.deleteMany');
+    expect(h.calls).toContain('user.update');
   });
 });
 
@@ -255,5 +357,32 @@ describe('AccountDeletionService.sweepHardDeletes', () => {
     const h = harness({ due: [USER] });
     expect(await h.service.sweepHardDeletes(NOW)).toBeNull();
     expect(h.crops.purgeObjectData).not.toHaveBeenCalled();
+  });
+});
+
+describe('AccountDeletionService.sweepHardDeletes S9 bakes', () => {
+  it('keeps a due shell while its bake objects cannot be deleted (the user cascade would orphan them for good)', async () => {
+    const h = harness({ due: [USER], bakesFail: true });
+    expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 0, deferred: 1 });
+    expect(h.calls).not.toContain('user.delete');
+    const ok = harness({ due: [USER] });
+    expect(await ok.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 1, deferred: 0 });
+    expect(idx(ok.calls, 'bakes.list:bakes/d1/')).toBeLessThan(idx(ok.calls, 'user.delete'));
+  });
+
+  it('retries the bake purge daily for anonymised accounts whose data purge is still open, before the hard delete', async () => {
+    const h = harness({ pendingBakes: [OTHER] });
+    await h.service.sweepHardDeletes(NOW);
+    expect(h.queries.find((q) => q.op === 'accountDeletion.findMany')?.args).toMatchObject({
+      where: { anonymisedAt: { not: null }, dataPurgedAt: null, hardDeleteAt: { gt: NOW } },
+    });
+    expect(h.calls).toContain('bakes.list:bakes/d1/');
+    expect(h.calls).toContain('designBake.deleteMany');
+  });
+
+  it('a failing daily retry is logged and does not skip that day\'s hard deletes', async () => {
+    const h = harness({ due: [USER], pendingBakes: [OTHER] });
+    vi.spyOn(h.service as unknown as { retryPendingBakes: () => Promise<void> }, 'retryPendingBakes').mockRejectedValueOnce(new Error('db down'));
+    expect(await h.service.sweepHardDeletes(NOW)).toMatchObject({ deleted: 1 });
   });
 });

@@ -25,6 +25,7 @@ import { ovalAim, washGeometry, type WashGeometry } from './washOptics';
 import { wallsOf } from './polygon';
 import { itemDims } from './itemDims';
 import type { ParamDims } from './paramQuant';
+import type { ProductLightSpecData } from './lightProfiles';
 
 export type FixtureType =
   | 'NONE'
@@ -46,6 +47,9 @@ export interface FixtureDims extends ParamDims {
   depth: number;
   height: number;
   anchorType: AnchorType;
+  categorySlug?: string | null;
+  recessShape?: string | null;
+  lightSpec?: ProductLightSpecData | null;
 }
 
 export interface FixtureProfile {

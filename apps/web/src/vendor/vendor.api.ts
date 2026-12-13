@@ -12,6 +12,7 @@ export interface VendorMe {
   decisionReason: string | null;
   decidedAt: string | null;
   memberRole: VendorMemberRole;
+  commerceAvailable?: boolean;
   locations: {
     id: string;
     name: string;
@@ -23,6 +24,8 @@ export interface VendorMe {
   _count: { products: number; inquiries: number };
   entitlements: {
     plan: { name: string; code: string };
+    /** S4-01: the panel shows no plan name or price (the panel demo store). */
+    planHidden?: boolean;
     activeListings: { used: number; limit: number | null };
   };
 }

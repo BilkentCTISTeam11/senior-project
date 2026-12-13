@@ -129,6 +129,34 @@ it('passes the homeRoom/selected action to homeRoomSelected; a message without a
   expect(homeRoomSelected).toHaveBeenLastCalledWith('s3', 'menu');
   await hook.unmount();
 });
+it('passes homeRoom/cleared to homeRoomCleared and ignores it when unset', async () => {
+  const send = jest.fn();
+  const homeRoomCleared = jest.fn();
+  const hook = await renderHook(() => usePanelBridge('/embed/home/h1', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), homeRoomCleared }));
+  await act(async () => { hook.result.current.onMessage({ type: 'homeRoom/cleared' }); });
+  expect(homeRoomCleared).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+  const bare = await renderHook(() => usePanelBridge('/embed/home/h1', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn() }));
+  await act(async () => { bare.result.current.onMessage({ type: 'homeRoom/cleared' }); });
+  await bare.unmount();
+});
+it('passes buildingUnit/open to buildingUnitOpen once per message, ignores it when unset and ignores a malformed one (R3-8)', async () => {
+  const send = jest.fn();
+  const buildingUnitOpen = jest.fn();
+  const hook = await renderHook(() => usePanelBridge('/embed/building/b1', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn(), buildingUnitOpen }));
+  await act(async () => { hook.result.current.onMessage({ type: 'buildingUnit/open', homeId: 'h-1' }); });
+  expect(buildingUnitOpen).toHaveBeenCalledTimes(1);
+  expect(buildingUnitOpen).toHaveBeenCalledWith('h-1');
+  for (const bad of [{ type: 'buildingUnit/open', homeId: 'a/b' }, { type: 'buildingUnit/open', homeId: '' }, { type: 'buildingUnit/open' }, { type: 'buildingUnit/open', homeId: 5 }, '{"type":"buildingUnit/open"', 'buildingUnit/open']) {
+    await act(async () => { hook.result.current.onMessage(bad); });
+  }
+  expect(buildingUnitOpen).toHaveBeenCalledTimes(1);
+  expect(router.push).not.toHaveBeenCalled(); // the bridge only reports; the screen decides what to open
+  await hook.unmount();
+  const bare = await renderHook(() => usePanelBridge('/embed/building/b1', send, { reload: jest.fn(), close: jest.fn(), fail: jest.fn() }));
+  await act(async () => { bare.result.current.onMessage({ type: 'buildingUnit/open', homeId: 'h-1' }); });
+  await bare.unmount();
+});
 it('reports homeStair/draftApplied to onDraftApplied and ignores it when unset', async () => {
   const send = jest.fn();
   const onDraftApplied = jest.fn();

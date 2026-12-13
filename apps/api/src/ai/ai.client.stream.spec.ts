@@ -7,6 +7,8 @@ import type { AppConfigService } from '../config/app-config.service';
 import { AiClient } from './ai.client';
 import type { AiError } from './ai.errors';
 import type { AiRequest } from './ai.types';
+import { MemoryBudgetStore } from './ai-budget-memory-store';
+import { AiBudgetReservations } from './ai-budget-reservations';
 import type { AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
 import { perfBudget } from '../testing/perfBudget';
@@ -43,11 +45,14 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
   let bodies: { path: string; body: Record<string, unknown> }[];
   let closed: Promise<void>;
   let client: AiClient;
+  let budgetStore: MemoryBudgetStore;
   let record: ReturnType<typeof vi.fn>;
   let unhandled: ReturnType<typeof vi.fn<(reason: unknown) => void>>;
 
   beforeAll(async () => {
     server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      // Each test owns its connection. Undici must not reuse a socket closed by the previous test's teardown.
+      res.setHeader('Connection', 'close');
       let raw = '';
       req.on('data', (chunk: Buffer) => { raw += chunk.toString(); });
       req.on('end', () => {
@@ -81,9 +86,10 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
     const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
     const lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
-    client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
+    budgetStore = new MemoryBudgetStore();
+    client = new AiClient({ ai, aiCapture, aiEnrich: { model: 'claude-haiku-5-5' } } as unknown as AppConfigService,
       { record, monthlySpendMicroUsd: vi.fn().mockResolvedValue(0n), vendorMonthlySpendMicroUsd: vi.fn().mockResolvedValue(0n) } as unknown as AiUsageService,
-      { acquire: vi.fn().mockResolvedValue(lease) } as unknown as AiLeaseService);
+      { acquire: vi.fn().mockResolvedValue(lease) } as unknown as AiLeaseService, new AiBudgetReservations(budgetStore));
   });
   afterEach(async () => {
     // Let every late settlement of the SDK run, then check that none of them was an unhandled rejection.
@@ -91,7 +97,7 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
     await new Promise((resolve) => setTimeout(resolve, 50));
     process.off('unhandledRejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
-    expect(client.captureReserves.totalMicroUsd).toBe(0n);
+    expect(budgetStore.reserved('capture')).toBe(0n);
     server.closeAllConnections();
   });
 

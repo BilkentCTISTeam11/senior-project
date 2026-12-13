@@ -1,5 +1,5 @@
 import { keepRef } from '../render/keepRef';
-import { renderExclude, renderKeep, renderTag } from '../render/renderTags';
+import { renderExclude, renderKeep } from '../render/renderTags';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -13,13 +13,15 @@ import {
   Plane,
   Vector3,
 } from 'three';
-import { type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
+import { DESIGN_ID_PREFIX, type RoomDocument, type RoomOpening, type SceneDocument, type StructureOpening } from '@keyif/scene-schema';
 import {
   baseboardGeometry,
   DEFAULT_BASEBOARD_THICKNESS,
   doorSwingPolygon,
   designOf,
   designWallNiches,
+  isDesignedOpeningId,
+  withDesignedOpenings,
   effectiveRoom,
   extrudeRoom,
   interiorWallAxis,
@@ -30,11 +32,9 @@ import {
   railMount,
   DEFAULT_FIXTURE_COLOR,
   validateStructures,
-  type OpeningRect,
   type WallSegment,
   ceilingVisible,
   nextWallVisibility,
-  openingFrameCaster,
   surfaceVisible,
   WALL_THICKNESS,
   wallThicknessOf,
@@ -50,7 +50,7 @@ import {
 } from '@keyif/scene-engine';
 import { DEFAULT_CEILING_KEY, materialByKey, resolveCeilingKey } from '../materials';
 import { shellWallThicknesses } from '../wallThicknessGate';
-import { fittedOpeningIds, isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
+import { isSlidingDoor, resolveOpeningFinish, resolveOpeningProduct, type ResolvedOpeningFinish } from '../openings';
 import { Line } from '@react-three/drei';
 import { takeClick } from './clickGesture';
 import { ItemOutline, ShellEdgesLine, HOVERED_OUTLINE_COLOR, SELECTED_OUTLINE_COLOR } from './ItemOutline';
@@ -60,8 +60,7 @@ import { DraggableOpening } from './DraggableOpening';
 import { OpeningMesh } from './OpeningMesh';
 import { Model, type ModelGlass } from './PlacedItemMesh';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
-import { SHADOW_ONLY_LAYER } from './shadowLayers';
-import { registerOpeningGlass, useOpeningGlass } from './glazedOpenings';
+import { registerOpeningGlass } from './glazedOpenings';
 import { inspectFade, SHELL_FADE_PRIORITY, shellFade } from './shellFade';
 import { type InspectShellTreatment, inspectShellTreatment, inspectSubject } from './inspectRigPlan';
 import { CeilingKornis } from './CeilingKornis';
@@ -69,7 +68,7 @@ import { WallRail } from './WallRail';
 import { CeilingHolePreview } from './CeilingHolePreview';
 import { DesignFloorZones } from './DesignFloorZones';
 import { DesignCeilingZones } from './DesignCeilingZones';
-import { DesignWallZones } from './DesignWallZones';
+import { DesignWallZones, isTreatedZone, treatedZoneDropsSkirting } from './DesignWallZones';
 import { ceilingColorOf, refColorOf, resolveSurface, structureSurfaceRef, surfaceRef, wallBodyColorOf } from '../surfaceProducts';
 import { type EditorProduct } from '../editor.api';
 import { surfaceVariantAppearance, useProductSurfaceMaps } from './productSurfaceTextures';
@@ -80,13 +79,14 @@ import { runFade } from '../runs';
 import { selectCeilingHoles } from '../ceilingHoleSelectors';
 import { ceilingPlaneGeometry } from './ceilingHoleGeometry';
 import { arcVisible } from './doorArc';
-import { doorIsOpen, slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
+import { slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
 import { toGeometry } from './meshData';
 import { frameTopDraw } from './frameTopDraw';
 import { SkylightWells } from './skylight/SkylightWells';
 import { useSkylightStatus } from './skylight/skylightStatus';
 import { SkylightSkyCard } from './skylight/SkylightSkyCard';
+import { WindowNightSky } from './WindowNightSky';
 import { ceilingCutRings, skylightMeshes, skylightRings } from './skylight/skylightGeometry';
 import { requestLampShadowRefresh } from './lampShadows';
 import { isMultiTouchGesture } from './touchGesture';
@@ -315,8 +315,8 @@ export function OpeningProduct({
   leaf?: LeafState;
 }) {
   const fallback = <OpeningMesh opening={opening} finish={finish} {...leaf} />;
-  // Task 57-A/B: the model's glass (its bounds in the opening's frame) decides a door's window fill and
-  // its sun-shadow stand-in. Re-reported for each design, since loading one drops every report.
+  // Task 57-A/B: the model's glass (its bounds in the opening's frame) decides a door's daylight in the render
+  // (`windowFillFacts`). Re-reported for each design, since loading one drops every report.
   const openingId = opening.id;
   const height = opening.height;
   const slidePosed = slide ? openingProductPose(leaf.swing, leaf.open, opening.width, opening.type, slide, face) : null;
@@ -481,86 +481,6 @@ function FadingOpening({ opening, finish, leaf = {}, onFinished }: { opening: Pi
 }
 
 /**
- * Task 17: an always-visible shadow-only stand-in for a shell surface, so the exterior sun keeps
- * being blocked no matter what the interactive wall/ceiling fade currently shows to the camera (the
- * visible surfaces above stay `castShadow`-less and fade/hide normally). Invisible to any camera
- * (`colorWrite`/`depthWrite` off) and non-interactive. The view camera includes their layer
- * because three.js filters shadow casters against it; per-shadow-pass writes are limited to the sun. Reuses the same geometry as the visible surface —
- * no extra geometry is built for this.
- */
-function ShadowCaster({
-  geometry,
-  position,
-  userData,
-}: {
-  geometry: BufferGeometry;
-  position?: [number, number, number];
-  userData?: Record<string, unknown>;
-}) {
-  const writes = useRef({ color: true, depth: true });
-  // LV-8i: a shadow stand-in (colorWrite off) is never part of the render; keeps the caller's own userData.
-  const tagged = useMemo(() => renderTag('exclude', userData, 'shadow-caster'), [userData]);
-  return (
-    <mesh
-      name="shell-shadow-caster"
-      geometry={geometry}
-      position={position}
-      userData={tagged}
-      castShadow
-      raycast={() => null}
-      ref={(mesh) => mesh?.layers.set(SHADOW_ONLY_LAYER)}
-      onBeforeShadow={(_renderer, _object, _camera, shadowCamera, _geometry, material) => {
-        writes.current = { color: material.colorWrite, depth: material.depthWrite };
-        const exterior = shadowCamera.layers.isEnabled(SHADOW_ONLY_LAYER);
-        material.colorWrite = exterior;
-        material.depthWrite = exterior;
-      }}
-      onAfterShadow={(_renderer, _object, _camera, _shadowCamera, _geometry, material) => {
-        material.colorWrite = writes.current.color;
-        material.depthWrite = writes.current.depth;
-      }}
-    >
-      <meshBasicMaterial colorWrite={false} depthWrite={false} shadowSide={DoubleSide} />
-    </mesh>
-  );
-}
-
-/**
- * Task 57-B: the sun shadow of a fitted door/window product, from `openingFrameCaster` (the product's
- * own meshes cast none). Owns its geometry, rebuilt when the frame changes.
- */
-interface FittedCasterInput {
-  opening: Pick<RoomOpening, 'id' | 'type' | 'offset' | 'width' | 'height' | 'sillHeight'>;
-  wall: Pick<WallSegment, 'start' | 'dir' | 'inwardNormal'>;
-  fullLeaf: boolean;
-  glassHole: OpeningRect | null;
-  /** An open SURFACE/POCKET sliding door: the frame-less hole casts nothing (the leaf stands aside). */
-  bare?: boolean;
-}
-
-function FittedOpeningCaster({ opening, wall, fullLeaf, glassHole, bare = false }: FittedCasterInput) {
-  // Rebuilt only when what the caster is made of changes (not on every new room/scene object).
-  const signature = JSON.stringify([
-    opening.type,
-    opening.offset,
-    opening.width,
-    opening.height,
-    opening.sillHeight,
-    wall.start,
-    wall.dir,
-    wall.inwardNormal,
-    fullLeaf,
-    glassHole,
-    bare,
-  ]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the signature of its inputs
-  const geometry = useMemo(() => toGeometry(openingFrameCaster(opening, wall, { fullLeaf, glassHole, bare })), [signature]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  const userData = useMemo(() => ({ fittedOpening: opening.id, leaf: fullLeaf }), [opening.id, fullLeaf]);
-  return <ShadowCaster geometry={geometry} userData={userData} />;
-}
-
-/**
  * Fades a group of wall-body meshes to `alpha` (times each material's own base opacity). 61-G: a material marked
  * `userData.normalised` (the ceiling slab's rim) takes the alpha normalised to the camera mode's resting opacity
  * (`modeBase`, 0.85 in dollhouse): it is fully opaque — an opaque material — whenever its wall is at rest, and only
@@ -612,9 +532,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const ceilingSurface = resolveSurface(surfaceRef(scene, 'CEILING'), products, 'CEILING');
   // LV-8 ADR-1 stage 1b: the shell is the room as designed (the same object when the scene has no layer, so nothing changes). Designed
   // rises, ceiling presets and their levels come through the extrusion; the floor finishes of the layer are drawn by `DesignFloorZones`.
-  // Ceiling openings and designed (wall) openings do not render yet (their capabilities are not declared); wall zones, new walls and joinery do (LV-8f).
+  // Ceiling openings do not render here; wall zones, new walls and joinery do (LV-8f). LV-8f-4: designed wall openings are `dz:` entries of `shellRoom.openings`
+  // (hole through the extrusion; frame and glass, door arcs, baseboard cuts and casters below read `shellRoom.openings` too; `room.openings` stays the facts).
   const designZones = scene.designZones;
   const shellRoom = useMemo(() => effectiveRoom(room, { designZones }), [room, designZones]);
+  // LV-8f-4: the raw room with ONLY the designed wall openings added (the same object without any): for readers that must not see the other designed
+  // entries (baseboard strips, wall rails), so rooms without a designed wall opening stay byte-identical.
+  const openingsRoom = useMemo(() => withDesignedOpenings(room, shellRoom), [room, shellRoom]);
   const designFloorFinishes = designOf(shellRoom).floorFinishes;
   // LV-8e-3: finish-only ceiling zones (priced and rendered before `DESIGN_ZONES_ENABLED` can be on anywhere).
   const designCeilingZones = designOf(shellRoom).ceilingZones;
@@ -624,6 +548,15 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const wallNiches = useMemo(() => designWallNiches(shellDesign), [shellDesign]);
   const designStructureFinishes = useMemo(() => new Map(shellDesign.structureFinishes.map((f) => [f.structureId, f.material] as const)), [shellDesign]);
   const hasWallDesign = shellDesign.wallZones.length > 0 || shellDesign.joinery.length > 0;
+  // CV3-10-2: a floor-to-ceiling lining with a panel or recesses is still a structure (collision, skirting, picking), but `WallTreatmentZone` draws
+  // its body (recess holes, the panel's back): the structure's box stays as an invisible pick box, so it neither hides the recesses nor z-fights the panel.
+  const treatedStructureIds = new Set(shellDesign.wallZones.filter(isTreatedZone).map((z) => `${DESIGN_ID_PREFIX}${z.zoneId}`));
+  const skirtingHeight = scene.baseboard?.height ?? 0;
+  const skirtlessKey = shellDesign.wallZones
+    .filter((z) => treatedZoneDropsSkirting(z, skirtingHeight))
+    .map((z) => `${DESIGN_ID_PREFIX}${z.zoneId}`)
+    .join(',');
+  const skirtlessStructureIds = useMemo(() => new Set(skirtlessKey ? skirtlessKey.split(',') : []), [skirtlessKey]);
   // LV-8k: each wall's stored thickness goes into the same extrusion, as one array computed inside this memo (it changes only with the room), whatever
   // `VITE_WALL_THICKNESS` says (the flag gates only the field and the PATCH: stored data always renders). A room that stores none passes nothing: the uniform
   // shell, byte for byte. The dollhouse and the home views never do.
@@ -642,7 +575,6 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   // Paper-thin outside this (dollhouse/exterior view) before this task; interior look is unchanged.
   const floorBottomGeo = useMemo(() => toGeometry(cut.floorBottom), [cut]);
   const floorEdgeGeo = useMemo(() => toGeometry(geometry.floorEdge), [geometry]);
-  const ceilingTopGeo = useMemo(() => toGeometry(geometry.ceilingTop), [geometry]);
   // 61-G: the ceiling slab's 10 cm edge along the inner wall lines, `floorEdge`'s counterpart.
   const ceilingEdgeGeo = useMemo(() => toGeometry(geometry.ceilingEdge), [geometry]);
   // Task 44: the roof over each wall body. With the convex corner pieces it is the slab's rim; 61-G: each band
@@ -666,8 +598,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       })),
     [geometry],
   );
-  const raisedTopGeos = useMemo(() => cut.raisedTops.map(toGeometry), [cut]);
-  const raisedRiserGeos = useMemo(() => cut.raisedRisers.map(toGeometry), [cut]);
+  const raisedTopGeos = useMemo(() => cut.raisedTops.map((m) => toGeometry(m)), [cut]);
+  const raisedRiserGeos = useMemo(() => cut.raisedRisers.map((m) => toGeometry(m)), [cut]);
   // LV-8c: the closing faces against the walls; `cut` clips the platform caps where a stairwell opening reaches the wall.
   const raisedWallCapGeos = useMemo(
     () => (cut.raisedWallCaps.length > 0 ? [toGeometry(mergeMeshData(cut.raisedWallCaps))] : []),
@@ -678,17 +610,17 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [geometry],
   );
   const droppedCeilingTopGeos = useMemo(
-    () => geometry.droppedCeilingTops.map(toGeometry),
+    () => geometry.droppedCeilingTops.map((m) => toGeometry(m)),
     [geometry],
   );
   const droppedCeilingRiserGeos = useMemo(
-    () => geometry.droppedCeilingRisers.map(toGeometry),
+    () => geometry.droppedCeilingRisers.map((m) => toGeometry(m)),
     [geometry],
   );
-  const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map(toGeometry), [geometry]);
+  const ceilingFrameTopGeos = useMemo(() => geometry.ceilingFrameTops.map((m) => toGeometry(m)), [geometry]);
   // LV-8d-3: the top faces of thin slabs (a cloud area, a cove lip). Ceiling material, fades with the ceiling, never picked, and not part
   // of the dropped-top / frame-top lists (their index is the recess hole key).
-  const slabTopGeos = useMemo(() => geometry.slabTops.map(toGeometry), [geometry]);
+  const slabTopGeos = useMemo(() => geometry.slabTops.map((m) => toGeometry(m)), [geometry]);
   // CV2-04g §5.1: the recessed spots' holes. The planes that carry one are rebuilt from their hole polygons (a plane whose
   // holes did not change keeps its geometry); every other plane keeps today's geometry untouched. Holes are frozen while a
   // spot is dragged (`selectCeilingHoles`), so a pointer move rebuilds nothing.
@@ -759,7 +691,6 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       ceilingCut && {
         // The mesh sits at `ceilingHeight`; the engine's ceiling plane is already at that height in room coordinates.
         ceiling: toGeometry(ceilingCut.ceiling).translate(0, -room.ceilingHeight, 0),
-        slabTop: toGeometry(ceilingCut.slabTop),
         holeSides: toGeometry(ceilingCut.holeSides),
       },
     [ceilingCut, room.ceilingHeight],
@@ -792,7 +723,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [skylightGeos],
   );
   const ceilingFrameRiserGeos = useMemo(
-    () => geometry.ceilingFrameRisers.map(toGeometry),
+    () => geometry.ceilingFrameRisers.map((m) => toGeometry(m)),
     [geometry],
   );
   // Task 40: columns and interior walls, floor to ceiling.
@@ -809,12 +740,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   const doorArcs = useMemo(
     () =>
       new Map(
-        room.openings
+        shellRoom.openings
           .filter((o) => o.type === 'DOOR' && !isSlidingDoor({ openings: openingFinishes }, o, products))
           .map((o) => [o.id, doorSwingPolygon(room.floorPolygon, o)] as const),
       ),
     // CV2-16g1b-0: a sliding product has no arc, so the fitted products decide too.
-    [room, openingFinishes, products],
+    [room, shellRoom, openingFinishes, products],
   );
   // 55-C: an interior-wall door's arc on the face it opens toward. CV2-16g1b-1a-ii: a sliding product has none (its clearance is judged on face 0).
   const structureDoorArcs = useMemo(() => {
@@ -865,7 +796,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     () => {
       if (!scene.baseboard) return { strips: [], corners: [] };
       const parts = baseboardGeometry(
-        room,
+        // LV-8f-4: the strips are cut for the designed wall openings too, and only for them.
+        openingsRoom,
         scene.baseboard.height,
         scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
       );
@@ -879,7 +811,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
         })),
       };
     },
-    [room, scene.baseboard],
+    [openingsRoom, scene.baseboard],
   );
   // 53-B: the same baseboard round every column and interior wall (they never fade).
   const structureBaseboardGeos = useMemo(
@@ -889,9 +821,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             room,
             scene.baseboard.height,
             scene.baseboard.thickness ?? DEFAULT_BASEBOARD_THICKNESS,
-          ).map((b) => ({ id: b.structureId, geo: toGeometry(b.mesh) }))
+          )
+            // CV3-10-2: no skirting round a treated lining whose bottom LED or low recess it would cover.
+            .filter((b) => !skirtlessStructureIds.has(b.structureId))
+            .map((b) => ({ id: b.structureId, geo: toGeometry(b.mesh) }))
         : [],
-    [room, scene.baseboard],
+    [room, scene.baseboard, skirtlessStructureIds],
   );
   useEffect(() => () => structureBaseboardGeos.forEach(({ geo }) => geo.dispose()), [structureBaseboardGeos]);
   // The wall's convex corner groups keep their fade rule. Reflex baseboard posts use that same
@@ -922,7 +857,6 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       floorGeo.dispose();
       floorBottomGeo.dispose();
       floorEdgeGeo.dispose();
-      ceilingTopGeo.dispose();
       ceilingEdgeGeo.dispose();
       roofBandGeos.forEach(({ geo, side }) => {
         geo.dispose();
@@ -970,7 +904,6 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
       floorGeo,
       floorBottomGeo,
       floorEdgeGeo,
-      ceilingTopGeo,
       ceilingEdgeGeo,
       roofBandGeos,
       floorBandGeos,
@@ -1020,37 +953,6 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current);
   }, []);
   const draftOpeningId = useEditorStore((s) => s.draftOpeningId);
-  // Task 57-B: the sun-shadow stand-ins of fitted door/window products, outside every fade group so a
-  // faded wall's product still shapes the sunlight (see `ShadowCaster`). A window casts its frame ring.
-  // A shut door casts its whole leaf, with a hole at its glass's bounds when the model has glass; an
-  // open one only its frame ring (its swung leaf casts no sun shadow). Only once the model has loaded:
-  // until then, or if it fails, the procedural fallback casts its own shadow.
-  const openingGlass = useOpeningGlass();
-  const sceneOpenings = scene.openings;
-  const fittedIds = useMemo(
-    () => fittedOpeningIds(room, { openings: sceneOpenings }, products, draftOpeningId),
-    [room, sceneOpenings, products, draftOpeningId],
-  );
-  // Each entry is built into geometry by its own `FittedOpeningCaster`, which rebuilds only when its own
-  // inputs change, so opening one door does not rebuild every caster.
-  const fittedCasters = useMemo(() => {
-    const casterOf = (o: RoomOpening | StructureOpening, wall: FittedCasterInput['wall'] | undefined) => {
-      const glass = openingGlass.get(o.id);
-      if (!wall || !glass || !fittedIds.has(o.id)) return [];
-      const slide = slideSpecOf(resolveOpeningProduct({ openings: sceneOpenings }, o, products)?.product);
-      // A slide door is open only with a side set (swing != NONE), like its pose: a stale `openDoors` flag changes nothing.
-      const fullLeaf = o.type === 'DOOR' && !doorIsOpen(o, slide, openDoors);
-      // An open barn or pocket leaf stands aside from a frame-less hole: no jamb ring (spec section 2.4).
-      const bare = !fullLeaf && (slide?.mode === 'SURFACE' || slide?.mode === 'POCKET');
-      return [{ key: o.id, opening: o, wall, fullLeaf, glassHole: fullLeaf ? glass.bounds : null, bare }];
-    };
-    const outer = room.openings.flatMap((o) => casterOf(o, walls[o.wallIndex]));
-    const inner = (room.structureOpenings ?? []).flatMap((o) => {
-      const host = room.structures?.find((x) => x.id === o.structureId && x.kind === 'WALL');
-      return casterOf(o, host ? interiorWallFaces(host)[0] : undefined);
-    });
-    return [...outer, ...inner];
-  }, [room, walls, fittedIds, openingGlass, openDoors, sceneOpenings, products]);
   const activeStructureId = useEditorStore((s) => s.activeStructureId);
   // A column / interior wall is solid: a click on it never reaches what stands behind it. With the
   // structures panel open it picks that structure's card; otherwise it clears the selection like
@@ -1745,6 +1647,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                 bodyColor={bodyColor}
                 nicheBacks={nicheBacks}
                 material={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall polygonOffset={-2} />}
+                surface={(f) => <SurfaceMaterial product={resolveSurface(f, products, 'WALL').product} variantId={f.variantId} materialKey={f.key} colorHex={f.colorHex} wall />}
+                ceilingHeight={room.ceilingHeight}
               />
             )}
             {floorBandGeos
@@ -1799,10 +1703,10 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             {wall &&
               (scene.curtainRails ?? [])
                 .filter((r) => r.wallIndex === index && railMount(r) === 'WALL')
-                .map((r) => <WallRail key={`rail-${r.id}`} rail={r} wall={wall} room={room} />)}
+                .map((r) => <WallRail key={`rail-${r.id}`} rail={r} wall={wall} room={openingsRoom} />)}
             {/* Openings drawn as overlays on their wall: door leaf + swing arc on the floor, window as a lighter panel. */}
             {wall &&
-              room.openings
+              shellRoom.openings
                 .filter((o) => o.wallIndex === index)
                 .map((o) => {
                   const cx = wall.start[0] + wall.dir[0] * (o.offset + o.width / 2);
@@ -1810,8 +1714,9 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                   const angle = Math.atan2(-wall.dir[1], wall.dir[0]);
                   const arc = doorArcs.get(o.id) ?? null;
                   // B1: no shell handlers on the draft (DraggableOpening owns it).
+                  // LV-8f-4: a designed opening (`dz:` id) is not selectable in slice 1 (no half-wired tap; delete is in the "Kapı & pencere" list).
                   const handlers =
-                    interactive && o.id !== draftOpeningId
+                    interactive && o.id !== draftOpeningId && !isDesignedOpeningId(o.id)
                       ? shellHandlers({ kind: 'opening', id: o.id }, { enabled: wallSolid })
                       : {};
                   // LV-8k: the selection outline spans the wall's own depth (the product itself stays where it is: the catalogue `OpeningProduct` call is unchanged).
@@ -1853,6 +1758,15 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
                             leaf={{ swing: o.swing, open: Boolean(openDoors[o.id]) }}
                           />
                         )}
+                        {/* S1-03c: at night a glazed opening looks out on a deep-blue sky card (in this wall's group: it fades with it). */}
+                        <WindowNightSky
+                          opening={o}
+                          style={resolveOpeningFinish(scene, o).style}
+                          fitted={o.id !== draftOpeningId && Boolean(fittedOf(o)?.glbUrl)}
+                          wallThickness={outlineDepth}
+                          ceilingHeight={room.ceilingHeight}
+                          lighting={scene.lighting}
+                        />
                       </group>
                       {arc && <ArcOverlay openingId={o.id} points={arc} />}
                     </group>
@@ -1875,11 +1789,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
             ? surface.product.surface.paintHex
             : refColorOf(ref);
         const structureShell = shellHandlers({ kind: 'structure', id });
+        const treated = treatedStructureIds.has(id);
         return (
         <group key={`structure-${id}`}>
           <mesh
             geometry={sides}
             receiveShadow
+            {...(treated ? { visible: false, ...renderExclude('pick-box') } : {})}
             onClick={clickStructure(id)}
             onPointerDown={structureDown(id)}
             onPointerMove={(event) => {
@@ -1908,11 +1824,13 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
               }
             />
           </mesh>
-          <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />
+          {!treated && <SurfaceTransitionOverlay geometry={sides} materialKey={ref.key} />}
           <ShellOutline geometry={sides} shell={{ kind: 'structure', id }} />
-          <mesh geometry={top} receiveShadow raycast={() => null}>
-            <meshStandardMaterial color={topColor} roughness={0.9} />
-          </mesh>
+          {!treated && (
+            <mesh geometry={top} receiveShadow raycast={() => null}>
+              <meshStandardMaterial color={topColor} roughness={0.9} />
+            </mesh>
+          )}
         </group>
         );
       })}
@@ -1991,84 +1909,6 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
           </group>
         );
       })}
-      {/* Task 17: shadow-only occluders for the exterior sun — see `ShadowCaster` above. Deliberately
-          siblings of the fading groups above, not children of them, so a faded wall or hidden
-          ceiling still blocks the sun; the visible surfaces above stay non-casting. */}
-      <group>
-        <ShadowCaster geometry={cutFloorGeo} />
-        <ShadowCaster geometry={floorBottomGeo} />
-        <ShadowCaster geometry={floorEdgeGeo} />
-        <ShadowCaster geometry={ceilingCutGeos?.ceiling ?? floorGeo} position={[0, room.ceilingHeight, 0]} />
-        <ShadowCaster geometry={ceilingCutGeos?.slabTop ?? ceilingTopGeo} />
-        {skylightGeos.well && <ShadowCaster geometry={skylightGeos.well} />}
-        {fittedCasters.map(({ key, ...caster }) => (
-          <FittedOpeningCaster key={`shadow-fitted-opening-${key}`} {...caster} />
-        ))}
-        {roofBandGeos.map((c, i) => (
-          <group key={`shadow-roof-band-${i}`}>
-            <ShadowCaster geometry={c.geo} />
-            <ShadowCaster geometry={c.side} />
-          </group>
-        ))}
-        {cornerGeos.map((c, i) => (
-          <group key={`shadow-roof-corner-${i}`}>
-            <ShadowCaster geometry={c.roof} />
-            <ShadowCaster geometry={c.roofPrevSide} />
-            <ShadowCaster geometry={c.roofNextSide} />
-          </group>
-        ))}
-        {raisedTopGeos.map((geo, i) => (
-          <ShadowCaster key={`shadow-raised-top-${i}`} geometry={geo} />
-        ))}
-        {raisedRiserGeos.map((geo, i) => (
-          <ShadowCaster key={`shadow-raised-riser-${i}`} geometry={geo} />
-        ))}
-        {droppedCeilingTopGeos.map((geo, i) => (
-          <ShadowCaster key={`shadow-dropped-top-${i}`} geometry={geo} />
-        ))}
-        {droppedCeilingRiserGeos.map((geo, i) => (
-          <ShadowCaster key={`shadow-dropped-riser-${i}`} geometry={geo} />
-        ))}
-        {ceilingFrameTopGeos.map((geo, i) => (
-          <ShadowCaster key={`shadow-frame-top-${i}`} geometry={geo} />
-        ))}
-        {ceilingFrameRiserGeos.map((geo, i) => (
-          <ShadowCaster key={`shadow-frame-riser-${i}`} geometry={geo} />
-        ))}
-        {slabTopGeos.map((geo, i) => (
-          <ShadowCaster key={`shadow-slab-top-${i}`} geometry={geo} />
-        ))}
-        {structureGeos.map(({ id, sides }) => (
-          <ShadowCaster key={`shadow-structure-${id}`} geometry={sides} />
-        ))}
-        {scene.baseboard &&
-          baseboardGeos.strips.map((b, i) => (
-            <ShadowCaster key={`shadow-baseboard-${i}`} geometry={b.geo} />
-          ))}
-        {structureBaseboardGeos.map(({ id, geo }) => (
-          <ShadowCaster key={`shadow-structure-baseboard-${id}`} geometry={geo} />
-        ))}
-        {scene.baseboard &&
-          baseboardGeos.corners.map((c) => (
-            <ShadowCaster key={`shadow-baseboard-corner-${c.vertexIndex}`} geometry={c.geo} />
-          ))}
-        {cornerGeos.map(({ vertexIndex, prev, next }) => (
-          <group key={`shadow-corner-${vertexIndex}`}>
-            <ShadowCaster geometry={prev} />
-            <ShadowCaster geometry={next} />
-          </group>
-        ))}
-        {wallGeos.map(({ index, inner, outer, cap, startCap, endCap, reveals }) => (
-          <group key={`shadow-wall-${index}`}>
-            <ShadowCaster geometry={inner} />
-            <ShadowCaster geometry={outer} />
-            <ShadowCaster geometry={cap} />
-            <ShadowCaster geometry={startCap} />
-            <ShadowCaster geometry={endCap} />
-            <ShadowCaster geometry={reveals} />
-          </group>
-        ))}
-      </group>
     </group>
   );
 }
@@ -2078,7 +1918,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
  * RoomShell from re-rendering on hover. It never takes a click (`raycast` null), so it cannot steal one from the floor.
  */
 function ArcOverlay({ openingId, points }: { openingId: string; points: [number, number][] }) {
-  const visible = useEditorStore((s) => arcVisible(openingId, s));
+  // S1-02 §3: no door arc in presentation mode.
+  const visible = useEditorStore((s) => !s.presenting && arcVisible(openingId, s));
   return visible ? <ArcMesh openingId={openingId} points={points} /> : null;
 }
 
@@ -2121,9 +1962,12 @@ function ArcMesh({ openingId, points }: { openingId: string; points: [number, nu
 
 /** Task 58-C: whether a shell element is hovered / selected, as booleans so only this leaf re-renders on hover. */
 function useShellHighlight(shell: ShellSelection) {
-  const hovered = useEditorStore((s) => sameShell(s.hoveredShell, shell));
+  // S1-02 §3: in presentation mode no hover outline, and the selection outline follows the "Seçim çerçevesi" switch.
+  const hovered = useEditorStore((s) => !s.presenting && sameShell(s.hoveredShell, shell));
   const selected = useEditorStore(
-    (s) => sameShell(s.selectedShell, shell) || (shell.kind === 'opening' && s.activeOpeningId === shell.id),
+    (s) =>
+      (!s.presenting || s.presentationOptions.outline) &&
+      (sameShell(s.selectedShell, shell) || (shell.kind === 'opening' && s.activeOpeningId === shell.id)),
   );
   return { hovered, selected };
 }

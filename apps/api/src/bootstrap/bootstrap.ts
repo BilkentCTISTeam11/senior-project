@@ -51,7 +51,7 @@ export function preflightInputs(env: NodeJS.ProcessEnv, options: BootstrapOption
   if (options.rooms !== false) {
     roomsDir = options.roomsDir ?? findRoomTemplatesDir();
     if (!roomsDir)
-      throw new Refusal('Room templates not found (seed/rooms); fix the image or pass --no-rooms');
+      throw new Refusal('Room templates not found (assets/rooms); fix the image or pass --no-rooms');
   }
   return { admin, roomsDir };
 }
@@ -81,7 +81,7 @@ export async function runBootstrap(
 ): Promise<BootstrapSummary> {
   const { admin, roomsDir, database } = await preflight(prisma, env, options);
   onTarget(database);
-  const plans = await seedPlans(prisma, options.syncPlans ? 'sync' : 'create-only', env);
+  const plans = await seedPlans(prisma, options.syncPlans ? 'sync' : 'create-only');
   await assertOneDefaultPerAudience(prisma);
   const roomTemplates = roomsDir ? await seedRoomTemplates(prisma, roomsDir) : 'skipped';
   const adminResult = admin ? await ensureAdmin(prisma, admin) : 'not requested';

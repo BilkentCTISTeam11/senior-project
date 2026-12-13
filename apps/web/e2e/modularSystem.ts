@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import { tokenOrThrow } from './modularAuth';
+import { seedAdminPassword } from './seedAccounts';
 
 /**
  * Shared by the modular editor spec: the ACTIVE Bagley-like system of `fixtures/modular-bagley.sql` (vendor
@@ -8,7 +9,6 @@ import { tokenOrThrow } from './modularAuth';
  */
 export const SLUG = 'e2e-bagley-config';
 export const ADMIN_EMAIL = process.env.ADMIN_EMAIL ?? 'admin@keyif.local';
-export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? 'admin12345';
 export const USER_EMAIL = 'e2e-bagley-user@test.local';
 /** The fixed password the fixture gives its end user. */
 export const USER_PASSWORD = 'e2e-analyst-password-1';
@@ -55,7 +55,7 @@ const MAPPING: [string, string, string][] = [
 export async function ensureSystem(request: APIRequestContext) {
   const existing = await request.get(`/api/v1/modular-systems/${SLUG}`);
   if (existing.ok()) return;
-  const headers = { authorization: `Bearer ${await tokenOf(request, ADMIN_EMAIL, ADMIN_PASSWORD)}` };
+  const headers = { authorization: `Bearer ${await tokenOf(request, ADMIN_EMAIL, seedAdminPassword())}` };
   const vendors = (await (await request.get('/api/v1/admin/vendors?q=E2E%20Bagley%20config', { headers })).json()) as { items: { id: string; slug: string }[] };
   const vendorId = vendors.items.find((v) => v.slug === 'e2e-bagley-config')!.id;
   type Node = { id: string; slug: string; children: Node[] };

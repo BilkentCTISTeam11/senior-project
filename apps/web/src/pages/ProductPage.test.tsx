@@ -19,6 +19,8 @@ const scene = vi.hoisted(() => ({
   priceUnit: 'M2' as 'M2' | 'LITRE',
   textures: [] as CreditsApi.TextureCredit[],
   placeholder: false,
+  displayOnly: false,
+  externalUrl: null as string | null,
   modular: null as { systemId: string; slug: string; name: string } | null,
   locations: [] as {
     id: string;
@@ -81,6 +83,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       kind: scene.kind,
       surface: scene.kind === 'SURFACE' ? { priceUnit: scene.priceUnit } : null,
       priceIndicative: scene.kind === 'SURFACE',
+      displayOnly: scene.displayOnly,
       description: '',
       price: 10,
       currency: 'TRY',
@@ -90,7 +93,7 @@ vi.mock('../catalog/catalog.api', async (importOriginal) => ({
       anchorType: 'WALL',
       materials: [],
       colours: [],
-      externalUrl: null,
+      externalUrl: scene.externalUrl,
       images:
         scene.kind === 'SURFACE'
           ? [
@@ -145,6 +148,8 @@ afterEach(async () => {
     container.remove();
   }
   scene.placeholder = false;
+  scene.displayOnly = false;
+  scene.externalUrl = null;
   scene.locations = [];
   useLocationStore.setState({ city: null, district: null, source: null, autoAttempted: false });
 });
@@ -438,4 +443,47 @@ it('steps the main photo with the arrows and a horizontal touchpad swipe, wrappi
   } finally {
     scene.kind = 'OBJECT';
   }
+});
+
+const askButtons = (el: HTMLElement) =>
+  [...el.querySelectorAll('button')].filter((b) => b.textContent === 'catalog.askVendor');
+const vendorSiteLinks = (el: HTMLElement) =>
+  [...el.querySelectorAll('a')].filter((a) => a.textContent?.includes('catalog.vendorSite'));
+
+it('S5: a display product shows the badge (not "Tahmini") and no ask-vendor button or vendor-site link', async () => {
+  scene.inquiry = true;
+  scene.kind = 'SURFACE'; // priceIndicative is true for a surface in this fixture
+  scene.displayOnly = true;
+  scene.externalUrl = 'https://vendor.example/item';
+  try {
+    const el = await mount();
+    const price = el.querySelector('[data-testid="product-price"]')!;
+    expect(price.querySelector('[data-testid="display-only"]')?.textContent).toContain('catalog.displayOnly');
+    expect(price.querySelector('[data-testid="price-indicative"]')).toBeNull();
+    expect(el.textContent).not.toContain('catalog.indicativeHint');
+    // Neither the desktop button nor the phone sticky-bar button.
+    expect(askButtons(el)).toHaveLength(0);
+    expect(vendorSiteLinks(el)).toHaveLength(0);
+    // Credits (the licence attribution) stay.
+    expect(el.querySelector('[data-testid="product-credits"]')).not.toBeNull();
+  } finally {
+    scene.kind = 'OBJECT';
+  }
+});
+
+it('S5: a display object keeps "place in room"', async () => {
+  scene.inquiry = true;
+  scene.displayOnly = true;
+  const el = await mount();
+  expect(el.textContent).toContain('catalog.placeInRoom');
+  expect(askButtons(el)).toHaveLength(0);
+});
+
+it('S5: an ordinary product is unchanged: both ask buttons, the vendor-site link and no display-only badge', async () => {
+  scene.inquiry = true;
+  scene.externalUrl = 'https://vendor.example/item';
+  const el = await mount();
+  expect(el.querySelector('[data-testid="display-only"]')).toBeNull();
+  expect(askButtons(el)).toHaveLength(2);
+  expect(vendorSiteLinks(el)).toHaveLength(1);
 });

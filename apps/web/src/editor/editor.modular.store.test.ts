@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { compositionBounds, countedPlacements, modularCatalogOf, modularMappingKey, rotateComposition } from '@keyif/scene-engine';
+import { compositionBounds, countedPlacements, modularCatalogOf, modularMappingKey, MODULAR_WALL_CLEARANCE, rotateComposition } from '@keyif/scene-engine';
 import { rectangularRoomPolygon, type SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from './editor.store';
 import { room as baseRoom, state } from './recessTestKit';
@@ -235,8 +235,9 @@ describe('MOD-FIX-01 C/D: no wall snap on rotate and remove-module; rotation nea
     expect(compositionBounds(rotateComposition(compOf()!, rev, THETA), rev)!.rect.minZ).toBeLessThan(-0.05);
     expect(state().rotateCompositionBy(15, 'c1').ok).toBe(true);
     expect(minZ()).toBeGreaterThanOrEqual(-1e-6);
-    // Clamped only as far as needed: no snap pulls a member anywhere else.
-    expect(minZ()).toBeLessThan(1e-6);
+    // Clamped only as far as needed: no snap pulls a member anywhere else. MOD-7 7a-5: as far as the member boxes grown by the
+    // wall clearance need, which at 15° reach clearance·(cos θ + sin θ) past the plain rectangle.
+    expect(minZ()).toBeCloseTo(MODULAR_WALL_CLEARANCE * (Math.cos(THETA) + Math.sin(THETA)), 6);
   });
 
   it('removing the end module near a wall leaves the remaining members where they were', () => {
@@ -475,6 +476,31 @@ describe('load and setRoom (§3.2)', () => {
     expect(compOf()!.position.x).toBeLessThan(2.2);
     expect(sceneItem('g1').position.x).toBeLessThan(lampX);
     expect(issueCodes()).not.toContain('BLOCK:COMPOSITION_LAYOUT_MISMATCH');
+  });
+
+  it('MOD-7 7a-5: setRoom moving a wall flush to a group re-clamps it 5 mm off that wall', () => {
+    const rect = compositionBounds(compOf()!, rev)!.rect;
+    // The right wall moved onto the group's module footprints: they still fit, the clearance does not.
+    state().setRoom({ ...baseRoom, floorPolygon: rectangularRoomPolygon(rect.maxX, 6) });
+    const after = compositionBounds(compOf()!, rev)!.rect;
+    expect(after.maxX).toBeLessThanOrEqual(rect.maxX - MODULAR_WALL_CLEARANCE + 1e-6);
+    expect(after.maxX).toBeGreaterThan(rect.maxX - MODULAR_WALL_CLEARANCE - 0.002);
+    expect(issueCodes().filter((c) => c.startsWith('BLOCK'))).toEqual([]);
+  });
+
+  it('MOD-7 7a-5: a room edit that does not take the clearance away leaves a group flush to a wall untouched', () => {
+    // Stored flush against the back wall (placed before the clearance).
+    const first = storedGroup();
+    const rect = compositionBounds(first.comp, rev)!.rect;
+    loadGroup(storedGroup(undefined, { x: first.comp.position.x, z: first.comp.position.z - rect.minZ }).scene);
+    expect(compositionBounds(compOf()!, rev)!.rect.minZ).toBeCloseTo(0, 9);
+    const before = positions();
+    // Unrelated edit: the polygon is unchanged.
+    state().setRoom({ ...baseRoom, ceilingHeight: 2.8 });
+    expect(positions()).toEqual(before);
+    // A wall elsewhere moves: the group was already flush, so this edit did not take its clearance away.
+    state().setRoom({ ...baseRoom, floorPolygon: rectangularRoomPolygon(7, 6) });
+    expect(positions()).toEqual(before);
   });
 
   it('setRoom leaves a group that still fits exactly where it is', () => {
@@ -721,5 +747,57 @@ describe('openModularSheet and closeModularSheet housekeeping', () => {
     useEditorStore.setState({ cameraMode: 'ORBIT', pendingCameraPose: { position: [1, 2, 3], target: [0, 0, 0], fov: 50 } });
     state().closeModularSheet();
     expect(state().pendingCameraPose).not.toBeNull();
+  });
+});
+
+describe('E6 (MOD manual test 2026-11-10): removing the left-end module never moves the survivors', () => {
+  /** The stored group moved so its bounding rectangle's left/back/right edges are at the given distances from the walls. */
+  const placedAt = (where: { left?: number; back?: number; right?: number }) => {
+    const first = storedGroup();
+    const rect = compositionBounds(first.comp, rev)!.rect;
+    const roomW = baseRoom.floorPolygon[1]![0];
+    let x = first.comp.position.x;
+    let z = first.comp.position.z;
+    if (where.left !== undefined) x = x - rect.minX + where.left;
+    if (where.right !== undefined) x = x + (roomW - where.right - rect.maxX);
+    if (where.back !== undefined) z = z - rect.minZ + where.back;
+    return storedGroup(undefined, { x, z });
+  };
+  const survivorsAfterRemoving = (id: string) => {
+    const before = positions().filter((p) => p[0] !== id);
+    expect(state().removeModuleFromComposition(id).ok).toBe(true);
+    const after = positions();
+    expect(after.map((p) => p[0])).toEqual(before.map((p) => p[0]));
+    return { before, after };
+  };
+  const expectUnmoved = ({ before, after }: ReturnType<typeof survivorsAfterRemoving>) =>
+    after.forEach((p, i) => {
+      for (const k of [1, 2, 3] as const) expect(Math.abs(p[k] - before[i]![k]), `${p[0]}[${k}]`).toBeLessThan(1e-6);
+    });
+
+  it.each([
+    ['away from every wall', {}],
+    ['5 cm from the left wall', { left: 0.05 }],
+    ['at the wall clearance from the left wall', { left: MODULAR_WALL_CLEARANCE }],
+    ['5 cm from the back wall', { back: 0.05 }],
+    ['5 cm from the left and back walls (corner)', { left: 0.05, back: 0.05 }],
+    ['5 cm from the right wall', { right: 0.05 }],
+  ])('left end (the anchor) removed %s: m1 and m2 keep their world transforms', (_label, where) => {
+    loadGroup(placedAt(where).scene);
+    expect(compOf()!.anchorItemId).toBe('m0');
+    expectUnmoved(survivorsAfterRemoving('m0'));
+    expect(compOf()!.anchorItemId).toBe('m1');
+    expect(issueCodes()).not.toContain('BLOCK:COMPOSITION_LAYOUT_MISMATCH');
+  });
+
+  it('left end removed from a group turned a quarter near the back wall: the survivors do not move', () => {
+    loadGroup(placedAt({ back: 0.05 }).scene);
+    expect(state().rotateCompositionBy(90, 'c1').ok).toBe(true);
+    expectUnmoved(survivorsAfterRemoving('m0'));
+  });
+
+  it('right end removed near the left wall: m0 and m1 do not move', () => {
+    loadGroup(placedAt({ left: 0.05, back: 0.05 }).scene);
+    expectUnmoved(survivorsAfterRemoving('m2'));
   });
 });

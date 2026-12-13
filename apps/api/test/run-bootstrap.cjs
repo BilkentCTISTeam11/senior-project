@@ -15,7 +15,7 @@
  *     placement rules, placement types, policies) is recorded; system_settings and home_modules are empty;
  *  2. the bootstrap (NODE_ENV=production, placeholder ADMIN_* present but no --create-admin) exits 0, changes ONLY plan_definitions, rooms and room_openings,
  *     leaves users / vendor_profiles / products / product_images / asset3d untouched, and registration prerequisites hold
- *     (exactly one default plan per audience, vendor_free present);
+ *     (exactly one default plan per audience, vendor_free present; P7: the VENDOR default is vendor_application);
  *  3. a second run changes nothing (whole-database fingerprint equal) and reports every plan as kept;
  *  4. admin guards: the default password in production, a lone ADMIN_EMAIL, a short password and a non-admin e-mail
  *     are refused with exit 1 and zero writes; a good pair creates one ADMIN + one SUPER_ADMIN member; a re-run (with a
@@ -25,7 +25,7 @@
  *     fresh database; ADMIN_* is ignored without --create-admin; two or zero default plans per audience fail the run;
  *     --sync-plans demotes the extra default.
  * The first real run and one re-run use the COMPILED output (tsc, build config, into the evidence directory laid out like
- * the image: <dir>/app/api/dist, <dir>/app/seed/rooms; never apps/api/dist), the rest use the TypeScript through tsx.
+ * the image: <dir>/app/api/dist, <dir>/app/api/assets/rooms; never apps/api/dist), the rest use the TypeScript through tsx.
  * Evidence goes to a private 0700 directory.
  */
 const { randomUUID, randomBytes } = require('node:crypto');
@@ -127,7 +127,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     NODE_ENV: 'production',
     ...extraEnv,
   };
-  // `compiled`: the tsc output laid out like the image (<tmp>/app/api/dist, <tmp>/app/seed/rooms), run with plain node.
+  // `compiled`: the tsc output laid out like the image (<tmp>/app/api/dist, <tmp>/app/api/assets/rooms), run with plain node.
   const [cmd, argv] = compiled
     ? [process.execPath, [join(compiledRoot, 'api/dist/bootstrap/cli.js'), ...args]]
     : [tsx, ['src/bootstrap/cli.ts', ...args]];
@@ -224,11 +224,11 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
 
     // ---- compiled output, laid out like the API image ----------------------------------------------------------------
     // tsc with the build config (rootDir ./src) into a temp dir, never apps/api/dist; node_modules is a symlink to the
-    // workspace one and seed/rooms is copied to <root>/app/seed/rooms, so the upward directory walk is exercised.
+    // workspace one and assets/rooms is copied to <root>/app/api/assets/rooms, so the upward directory walk is exercised.
     compiledRoot = join(dir, 'app');
     mkdirSync(join(compiledRoot, 'api'), { recursive: true });
     symlinkSync(join(apiRoot, 'node_modules'), join(compiledRoot, 'api/node_modules'));
-    cpSync(join(repoRoot, 'seed/rooms'), join(compiledRoot, 'seed/rooms'), { recursive: true });
+    cpSync(join(apiRoot, 'assets/rooms'), join(compiledRoot, 'api/assets/rooms'), { recursive: true });
     const build = spawnSync(
       join(apiRoot, 'node_modules/.bin/tsc'),
       [
@@ -285,15 +285,15 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     check('fixture user removed, database back to the fresh fingerprint', await zeroWrites());
     for (const [name, env, pattern, nodeEnv] of [
       [
-        'adminDefaultPasswordRefused',
-        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'admin12345' },
-        /default admin password/,
+        'adminWeakPasswordRefused',
+        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'weak-pw' },
+        /at least 12/,
         'production',
       ],
       [
-        'adminDefaultPasswordRefusedWithoutNodeEnv',
-        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'admin12345' },
-        /default admin password/,
+        'adminWeakPasswordRefusedWithoutNodeEnv',
+        { ADMIN_EMAIL: 'boss@renoda.app', ADMIN_PASSWORD: 'weak-pw' },
+        /at least 12/,
         undefined,
       ],
       ['adminLoneEmailRefused', { ADMIN_EMAIL: 'boss@renoda.app' }, /both/, 'production'],
@@ -372,8 +372,8 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     };
     evidence.steps.afterRun1 = after1;
     check(
-      '6 plans, 6 room templates, nothing else',
-      after1.plans === 6 &&
+      '7 plans, 6 room templates, nothing else',
+      after1.plans === 7 &&
         after1.rooms === 6 &&
         after1.users === 0 &&
         after1.vendors === 0 &&
@@ -399,7 +399,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
         `re-run (${compiled ? 'compiled' : 'tsx'}) exits 0, fingerprint equal, all plans kept`,
         r.exit === 0 &&
           JSON.stringify(await fingerprint(db)) === JSON.stringify(fp1) &&
-          /created \[\] updated \[\] kept \[user_free, user_premium_monthly/.test(r.stdout),
+          /created \[\] updated \[\] kept \[user_free, user_plus_monthly/.test(r.stdout),
         r,
       );
     }
@@ -482,7 +482,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
     check(
       'two VENDOR defaults: create-only run exits 1 naming them (registration would be ambiguous)',
       two.exit === 1 &&
-        /VENDOR: 2 default plans \[vendor_free, vendor_pro_monthly\]/.test(two.stderr),
+        /VENDOR: 2 default plans \[vendor_application, vendor_pro_monthly\]/.test(two.stderr),
       two,
     );
     const demote = bootstrap(urlFor(scratch), {}, ['--sync-plans']);
@@ -496,7 +496,7 @@ function bootstrap(url, extraEnv = {}, args = [], compiled = false) {
       '--sync-plans demotes the other default: exactly one per audience',
       demote.exit === 0 &&
         JSON.stringify(defaults.map((r) => r.codes)) ===
-          JSON.stringify([['user_free'], ['vendor_free']]),
+          JSON.stringify([['user_free'], ['vendor_application']]),
       { demote, defaults },
     );
     const restored = (

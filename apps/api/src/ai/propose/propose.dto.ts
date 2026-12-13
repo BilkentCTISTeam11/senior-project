@@ -1,14 +1,26 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayUnique, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
+import { AI_MODES, DEFAULT_AI_MODE, type AiMode } from '../../billing/catalogue';
 import { PROPOSE_MODES, type ProposeMode } from './propose.types';
 import { NOTE_LOCALES, type NoteLocale } from './stages/notes';
+import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
+import { MOVE_ITEM_IDS_MAX } from './targeted-move';
+import { BRIEF_IMAGE_MAX_BASE64_LENGTH } from './brief-images';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;
   @ApiProperty({ description: 'TRY, hard ceiling for what the AI adds' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) @Max(10_000_000) max!: number;
+}
+
+export class BriefImageDto {
+  @ApiProperty({ enum: ['image/jpeg', 'image/png', 'image/webp'] })
+  @IsIn(['image/jpeg', 'image/png', 'image/webp']) mediaType!: 'image/jpeg' | 'image/png' | 'image/webp';
+
+  @ApiProperty({ description: 'Base64 image bytes only (no data URL); at most 4 MB decoded input.', maxLength: BRIEF_IMAGE_MAX_BASE64_LENGTH })
+  @IsString() @MaxLength(BRIEF_IMAGE_MAX_BASE64_LENGTH) data!: string;
 }
 
 export class ProposeDto {
@@ -20,10 +32,20 @@ export class ProposeDto {
 
   @ApiProperty({ description: '1..2000 characters after normalisation (raw input up to 8000)' }) @IsString() @Length(1, 8000) brief!: string;
 
+  @ApiPropertyOptional({ type: [BriefImageDto], maxItems: 10, description: 'Request-only inspiration photos; allowed in FULL_ROOM and PICK_ONLY. Never stored.' })
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => BriefImageDto) images?: BriefImageDto[];
+
+  @ApiPropertyOptional({ description: 'Explicit consent to send photos to the AI provider; must be true when images are non-empty.' })
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.imageConsent)
+  @IsOptional() @IsBoolean() imageConsent?: boolean;
+
   @ApiPropertyOptional({ type: PriceBandDto, description: 'AI-14 F8: absent = no budget (the AI picks what fits the design best).' })
   @IsOptional() @ValidateNested() @Type(() => PriceBandDto) priceBand?: PriceBandDto;
 
   @ApiProperty({ enum: PROPOSE_MODES }) @IsIn(PROPOSE_MODES) mode!: ProposeMode;
+
+  @ApiPropertyOptional({ enum: AI_MODES, default: DEFAULT_AI_MODE, description: 'S6: AI mode (Hızlı/Otomatik/Dengeli/Güçlü); sets the credit price. Default auto. A mode the propose pipeline cannot run yet answers MODE_UNAVAILABLE.' })
+  @IsOptional() @IsIn(AI_MODES) aiMode?: AiMode;
 
   @ApiPropertyOptional({ description: 'Consent to move the design\'s own items; only with mode PLACE_ONLY.' })
   @IsOptional() @IsBoolean() allowMoveManual?: boolean;
@@ -37,6 +59,12 @@ export class ProposeDto {
   @IsOptional() @IsIn(NOTE_LOCALES) locale?: NoteLocale;
   @ApiPropertyOptional({ description: 'AI-20a: suggest changes to existing items (default true; ignored in PLACE_ONLY).' })
   @IsOptional() @IsBoolean() existingSuggestions?: boolean;
+  @ApiPropertyOptional({ enum: SEATING_INTENTS, description: 'AI-29: seating intent of a rearrange (auto = tv when a TV unit exists, else conversation). Read only with env AI_SEATING_GROUPS.' })
+  @IsOptional() @IsIn(SEATING_INTENTS) seatingIntent?: SeatingIntent;
+  @ApiPropertyOptional({ type: [String], description: 'AI-29: targeted rearrange. Ids of the design\'s own items the user named; only these (and items resting on them) may move, every other item stays fixed. Needs mode PLACE_ONLY and allowMoveManual.' })
+  @IsOptional() @ArrayMinSize(1) @ArrayMaxSize(MOVE_ITEM_IDS_MAX) @ArrayUnique() @IsString({ each: true }) @Length(1, 128, { each: true }) moveItemIds?: string[];
+  @ApiPropertyOptional({ description: 'AI-29: targeted rearrange destination. Id of the fixed item the moved ones go next to (never one of moveItemIds); named in the arrangement step. Needs moveItemIds.' })
+  @IsOptional() @IsString() @Length(1, 128) moveReferenceItemId?: string;
 }
 
 export class AppliedDto {

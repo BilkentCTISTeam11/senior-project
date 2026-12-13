@@ -5,7 +5,7 @@ import { PanelWebView } from '../panel/PanelWebView.web';
 import type { PanelHandle } from '../panel/handle';
 
 interface BridgeOptions {
-  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void; onDraftApplied?: (rev: number) => void;
+  reload: () => void; close: () => void; fail: () => void; homeRoomSelected?: (spaceId: string, action: 'design' | 'menu') => void; homeRoomCleared?: () => void; buildingUnitOpen?: (homeId: string) => void; onDraftApplied?: (rev: number) => void;
   onCameraAzimuth?: (azimuth: number) => void; onStairDrag?: (point: [number, number], phase: 'start' | 'move' | 'end' | 'cancel') => void;
 }
 let mockPrefix: string | null = null;
@@ -23,18 +23,29 @@ const add = jest.fn(); const remove = jest.fn();
 beforeAll(() => { Object.assign(globalThis, { window: Object.assign(globalThis.window ?? {}, { addEventListener: add, removeEventListener: remove }) }); });
 
 it('wires homeRoomSelected, onDraftApplied, onCameraAzimuth and onStairDrag into the bridge for the home prefix', async () => {
-  const onHomeRoomSelected = jest.fn(); const onDraftApplied = jest.fn(); const onCameraAzimuth = jest.fn(); const onStairDrag = jest.fn();
+  const onHomeRoomSelected = jest.fn(); const onHomeRoomCleared = jest.fn(); const onDraftApplied = jest.fn(); const onCameraAzimuth = jest.fn(); const onStairDrag = jest.fn();
   const screen = await render(<PanelWebView prefix="/embed/home/h1" path="/embed/home/h1" title="Home" close={jest.fn()} bare
-    onHomeRoomSelected={onHomeRoomSelected} onDraftApplied={onDraftApplied} onCameraAzimuth={onCameraAzimuth} onStairDrag={onStairDrag} />);
+    onHomeRoomSelected={onHomeRoomSelected} onHomeRoomCleared={onHomeRoomCleared} onDraftApplied={onDraftApplied} onCameraAzimuth={onCameraAzimuth} onStairDrag={onStairDrag} />);
   expect(mockPrefix).toBe('/embed/home/h1');
   mockOptions!.homeRoomSelected?.('s1', 'design');
+  mockOptions!.homeRoomCleared?.();
   mockOptions!.onDraftApplied?.(3);
   mockOptions!.onCameraAzimuth?.(-1.5);
   mockOptions!.onStairDrag?.([1, 2], 'move');
   expect(onHomeRoomSelected).toHaveBeenCalledWith('s1', 'design');
+  expect(onHomeRoomCleared).toHaveBeenCalledTimes(1);
   expect(onDraftApplied).toHaveBeenCalledWith(3);
   expect(onCameraAzimuth).toHaveBeenCalledWith(-1.5);
   expect(onStairDrag).toHaveBeenCalledWith([1, 2], 'move');
+  await screen.unmount();
+});
+
+it('wires buildingUnitOpen into the bridge for the building prefix (R3-8)', async () => {
+  const onBuildingUnitOpen = jest.fn();
+  const screen = await render(<PanelWebView prefix="/embed/building/b1" path="/embed/building/b1" title="B" close={jest.fn()} bare onBuildingUnitOpen={onBuildingUnitOpen} />);
+  expect(mockPrefix).toBe('/embed/building/b1');
+  mockOptions!.buildingUnitOpen?.('h-1');
+  expect(onBuildingUnitOpen).toHaveBeenCalledWith('h-1');
   await screen.unmount();
 });
 

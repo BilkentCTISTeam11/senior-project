@@ -441,7 +441,7 @@ BASE=http://localhost:3001/api/v1
 
 curl -sS -o /tmp/46a-smoke/vendor-login.json -w '%{http_code}' -X POST "$BASE/auth/login" \
   -H 'Content-Type: application/json' \
-  --data '{"email":"lal-ev@vendor.keyif.local","password":"vendor12345"}' # 200
+  --data '{"email":"lal-ev@vendor.keyif.local","password":"'"$SEED_VENDOR_PASSWORD"'"}' # 200
 VENDOR_TOKEN=$(python3 -c 'import json; print(json.load(open("/tmp/46a-smoke/vendor-login.json"))["accessToken"])')
 
 curl -sS -o /tmp/46a-smoke/vendor-profile.json -w '%{http_code}' -X GET "$BASE/vendor/me" \

@@ -3,14 +3,15 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type P
 import { useTranslation } from 'react-i18next';
 import {
   homePlan, rotatePlanPoint, sharedBodySpans, viewBoundsOf,
-  type HomePlan, type PlacementPose, type PlacementSnapLine, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type SharedWalls,
+  type HomePlan, type PlacementPose, type PlacementSnapLine, type PlanBounds, type PlanDoor, type PlanRoom, type PlanStair, type PlanZone, type SharedWalls, type SpaceVoid,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import type { HomeDetail } from './homes.api';
 import { sharedWallsOf } from './overviewHome';
-import { hitRoom, moveMatrix, movePoint, ROOM_HIT_MARGIN_PX, type DoorChip } from './placementView';
-import { roomTone, TONE_FILL } from './roomTone';
+import { hitRoom, moveMatrix, moveRoomPose, ROOM_HIT_MARGIN_PX, useHomeSpaceVoids, type DoorChip } from './placementView';
+import { roomTone, TONE_FILL, type RoomTone } from './roomTone';
+import type { ZoneDrawOverlay } from './useZoneEditor';
 
 /** P3-3b: the plan of one home level; read-only drawing, rooms are focusable buttons that report their space id. */
 const W = 800;
@@ -73,6 +74,16 @@ export function fit(extent: PlanBounds, angle = 0) {
 }
 
 const roomFill = (room: Pick<PlanRoom, 'kind' | 'roomType'>) => TONE_FILL[roomTone(room)];
+/** P3-4: a zone is the room's tone (its own type when it has one) at about 12 %, a stronger shade of the same token than the room's fill so it shows on it. */
+const ZONE_TINT: Record<RoomTone, string> = {
+  outdoor: 'fill-emerald-600/12',
+  corridor: 'fill-ink-500/12',
+  other: 'fill-ink-500/12',
+  wet: 'fill-copper-600/12',
+  living: 'fill-emerald-600/12',
+};
+const zoneTint = (room: Pick<PlanRoom, 'kind' | 'roomType'>, zone: Pick<PlanZone, 'roomType'>) =>
+  ZONE_TINT[zone.roomType ? roomTone({ kind: 'ROOM', roomType: zone.roomType }) : roomTone(room)];
 
 const points = (polygon: readonly Vec2[], project: (p: Vec2) => Vec2) => polygon.map((p) => project(p).join(',')).join(' ');
 
@@ -135,6 +146,73 @@ function RoomLabel({ room, project, tag, area, notPlaced, manual }: { room: Plan
         </text>
       ))}
     </>
+  );
+}
+
+/** P3-4: the name and the area of a zone at its label point, in the room label's style but smaller; a line is left out where the zone is too small for it. */
+function ZoneLabel({ zone, project, area }: { zone: PlanZone; project: (p: Vec2) => Vec2; area: string }) {
+  const xs = zone.polygon.map((p) => project(p)[0]), ys = zone.polygon.map((p) => project(p)[1]);
+  const width = Math.max(...xs) - Math.min(...xs), height = Math.max(...ys) - Math.min(...ys);
+  const size = FONT - 2;
+  const showName = width >= zone.name.length * size * 0.6 + 6 && height >= size * 1.8;
+  const showArea = showName && height >= size * 3.2 && width >= area.length * size * 0.6 + 6;
+  const lines: { key: string; text: string; size: number; muted?: boolean }[] = [];
+  if (showName) lines.push({ key: 'name', text: zone.name, size });
+  if (showArea) lines.push({ key: 'area', text: area, size: size - 1, muted: true });
+  if (lines.length === 0) return null;
+  const [cx, cy] = project(zone.labelPoint);
+  const lineHeight = size * 1.3;
+  const top = cy - ((lines.length - 1) * lineHeight) / 2;
+  return (
+    <>
+      {lines.map((line, i) => (
+        <text
+          key={line.key}
+          data-testid={`home-plan-zone-${line.key}-${zone.id}`}
+          x={cx}
+          y={top + i * lineHeight}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={line.size}
+          className={cn('pointer-events-none select-none', line.muted ? 'fill-ink-700' : 'fill-ink-950')}
+        >
+          {line.text}
+        </text>
+      ))}
+    </>
+  );
+}
+
+/** P3-4 S6: the zone being drawn: suggested cuts, the zones it would make, the clicked corners and a rubber band to the pointer. */
+function ZoneDrawMarks({ draw, project }: { draw: ZoneDrawOverlay; project: (p: Vec2) => Vec2 }) {
+  const pts = draw.points.map(project);
+  const hover = draw.hover ? project(draw.hover.point) : null;
+  const path = (list: readonly Vec2[]) => list.map((p) => p.join(',')).join(' ');
+  const centre = (polygon: readonly Vec2[]): Vec2 => {
+    const xs = polygon.map((p) => project(p)[0]), ys = polygon.map((p) => project(p)[1]);
+    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  };
+  const rubber = hover && pts.length > 0 ? [...pts, hover] : pts;
+  return (
+    <g data-testid="home-plan-zone-draw" data-mode={draw.mode} className="pointer-events-none" aria-hidden>
+      {draw.suggestions.map(([a, b], i) => {
+        const pa = project(a), pb = project(b);
+        return <line key={`sg${i}`} data-testid="home-plan-zone-suggestion" x1={pa[0]} y1={pa[1]} x2={pb[0]} y2={pb[1]} className="stroke-emerald-500/70" strokeWidth={2} strokeDasharray="3 5" />;
+      })}
+      {draw.preview.map((zone, i) => {
+        const [cx, cy] = centre(zone.polygon);
+        return (
+          <g key={zone.id} data-testid={`home-plan-zone-preview-${i}`}>
+            <polygon points={path(zone.polygon.map(project))} strokeLinejoin="round" strokeWidth={2} className={i % 2 === 0 ? 'fill-emerald-500/25 stroke-emerald-700' : 'fill-copper-600/25 stroke-copper-600'} />
+            <text x={cx} y={cy} textAnchor="middle" dominantBaseline="central" fontSize={FONT} className="select-none fill-ink-950">{zone.name}</text>
+          </g>
+        );
+      })}
+      {rubber.length >= 2 && <polyline data-testid="home-plan-zone-line" points={path(rubber)} fill="none" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="stroke-emerald-700" />}
+      {draw.mode === 'area' && hover && pts.length >= 3 && <line x1={hover[0]} y1={hover[1]} x2={pts[0]![0]} y2={pts[0]![1]} strokeWidth={1.5} strokeDasharray="4 4" className="stroke-emerald-700/60" />}
+      {pts.map((p, i) => <circle key={`pt${i}`} data-testid="home-plan-zone-point" cx={p[0]} cy={p[1]} r={i === 0 && draw.mode === 'area' && pts.length >= 3 ? 8 : 5} className="fill-white stroke-emerald-700" strokeWidth={2.5} />)}
+      {hover && <circle data-testid="home-plan-zone-hover" data-kind={draw.hover!.kind} cx={hover[0]} cy={hover[1]} r={draw.hover!.kind === 'free' ? 3 : 6} fill="none" strokeWidth={2} className={draw.hover!.kind === 'free' ? 'stroke-ink-500' : 'stroke-copper-600'} />}
+    </g>
   );
 }
 
@@ -235,16 +313,36 @@ export interface PlacementGesture {
 export type PlacementDoorChip = DoorChip & { text: string };
 
 /**
+ * P3-5 5c: the door tool of the block mode. While it is given, the doors of the shown level that `eligible` accepts are drawn as buttons
+ * (testid `placement-door-pick-<spaceId>-<openingId>`) and rooms cannot be pressed or dragged: a click on a door reports it.
+ */
+export interface PlacementDoorPick {
+  /** The door chosen first (a door of a block room), drawn highlighted. */
+  picked: { spaceId: string; openingId: string } | null;
+  eligible: (door: PlanDoor) => boolean;
+  onPick: (spaceId: string, openingId: string) => void;
+}
+
+/**
  * P3-3d layout mode: everything the plan draws and reports while rooms are placed by hand. The caller owns the draft; the SVG draws
- * `plan` (the draft home's plan with the unplaced strip frozen) and moves ONE room by transform while it is dragged.
+ * `plan` (the draft home's plan with the unplaced strip frozen) and moves ONE room by transform while it is dragged (P3-5 5b: or a
+ * whole block of rooms, see `moving.spaceIds`).
  */
 export interface PlacementLayer {
   plan: HomePlan;
   /** Shared walls of the drawn draft home (bodies of the moving room are hidden while it moves). */
   shared: SharedWalls | undefined;
   onGesture: (gesture: PlacementGesture) => void;
-  /** The room being dragged: drawn with pose `from` in `plan`, shown at `to`; its riding stairs (connection ids) move with it. */
-  moving: { spaceId: string; from: PlacementPose; to: PlacementPose; stairIds: readonly string[] } | null;
+  /**
+   * The room being dragged: drawn with pose `from` in `plan`, shown at `to`; its riding stairs (connection ids) move with it. P3-5 5b:
+   * with `spaceIds` the rooms of a whole block move (`spaceId` is the one under the pointer): the motion is one rigid map of the home
+   * frame, so the transform that carries `spaceId` from `from` to `to` carries every member (and their labels and zones) the same way.
+   */
+  moving: { spaceId: string; spaceIds?: ReadonlySet<string>; from: PlacementPose; to: PlacementPose; stairIds: readonly string[] } | null;
+  /** Block mode: rooms drawn as selected (every member of the block). */
+  highlightIds?: ReadonlySet<string>;
+  /** Block mode: the door tool (see `PlacementDoorPick`). */
+  doorPick?: PlacementDoorPick;
   snapLines: readonly PlacementSnapLine[];
   /** Wall segments (home frame) of crossing pairs, drawn red. */
   crossings: readonly (readonly [Vec2, Vec2])[];
@@ -280,6 +378,15 @@ interface HomePlanSvgBase {
    * frame. With a turn, `fitExtent` is in the view frame (`viewBoundsOf(points, viewAngle)`). Default 0: no turn.
    */
   viewAngle?: number;
+  /**
+   * P3-6q: the gallery voids of the home (`useHomeSpaceVoids`, derived once per saved version by the caller); absent = derived here.
+   * Layout mode draws the layer's plan and never derives them.
+   */
+  voids?: readonly SpaceVoid[];
+  /** P3-4 S6: the pointer moving over the plan without a button pressed, in home metres; null when it leaves. Zone drawing only. */
+  onPlanHover?: (point: Vec2 | null) => void;
+  /** P3-4 S6: a zone being drawn (corners, rubber band, suggested cuts, the zones it would make). Drawn above everything, never hit-tested. */
+  zoneDraw?: ZoneDrawOverlay;
 }
 
 /** The stair editor's gestures (P3-6h). Never together with layout mode. */
@@ -309,10 +416,12 @@ interface LayoutGestureProps {
 
 export type HomePlanSvgProps = HomePlanSvgBase & (StairGestureProps | LayoutGestureProps);
 
-export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, viewAngle = 0, dragStairId, onStairDrag, onStairRotate, placement }: HomePlanSvgProps) {
+export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPoint, fitExtent, viewAngle = 0, voids: givenVoids, onPlanHover, zoneDraw, dragStairId, onStairDrag, onStairRotate, placement }: HomePlanSvgProps) {
   const { t, i18n } = useTranslation();
   const layout = placement !== undefined;
-  const ownPlan = useMemo(() => (layout ? null : homePlan(home, levelId)), [home, levelId, layout]);
+  const ownVoids = useHomeSpaceVoids(layout || givenVoids ? null : home);
+  const voids = givenVoids ?? ownVoids;
+  const ownPlan = useMemo(() => (layout ? null : homePlan(home, levelId, { voids })), [home, levelId, layout, voids]);
   const plan = placement ? placement.plan : ownPlan!;
   const level = home.levels.find((l) => l.id === levelId);
   const [camera, setCamera] = useState<Camera>(HOME_CAMERA);
@@ -437,7 +546,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     if (event.button !== 0) return;
     // A second finger or button while a room or stair is held does not start anything else.
     if (moveDrag.current || stairDrag.current) return;
-    if (placement) {
+    if (placement && !placement.doorPick) {
       const p = stairPoint(event);
       const rect = svgRef.current?.getBoundingClientRect();
       const margin = rect && rect.width > 0 ? (ROOM_HIT_MARGIN_PX * W) / rect.width / (ppm * camera.scale) : 0;
@@ -471,6 +580,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
     suppressClick.current = false;
   };
   const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (onPlanHover && event.buttons === 0 && !drag.current) onPlanHover(stairPoint(event));
     const md = moveDrag.current;
     if (md) {
       if (event.pointerId !== md.pointerId) return;
@@ -591,7 +701,7 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
   // a stair hall's inferred opening, on the plan of the stair's upper level, is dashed.
   const shared = placement ? placement.shared : sharedWallsOf(home);
   const moving = placement?.moving ?? null;
-  const isMoving = (spaceId: string) => moving !== null && moving.spaceId === spaceId;
+  const isMoving = (spaceId: string) => moving !== null && (moving.spaceIds ? moving.spaceIds.has(spaceId) : moving.spaceId === spaceId);
   // While a room is dragged the bodies and openings that touch it are hidden: they would stay behind.
   const sharedBodies = (shared?.bodies ?? []).filter((b) => b.levelId === levelId && !isMoving(b.a.spaceId) && !isMoving(b.b.spaceId));
   const inferredOpenings = (shared?.inferred ?? []).filter((o) => {
@@ -634,13 +744,13 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
         data-testid="home-plan"
         data-plan-surface
         tabIndex={dragStair || placement ? 0 : undefined}
-        style={stairDragging || moveDragging ? { cursor: 'grabbing' } : undefined}
+        style={stairDragging || moveDragging ? { cursor: 'grabbing' } : zoneDraw ? { cursor: 'crosshair' } : undefined}
         className="block h-auto w-full touch-none select-none outline-none focus-visible:outline-2 focus-visible:outline-emerald-600"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={onPointerCancel}
-        onPointerLeave={endDrag}
+        onPointerLeave={(event) => { endDrag(event); onPlanHover?.(null); }}
         onClickCapture={(event) => {
           if (suppressClick.current) {
             suppressClick.current = false;
@@ -670,11 +780,11 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
             />
           )))}
           {rooms.map((room) => {
-            const selected = room.spaceId === selectedSpaceId;
+            const selected = room.spaceId === selectedSpaceId || (placement?.highlightIds?.has(room.spaceId) ?? false);
             const activate = () => onSelect?.(room.spaceId);
             const isMovingRoom = isMoving(room.spaceId) && moveTransform !== null;
-            // The label of the moving room stays upright and follows the room: its polygon and label point are moved by the same pose change.
-            const shown: PlanRoom = isMovingRoom ? { ...room, polygon: room.polygon.map((p) => movePoint(moving!.from, moving!.to, p)), labelPoint: room.labelPoint ? movePoint(moving!.from, moving!.to, room.labelPoint) : null } : room;
+            // The label of the moving room stays upright and follows the room: its polygon, label point and zones are moved by the same pose change.
+            const shown: PlanRoom = isMovingRoom ? moveRoomPose(moving!.from, moving!.to, room) : room;
             return (
               <g
                 key={room.spaceId}
@@ -706,7 +816,31 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
                     )}
                   />
                 ))}
+                {carried(isMovingRoom, (room.zones ?? []).map((zone) => (
+                  <polygon
+                    key={zone.id}
+                    data-testid={`home-plan-zone-${zone.id}`}
+                    points={points(zone.polygon, project)}
+                    strokeLinejoin="round"
+                    strokeWidth={1.5}
+                    strokeDasharray="5 4"
+                    className={cn('pointer-events-none stroke-ink-500', zoneTint(room, zone))}
+                    aria-hidden
+                  />
+                )), `${room.spaceId}-zones`)}
+                {(shown.zones ?? []).map((zone) => (
+                  <ZoneLabel key={zone.id} zone={zone} project={project} area={t('homes.area', { area: fmtArea(zone.area) })} />
+                ))}
                 <RoomLabel room={shown} project={project} tag={!room.placed} area={t('homes.area', { area: fmtArea(room.area) })} notPlaced={t('homes.plan.notPlaced')} manual={placement && placement.manualIds.has(room.spaceId) ? placement.manualText : null} />
+              </g>
+            );
+          })}
+          {(plan.voids ?? []).map((v) => {
+            const [vx, vy] = project(v.labelPoint);
+            return (
+              <g key={v.id} className="pointer-events-none" aria-hidden>
+                <polygon data-testid={`home-plan-void-${v.id}`} points={points(v.polygon, project)} strokeLinejoin="round" strokeWidth={1.5} className="fill-white/80 stroke-ink-700" />
+                <text data-testid={`home-plan-void-label-${v.id}`} x={vx} y={vy} textAnchor="middle" dominantBaseline="central" fontSize={FONT - 1} className="select-none fill-ink-950">{t('homes.plan.void')}</text>
               </g>
             );
           })}
@@ -807,6 +941,33 @@ export function HomePlanSvg({ home, levelId, selectedSpaceId, onSelect, onPlanPo
               })}
             </g>
           )}
+          {placement?.doorPick && plan.doors.filter(placement.doorPick.eligible).map((d) => {
+            const a = project(d.a), b = project(d.b);
+            const picked = placement.doorPick!.picked?.spaceId === d.spaceId && placement.doorPick!.picked.openingId === d.openingId;
+            const pick = () => placement.doorPick!.onPick(d.spaceId, d.openingId);
+            return (
+              <g
+                key={`pick-${d.spaceId}-${d.openingId}`}
+                role="button"
+                tabIndex={0}
+                data-testid={`placement-door-pick-${d.spaceId}-${d.openingId}`}
+                aria-label={t('homes.placement.block.doorPickLabel', { room: plan.rooms.find((r) => r.spaceId === d.spaceId)?.name ?? '' })}
+                aria-pressed={picked}
+                className="group cursor-pointer outline-none"
+                onClick={pick}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    pick();
+                  }
+                }}
+              >
+                <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="transparent" strokeWidth={18} strokeLinecap="round" pointerEvents="stroke" />
+                <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeWidth={picked ? 6 : 4} strokeLinecap="round" className={cn(picked ? 'stroke-copper-600' : 'stroke-emerald-500', 'group-focus-visible:stroke-copper-600 group-focus-visible:[stroke-width:8px]')} />
+              </g>
+            );
+          })}
+          {zoneDraw && <ZoneDrawMarks draw={zoneDraw} project={project} />}
         </g>
         {!plan.extent && (
           <text x={W / 2} y={H / 2} textAnchor="middle" className="fill-ink-500" fontSize={16}>{t('homes.plan.empty')}</text>

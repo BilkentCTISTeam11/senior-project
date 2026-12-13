@@ -1,3 +1,4 @@
+import { quotaParams } from '@keyif/api-client';
 import { DoorOpen, LayoutTemplate, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -47,10 +48,10 @@ export function RoomTemplatesPage() {
       });
       const design = await createDesign.mutateAsync({ roomId: room.id, name: room.name });
       // CV2-16c2: a room created here opens with its default ceiling spots (`newRoom=1`).
-      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'))}`);
+      navigate(`/editor/${design.id}${newRoomSearch(search.get('place'), search.get('compose'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
-        navigate('/plans', { state: { reason: 'quota' } });
+        navigate('/plans', { state: quotaParams(value.details) });
         return;
       }
       setError(value);

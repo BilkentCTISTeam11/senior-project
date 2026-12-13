@@ -7,3 +7,7 @@ for (const name of ['analyse.py','repair.py','render.py']) await copyFile(new UR
 const photoModel = new URL('../dist/photo-model/', import.meta.url);
 await mkdir(photoModel,{recursive:true});
 await copyFile(new URL('../src/photo-model/render.py',import.meta.url),new URL('render.py',photoModel));
+// The shared Cycles device helper the worker puts in front of its render scripts (src/blender/gpu.ts reads it at run time).
+const blender = new URL('../dist/blender/', import.meta.url);
+await mkdir(blender,{recursive:true});
+await copyFile(new URL('../src/blender/keyif_blender_gpu.py',import.meta.url),new URL('keyif_blender_gpu.py',blender));

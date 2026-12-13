@@ -28,9 +28,9 @@ export function PageHeader({ title, subtitle, subtitleLive, back, backLabel, act
             else navigate(typeof back === 'string' ? back : '/', { replace: true });
           }}
           aria-label={t('common.back')}
-          className={`-ml-2 flex h-10 items-center justify-center rounded-full hover:bg-ink-100 ${backLabel ? 'gap-1 px-2' : 'w-10'}`}
+          className={`mr-1 flex h-10 shrink-0 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-900 shadow-sm transition-colors hover:border-ink-300 hover:bg-ink-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 ${backLabel ? 'gap-1 pl-2.5 pr-4' : 'w-10'}`}
         >
-          <ChevronLeft className="size-5" />
+          <ChevronLeft className="size-5" aria-hidden />
           {backLabel && <span className="text-sm font-medium">{backLabel}</span>}
         </button>
       )}

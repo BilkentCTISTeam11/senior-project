@@ -1,4 +1,5 @@
 import { designOpeningsDeclared } from './designOpenings/designOpeningsGate';
+import { designWallOpeningsDeclared } from './designWallOpenings/designWallOpeningsGate';
 import { useTranslation } from 'react-i18next';
 import { toErrorText } from '../lib/errorText';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import {
   undeclarableSceneCapabilities,
   SCENE_CAPABILITIES_HEADER,
   type DESIGN_ZONES_FUTURE,
+  type ModularSystemKind,
   type ProductParamSpec,
   type RoomDocument,
   type SceneCapability,
@@ -30,6 +32,7 @@ import { api, isApiError } from '../api/client';
 import { useEditorStore } from './editor.store';
 import { showToast } from '../components/ui/Toast';
 import { type OpeningSpec, type SurfaceSpec } from './surfaceProducts';
+import { type ProductLightSpec } from './lightProfiles.api';
 import { type FamilyAxis, type ProductFamilyDetail } from '../catalog/family';
 
 export interface EditorProduct {
@@ -45,6 +48,8 @@ export interface EditorProduct {
   currency: string;
   /** CV2-16b1a: an importer's estimate ("Tahmini"); absent on older payloads. */
   priceIndicative?: boolean;
+  /** S5: a display product (Renoda Açık Katalog / ABO, CC BY-NC): shown, never sold, quoted or inquired about. */
+  displayOnly: boolean;
   width: number;
   depth: number;
   height: number;
@@ -62,6 +67,8 @@ export interface EditorProduct {
   recessEligible?: boolean;
   recessPlacementReason?: 'recess-depth' | 'recess-shape' | null;
   fixtureType: string;
+  /** S7-02 (Işık-2): photometric profile and optional manufacturer IES of a lighting product. */
+  lightSpec?: ProductLightSpec | null;
   categorySlug?: string;
   /** CV3-01b §6.4: template slots accept guests by category id. Absent on older payloads. */
   categoryId?: string;
@@ -131,7 +138,7 @@ export interface DesignWithEvaluation extends DesignView {
   /** LV-8g-2: whether the room's ceiling is open to the sky (recomputed per GET; absent from an older API). */
   ceilingExposure?: 'TOP' | 'COVERED' | 'UNKNOWN';
   /** CV3-01a: the gated features this environment offers (read and save; absent from an older API). */
-  features?: { customFurniture: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; wallThickness?: boolean };
+  features?: { customFurniture: boolean; customStorage?: boolean; modular: boolean; itemParams?: boolean; curtainLayers?: boolean; skirting?: boolean; materialColor?: boolean; designZones?: boolean; designWalls?: boolean; designOpenings?: boolean; designWallOpenings?: boolean; wallThickness?: boolean; wallTreatments?: boolean; savedCameras?: boolean; lightProfiles?: boolean };
 }
 
 export interface RoomView {
@@ -173,14 +180,14 @@ export const PRODUCTS_BATCH_LIMIT = 100;
  * CV2-04g: the server hides recessed ceiling spots from new placement while its recess flag is off (the default). Ids that
  * are already in a saved design (the editor load, a family swap of a placed item) pass `{ saved: true }` and always resolve.
  */
-export async function fetchProductsBatch(ids: string[], options: { saved?: boolean } = {}): Promise<EditorProduct[]> {
+export async function fetchProductsBatch(ids: string[], options: { saved?: boolean; signal?: AbortSignal } = {}): Promise<EditorProduct[]> {
   if (ids.length === 0) return [];
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += PRODUCTS_BATCH_LIMIT) chunks.push(unique.slice(i, i + PRODUCTS_BATCH_LIMIT));
   const pages = await Promise.all(
     chunks.map((chunk) =>
-      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true }),
+      api<EditorProduct[]>(`/products/batch?ids=${encodeURIComponent(chunk.join(','))}${options.saved ? '&placement=saved' : ''}`, { anonymous: true, ...(options.signal ? { signal: options.signal } : {}) }),
     ),
   );
   return mapEditorAssetUrls(pages.flat());
@@ -218,6 +225,37 @@ export async function fetchTemplateCatalog(
     Promise.allSettled(lineIds.map((id) => api<LineRow>(`/config-lines/${id}/options`))),
   ]);
   return templateCatalogOf({ products, revisions: settled(revisions).flat(), lines: settled(lines) });
+}
+
+/** CV3-05a: the palette read of an ACTIVE line (`GET /config-lines/:slug`, flag on only). */
+interface KitchenPaletteRow {
+  id: string;
+  carcassDefaults?: unknown;
+  options: unknown;
+  templates: { productId: string; currentRev: number; payloadVersion: number; payload: unknown; seedKey?: string | null }[];
+}
+
+/**
+ * CV3-05a §5.2 `loadKitchenCatalog` (C8): the kitchen line's palette, its template products (`/products/batch`) and its
+ * option catalogue (`/config-lines/:id/options`, hidden entries included), as a catalogue built with the engine's
+ * `templateCatalogOf` (the current revisions), plus the products. Any failed read rejects.
+ */
+export async function fetchKitchenCatalog(
+  slug: string,
+): Promise<{ lineId: string; products: EditorProduct[]; templates: TemplateCatalog; seedKeys: Record<string, string> }> {
+  const palette = await api<KitchenPaletteRow>(`/config-lines/${encodeURIComponent(slug)}`);
+  const [products, line] = await Promise.all([
+    fetchProductsBatch(palette.templates.map((t) => t.productId)),
+    api<LineRow>(`/config-lines/${palette.id}/options`),
+  ]);
+  const templates = templateCatalogOf({
+    products,
+    revisions: palette.templates.map((t) => ({ productId: t.productId, rev: t.currentRev, payloadVersion: t.payloadVersion, payload: t.payload })),
+    lines: [{ id: palette.id, options: line.options, carcassDefaults: line.carcassDefaults ?? palette.carcassDefaults }],
+  });
+  // CV3-09h: the storage tool maps its presets to templates by the seed's stable key (an older API sends none: no presets).
+  const seedKeys = Object.fromEntries(palette.templates.flatMap((t) => (t.seedKey ? [[t.productId, t.seedKey] as const] : [])));
+  return { lineId: palette.id, products, templates, seedKeys };
 }
 
 /**
@@ -260,12 +298,16 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * CV3-01a Part D: the scene capabilities this editor saves without loss, declared on every design write. CV3-03c: this
  * build round-trips the CV3 scene fields as of 03 (runs in the frame-independent shape, `runOffset`), so it declares
  * `custom-furniture-v1`; the API refuses to let it overwrite a scene that needs a later key. CV3-04c: it also round-trips
- * `KitchenRun.worktop` (`custom-furniture-v2`). MOD-1a: MOD-3b: `modular-v1` is declared, so a design holding a composition
+ * `KitchenRun.worktop` (`custom-furniture-v2`). CV3-09h: it renders (09g) and round-trips `config.interior` and writes storage runs, so it declares
+ * `custom-furniture-v3` (without it a storage design opens read-only and every save is 409; the server still gates changes by
+ * `CUSTOM_STORAGE_ENABLED`, so declaring it is safe with the flag off). MOD-1a: MOD-3b: `modular-v1` is declared, so a design holding a composition
  * (record or member) opens for editing; the server still checks the flag on a change. CV2-04g: this build ships the ceiling-recess code (pin at the product depth,
  * geometry holes, the ceiling rules), so it declares `recess-ceiling-v1`; an older bundle never does, and cannot overwrite a
  * scene that holds a recessed ceiling spot. CV2-21: `curtain-layers-v1` (rail `layers` round-trip; the layer UI itself is gated by
  * `features.curtainLayers`, so declaring it is safe with the flag off). CV2-25a1: `skirting-v1` (baseboard `profile`, `productId`,
  * `variantId`, `matchFloor`, `wallOverrides` round-trip through the schema; the skirting UI is gated by `features.skirting`).
+ * MOD-7 7b: this build keeps free modules (`pose`) through every group edit and reconfigure, so it declares `modular-v2`;
+ * an older bundle opens such a design read-only.
  * LV-8 ADR-1 1a: `material-color-v1` (`colorHex` round-trips through the schema and renders on floor, walls, ceiling and structures; the
  * colour field is gated by `features.materialColor`, so declaring it is safe with the flag off).
  * LV-8 ADR-1 1b: `design-zones-v1` only (floor zones and ceiling presets round-trip untouched through the store and render read-only
@@ -283,12 +325,13 @@ function mapEditorProductAsset(product: EditorProduct): EditorProduct {
  * new walls, joinery boxes; `DesignWallZones` and the extrusion's niches) whatever the edit flag, so it round-trips nothing it hides. This is safe
  * while the API flag `DESIGN_WALLS_ENABLED` stays off (every env example says false, pinned by `design-flags-guard.spec.ts`): no design holds a
  * wall-family kind before the owner turns it on. `VITE_DECLARE_DESIGN_WALLS` is the override: `0` withdraws the declaration (rollback without a
- * revert), `1` or unset declares it. `design-wall-openings-v1` and `design-openings-v1` stay undeclared. Pure so both lists stay pinned by a test.
+ * revert), `1` or unset declares it. `design-openings-v1` stays undeclared; LV-8f-4 declares `design-wall-openings-v1` by default (`VITE_DECLARE_DESIGN_WALL_OPENINGS=0` withdraws it). Pure so both lists stay pinned by a test.
  */
-export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false): readonly SceneCapability[] => [
-  'custom-furniture-v1', 'custom-furniture-v2', 'modular-v1', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
+export const declaredSceneCapabilities = (declareDesignWalls: boolean, declareDesignOpenings = false, declareDesignWallOpenings = false): readonly SceneCapability[] => [
+  'custom-furniture-v1', 'custom-furniture-v2', 'custom-furniture-v3', 'modular-v1', 'modular-v2', 'recess-ceiling-v1', 'curtain-layers-v1', 'skirting-v1', 'material-color-v1', 'design-zones-v1',
   ...(declareDesignWalls ? (['design-walls-v1'] as const) : []),
   ...(declareDesignOpenings ? (['design-openings-v1'] as const) : []),
+  ...(declareDesignWallOpenings ? (['design-wall-openings-v1'] as const) : []),
 ];
 export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
   ...declaredSceneCapabilities(
@@ -296,13 +339,27 @@ export const SUPPORTED_SCENE_CAPABILITIES: readonly SceneCapability[] = [
     // LV-8g-2: `design-openings-v1` (ceiling openings) is declared ONLY by an explicit dev/e2e build (`VITE_DECLARE_DESIGN_OPENINGS=1`); the production
     // declaration waits for the owner's retest and 8g-3 (spec §6). Default undeclared: a design holding a skylight opens read-only here.
     designOpeningsDeclared(),
+    // LV-8f-4: `design-wall-openings-v1` is declared by default (this build renders every designed wall opening: hole, frame, glass, plan, light), like the
+    // walls key; safe while the API flag stays off. `VITE_DECLARE_DESIGN_WALL_OPENINGS=0` withdraws it (rollback without a revert).
+    designWallOpeningsDeclared(),
   ),
   // M9-4 P1c: items the scan-to-editor matcher placed (`origin: 'MATCH'`) round-trip through the schema; the matcher UI is gated by its own flag.
   'match-origin-v1',
+  // CV3-09s-4: shelf guests (`PlacedItem.shelf`) round-trip, render and are re-seated by every storage edit, so a design holding one
+  // opens editable; the server still gates a new or changed `shelf` by CUSTOM_STORAGE_ENABLED.
+  'storage-shelf-v1',
+  // CV3-10-2: wall treatments (relief panels, recesses, shelves, built-in LED and its switch) round-trip, render (`WallTreatmentZone`) and light
+  // the Render view, so a design holding one opens editable; the server still gates a new or changed treatment by WALL_TREATMENTS_ENABLED.
+  'wall-treatments-v1',
+  // S1-01: saved cameras (`scene.cameras`) round-trip and are restored from the Kamera menu, so a design holding one opens editable;
+  // the server still gates a new or changed camera by SAVED_CAMERAS_ENABLED (`features.savedCameras` hides the save item while off).
+  'saved-cameras-v1',
+  // S7-02 (Işık-2): per-fixture light profile selection (`FixtureLight.profileId`).
+  'light-profiles-v1',
 ];
 export const sceneCapabilityHeaders = () => ({ [SCENE_CAPABILITIES_HEADER]: SUPPORTED_SCENE_CAPABILITIES.join(',') });
 /** The capabilities `scene` needs that this build lacks: such a design opens read-only (review C-F10). */
-export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
+export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'kitchenRuns' | 'compositions' | 'curtainRails' | 'baseboard'> & Partial<Pick<SceneDocument, 'floor' | 'defaultWall' | 'walls' | 'ceiling' | 'structureFinishes' | 'designZones' | 'lighting' | 'cameras'>>): (SceneCapability | typeof DESIGN_ZONES_FUTURE)[] => [
   ...requiredSceneCapabilities(scene).filter((key) => !SUPPORTED_SCENE_CAPABILITIES.includes(key)),
   // ADR §5.5: a layer entry of a kind this build does not know can never be declared, so such a design is always read-only here.
   ...undeclarableSceneCapabilities(scene),
@@ -311,15 +368,18 @@ export const missingSceneCapabilities = (scene: Pick<SceneDocument, 'items' | 'k
 export function useSaveDesign(id: string | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: {
+    // Task 68: `designId` (the design the scene belongs to) wins over the hook's route id, so a request never targets a
+    // different design than the scene it carries; it is not part of the request body.
+    mutationFn: ({ designId: target, ...body }: {
       scene: SceneDocument;
       baseVersion: number;
       name?: string;
       autosave?: boolean;
-    }) => api<DesignWithEvaluation>(`/designs/${id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
-    onSuccess: (data) => {
+      designId?: string;
+    }) => api<DesignWithEvaluation>(`/designs/${target ?? id}`, { method: 'PUT', body, headers: sceneCapabilityHeaders() }),
+    onSuccess: (data, variables) => {
       // Merged, so fields only the read carries (an older API's save had no `features`) stay in the cache.
-      qc.setQueryData<DesignWithEvaluation>(['design', id], (previous) => ({ ...previous, ...data }));
+      qc.setQueryData<DesignWithEvaluation>(['design', variables.designId ?? id], (previous) => ({ ...previous, ...data }));
       void qc.invalidateQueries({ queryKey: ['designs'] });
     },
   });
@@ -379,6 +439,8 @@ export function useRetypeCapturedObject(roomId: string) {
 export interface DesignModularSystem {
   id: string;
   status: ModularSystemStatus;
+  /** MOD-9a: the system kind. */
+  kind: ModularSystemKind;
   currentRev: number;
   revisions: Record<string, unknown>;
   mapping: {
@@ -401,7 +463,7 @@ export const fetchDesignModularCatalogue = (designId: string, signal?: AbortSign
 export function modularCatalogueOf(read: DesignModularCatalogue): { catalog: ModularCatalog; visibleProductIds: ReadonlySet<string> } {
   return {
     catalog: modularCatalogOf({
-      systems: read.systems.map((system) => ({ id: system.id, status: system.status, vendorId: '', currentRev: system.currentRev })),
+      systems: read.systems.map((system) => ({ id: system.id, status: system.status, kind: system.kind, vendorId: '', currentRev: system.currentRev })),
       revisions: read.systems.flatMap((system) =>
         Object.entries(system.revisions).map(([rev, payload]) => ({ systemId: system.id, rev: Number(rev), payload })),
       ),

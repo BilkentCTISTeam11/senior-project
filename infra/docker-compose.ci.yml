@@ -5,12 +5,15 @@
 # Why it exists: the base file is the developers' local stack (project `keyif`, host ports 5432/6379/9000/9001). A CI job
 # on a self-hosted machine that is also somebody's dev box must never attach to, recreate or share volumes with it. With
 # `-p keyif-ci` containers, networks and volumes (keyif-ci_*) are separate, and these host ports collide with nothing.
-# Ports are bound to loopback only. The s3 console (9001) is not published; mailpit is not started by CI.
+# Ports are bound to loopback only. The s3 console (9001) is not published. Mailpit (the SMTP sink) gets loopback ports of its
+# own, so the mail e2e suite (apps/api/test/mail-flows.e2e.ts) can read what the API sent; nothing leaves the machine.
 # `!override` replaces the base file's port lists instead of appending to them (needs Docker Compose >= 2.24).
 name: keyif-ci
 
 services:
   postgres:
+    build:
+      dockerfile: postgres-ci.Dockerfile
     ports: !override
       - '127.0.0.1:55432:5432'
   valkey:
@@ -19,3 +22,7 @@ services:
   s3:
     ports: !override
       - '127.0.0.1:59000:9000'
+  mailpit:
+    ports: !override
+      - '127.0.0.1:51025:1025'
+      - '127.0.0.1:58025:8025'

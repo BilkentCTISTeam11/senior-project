@@ -84,7 +84,7 @@ export class StorageService implements OnModuleInit {
 
   constructor(config: AppConfigService) {
     const s3 = config.s3;
-    this.corsOrigins = config.corsOrigins;
+    this.corsOrigins = config.assetCorsOrigins;
     this.bucket = s3.bucket;
     this.publicUrl = s3.publicUrl.replace(/\/$/, '');
     this.client = new S3Client({
@@ -109,7 +109,7 @@ export class StorageService implements OnModuleInit {
     }
     // The editor fetches GLBs with XHR (three.js loaders), which needs CORS on the bucket —
     // <img> tags do not, which is why photos work without it. Applied on every boot so R2
-    // and the local store stay in sync with CORS_ORIGINS.
+    // and the local store stay in sync with ASSET_CORS_ORIGINS (unset = CORS_ORIGINS, subdomains P3b).
     try {
       await this.client.send(
         new PutBucketCorsCommand({

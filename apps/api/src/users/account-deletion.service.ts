@@ -8,10 +8,14 @@ import { ObjectCropsService } from '../capture/object-crops.service';
 import { AppConfigService } from '../config/app-config.service';
 import { Prisma, ReviewStatus, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
+import { ProfessionalService } from '../professional/professional.service';
+import { ProjectsService } from '../projects/projects.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { purgeSurfaceData } from '../capture/room-match/surface-purge';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
 import { ReviewsService } from '../reviews/reviews.service';
+import { purgeAccountBakes } from '../rooms/design-bakes-purge';
+import { StorageService } from '../storage/storage.service';
 import { ConsentEvidenceService } from './consent-evidence.service';
 import { TrainingPurgeService } from './training-purge';
 
@@ -74,6 +78,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     private readonly mail: MailService,
     private readonly failures: PerUserRateCounter,
     private readonly training: TrainingPurgeService,
+    private readonly professional: ProfessionalService,
+    private readonly projects: ProjectsService,
+    private readonly storage: StorageService,
   ) {}
 
   /** One run shortly after boot and then daily (the API runs one replica; the advisory lock covers a second process). */
@@ -127,6 +134,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       await this.prisma.$transaction([
         this.prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
         this.prisma.userToken.deleteMany({ where: { userId } }),
+        // M3: the sign-in records and the coarse address on the session rows go with the sessions.
+        this.prisma.authEvent.deleteMany({ where: { userId } }),
+        this.prisma.refreshToken.updateMany({ where: { userId }, data: { ipPrefix: null, country: null } }),
         this.prisma.accountDeletion.update({ where: { userId }, data: { sessionsRevokedAt: now } }),
       ]);
     }
@@ -138,6 +148,8 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       purge = (await this.objectCrops.purgeObjectData(userId)).purge;
       // M9-3b (§7, D14): the training-set hook too (raw items only; trained models are kept). `pending` keeps the step open.
       if ((await this.training.purge(userId, 'account_deleted')) === 'pending') purge = 'pending';
+      // S9 audit (KVKK): the public S7-03 bake objects of every design of the account, live or soft-deleted.
+      if ((await this.purgeBakes(userId)) === 'pending') purge = 'pending';
       await this.prisma.$transaction(async (tx) => {
         await this.evidence.record({ userId, event: purge === 'done' ? 'purge_done' : 'purge_pending', locale: user.locale }, tx);
         if (purge === 'done') await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: now } });
@@ -145,9 +157,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     }
 
     // 3. Content, in one short transaction: reviews and questions are removed (and the rating counters follow), what the person
-    //    wrote to stores is blanked, public share links and copy invites are gone, favourites too, analytics and security logs
+    //    wrote to stores is blanked, public share links and copy invites are gone, favourites and AI chat conversations too, analytics and security logs
     //    lose their link to the account, rooms and designs are soft-deleted (the 30-day shell, then cascade), buildings are hard-deleted at once (P3-8a).
     if (!row.contentRemovedAt) {
+      let professionalKeys: string[] = [];
       await this.prisma.$transaction(
         async (tx) => {
           const products = await tx.productReview.findMany({ where: { userId, status: { not: ReviewStatus.REMOVED } }, select: { productId: true } });
@@ -165,7 +178,15 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           await tx.designShare.deleteMany({ where: { createdById: userId } });
           await tx.designCopyInvite.deleteMany({ where: { createdById: userId } });
           await tx.favorite.deleteMany({ where: { userId } });
+          // AI-30 O8: the chat history goes now (messages follow by the FK cascade), not at the later hard delete / 30-day retention.
+          await tx.aiConversation.deleteMany({ where: { userId } });
           await tx.interactionEvent.updateMany({ where: { userId }, data: { userId: null } });
+          // P3-7 Rev 4: a home design set's name is the person's text; sets are soft-deleted with the designs and cascade with the user at the hard delete.
+          // A set the person deleted earlier is blanked too (its row stays until then).
+          await tx.homeDesign.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now, name: '' } });
+          await tx.homeDesign.updateMany({ where: { userId, deletedAt: { not: null }, name: { not: '' } }, data: { name: '' } });
+          // After the set step on purpose: an ensure-member holds its set row until it commits, so the set update above waits for it and this
+          // statement (a new READ COMMITTED snapshot) then sees the member it inserted; the other order would leave that member live.
           await tx.design.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now } });
           await tx.room.updateMany({ where: { userId, deletedAt: null }, data: { deletedAt: now, detectionSummary: Prisma.DbNull } }); // M9-4 P3: the lane summary goes with the content
           await purgeSurfaceData(tx, userId); // M9-4 P3 review S2: the lane copies in the match proposals and the `s-` review answers go with the summary
@@ -174,10 +195,25 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           // NO ACTION foreign key to the level then fails (23503), the same order as BuildingsService.remove.
           await tx.buildingUnit.deleteMany({ where: { building: { userId } } });
           await tx.building.deleteMany({ where: { userId } });
+          // PRO-V1-2: client records (names, contact data), projects and their share links go now (KVKK minimum; homes are handled above).
+          await this.projects.purgeForAccount(tx, userId);
+          // PRO-V1-1: the professional profile (office, registration number) and its proof documents go now (KVKK minimum).
+          professionalKeys = await this.professional.purgeForAccount(tx, userId);
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
         },
         { timeout: 60_000, maxWait: 10_000 },
       );
+      await this.professional.deleteObjects(professionalKeys);
+      // S9 audit: a bake upload can still commit between step 2 and the soft delete above (the access token works until step 5).
+      // The content transaction waited for that upload's design lock, so nothing can follow it. If its objects cannot be deleted
+      // now, the object-data step is reopened (`purge_pending`, marker cleared) so the daily retry picks the account up.
+      if ((await this.purgeBakes(userId)) === 'pending') {
+        await this.prisma.$transaction(async (tx) => {
+          await this.evidence.record({ userId, event: 'purge_pending', locale: user.locale }, tx);
+          await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: null } });
+        });
+        purge = 'pending';
+      }
     }
 
     // 4. Farewell mail to the old address, claimed once and sent best effort (a mail outage never blocks the deletion).
@@ -202,6 +238,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           deletedAt: now,
         },
       });
+      await tx.commerceClaimInspection.updateMany({ where: { recordedById: userId }, data: { recordedById: null } });
+      // PRO-V1-2 (review): a client, project or share link written by a request still in flight after the content step goes now
+      // too, not at the 30-day hard delete. Sessions were revoked in step 1, so nothing new can follow `deleted_at`.
+      await this.projects.purgeForAccount(tx, userId);
       // `purge_request` asks the operator to clear the off-server copies (tools/m9-match data, fal.ai) within the runbook's window.
       await this.evidence.record({ userId, event: 'account_deleted', locale: user.locale }, tx);
       await this.evidence.record({ userId, event: 'purge_request', locale: user.locale }, tx);
@@ -224,6 +264,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       if (!locked) return null;
       try {
         const resumed = await this.resumeStale(now);
+        // Never lets a failure here skip the hard deletes below.
+        await this.retryPendingBakes(now).catch((error: Error) =>
+          this.log.warn({ event: 'account_deletion.sweep_failed', step: 'bakes_retry', err: redact(error.message) }),
+        );
         const hard = await this.hardDeleteDue(now);
         return { deleted: hard.deleted, deferred: hard.deferred, failed: resumed.failed + hard.failed, resumed: resumed.resumed };
       } finally {
@@ -231,6 +275,26 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       }
     } finally {
       await lockClient.end().catch(() => undefined);
+    }
+  }
+
+  /**
+   * S9 audit (KVKK): an anonymised account whose object data purge is still open (e.g. storage was down at the request) gets its
+   * bake objects retried daily, not only at the hard delete 30 days later: unlike crops (their own retention sweep) the bakes are
+   * public. Accounts already due are left to `hardDeleteDue`, which repeats the purge before erasing. Best effort, counts only.
+   */
+  private async retryPendingBakes(now: Date): Promise<void> {
+    let cursor: string | undefined;
+    for (;;) {
+      const open = await this.prisma.accountDeletion.findMany({
+        where: { anonymisedAt: { not: null }, dataPurgedAt: null, hardDeleteAt: { gt: now }, ...(cursor ? { userId: { gt: cursor } } : {}) },
+        select: { userId: true },
+        orderBy: { userId: 'asc' },
+        take: BATCH,
+      });
+      if (!open.length) return;
+      cursor = open[open.length - 1]!.userId;
+      for (const { userId } of open) await this.purgeBakes(userId);
     }
   }
 
@@ -285,11 +349,13 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           const purged = await this.objectCrops.purgeObjectData(userId);
           // The training hook is asked again too: its answer was `pending` if it blocked the first pass (the hash derives from the id).
           const trained = purged.purge === 'done' ? await this.training.purge(userId, 'account_deleted') : 'pending';
-          if (purged.purge !== 'done' || trained !== 'done') {
+          // S9 audit: the bake objects too; the `design_bakes` rows would cascade with the user and the public objects stay forever.
+          const baked = trained === 'done' ? await this.purgeBakes(userId) : 'pending';
+          if (purged.purge !== 'done' || trained !== 'done' || baked !== 'done') {
             deferred++;
             // A purge that is still not done a week after the hard-delete date is an incident, not a retry: alert on this line.
             if (hardDeleteAt && now.getTime() - hardDeleteAt.getTime() > STUCK_AFTER_MS) {
-              this.log.error({ event: 'account_deletion.stuck', daysOverdue: Math.floor((now.getTime() - hardDeleteAt.getTime()) / DAY_MS), objectData: purged.purge, trainingSets: trained });
+              this.log.error({ event: 'account_deletion.stuck', daysOverdue: Math.floor((now.getTime() - hardDeleteAt.getTime()) / DAY_MS), objectData: purged.purge, trainingSets: trained, bakes: baked });
             }
             continue;
           }
@@ -303,6 +369,18 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           this.log.warn({ event: 'account_deletion.sweep_user_failed', step: 'delete', err: redact((error as Error).message) });
         }
       }
+    }
+  }
+
+  /** S9 audit (KVKK): the account's bake objects and rows (design-bakes-purge.ts). Never throws; logs counts only. */
+  private async purgeBakes(userId: string): Promise<'done' | 'pending'> {
+    try {
+      const result = await purgeAccountBakes(this.prisma, this.storage, userId);
+      if (result.objects || result.bakes || result.failed) this.log.log({ event: 'account_deletion.bakes_purged', ...result });
+      return result.purge;
+    } catch (error) {
+      this.log.warn({ event: 'account_deletion.bakes_purge_failed', err: redact((error as Error).message) });
+      return 'pending';
     }
   }
 }

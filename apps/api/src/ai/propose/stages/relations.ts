@@ -81,6 +81,8 @@ export interface RelationsParse {
    * counted here only: not in `dropped`, not in `nullItemDrops`, never against the usability share. Absent when unchunked.
    */
   foreign?: number;
+  /** Structural repairs only; never stores the malformed string or model prose. */
+  repaired?: { item: string; source: string; fields: string[] }[];
 }
 
 export interface TolerantSets extends RelationAliasSets {
@@ -94,6 +96,48 @@ export interface TolerantSets extends RelationAliasSets {
 
 type Draft = Record<string, unknown> & { item: string };
 export const RELATION_KEYS = Object.keys(RelationA5.shape).filter((k) => k !== 'item') as (keyof RelationAlias & string)[];
+
+/** Recover only a complete, unambiguous quoted field list after a valid scalar prefix. No eval or prose parsing. */
+function embeddedFields(raw: Record<string, unknown>, sets: TolerantSets): { raw: Record<string, unknown>; repairs: { source: string; fields: string[] }[] } {
+  const next = { ...raw }, repairs: { source: string; fields: string[] }[] = [];
+  const proposals = new Map<string, { source: string; prefix: string; fields: Record<string, unknown> }>();
+  for (const source of ['zone', 'facing', 'above', 'onSurface', 'onWindow'] as const) {
+    const value = raw[source];
+    if (typeof value !== 'string' || value.length > 1000) continue;
+    const match = /^([a-z0-9-]+)['"]\s*,\s*(?=['"][a-zA-Z]+['"]\s*:)/.exec(value);
+    if (!match) continue;
+    const prefix = match[1]!;
+    const known = source === 'zone' ? sets.zones.has(prefix) : source === 'onWindow' ? sets.openings.has(prefix) : sets.refs.has(prefix);
+    if (!known || !RelationA5.shape[source].safeParse(prefix).success) continue;
+    let tail = value.slice(match[0].length);
+    // The observed provider defect also omits the last scalar's closing quote.
+    if (/['"][a-zA-Z]+['"]\s*:\s*(['"])[aeo][0-9]{1,3}$/.test(tail)) tail += /['"][a-zA-Z]+['"]\s*:\s*(['"])[aeo][0-9]{1,3}$/.exec(tail)![1];
+    // Small JSON vocabulary only; escaped strings and arbitrary text are intentionally not repaired.
+    if (/\\/.test(tail)) continue;
+    const normal = tail.replace(/'([a-zA-Z0-9_-]+)'/g, (_, v: string) => JSON.stringify(v));
+    try {
+      const fields = JSON.parse(`{${normal}}`) as Record<string, unknown>;
+      const keys = [...normal.matchAll(/"([a-zA-Z]+)"\s*:/g)].map(m => m[1]);
+      if (new Set(keys).size !== keys.length || Object.keys(fields).some(k => !RELATION_KEYS.includes(k as never) || k === source)) continue;
+      proposals.set(source, { source, prefix, fields });
+    } catch { /* ambiguous fragments retain the old drop behaviour */ }
+  }
+  const counts = new Map<string, number>();
+  for (const p of proposals.values()) for (const key of Object.keys(p.fields)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  for (const p of proposals.values()) {
+    if (Object.keys(p.fields).some(k => counts.get(k)! > 1)) continue;
+    next[p.source] = p.prefix;
+    const fields: string[] = [];
+    for (const [key, value] of Object.entries(p.fields)) {
+      // Never overwrite even an invalid nonempty explicit field. Normal validation below owns references/anchors/conflicts.
+      if (raw[key] !== undefined && raw[key] !== null && raw[key] !== '') continue;
+      next[key] = value;
+      fields.push(key);
+    }
+    repairs.push({ source: p.source, fields });
+  }
+  return { raw: next, repairs };
+}
 
 /**
  * The tolerant parser's "too little left" failure (AI-07 E10c). The message stays `'relations unusable'` (a fixed parser message);
@@ -159,13 +203,18 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
 
     let foreign = 0;
     for (const el of elements) {
-      const raw = el !== null && typeof el === 'object' && !Array.isArray(el) ? (el as Record<string, unknown>) : null;
+      let raw = el !== null && typeof el === 'object' && !Array.isArray(el) ? (el as Record<string, unknown>) : null;
       if (sets.foreign && typeof raw?.item === 'string' && sets.foreign.has(raw.item)) { foreign += 1; continue; }
       const item = typeof raw?.item === 'string' && sets.items.has(raw.item) ? raw.item : null;
       if (item) named.add(item);
       // 1. Shape: keep every field that parses on its own when the item itself is known.
       let draft: Draft;
-      const whole = RelationA5.safeParse(el);
+      if (raw && item) {
+        const repair = embeddedFields(raw, sets);
+        raw = repair.raw;
+        if (repair.repairs.length) (out.repaired ??= []).push(...repair.repairs.map(r => ({ item, ...r })));
+      }
+      const whole = RelationA5.safeParse(raw ?? el);
       if (whole.success) {
         if (!item) { drop(null, 'UNKNOWN_ITEM'); continue; }
         draft = { ...whole.data };
@@ -241,6 +290,10 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
     out.forgotten = [...sets.items].filter((a) => !named.has(a));
     if (sets.items.size > 0 && usable < Math.ceil(sets.items.size * opts.minUsableShare)) throw new RelationsUnusableError(out);
     out.relations = kept.map((k) => k.draft as RelationAlias);
+    if (out.repaired) for (const repair of out.repaired) {
+      const final = out.relations.find(r => r.item === repair.item);
+      repair.fields = repair.fields.filter(f => final && final[f as keyof RelationAlias] !== undefined);
+    }
     out.nullItemDrops = out.dropped.filter((d) => d.item === null).length;
     out.bare = kept.filter((k) => !k.sentContent).length;
     if (sets.foreign) out.foreign = foreign;
@@ -250,13 +303,15 @@ export function relationsParserTolerant(sets: TolerantSets, opts: { minUsableSha
 
 const SHARED = [RELATION_VOCABULARY, RELATION_CONVENTIONS].join('\n');
 
+const SEATING_LINE = 'Seating and the TV unit always face each other: give the sofa (and armchairs) "facing" the TV unit and the TV unit "facing" the sofa. Choose the TV wall first and put the TV unit "against" it; leave the sofa in front of it, facing it, without "against" (a zone is fine): the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m). Give the sofa "against" a wall only when that wall is in the TV wall\'s "opposite" list about 3-5 m away. Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen).';
+
 export const relationsPrefix = [
   'You turn a design intent into spatial relations between items of a room. You never compute positions: the server places every item from your relations.',
   'Return ONE JSON object {"relations":[...]} with exactly ONE relation object for every item in "items".',
   SHARED,
   'Rules: "items" lists the things to place (aliases a1, a2, ...); "fixed" lists furniture that already stands in the room (aliases e1, e2, ...) and stays where it is; arrange around it. Openings are o1, o2, ...; zones are z-...; walls are integer indices.',
   'Compass: north = top of the plan (-z), south = bottom (+z), east = right (+x), west = left (-x); each wall carries its compass side, its endpoints fromM/toM [x, z] and "opposite": the walls it faces across the room with their distance in m. Zones are rectangles [x, z]; z-centre is the middle of the room.',
-  'Seating and the TV unit always face each other: give the sofa (and armchairs) "facing" the TV unit and the TV unit "facing" the sofa. Choose the TV wall first and put the TV unit "against" it; leave the sofa in front of it, facing it, without "against" (a zone is fine): the server keeps the sofa and the TV about 2 m apart (1.5-3.5 m). Give the sofa "against" a wall only when that wall is in the TV wall\'s "opposite" list about 3-5 m away. Never put the TV unit on a wall beside the sofa or across another area (dining, kitchen).',
+  SEATING_LINE,
   'Living and dining are separate areas: give the dining table and the sofa/TV pair zones that do not overlap (never the dining table in z-centre when the sofa or the TV unit is in a zone that overlaps z-centre; use opposite sides of the room), and never leave the dining table between the sofa and the TV unit. When the brief puts the living area near or along a named wall, put the TV unit (or the sofa) "against" that wall.',
   'Rugs go under the seating group; ceiling fixtures use above; lamps and small objects use onSurface on furniture that can carry them. Items not listed in "items" are placed by the server.',
   UNTRUSTED_CLAUSE,
@@ -302,4 +357,17 @@ export interface RepairLine {
 
 export function repairMessage(input: { lines: RepairLine[]; related: unknown[] }) {
   return twoBlockMessage({ task: 'repair', failing: input.lines, related: input.related }, {});
+}
+
+/**
+ * AI-29 1c (flag `AI_SEATING_GROUPS`): once the server has committed a seating group (seats, coffee table, rug, TV unit and TV as
+ * fixed poses), A5 only places the remaining items. The unconditional "seating and the TV always face each other" line is then
+ * replaced by an intent-conditional one. The flag-off prefix above and its pinned spec are unchanged.
+ */
+export const SEATING_LINE_BY_INTENT = {
+  tv: 'The seating group and the TV unit are already placed by the server and listed under "fixed": the seats face the TV unit. Place the remaining items around them; keep the sight line between the seats and the TV unit free, never put a tall item between them and never move or re-aim the fixed seating.',
+  conversation: 'The seating group (seats, coffee table, rug) is already placed by the server as a conversation group and listed under "fixed": the seats face the coffee table and each other, the TV only has to stay visible from the main seat. Place the remaining items around it; keep the paths to the seats and the coffee table free and never re-aim the fixed seating at the TV.',
+} as const;
+export function relationsPrefixFor(intent?: 'tv' | 'conversation'): string {
+  return intent ? relationsPrefix.replace(SEATING_LINE, SEATING_LINE_BY_INTENT[intent]) : relationsPrefix;
 }

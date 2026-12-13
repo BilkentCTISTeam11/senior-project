@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { seedAdminPassword } from './seedAccounts';
 
 const api = 'http://localhost:3000/api/v1';
 const origin = 'http://localhost:8081';
@@ -18,8 +19,8 @@ const { Client } = requireApi('pg') as typeof Pg;
 const dotenv = requireApi('dotenv') as typeof Dotenv;
 
 test.beforeAll(async ({ request }) => {
-  const rootEnv = dotenv.config({ path: resolve(__dirname, '../../../../.env'), quiet: true });
-  const adminPassword = rootEnv.parsed?.ADMIN_PASSWORD ?? 'admin12345';
+  dotenv.config({ path: resolve(__dirname, '../../../../.env'), quiet: true }); // DATABASE_URL for the cleanup
+  const adminPassword = seedAdminPassword();
   const login = await request.post(`${api}/auth/login`, { data: { email: adminEmail, password: adminPassword } });
   expect(login.ok()).toBeTruthy(); adminToken = (await login.json()).accessToken;
 });

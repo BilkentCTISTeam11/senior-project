@@ -32,7 +32,13 @@ const FADE_SPEED = 10; // per second — matches RoomShell's wall/ceiling fade
  * imperatively each frame (drei's `Html` labels are plain elements, not scene objects), so re-render
  * never has to touch these on every camera tick.
  */
-export function RoomMeasurements({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
+/** S1-02 §3: not in presentation mode. */
+export function RoomMeasurements(props: { room: RoomDocument; mode: CameraMode }) {
+  const presenting = useEditorStore((s) => s.presenting);
+  return presenting ? null : <RoomMeasurementsView {...props} />;
+}
+
+function RoomMeasurementsView({ room, mode }: { room: RoomDocument; mode: CameraMode }) {
   const { t } = useTranslation();
   const { camera } = useThree();
   const walls = useMemo(() => wallsOf(room.floorPolygon), [room.floorPolygon]);
@@ -144,7 +150,8 @@ export function ItemMeasurement({
   selected: boolean;
   hovered: boolean;
 }) {
-  const showDimensions = useEditorStore((s) => selected && s.measurements.dimensions);
+  // S1-02 (P4): in presentation mode the "Ölçü etiketi" switch decides, whatever the measurements preference is.
+  const showDimensions = useEditorStore((s) => selected && (s.presenting ? s.presentationOptions.sizeLabel : s.measurements.dimensions));
   if (!showDimensions) return null;
   const { width: w, depth: d, height: h } = geometricSize(product);
   const gap = 0.08; // the lines stand off the box, like on a drawing
@@ -203,7 +210,7 @@ export function itemOutline(
 
 export function SpacingLines() {
   const { t } = useTranslation();
-  const hoveredId = useEditorStore((s) => (s.measurements.spacing && !s.dragging && s.aiPreview === null ? s.hoveredItemId : null));
+  const hoveredId = useEditorStore((s) => (s.measurements.spacing && !s.dragging && s.aiPreview === null && !s.presenting ? s.hoveredItemId : null));
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);

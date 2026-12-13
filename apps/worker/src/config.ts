@@ -1,5 +1,6 @@
 import { config as loadEnv } from 'dotenv';
 import { z } from 'zod';
+import { parseBlenderGpuDevices } from './blender/gpu.js';
 
 loadEnv({ path: ['.env', '../../.env'], quiet: true });
 
@@ -38,6 +39,14 @@ const schema = z.object({
    * `openssl rand -hex 32`). Both containers get it from the deployment's env file; checked below, only in runner mode.
    */
   BLENDER_RUNNER_TOKEN: z.string().optional(),
+  /**
+   * Cycles renders on the host's NVIDIA GPU (the `blender` service gets it through CDI): "auto" uses the first available of
+   * BLENDER_GPU_DEVICES when at least BLENDER_GPU_MIN_FREE_MB of VRAM is free and falls back to the CPU otherwise; "off" never
+   * touches the GPU (the render scripts run exactly as before). See blender/gpu.ts.
+   */
+  BLENDER_GPU: z.enum(['auto', 'off']).default('auto'),
+  BLENDER_GPU_DEVICES: z.string().default('OPTIX,CUDA'),
+  BLENDER_GPU_MIN_FREE_MB: z.coerce.number().int().min(0).max(65_536).default(2048),
   /** Runner mode: Blender's --threads (match the container's cpus). */
   BLENDER_THREADS: z.coerce.number().int().min(1).max(16).default(2),
   /** Wall-clock budget of one repair job. It covers up to five serialized Blender launches (repair, re-analysis, two renders, USDZ) and any wait behind other Blender work. */
@@ -78,6 +87,11 @@ const schema = z.object({
   if (env.BLENDER_MODE === 'runner' && (length < 32 || length > 256)) {
     ctx.addIssue({ code: 'custom', path: ['BLENDER_RUNNER_TOKEN'],
       message: 'must be set to 32 to 256 characters when BLENDER_MODE is runner (make one with: openssl rand -hex 32)' });
+  }
+  try {
+    parseBlenderGpuDevices(env.BLENDER_GPU_DEVICES);
+  } catch (error) {
+    ctx.addIssue({ code: 'custom', path: ['BLENDER_GPU_DEVICES'], message: (error as Error).message });
   }
 });
 

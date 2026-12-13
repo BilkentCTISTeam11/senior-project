@@ -124,6 +124,13 @@ export const ProposalResponseSchema = z.object({
     slotId: z.string(), itemId: z.string().nullable(), category: z.string(), reason: z.enum(UNPLACED_CODES), issueCodes: z.array(z.string()),
     /** Present for a `NO_MATCH` slot; absent on receipts stored before it existed. */
     cause: z.enum(UNPLACED_CAUSES).optional(),
+    /**
+     * AI-29 step 3b (env `AI_SEATING_GROUPS` only): why an object does not fit (`ROOM_TOO_SMALL`, `NO_CLEAR_WALL`, `WOULD_BLOCK_DOOR`),
+     * present only when the geometric fit argument proved it; `reason` stays `NO_FIT`. Absent otherwise and on older receipts.
+     */
+    fitReason: z.enum(['ROOM_TOO_SMALL', 'NO_CLEAR_WALL', 'WOULD_BLOCK_DOOR']).optional(),
+    /** AI-29 step 3b: the user-visible explanation in both languages (data only; the web wiring is separate). */
+    explanation: z.object({ code: z.string().max(40), en: z.string().max(400), tr: z.string().max(400) }).strict().optional(),
   }).strict()),
   warnings: z.array(z.object({ code: z.string(), itemIds: z.array(z.string()) }).strict()),
   unlitFixtureItemIds: z.array(z.string()),
@@ -158,6 +165,7 @@ export const ProposalResponseSchema = z.object({
       costMicroUsd: z.string().nullable(),
     }).strict()),
   }).strict(),
+  /** S6: `remaining` is the user's credit pool after this proposal (CreditBalance.total), no longer a count of proposals. */
   allowance: z.object({ remaining: z.number() }).strict(),
 }).strict();
 

@@ -1,5 +1,5 @@
 import { emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../generated/prisma/client';
 import { SharingService } from './sharing.service';
 
@@ -100,12 +100,15 @@ describe('copy refusal for the design layer (LV-8 ADR-1 stage 1b)', () => {
   const floor = { id: 'f', kind: 'FLOOR_ZONE', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]] };
   const ceilingZone = { id: 'c', kind: 'CEILING_ZONE', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]], finish: { key: 'ceiling/paint-white' } };
   const wall = { id: 'w', kind: 'WALL_ZONE', wallId: 'w0', from: 0, to: 1 };
+  const wallOpening = { id: 'wo', kind: 'WALL_OPENING', wallId: 'w0', type: 'WINDOW', along: 1, width: 1.2, height: 1.2, sillHeight: 0.9 };
   const sky = { id: 's', kind: 'CEILING_OPENING', x: 1, z: 1, width: 1, depth: 1, wellDepth: 0.1, host: 'ROOF' };
   it.each([
     ['design-zones-v1', 'DESIGN_ZONES_ENABLED', floor],
     ['design-zones-v1', 'DESIGN_ZONES_ENABLED', ceilingZone],
     ['design-walls-v1', 'DESIGN_WALLS_ENABLED', wall],
     ['design-openings-v1', 'DESIGN_OPENINGS_ENABLED', sky],
+    // LV-8f-4: a copy of a design with a designed wall opening needs its own flag.
+    ['design-wall-openings-v1', 'DESIGN_WALL_OPENINGS_ENABLED', wallOpening],
   ])('%s: flag off is 422 FEATURE_DISABLED; flag on, or a scene without the family, copies', async (key, flag, zone) => {
     expect(await refusal(flags({ [flag]: false }).assertCopyFeatures(tx, layered([zone])))).toEqual([422, 'FEATURE_DISABLED', { feature: key }]);
     expect(await refusal(flags({ [flag]: true }).assertCopyFeatures(tx, layered([zone])))).toBeNull();
@@ -114,5 +117,104 @@ describe('copy refusal for the design layer (LV-8 ADR-1 stage 1b)', () => {
 
   it('an unknown future kind is never copied (design-zones-future)', async () => {
     expect(await refusal(flags({}).assertCopyFeatures(tx, layered([floor, { id: 'x', kind: 'SPA_POOL' }])))).toEqual([422, 'FEATURE_DISABLED', { feature: 'design-zones-future' }]);
+  });
+});
+
+describe('copy refusal for storage systems (CV3-09a, custom-furniture-v3)', () => {
+  const interior = { bays: [{ zones: [{ kind: 'HANG' as const, front: 'OPEN' as const }] }] };
+  const stored = scene({ config: { templateRev: 1, width: 1, height: 2.4, depth: 0.6, options: {}, interior } });
+  const flags = (on: Record<string, boolean>) =>
+    new SharingService({} as never, { get: (key: string) => on[key] ?? true } as never, {} as never, {} as never, {} as never, {} as never, {} as never) as unknown as {
+      assertCopyFeatures(tx: Prisma.TransactionClient, scene: SceneDocument): Promise<void>;
+    } & { __tx: Prisma.TransactionClient };
+  const txWith = (storageTemplates: number) => ({ productConfigTemplate: { count: async () => storageTemplates } }) as unknown as Prisma.TransactionClient;
+
+  it('flag off: an interior is 422 FEATURE_DISABLED custom-furniture-v3; flag on copies', async () => {
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(tx, stored))).toEqual([422, 'FEATURE_DISABLED', { feature: 'custom-furniture-v3' }]);
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: true }).assertCopyFeatures(tx, stored))).toBeNull();
+  });
+
+  it('flag off: a scene with a storage template item and no interior is refused too; one without storage copies', async () => {
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(txWith(1), scene({})))).toEqual([422, 'FEATURE_DISABLED', { feature: 'custom-furniture-v3' }]);
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(txWith(0), scene({})))).toBeNull();
+  });
+
+  it('CV3-09s flag off: a shelf guest is 422 FEATURE_DISABLED storage-shelf-v1; flag on copies', async () => {
+    const shelved = scene({ anchor: 'SURFACE', parentItemId: 'host', shelf: { zone: 'b1z1', cell: 0 } });
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: false }).assertCopyFeatures(tx, shelved))).toEqual([422, 'FEATURE_DISABLED', { feature: 'storage-shelf-v1' }]);
+    expect(await refusal(flags({ CUSTOM_STORAGE_ENABLED: true }).assertCopyFeatures(tx, shelved))).toBeNull();
+  });
+});
+
+describe('S1-01: a design copy drops saved cameras (spec §3)', () => {
+  const room = {
+    schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]],
+    ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+    walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
+  };
+  const camera = { id: 'c1', name: 'H1', mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1, 2], fov: 50 };
+  const copyWith = async (savedCameras: boolean) => {
+    const create = vi.fn(async (_args: { data: { scene: SceneDocument } }) => ({ id: 'd2' }));
+    const db = {
+      $queryRaw: vi.fn(async () => []),
+      designCopyInvite: {
+        findFirst: vi.fn(async () => ({ id: 'inv', design: { userId: 'author', name: 'D', scene: { ...emptyScene('room'), cameras: [camera] }, room: { document: room } } })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      productConfigTemplate: { count: async () => 0 },
+      design: { create },
+    };
+    const sharing = new SharingService(
+      { $transaction: async (fn: (tx: unknown) => unknown) => fn(db) } as never,
+      { get: (key: string) => (key === 'SAVED_CAMERAS_ENABLED' ? savedCameras : true) } as never,
+      {} as never, {} as never,
+      { copyDocument: vi.fn(async () => ({ id: 'room2', homeId: null })) } as never,
+      {
+        assertUser: vi.fn(async () => undefined),
+        assertRoomCreate: vi.fn(async () => undefined),
+        assertPlacements: vi.fn(async () => undefined),
+      } as never,
+      {} as never,
+    );
+    expect(await sharing.accept('recipient', 'a'.repeat(43))).toEqual({ roomId: 'room2', designId: 'd2' });
+    return create.mock.calls[0]![0].data.scene;
+  };
+
+  it.each([false, true])('SAVED_CAMERAS_ENABLED=%s: the copy is made without a cameras key, never refused for them', async (flag) => {
+    const scene = await copyWith(flag);
+    expect('cameras' in scene).toBe(false);
+    expect(scene.roomId).toBe('room2');
+  });
+});
+
+describe('S1-01: a public share view carries no saved cameras (owner 2026-12-08)', () => {
+  it('drops the cameras key from the shared scene', async () => {
+    const room = {
+      schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]],
+      ceilingHeight: 2.7, openings: [], capturedObjects: [], raisedAreas: [], ceilingAreas: [],
+      walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }],
+    };
+    const camera = { id: 'c1', name: 'H1', mode: 'ORBIT', position: [3, 1.6, 4], target: [2.5, 1, 2], fov: 50 };
+    const stored = { ...emptyScene('room'), cameras: [camera] };
+    const now = new Date();
+    const design = {
+      id: 'd1', userId: 'author', roomId: 'room', name: 'D', scene: stored, version: 3, itemCount: 0, thumbnailUrl: null,
+      createdAt: now, updatedAt: now, deletedAt: null, schemaVersion: 1, homeId: null, homeDesignId: null,
+      room: { id: 'room', name: 'Salon', document: room, createdAt: now, updatedAt: now },
+    };
+    const sharing = new SharingService(
+      {
+        designShare: { findFirst: vi.fn(async () => ({ id: 's1', designId: 'd1', design })) },
+        product: { findMany: vi.fn(async () => []) },
+      } as never,
+      { get: () => true } as never,
+      { editorBatch: vi.fn(async () => []) } as never,
+      { shareView: vi.fn(async (_id: string, scene: SceneDocument) => ({ scene, cost: null })) } as never,
+      {} as never, {} as never,
+      { sceneReads: vi.fn(async () => ({ revisions: [], lines: [] })) } as never,
+    );
+    const view = await sharing.publicShare('a'.repeat(43));
+    expect(view.design.scene).not.toHaveProperty('cameras');
+    expect(stored.cameras).toHaveLength(1); // the stored design keeps them
   });
 });

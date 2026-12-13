@@ -92,7 +92,7 @@ export interface Target {
 export const defaultDeps: Deps = {
   open(url, target) {
     const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-    const asset = new StorageService({ s3: { ...target.asset, publicUrl: 'http://localhost/unused' }, corsOrigins: [] } as unknown as AppConfigService);
+    const asset = new StorageService({ s3: { ...target.asset, publicUrl: 'http://localhost/unused' }, corsOrigins: [], assetCorsOrigins: [] } as unknown as AppConfigService);
     const service = new ObjectCropsService(
       prisma as unknown as PrismaService,
       null as unknown as DetectorAccountGate, // an operator tool: no account gate

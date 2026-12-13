@@ -4,13 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
-import { ToastViewport } from '../components/ui/Toast';
+import { ToastViewport, useToastStore } from '../components/ui/Toast';
 import { fetchModularCatalogueForScene, fetchProductsBatch, fetchTemplateCatalog, missingSceneCapabilities, useDesign, useRoom, useSaveDesign } from './editor.api';
-import { useEditorStore } from './editor.store';
+import { saveSkipped, useEditorStore } from './editor.store';
+import { useFrozenDuringRunDrag } from './useFrozenDuringRunDrag';
 import { blockedSaveReason } from './issues';
 import { EditorShell } from './EditorShell';
 import { ShareDialog } from './share/ShareDialog';
 import { editorProductIds } from './surfaceProducts';
+import { useChatPlacement } from './useChatPlacement';
+import { useAiPanelResume } from './ai-panel/useAiPanelResume';
 import { useEditorDeepLink } from './useEditorDeepLink';
 import { useEditorGestureLock } from './useEditorGestureLock';
 import { useApplyOpeningProduct } from './useOpeningsPersist';
@@ -20,6 +23,10 @@ import { DefaultSpotsNotice, useDefaultSpotCount } from './defaultSpotsUi';
 import { toErrorText } from '../lib/errorText';
 import { usePrefetchCategoryTrees } from '../catalog/categories.api';
 import { useMatchProposal } from './match/useMatchProposal';
+import { BakeProgressHud } from './bake/BakeProgressHud';
+import { listDesignBakes } from './bake/bake.api';
+import { useBakeStore } from './bake/bake.store';
+import { useBakeInvalidation } from './bake/useBakeInvalidation';
 
 // FR-DSN-11. Owner decision 2026-11-11 (ClickUp z8tj1hf692): 10 s idle instead of 2 min, so an edit reaches the server
 // before the user leaves or wonders whether it was kept.
@@ -45,14 +52,37 @@ export function EditorPage() {
   const room = useRoom(design.data?.roomId);
   const save = useSaveDesign(designId);
   const applyOpeningProduct = useApplyOpeningProduct();
-  const store = useEditorStore();
+  // CV3-05a3 phone test: held while a run drag writes the scene every frame (a page render re-configures the canvas).
+  const store = useFrozenDuringRunDrag((s) => s);
   // CV3-01a (review C-F10): a design that needs a scene capability this build lacks opens read-only, so nothing is
   // edited that could never be saved.
   const outdatedScene = design.data ? missingSceneCapabilities(design.data.scene).length > 0 : false;
   const loaded = useEditorStore((s) => s.designId === designId && s.scene !== null && (!s.readOnly || outdatedScene));
   const editable = loaded && !outdatedScene;
   useEditorDeepLink(designId, editable);
+  useAiPanelResume(designId, editable);
+  const chatPlacementNotice = useChatPlacement(designId, editable, applyOpeningProduct);
   const [shareOpen, setShareOpen] = useState(false);
+  // S1-02 §3: presentation mode closes the share dialog on entry, shows no toast and drops any toast raised meanwhile.
+  const presenting = useEditorStore((s) => s.presenting);
+  useEffect(
+    () =>
+      useEditorStore.subscribe((s, previous) => {
+        if (s.presenting && !previous.presenting) setShareOpen(false);
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (!presenting) return;
+    useToastStore.setState({ toasts: [] });
+    const unsubscribe = useToastStore.subscribe((s) => {
+      if (s.toasts.length > 0) useToastStore.setState({ toasts: [] });
+    });
+    return () => {
+      unsubscribe();
+      useToastStore.setState({ toasts: [] });
+    };
+  }, [presenting]);
   const { notice: placeNotice, spotsAdded, dismissSpots, limit: placementLimit } = useEditorIntents(designId, editable, applyOpeningProduct);
   // M9-1f part 2: the per-design "Yerleştirilecekler" tray and the host's one-shot `placePending` hand-off.
   usePendingPlacements(designId, editable, placementLimit);
@@ -70,6 +100,23 @@ export function EditorPage() {
   const outdated = useRef(false);
   // A save refused as too large (413) or over the plan quota stops autosave until a manual save succeeds.
   const autosaveOff = useRef(false);
+  // Task 68: the route's design id, read fresh by `runSave` (its closure may be older than the latest navigation).
+  const routeIdRef = useRef(designId);
+  useEffect(() => {
+    routeIdRef.current = designId;
+  });
+  // Task 68 (G3): the page stays mounted when the route goes from one design to another, so the page-local state of the
+  // old design is reset here (declared before the load effect; the first mount is a no-op).
+  const previousDesignId = useRef(designId);
+  useEffect(() => {
+    if (previousDesignId.current === designId) return;
+    previousDesignId.current = designId;
+    setShareOpen(false);
+    setLoadError(null);
+    setSaveError(null);
+    outdated.current = false;
+    autosaveOff.current = false;
+  }, [designId]);
 
   // Load: design + room + catalog snapshot for every product in the scene.
   useEffect(() => {
@@ -103,7 +150,11 @@ export function EditorPage() {
           designZonesEnabled: design.data!.features?.designZones ?? false,
           designWallsEnabled: design.data!.features?.designWalls ?? false,
           designOpeningsEnabled: design.data!.features?.designOpenings ?? false,
+          designWallOpeningsEnabled: design.data!.features?.designWallOpenings ?? false,
           wallThicknessEnabled: design.data!.features?.wallThickness ?? false,
+          customStorageEnabled: design.data!.features?.customStorage ?? false,
+          wallTreatmentsEnabled: design.data!.features?.wallTreatments ?? false,
+          savedCamerasEnabled: design.data!.features?.savedCameras ?? false,
           ceilingExposure: design.data!.ceilingExposure ?? null,
           modularCatalog: modular?.catalog ?? null,
           ...(modular ? { modularVisibleProductIds: modular.visibleProductIds } : {}),
@@ -137,16 +188,25 @@ export function EditorPage() {
    * the server refused it with PLACEMENT_BLOCKED (task 59: only the manual save paths open the issues panel then).
    */
   const runSave = async (autosave = false, noNavigate = false): Promise<{ message: string | null; blocked: boolean }> => {
-    const s = useEditorStore.getState();
-    if (s.readOnly || !s.scene || !s.designId) return { message: t('common.error'), blocked: false };
+    const first = useEditorStore.getState();
+    // Task 68 (G1): the store holds another design than the route (a switch is in progress): never save, never PUT.
+    const notReady = () => ({ message: autosave ? null : t('editor.switch.notReady'), blocked: false });
+    if (first.designId !== null && first.designId !== routeIdRef.current) return notReady();
+    if (first.readOnly || !first.scene || !first.designId) return { message: t('common.error'), blocked: false };
     // A save bumps the design version: a same-key retry of a pending AI request would then meet VERSION_CONFLICT.
-    if (s.aiPhase === 'pending') return { message: null, blocked: false };
+    if (first.aiPhase === 'pending') return { message: null, blocked: false };
     if (save.isPending) return { message: t('editor.roomHeight.designSaveBusy'), blocked: false };
     // 61-H review 5: no autosave while a room save runs (its own design save comes first, through flushDesignSave).
-    if (autosave && (s.roomSavePending || s.autosaveHold > 0)) return { message: null, blocked: false };
+    if (autosave && (first.roomSavePending || first.autosaveHold > 0)) return { message: null, blocked: false };
     // CV3 (merge): after a too-large save, autosave stays off until a manual save succeeds (a pending autosave timer
     // is not cleared from here: doSave is read by an effect through doSaveRef, so it must not write the timer ref).
     if (autosave && autosaveOff.current) return { message: null, blocked: false };
+    // CV3-05a §5.1 (M6): never while dragging (a transient scene); a pending stepper chain is committed first.
+    if (saveSkipped(first)) return { message: null, blocked: false };
+    first.flushRunSteps();
+    const s = useEditorStore.getState();
+    if (saveSkipped(s) || !s.scene || !s.designId) return { message: null, blocked: false };
+    if (s.designId !== routeIdRef.current) return notReady();
     if (outdated.current) {
       const message = t('apiErrors.SCENE_CAPABILITY_REQUIRED');
       setSaveError(message);
@@ -162,21 +222,27 @@ export function EditorPage() {
     let demoted = false;
     for (;;) {
       const sent = useEditorStore.getState();
+      // Task 68 (G1/G2): repeated here because the loop continues after awaits; the request is made for the design the scene belongs to.
+      if (!sent.scene || !sent.designId || sent.designId !== routeIdRef.current) return notReady();
+      const startedFor = sent.designId;
       try {
         const result = await save.mutateAsync({
-          scene: sent.scene!,
+          scene: sent.scene,
           baseVersion: sent.version,
           name: sent.name,
           autosave,
+          designId: startedFor,
         });
-        sent.markSaved(result.version, result.scene, { scene: sent.scene!, name: sent.name });
+        sent.markSaved(result.version, result.scene, { scene: sent.scene, name: sent.name }, startedFor);
         // MOD-3 §3.1: refresh the modular catalogue for the scene the server now holds (a new group's system, its revisions).
-        void fetchModularCatalogueForScene(s.designId, result.scene).then((modular) => {
-          if (modular) useEditorStore.getState().setModularCatalogue(modular);
+        void fetchModularCatalogueForScene(startedFor, result.scene).then((modular) => {
+          if (modular && useEditorStore.getState().designId === startedFor) useEditorStore.getState().setModularCatalogue(modular);
         });
         autosaveOff.current = false;
         return { message: null, blocked: false };
       } catch (e) {
+        // Task 68: the request was made for `startedFor`; if the store holds another design now, its refusal is none of B's business.
+        if (useEditorStore.getState().designId !== startedFor) return { message: null, blocked: false };
         let blocked = false;
         // Cause-specific: only the ref whose target the refusal names, and each target once (the server names one target per refusal).
         if (isApiError(e) && e.code === 'SURFACE_PRODUCT_INVALID' && (e.field === 'FLOOR' || e.field === 'WALL') && !restored.has(e.field)
@@ -232,12 +298,16 @@ export function EditorPage() {
   /** Kaydet and Ctrl+S: a PLACEMENT_BLOCKED refusal also opens the issues panel (task 59). */
   const saveNow = async () => {
     const { blocked } = await runSave();
-    if (blocked && !useEditorStore.getState().readOnly) useEditorStore.getState().openSheet('issues');
+    // S1-02: not from presentation mode (Ctrl+S there saves; a panel would open behind the clean frame and show on exit).
+    if (blocked && !useEditorStore.getState().readOnly && !useEditorStore.getState().presenting) useEditorStore.getState().openSheet('issues');
   };
   // Task 61-H: the room form saves the open design before a room PATCH (the latest doSave, through a ref).
   const doSaveRef = useRef(doSave);
+  // Task 68: Ctrl+S goes through a ref too (its keydown effect has no deps, so it would keep the first render's design).
+  const saveNowRef = useRef(saveNow);
   useEffect(() => {
     doSaveRef.current = doSave;
+    saveNowRef.current = saveNow;
   });
   useEffect(() => {
     useEditorStore.setState({ flushDesignSave: () => doSaveRef.current() });
@@ -245,8 +315,8 @@ export function EditorPage() {
   }, []);
 
   // Autosave after idle (FR-DSN-11); also warn on unload when dirty (NFR-REL-02).
-  const dirty = useEditorStore((s) => s.dirty);
-  const lastChangeAt = useEditorStore((s) => s.lastChangeAt);
+  const dirty = useFrozenDuringRunDrag((s) => s.dirty);
+  const lastChangeAt = useFrozenDuringRunDrag((s) => s.lastChangeAt);
   const aiPhase = useEditorStore((s) => s.aiPhase);
   const roomSavePending = useEditorStore((s) => s.roomSavePending);
   const autosaveHold = useEditorStore((s) => s.autosaveHold > 0);
@@ -254,7 +324,7 @@ export function EditorPage() {
   useEffect(() => {
     if (timer.current) window.clearTimeout(timer.current);
     if (!store.readOnly && !outdated.current && !autosaveOff.current && dirty && lastChangeAt && !roomSavePending && !autosaveHold && aiPhase !== 'pending')
-      timer.current = window.setTimeout(() => void doSave(true), AUTOSAVE_IDLE_MS);
+      timer.current = window.setTimeout(() => void doSaveRef.current(true), AUTOSAVE_IDLE_MS);
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
@@ -272,10 +342,9 @@ export function EditorPage() {
   // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNow());
+    const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNowRef.current());
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // M9-4 P1c: the scan-to-editor matcher's proposal (inert unless VITE_ROOM_MATCH=1 and the server answers).
@@ -288,6 +357,26 @@ export function EditorPage() {
     hasScan: (room.data?.document.capturedObjects.length ?? 0) > 0 || room.data?.document.source === 'CAPTURE',
     save: async () => (await runSave(false, true)).message,
   });
+
+  // S7-04 (Işık-4): imperatively track scene signature for bake invalidation & undo-to-cached-bake.
+  useBakeInvalidation(loaded);
+
+  // S7-03 (Işık-3): hydrate cached lightmap bakes for the active design and clean up on unmount or design switch.
+  useEffect(() => {
+    if (!loaded || !designId) return;
+    let active = true;
+    void listDesignBakes(designId)
+      .then((res) => {
+        if (active) useBakeStore.getState().hydrate(res.bakes, res.limits);
+      })
+      .catch(() => {
+        // Non-blocking: editor stays usable even if bakes list fails to load
+      });
+    return () => {
+      active = false;
+      useBakeStore.getState().reset();
+    };
+  }, [loaded, designId]);
 
   if (design.isError || room.isError || loadError)
     return (
@@ -302,7 +391,7 @@ export function EditorPage() {
         saving={save.isPending}
         onSave={saveNow}
         saveError={saveError}
-        placeNotice={placeNotice}
+        placeNotice={chatPlacementNotice ?? placeNotice}
         spotsNotice={spotsAdded > 0 && liveSpots > 0 ? <DefaultSpotsNotice count={spotsAdded} onDismiss={dismissSpots} /> : null}
         onShare={() => setShareOpen(true)}
       />
@@ -317,7 +406,8 @@ export function EditorPage() {
           image
         />
       )}
-      <ToastViewport />
+      {!presenting && <BakeProgressHud />}
+      {!presenting && <ToastViewport />}
     </>
   );
 }

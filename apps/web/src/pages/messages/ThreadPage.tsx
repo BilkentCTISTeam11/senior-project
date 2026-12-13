@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router';
 import { api, isApiError } from '../../api/client';
 import { formatPrice } from '../../catalog/catalog.api';
 import { cn } from '../../lib/cn';
+import { SurfaceLink } from '../../surface/crossSurface';
 import {
   type DesignSnapshot,
   REPORT_REASONS,
@@ -15,6 +16,7 @@ import {
   useThread,
 } from '../../messaging/messaging.api';
 import { useQuery } from '@tanstack/react-query';
+import { CheckoutSafetyNotice } from '../../messaging/CheckoutSafetyNotice';
 import { useOptionalVendorAccess } from '../../vendor/access';
 
 /**
@@ -85,12 +87,14 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{counterpart}</h2>
           {th.product && (
-            <Link
+            // In the vendor inbox on the partner host, the product page is on the consumer host (P5).
+            <SurfaceLink
+              surface="consumer"
               to={`/p/${th.product.slug}`}
               className="block truncate text-xs text-ink-500 hover:underline"
             >
               {th.product.name}
-            </Link>
+            </SurfaceLink>
           )}
         </div>
         <button
@@ -137,6 +141,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
       </div>
 
       <form onSubmit={send} className="space-y-2 border-t border-ink-200 p-3 md:p-4">
+        {scope === 'user' && !readOnly && <CheckoutSafetyNotice />}
         {attachDesignId && (
           <p className="text-xs text-ink-700">
             <Paperclip className="mr-1 inline size-3.5" aria-hidden />

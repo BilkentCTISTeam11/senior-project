@@ -28,6 +28,11 @@ it('marks a vendor skipped on a mid-loop 409 INQUIRY_DISABLED, never retries it,
   expect(open).toHaveBeenCalledTimes(3);
   expect(again).toEqual(results);
 });
+it.each(['VENDOR_DISPLAY_ONLY', 'PRODUCT_DISPLAY_ONLY'])('S5: a mid-loop 409 %s is skipped like INQUIRY_DISABLED and never retried', async (code) => {
+  const open = jest.fn().mockRejectedValueOnce(new ApiError(409, code, 'display')).mockResolvedValueOnce({ thread: { id: 'two' } });
+  const results = await sendDesignInquiries(['abo', 'b'], 'Question', 'design', [], open, jest.fn());
+  expect(results).toEqual([{ vendorId: 'abo', skipped: true, permanent: true }, { vendorId: 'b', threadId: 'two' }]);
+});
 it('waits for each vendor before starting the next', async () => {
   let resolve!: (detail: ThreadDetail) => void;
   const open = jest.fn().mockImplementationOnce(() => new Promise<ThreadDetail>((done) => { resolve = done; })).mockResolvedValue({ thread: { id: 'two' } });

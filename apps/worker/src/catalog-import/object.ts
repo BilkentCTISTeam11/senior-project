@@ -107,6 +107,7 @@ import {
 } from './rollback.js';
 import type { ObjectStore } from './target.js';
 import { headObject, uploadObjects, type ConditionalMode } from './upload.js';
+import { flagTestListing } from './test-listing.js';
 
 /** Repository paths of the reviewed generator and its params (relative to `--repo`). */
 export const GENERATOR_DIR = 'tools/catalog-cv216/blender';
@@ -1211,6 +1212,7 @@ export async function insertObjectRecord(
     is_bundle: false,
     updated_at: SQL_NOW,
   });
+  await flagTestListing(client, ids.productId, r.nameTr);
   // CV2-04g: a recessed record also writes its recess metadata (metres; shape CIRCLE) through the sibling contract; every other record
   // keeps the base `assets_3d` columns, so the c1 wave writes exactly what it wrote before.
   await insert(

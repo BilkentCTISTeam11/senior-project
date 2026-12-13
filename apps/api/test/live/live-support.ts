@@ -1,3 +1,5 @@
+import { MemoryBudgetStore } from '../../src/ai/ai-budget-memory-store';
+import { AiBudgetReservations } from '../../src/ai/ai-budget-reservations';
 import type { AiLease, AiLeaseStore } from '../../src/ai/ai-lease.service';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
 import type { AiCallRecord, AiFeature, AiOperationUsage, AiSpendScope } from '../../src/ai/ai.types';
@@ -12,6 +14,8 @@ export class MemoryLeaseStore implements AiLeaseStore {
   async close(): Promise<void> { this.held.clear(); }
 }
 export type { AiLease };
+/** In-memory budget reservations: the live tests need no Redis either (one process, which is all a live run is). */
+export const memoryBudgets = (): AiBudgetReservations => new AiBudgetReservations(new MemoryBudgetStore());
 
 /**
  * Stand-in for `AiUsageService` in live runs: keeps the ledger rows in memory (so `operationUsage` and the pipeline's cost cap

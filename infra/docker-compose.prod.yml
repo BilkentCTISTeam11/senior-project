@@ -251,6 +251,10 @@ services:
       BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
       BLENDER_SOCKET_PATH: /run/keyif-blender/blender.sock
       BLENDER_THREADS: '2'
+      # Cycles renders on the host GPU when enough VRAM is free, else on the CPU (apps/worker/src/blender/gpu.ts).
+      # "off": the render scripts run exactly as before. The device itself is given to the `blender` service below.
+      BLENDER_GPU: ${BLENDER_GPU:-auto}
+      BLENDER_GPU_MIN_FREE_MB: ${BLENDER_GPU_MIN_FREE_MB:-2048}
       WORKER_TMP_DIR: /work
     command: ['node', '/app/worker/dist/main.js']
     volumes:
@@ -284,6 +288,12 @@ services:
       # the worker's socket. Blender itself never sees it. The worker gets the same value.
       BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
     network_mode: none
+    # The host's NVIDIA GPU through CDI (NVIDIA Container Toolkit; works without restarting Docker). It adds the GPU
+    # device nodes and driver libraries (CUDA, OptiX, NVML) to this sandbox and nothing else: still no network, no
+    # capabilities, a read-only root. Whether a job uses it is the worker's BLENDER_GPU. On a host without the toolkit,
+    # set BLENDER_GPU_DEVICE=/dev/null (an inert device) and BLENDER_GPU=off.
+    devices:
+      - ${BLENDER_GPU_DEVICE:-nvidia.com/gpu=all}
     read_only: true
     tmpfs:
       # Job files live here (it counts against the memory limit).

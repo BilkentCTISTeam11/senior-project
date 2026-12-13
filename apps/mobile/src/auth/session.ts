@@ -6,6 +6,7 @@ import { API_URL } from '../config';
 import { queryClient } from '../api/queryClient';
 import { tokenStorage } from './tokenStorage';
 import { fetchWithoutNativeCacheBuster } from '../api/nativeFetch';
+import { bindDeviceKey, deviceMarker, deviceSignatureFor, forgetDeviceKey, loadDeviceMarker, retryPendingBind } from './deviceKey';
 
 export interface Principal {
   id: string;
@@ -41,6 +42,7 @@ let transientRefreshFailure = false;
 let latestRefreshToken: string | null = null;
 let pendingPair: { pair: TokenPair; issuedAt: number } | null = null;
 let retryStoredSession = false;
+let lastAdoptedAt = 0;
 /** `deleted`: the server said ACCOUNT_DELETED (the only signal that lets the phone wipe local data). */
 export type SessionEndReason = 'expired' | 'suspended' | 'deleted';
 const expiredListeners = new Set<(reason: SessionEndReason) => void>();
@@ -128,6 +130,8 @@ async function clearSession(emitExpired: boolean, set: (state: Partial<SessionSt
   retryStoredSession = false;
   set({ status: 'guest', accessToken: null, accessExpiresAt: null, principal: null });
   queryClient.clear();
+  // M5: the session's device key ends with it (a no-op without the native module).
+  void forgetDeviceKey();
   if (emitExpired && !expiredEmitted) {
     expiredEmitted = true;
     expiredListeners.forEach((listener) => listener(reason));
@@ -163,6 +167,8 @@ async function prepareFirstInstall() {
   latestRefreshToken = null;
   pendingPair = null;
   await tokenStorage.clear();
+  // M5: the iOS keychain survives a reinstall; a key from the previous install must not sign for a new one.
+  await forgetDeviceKey();
   await AsyncStorage.setItem(installedKey, '1');
 }
 
@@ -173,6 +179,7 @@ export const useSession = create<SessionState>((set, get) => ({
     if (!bootstrapFlight) bootstrapFlight = (async () => {
       try {
         await prepareFirstInstall();
+        await loadDeviceMarker();
         const stored = await readLatestToken();
         if (stored) await get().refresh();
         else set({ status: 'guest' });
@@ -203,8 +210,12 @@ export const useSession = create<SessionState>((set, get) => ({
     cancelRefreshTimer();
     latestRefreshToken = pair.refreshToken;
     pendingPair = { pair, issuedAt: Date.now() };
+    // M5: set before the status flips, so the app lock sees this as a fresh sign-in.
+    lastAdoptedAt = Date.now();
     const expiresAt = await persistPending(set, false);
     if (expiresAt !== undefined) scheduleRefresh(expiresAt);
+    // M5: a new session binds a fresh device key (best effort, in the background; the same session keeps its key).
+    void bindDeviceKey(pair.accessToken);
   },
   logout: () => {
     if (!logoutFlight) {
@@ -258,7 +269,12 @@ export const useSession = create<SessionState>((set, get) => ({
           return state.accessToken;
         }
         version = sessionVersion;
-        const pair = await postAuth<TokenPair>('refresh', { refreshToken: token });
+        // M5: a bind that did not reach the server is retried while the access token works; a bound key signs the refresh.
+        if (deviceMarker()?.state === 'pending') await retryPendingBind(state.accessToken);
+        const signing = deviceSignatureFor(token);
+        const deviceSignature = signing === undefined ? undefined : await signing;
+        if (version !== sessionVersion) return null;
+        const pair = await postAuth<TokenPair>('refresh', deviceSignature ? { refreshToken: token, deviceSignature } : { refreshToken: token });
         if (version !== sessionVersion) return null;
         // Rotation is destructive on the server: persist its replacement before exposing access.
         latestRefreshToken = pair.refreshToken;
@@ -308,6 +324,8 @@ export function handleAppStateChange(state: string) {
 AppState.addEventListener('change', handleAppStateChange);
 
 export const getSessionVersion = () => sessionVersion;
+/** M5: when tokens from a sign-in, registration or password change were last adopted (the app lock skips a fresh sign-in). */
+export const getLastAdoptedAt = () => lastAdoptedAt;
 
 export async function signOutSuspended(version: number) {
   if (version !== sessionVersion || loggingOut || useSession.getState().status !== 'authenticated') return;

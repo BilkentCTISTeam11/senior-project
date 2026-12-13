@@ -2,11 +2,13 @@ import {
   ConfigLineCarcassDefaultsSchema,
   ConfigLineOptionsSchema,
   ConfigModuleTypeSchema,
-  ConfigRevisionPayloadSchema,
+  configPayloadVersionFor,
+  configRevisionPayloadSchemaFor,
+  lineKindOfModuleType,
   type ConfigLineCarcassDefaults,
   type ConfigLineOptions,
   type ConfigModuleType,
-  type ConfigRevisionPayload,
+  type ConfigRevisionPayloadAny,
 } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { Refusal } from '../../bootstrap/refusal';
@@ -14,6 +16,8 @@ import { CONFIG_LINE_KINDS } from '../config-lines.dto';
 // CV3-02 §11: the frozen line data lives in the shared package (the engine tests read the same file). It is required at
 // run time from the installed package (`files: ["dist", "data"]`), so the compiled `dist` entry carries no copy of it.
 import RENODA_STANDARD_LINE_V1 from '@keyif/catalog-manifest/data/renoda-standard-line.v1.json';
+// CV3-09f §8: the Renoda Dolap storage line (payload version 2 for the three carcass types).
+import RENODA_STORAGE_LINE_V1 from '@keyif/catalog-manifest/data/renoda-storage-line.v1.json';
 
 /** A template's revision payload as the data file holds it: slots name appliance categories by slug, not by id. */
 const RawSlotSchema = z.object({ key: z.string().min(1), kind: z.string().min(1), acceptsCategorySlugs: z.array(z.string().min(1)).min(1) }).strict();
@@ -63,12 +67,13 @@ export interface SeedLineData {
 }
 
 /**
- * The payload with every slot's category slugs replaced by ids (`idOf`), parsed with the revision schema exactly as the
- * service stores it, so two equal payloads compare equal as stable JSON.
+ * The payload with every slot's category slugs replaced by ids (`idOf`), parsed with the revision schema of the module type's
+ * payload version (1 for kitchen, 2 for the storage carcass types) exactly as the service stores it, so two equal payloads
+ * compare equal as stable JSON.
  */
-export function resolvePayload(template: SeedTemplate, idOf: (slug: string) => string): ConfigRevisionPayload {
+export function resolvePayload(template: SeedTemplate, idOf: (slug: string) => string): ConfigRevisionPayloadAny {
   const { slots, ...rest } = template.rawPayload;
-  return ConfigRevisionPayloadSchema.parse({
+  return configRevisionPayloadSchemaFor(configPayloadVersionFor(template.moduleType))!.parse({
     ...rest,
     ...(slots ? { slots: slots.map((s) => ({ key: s.key, kind: s.kind, acceptsCategoryIds: s.acceptsCategorySlugs.map(idOf) })) } : {}),
   });
@@ -97,6 +102,9 @@ export function parseLineData(value: unknown): SeedLineData {
     templates: raw.templates.map((t) => ({ ...t, rawPayload: t.payload as SeedTemplate['rawPayload'] })),
   };
   for (const t of data.templates) {
+    // A line holds the module types of its kind only (the category leaf follows the line kind, CV3-09 R4).
+    if (lineKindOfModuleType(t.moduleType) !== data.line.kind)
+      throw new Refusal(`line data: template "${t.seedKey}" is ${t.moduleType}, which does not belong to a ${data.line.kind} line`);
     try {
       resolvePayload(t, (slug) => `slug:${slug}`);
     } catch (error) {
@@ -109,3 +117,15 @@ export function parseLineData(value: unknown): SeedLineData {
 
 /** The frozen Renoda standard line, version 1 (CV3-02 §11). */
 export const loadRenodaStandardLine = (): SeedLineData => parseLineData(RENODA_STANDARD_LINE_V1);
+
+/** The frozen Renoda Dolap storage line, version 1 (CV3-09f §8). */
+export const loadRenodaStorageLine = (): SeedLineData => parseLineData(RENODA_STORAGE_LINE_V1);
+
+/** The lines the seed CLI knows (`--line <slug>`); the kitchen line is the default. */
+export const SEED_LINES = {
+  'renoda-standart': loadRenodaStandardLine,
+  'renoda-dolap': loadRenodaStorageLine,
+} as const satisfies Record<string, () => SeedLineData>;
+export type SeedLineSlug = keyof typeof SEED_LINES;
+export const DEFAULT_SEED_LINE: SeedLineSlug = 'renoda-standart';
+export const isSeedLineSlug = (slug: string): slug is SeedLineSlug => Object.hasOwn(SEED_LINES, slug);

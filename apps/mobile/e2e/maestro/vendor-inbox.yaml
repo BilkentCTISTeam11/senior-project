@@ -1,4 +1,4 @@
-# Seeded approved store. Run with -e REPLY_BODY="Unique vendor reply".
+# Seeded approved store. Run with -e REPLY_BODY="Unique vendor reply" -e VENDOR_PASSWORD="$SEED_VENDOR_PASSWORD".
 appId: com.keyif.app
 ---
 - launchApp:
@@ -36,7 +36,7 @@ appId: com.keyif.app
 - inputText: "mera-form@vendor.keyif.local"
 - tapOn:
     id: "login-password"
-- inputText: "vendor12345"
+- inputText: ${VENDOR_PASSWORD}
 - pressKey: Enter
 - extendedWaitUntil:
     visible: "Not Now|Şimdi Değil|Overview|Genel bakış"

@@ -47,7 +47,40 @@ export type OpenTracerResult =
   | { ok: true; tracer: TracerApi }
   | { ok: false; reason: Extract<RenderCapabilityReason, 'NO_WEBGPU' | 'NO_ADAPTER' | 'DEVICE_FAILED' | 'BACKEND_FALLBACK'>; detail?: string };
 
+/** S7-03 (Işık-3): UV2 lightmap bake tracer interface (implemented inside `renderTracer.ts`, single WebGPU chunk). */
+export interface BakeAtlasTextures {
+  width: number;
+  height: number;
+  posData: Float32Array;
+  normData: Float32Array;
+  oidnNormalData: Float32Array;
+  albedoData: Float32Array;
+}
+
+export interface BakeTracerApi {
+  readonly limits: readonly LimitRow[];
+  /** Builds the scene BVH once and binds the initial UV2 atlas camera. */
+  build(scene: Scene, atlas: BakeAtlasTextures): void;
+  /** Switches UV2 atlas target (e.g. shell -> items) without rebuilding the scene BVH. */
+  setAtlas(atlas: BakeAtlasTextures): void;
+  /** Updates scene lights (e.g. Day -> Night) on the existing BVH and resets accumulation. */
+  updateLights(): void;
+  sample(): Promise<void>;
+  counts(): Promise<SampleCounts>;
+  readHdr(): Promise<Float32Array>;
+  /** Calls `OIDNDenoiser.denoise(target, oidnAlbedoTex, oidnNormalTex)` directly with UV2 guides (B-1). */
+  denoise(options: { signal: AbortSignal; timeoutMs: number }): Promise<Float32Array>;
+  onFault(listener: (fault: TracerFault) => void): void;
+  dispose(): Promise<void>;
+}
+
+export type OpenBakeTracerResult =
+  | { ok: true; tracer: BakeTracerApi }
+  | { ok: false; reason: Extract<RenderCapabilityReason, 'NO_WEBGPU' | 'NO_ADAPTER' | 'DEVICE_FAILED' | 'BACKEND_FALLBACK'>; detail?: string };
+
 export interface RenderTracerModule {
   /** Creates our own device (limits requested), a WebGPU renderer on it (the backend is verified, never a silent WebGL2 fallback) and the tracer. */
   openTracer(options: { width: number; height: number }): Promise<OpenTracerResult>;
+  /** S7-03 (Işık-3): opens the WebGPU lightmap baker sharing the exact same WebGPU chunk. */
+  openBakeTracer?(options: { width: number; height: number }): Promise<OpenBakeTracerResult>;
 }

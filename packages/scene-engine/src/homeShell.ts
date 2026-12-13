@@ -3,6 +3,7 @@ import { spaceToHome, type Vec2 } from '@keyif/scene-schema';
 import { WALL_THICKNESS, mergeMeshData, type MeshData } from './extrude';
 import { isDollhouseDrawable, type DollhouseInput, type DollhouseRoomGeometry, type DollhouseSpace } from './homeDollhouse';
 import { homeStairs, type HomeStair } from './homeStairs';
+import { GARDEN_PLATE_LIFT, isGardenSpace, isOutdoorSpace } from './outdoorSpaces';
 import { offsetPolygon } from './offset';
 import {
   closeWithGaps,
@@ -32,8 +33,8 @@ import { sharedBodyMesh } from './sharedWallsView';
  * - `topUps`: faces closing the slit between a lower wall's top and the cap bottom on boundary edges;
  * - `windows` / `doors`: dark rectangles on outline walls, `SHELL_OPENING_PROUD` proud of the wall face;
  * - `outdoor`: slab and 1.10 m parapet of OUTDOOR spaces, which are not part of the outline.
- * Outdoor spaces are those with `kind === 'OUTDOOR'` or `roomType === 'OUTDOOR'` (the only enum values the schema and
- * Prisma have; there is no balcony / terrace room type).
+ * Outdoor spaces: see `outdoorSpaces.ts` (`kind` OUTDOOR or `roomType` OUTDOOR / TERRACE / GARDEN). A GARDEN is drawn as a flat
+ * plate on the ground (no slab edge, no parapet), never as a slab with a parapet.
  */
 export const SHELL_CLOSE = 0.15;
 /** Added to the closing distance so a gap of exactly `2 * SHELL_CLOSE` (wings 0.5 m apart leave 0.3 m between their walls) closes reliably. */
@@ -45,7 +46,7 @@ export const SHELL_OPENING_PROUD = 0.01;
 /** The upper outline is shrunk by this much before it is cut from the cap below, so the cap tucks under the upper walls. */
 const UPPER_OVERLAP = 0.05;
 /** Above this the room counts as reaching into the next level (double height, split stair halls). */
-const TALL_MARGIN = 0.05;
+export const TALL_MARGIN = 0.05;
 const GROUND_MARGIN = 3;
 /**
  * Cap top faces sit this much above the wall tops they meet and the cap's edge faces this much outside the walls' outer
@@ -56,8 +57,9 @@ export const SHELL_CAP_LIFT = 0.003;
 /** Rooms with a footprint under this (m2) are left out of the shell (zero-area or collinear polygons). */
 const MIN_ROOM_AREA = 1e-4;
 
+export { isGardenSpace, isOutdoorSpace, GARDEN_PLATE_LIFT } from './outdoorSpaces';
+
 const finite = (n: number) => Number.isFinite(n);
-export const isOutdoorSpace = (s: { kind: string; roomType: string | null }): boolean => s.kind === 'OUTDOOR' || s.roomType === 'OUTDOOR';
 
 /** Dev-only diagnostic for the fallbacks that keep the shell drawable. */
 function shellWarn(msg: string, err?: unknown): void {
@@ -69,7 +71,7 @@ function shellWarn(msg: string, err?: unknown): void {
 
 type V3 = [number, number, number];
 
-interface RoomInfo {
+export interface RoomInfo {
   space: DollhouseSpace;
   /** Floor polygon in the home frame, counter-clockwise; index i = wall i of `wallsOf(ensureCounterClockwise(polygon))`. */
   poly: Vec2[];
@@ -80,7 +82,7 @@ interface RoomInfo {
   outdoor: boolean;
 }
 
-function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
+export function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
   const ccw = ensureCounterClockwise(s.room.floorPolygon.map((p) => [p[0], p[1]] as Vec2));
   const poly = ccw.map((p) => {
     const h = spaceToHome(s, levelElevation, p);
@@ -91,7 +93,7 @@ function roomInfo(s: DollhouseSpace, levelElevation: number): RoomInfo {
 }
 
 /** A zero-area or collinear footprint cannot carry a wall ring; the shell leaves such rooms out. */
-const hasFootprint = (r: RoomInfo): boolean => Math.abs(signedArea(r.poly)) > MIN_ROOM_AREA;
+export const hasFootprint = (r: RoomInfo): boolean => Math.abs(signedArea(r.poly)) > MIN_ROOM_AREA;
 
 export interface LevelOutline {
   /** Union of the grown room polygons (or the grown polygons as they are, possibly overlapping, when even that union failed). */
@@ -330,7 +332,7 @@ const outwardOf = (a: Vec2, b: Vec2): Vec2 => {
   return [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
 };
 /** The lower median: an actual floor height of the level, never the mean of two. */
-const lowerMedian = (v: number[]): number => [...v].sort((x, y) => x - y)[(v.length - 1) >> 1]!;
+export const lowerMedian = (v: number[]): number => [...v].sort((x, y) => x - y)[(v.length - 1) >> 1]!;
 
 // ───────────────────────────── the shell ─────────────────────────────
 
@@ -423,6 +425,9 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
   }
 
   const hasShell = (w: Work) => w.indoor.length > 0 && w.out.closed.length > 0;
+  // P3-2m: the ground the garden plates lie on (a hair above the ground plate of the lowest closed level); null without a shell (the garden's own floor).
+  const shellBases = work.filter(hasShell).map((w) => w.baseY);
+  const groundPlateY = shellBases.length > 0 ? Math.min(...shellBases) - 0.01 + GARDEN_PLATE_LIFT : null;
   const stairs = options.stairs ?? safeStairs(input);
   const levels: HomeShellLevel[] = [];
 
@@ -521,7 +526,7 @@ export function homeShellMeshes(input: DollhouseInput, options: HomeShellOptions
       }
     }
 
-    for (const r of w.outdoors) addOutdoor(outdoor, r, closedEdges);
+    for (const r of w.outdoors) addOutdoor(outdoor, r, closedEdges, groundPlateY);
 
     levels.push({
       levelId: w.level.id,
@@ -689,9 +694,14 @@ function addOpenings(r: RoomInfo, i: number, g0: Vec2, g1: Vec2, out: Vec2, inte
  * wall thickness thick and stands inside the slab edge (its outer face is the slab's edge plane, so it never overhangs the
  * slab); where it ends in the open it is closed by an end face.
  */
-function addOutdoor(b: Builder, r: RoomInfo, closedEdges: readonly Edge[]): void {
+function addOutdoor(b: Builder, r: RoomInfo, closedEdges: readonly Edge[], groundPlateY: number | null): void {
   const poly = r.poly;
   const n = poly.length;
+  if (isGardenSpace(r.space)) {
+    // P3-2m: a garden is a flat plate on the ground: no slab edge, no parapet (it does not cantilever and nothing guards it).
+    b.plane([[poly]], groundPlateY ?? r.y0 + GARDEN_PLATE_LIFT, true);
+    return;
+  }
   b.plane([[poly]], r.y0, true);
   const pTop = r.y0 + SHELL_PARAPET_HEIGHT;
   // The inner face of the parapet at the polygon's vertices: the polygon shrunk by the wall thickness (mitred).

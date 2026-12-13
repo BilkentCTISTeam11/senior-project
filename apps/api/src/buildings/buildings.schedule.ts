@@ -1,20 +1,18 @@
-import { RoomStructureSchema, Vec2Schema, type RoomStructure, type Vec2 } from '@keyif/scene-schema';
-import { areaGroupOf, commaNumber, NET_AREA_LABEL, PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE, polygonArea, roomNetArea } from '@keyif/scene-engine';
-import { z } from 'zod';
+import { commaNumber, NET_AREA_LABEL, PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE, type RoomSummary } from '@keyif/scene-engine';
+import type { HomeAreaEntry } from './buildings.areas';
 
 /**
- * P3-8a §6 unit schedule, computed server-side from slim data: the rooms' `floor_polygon` and the `structures` slice of the
- * document (never a whole room document). Per room it is P3-8c's "taramadan net alan": the polygon area minus the interior
- * walls and columns standing inside it (`roomNetArea`), counted for placed rooms only.
- *
- * `areaBasis` says what this is and is not: it is the per-room scan net area WITHOUT the two adjustments `homeAreaTable`
- * makes on top (a stair's void above a stair is not taken off the upper room, and a room lying wholly inside another counted
- * room is not left out), because both need every room of the home in the home frame. Such a unit can read a little high.
+ * P3-8a §6 unit schedule (Rev 3 R3-4): computed server-side from the home's own area table (`homeAreaTable` on a slim per-home input,
+ * cached per `(homeId, home.updatedAt)`, see `buildings.areas.ts`), never from room documents in the response. Per unit the net area is
+ * the home table's total and the open area its OUTDOOR subtotal, so overlapping rooms are counted once and the stair and gallery voids
+ * are off the upper room, exactly as in the home's own table. Per-level buckets sum the rows' counted areas by home level through the
+ * unit's mapping. Overlap BETWEEN units is a placement warning (`buildingChecks`), never an area deduction.
  */
-export const SCHEDULE_AREA_BASIS = 'SCAN_NET_PER_ROOM' as const;
+export const SCHEDULE_AREA_BASIS = 'HOME_AREA_TABLE' as const;
 export const SCHEDULE_AREA_BASIS_NOTE =
-  'Oda başına taramadan net alan (çokgen alanı eksi odanın içindeki iç duvar ve kolon izleri). ' +
-  'Alan tablosundaki merdiven boşluğu düşümü ve iç içe oda ayıklaması uygulanmaz; bu yüzden değer biraz yüksek olabilir.';
+  'Her bağımsız bölümün alanı evin kendi alan tablosuyla aynı kurallarla hesaplanır: taramadan net alan (çokgen alanı eksi odanın içindeki iç duvar ve kolon izleri), ' +
+  'üst üste binen odalar bir kez sayılır, merdiven ve çift yükseklik boşlukları üst katta düşülür. ' +
+  'Bağımsız bölümler arasındaki üst üste binme alandan düşülmez; yerleşim uyarısı olarak gösterilir.';
 export const SCHEDULE_COMMON_NOTE = 'Ortak alanlar dahil değildir.';
 
 export const UNIT_KIND_LABEL: Readonly<Record<string, string>> = {
@@ -33,21 +31,9 @@ export interface ScheduleUnitIn {
   unitNo: string | null;
   bbNo: string | null;
   deedGrossArea: number | null;
-  /** The home is soft-deleted: no rooms are read, the row says "kaldırıldı". */
+  /** The home is soft-deleted: no area is read, the row says "kaldırıldı". */
   removed: boolean;
   mappings: readonly { homeLevelId: string; buildingLevelId: string }[];
-}
-/** One live room of a live unit home, as the slim query returns it. */
-export interface ScheduleRoomIn {
-  homeId: string;
-  /** The home level of the room's space. */
-  levelId: string;
-  spaceKind: string;
-  roomType: string | null;
-  placed: boolean;
-  floorPolygon: unknown;
-  /** `document->'structures'`, or null when the room has none. */
-  structures: unknown;
 }
 
 export interface ScheduleRow {
@@ -60,13 +46,17 @@ export interface ScheduleRow {
   kindLabel: string;
   levelIds: string[];
   levelNames: string[];
-  /** m², iç mekân + merdiven ve sirkülasyon of the placed rooms, rounded to 0.01. */
+  /** m², the home area table's total (iç mekân + merdiven ve sirkülasyon), rounded to 0.01. */
   netArea: number;
-  /** m², OUTDOOR spaces. */
+  /** m², the home area table's OUTDOOR subtotal. */
   openArea: number;
+  /** P3-2m: m², the home's garden subtotal; outside `netArea` and `openArea` and every level total. Present only when the unit has a garden. */
+  gardenArea?: number;
   deedGrossArea: number | null;
   roomCount: number;
   unplacedRooms: number;
+  /** The "3+1" hint from the room types (an estimate: shown as "3+1 (tahmini)", never a deed field); null when there is no room and no salon. */
+  roomSummary: RoomSummary | null;
   removed: boolean;
   notes: string[];
 }
@@ -86,6 +76,8 @@ export interface Schedule {
     removedCount: number;
     netArea: number;
     openArea: number;
+    /** P3-2m: the sum of the units' garden areas, outside every other total; present only when there is one. */
+    gardenArea?: number;
     perLevel: ScheduleLevelTotal[];
     /** Rooms on a home level with no building level: in the unit rows and the building total, in no level total. */
     unmapped: { netArea: number; openArea: number };
@@ -96,27 +88,6 @@ export interface Schedule {
 }
 
 const cm2 = (v: number) => Math.round(v * 100) / 100;
-const PolygonSchema = z.array(Vec2Schema).min(3);
-
-/** The net area of one room, m² (rounded); null when it has no usable polygon. A malformed structure is skipped, never fatal. */
-export function roomScheduleArea(floorPolygon: unknown, structures: unknown): number | null {
-  const parsed = PolygonSchema.safeParse(floorPolygon);
-  if (!parsed.success) return null;
-  const poly: Vec2[] = parsed.data;
-  const area = polygonArea(poly);
-  let list: RoomStructure[] = [];
-  if (Array.isArray(structures)) {
-    list = structures.flatMap((s) => {
-      const r = RoomStructureSchema.safeParse(s);
-      return r.success ? [r.data] : [];
-    });
-  }
-  try {
-    return cm2(roomNetArea(poly, list, area));
-  } catch {
-    return cm2(area);
-  }
-}
 
 const collator = new Intl.Collator('tr', { numeric: true });
 
@@ -124,38 +95,43 @@ export function buildSchedule(input: {
   blockName: string | null;
   levels: readonly ScheduleLevelIn[];
   units: readonly ScheduleUnitIn[];
-  rooms: readonly ScheduleRoomIn[];
+  /** The cached area entry per live unit home (`HomeAreaEntry`); a missing entry reads as "not computed". */
+  areas: ReadonlyMap<string, HomeAreaEntry>;
 }): Schedule {
   const levelById = new Map(input.levels.map((l) => [l.id, l]));
   const perLevel = new Map<string, { net: number; open: number }>(input.levels.map((l) => [l.id, { net: 0, open: 0 }]));
   const unmapped = { net: 0, open: 0 };
-  const roomsByHome = new Map<string, ScheduleRoomIn[]>();
-  for (const r of input.rooms) (roomsByHome.get(r.homeId) ?? roomsByHome.set(r.homeId, []).get(r.homeId)!).push(r);
 
   const rows: ScheduleRow[] = input.units.map((u) => {
     const notes: string[] = [];
     const mapOf = new Map(u.mappings.map((m) => [m.homeLevelId, m.buildingLevelId]));
-    let net = 0;
-    let open = 0;
+    const entry = u.removed ? undefined : input.areas.get(u.homeId);
     let unplaced = 0;
     let unmappedRooms = 0;
     let unreadable = 0;
-    const rooms = u.removed ? [] : roomsByHome.get(u.homeId) ?? [];
-    for (const room of rooms) {
+    let overlap = 0;
+    let voids = 0;
+    let garden = 0;
+    for (const room of entry?.rows ?? []) {
+      if (room.invalid) {
+        unreadable++;
+        continue;
+      }
       if (!room.placed) {
         unplaced++;
         continue;
       }
-      const area = roomScheduleArea(room.floorPolygon, room.structures);
-      if (area === null) {
-        unreadable++;
+      // P3-2m: a garden is a yard piece: its own subtotal, in no net, open or level bucket.
+      if (room.group === 'GARDEN') {
+        garden += room.countedArea;
         continue;
       }
-      const open_ = areaGroupOf(room.spaceKind, room.roomType) === 'OUTDOOR';
-      if (open_) open += area;
-      else net += area;
+      overlap += room.netArea - room.countedArea;
+      voids += room.stairVoid + room.galleryVoid;
+      const open_ = room.group === 'OUTDOOR';
       const levelId = mapOf.get(room.levelId);
       const bucket = levelId ? perLevel.get(levelId) : undefined;
+      const area = room.countedArea;
       if (bucket) {
         if (open_) bucket.open += area;
         else bucket.net += area;
@@ -170,9 +146,12 @@ export function buildSchedule(input: {
       .sort((a, b) => levelById.get(a)!.sortOrder - levelById.get(b)!.sortOrder);
     if (u.removed) notes.push('kaldırıldı');
     if (!u.removed && u.mappings.length === 0) notes.push('kat eşlemesi yok');
+    if (!u.removed && !entry) notes.push('alan hesaplanamadı');
     if (unmappedRooms > 0) notes.push(`${unmappedRooms} oda eşlenmemiş katta`);
     if (unplaced > 0) notes.push(`${unplaced} oda yerleştirilmemiş, hesaba katılmadı`);
     if (unreadable > 0) notes.push(`${unreadable} odanın alanı okunamadı`);
+    if (cm2(overlap) > 0) notes.push(`üst üste binen oda alanı bir kez sayıldı (${commaNumber(cm2(overlap))} m²)`);
+    if (cm2(voids) > 0) notes.push(`merdiven ve çift yükseklik boşluğu düşüldü (${commaNumber(cm2(voids))} m²)`);
     return {
       homeId: u.homeId,
       blockName: input.blockName,
@@ -183,11 +162,13 @@ export function buildSchedule(input: {
       kindLabel: UNIT_KIND_LABEL[u.kind] ?? 'Diğer',
       levelIds,
       levelNames: levelIds.map((id) => levelById.get(id)!.name),
-      netArea: cm2(net),
-      openArea: cm2(open),
+      netArea: entry?.net ?? 0,
+      openArea: entry?.open ?? 0,
+      ...(cm2(garden) > 0 ? { gardenArea: cm2(garden) } : {}),
       deedGrossArea: u.deedGrossArea,
-      roomCount: rooms.length,
+      roomCount: entry?.roomCount ?? 0,
       unplacedRooms: unplaced,
+      roomSummary: entry?.roomSummary ?? null,
       removed: u.removed,
       notes,
     };
@@ -206,6 +187,7 @@ export function buildSchedule(input: {
       removedCount: rows.filter((r) => r.removed).length,
       netArea: cm2(rows.reduce((s, r) => s + r.netArea, 0)),
       openArea: cm2(rows.reduce((s, r) => s + r.openArea, 0)),
+      ...(rows.some((r) => (r.gardenArea ?? 0) > 0) ? { gardenArea: cm2(rows.reduce((s, r) => s + (r.gardenArea ?? 0), 0)) } : {}),
       perLevel: [...input.levels]
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((l) => ({ levelId: l.id, name: l.name, netArea: cm2(perLevel.get(l.id)!.net), openArea: cm2(perLevel.get(l.id)!.open) })),
@@ -226,6 +208,9 @@ export function csvCell(value: string): string {
 
 export const SCHEDULE_COLUMNS = ['Blok', 'Bağımsız bölüm / daire no', 'BB no', 'Ad', 'Kat', 'Tür', 'Net m²', 'Açık alan m²', 'Tapu brüt m²', 'Not'] as const;
 
+/** "Daire 3+1 (tahmini)": the unit kind and the estimated room summary (an estimate, never a deed field). */
+export const typeLabel = (r: { kindLabel: string; roomSummary: RoomSummary | null }): string => (r.roomSummary ? `${r.kindLabel} ${r.roomSummary.label} (tahmini)` : r.kindLabel);
+
 /** The schedule as CSV for Excel in a Turkish locale: UTF-8 with a BOM, `;` separated, decimal comma, CRLF. */
 export function scheduleToCsv(schedule: Schedule): string {
   const n = SCHEDULE_COLUMNS.length;
@@ -234,7 +219,7 @@ export function scheduleToCsv(schedule: Schedule): string {
   const pad = (cells: string[]) => [...cells, ...Array.from({ length: Math.max(0, n - cells.length) }, () => '')].map(csvCell).join(';');
   for (const r of schedule.rows) {
     lines.push([
-      csvCell(r.blockName ?? ''), csvCell(r.unitNo ?? ''), csvCell(r.bbNo ?? ''), csvCell(r.name), csvCell(r.levelNames.join(' / ')), csvCell(r.kindLabel),
+      csvCell(r.blockName ?? ''), csvCell(r.unitNo ?? ''), csvCell(r.bbNo ?? ''), csvCell(r.name), csvCell(r.levelNames.join(' / ')), csvCell(typeLabel(r)),
       r.removed ? '' : num(r.netArea), r.removed ? '' : num(r.openArea), num(r.deedGrossArea), csvCell(r.notes.join('; ')),
     ].join(';'));
   }
@@ -243,6 +228,8 @@ export function scheduleToCsv(schedule: Schedule): string {
     lines.push(pad(['Eşlenmemiş katlar', '', '', '', '', '', num(schedule.totals.unmapped.netArea), num(schedule.totals.unmapped.openArea)]));
   }
   lines.push(pad([`Bina toplamı (${schedule.totals.unitCount} bağımsız bölüm)`, '', '', '', '', '', num(schedule.totals.netArea), num(schedule.totals.openArea)]));
+  // P3-2m: the gardens, outside the building total.
+  if (schedule.totals.gardenArea !== undefined) lines.push(pad(['Bahçe (bina toplamına dahil değil)', '', '', '', '', '', '', '', '', `${num(schedule.totals.gardenArea)} m²`]));
   for (const t of [schedule.totals.note, `Alanlar ${schedule.areaLabel}dır.`, schedule.areaBasisNote, schedule.toleranceNote, schedule.notice]) lines.push(pad([t]));
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }

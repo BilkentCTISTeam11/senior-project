@@ -30,6 +30,7 @@ Brief: [CV3-HANDOFF-2026-10-29.md](CV3-HANDOFF-2026-10-29.md).
 | D10 | Faded walls (2026-11-03) | **Modules of a kitchen run fade with the run's wall** when the camera looks through it (today only wall/ceiling-mounted items fade). Implemented in CV3-03. Dark finishes stay dark in unlit rooms (CV3-02 §15). |
 | D11 | Interior layout (2026-11-03) | Kitchen v1 keeps today's options (shelf count, drawers, doors, glass, fridge split). Per-shelf heights and inner drawers come to kitchen modules once the CV3-09 interior grid exists, so one interior system serves both. Free-form panel-by-panel furniture is outside the plan; revisit later. |
 | D12 | Recess and live deploy (2026-11-04) | Owner approved turning `RECESS_ENABLED` on for CV3-06 (sink/hob recessed into the worktop) and the live deploy of `main` after PR #66 (CV3-01a..03, flag still off), through `infra/deploy.sh` after a manual backup, run by the owner on the ai-server. |
+| D13 | Line additions (2026-11-04) | Owner approved adding a full-height **"Boy dolgu"** filler template (3–15 cm wide, 2.00–2.40 m high) to the Renoda line, replacing the 05a interim (tall unit straight to the wall), and giving the **end panel the front colour** (interior review R12). Add-only line revision; dev seed with the owner's existing go, live seed still not covered. |
 
 ## 1. Verified current state (what we build on)
 
@@ -230,6 +231,12 @@ SceneDocument += {
 - **Rate card:** `base + perMetreWidth·w + perM2Front·frontArea + perDrawer·n + perShelf·n + finishTier·k +
   slotFee + worktop per m + plinth per m`, then `±spreadPct`. One pure function, **evaluated on the server only**
   (`GET /designs/:id/estimate`); rate cards never reach clients.
+  > **Amended by CV3-05a5 (2026-11-07).** (1) The card is one Zod-validated `RateCardV1` shared by the Renoda reference
+  > card and vendor cards; `finishTier·k` becomes per-kind tier tables (front per m², handle per piece or metre, carcass per
+  > metre, worktop per metre); `perDrawer`, `perShelf` and `slotFee` stay. (2) Integer mm and integer kuruş, per-line
+  > rounding, spread in basis points. (3) The **Renoda reference card** (public Renoda data) ships to the client so the UI
+  > shows instant estimates and deltas; **vendor cards stay server-only**, the 0.5-2x bound stays server-side, and a median
+  > band needs at least 3 vendor cards. See [CV3-05a5](CV3-05a5-catalog-picker.md) §5.
 - **Range source:** admin reference rates ("Renoda tahmini") until **≥ 3** approved vendor rate cards cover the
   user's region; then a median band over them. Vendor rate cards are moderated and bounded to 0.5–2× the reference.
 

@@ -7,7 +7,10 @@ Ported from the owner-approved realism prototypes (`door_proto.py` / `common.py`
   (base colour = Diffuse Color pass, roughness = Roughness pass, height = Emission pass -> numpy -> normal map);
 * a pure-Python GLB patcher (`patch_glb`): embeds the baked textures, adds `KHR_materials_volume` to glass, normalises the
   generator string, so the GLB does not depend on the exporter version's texture handling;
-* receipts, a pure GLB measurer, the Cycles render rig (CPU, fixed seed/threads, no denoise).
+* receipts, a pure GLB measurer, the Cycles render rig (fixed seed/threads, no denoise). The renders run on the GPU through the shared
+  helper `apps/worker/src/blender/keyif_blender_gpu.py` (copied next to this file for a /work run) when BLENDER_GPU allows it (default
+  auto, >= BLENDER_GPU_MIN_FREE_MB free VRAM, else the CPU; one CPU retry on a GPU failure); the bakes, whose results are the pinned GLB
+  bytes, always run on the CPU. BLENDER_GPU=off renders on the CPU as before.
 
 `bpy` is imported lazily: everything above the "Blender part" marker is pure Python (used by `--check-params` and the tests).
 Works on Blender 4.2.3 (pinned image) and 5.x (local development).
@@ -267,6 +270,32 @@ except ImportError:  # pragma: no cover - exercised by --check-params / unit tes
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     return bpy.context.scene
+
+
+# ---- Cycles device (shared helper) ---------------------------------------------------------------
+
+_GPU = []
+
+
+def gpu_helper():
+    """The shared Cycles device helper module, or None when it is not found (then everything stays on the CPU)."""
+    if not _GPU:
+        import importlib.util  # noqa: PLC0415
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        candidates = [os.path.join(here, "keyif_blender_gpu.py"),
+                      os.path.join(here, "..", "..", "..", "apps", "worker", "src", "blender", "keyif_blender_gpu.py")]
+        module = None
+        for path in candidates:
+            if os.path.isfile(path):
+                spec = importlib.util.spec_from_file_location("keyif_blender_gpu", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                break
+        if module is None:
+            print('KEYIF_BLENDER_DEVICE {"device": "CPU", "freeMb": null, "reason": "helper-missing"}', flush=True)
+        _GPU.append(module)
+    return _GPU[0]
 
 
 # ---- node helpers --------------------------------------------------------------------------------
@@ -702,10 +731,17 @@ def _bake_pass(ob, mat, img, bake_type, margin, pass_filter=None):
     nt.nodes.remove(node)
 
 
-def configure_cycles(render, seed, samples=None):
+def configure_cycles(render, seed, samples=None, gpu=False):
+    """Cycles with a fixed seed. `gpu=False` (bakes): the CPU, also after a GPU render of an earlier asset in this process."""
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
+    helper = gpu_helper()
+    if helper is not None:
+        if gpu:
+            helper.enable_gpu()
+        elif helper.current_device() != "CPU":
+            helper.use_cpu("bake")
     scene.cycles.samples = samples if samples is not None else render["samples"]
     scene.cycles.seed = seed
     scene.cycles.use_animated_seed = False
@@ -991,7 +1027,7 @@ def camera(loc, target, lens):
 
 
 def setup_render(render, seed, samples, exposure=0.0):
-    sc = configure_cycles(render, seed, samples)
+    sc = configure_cycles(render, seed, samples, gpu=True)
     sc.render.resolution_x = sc.render.resolution_y = render["px"]
     sc.render.resolution_percentage = 100
     c = sc.cycles
@@ -1014,7 +1050,11 @@ def setup_render(render, seed, samples, exposure=0.0):
 def render_to(path):
     sc = bpy.context.scene
     sc.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+    helper = gpu_helper()
+    if helper is None:
+        bpy.ops.render.render(write_still=True)
+    else:
+        helper.with_cpu_fallback(lambda: bpy.ops.render.render(write_still=True))
 
 
 def clear_non_products():

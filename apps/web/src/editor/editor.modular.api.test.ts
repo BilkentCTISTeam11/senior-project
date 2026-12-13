@@ -11,6 +11,7 @@ const read = {
     {
       id: SYSTEM_ID,
       status: 'HIDDEN' as const,
+      kind: 'STORAGE' as const,
       currentRev: 2,
       revisions: { '1': rev, '2': { not: 'a payload' } },
       mapping: [
@@ -35,6 +36,8 @@ describe('the design-scoped modular catalogue read (MOD-3 §3.1)', () => {
     const { catalog, visibleProductIds } = modularCatalogueOf(read);
     const entry = catalog.get(SYSTEM_ID)!;
     expect(entry.status).toBe('HIDDEN');
+    // MOD-9a: the kind of the read reaches the engine entry.
+    expect(entry.kind).toBe('STORAGE');
     expect(entry.currentRev).toBe(2);
     expect([...entry.revisions.keys()]).toEqual([1]);
     expect(entry.mapping.get('armless-chair|dove')).toEqual({ productId: 'p1', variantId: 'v1' });

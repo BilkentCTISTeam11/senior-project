@@ -96,10 +96,10 @@ export class AdminModularSystemsController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a DRAFT system of a vendor under moduler-kanepe (or a descendant)' })
+  @ApiOperation({ summary: 'Create a DRAFT system of a vendor under its kind\'s root category (SOFA: moduler-kanepe, STORAGE: depolama) or a descendant; the kind is immutable' })
   @ApiCreatedResponse({ type: ModularSystemResponse })
   @ApiConflictResponse({ type: ApiErrorDto, description: 'MODULAR_SLUG_TAKEN' })
-  @ApiUnprocessableEntityResponse({ type: ApiErrorDto, description: 'MODULAR_CATEGORY_INVALID; MODULAR_VENDOR_INVALID (no such vendor)' })
+  @ApiUnprocessableEntityResponse({ type: ApiErrorDto, description: 'MODULAR_CATEGORY_INVALID (details.kind, details.root); MODULAR_VENDOR_INVALID (no such vendor)' })
   create(@Body() dto: CreateModularSystemDto, @CurrentUser() admin: AuthUser) {
     return this.systems.create(dto, admin);
   }
@@ -127,7 +127,7 @@ export class AdminModularSystemsController {
   @ApiUnprocessableEntityResponse({
     type: ApiErrorDto,
     description:
-      'MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets)',
+      'MODULAR_PAYLOAD_INVALID (details.reasons: schema:<path> and validateModularRevPayload reasons, incl. MOD-9a type-kind:<module> and free-kind:<module>; while ACTIVE or HIDDEN footprint:<module>:<finish> of mapped products); MODULAR_ACTIVE_COVERAGE (details.presets)',
   })
   createRevision(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateModularRevisionDto, @CurrentUser() admin: AuthUser) {
     return this.systems.createRevision(id, dto, admin);

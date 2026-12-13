@@ -9,6 +9,8 @@ import { z } from 'zod';
 export const HostToWebSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('auth/token'), accessToken: z.string().min(1).nullable() }),
   z.object({ type: z.literal('host/back') }),
+  // M4: the answer to the page's `auth/stepUp` (same requestId). `ok: true` follows a fresh `auth/token`; `false` = cancelled or failed.
+  z.object({ type: z.literal('auth/stepUpResult'), requestId: z.string().min(1).max(128), ok: z.boolean() }),
   z.object({ type: z.literal('locale'), lng: z.enum(['tr', 'en']) }),
   z.object({ type: z.literal('error'), message: z.string() }),
   // P3-6g: the stair editor's live draft for the 3D preview. `params` is validated by the receiver (StairParamsSchema).
@@ -32,6 +34,8 @@ export const HostToWebSchema = z.discriminatedUnion('type', [
     mode: z.enum(['upTo', 'only']),
     focus: z.enum(['pair', 'lower', 'upper']),
   }),
+  // P3-6q: the host closed its room sheet/panel for the open room: the page clears its room selection (the walls close again). Nothing selected: no-op.
+  z.object({ type: z.literal('homeRoom/deselect') }),
   // M9-1f part 2: the one-shot hand-off of products the user picked in the capture review. At most 8 ids and short ids: far under the raw
   // message cap (MAX_HOST_MESSAGE_CHARS, checked in parseHostToWeb). The page handles it only for its own `designId` and once per handoffId.
   z.object({
@@ -59,6 +63,11 @@ export const MAX_WEB_MESSAGE_CHARS = 32 * 1024;
 export const WebToHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready') }),
   z.object({ type: z.literal('auth/refresh'), requestId: z.string().min(1).max(128) }),
+  /**
+   * M4: the API answered 403 STEP_UP_REQUIRED. The host asks for the code (or the password, as `method` from the answer says) in
+   * its own native prompt, so the code never enters the page; it answers with `auth/stepUpResult`.
+   */
+  z.object({ type: z.literal('auth/stepUp'), requestId: z.string().min(1).max(128), method: z.enum(['totp', 'password']) }),
   z.object({
     type: z.literal('nav'),
     path: z.string().max(2048).startsWith('/').refine((p) => !p.startsWith('//'), 'relative path only'),
@@ -78,6 +87,8 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
   }),
   /** P3-3e: `design` = the Tasarla button (open the room in the editor), `menu` = the room's other actions; missing = `menu` (older pages). */
   z.object({ type: z.literal('homeRoom/selected'), spaceId: z.string().min(1).max(64), action: z.enum(['design', 'menu']).optional() }),
+  /** P3-6q: the page's open room was cleared (second tap, level change or the host's `homeRoom/deselect`); sent once per clearing, never when nothing was open. */
+  z.object({ type: z.literal('homeRoom/cleared') }),
   z.object({ type: z.literal('homeStair/draftApplied'), rev: z.number().int().nonnegative() }),
   /** The 3B camera's azimuth (radians, camera-to-target direction on the XZ plane, `atan2(dx, dz)`); the arrows follow the screen. */
   z.object({ type: z.literal('homeStair/camera'), azimuth: z.number().finite() }),
@@ -87,6 +98,12 @@ export const WebToHostSchema = z.discriminatedUnion('type', [
    * `move` at most once per animation frame, `end` on release, `cancel` when the gesture is aborted (the stair keeps its place).
    */
   z.object({ type: z.literal('homeStair/drag'), phase: z.enum(['start', 'move', 'end', 'cancel']), point: z.tuple([z.number().finite(), z.number().finite()]) }),
+  /**
+   * P3-8a R3-8: "Evi aç" on a unit's card in the read-only building view (`/embed/building/:id`): the host opens that home's screen. The plain
+   * `nav` message cannot do it (it closes the panel for any path outside its scope). One message per tap; the id is the safe-id shape the
+   * host's routes accept, so a malformed one never parses.
+   */
+  z.object({ type: z.literal('buildingUnit/open'), homeId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }),
   z.object({ type: z.literal('error'), message: z.string().max(2000) }),
   /** M9-1f part 2: the page handled (or had already handled) this `placePending`; the app drops its pending entry. */
   z.object({ type: z.literal('placePendingAck'), handoffId: z.string().min(1).max(64) }),

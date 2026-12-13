@@ -3,9 +3,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { config as loadEnv } from 'dotenv';
-// Before AppModule (side effect under KEYIF_NO_DOTENV=1 only; see the file).
+// Before AppModule (side effect under KEYIF_NO_DOTENV=1 only; see the file). AppModule itself is imported lazily (main).
 import { applyOpenApiPlaceholders } from './openapi-export-env';
-import { AppModule } from './app.module';
 import { dotenvDisabled } from './config/env-file';
 import { buildOpenApiDocument, configureRouting } from './openapi';
 
@@ -31,6 +30,9 @@ function stable(value: unknown): unknown {
 }
 
 async function exportOpenApi(): Promise<void> {
+  // Include the development contract in the committed client schema. The running API uses its own flag.
+  process.env.COMMERCE_ENABLED = 'on';
+  const { AppModule } = await import('./app.module');
   const app = await NestFactory.create(AppModule, { preview: true, logger: false });
   try {
     configureRouting(app);

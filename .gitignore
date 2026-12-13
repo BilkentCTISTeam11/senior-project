@@ -56,3 +56,6 @@ packages/photo-model/experiments/oc12/.tmp-*/
 # OC-12 "Onaya gönder" test submissions (test stack only)
 apps/api/.capture-submissions-test/
 apps/api/src/product-capture/.tmp-submit-*/
+
+# Local scratch output at the repo root: placement-bench runs (apps/api/test/placement-bench -> out/placement-bench/<run>), logs, sketches
+/out/

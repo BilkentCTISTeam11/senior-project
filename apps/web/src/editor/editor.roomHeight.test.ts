@@ -24,6 +24,7 @@ const roomOf = (ceilingHeight: number, extra: Partial<RoomDocument> = {}): RoomD
 });
 
 const product = (id: string, overrides: Partial<EditorProduct> = {}): EditorProduct => ({
+  displayOnly: false,
   id,
   slug: id,
   name: id,

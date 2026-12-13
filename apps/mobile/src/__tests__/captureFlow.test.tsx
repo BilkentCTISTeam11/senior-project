@@ -121,10 +121,10 @@ it.each(['A', 'B', 'C'] as const)('entry visibility respects class %s and plan',
     capability === 'A' ? 'premium' : capability === 'B' ? 'depth' : 'hidden',
   );
 });
-it('shows a premium card and opens plans without scanning; premium enters with place intact', async () => {
+it('opens plans when scanning is locked and preserves the place when scanning is allowed', async () => {
   (useMe as jest.Mock).mockReturnValue(me(false));
   const screen = await renderScreen(NewRoom);
-  expect(screen.getByText('Available on Premium')).toBeTruthy();
+  expect(screen.getByText('Requires a plan with room scanning')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('rooms-new-capture'));
   expect(router.push).toHaveBeenCalledWith('/plans?reason=capture');
   (useMe as jest.Mock).mockReturnValue(me());
@@ -697,7 +697,7 @@ it.each(['loading', 'failed'])(
     });
     const screen = await renderScreen(NewRoom);
     expect(screen.queryByTestId('rooms-new-capture')).toBeNull();
-    expect(screen.queryByText('Available on Premium')).toBeNull();
+    expect(screen.queryByText('Requires a plan with room scanning')).toBeNull();
     expect(router.push).not.toHaveBeenCalled();
   },
 );
@@ -2507,4 +2507,15 @@ describe('detected suggestions (M9-1a)', () => {
     await act(async () => { await saveCapture(); });
     expect((await readCaptureSummaries('customer'))[0]?.warnings).toContainEqual({ code: 'DETECTED_DROPPED', params: { count: 1 } });
   });
+});
+
+it('keeps withdrawn scan consent with both dates in settings', async () => {
+  const withdrawnAt = '2026-12-12';
+  (useMe as jest.Mock).mockReturnValue(me(true, [{ ...consent, withdrawnAt }]));
+  const screen = await renderScreen(Settings);
+  expect(screen.getByText(/Withdrawn/)).toBeTruthy();
+  for (const date of [consent.grantedAt, withdrawnAt]) {
+    expect(screen.getByText(new RegExp(new Date(date).toLocaleDateString('en')))).toBeTruthy();
+  }
+  expect(screen.queryByRole('button', { name: /^Room scan consent/ })).toBeNull();
 });

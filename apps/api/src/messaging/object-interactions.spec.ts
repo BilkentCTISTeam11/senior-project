@@ -22,7 +22,7 @@ const user = { id: 'user', email: 'unit@example.test', role: 'END_USER' } as Aut
 describe('direct legacy product interactions', () => {
   it('allows an OBJECT question without requiring product geometry at a metadata boundary', async () => {
     const create = vi.fn().mockResolvedValue({ id: 'question' });
-    const service = new ReviewsService({ product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor', width: null }) }, productQuestion: { create } } as unknown as PrismaService);
+    const service = new ReviewsService({ product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor', vendor: { slug: 'vendor' }, catalogSourceProduct: null, catalogSourceModel: null, width: null }) }, productQuestion: { create } } as unknown as PrismaService);
     expect(await service.askQuestion('user', 'product', ' Question ')).toEqual({ id: 'question' });
     expect(create).toHaveBeenCalledWith({ data: { userId: 'user', productId: 'product', body: 'Question' } });
   });
@@ -34,8 +34,8 @@ describe('direct legacy product interactions', () => {
     ] });
     const message = { create: vi.fn().mockResolvedValue({}) };
     const prisma = {
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor', width: null }) },
-      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', user: { email: 'vendor@example.test' } }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor', vendor: { slug: 'vendor' }, catalogSourceProduct: null, catalogSourceModel: null, width: null }), findMany: vi.fn().mockResolvedValue([{ id: 'product', vendor: { slug: 'vendor' }, catalogSourceProduct: null, catalogSourceModel: null }]) },
+      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', slug: 'vendor', user: { email: 'vendor@example.test' } }) },
       design: { findFirst: vi.fn().mockResolvedValue({ id: 'design', name: 'Design', version: 2, scene, room: { name: 'Room', document: roomDocument } }) },
       inquiryThread: { create: vi.fn().mockResolvedValue({ id: 'thread' }) }, message,
       interactionEvent: { create: vi.fn() }, user: { findUnique: vi.fn().mockResolvedValue({ name: 'User' }) },
@@ -56,8 +56,8 @@ describe('direct legacy product interactions', () => {
     'refuses a new product inquiry with 409 INQUIRY_DISABLED when the vendor switched inquiries off (F15) %j',
     async (contactPrefs) => {
       const prisma = {
-        product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor' }) },
-        vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', contactPrefs, user: { email: 'v@example.test' } }) },
+        product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor', vendor: { slug: 'vendor' }, catalogSourceProduct: null, catalogSourceModel: null }) },
+        vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', slug: 'vendor', contactPrefs, user: { email: 'v@example.test' } }) },
         design: { findFirst: vi.fn() }, $transaction: vi.fn(),
       };
       const mail = { sendInquiryNotification: vi.fn() };
@@ -74,8 +74,8 @@ describe('direct legacy product interactions', () => {
 
   it.each([null, {}, { inquiry: true }, { inquiry: 'no' }])('still opens a product inquiry when contactPrefs is %j', async (contactPrefs) => {
     const prisma = {
-      product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor' }) },
-      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', contactPrefs, user: { email: 'v@example.test' } }) },
+      product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor', vendor: { slug: 'vendor' }, catalogSourceProduct: null, catalogSourceModel: null }) },
+      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', slug: 'vendor', contactPrefs, user: { email: 'v@example.test' } }) },
       inquiryThread: { create: vi.fn().mockResolvedValue({ id: 'thread' }) }, message: { create: vi.fn().mockResolvedValue({}) },
       interactionEvent: { create: vi.fn() }, user: { findUnique: vi.fn().mockResolvedValue({ name: 'User' }) },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
@@ -89,7 +89,7 @@ describe('direct legacy product interactions', () => {
 
   it('also refuses a vendor-only (design) inquiry when the vendor switched inquiries off', async () => {
     const prisma = {
-      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', contactPrefs: { inquiry: false }, user: { email: 'v@example.test' } }) },
+      vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', slug: 'vendor', contactPrefs: { inquiry: false }, user: { email: 'v@example.test' } }) },
       design: { findFirst: vi.fn() }, $transaction: vi.fn(),
     };
     const mail = { sendInquiryNotification: vi.fn() };

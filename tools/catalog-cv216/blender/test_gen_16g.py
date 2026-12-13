@@ -271,7 +271,7 @@ class GenerationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="gen16g-")
         cls.params_path = params_with_r(cls.tmp)
-        env = dict(os.environ, PYTHONHASHSEED="0")
+        env = dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off")  # determinism is pinned on the CPU
         cls.dirs = []
         for run in ("a", "b"):
             out = os.path.join(cls.tmp, run)
@@ -415,7 +415,7 @@ class GenerationTest(unittest.TestCase):
 
     def test_hands_are_mirrors(self):
         # the L and R variants of one look differ in bytes but have equal measured size and symmetric bounds
-        env = dict(os.environ, PYTHONHASHSEED="0")
+        env = dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off")  # determinism is pinned on the CPU
         out = os.path.join(self.tmp, "hand")
         pair = ("kapi-amerikan6-beyaz-86", "kapi-amerikan6-beyaz-86-r")
         res = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_opening.py"), "--", "--params", self.params_path, "--out", out,
@@ -451,7 +451,7 @@ class WholeSetTest(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix="gen16g-all-")
         cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_opening.py"), "--", "--params", str(PARAMS), "--out", cls.tmp,
                "--allow-other-blender", "--no-render"]
-        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0"))
+        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, PYTHONHASHSEED="0", BLENDER_GPU="off"))  # determinism is pinned on the CPU
         if res.returncode != 0:
             raise RuntimeError(res.stdout[-2000:] + res.stderr[-2000:])
 
@@ -490,7 +490,7 @@ class GuardTest(unittest.TestCase):
 
     def run_gen(self, out, *extra, env=None):
         cmd = [BLENDER, "-b", "--factory-startup", "-P", str(HERE / "gen_opening.py"), "--", "--params", str(PARAMS), "--out", out, "--only", self.ID, *extra]
-        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **(env or {})))
+        return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, **{"BLENDER_GPU": "off", **(env or {})}))  # determinism is pinned on the CPU
 
     def test_strict_path_refuses_unpinned_blender(self):
         with tempfile.TemporaryDirectory() as tmp:

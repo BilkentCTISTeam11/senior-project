@@ -99,10 +99,6 @@ async function main(admin) {
       ...baseEnv(),
       NODE_ENV: 'production',
       DATABASE_URL: `${scratchUrl}?schema=public`,
-      PLAN_FREE_USER_ROOMS: '5',
-      PLAN_FREE_USER_DESIGNS: '5',
-      PLAN_FREE_USER_PLACEMENTS: '50',
-      PLAN_FREE_VENDOR_LISTINGS: '10',
     },
   });
   writeFileSync(join(out, 'bootstrap.log'), boot.output, { mode: 0o600 });

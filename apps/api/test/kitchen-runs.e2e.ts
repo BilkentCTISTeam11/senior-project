@@ -226,7 +226,7 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(blocks(res.body.details.issues)).toEqual(['RUN_LINE_MIXED']);
   });
 
-  it('three runs are three placements (free plan pinned to 15, whatever PLAN_FREE_USER_PLACEMENTS is)', async () => {
+  it('three runs are three placements (free plan pinned to 15, whatever the catalogue says)', async () => {
     // The free plan's quota is DB state other suites or runs may have changed: pin it to 15 here and restore it after.
     const free = await t.prisma.planDefinition.findFirstOrThrow({ where: { code: 'user_free' } });
     await t.prisma.planDefinition.update({ where: { id: free.id }, data: { placementQuota: 15 } });
@@ -567,6 +567,56 @@ describe('CV3-03b kitchen runs on the server', () => {
     expect(summary.lines).toHaveLength(1);
     expect(summary).not.toHaveProperty('runLines');
     expect(summary).not.toHaveProperty('configuredLines');
+  });
+
+  /** The key names in a JSON value (any depth, arrays included) that look like a price estimate: estimate*, cardVersion, rateCard*, referencePrice. */
+  const estimateKeys = (value: unknown, found: string[] = []): string[] => {
+    if (Array.isArray(value)) value.forEach((x) => estimateKeys(x, found));
+    else if (value !== null && typeof value === 'object')
+      for (const [k, x] of Object.entries(value)) {
+        if (/estimate|cardversion|ratecard|referenceprice/i.test(k)) found.push(k);
+        estimateKeys(x, found);
+      }
+    return found;
+  };
+
+  it('05a5d: no response or snapshot carries a price estimate (save, check, GET, share, inquiry); the client estimate is display only', async () => {
+    const d = await fresh();
+    const chair: PlacedItem = { id: 'c', productId: ordinary, variantId: null, assetVersion: 1, position: { x: 2, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' };
+    const scene = partsScene(d);
+    const saved = await d.put({ ...scene, items: [...scene.items, chair] }, V2);
+    expect(saved.status).toBe(200);
+    const checked = await t.http().post(`${api}/designs/${d.id}/check`).set(d.as).set(V2).send({ scene });
+    const share = await t.http().post(`${api}/designs/${d.id}/shares`).set(d.as).send({}).expect(201);
+    const pub = await t.http().get(`${api}/public/shares/${share.body.token}`).expect(200);
+    const opened = await t.http().post(`${api}/inquiries`).set(d.as).send({ productId: ordinary, body: 'Mutfak', designId: d.id }).expect(201);
+    const payloads = { save: saved.body, check: checked.body, get: (await d.get()).body, share: share.body, publicShare: pub.body, inquiry: opened.body };
+    for (const [name, body] of Object.entries(payloads)) {
+      expect([name, estimateKeys(body)]).toEqual([name, []]);
+    }
+    // The stored inquiry snapshot (Json column) too, not only what the route echoed.
+    const stored = await t.prisma.message.findMany({ where: { attachedDesignId: d.id }, select: { attachedSummary: true } });
+    expect(stored.length).toBeGreaterThan(0);
+    expect(estimateKeys(stored)).toEqual([]);
+  });
+
+  it('05a5d: a client-sent estimate is refused (top level, strict DTO) or never stored (inside the scene); nothing is priced from it', async () => {
+    const d = await fresh();
+    const scene = partsScene(d);
+    const before = await d.version();
+    const top = await t.http().put(`${api}/designs/${d.id}`).set(d.as).set(V2).send({ scene, baseVersion: before, estimate: { low: 1, mid: 1, high: 1, cardVersion: 'x' } });
+    expect(top.status).toBe(400);
+    expect(await d.version()).toBe(before);
+    const checkTop = await t.http().post(`${api}/designs/${d.id}/check`).set(d.as).set(V2).send({ scene, estimate: { low: 1 } });
+    expect(checkTop.status).toBe(400);
+    // Inside the scene: SceneDocumentSchema is a non-strict object (it strips unknown keys; only `config`, `slot` and the
+    // run/composition shapes are strict), so the save is accepted with 200 and the stored scene has no estimate. If the scene
+    // schema ever becomes strict this turns into a 400 and must be changed on purpose.
+    const inner = await t.http().put(`${api}/designs/${d.id}`).set(d.as).set(V2).send({ scene: { ...scene, estimate: { low: 1, mid: 1, high: 1, cardVersion: 'x' } }, baseVersion: before });
+    expect(inner.status).toBe(200);
+    const row = await t.prisma.design.findUniqueOrThrow({ where: { id: d.id } });
+    expect(estimateKeys(row.scene)).toEqual([]);
+    expect(estimateKeys(inner.body)).toEqual([]);
   });
 
   it('04b capability: worktop with a v1-only header is 409; a stored v2 scene saved v1-only is 409; v1+v2 saves', async () => {

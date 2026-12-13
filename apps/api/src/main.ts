@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
+import { STRICT_VALIDATION_OPTIONS } from './common/validation-options';
 import { NestFactory } from '@nestjs/core';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { SwaggerModule } from '@nestjs/swagger';
@@ -8,6 +9,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { configureBodyParsers } from './body-parsers';
+import { configureCors } from './common/cors';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { AppConfigService } from './config/app-config.service';
 import { buildOpenApiDocument, configureRouting } from './openapi';
@@ -18,23 +20,20 @@ async function bootstrap(): Promise<void> {
   app.useLogger(app.get(Logger));
 
   const config = app.get(AppConfigService);
+  app.get(Logger).log(`Catalogue enrichment model: ${config.aiEnrich.model}`);
 
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cookieParser());
-  configureBodyParsers(app);
-  app.enableCors({ origin: config.corsOrigins, credentials: true });
+  configureBodyParsers(app, config.get('COMMERCE_ENABLED') === 'on');
+  // Subdomains P3b: per surface under SURFACE_ENFORCEMENT; `off` = { origin: CORS_ORIGINS, credentials: true } as before.
+  configureCors(app, config);
   app.enableShutdownHooks();
 
   configureRouting(app);
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
+    new ValidationPipe(STRICT_VALIDATION_OPTIONS),
   );
 
   const document = buildOpenApiDocument(app);

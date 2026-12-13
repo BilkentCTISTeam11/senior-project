@@ -106,3 +106,7 @@ single unit; the 50-home and 30-room caps bound it.
 
 Each part: spec → software-architect and building-architect review → build with Sonnet sub-agents → review → owner
 test (phone test page) → PR on the owner's go.
+
+## Owner decision 2026-11-16: building exterior from the unit boxes
+Apply the P3-9 envelope (roof on the highest occupied level, facade skin, plot, trees, road) to a building from its placed units, without a scan.
+`Building.exterior` (settings like `homes.exterior`) is added when built; the exterior capture (P3-1c walk) corrects it later.

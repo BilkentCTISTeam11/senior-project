@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { ConditionalModule } from '@nestjs/config';
+import { CommerceModule } from './commerce/commerce.module';
+import { ChatModule } from './ai/chat/chat.module';
 import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard } from '@nestjs/throttler';
@@ -32,10 +35,14 @@ import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { SharingModule } from './sharing/sharing.module';
 import { RoomsModule } from './rooms/rooms.module';
 import { BuildingsModule } from './buildings/buildings.module';
+import { HomeDesignsModule } from './home-designs/home-designs.module';
 import { HomeCaptureModule } from './homes/capture/home-capture.module';
+import { HomeMergeModule } from './homes/merge/merge.module';
 import { CaptureModule } from './capture/capture.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { UsersModule } from './users/users.module';
+import { ProfessionalModule } from './professional/professional.module';
+import { ProjectsModule } from './projects/projects.module';
 import { VendorModule } from './vendor/vendor.module';
 
 @Module({
@@ -49,7 +56,7 @@ import { VendorModule } from './vendor/vendor.module';
           transport: config.isProduction
             ? undefined
             : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
-          redact: ['req.headers.authorization', 'req.headers.cookie'],
+          redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-iyz-signature-v3"]', 'req.body', 'req.raw.body'],
           serializers: {
             req: (req) => {
               const url = redactUrl(req.url);
@@ -69,15 +76,19 @@ import { VendorModule } from './vendor/vendor.module';
     StorageModule,
     EntitlementsModule,
     AiModule,
+    ChatModule,
     // Guard order: Throttler (here) → JwtAuth → Roles (AuthModule) → Tenant (TenancyModule).
     AuthModule,
     TenancyModule,
     HealthModule,
     PlansModule,
     UsersModule,
+    ProfessionalModule,
+    ProjectsModule,
     VendorModule,
     AdminModule,
     CatalogModule,
+    ConditionalModule.registerWhen(CommerceModule, (env) => env.COMMERCE_ENABLED === 'on', { debug: false }),
     ConfigLinesModule,
     ModularSystemsModule,
     AssetsModule,
@@ -88,7 +99,9 @@ import { VendorModule } from './vendor/vendor.module';
     ProductCaptureAiModule,
     RoomsModule,
     HomeCaptureModule,
+    HomeMergeModule,
     BuildingsModule,
+    HomeDesignsModule,
     CaptureModule,
     SharingModule,
     MessagingModule,

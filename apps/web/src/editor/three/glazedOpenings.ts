@@ -6,7 +6,7 @@ import { useEditorStore } from '../editor.store';
  * Task 57-A/B: what the loaded model of each fitted door/window product says about its glass, keyed by
  * opening id. An entry exists only while a model is mounted and loaded (`Model`'s `onGlass`), so a
  * product still loading, or one whose model failed, has none and its procedural fallback decides. The
- * window fill (Lights) and the sun-shadow stand-in (RoomShell) read it. Outside the document: it only
+ * render's daylight facts (`windowFillFacts`) read it (S1-03a retired the live window fill and sun-shadow stand-in). Outside the document: it only
  * describes the loaded assets, so it is never saved and needs no undo.
  *
  * Each report is registered separately and removed only by its own unregister, so one instance

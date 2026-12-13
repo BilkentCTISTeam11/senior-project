@@ -461,7 +461,9 @@ describe('LV-8a: the marked path (shapes >= 2)', () => {
     tx.room.updateMany.mockResolvedValue({ count: 1 });
     await service.update('owner', 'room', { name: 'renamed', shapes: 2 });
     expect(tx.room.updateMany.mock.calls[0]?.[0].data).toEqual({ name: 'renamed' });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    // Review 2 item 6: the rename itself is a home write (one transaction with the home lock); it still writes nothing but the name.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(homes.afterRoomDocument).not.toHaveBeenCalled();
   });
 
   it('shapes is never stored in the document or written to the row', async () => {

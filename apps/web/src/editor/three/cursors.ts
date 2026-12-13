@@ -32,7 +32,8 @@ export type HoveredHandle = 'height' | 'sun' | null;
  * several components fighting over it. Priority: dragging an item or handle always wins (grabbing);
  * then actually turning the camera — the orbit glyph, but only while the drag is live, not as an
  * idle hint (feedback: it read as noise sitting over empty space doing nothing); then an idle
- * handle the pointer sits over, then a hovered product; everywhere else the platform default.
+ * handle the pointer sits over, then a hovered product; everywhere else the platform default. In presentation mode (S1-02)
+ * nothing hovered changes it.
  */
 export function cursorFor(input: {
   editable: boolean;
@@ -45,12 +46,15 @@ export function cursorFor(input: {
   hoveredShell?: boolean;
   hoveredHandle: HoveredHandle;
   mode: CameraMode;
+  /** S1-02: presentation mode (a clean shot): no hover hint at all, only a live drag or turn changes the cursor. */
+  presenting?: boolean;
 }): string {
   if (!input.editable) return 'auto';
   if (input.dragging) return 'grabbing';
   // TOP_DOWN cannot rotate (CameraRig's `rotate` flag); an active drag there only pans, so it
   // reads as an ordinary grab, not a turn.
   if (input.orbiting) return input.mode === 'TOP_DOWN' ? 'grabbing' : ORBIT_CURSOR;
+  if (input.presenting) return 'auto';
   if (input.hoveredHandle === 'height') return 'ns-resize';
   if (input.hoveredHandle === 'sun') return 'grab';
   if (input.hoveredItem) return 'move';

@@ -104,11 +104,8 @@ describe('RoomShell wall caps (LV-8c)', () => {
       expect(material.type).toBeTypeOf('function'); // SurfaceMaterial
       expect(material.props).toMatchObject({ doubleSided: true, polygonOffset: true });
     }
-    // No caster is added for them: no ShadowCaster element carries a cap geometry.
-    const capGeos = [...raised, ...ceiling].map(({ element }) => (element.props as { geometry: unknown }).geometry);
-    const casters = findAll(root, (e) => typeof e.type === 'function' && e.type.name === 'ShadowCaster');
-    expect(casters.length).toBeGreaterThan(0);
-    for (const c of casters) expect(capGeos).not.toContain((c.props as { geometry?: unknown }).geometry);
+    // S1-03a: the shell mounts no shadow stand-ins at all.
+    expect(findAll(root, (e) => typeof e.type === 'function' && e.type.name === 'ShadowCaster')).toEqual([]);
   });
 
   it('the platform cap follows the floor visibility (hidden from below), the ceiling cap follows the ceiling fade', () => {

@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pino from 'pino';
 import { withTimeout } from './timeout.js';
+import { startChatRetention } from './chat-retention.js';
 import { config } from './config.js';
 import { pool, pendingRepairJobs } from './db.js';
 import { ROOM_CAPTURE_SWEEP_MS, sweepPendingCaptures, validateRoomCapture } from './room-capture.js';
@@ -131,11 +132,12 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   clearInterval(sweepTimer);
   clearInterval(repairSweepTimer);
+  const chatRetentionStopped = chatRetention.stop();
   log.info({ signal }, 'shutting down');
   // Redis can also stall close()/quit(), so bound the whole shutdown as well as the sweep wait.
   const deadline = setTimeout(() => { connection.disconnect(); process.exit(0); }, 4_000);
   try {
-    await withTimeout(sweeping ?? Promise.resolve(), 1_000).catch(() => {});
+    await withTimeout(Promise.all([sweeping ?? Promise.resolve(), chatRetentionStopped]), 1_000).catch(() => {});
     await withTimeout(Promise.all([worker.close(), photoModelWorker.close(), captureWorker.close(), captureQueue.close(), assetQueue.close(), photoModelQueue.close()]), 2_000)
       .catch(() => { log.error('worker close timed out; disconnecting'); });
     connection.disconnect();
@@ -156,3 +158,5 @@ void sweep();
 const repairSweepTimer = setInterval(sweepRepairs, 30_000);
 repairSweepTimer.unref();
 sweepRepairs();
+
+const chatRetention = startChatRetention(pool, log);

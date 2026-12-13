@@ -1,7 +1,117 @@
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppConfigService } from './app-config.service';
+import { seatingGeneratorEnabled, seatingGroupsEnabled } from '../ai/propose/seating-group';
+import { targetedMoveEnabled } from '../ai/propose/targeted-move';
+import { AppConfigService, defaultSolverWorkers } from './app-config.service';
 import { AI_BUDGET_MAX_USD, envSchema, unpricedCaptureModelSettings, validateEnv } from './env.schema';
+
+const BASE = {
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/x',
+  JWT_ACCESS_SECRET: 'a'.repeat(32),
+  JWT_REFRESH_SECRET: 'b'.repeat(32),
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_BUCKET: 'b',
+  S3_ACCESS_KEY_ID: 'k',
+  S3_SECRET_ACCESS_KEY: 's',
+  ASSET_PUBLIC_URL: 'http://localhost:9000/b',
+};
+
+describe('S8 commerce flag', () => {
+  it('defaults off and accepts only the documented values', () => {
+    expect(validateEnv(BASE).COMMERCE_ENABLED).toBe('off');
+    expect(validateEnv({ ...BASE, COMMERCE_ENABLED: 'on' }).COMMERCE_ENABLED).toBe('on');
+    expect(envSchema.safeParse({ ...BASE, COMMERCE_ENABLED: 'true' }).success).toBe(false);
+  });
+
+  it('rejects enabling commerce in production while S8 is in development', () => {
+    const result = envSchema.safeParse({ ...BASE, NODE_ENV: 'production', COMMERCE_ENABLED: 'on' });
+    expect(result.error?.issues).toEqual(expect.arrayContaining([expect.objectContaining({ path: ['COMMERCE_ENABLED'] })]));
+  });
+
+  it('disables delivery auto-confirmation by default and accepts only nonnegative integer hours', () => {
+    expect(validateEnv(BASE).COMMERCE_AUTO_CONFIRM_HOURS).toBe(0);
+    expect(validateEnv({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: '336' }).COMMERCE_AUTO_CONFIRM_HOURS).toBe(336);
+    expect(validateEnv(BASE).COMMERCE_SHIPMENT_TIMEOUT_HOURS).toBe(0);
+    expect(validateEnv({ ...BASE, COMMERCE_SHIPMENT_TIMEOUT_HOURS: '72' }).COMMERCE_SHIPMENT_TIMEOUT_HOURS).toBe(72);
+    for (const value of ['-1', '0.5', '1e2', 'on', '', true, '2147483648']) {
+      expect(envSchema.safeParse({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: value }).success).toBe(false);
+      expect(envSchema.safeParse({ ...BASE, COMMERCE_SHIPMENT_TIMEOUT_HOURS: value }).success).toBe(false);
+    }
+  });
+
+  it('validates the new-buyer window and cumulative kuruş limit as a pair', () => {
+    expect(validateEnv(BASE)).toMatchObject({ COMMERCE_NEW_BUYER_AGE_HOURS: 0, COMMERCE_NEW_BUYER_LIMIT_MINOR: '0' });
+    const enabled = { ...BASE, COMMERCE_NEW_BUYER_AGE_HOURS: '72', COMMERCE_NEW_BUYER_LIMIT_MINOR: '9223372036854775807' };
+    expect(envSchema.safeParse(enabled).success).toBe(true);
+    for (const value of ['', '00', '0', '-1', '900e3', '1.2', ' 1', true, '9223372036854775808']) {
+      expect(envSchema.safeParse({ ...enabled, COMMERCE_NEW_BUYER_LIMIT_MINOR: value }).success).toBe(false);
+    }
+    expect(envSchema.safeParse({ ...enabled, COMMERCE_NEW_BUYER_AGE_HOURS: '0' }).success).toBe(false);
+  });
+});
+
+describe('S8 iyzico sandbox', () => {
+  const sandbox = {
+    ...BASE, IYZICO_SANDBOX_ENABLED: 'on', IYZICO_SANDBOX_ACCOUNT_ID: 'fixture-account',
+    IYZICO_SANDBOX_API_KEY: 'fixture-key', IYZICO_SANDBOX_SECRET_KEY: 'fixture-secret',
+    IYZICO_SANDBOX_CALLBACK_ORIGIN: 'https://s8.example.test', IYZICO_SANDBOX_PAYLOAD_KEY: Buffer.alloc(32).toString('base64url'),
+  };
+
+  it('requires fresh authentication and a separate web host for sandbox enrollment', () => {
+    expect(envSchema.safeParse(sandbox).error?.issues).toContainEqual(expect.objectContaining({ path: ['STEP_UP'] }));
+    expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce' }).success).toBe(true);
+    for (const web of ['https://renoda.app', 'https://partner.renoda.app.', 'http://s8.example.test']) {
+      expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', WEB_PUBLIC_URL: web }).error?.issues)
+        .toContainEqual(expect.objectContaining({ path: ['WEB_PUBLIC_URL'] }));
+    }
+  });
+
+  it('refuses checkout readiness while compensation and sandbox verification are pending', () => {
+    expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', IYZICO_SANDBOX_CHECKOUT_READY: 'on' }).error?.issues)
+      .toContainEqual(expect.objectContaining({ path: ['IYZICO_SANDBOX_CHECKOUT_READY'] }));
+  });
+
+  it('defaults sandbox payout approval off and rejects ambiguous setting values', () => {
+    expect(validateEnv(BASE).IYZICO_SANDBOX_PAYOUT_ENABLED).toBe('off');
+    expect(envSchema.safeParse({ ...BASE, IYZICO_SANDBOX_PAYOUT_ENABLED: 'true' }).success).toBe(false);
+    expect(validateEnv(BASE).IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED).toBe('off');
+    expect(envSchema.safeParse({ ...BASE, IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED: 'true' }).success).toBe(false);
+  });
+});
+
+describe('AI-29 flags survive env validation', () => {
+  it('keeps AI_SEATING_GROUPS / AI_SEATING_GENERATOR so @nestjs/config copies them into process.env (a .env value reaches the readers)', () => {
+    const env = validateEnv({ ...BASE, AI_SEATING_GROUPS: '1', AI_SEATING_GENERATOR: '0' });
+    expect(env.AI_SEATING_GROUPS).toBe('1');
+    expect(env.AI_SEATING_GENERATOR).toBe('0');
+    // what the readers see once the validated config is assigned to process.env
+    expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(true);
+    expect(seatingGeneratorEnabled({ AI_SEATING_GENERATOR: env.AI_SEATING_GENERATOR })).toBe(false);
+    expect(validateEnv({ ...BASE, AI_SEATING_GROUPS: 'on' }).AI_SEATING_GROUPS).toBe('on');
+  });
+  it('leaves them absent (flag off) when .env does not set them', () => {
+    const env = validateEnv({ ...BASE });
+    expect('AI_SEATING_GROUPS' in env).toBe(false);
+    expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(false);
+  });
+});
+
+describe('AI-30 flags', () => {
+  it('AI_TARGETED_MOVE survives env validation (same plain-string style as AI_SEATING_GROUPS), default off, independent of the seating flag', () => {
+    expect('AI_TARGETED_MOVE' in validateEnv({ ...BASE })).toBe(false);
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: validateEnv({ ...BASE }).AI_TARGETED_MOVE })).toBe(false);
+    const env = validateEnv({ ...BASE, AI_TARGETED_MOVE: '1' });
+    expect(env.AI_TARGETED_MOVE).toBe('1');
+    expect(targetedMoveEnabled({ AI_TARGETED_MOVE: env.AI_TARGETED_MOVE })).toBe(true);
+    expect(seatingGroupsEnabled({ AI_SEATING_GROUPS: env.AI_SEATING_GROUPS })).toBe(false);
+    expect(validateEnv({ ...BASE, AI_TARGETED_MOVE: 'on' }).AI_TARGETED_MOVE).toBe('on');
+  });
+  it('AI_CHAT_ENABLED defaults to false (chat ships off); an explicit true/1 turns it on', () => {
+    expect(validateEnv({ ...BASE }).AI_CHAT_ENABLED).toBe(false);
+    expect(validateEnv({ ...BASE, AI_CHAT_ENABLED: 'true' }).AI_CHAT_ENABLED).toBe(true);
+    expect(validateEnv({ ...BASE, AI_CHAT_ENABLED: '1' }).AI_CHAT_ENABLED).toBe(true);
+  });
+});
 
 const base = {
   DATABASE_URL: 'postgresql://x@localhost/x', JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32),
@@ -39,7 +149,8 @@ describe('OC-04 capture settings', () => {
     expect(error).not.toHaveBeenCalled();
   });
   it.each(MODELS)('%s: an unpriced or wrong-case model does not stop the start; one error line names the setting, not the value', (name) => {
-    for (const bad of ['Claude-Opus-5-5', 'claude-sonnet-5-5', 'claude-haku-typo']) {
+    // claude-sonnet-5-5 is priced since the AI chat merge, so an unpriced model name from another family stands in for it.
+    for (const bad of ['Claude-Opus-5-5', 'claude-sonnet-4-0', 'claude-haku-typo']) {
       error.mockClear();
       expect(validateEnv({ ...base, [name]: bad })[name]).toBe(bad);
       expect(error).toHaveBeenCalledOnce();
@@ -83,6 +194,14 @@ describe('OC-04 capture settings', () => {
       expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: app, AI_CAPTURE_MONTHLY_BUDGET_USD: capture }))
         .toThrow(/AI_CAPTURE_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD/);
     }
+  });
+  it('AI-30 AI_CHAT_MONTHLY_BUDGET_USD: unset or empty = no chat ceiling, 0 pauses chat, never above the whole-app ceiling', () => {
+    for (const value of [undefined, '', '  ']) expect(validateEnv({ ...base, AI_CHAT_MONTHLY_BUDGET_USD: value }).AI_CHAT_MONTHLY_BUDGET_USD).toBeUndefined();
+    expect(validateEnv({ ...base, AI_CHAT_MONTHLY_BUDGET_USD: '0' }).AI_CHAT_MONTHLY_BUDGET_USD).toBe(0);
+    expect(validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: '100' }).AI_CHAT_MONTHLY_BUDGET_USD).toBe(100);
+    for (const bad of ['-1', 'abc', 'Infinity', '100000.01']) expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: bad })).toThrow('AI_CHAT_MONTHLY_BUDGET_USD');
+    expect(() => validateEnv({ ...base, AI_MONTHLY_BUDGET_USD: '100', AI_CHAT_MONTHLY_BUDGET_USD: '100.01' }))
+      .toThrow(/AI_CHAT_MONTHLY_BUDGET_USD: must not exceed AI_MONTHLY_BUDGET_USD/);
   });
   it('exposes the capture settings through their own getter in micro-USD and leaves `ai` as it was', () => {
     const values: Record<string, unknown> = {
@@ -178,6 +297,25 @@ describe('OC-10a part 5: the photo model settings', () => {
   });
 });
 
+describe('AI solver pool settings', () => {
+  it('AI_SOLVER_WORKERS: unset or empty keeps the CPU-based default (undefined here), 0 = inline, at most 16; AI_SOLVER_TIMEOUT_MS defaults to 15000', () => {
+    expect(validateEnv(base).AI_SOLVER_WORKERS).toBeUndefined();
+    expect(validateEnv(base).AI_SOLVER_TIMEOUT_MS).toBe(15_000);
+    for (const value of ['', '  ']) expect(validateEnv({ ...base, AI_SOLVER_WORKERS: value }).AI_SOLVER_WORKERS).toBeUndefined();
+    expect(validateEnv({ ...base, AI_SOLVER_WORKERS: '0' }).AI_SOLVER_WORKERS).toBe(0);
+    expect(validateEnv({ ...base, AI_SOLVER_WORKERS: '3', AI_SOLVER_TIMEOUT_MS: '20000' })).toMatchObject({ AI_SOLVER_WORKERS: 3, AI_SOLVER_TIMEOUT_MS: 20_000 });
+    for (const bad of ['-1', '17', '1.5', 'abc']) expect(() => validateEnv({ ...base, AI_SOLVER_WORKERS: bad })).toThrow('AI_SOLVER_WORKERS');
+    for (const bad of ['0', '999', '200000', 'abc']) expect(() => validateEnv({ ...base, AI_SOLVER_TIMEOUT_MS: bad })).toThrow('AI_SOLVER_TIMEOUT_MS');
+  });
+  it('the façade defaults to max(1, min(2, CPUs - 1)) workers and passes an explicit value (0 included) through', () => {
+    expect([1, 2, 3, 4, 8, 64].map((cpus) => defaultSolverWorkers(cpus))).toEqual([1, 1, 2, 2, 2, 2]);
+    const facade = (values: Record<string, unknown>) => new AppConfigService({ get: (name: string) => values[name] } as never);
+    expect(facade({ AI_SOLVER_TIMEOUT_MS: 15_000 }).aiSolver).toEqual({ workers: defaultSolverWorkers(), timeoutMs: 15_000 });
+    expect(facade({ AI_SOLVER_WORKERS: 0, AI_SOLVER_TIMEOUT_MS: 9_000 }).aiSolver).toEqual({ workers: 0, timeoutMs: 9_000 });
+    expect(facade({ AI_SOLVER_WORKERS: 3, AI_SOLVER_TIMEOUT_MS: 15_000 }).aiSolver.workers).toBe(3);
+  });
+});
+
 describe('M9-4 ROOM_MATCH_ENABLED', () => {
   it('is off by default and for the string false, on for true or 1', () => {
     expect(validateEnv(base).ROOM_MATCH_ENABLED).toBe(false);
@@ -245,5 +383,186 @@ describe('OC-12 review 5: OC12_LEDGER is the one absolute ledger.json', () => {
     expect(() => validateEnv({ ...base, OC12_LEDGER: 'oc12-experiments-out/ledger.json' })).toThrow(/OC12_LEDGER/);
     expect(() => validateEnv({ ...base, OC12_LEDGER: '/repo/oc12-experiments-out/other.json' })).toThrow(/OC12_LEDGER/);
     expect(validateEnv({ ...base, OC12_LEDGER: '/repo/oc12-experiments-out/ledger.json' }).OC12_LEDGER).toBe('/repo/oc12-experiments-out/ledger.json');
+  });
+});
+
+describe('CV3-09a CUSTOM_STORAGE_ENABLED', () => {
+  it('is off by default and for the string false, on for true or 1 when custom furniture is on', () => {
+    expect(validateEnv(base).CUSTOM_STORAGE_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, CUSTOM_STORAGE_ENABLED: 'false' }).CUSTOM_STORAGE_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: 'true', CUSTOM_STORAGE_ENABLED: 'true' }).CUSTOM_STORAGE_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: '1', CUSTOM_STORAGE_ENABLED: '1' }).CUSTOM_STORAGE_ENABLED).toBe(true);
+  });
+  it('refuses storage on while custom furniture is off (review R20), and names the variable', () => {
+    expect(() => validateEnv({ ...base, CUSTOM_STORAGE_ENABLED: 'true' })).toThrow(/CUSTOM_STORAGE_ENABLED: needs CUSTOM_FURNITURE_ENABLED=true/);
+    expect(() => validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: 'false', CUSTOM_STORAGE_ENABLED: '1' })).toThrow(/CUSTOM_STORAGE_ENABLED/);
+    expect(() => validateEnv({ ...base, CUSTOM_FURNITURE_ENABLED: 'true', CUSTOM_STORAGE_ENABLED: 'false' })).not.toThrow();
+  });
+});
+
+describe('SQ-02a enrichment model', () => {
+  it('defaults and trims a priced model independently of other model settings', () => {
+    for (const value of [undefined, '', '   ']) expect(validateEnv({ ...base, AI_ENRICH_MODEL: value }).AI_ENRICH_MODEL).toBe('claude-haiku-5-5');
+    const env = validateEnv({ ...base, AI_ENRICH_MODEL: '  claude-opus-5-5  ' });
+    expect(env.AI_ENRICH_MODEL).toBe('claude-opus-5-5');
+    const facade = new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+    expect(facade.aiEnrich).toEqual({ model: 'claude-opus-5-5' });
+    expect(env.AI_MODEL).toBe('claude-haiku-5-5');
+  });
+  it('refuses unpriced enrichment models at startup without echoing the value', () => {
+    expect(() => validateEnv({ ...base, AI_ENRICH_MODEL: 'secret-unpriced-value' })).toThrow('AI_ENRICH_MODEL: must name a priced AI model');
+    expect(() => validateEnv({ ...base, AI_ENRICH_MODEL: 'secret-unpriced-value' })).not.toThrow('secret-unpriced-value');
+  });
+});
+
+describe('M1 phone admin settings', () => {
+  it('are unset by default (no cap; the MD1 area set applies only on the phone surface)', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.APP_ADMIN_AREAS).toBeUndefined();
+    expect(env.APP_ADMIN_SESSION_TTL).toBeUndefined();
+    expect(validateEnv({ ...BASE, APP_ADMIN_AREAS: '', APP_ADMIN_SESSION_TTL: '' }).APP_ADMIN_SESSION_TTL).toBeUndefined();
+  });
+  it('accept a valid list and duration', () => {
+    const env = validateEnv({ ...BASE, APP_ADMIN_AREAS: 'vendors,catalog', APP_ADMIN_SESSION_TTL: '12h' });
+    expect(env.APP_ADMIN_AREAS).toBe('vendors,catalog');
+    expect(env.APP_ADMIN_SESSION_TTL).toBe('12h');
+  });
+  it('stop the boot on an unknown area, an empty list or a malformed duration', () => {
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_AREAS: 'vendors,costs' })).toThrow(/APP_ADMIN_AREAS: unknown area\(s\): costs/);
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_AREAS: ' , ' })).toThrow(/APP_ADMIN_AREAS: names no area/);
+    expect(() => validateEnv({ ...BASE, APP_ADMIN_SESSION_TTL: '12 hours' })).toThrow(/APP_ADMIN_SESSION_TTL/);
+  });
+});
+
+describe('M2 sign-in code settings', () => {
+  it('are off by default and need no key then', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.MFA_ADMIN).toBe('off');
+    expect(env.MFA_VENDOR).toBe('off');
+    expect(env.MFA_ENCRYPTION_KEY).toBeUndefined();
+  });
+  it('require MFA_ENCRYPTION_KEY (>= 32 characters) as soon as either flag is on, in every environment', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      expect(() => validateEnv({ ...BASE, NODE_ENV, CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), MFA_ADMIN: 'required' })).toThrow(/MFA_ENCRYPTION_KEY: is required/);
+      expect(() => validateEnv({ ...BASE, NODE_ENV, CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32), MFA_VENDOR: 'optional' })).toThrow(/MFA_ENCRYPTION_KEY: is required/);
+    }
+    expect(() => validateEnv({ ...BASE, MFA_ADMIN: 'optional', MFA_ENCRYPTION_KEY: 'short' })).toThrow(/MFA_ENCRYPTION_KEY/);
+    expect(validateEnv({ ...BASE, MFA_ADMIN: 'required', MFA_ENCRYPTION_KEY: 'm'.repeat(32) }).MFA_ADMIN).toBe('required');
+  });
+  it('refuse unknown values and a previous key equal to the current one', () => {
+    expect(() => validateEnv({ ...BASE, MFA_ADMIN: 'on' })).toThrow(/MFA_ADMIN/);
+    expect(() => validateEnv({ ...BASE, MFA_VENDOR: 'required' })).toThrow(/MFA_VENDOR/);
+    expect(() => validateEnv({ ...BASE, MFA_ENCRYPTION_KEY: 'm'.repeat(32), MFA_ENCRYPTION_KEY_PREVIOUS: 'm'.repeat(32) })).toThrow(/MFA_ENCRYPTION_KEY_PREVIOUS/);
+  });
+});
+
+describe('M3 sign-in records, new-device mail and login backoff', () => {
+  it('are off by default', () => {
+    const env = validateEnv({ ...BASE });
+    expect(env.AUTH_EVENTS).toBe('off');
+    expect(env.AUTH_NEW_DEVICE_MAIL).toBe('off');
+    expect(env.LOGIN_BACKOFF).toBe('off');
+  });
+  it('accept on, refuse other values, and refuse the mail without the records', () => {
+    expect(validateEnv({ ...BASE, AUTH_EVENTS: 'on', AUTH_NEW_DEVICE_MAIL: 'on', LOGIN_BACKOFF: 'on' }).AUTH_NEW_DEVICE_MAIL).toBe('on');
+    expect(() => validateEnv({ ...BASE, AUTH_EVENTS: 'true' })).toThrow(/AUTH_EVENTS/);
+    expect(() => validateEnv({ ...BASE, AUTH_NEW_DEVICE_MAIL: 'on' })).toThrow(/AUTH_NEW_DEVICE_MAIL: needs AUTH_EVENTS=on/);
+  });
+});
+
+describe('M4 step-up', () => {
+  it('is off by default and accepts log and enforce only', () => {
+    expect(validateEnv({ ...BASE }).STEP_UP).toBe('off');
+    expect(validateEnv({ ...BASE, STEP_UP: 'log' }).STEP_UP).toBe('log');
+    expect(validateEnv({ ...BASE, STEP_UP: 'enforce' }).STEP_UP).toBe('enforce');
+    expect(() => validateEnv({ ...BASE, STEP_UP: 'on' })).toThrow(/STEP_UP/);
+  });
+});
+
+describe('subdomains P3a surface rule', () => {
+  const facade = (raw: Record<string, unknown>) => {
+    const env = validateEnv({ ...BASE, ...raw });
+    return new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+  };
+  it('is off by default with admins allowed on the phone; an empty APP_SURFACE_ADMIN counts as unset', () => {
+    expect(facade({}).surfaceRule).toEqual({ mode: 'off', appAdmin: true });
+    expect(facade({ APP_SURFACE_ADMIN: '' }).surfaceRule).toEqual({ mode: 'off', appAdmin: true });
+    expect(facade({ APP_SURFACE_ADMIN: 'true' }).surfaceRule.appAdmin).toBe(true);
+    expect(facade({ APP_SURFACE_ADMIN: 'false', SURFACE_ENFORCEMENT: 'enforce' }).surfaceRule).toEqual({ mode: 'enforce', appAdmin: false });
+    expect(facade({ SURFACE_ENFORCEMENT: 'log' }).surfaceRule.mode).toBe('log');
+  });
+  it('stops the boot on an unknown value', () => {
+    expect(() => validateEnv({ ...BASE, SURFACE_ENFORCEMENT: 'on' })).toThrow(/SURFACE_ENFORCEMENT/);
+    expect(() => validateEnv({ ...BASE, APP_SURFACE_ADMIN: 'no' })).toThrow(/APP_SURFACE_ADMIN/);
+  });
+});
+
+describe('subdomains P3b asset CORS origins and surface origins', () => {
+  const facade = (raw: Record<string, unknown>) => {
+    const env = validateEnv({ ...BASE, ...raw });
+    return new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+  };
+  it('ASSET_CORS_ORIGINS unset or empty = CORS_ORIGINS (the bucket rule written today)', () => {
+    for (const raw of [{}, { ASSET_CORS_ORIGINS: '' }, { ASSET_CORS_ORIGINS: '  ' }]) {
+      const config = facade({ CORS_ORIGINS: 'https://renoda.app, https://m.renoda.app', ...raw });
+      expect(config.assetCorsOrigins).toEqual(['https://renoda.app', 'https://m.renoda.app']);
+      expect(config.assetCorsOrigins).toEqual(config.corsOrigins);
+    }
+  });
+  it('ASSET_CORS_ORIGINS set = its own list; the API list is unchanged', () => {
+    const config = facade({
+      CORS_ORIGINS: 'https://renoda.app,https://m.renoda.app',
+      ASSET_CORS_ORIGINS: 'https://renoda.app,https://m.renoda.app, https://partner.renoda.app,,https://admin.renoda.app',
+    });
+    expect(config.assetCorsOrigins).toEqual(['https://renoda.app', 'https://m.renoda.app', 'https://partner.renoda.app', 'https://admin.renoda.app']);
+    expect(config.corsOrigins).toEqual(['https://renoda.app', 'https://m.renoda.app']);
+  });
+  it('surface origins follow the P2 public URLs (unset = WEB_PUBLIC_URL)', () => {
+    expect(facade({ WEB_PUBLIC_URL: 'https://renoda.app', CORS_ORIGINS: 'https://m.renoda.app' }).surfaceOrigins).toEqual({
+      web: 'https://renoda.app',
+      partner: 'https://renoda.app',
+      admin: 'https://renoda.app',
+      cors: ['https://m.renoda.app'],
+    });
+    const set = facade({ WEB_PUBLIC_URL: 'https://renoda.app', PARTNER_PUBLIC_URL: 'https://partner.renoda.app', ADMIN_PUBLIC_URL: 'https://admin.renoda.app' });
+    expect(set.surfaceOrigins).toMatchObject({ partner: 'https://partner.renoda.app', admin: 'https://admin.renoda.app' });
+  });
+});
+
+describe('subdomains P2 mail link bases', () => {
+  const facade = (raw: Record<string, unknown>) => {
+    const env = validateEnv({ ...BASE, ...raw });
+    return new AppConfigService({ get: (name: keyof typeof env) => env[name] } as never);
+  };
+  it('are unset by default and an empty value counts as unset: every audience gets WEB_PUBLIC_URL unchanged', () => {
+    for (const raw of [{}, { PARTNER_PUBLIC_URL: '', ADMIN_PUBLIC_URL: ' ' }]) {
+      const env = validateEnv({ ...BASE, WEB_PUBLIC_URL: 'https://renoda.app/', ...raw });
+      expect(env.PARTNER_PUBLIC_URL).toBeUndefined();
+      expect(env.ADMIN_PUBLIC_URL).toBeUndefined();
+      const config = facade({ WEB_PUBLIC_URL: 'https://renoda.app/', ...raw });
+      // byte-for-byte today's base, a trailing slash included
+      for (const audience of ['web', 'partner', 'admin'] as const) expect(config.publicUrlFor(audience)).toBe('https://renoda.app/');
+    }
+  });
+  it('accept an http(s) origin, drop a trailing slash, and give each audience its own base', () => {
+    const raw = { WEB_PUBLIC_URL: 'https://renoda.app', PARTNER_PUBLIC_URL: 'https://partner.renoda.app/', ADMIN_PUBLIC_URL: 'https://admin.renoda.app' };
+    expect(validateEnv({ ...BASE, ...raw }).PARTNER_PUBLIC_URL).toBe('https://partner.renoda.app');
+    const config = facade(raw);
+    expect(config.publicUrlFor('web')).toBe('https://renoda.app');
+    expect(config.publicUrlFor('partner')).toBe('https://partner.renoda.app');
+    expect(config.publicUrlFor('admin')).toBe('https://admin.renoda.app');
+    expect(validateEnv({ ...BASE, ADMIN_PUBLIC_URL: 'http://localhost:5174' }).ADMIN_PUBLIC_URL).toBe('http://localhost:5174');
+  });
+  it('stop the boot on a malformed value, a path, a query or another scheme', () => {
+    for (const key of ['PARTNER_PUBLIC_URL', 'ADMIN_PUBLIC_URL']) {
+      for (const bad of ['partner.renoda.app', 'https://partner.renoda.app/vendor', 'https://partner.renoda.app/?x=1', 'ftp://partner.renoda.app', 'javascript:alert(1)']) {
+        expect(() => validateEnv({ ...BASE, [key]: bad }), `${key}=${bad}`).toThrow(new RegExp(key));
+      }
+    }
+  });
+  it('require https in production', () => {
+    const prod = { ...BASE, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+    expect(() => validateEnv({ ...prod, PARTNER_PUBLIC_URL: 'http://partner.renoda.app' })).toThrow(/PARTNER_PUBLIC_URL: must use https in production/);
+    expect(() => validateEnv({ ...prod, ADMIN_PUBLIC_URL: 'http://admin.renoda.app' })).toThrow(/ADMIN_PUBLIC_URL: must use https in production/);
   });
 });

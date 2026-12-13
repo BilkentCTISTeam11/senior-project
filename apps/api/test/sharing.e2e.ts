@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema } from '@keyif/scene-schema';
-import { type Prisma } from '../src/generated/prisma/client';
+import { Prisma } from '../src/generated/prisma/client';
 import { hashToken } from '../src/sharing/sharing.views';
-import { bearer, createTestApp, registerUser, type TestApp } from './helpers/app';
+import { bearer, createTestApp, pinPlanLimits, registerUser, type TestApp } from './helpers/app';
 
 describe('design sharing', () => {
   let t: TestApp;
@@ -45,8 +45,11 @@ describe('design sharing', () => {
     ];
   };
 
+  let restorePlan = async (): Promise<void> => undefined;
   beforeAll(async () => {
     t = await createTestApp();
+    // Written against a free plan of one room, one design, 50 placements (the former CI plan env): pinned, restored after.
+    restorePlan = await pinPlanLimits(t, 'user_free', { roomQuota: 1, designQuota: 1, placementQuota: 50, placementTotalQuota: null });
     a = await makeUser();
     b = await makeUser();
     ownerId = users[0]!;
@@ -101,8 +104,39 @@ describe('design sharing', () => {
   });
   afterAll(async () => {
     if (t) {
-      await t.prisma.user.deleteMany({ where: { id: { in: users } } });
-      await t.close();
+      try {
+        await restorePlan();
+        await t.prisma.user.deleteMany({ where: { id: { in: users } } });
+      } finally {
+        await t.close();
+      }
+    }
+  });
+
+  it('P3-4: zones of the room are not part of the public share view in v1', async () => {
+    const zone = { id: 'kitchen', name: 'Gizli Mutfak', roomType: 'KITCHEN', polygon: [[4, 0], [8, 0], [8, 8], [4, 8]], source: 'USER' };
+    const patched = await t.http().patch(`${path}/rooms/${roomId}`).set(bearer(a.accessToken)).send({ zones: [zone] }).expect(200);
+    expect(patched.body.document.zones).toEqual([zone]);
+    try {
+      const s = await share();
+      const res = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+      expect(res.body.room.document).not.toHaveProperty('zones');
+      expect(JSON.stringify(res.body)).not.toContain('Gizli Mutfak');
+    } finally {
+      await t.http().patch(`${path}/rooms/${roomId}`).set(bearer(a.accessToken)).send({ zones: [] }).expect(200);
+    }
+  });
+
+  it('P3-9 S5 guard: the exterior of the room\'s home is not part of the public share view', async () => {
+    const space = await t.prisma.homeSpace.findUniqueOrThrow({ where: { roomId }, select: { homeId: true } });
+    await t.prisma.home.update({ where: { id: space.homeId }, data: { exterior: { v: 1, roof: { type: 'GABLE', scope: 'TOP' }, plot: { style: 'CITY', seed: 424242 } } } });
+    try {
+      const s = await share();
+      const res = await t.http().get(`${path}/public/shares/${s.token}`).expect(200);
+      const text = JSON.stringify(res.body);
+      for (const forbidden of ['exterior', '424242', 'GABLE']) expect(text).not.toContain(forbidden);
+    } finally {
+      await t.prisma.home.update({ where: { id: space.homeId }, data: { exterior: Prisma.DbNull } });
     }
   });
 
@@ -428,7 +462,7 @@ describe('design sharing', () => {
       .set(bearer(b.accessToken))
       .expect(403);
     expect(res.body.code).toBe('QUOTA_EXCEEDED');
-    expect(res.body.details).toMatchObject({ action: 'room.create', used: 2, limit: 1 });
+    expect(res.body.details).toMatchObject({ action: 'room.create', used: 2, limit: 1, scope: 'room' });
     expect(await counts(b.email)).toEqual(before);
     expect(
       (await t.prisma.designCopyInvite.findUniqueOrThrow({ where: { id: i.id } })).usedAt,
@@ -494,8 +528,22 @@ describe('design sharing', () => {
       action: 'design.place',
       used: 51,
       limit: 50,
+      scope: 'perRoom',
     });
     expect(await counts(d.email)).toEqual([0, 0]);
+    // S6 §4.5: the copy's placements count toward the recipient's total too (31 under the per-room 50, over a total of 30).
+    await t.prisma.design.update({
+      where: { id: designId },
+      data: { scene: { ...scene, items: Array.from({ length: 31 }, (_, j) => ({ ...scene.items[0]!, id: `many-${j}` })) } as unknown as Prisma.InputJsonValue, itemCount: 31 },
+    });
+    await t.prisma.planDefinition.update({ where: { code: 'user_free' }, data: { placementTotalQuota: 30 } });
+    try {
+      const total = await t.http().post(`${path}/copy-invites/${i.code}/accept`).set(bearer(d.accessToken)).expect(403);
+      expect(total.body.details).toMatchObject({ action: 'design.place', used: 31, limit: 30, scope: 'total' });
+      expect(await counts(d.email)).toEqual([0, 0]);
+    } finally {
+      await t.prisma.planDefinition.update({ where: { code: 'user_free' }, data: { placementTotalQuota: null } });
+    }
     await t.prisma.design.update({
       where: { id: designId },
       data: { scene: row.scene as Prisma.InputJsonValue, itemCount: 1 },
