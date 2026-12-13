@@ -164,3 +164,19 @@ text and sentences 18–20 Dec, then TestFlight; the presentation runs on the te
 - Main gives the blender service a GPU device (`BLENDER_GPU_DEVICE`); live needs the NVIDIA toolkit or the off switch.
 - Estimate (from reading, no build run): 3.5–5 working days incl. typecheck/test fixes. Main keeps moving (other teams
   deploy `main`), so the merge lands as late as possible and is re-run then; the owner pushes from the Mac.
+
+## 10. Owner answers: cost and payments (2026-12-13, later)
+
+- Vendor-build sentences: the owner accepted all 206 on the proofreading page → `PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED`
+  true (61822dd27).
+- Monthly cost cap: no global USD cap; each photo-model run is limited by the vendor's scan credits. Origin/main already
+  has them (`billing/vendor-scan-credits.service.ts`, `VENDOR_SCAN_COSTS`: 10 credits per product scan, carried 3 months;
+  Satıcı Pro 200/month, Business 700/month; the free/application plans grant none). Our branch's photo model spends
+  no credits today (only 3 runs/product and 10/vendor/day). **Task after the P0 merge:** charge a photo-model run against
+  vendor scan credits (spec + architect review; refund on a failed run, reuse the existing charge/refund paths).
+- Payments: verified on origin/main that no plan checkout exists (`PAYMENTS_ENABLED=true` is refused in production,
+  plan switch is admin-only via `admin-vendors.controller.ts` → `switchVendorPlan`; iyzico is sandbox-only and for buyer
+  orders). Checkout is out of scope for 25 Dec.
+- Launch credits: the owner assigns Pro or Business to each approved vendor from the admin panel (no new code).
+- Apple Developer: the owner is opening an individual account (no company yet). Selling plans inside the iOS app
+  would bring Apple's in-app purchase rules; plan sales stay on the web. Revisit when checkout is specified.
