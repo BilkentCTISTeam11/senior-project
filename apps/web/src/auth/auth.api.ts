@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PlanCatalogue } from '@keyif/api-client';
+import { parsePlanCatalogue, type PlanCatalogue } from '@keyif/api-client';
 import { api, type TokenPair } from '../api/client';
 import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
@@ -94,7 +94,7 @@ export function useMe(enabled = true) {
 export function usePlanCatalogue() {
   return useQuery({
     queryKey: ['plans', 'END_USER'],
-    queryFn: () => api<PlanList>('/plans?audience=END_USER', { anonymous: true }),
+    queryFn: () => api<PlanList>('/plans?audience=END_USER', { anonymous: true }).then(parsePlanCatalogue),
     staleTime: 5 * 60_000,
   });
 }
@@ -153,6 +153,14 @@ export function useDeleteAccount() {
   return useMutation({
     mutationFn: (vars: { password: string }) =>
       api<{ status: 'scheduled'; hardDeleteAt: string; purge: 'done' | 'pending' }>('/users/me/delete', { method: 'POST', body: vars }),
+  });
+}
+
+export function useWithdrawCaptureConsent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>('/users/me/consents/capture/withdraw', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meQueryKey }),
   });
 }
 

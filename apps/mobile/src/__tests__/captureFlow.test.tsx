@@ -2508,3 +2508,14 @@ describe('detected suggestions (M9-1a)', () => {
     expect((await readCaptureSummaries('customer'))[0]?.warnings).toContainEqual({ code: 'DETECTED_DROPPED', params: { count: 1 } });
   });
 });
+
+it('keeps withdrawn scan consent with both dates in settings', async () => {
+  const withdrawnAt = '2026-12-12';
+  (useMe as jest.Mock).mockReturnValue(me(true, [{ ...consent, withdrawnAt }]));
+  const screen = await renderScreen(Settings);
+  expect(screen.getByText(/Withdrawn/)).toBeTruthy();
+  for (const date of [consent.grantedAt, withdrawnAt]) {
+    expect(screen.getByText(new RegExp(new Date(date).toLocaleDateString('en')))).toBeTruthy();
+  }
+  expect(screen.queryByRole('button', { name: /^Room scan consent/ })).toBeNull();
+});

@@ -1,4 +1,4 @@
-import { ApiError, type Design, type Room } from '@keyif/api-client';
+import { quotaParams, ApiError, type Design, type Room } from '@keyif/api-client';
 import { router } from 'expo-router';
 import { queryClient } from '../api/queryClient';
 import { createDesign, designsKey, designsQuery } from './rooms.api';
@@ -11,7 +11,7 @@ const opening = new Map<string, { task: Promise<void>; options: EditorLinkOption
 const latestForRoom = (roomId: string, designs: Design[] = []) => designs.filter((design) => design.roomId === roomId)
   .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 /** An exhausted design quota ends on the plans screen, like every other design creation. */
-const goToPlans = () => { router.push({ pathname: '/plans', params: { reason: 'quota' } }); };
+const goToPlans = (error: ApiError) => { router.push({ pathname: '/plans', params: quotaParams(error.details) }); };
 
 /** The room's latest design from the cache, else from a fresh read (same decision as `openRoom`); undefined when it has none. */
 export async function findLatestDesign(roomId: string): Promise<Design | undefined> {
@@ -30,7 +30,7 @@ export async function createNamedDesignAndOpen(room: RoomIdentity, name: string,
     const design = await createDesign(room.id, name);
     router.push({ pathname: '/editor/[designId]', params: { designId: design.id, ...options } });
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') goToPlans();
+    if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') goToPlans(error);
     else throw error;
   }
 }
@@ -52,7 +52,7 @@ export function openRoom(room: RoomIdentity, newDesign = false, options: EditorL
       const design = latest ?? await createDesign(room.id, room.name);
       router.push({ pathname: '/editor/[designId]', params: { designId: design.id, ...intent.options } });
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') goToPlans();
+      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') goToPlans(error);
       else throw error;
     }
   })().finally(() => { opening.delete(operationKey); });

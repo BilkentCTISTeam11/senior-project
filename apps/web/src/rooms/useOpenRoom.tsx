@@ -1,3 +1,4 @@
+import { quotaParams } from '@keyif/api-client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
@@ -62,7 +63,7 @@ export function useOpenRoom(): { open: (room: { id: string; name: string }) => v
       const created = await createDesign.mutateAsync({ roomId: pending.roomId, name: pending.name.trim() });
       navigate(`/editor/${created.id}${editorSearch}`);
     } catch (e) {
-      if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') navigate('/plans', { state: { reason: 'quota' } });
+      if (isApiError(e) && e.code === 'QUOTA_EXCEEDED') navigate('/plans', { state: quotaParams(e.details) });
       else setError(e);
     }
   };
