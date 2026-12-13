@@ -2952,6 +2952,7 @@
       "row": "Tarama fotoğrafları izni",
       "rowGive": "İzin ver",
       "rowOff": "İzin verilmedi. Tarama fotoğrafların telefonundan çıkmaz.",
+      "needed": "Fotoğraflar için izin vermeden 3B model hazırlanamaz.",
       "withdrawConfirm": "Tarama fotoğrafları iznini geri çekmek istiyor musun? Saklanan tarama fotoğrafların kullanılmaz olur ve silinir; bu telefonda bekleyenler de silinir. Taramaların ve modellerin kalır."
     },
     "scanWarning": {

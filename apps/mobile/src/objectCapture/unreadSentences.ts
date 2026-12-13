@@ -35,3 +35,10 @@ export const PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED = false;
  * when this is true or the test-stack flag `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` is on.
  */
 export const SKELETON_RESULT_SENTENCES_RELEASED = false;
+
+/**
+ * OC-15 P2 §8.4, the vendor build's guided capture (`EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE=1`): the guided keys it can show
+ * (the list `objectCaptureVendorBuild.test.tsx` generates) and the new P2 sentences (spec §9). Not yet read by the owner.
+ * While this is false the VendorOverview entry is hidden in a vendor build (the test build keeps its own entry).
+ */
+export const PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED = false;

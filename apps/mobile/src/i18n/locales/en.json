@@ -2960,6 +2960,7 @@
       "row": "Scan photos consent",
       "rowGive": "Allow",
       "rowOff": "Not given. Your scan photos do not leave your phone.",
+      "needed": "Without consent for the photos no 3D model can be built.",
       "withdrawConfirm": "Withdraw the scan photos consent? Your stored scan photos become unusable and are deleted, and so are the ones waiting on this phone. Your scans and models stay."
     },
     "scanWarning": {

@@ -21,6 +21,12 @@ export type GuidedCaptureForm = {
   bottomVisible: boolean;
   materialHints: Record<string, string>;
   declaredUnseen: ProductCaptureSide[];
+  /**
+   * OC-15 P2 §8.3: the vendor build starts without a template (the header's `templateNone`, no recognise call) and in
+   * "both" (no mode chips). Absent in the test build (the host's defaults: a template to confirm, "both").
+   */
+  templateNone?: true;
+  captureMode?: 'both';
 };
 
 export type GuidedCaptureResult =

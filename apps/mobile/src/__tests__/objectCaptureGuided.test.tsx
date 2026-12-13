@@ -27,8 +27,10 @@ jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 let mockConsent: { state: string; userId: string | undefined; text: unknown } = { state: 'granted', userId: 'vendor-user-1', text: null };
+// OC-15 P2: the vendor build's screen guard reads the vendor (unused in the test build).
+jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { status: 'APPROVED' }, isLoading: false }) }));
 jest.mock('../objectCapture/consent', () => ({
-  useObjectCaptureConsent: () => ({ ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }),
+  useObjectCaptureConsent: () => ({ ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn(), undecline: jest.fn() }),
 }));
 
 const flushPromises = () => new Promise((r) => setImmediate(r));
@@ -894,12 +896,19 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
 
   it.each([['the flag is off', undefined, true], ['the phone has no depth', '1', false]])('redirects when %s', async (_name, value, supported) => {
     if (value === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = value;
-    const native = { ...nativeModule(), isProductDepthCaptureSupported: jest.fn(() => supported) };
-    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
-    const screen = await wrap();
-    expect(screen.queryByTestId('guided-capture')).toBeNull();
-    expect(Redirect).toHaveBeenCalled();
-    expect(native.startProductDepthCapture).not.toHaveBeenCalled();
+    // OC-15 P2: nor the vendor build's flag (objectCaptureVendorBuild.test.tsx covers it).
+    const photoFlag = process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE;
+    delete process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE;
+    try {
+      const native = { ...nativeModule(), isProductDepthCaptureSupported: jest.fn(() => supported) };
+      jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+      const screen = await wrap();
+      expect(screen.queryByTestId('guided-capture')).toBeNull();
+      expect(Redirect).toHaveBeenCalled();
+      expect(native.startProductDepthCapture).not.toHaveBeenCalled();
+    } finally {
+      if (photoFlag === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = photoFlag;
+    }
   });
 
   it('§20: the form asks no template (no chips) and starts with its optional sizes, the one hint and the placeholder template; drafts resume', async () => {

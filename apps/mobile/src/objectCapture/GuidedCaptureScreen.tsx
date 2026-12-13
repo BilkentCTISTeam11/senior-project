@@ -8,10 +8,11 @@ import { colors, spacing, typography } from '../theme';
 import { AppBar, Button, Card, Field, Screen, Spinner } from '../ui';
 import { ErrorText } from '../ui/ErrorText';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { useVendorMe } from '../vendor/vendor.api';
 import { useObjectCaptureConsent } from './consent';
 import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
-  productCaptureFileSource, productDepthCaptureEnabled,
+  guidedCaptureBuild, guidedEntryShown, productCaptureFileSource, type GuidedCaptureBuild,
   PRODUCT_CAPTURE_MAX_FRAMES, readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
   type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureTemplateId,
 } from './depthCapture';
@@ -31,6 +32,7 @@ import { failureFacts } from './xhrPost';
 import { captureAiRouteOutcome, CaptureRecorder, noteCaptureAiRoute, recordedAnswer, recordingStartOption } from './recording';
 import { captureAiErrorCode } from './captureAi';
 import type { GuidedStartOptions } from './guidedCapture';
+import type { GuidedControllerDeps } from './guidedController';
 
 /**
  * OC-12 S4R-5: the test-stack guided capture's own route (`/vendor-scan/guided`, not inside the Apple Object Capture
@@ -99,6 +101,33 @@ export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
   const hint = input.hint.trim().slice(0, 200);
   return { templateId: PROVISIONAL_TEMPLATE_ID, declared, againstWall: false, bottomVisible: false,
     materialHints: hint ? { [GENERAL_HINT_KEY]: hint } : {}, declaredUnseen: [] };
+}
+
+/**
+ * OC-15 P2 §8.3: the start of a new capture. The vendor build goes on without a template from the start (`templateNone`:
+ * no recognise call, no template chips) and in "both" (`captureMode`: no mode chips, never "Çevirdim"; turning the
+ * product stays allowed), in the native options and in the controller's start alike. The test build is unchanged.
+ */
+export function guidedNewStart(build: GuidedCaptureBuild | null, form: GuidedCaptureForm): { start: GuidedStart; form: GuidedCaptureForm } {
+  const start: GuidedStart = { templateId: form.templateId, templateConfirmed: false, againstWall: form.againstWall, bottomVisible: form.bottomVisible };
+  if (build !== 'vendor') return { start, form };
+  return { start: guidedStartFor(build, start), form: { ...form, templateNone: true, captureMode: 'both' } };
+}
+
+/**
+ * OC-15 P2 §8.3: every run's controller start in the vendor build (new, resumed, appended, retried): an undecided template
+ * goes on without one (no recognise call, no template chips) and a start without a mode is "both" (no mode chips); a
+ * draft's own mode stands (the native header keeps it). A confirmed template stands too. The test build is unchanged.
+ */
+export function guidedStartFor(build: GuidedCaptureBuild | null, start: GuidedStart): GuidedStart {
+  if (build !== 'vendor') return start;
+  return { ...start, ...(start.templateConfirmed ? {} : { templateNone: true }), captureMode: start.captureMode ?? 'both' };
+}
+
+type GuidedAiDeps = Pick<GuidedControllerDeps, 'aiImage' | 'recognise' | 'guideAi'>;
+/** OC-15 P2 §8.3: the controller's AI deps: none in the vendor build (no AI call at all, CLO (c)), every run alike. */
+export function guidedAiDeps(build: GuidedCaptureBuild | null, deps: Required<GuidedAiDeps>): GuidedAiDeps {
+  return build === 'vendor' ? {} : deps;
 }
 
 /** OC-12 §12 P2.3: the templates whose underside shows (on legs or a cantilever frame, open under the seat). */
@@ -223,9 +252,25 @@ export function failedAppendRunning(draft: ProductCaptureDraft, stills: number):
   return { ...running, start: { ...running.start, captureMode: draft.captureMode === 'walk' ? 'walk' : 'both', appendStills: stills } };
 }
 
+/**
+ * OC-15 P2 §8.2: the route. The vendor build opens the capture only as its entry does (`guidedEntryShown`: an approved
+ * vendor, its sentences released, a LiDAR iPhone), so a deep link cannot pass the rule-29 hold; the test build as before.
+ */
 export function GuidedCaptureScreen() {
+  return guidedCaptureBuild() === 'vendor' ? <VendorGuidedCapture /> : <GuidedCaptureFlow />;
+}
+
+function VendorGuidedCapture() {
+  const vendor = useVendorMe();
+  if (!vendor.data && vendor.isLoading) return <Screen><Spinner /></Screen>;
+  if (!guidedEntryShown(vendor.data?.status)) return <Redirect href="/" />;
+  return <GuidedCaptureFlow />;
+}
+
+function GuidedCaptureFlow() {
   const { t } = useTranslation();
-  const consent = useObjectCaptureConsent();
+  // OC-15 P2 §3.1: the vendor build's stills go to the photo model (the PRODUCT_PHOTOS grant, version 2 or later).
+  const consent = useObjectCaptureConsent({ purpose: guidedCaptureBuild() === 'vendor' ? 'productPhotos' : 'scanFrames' });
   const ownerKey = consent.userId;
   // §20.2: the capture starts with the bottom not required (seeing it needs the phone held low, from 15° below the box
   // centre); §12 P2.3: the sheet after the scan sets "bottom visible" for the manifest.
@@ -272,7 +317,9 @@ export function GuidedCaptureScreen() {
   const [submitting, setSubmitting] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const enabled = productDepthCaptureEnabled() && isProductDepthCaptureSupported() && guidedCaptureAvailable();
+  // OC-15 P2 §8.2: the test build or the vendor build (the vendor entry waits for its sentences, VendorOverview).
+  const build = guidedCaptureBuild();
+  const enabled = build !== null && isProductDepthCaptureSupported() && guidedCaptureAvailable();
 
   const refresh = useCallback(async () => {
     if (!ownerKey) return;
@@ -285,7 +332,8 @@ export function GuidedCaptureScreen() {
 
   const measure = async (captureId: string) => {
     const source = productCaptureFileSource();
-    if (!ownerKey || !source) return;
+    // OC-15 P2 §7: the vendor build has no confirm sheet, no skeleton request and no card.
+    if (!ownerKey || !source || build === 'vendor') return;
     const id = ++measurement.current;
     const current = () => mounted.current && measurement.current === id;
     // OC-14 template optional: a capture that went on without a template shows no measuring card (it is never measured).
@@ -360,7 +408,7 @@ export function GuidedCaptureScreen() {
     measurement.current += 1;
     // Pending AI answers can still decide labels after native capture ends. Only the active run can write to the host.
     let nativeActive = true;
-    const controller = new GuidedController(running.start, {
+    const controller = new GuidedController(guidedStartFor(build, running.start), {
       t: (key, options) => t(key, options), hints: running.hints, declared: running.declared, now: () => Date.now(),
       setLine: (line, progress, notShotEnabled, choices, dial) => {
         if (nativeActive) void setGuidedLine(line, progress, notShotEnabled, choices, dial ?? null).catch(() => undefined);
@@ -373,27 +421,29 @@ export function GuidedCaptureScreen() {
       setNoTemplate: async () => nativeActive && setGuidedNoTemplate(),
       setUnseen: async (sides) => nativeActive && setGuidedUnseen(sides),
       end: async (kind) => nativeActive && endGuidedCapture(kind),
-      aiImage: async (index) => {
-        if (!nativeActive) throw new Error('NOT_READY');
-        const image = await prepareGuidedAiImage(index);
-        aiIndex.set(image.uri, index);
-        return image;
-      },
       setTurnMode: async (mode) => nativeActive && setGuidedTurnMode(mode),
       setTurned: async (delta, replace) => nativeActive && setGuidedTurned(delta, replace),
       setDropped: async (sides) => nativeActive && setGuidedDropped(sides),
       setFrameLabel: async (index, face, confidence) => nativeActive && setGuidedFrameLabel(index, face, confidence),
-      recognise: (images, hints, confirmedSize) => {
-        // P2.5: the request's summary only (never the image bytes or the hints' text).
-        const stills = aiStills(images);
-        recorder.event('ai_request', { kind: 'recognise', stills, hintKeys: Object.keys(hints), confirmedSize, parts: controller.parts, labels: controller.labels });
-        return answered('recognise', stills, requestRecognise(images, hints, confirmedSize, aiLocale()));
-      },
-      guideAi: (image, coverage, parts, product) => {
-        const stills = aiStills([image]);
-        recorder.event('ai_request', { kind: 'guide', stills, coverage: { sidesSeen: [...coverage.sidesSeen], partsSeen: [...coverage.partsSeen] }, parts: [...parts], named: product !== null && product !== '' });
-        return answered('guide', stills, requestGuide(image, coverage, parts, product, aiLocale()));
-      },
+      ...guidedAiDeps(build, {
+        aiImage: async (index) => {
+          if (!nativeActive) throw new Error('NOT_READY');
+          const image = await prepareGuidedAiImage(index);
+          aiIndex.set(image.uri, index);
+          return image;
+        },
+        recognise: (images, hints, confirmedSize) => {
+          // P2.5: the request's summary only (never the image bytes or the hints' text).
+          const stills = aiStills(images);
+          recorder.event('ai_request', { kind: 'recognise', stills, hintKeys: Object.keys(hints), confirmedSize, parts: controller.parts, labels: controller.labels });
+          return answered('recognise', stills, requestRecognise(images, hints, confirmedSize, aiLocale()));
+        },
+        guideAi: (image, coverage, parts, product) => {
+          const stills = aiStills([image]);
+          recorder.event('ai_request', { kind: 'guide', stills, coverage: { sidesSeen: [...coverage.sidesSeen], partsSeen: [...coverage.partsSeen] }, parts: [...parts], named: product !== null && product !== '' });
+          return answered('guide', stills, requestGuide(image, coverage, parts, product, aiLocale()));
+        },
+      }),
     });
     const unsubscribe = subscribeGuidedCapture((body) => {
       const raw = body && typeof body === 'object' ? body as { timestamp?: unknown; captureId?: unknown } : null;
@@ -456,8 +506,8 @@ export function GuidedCaptureScreen() {
   const form = guidedFormOf(input);
   const start = () => {
     if (!ownerKey || !form) return;
-    void run({ start: { templateId: form.templateId, templateConfirmed: false, againstWall: form.againstWall, bottomVisible: form.bottomVisible },
-      hints: form.materialHints, declared: form.declared }, (options) => startGuidedCapture(ownerKey, form, options));
+    const next = guidedNewStart(build, form);
+    void run({ start: next.start, hints: form.materialHints, declared: form.declared }, (options) => startGuidedCapture(ownerKey, next.form, options));
   };
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
   // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
@@ -542,6 +592,13 @@ export function GuidedCaptureScreen() {
         labels={{ checkbox: t('objectCapture.consent.checkbox'), grant: t('objectCapture.consent.grant'),
           decline: t('objectCapture.consent.decline'), draft: t('objectCapture.consent.draft') }}
         onGrant={() => { void answerConsent(true); }} onDecline={() => { void answerConsent(false); }} />}
+      {/* OC-15 P2 §3.3: declined or off: one line and "İzin ver" (forgets the decline and reads the account again). */}
+      {(consent.state === 'declined' || consent.state === 'off') && <Card testID="guided-consent-needed" style={{ gap: spacing[3] }}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.consent.needed')}</Text>
+        {/* No button when a tap cannot change it (feature dark, text not grantable, photos before version 2). */}
+        {!consent.blocked && <Button testID="guided-consent-give" size="sm" variant="secondary" disabled={consentBusy}
+          onPress={() => { void consent.undecline(); }}>{t('objectCapture.consent.rowGive')}</Button>}
+      </Card>}
       {consent.state === 'granted' && <>
         <Card style={{ gap: spacing[3] }}>
           <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.formNote')}</Text>

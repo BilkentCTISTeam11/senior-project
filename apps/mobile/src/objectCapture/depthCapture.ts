@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
+import { PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED } from './unreadSentences';
 
 /**
  * OC-12 S4R (docs/tasks/capture/OC-12-measured-skeleton.md §12, plan rule 39 d): the test-stack guided product capture
@@ -127,6 +128,35 @@ export type ProductCaptureManifest = {
 /** The build flag (never `__DEV__`: the owner's own device build is a Debug build). Off unless set to `1`. */
 export function productDepthCaptureEnabled(): boolean {
   return process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE === '1';
+}
+
+/**
+ * OC-15 P2 §8: the vendor build's flag (`EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE=1`): the guided capture without the test
+ * stack's recorder, diagnostics, AI and skeleton. Read inline so Expo inlines it. Off unless set to `1`.
+ */
+export function productPhotoCaptureEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE === '1';
+}
+
+/**
+ * OC-15 P2 §8.1: which guided capture this build runs. `test`: the old test-stack flag is on (whatever the new one says);
+ * `vendor`: only the new flag; null: neither (no guided capture). The recorder, diagnostics and the skeleton card stay
+ * on `productDepthCaptureEnabled()` alone, so they never run in a vendor build.
+ */
+export type GuidedCaptureBuild = 'test' | 'vendor';
+export function guidedCaptureBuild(): GuidedCaptureBuild | null {
+  if (productDepthCaptureEnabled()) return 'test';
+  return productPhotoCaptureEnabled() ? 'vendor' : null;
+}
+
+/**
+ * OC-15 P2 §8.2: the guided capture is open to this vendor (the VendorOverview entry and the screen's own guard): a guided
+ * build on a LiDAR iPhone, an approved vendor (the photo-model routes are `@VendorScoped approved`) and, in the vendor
+ * build, its sentences released (rule 29). `status` is the vendor's status (`VendorMe.status`), undefined while unknown.
+ */
+export function guidedEntryShown(status: string | undefined): boolean {
+  const build = guidedCaptureBuild();
+  return build !== null && status === 'APPROVED' && (build === 'test' || PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED) && isProductDepthCaptureSupported();
 }
 
 // MARK: - The manifest (the same rules as packages/photo-model/src/fit/capture.ts)

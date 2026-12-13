@@ -1,0 +1,649 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
+{
+  "count": 128,
+  "keys": [
+    {
+      "en": "I have read the text; I allow my scan photos to be kept and checked with AI.",
+      "key": "objectCapture.consent.checkbox",
+      "tr": "Metni okudum; tarama fotoğraflarımın saklanmasına ve yapay zekâ ile kontrol edilmesine izin veriyorum.",
+    },
+    {
+      "en": "Continue without allowing",
+      "key": "objectCapture.consent.decline",
+      "tr": "İzin vermeden devam et",
+    },
+    {
+      "en": "This text is a draft; it is published after the lawyer's approval.",
+      "key": "objectCapture.consent.draft",
+      "tr": "Bu metin taslaktır; avukat onayından sonra yayımlanır.",
+    },
+    {
+      "en": "Allow and continue",
+      "key": "objectCapture.consent.grant",
+      "tr": "İzin ver ve devam et",
+    },
+    {
+      "en": "Without consent for the photos no 3D model can be built.",
+      "key": "objectCapture.consent.needed",
+      "tr": "Fotoğraflar için izin vermeden 3B model hazırlanamaz.",
+    },
+    {
+      "en": "Allow",
+      "key": "objectCapture.consent.rowGive",
+      "tr": "İzin ver",
+    },
+    {
+      "en": "Delete",
+      "key": "objectCapture.guided.delete",
+      "tr": "Sil",
+    },
+    {
+      "en": "Depth",
+      "key": "objectCapture.guided.depth",
+      "tr": "Derinlik",
+    },
+    {
+      "en": "Sides seen: {{seen}}. Missing: {{missing}}.",
+      "key": "objectCapture.guided.dial.label",
+      "tr": "Görülen yanlar: {{seen}}. Eksik: {{missing}}.",
+    },
+    {
+      "en": "none",
+      "key": "objectCapture.guided.dial.none",
+      "tr": "yok",
+    },
+    {
+      "en": "back",
+      "key": "objectCapture.guided.dial.sides.back",
+      "tr": "arka",
+    },
+    {
+      "en": "front",
+      "key": "objectCapture.guided.dial.sides.front",
+      "tr": "ön",
+    },
+    {
+      "en": "left",
+      "key": "objectCapture.guided.dial.sides.left",
+      "tr": "sol",
+    },
+    {
+      "en": "right",
+      "key": "objectCapture.guided.dial.sides.right",
+      "tr": "sağ",
+    },
+    {
+      "en": "top",
+      "key": "objectCapture.guided.dial.sides.top",
+      "tr": "üst",
+    },
+    {
+      "en": "{{template}}: {{frames}} frames",
+      "key": "objectCapture.guided.draftRow",
+      "tr": "{{template}}: {{frames}} kare",
+    },
+    {
+      "en": "Paused captures",
+      "key": "objectCapture.guided.drafts",
+      "tr": "Ara verilen çekimler",
+    },
+    {
+      "en": "Guided product capture with LiDAR. Test stack only.",
+      "key": "objectCapture.guided.entryHint",
+      "tr": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",
+    },
+    {
+      "en": "Another capture or scan is open ({{code}}). Close it, then press Try again.",
+      "key": "objectCapture.guided.errors.BUSY",
+      "tr": "Başka bir çekim ya da tarama açık ({{code}}). Onu kapat, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "No camera permission ({{code}}). Allow it in Settings, then press Try again.",
+      "key": "objectCapture.guided.errors.CAMERA_DENIED",
+      "tr": "Kamera izni yok ({{code}}). Ayarlar'dan izin ver, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture could not be opened ({{code}}). Press Try again.",
+      "key": "objectCapture.guided.errors.CAPTURE_FAILED",
+      "tr": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture was interrupted ({{code}}). Any stored frames are kept; press Try again.",
+      "key": "objectCapture.guided.errors.INTERRUPTED",
+      "tr": "Çekim kesildi ({{code}}). Kaydedilen kare varsa duruyor; Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture's details could not be read ({{code}}). Check the form, then press Try again.",
+      "key": "objectCapture.guided.errors.INVALID_ARGUMENT",
+      "tr": "Çekim bilgileri okunamadı ({{code}}). Formu kontrol et, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The paused capture was not found ({{code}}). You can start a new one.",
+      "key": "objectCapture.guided.errors.NOT_FOUND",
+      "tr": "Ara verilen çekim bulunamadı ({{code}}). Yeni bir çekime başlayabilirsin.",
+    },
+    {
+      "en": "The camera is not ready ({{code}}). Press Try again.",
+      "key": "objectCapture.guided.errors.NOT_READY",
+      "tr": "Kamera hazır değil ({{code}}). Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture could not be saved ({{code}}). Make sure the phone has space, then press Try again.",
+      "key": "objectCapture.guided.errors.STORAGE_FAILED",
+      "tr": "Çekim kaydedilemedi ({{code}}). Telefonda yer olduğundan emin ol, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "Not enough space on the phone ({{code}}). Free at least 500 MB, then press Try again.",
+      "key": "objectCapture.guided.errors.STORAGE_FULL",
+      "tr": "Telefonda yer yetmiyor ({{code}}). En az 500 MB yer aç, sonra Tekrar dene'ye bas.",
+    },
+    {
+      "en": "The capture could not be opened ({{code}}). Press Try again.",
+      "key": "objectCapture.guided.errors.UNKNOWN",
+      "tr": "Çekim açılamadı ({{code}}). Tekrar dene'ye bas.",
+    },
+    {
+      "en": "This phone does not support the measured capture ({{code}}).",
+      "key": "objectCapture.guided.errors.UNSUPPORTED",
+      "tr": "Bu telefon ölçülü çekimi desteklemiyor ({{code}}).",
+    },
+    {
+      "en": "Capture complete; saving",
+      "key": "objectCapture.guided.finishing",
+      "tr": "Çekim tamam; kaydediliyor",
+    },
+    {
+      "en": "No product type is asked: at the start you confirm the size with AR lines, and after the first two shots the AI names the product.",
+      "key": "objectCapture.guided.formNote",
+      "tr": "Ürün tipini sormuyoruz: çekimin başında ölçüyü AR çizgileriyle onaylarsın, ilk iki kareden sonra yapay zekâ ürünü adlandırır.",
+    },
+    {
+      "en": "Height",
+      "key": "objectCapture.guided.height",
+      "tr": "Yükseklik",
+    },
+    {
+      "en": "Material hint (optional, e.g. brown fabric, wooden legs)",
+      "key": "objectCapture.guided.hint",
+      "tr": "Malzeme ipucu (isteğe bağlı, ör. kahve kumaş, ahşap ayak)",
+    },
+    {
+      "en": "Cancel",
+      "key": "objectCapture.guided.native.cancel",
+      "tr": "Vazgeç",
+    },
+    {
+      "en": ".",
+      "key": "objectCapture.guided.native.decimal",
+      "tr": ",",
+    },
+    {
+      "en": "Camera error ({{code}}); press Try again",
+      "key": "objectCapture.guided.native.failed",
+      "tr": "Kamera hata verdi ({{code}}); Tekrar dene'ye bas",
+    },
+    {
+      "en": "Finish",
+      "key": "objectCapture.guided.native.finish",
+      "tr": "Bitir",
+    },
+    {
+      "en": "Camera stopped; it goes on where you left off when it is back",
+      "key": "objectCapture.guided.native.interrupted",
+      "tr": "Kamera durdu; geri gelince kaldığın yerden devam eder",
+    },
+    {
+      "en": "Measure again",
+      "key": "objectCapture.guided.native.measureAgain",
+      "tr": "Yeniden ölç",
+    },
+    {
+      "en": "Correct",
+      "key": "objectCapture.guided.native.measureConfirm",
+      "tr": "Doğru",
+    },
+    {
+      "en": "D {{value}} cm",
+      "key": "objectCapture.guided.native.measureDepth",
+      "tr": "D {{value}} cm",
+    },
+    {
+      "en": "H {{value}} cm",
+      "key": "objectCapture.guided.native.measureHeight",
+      "tr": "Y {{value}} cm",
+    },
+    {
+      "en": "(form {{value}})",
+      "key": "objectCapture.guided.native.measureTyped",
+      "tr": "(formda {{value}})",
+    },
+    {
+      "en": "W {{value}} cm",
+      "key": "objectCapture.guided.native.measureWidth",
+      "tr": "G {{value}} cm",
+    },
+    {
+      "en": "Not shot",
+      "key": "objectCapture.guided.native.notShot",
+      "tr": "Çekilmedi",
+    },
+    {
+      "en": "Pause",
+      "key": "objectCapture.guided.native.pause",
+      "tr": "Ara ver",
+    },
+    {
+      "en": "Tap the product",
+      "key": "objectCapture.guided.native.pickProduct",
+      "tr": "Ürüne dokun",
+    },
+    {
+      "en": "Camera back; you may need to tap the product again",
+      "key": "objectCapture.guided.native.resumed",
+      "tr": "Kamera döndü; ürüne yeniden dokunman gerekebilir",
+    },
+    {
+      "en": "Try again",
+      "key": "objectCapture.guided.native.retry",
+      "tr": "Tekrar dene",
+    },
+    {
+      "en": "Shutter",
+      "key": "objectCapture.guided.native.shutter",
+      "tr": "Deklanşör",
+    },
+    {
+      "en": "Another product (sofa, table…)",
+      "key": "objectCapture.guided.otherProduct",
+      "tr": "Başka bir ürün (kanepe, masa…)",
+    },
+    {
+      "en": "{{done}}/{{total}} shot, {{notShot}} not shot",
+      "key": "objectCapture.guided.progress",
+      "tr": "{{done}}/{{total}} çekildi, {{notShot}} çekilmedi",
+    },
+    {
+      "en": "step back a little",
+      "key": "objectCapture.guided.prompts.back",
+      "tr": "biraz geri",
+    },
+    {
+      "en": "blurred; hold a little steadier",
+      "key": "objectCapture.guided.prompts.blurred",
+      "tr": "bulanık çıktı; biraz daha sabit tut",
+    },
+    {
+      "en": "capturing",
+      "key": "objectCapture.guided.prompts.capturing",
+      "tr": "çekiliyor",
+    },
+    {
+      "en": "come a little closer",
+      "key": "objectCapture.guided.prompts.closer",
+      "tr": "biraz yaklaş",
+    },
+    {
+      "en": "Plan done: press Finish or take extra frames",
+      "key": "objectCapture.guided.prompts.complete",
+      "tr": "Plan tamam: Bitir'e bas ya da ek kare çek",
+    },
+    {
+      "en": "We could not get this angle, that is fine: I will estimate this part.",
+      "key": "objectCapture.guided.prompts.dropped",
+      "tr": "Bu açıyı alamadık, sorun değil: bu kısmı tahmin edeceğim.",
+    },
+    {
+      "en": "show the floor",
+      "key": "objectCapture.guided.prompts.find_floor",
+      "tr": "zemini göster",
+    },
+    {
+      "en": "bring the product into view",
+      "key": "objectCapture.guided.prompts.find_product",
+      "tr": "ürünü kadraja al",
+    },
+    {
+      "en": "raise the phone",
+      "key": "objectCapture.guided.prompts.higher",
+      "tr": "telefonu yükselt",
+    },
+    {
+      "en": "hold still",
+      "key": "objectCapture.guided.prompts.hold",
+      "tr": "kıpırdama",
+    },
+    {
+      "en": "walk to the left",
+      "key": "objectCapture.guided.prompts.left",
+      "tr": "sola doğru yürü",
+    },
+    {
+      "en": "lower the phone",
+      "key": "objectCapture.guided.prompts.lower",
+      "tr": "telefonu alçalt",
+    },
+    {
+      "en": "Compare the lines with the product's edges; drag their ends if needed, then press Correct",
+      "key": "objectCapture.guided.prompts.measure",
+      "tr": "Çizgileri ürünün kenarlarıyla karşılaştır; gerekirse uçlarını sürükle, doğruysa Doğru'ya bas",
+    },
+    {
+      "en": "not enough light",
+      "key": "objectCapture.guided.prompts.more_light",
+      "tr": "ışık yetersiz",
+    },
+    {
+      "en": "turn the phone left",
+      "key": "objectCapture.guided.prompts.pan_left",
+      "tr": "telefonu sola çevir",
+    },
+    {
+      "en": "turn the phone right",
+      "key": "objectCapture.guided.prompts.pan_right",
+      "tr": "telefonu sağa çevir",
+    },
+    {
+      "en": "tap the product",
+      "key": "objectCapture.guided.prompts.pick_product",
+      "tr": "ürüne dokun",
+    },
+    {
+      "en": "ready; press Shutter",
+      "key": "objectCapture.guided.prompts.press_shutter",
+      "tr": "hazır; Deklanşör'e bas",
+    },
+    {
+      "en": "keep the product in view",
+      "key": "objectCapture.guided.prompts.reframe",
+      "tr": "ürünü kadrajda tut",
+    },
+    {
+      "en": "walk to the right",
+      "key": "objectCapture.guided.prompts.right",
+      "tr": "sağa doğru yürü",
+    },
+    {
+      "en": "shoot from here",
+      "key": "objectCapture.guided.prompts.shoot_here",
+      "tr": "buradan çek",
+    },
+    {
+      "en": "size differs from what you typed; if right, press Shutter",
+      "key": "objectCapture.guided.prompts.size_check",
+      "tr": "ölçü yazdığından farklı; doğruysa Deklanşör'e bas",
+    },
+    {
+      "en": "measured {{measured}} cm · typed {{declared}} cm (difference {{difference}} cm); if right, press Shutter",
+      "key": "objectCapture.guided.prompts.size_check_numbers",
+      "tr": "ölçülen {{measured}} cm · yazdığın {{declared}} cm (fark {{difference}} cm); doğruysa Deklanşör'e bas",
+    },
+    {
+      "en": "slower",
+      "key": "objectCapture.guided.prompts.slow_down",
+      "tr": "daha yavaş",
+    },
+    {
+      "en": "hold steady",
+      "key": "objectCapture.guided.prompts.steady",
+      "tr": "sabit tut",
+    },
+    {
+      "en": "frame not stored ({{code}}); press Shutter to try again",
+      "key": "objectCapture.guided.prompts.still_failed",
+      "tr": "kare kaydedilemedi ({{code}}); Deklanşör'e basıp tekrar dene",
+    },
+    {
+      "en": "stored",
+      "key": "objectCapture.guided.prompts.stored",
+      "tr": "kaydedildi",
+    },
+    {
+      "en": "tilt the phone down",
+      "key": "objectCapture.guided.prompts.tilt_down",
+      "tr": "telefonu aşağı eğ",
+    },
+    {
+      "en": "tilt the phone up",
+      "key": "objectCapture.guided.prompts.tilt_up",
+      "tr": "telefonu yukarı eğ",
+    },
+    {
+      "en": "move the phone slowly",
+      "key": "objectCapture.guided.prompts.tracking",
+      "tr": "telefonu yavaşça gezdir",
+    },
+    {
+      "en": "Capture cancelled.",
+      "key": "objectCapture.guided.result.cancelled",
+      "tr": "Çekim iptal edildi.",
+    },
+    {
+      "en": "Capture finished: {{count}} frames stored.",
+      "key": "objectCapture.guided.result.finished",
+      "tr": "Çekim bitti: {{count}} kare kaydedildi.",
+    },
+    {
+      "en": "Paused: {{count}} frames. You can resume where you left off.",
+      "key": "objectCapture.guided.result.paused",
+      "tr": "Ara verildi: {{count}} kare. Kaldığın yerden devam edebilirsin.",
+    },
+    {
+      "en": "The capture could not be finished or fully saved (STORAGE_FAILED); {{count}} frames are kept. Resume it from the paused captures.",
+      "key": "objectCapture.guided.result.pausedStorage",
+      "tr": "Çekim bitirilemedi ya da tam kaydedilemedi (STORAGE_FAILED); {{count}} kare duruyor. Ara verilen çekimlerden devam et.",
+    },
+    {
+      "en": "Resume",
+      "key": "objectCapture.guided.resume",
+      "tr": "Devam et",
+    },
+    {
+      "en": "Try again",
+      "key": "objectCapture.guided.retry",
+      "tr": "Tekrar dene",
+    },
+    {
+      "en": "From the back",
+      "key": "objectCapture.guided.sides.back",
+      "tr": "Arkadan",
+    },
+    {
+      "en": "From below (lower the phone)",
+      "key": "objectCapture.guided.sides.bottom",
+      "tr": "Alttan (telefonu alçalt)",
+    },
+    {
+      "en": "From the front",
+      "key": "objectCapture.guided.sides.front",
+      "tr": "Önden",
+    },
+    {
+      "en": "From the left side",
+      "key": "objectCapture.guided.sides.left",
+      "tr": "Sol yandan",
+    },
+    {
+      "en": "From the right side",
+      "key": "objectCapture.guided.sides.right",
+      "tr": "Sağ yandan",
+    },
+    {
+      "en": "From above",
+      "key": "objectCapture.guided.sides.top",
+      "tr": "Yukarıdan",
+    },
+    {
+      "en": "Size (cm, optional: where the AR lines start)",
+      "key": "objectCapture.guided.size",
+      "tr": "Ölçü (cm, isteğe bağlı: AR çizgilerinin başlangıcı)",
+    },
+    {
+      "en": "Enter all three sizes between 1 and 1000 cm, or leave them all empty.",
+      "key": "objectCapture.guided.sizeInvalid",
+      "tr": "Üç ölçüyü de 1 ile 1000 cm arasında yaz ya da hepsini boş bırak.",
+    },
+    {
+      "en": "Start capture",
+      "key": "objectCapture.guided.start",
+      "tr": "Çekime başla",
+    },
+    {
+      "en": "Close to a detail",
+      "key": "objectCapture.guided.steps.closeup_detail",
+      "tr": "Ayrıntıya yakından",
+    },
+    {
+      "en": "Close to a foot or runner",
+      "key": "objectCapture.guided.steps.closeup_foot",
+      "tr": "Ayağa ya da kızağa yakından",
+    },
+    {
+      "en": "Close to a tube joint",
+      "key": "objectCapture.guided.steps.closeup_joint",
+      "tr": "Boru birleşimine yakından",
+    },
+    {
+      "en": "From the front",
+      "key": "objectCapture.guided.steps.front",
+      "tr": "Önden",
+    },
+    {
+      "en": "Seat from above",
+      "key": "objectCapture.guided.steps.seat_top",
+      "tr": "Oturağa yukarıdan",
+    },
+    {
+      "en": "From the right side",
+      "key": "objectCapture.guided.steps.side",
+      "tr": "Sağ yandan",
+    },
+    {
+      "en": "From the front left",
+      "key": "objectCapture.guided.steps.three_quarter",
+      "tr": "Sol ön çaprazdan",
+    },
+    {
+      "en": "From above",
+      "key": "objectCapture.guided.steps.top",
+      "tr": "Yukarıdan",
+    },
+    {
+      "en": "Measured capture (test)",
+      "key": "objectCapture.guided.title",
+      "tr": "Ölçülü çekim (test)",
+    },
+    {
+      "en": "{{reason}}; walk around it or {{action}}",
+      "key": "objectCapture.guided.turn.bothLine",
+      "tr": "{{reason}}; etrafından dolaş ya da {{action}}",
+    },
+    {
+      "en": "turn the product until its back faces us",
+      "key": "objectCapture.guided.turn.lower.show_back",
+      "tr": "ürünü bize arkasını dönecek kadar çevir",
+    },
+    {
+      "en": "turn the product until its front faces us",
+      "key": "objectCapture.guided.turn.lower.show_front",
+      "tr": "ürünü önü bize bakacak kadar çevir",
+    },
+    {
+      "en": "turn the product: front to your left",
+      "key": "objectCapture.guided.turn.lower.turn_left",
+      "tr": "ürünü çevir: önü senin soluna baksın",
+    },
+    {
+      "en": "turn the product: front to your right",
+      "key": "objectCapture.guided.turn.lower.turn_right",
+      "tr": "ürünü çevir: önü senin sağına baksın",
+    },
+    {
+      "en": "Back not in yet",
+      "key": "objectCapture.guided.turn.missingStart.back",
+      "tr": "Arkası henüz yok",
+    },
+    {
+      "en": "Front not in yet",
+      "key": "objectCapture.guided.turn.missingStart.front",
+      "tr": "Önü henüz yok",
+    },
+    {
+      "en": "Left side not in yet",
+      "key": "objectCapture.guided.turn.missingStart.left",
+      "tr": "Sol yanı henüz yok",
+    },
+    {
+      "en": "Right side not in yet",
+      "key": "objectCapture.guided.turn.missingStart.right",
+      "tr": "Sağ yanı henüz yok",
+    },
+    {
+      "en": "en",
+      "key": "objectCapture.guided.why.locale",
+      "tr": "tr",
+    },
+    {
+      "en": "The back was not seen",
+      "key": "objectCapture.guided.why.missing.back",
+      "tr": "Arka görünmedi",
+    },
+    {
+      "en": "The bottom was not seen",
+      "key": "objectCapture.guided.why.missing.bottom",
+      "tr": "Alt görünmedi",
+    },
+    {
+      "en": "No front yet",
+      "key": "objectCapture.guided.why.missing.front",
+      "tr": "Ön henüz yok",
+    },
+    {
+      "en": "No left side yet",
+      "key": "objectCapture.guided.why.missing.left",
+      "tr": "Sol yan henüz yok",
+    },
+    {
+      "en": "No right side yet",
+      "key": "objectCapture.guided.why.missing.right",
+      "tr": "Sağ yan henüz yok",
+    },
+    {
+      "en": "The top was not seen",
+      "key": "objectCapture.guided.why.missing.top",
+      "tr": "Üst görünmedi",
+    },
+    {
+      "en": "One more view for the size",
+      "key": "objectCapture.guided.why.more",
+      "tr": "Ölçü için bir görünüm daha",
+    },
+    {
+      "en": "Starting with the front",
+      "key": "objectCapture.guided.why.opening.front",
+      "tr": "Önden başlıyoruz",
+    },
+    {
+      "en": "No front-left view yet",
+      "key": "objectCapture.guided.why.opening.three_quarter",
+      "tr": "Sol ön çapraz henüz yok",
+    },
+    {
+      "en": "{{part}} close-up missing",
+      "key": "objectCapture.guided.why.part",
+      "tr": "{{part}} yakın plan eksik",
+    },
+    {
+      "en": "The last shot did not count",
+      "key": "objectCapture.guided.why.retake",
+      "tr": "Son kare sayılmadı",
+    },
+    {
+      "en": "Width",
+      "key": "objectCapture.guided.width",
+      "tr": "Genişlik",
+    },
+  ],
+}
+`;

@@ -17,8 +17,10 @@ import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '..
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
+// OC-15 P2: the vendor build's screen guard reads the vendor (unused in the test build).
+jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { status: 'APPROVED' }, isLoading: false }) }));
 jest.mock('../objectCapture/consent', () => ({
-  useObjectCaptureConsent: () => ({ state: 'granted', userId: 'vendor-user-1', text: null, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn() }),
+  useObjectCaptureConsent: () => ({ state: 'granted', userId: 'vendor-user-1', text: null, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn(), undecline: jest.fn() }),
 }));
 
 const FIXTURES = resolve(__dirname, '../../../../packages/photo-model/src/fit/__fixtures__');
