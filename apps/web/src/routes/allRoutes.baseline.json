@@ -1,5 +1,6 @@
 [
   "/share/:token",
+  "/share/project/:token",
   "/privacy",
   "/privacy/v/:version",
   "/embed/product/:slug",
@@ -21,6 +22,8 @@
   "  rooms",
   "  buildings",
   "  buildings/:id",
+  "  projects",
+  "  projects/:id",
   "  homes/:id",
   "  homes/:id/designs/:setId",
   "  rooms/new",

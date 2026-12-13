@@ -38,6 +38,7 @@ import { CaptureModule } from './capture/capture.module';
 import { TenancyModule } from './tenancy/tenancy.module';
 import { UsersModule } from './users/users.module';
 import { ProfessionalModule } from './professional/professional.module';
+import { ProjectsModule } from './projects/projects.module';
 import { VendorModule } from './vendor/vendor.module';
 
 @Module({
@@ -79,6 +80,7 @@ import { VendorModule } from './vendor/vendor.module';
     PlansModule,
     UsersModule,
     ProfessionalModule,
+    ProjectsModule,
     VendorModule,
     AdminModule,
     CatalogModule,

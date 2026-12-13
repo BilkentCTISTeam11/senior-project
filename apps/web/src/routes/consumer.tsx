@@ -27,6 +27,8 @@ import { PlansPage } from '../pages/PlansPage';
 import { ProductPage } from '../pages/ProductPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { ProfessionalPage } from '../pages/ProfessionalPage';
+import { ProjectPage } from '../pages/ProjectPage';
+import { ProjectsPage } from '../pages/ProjectsPage';
 import { RoomConfiguratorPage } from '../pages/RoomConfiguratorPage';
 import { RoomNewPage } from '../pages/RoomNewPage';
 import { RoomsPage } from '../pages/RoomsPage';
@@ -80,6 +82,22 @@ export function consumerRoutes(): RouteObject[] {
           element: (
             <RequireAuth feature="rooms">
               <BuildingPage />
+            </RequireAuth>
+          ),
+        },
+        {
+          path: 'projects',
+          element: (
+            <RequireAuth feature="rooms">
+              <ProjectsPage />
+            </RequireAuth>
+          ),
+        },
+        {
+          path: 'projects/:id',
+          element: (
+            <RequireAuth feature="rooms">
+              <ProjectPage />
             </RequireAuth>
           ),
         },

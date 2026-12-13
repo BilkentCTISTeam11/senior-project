@@ -9,6 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { Prisma, ReviewStatus, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { ProfessionalService } from '../professional/professional.service';
+import { ProjectsService } from '../projects/projects.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { purgeSurfaceData } from '../capture/room-match/surface-purge';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
@@ -76,6 +77,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     private readonly failures: PerUserRateCounter,
     private readonly training: TrainingPurgeService,
     private readonly professional: ProfessionalService,
+    private readonly projects: ProjectsService,
   ) {}
 
   /** One run shortly after boot and then daily (the API runs one replica; the advisory lock covers a second process). */
@@ -188,6 +190,8 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           // NO ACTION foreign key to the level then fails (23503), the same order as BuildingsService.remove.
           await tx.buildingUnit.deleteMany({ where: { building: { userId } } });
           await tx.building.deleteMany({ where: { userId } });
+          // PRO-V1-2: client records (names, contact data), projects and their share links go now (KVKK minimum; homes are handled above).
+          await this.projects.purgeForAccount(tx, userId);
           // PRO-V1-1: the professional profile (office, registration number) and its proof documents go now (KVKK minimum).
           professionalKeys = await this.professional.purgeForAccount(tx, userId);
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
@@ -220,6 +224,9 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
         },
       });
       await tx.commerceClaimInspection.updateMany({ where: { recordedById: userId }, data: { recordedById: null } });
+      // PRO-V1-2 (review): a client, project or share link written by a request still in flight after the content step goes now
+      // too, not at the 30-day hard delete. Sessions were revoked in step 1, so nothing new can follow `deleted_at`.
+      await this.projects.purgeForAccount(tx, userId);
       // `purge_request` asks the operator to clear the off-server copies (tools/m9-match data, fal.ai) within the runbook's window.
       await this.evidence.record({ userId, event: 'account_deleted', locale: user.locale }, tx);
       await this.evidence.record({ userId, event: 'purge_request', locale: user.locale }, tx);

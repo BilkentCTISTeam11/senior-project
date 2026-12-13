@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { cn } from '../../lib/cn';
 import { Alert } from '../../components/ui/Alert';
 import { toErrorText } from '../../lib/errorText';
+import { useHome } from '../../rooms/homes.api';
 import { useUpdateRoom } from '../../rooms/rooms.api';
 import { useRoom } from '../editor.api';
 import { HiddenCapturedList } from '../CapturedObjectToolbar';
@@ -94,6 +95,33 @@ function RoomNameField({ roomId }: { roomId: string }) {
   );
 }
 
+/** B7: back link that goes to the project if the room's home is linked to one. */
+function BackLink({ roomId, className }: { roomId: string | null; className: string }) {
+  const { t } = useTranslation();
+  const room = useRoom(roomId ?? undefined);
+  const homeId = room.data?.homeId ?? undefined;
+  // Only fetch home if we have a homeId
+  const home = useHome(homeId, Boolean(homeId));
+  const project = home.data?.project;
+
+  // If there's a project, link to it
+  if (project) {
+    return (
+      <Link to={`/projects/${project.id}`} className={className}>
+        <ChevronLeft className="size-4 text-ink-500" aria-hidden />
+        {project.name}
+      </Link>
+    );
+  }
+  // Otherwise, link to /rooms
+  return (
+    <Link to="/rooms" className={className}>
+      <ChevronLeft className="size-4 text-ink-500" aria-hidden />
+      {t('editor.backToRooms')}
+    </Link>
+  );
+}
+
 /**
  * Figma editor "TopLeft / IconButton": hamburger with the design name and the way back to My Rooms.
  * The camera actions (reset view, dollhouse, elevation) moved to the bottom-left Kamera menu.
@@ -156,10 +184,7 @@ export function EditorMenu({ onShare, shareDisabled = false }: { onShare?: () =>
             {roomId && <RoomNameField key={roomId} roomId={roomId} />}
             <HiddenCapturedList />
             {onShare && <button type="button" disabled={shareDisabled} className={`${itemClass} disabled:cursor-not-allowed disabled:opacity-40`} onClick={() => { setOpen(false); trigger.current?.focus(); onShare(); }}><Share2 className="size-4 text-ink-500" aria-hidden />{t('editor.share')}</button>}
-            <Link to="/rooms" className={itemClass}>
-              <ChevronLeft className="size-4 text-ink-500" aria-hidden />
-              {t('editor.backToRooms')}
-            </Link>
+            <BackLink roomId={roomId} className={itemClass} />
           </div>
         </>
       )}

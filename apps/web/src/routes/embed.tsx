@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router';
 import { PrivacyPage } from '../pages/legal/PrivacyPage';
+import { ProjectSharePage } from '../pages/ProjectSharePage';
 import { SharePage } from '../pages/SharePage';
 
 /** The public privacy notice (M9-3 §6): outside the app shell, the phone opens it without signing in. */
@@ -14,6 +15,8 @@ export function privacyRoutes(): RouteObject[] {
 export function publicRoutes(): RouteObject[] {
   return [
     { path: '/share/:token', Component: SharePage },
+    // PRO-V1-2: the client's read-only project view.
+    { path: '/share/project/:token', Component: ProjectSharePage },
     ...privacyRoutes(),
     {
       path: '/embed/product/:slug',
