@@ -16,7 +16,7 @@ export const photoModelPanelPath = (productId: string): string => `/vendor/produ
 const RENDER_PX = 240;
 
 /** The run's reason line: its own sentence when this build has one, else the unknown one; null without a reason. */
-function reasonLine(run: PhotoModelRun, t: TFunction): string | null {
+export function photoModelReasonLine(run: PhotoModelRun, t: TFunction): string | null {
   if (!run.reason) return null;
   const key = `objectCapture.photoModel.run.reason.${run.reason}`;
   return i18n.exists(key) ? t(key) : t('objectCapture.photoModel.run.reason.unknown');
@@ -33,7 +33,7 @@ export function photoModelRunLines(run: PhotoModelRun | null, t: TFunction): str
   if (run.status === 'WORKING') return [t(`objectCapture.photoModel.run.step.${run.step ?? 'PREPARING'}`)];
   const status = t(`objectCapture.photoModel.run.${run.status}`);
   if (run.status === 'FAILED' || run.status === 'CANCELLED' || run.status === 'EXPIRED') {
-    const reason = reasonLine(run, t);
+    const reason = photoModelReasonLine(run, t);
     return reason ? [status, reason] : [status];
   }
   return [status];
@@ -47,10 +47,10 @@ export const photoModelHandOff = (run: PhotoModelRun | null): boolean =>
  * OC-15 P2 §6.3-6.5: the result section. The run's lines; after 15 minutes of work the keep-going line and "Yenile";
  * READY/WAITING_ANSWER: the newest version's front render (the API's route, with the session's token as an Authorization
  * header, kept in memory only) and "Modeli incele ve kabul et", which opens the panel page (the accept always happens
- * there: §1, SIZE_UNCHECKED).
+ * there: §1, SIZE_UNCHECKED). OC-16b §4.4: a FAILED run with `onRetry` gets "Tekrar dene".
  */
-export function PhotoModelResult({ run, timedOut, onRefresh, onOpen }: {
-  run: PhotoModelRun | null; timedOut: boolean; onRefresh: () => void; onOpen: () => void;
+export function PhotoModelResult({ run, timedOut, onRefresh, onOpen, onRetry }: {
+  run: PhotoModelRun | null; timedOut: boolean; onRefresh: () => void; onOpen: () => void; onRetry?: () => void;
 }) {
   const { t } = useTranslation();
   const handOff = photoModelHandOff(run);
@@ -70,6 +70,8 @@ export function PhotoModelResult({ run, timedOut, onRefresh, onOpen }: {
     </>}
     {render && token && <Image testID="photo-model-render" source={{ uri: render, headers: { Authorization: `Bearer ${token}` } }} cachePolicy="memory"
       contentFit="contain" accessible={false} style={{ width: RENDER_PX, height: RENDER_PX, alignSelf: 'center' }} />}
+    {run?.status === 'FAILED' && onRetry && <Button testID="photo-model-retry" variant="secondary" accessibilityLabel={t('objectCapture.guided.retry')}
+      onPress={onRetry}>{t('objectCapture.guided.retry')}</Button>}
     {handOff && <Button testID="photo-model-open" accessibilityLabel={t('objectCapture.result.open')} onPress={onOpen}>{t('objectCapture.result.open')}</Button>}
   </Card>;
 }

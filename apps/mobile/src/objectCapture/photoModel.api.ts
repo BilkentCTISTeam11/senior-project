@@ -391,30 +391,72 @@ export type PendingAction = 'poll' | 'start' | 'retry' | 'upload';
 
 const time = (value: string | null | undefined): number => (value ? Date.parse(value) : NaN);
 
+/** The binding fields that decide whether a run is this capture's (`runId` is optional: bindings made before OC-16b). */
+type OursBinding = Pick<CaptureProductBinding, 'boundAt' | 'setUploadedAt' | 'startedAt'> & { runId?: string | null };
+
+/** OC-16b §2: the phone's marks are its own clock, `createdAt` the server's; a phone slightly ahead must not hide our run. */
+export const RUN_OURS_TOLERANCE_MS = 120_000;
+
+/**
+ * Whether an ended run is this capture's. With the start's run id (OC-16b) only that run is; without it (a binding made
+ * before OC-16b, or a start whose mark was lost) a run made at or after our upload (else our binding), 120 s of clock skew
+ * allowed, once we uploaded or started.
+ */
+export function runIsOurs(binding: OursBinding, run: Pick<PhotoModelRun, 'id' | 'createdAt'>): boolean {
+  if (binding.runId) return run.id === binding.runId;
+  if (binding.startedAt === null && binding.setUploadedAt === null) return false;
+  const runTime = time(run.createdAt);
+  const since = time(binding.setUploadedAt ?? binding.boundAt);
+  return Number.isFinite(runTime) && Number.isFinite(since) && runTime >= since - RUN_OURS_TOLERANCE_MS;
+}
+
 /**
  * What the "pending upload" row does, from the binding and two successful reads (a failed read never reaches here: the
  * screen shows the failure and decides nothing). The server answers the live run, else the latest (possibly ended) one.
  * 1. a live run (WORKING … ACCEPTED) → poll: a start would be refused, an upload (replace=true) would cancel it and still
  *    count toward the product's 3 runs a day;
  * 2. an ended run without a readable `createdAt` → poll (nothing can be decided about it; the screen shows its state);
- * 3. an ended run that is this capture's (we uploaded or started, and it was made at or after our upload, else our
- *    binding) → retry: start again on the same set when it is still ours (`set.id === setId`), else upload;
+ * 3. an ended run that is this capture's (`runIsOurs`) → retry: start again on the same set when it is still ours
+ *    (`set.id === setId`), else upload;
  * 4. no run, or a run that is not ours (older than this capture's binding/upload, or made while we had not uploaded):
  *    our set still live (`set.id === setId`) → start; otherwise (no set, or a set someone else replaced it with) → upload.
  *    No live run exists here, so replace=true cancels nothing; a model in review answers 409 IN_REVIEW (mapped).
  * Times compare the phone's marks with the server's `createdAt`.
  */
-export function pendingRowAction(binding: Pick<CaptureProductBinding, 'boundAt' | 'setUploadedAt' | 'setId' | 'startedAt'>,
+export function pendingRowAction(binding: OursBinding & Pick<CaptureProductBinding, 'setId'>,
   state: PhotoModelState, set: PhotoSet | null): PendingAction {
   const run = state.run;
   const oursSet = !!set && !!binding.setId && set.id === binding.setId;
   if (run) {
     if (PHOTO_MODEL_LIVE_STATUSES.includes(run.status)) return 'poll';
-    const runTime = time(run.createdAt);
-    if (!Number.isFinite(runTime)) return 'poll';
-    const since = time(binding.setUploadedAt ?? binding.boundAt);
-    const ours = (binding.startedAt !== null || binding.setUploadedAt !== null) && Number.isFinite(since) && runTime >= since;
-    if (ours) return oursSet ? 'retry' : 'upload';
+    if (!Number.isFinite(time(run.createdAt))) return 'poll';
+    if (runIsOurs(binding, run)) return oursSet ? 'retry' : 'upload';
   }
   return oursSet ? 'start' : 'upload';
+}
+
+// ── The failed row (OC-16b §4) ─────────────────────────────────────────────────────────────────────────────────────
+
+/** What "Tekrar dene" does for a failed run: start again (through the pending row's server check), the grid, or nothing. */
+export type FailedAction = 'again' | 'photos' | 'none';
+
+/**
+ * From the run's vendor reason (`vendor-projection.ts` VENDOR_RUN_REASONS): photos the model could not build from or read →
+ * the grid (other stills); the product's spend cap → nothing (the reason line says to ask the team); anything else → again.
+ */
+export function failedReasonAction(reason: string | null): FailedAction {
+  if (reason === 'COULD_NOT_BUILD' || reason === 'PHOTOS_UNREADABLE') return 'photos';
+  if (reason === 'PRODUCT_LIMIT') return 'none';
+  return 'again';
+}
+
+/**
+ * A started capture whose run FAILED and is this capture's gets the failed row; null otherwise (not started, a live run,
+ * CANCELLED/EXPIRED, no readable `createdAt`, not ours).
+ */
+export function failedRunAction(binding: OursBinding, state: Pick<PhotoModelState, 'run'>): FailedAction | null {
+  const run = state.run;
+  if (binding.startedAt === null || !run || run.status !== 'FAILED') return null;
+  if (!Number.isFinite(time(run.createdAt)) || !runIsOurs(binding, run)) return null;
+  return failedReasonAction(run.reason);
 }

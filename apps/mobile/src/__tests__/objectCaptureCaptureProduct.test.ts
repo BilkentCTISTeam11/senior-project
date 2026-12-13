@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  captureProductCorruptKey, captureProductKey, getCaptureProduct, isPendingCaptureProduct, listCaptureProducts, markCaptureSetUploaded,
+  captureProductCorruptKey, captureProductKey, getCaptureProduct, isPendingCaptureProduct, isStartedCaptureProduct, listCaptureProducts, markCaptureSetUploaded,
   markCaptureStarted, removeCaptureProduct, setCaptureProduct,
 } from '../objectCapture/captureProduct';
 
@@ -11,7 +11,7 @@ jest.mock('../config', () => ({ API_URL: 'https://api.test/api/v1/' }));
 const owner = 'owner-hash';
 const product = { productId: 'p-1', productName: 'Koltuk' };
 const T0 = new Date('2026-12-13T09:30:00Z');
-const fresh = { ...product, boundAt: '2026-12-13T09:30:00.000Z', setUploadedAt: null, setId: null, startedAt: null };
+const fresh = { ...product, boundAt: '2026-12-13T09:30:00.000Z', setUploadedAt: null, setId: null, startedAt: null, runId: null };
 const good = { productId: 'p', productName: 'A', boundAt: '2026-12-13T09:30:00.000Z', setUploadedAt: null, setId: null, startedAt: null };
 
 beforeEach(async () => { await AsyncStorage.clear(); jest.restoreAllMocks(); });
@@ -27,9 +27,10 @@ describe('captureProduct', () => {
     expect(await getCaptureProduct(owner, 'c1')).toEqual(fresh);
     expect(isPendingCaptureProduct(await getCaptureProduct(owner, 'c1'))).toBe(true);
     await markCaptureSetUploaded(owner, 'c1', 'set-1', new Date('2026-12-13T10:00:00Z'));
-    await markCaptureStarted(owner, 'c1', new Date('2026-12-13T10:01:00Z'));
-    expect(await getCaptureProduct(owner, 'c1')).toEqual({ ...fresh, setUploadedAt: '2026-12-13T10:00:00.000Z', setId: 'set-1', startedAt: '2026-12-13T10:01:00.000Z' });
+    await markCaptureStarted(owner, 'c1', 'run-1', new Date('2026-12-13T10:01:00Z'));
+    expect(await getCaptureProduct(owner, 'c1')).toEqual({ ...fresh, setUploadedAt: '2026-12-13T10:00:00.000Z', setId: 'set-1', startedAt: '2026-12-13T10:01:00.000Z', runId: 'run-1' });
     expect(isPendingCaptureProduct(await getCaptureProduct(owner, 'c1'))).toBe(false);
+    expect(isStartedCaptureProduct(await getCaptureProduct(owner, 'c1'))).toBe(true);
     await removeCaptureProduct(owner, 'c1');
     expect(await getCaptureProduct(owner, 'c1')).toBeNull();
     expect(await AsyncStorage.getItem(captureProductKey(owner))).toBeNull();
@@ -41,11 +42,11 @@ describe('captureProduct', () => {
     await setCaptureProduct(owner, 'c1', product, new Date('2026-12-13T11:00:00Z'));
     expect(await getCaptureProduct(owner, 'c1')).toMatchObject({ boundAt: fresh.boundAt, setUploadedAt: '2026-12-13T10:00:00.000Z', setId: 'set-1' });
     await setCaptureProduct(owner, 'c1', { productId: 'p-2', productName: 'Masa' }, new Date('2026-12-13T11:00:00Z'));
-    expect(await getCaptureProduct(owner, 'c1')).toEqual({ productId: 'p-2', productName: 'Masa', boundAt: '2026-12-13T11:00:00.000Z', setUploadedAt: null, setId: null, startedAt: null });
+    expect(await getCaptureProduct(owner, 'c1')).toEqual({ productId: 'p-2', productName: 'Masa', boundAt: '2026-12-13T11:00:00.000Z', setUploadedAt: null, setId: null, startedAt: null, runId: null });
   });
 
   it('does not bind on a mark of an unknown capture', async () => {
-    await markCaptureStarted(owner, 'nope');
+    await markCaptureStarted(owner, 'nope', 'run-1');
     await markCaptureSetUploaded(owner, 'nope', 'set');
     expect(await listCaptureProducts(owner)).toEqual({});
   });
@@ -55,7 +56,7 @@ describe('captureProduct', () => {
     await setCaptureProduct(owner, 'c2', product, T0);
     await Promise.all([
       markCaptureSetUploaded(owner, 'c1', 's1', new Date('2026-12-13T10:00:00Z')),
-      markCaptureStarted(owner, 'c1', new Date('2026-12-13T10:01:00Z')),
+      markCaptureStarted(owner, 'c1', 'run-1', new Date('2026-12-13T10:01:00Z')),
       markCaptureSetUploaded(owner, 'c2', 's2', new Date('2026-12-13T10:02:00Z')),
     ]);
     const all = await listCaptureProducts(owner);
@@ -103,10 +104,10 @@ describe('captureProduct', () => {
     await setCaptureProduct(owner, 'c1', product, T0);
     const set = jest.spyOn(AsyncStorage, 'setItem');
     jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk'));
-    await expect(markCaptureStarted(owner, 'c1')).rejects.toThrow('disk');
+    await expect(markCaptureStarted(owner, 'c1', 'run-1')).rejects.toThrow('disk');
     expect(set).not.toHaveBeenCalled();
     expect(await getCaptureProduct(owner, 'c1')).toEqual(fresh);
-    await markCaptureStarted(owner, 'c1', new Date('2026-12-13T10:01:00Z'));
+    await markCaptureStarted(owner, 'c1', 'run-1', new Date('2026-12-13T10:01:00Z'));
     expect((await getCaptureProduct(owner, 'c1'))?.startedAt).toBe('2026-12-13T10:01:00.000Z');
   });
 
@@ -115,6 +116,32 @@ describe('captureProduct', () => {
     await expect(setCaptureProduct(owner, 'c1', product, T0)).rejects.toThrow('full');
     jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('disk'));
     expect(await listCaptureProducts(owner)).toEqual({});
+  });
+
+  it('OC-16b: a new upload starts the binding over (startedAt and runId cleared); a null run id is stored as null', async () => {
+    await setCaptureProduct(owner, 'c1', product, T0);
+    await markCaptureSetUploaded(owner, 'c1', 'set-1', new Date('2026-12-13T10:00:00Z'));
+    await markCaptureStarted(owner, 'c1', 'run-1', new Date('2026-12-13T10:01:00Z'));
+    await markCaptureSetUploaded(owner, 'c1', 'set-2', new Date('2026-12-13T11:00:00Z'));
+    expect(await getCaptureProduct(owner, 'c1')).toEqual({ ...fresh, setUploadedAt: '2026-12-13T11:00:00.000Z', setId: 'set-2', startedAt: null, runId: null });
+    expect(isPendingCaptureProduct(await getCaptureProduct(owner, 'c1'))).toBe(true);
+    await markCaptureStarted(owner, 'c1', null, new Date('2026-12-13T11:01:00Z'));
+    expect(await getCaptureProduct(owner, 'c1')).toMatchObject({ startedAt: '2026-12-13T11:01:00.000Z', runId: null });
+    // The new-binding literal and the upload mark write runId explicitly.
+    expect(JSON.parse((await AsyncStorage.getItem(captureProductKey(owner)))!).c1).toHaveProperty('runId', null);
+  });
+
+  it('OC-16b: an entry without runId (before OC-16b) or with a malformed one reads as runId null; the binding is kept, nothing moved aside', async () => {
+    const started = { ...good, setUploadedAt: '2026-12-13T10:00:00.000Z', setId: 's', startedAt: '2026-12-13T10:01:00.000Z' };
+    await AsyncStorage.setItem(captureProductKey(owner), JSON.stringify({
+      old: started, num: { ...started, runId: 7 }, empty: { ...started, runId: '' }, obj: { ...started, runId: { id: 'r' } }, ok: { ...started, runId: 'run-9' },
+    }));
+    const all = await listCaptureProducts(owner);
+    expect(Object.keys(all).sort()).toEqual(['empty', 'num', 'obj', 'ok', 'old']);
+    for (const key of ['old', 'num', 'empty', 'obj']) expect(all[key]).toEqual({ ...started, runId: null });
+    expect(all.ok?.runId).toBe('run-9');
+    await setCaptureProduct(owner, 'c1', product, T0);
+    expect(await AsyncStorage.getItem(captureProductCorruptKey(owner))).toBeNull();
   });
 
   it('keeps owners apart', async () => {

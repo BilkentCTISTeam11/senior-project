@@ -1,8 +1,8 @@
 import { client } from '../api/client';
 import {
-  getPhotoModelRun, getPhotoSet, newestRenderUrl, pendingRowAction, photoModelRenderUrl, pollPhotoModel,
+  getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, pendingRowAction, runIsOurs, photoModelRenderUrl, pollPhotoModel,
   PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startPhotoModel, uploadPhotoSet,
-  type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
+  type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
 } from '../objectCapture/photoModel.api';
 
 // OC-15 P2 §6 with §14 B2 and items 1, 5, 6, 11: upload, start, reads, poll, render link and the pending row.
@@ -391,5 +391,46 @@ describe('pending row (B2)', () => {
     // Not uploaded, not started: never ours, whatever its time.
     expect(pendingRowAction(none, run(status, '2026-12-13T09:00:00.000Z'), null)).toBe('upload');
     expect(pendingRowAction(none, run(status, '2026-12-13T10:05:00.000Z'), set)).toBe('upload');
+  });
+  it('a run about 60 s "older" than our upload is still ours (phone clock ahead), 10 min older is not', () => {
+    expect(pendingRowAction(uploaded, run('FAILED', '2026-12-13T09:59:01.000Z'), set)).toBe('retry');
+    expect(pendingRowAction(uploaded, run('FAILED', '2026-12-13T09:50:01.000Z'), set)).toBe('start');
+  });
+});
+
+describe('OC-16b runIsOurs and failedRunAction', () => {
+  const boundAt = '2026-12-13T09:30:00.000Z';
+  const started = { boundAt, setUploadedAt: '2026-12-13T10:00:01.000Z', setId: 'set-ours', startedAt: '2026-12-13T10:05:01.000Z' };
+  const failed = (patch: Partial<PhotoModelRun> = {}): PhotoModelState => ({
+    run: { id: 'r-1', status: 'FAILED', step: null, reason: 'SERVICE_UNAVAILABLE', resumeAt: null, createdAt: '2026-12-13T10:05:00.000Z',
+      canCancel: false, inReview: false, versions: [], ...patch },
+    canStart: true,
+  });
+
+  it('runIsOurs (test 16): the run id decides whatever the times; without it, the time test with a 120 s tolerance', () => {
+    const ours = { ...started, runId: 'r-1' };
+    expect(runIsOurs(ours, { id: 'r-1', createdAt: '2020-01-01T00:00:00.000Z' })).toBe(true);
+    expect(runIsOurs(ours, { id: 'r-2', createdAt: '2026-12-13T10:06:00.000Z' })).toBe(false);
+    expect(runIsOurs(started, { id: 'x', createdAt: '2026-12-13T09:59:01.000Z' })).toBe(true);
+    expect(runIsOurs({ ...started, runId: null }, { id: 'x', createdAt: '2026-12-13T09:50:01.000Z' })).toBe(false);
+    expect(runIsOurs({ boundAt, setUploadedAt: null, startedAt: null }, { id: 'x', createdAt: '2026-12-13T10:05:00.000Z' })).toBe(false);
+  });
+
+  it.each<[string | null, string]>([
+    ['SERVICE_UNAVAILABLE', 'again'], ['INTERNAL', 'again'], [null, 'again'], ['COULD_NOT_RENDER', 'again'], ['SOMETHING_NEW', 'again'],
+    ['COULD_NOT_BUILD', 'photos'], ['PHOTOS_UNREADABLE', 'photos'], ['PRODUCT_LIMIT', 'none'],
+  ])('our FAILED run with reason %s: %s', (reason, action) => {
+    expect(failedRunAction(started, failed({ reason }))).toBe(action);
+    expect(failedRunAction({ ...started, runId: 'r-1' }, failed({ reason }))).toBe(action);
+  });
+
+  it('null: not started, a live run, CANCELLED, EXPIRED, no readable createdAt, older than our upload, another run id', () => {
+    expect(failedRunAction({ ...started, startedAt: null }, failed())).toBeNull();
+    for (const status of ['WORKING', 'READY', 'CANCELLED', 'EXPIRED'] as const) expect(failedRunAction(started, failed({ status }))).toBeNull();
+    expect(failedRunAction(started, { run: null })).toBeNull();
+    expect(failedRunAction(started, failed({ createdAt: null }))).toBeNull();
+    expect(failedRunAction(started, failed({ createdAt: 'garbage' }))).toBeNull();
+    expect(failedRunAction(started, failed({ createdAt: '2026-12-13T09:45:00.000Z' }))).toBeNull();
+    expect(failedRunAction({ ...started, runId: 'r-0' }, failed())).toBeNull();
   });
 });

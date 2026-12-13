@@ -2,7 +2,7 @@ import type * as ReactNativeModule from 'react-native';
 import type * as ReactModule from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { router } from 'expo-router';
@@ -16,7 +16,7 @@ import { GuidedCaptureScreen, mergedChoices, reviewStills, sizeChanged } from '.
 import {
   getPhotoModelRun, getPhotoSet, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelRun, type PhotoModelState, type StartResult, type UploadResult,
 } from '../objectCapture/photoModel.api';
-import { photoModelRunLines } from '../objectCapture/PhotoModelResult';
+import { PhotoModelResult, photoModelRunLines } from '../objectCapture/PhotoModelResult';
 import { thumbRotation } from '../objectCapture/PhotoReviewSection';
 import { fakeXhr } from '../test-utils/fakeXhr';
 
@@ -691,6 +691,8 @@ describe('C4 §2.4 with §14 B2 the pending row', () => {
 
   it('a started capture has no row; an unbound pre-P2 capture only "Sil" (vendor build)', async () => {
     await bind({ startedAt: '2026-12-13T10:06:00.000Z' });
+    // OC-16b: the started capture's run is read; a live run gives no row.
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run({ createdAt: '2026-12-13T10:06:00.000Z' })) });
     const pre = { ...finishedRow, captureId: '2b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b', productId: undefined };
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ listProductDepthCaptures: jest.fn(async () => [finishedRow, pre]) }) as never);
     const screen = await wrap();
@@ -738,6 +740,272 @@ describe('C4 §2.4 with §14 B2 the pending row', () => {
     await fireEvent.press(screen.getByTestId(`guided-finished-delete-${CAPTURE_ID}`));
     await waitFor(() => expect(mod.deleteProductDepthCapture).toHaveBeenCalledWith(OWNER, CAPTURE_ID));
     await waitFor(async () => expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toBeNull());
+  });
+});
+
+describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
+  const finishedRow = { captureId: CAPTURE_ID, createdAt: '2026-12-13T10:00:00.000Z', frameCount: 4, status: 'finished', templateId: 'armchair', productId: PRODUCT.id };
+  const OTHER_ID = '2b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b';
+  const NEW_RUN = '1a2b3c4d-0000-4000-8000-000000000003';
+  const NAME = 'Mavi koltuk';
+  const STARTED = { productId: PRODUCT.id, productName: NAME, boundAt: '2026-12-13T10:00:00.000Z', setUploadedAt: '2026-12-13T10:05:00.000Z',
+    setId: 'set-1', startedAt: '2026-12-13T10:06:00.000Z', runId: RUN_ID };
+  const OUR_SET = { id: 'set-1', createdAt: null, photoCount: 4, missing: [] };
+  const bind = async (entries: Record<string, Record<string, unknown>> = { [CAPTURE_ID]: {} }) => AsyncStorage.setItem(captureProductKey(OWNER),
+    JSON.stringify(Object.fromEntries(Object.entries(entries).map(([id, patch]) => [id, { ...STARTED, ...patch }]))));
+  const failedState = (patch: Partial<PhotoModelRun> = {}) => state(run({ status: 'FAILED', step: null, canCancel: false, reason: 'SERVICE_UNAVAILABLE',
+    createdAt: '2026-12-13T10:06:00.000Z', ...patch }));
+  const ok = <T,>(value: T) => ({ kind: 'ok' as const, value });
+  const show = async (rows: unknown[] = [finishedRow]) => {
+    const mod = nativeModule({ listProductDepthCaptures: jest.fn(async () => rows) });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    return { screen, mod };
+  };
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  const retryId = `guided-failed-retry-${CAPTURE_ID}`;
+
+  it('9: the row (product, status, reason, "Tekrar dene"); the retry starts on our set, the row goes, the new run id is kept', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'started', state: state(run({ id: NEW_RUN })) });
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    expect(screen.getByText(NAME)).toBeTruthy();
+    expect(screen.getByTestId(`guided-failed-${CAPTURE_ID}`).props.children).toBe(tr('objectCapture.photoModel.run.FAILED'));
+    expect(screen.getByText(tr('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'))).toBeTruthy();
+    expect(screen.getByTestId(`guided-finished-delete-${CAPTURE_ID}`)).toBeTruthy();
+    expect(screen.queryByTestId(`guided-pending-${CAPTURE_ID}`)).toBeNull();
+    // The retry's own read sees the FAILED run; every later read the new, live run.
+    jest.mocked(getPhotoModelRun).mockReset().mockResolvedValueOnce(ok(failedState())).mockResolvedValue(ok(state(run({ id: NEW_RUN }))));
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    await waitFor(async () => expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(NEW_RUN));
+    await settle();
+    expect(screen.queryByTestId(retryId)).toBeNull();
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('10: COULD_NOT_BUILD opens the grid (no start); PRODUCT_LIMIT has no retry button', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD' })));
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    expect(startPhotoModel).not.toHaveBeenCalled();
+    expect(getPhotoSet).not.toHaveBeenCalled();
+    await cleanup();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'PRODUCT_LIMIT' })));
+    const again = (await show()).screen;
+    await waitFor(() => expect(again.getByTestId(`guided-failed-${CAPTURE_ID}`)).toBeTruthy());
+    expect(again.getByText(tr('objectCapture.photoModel.run.reason.PRODUCT_LIMIT'))).toBeTruthy();
+    expect(again.queryByTestId(retryId)).toBeNull();
+    expect(again.getByTestId(`guided-finished-delete-${CAPTURE_ID}`)).toBeTruthy();
+  });
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['a FAILED run older than our upload (no run id)', { runId: null }, ok(failedState({ createdAt: '2026-12-13T09:00:00.000Z' }))],
+    ['a newer FAILED run with another id (made on the web)', {}, ok(failedState({ id: NEW_RUN, createdAt: '2026-12-13T11:00:00.000Z' }))],
+    ['a live run', {}, ok(state(run()))],
+    ['a failed read', {}, { kind: 'failed', status: 0, code: 'NETWORK_ERROR' }],
+    ['a CANCELLED run', {}, ok(failedState({ status: 'CANCELLED', reason: 'CANCELLED_BY_VENDOR' }))],
+  ])('11: no row for %s', async (_name, patch, read) => {
+    await bind({ [CAPTURE_ID]: patch });
+    jest.mocked(getPhotoModelRun).mockResolvedValue(read as never);
+    const { screen } = await show();
+    await waitFor(() => expect(getPhotoModelRun).toHaveBeenCalledWith(PRODUCT.id));
+    await settle();
+    expect(screen.queryByTestId(`guided-failed-${CAPTURE_ID}`)).toBeNull();
+    expect(screen.queryByTestId(`guided-pending-${CAPTURE_ID}`)).toBeNull();
+  });
+
+  it('11: two captures of one product: one read, only the newest upload is looked at', async () => {
+    await bind({ [CAPTURE_ID]: {}, [OTHER_ID]: { setUploadedAt: '2026-12-13T09:00:00.000Z', startedAt: '2026-12-13T09:01:00.000Z', runId: 'old-run' } });
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
+    const { screen } = await show([finishedRow, { ...finishedRow, captureId: OTHER_ID }]);
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    await settle();
+    expect(getPhotoModelRun).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId(`guided-failed-${OTHER_ID}`)).toBeNull();
+  });
+
+  it('12: same session: the poll ends FAILED, the result offers "Tekrar dene", which starts again; PRODUCT_LIMIT has none', async () => {
+    pollWith([state(run()), failedState({ createdAt: '2026-12-13T12:00:00.000Z' })]);
+    const { screen } = await toGrid();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-model-retry')).toBeTruthy());
+    expect(screen.getAllByTestId('photo-model-line').map((node) => node.props.children))
+      .toEqual([tr('objectCapture.photoModel.run.FAILED'), tr('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE')]);
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ createdAt: '2026-12-13T12:00:00.000Z' })));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    await fireEvent.press(screen.getByTestId('photo-model-retry'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledTimes(2));
+    expect(uploadPhotoSet).toHaveBeenCalledTimes(1);
+    await cleanup();
+    pollWith([failedState({ reason: 'PRODUCT_LIMIT' })]);
+    const again = (await toGrid()).screen;
+    await fireEvent.press(again.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(again.getByText(tr('objectCapture.photoModel.run.reason.PRODUCT_LIMIT'))).toBeTruthy());
+    expect(again.queryByTestId('photo-model-retry')).toBeNull();
+  });
+
+  it('13: a read begun before the retry and answered after it is dropped', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'started', state: state(run({ id: NEW_RUN })) });
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    // Another read starts (the consent read again) and is slow.
+    let late!: (value: unknown) => void;
+    jest.mocked(getPhotoModelRun).mockImplementationOnce(() => new Promise((r) => { late = r; }) as never);
+    const tree = () => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}><GuidedCaptureScreen /></SafeAreaProvider>;
+    mockConsent = { state: 'loading', userId: OWNER, text: null };
+    await screen.rerender(tree());
+    mockConsent = { state: 'granted', userId: OWNER, text: null };
+    await screen.rerender(tree());
+    await waitFor(() => expect(late).toBeDefined());
+    jest.mocked(getPhotoModelRun).mockResolvedValueOnce(ok(failedState())).mockResolvedValue(ok(state(run({ id: NEW_RUN }))));
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(async () => expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(NEW_RUN));
+    await settle();
+    await act(async () => { late(ok(failedState())); });
+    // The result section goes ("Çekime başla" closes it): the stale FAILED answer gave the capture no row.
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await settle();
+    expect(screen.queryByTestId('photo-model-result')).toBeNull();
+    expect(screen.queryByTestId(retryId)).toBeNull();
+  });
+
+  it('14: a start refused while the service is paused: its line, and the row comes back', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'generic', code: 'PHOTO_MODEL_PAUSED' });
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_PAUSED' })));
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(RUN_ID);
+  });
+
+  it('15 (§4.6): a "photos" retry uploads, the start is refused: a pending row, whose "Aç" starts on the new set', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD', createdAt: '2020-01-01T00:00:00.000Z' })));
+    jest.mocked(uploadPhotoSet).mockResolvedValue({ kind: 'uploaded', set: { id: 'set-2', createdAt: null, photoCount: 4, missing: [] } });
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'dayLimit' } as StartResult);
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.errors.dayLimit')));
+    expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toMatchObject({ setId: 'set-2', startedAt: null, runId: null });
+    await cleanup();
+    jest.mocked(getPhotoSet).mockResolvedValue(ok({ ...OUR_SET, id: 'set-2' }));
+    jest.mocked(startPhotoModel).mockClear().mockResolvedValue({ kind: 'started', state: state(run({ id: NEW_RUN })) });
+    const again = (await show()).screen;
+    await waitFor(() => expect(again.getByTestId(`guided-pending-${CAPTURE_ID}`)).toBeTruthy());
+    expect(again.queryByTestId(retryId)).toBeNull();
+    await fireEvent.press(again.getByTestId(`guided-pending-${CAPTURE_ID}`));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    expect(uploadPhotoSet).toHaveBeenCalledTimes(1);
+  });
+
+  it('17: the test build shows the failed row too (it lists bound captures)', async () => {
+    setFlags(true, false);
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    expect(screen.getByTestId(`guided-failed-${CAPTURE_ID}`).props.children).toBe(tr('objectCapture.photoModel.run.FAILED'));
+  });
+
+  it('18: RUN_EXISTS for our live run marks the binding started with that run\'s id', async () => {
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'generic', code: 'PHOTO_MODEL_RUN_EXISTS' });
+    const { screen } = await toGrid();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(state(run({ id: NEW_RUN, createdAt: new Date(Date.now() + 60_000).toISOString() }))));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalled());
+    await waitFor(async () => expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toMatchObject({ runId: NEW_RUN }));
+    expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.startedAt).not.toBeNull();
+  });
+
+  it('19: a pending binding and a stale failed entry: only the pending row', async () => {
+    // A third capture, started for another product, keeps a read open later (so the failed entries stay as they were).
+    const THIRD = '3c5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b';
+    const third = { productId: '9e1c9a52-2222-4a2b-8c3d-0e1f2a3b4c5d', productName: 'Masa' };
+    await bind({ [CAPTURE_ID]: {}, [THIRD]: third });
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
+    let rows: unknown[] = [finishedRow, { ...finishedRow, captureId: THIRD, productId: third.productId }, { ...finishedRow, captureId: OTHER_ID, productId: undefined }];
+    const mod = nativeModule({ listProductDepthCaptures: jest.fn(async () => rows), deleteProductDepthCapture: jest.fn(async () => { rows = rows.slice(0, 2); }) });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    expect(screen.getByTestId(`guided-failed-retry-${THIRD}`)).toBeTruthy();
+    // The capture's photos were uploaded again (pending); the next read never answers, so its failed entry is stale.
+    await bind({ [CAPTURE_ID]: { setId: 'set-2', setUploadedAt: '2026-12-13T11:00:00.000Z', startedAt: null, runId: null }, [THIRD]: third });
+    jest.mocked(getPhotoModelRun).mockImplementation(() => new Promise(() => undefined));
+    await fireEvent.press(screen.getByTestId(`guided-finished-delete-${OTHER_ID}`));
+    await waitFor(() => expect(screen.getByTestId(`guided-pending-${CAPTURE_ID}`)).toBeTruthy());
+    expect(getPhotoModelRun).toHaveBeenCalledWith(third.productId);
+    expect(screen.queryByTestId(retryId)).toBeNull();
+    expect(screen.queryByTestId(`guided-failed-${CAPTURE_ID}`)).toBeNull();
+    expect(screen.getByTestId(`guided-failed-retry-${THIRD}`)).toBeTruthy();
+  });
+
+  it('20: RUN_EXISTS for a live run with another id than our run id (started on the web): the start-failed line, not ours', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'generic', code: 'PHOTO_MODEL_RUN_EXISTS' });
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    // The retry's own read sees our FAILED run; the RUN_EXISTS read a newer live run made elsewhere.
+    jest.mocked(getPhotoModelRun).mockReset().mockResolvedValueOnce(ok(failedState()))
+      .mockResolvedValue(ok(state(run({ id: NEW_RUN, createdAt: new Date(Date.now() + 60_000).toISOString() }))));
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_RUN_EXISTS' })));
+    expect(pollPhotoModel).not.toHaveBeenCalled();
+    expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(RUN_ID);
+  });
+
+  it('21: two reads of one generation answering out of order: the older (WORKING) one is ignored', async () => {
+    await bind();
+    let first!: (value: unknown) => void;
+    jest.mocked(getPhotoModelRun).mockImplementationOnce(() => new Promise((r) => { first = r; }) as never).mockResolvedValue(ok(failedState()));
+    const { screen } = await show();
+    await waitFor(() => expect(first).toBeDefined());
+    const tree = () => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}><GuidedCaptureScreen /></SafeAreaProvider>;
+    mockConsent = { state: 'loading', userId: OWNER, text: null };
+    await screen.rerender(tree());
+    mockConsent = { state: 'granted', userId: OWNER, text: null };
+    await screen.rerender(tree());
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    await act(async () => { first(ok(state(run()))); });
+    await settle();
+    expect(screen.getByTestId(retryId)).toBeTruthy();
+  });
+
+  it('PhotoModelResult: "Tekrar dene" only for a FAILED run with onRetry', async () => {
+    const onRetry = jest.fn();
+    const props = { timedOut: false, onRefresh: jest.fn(), onOpen: jest.fn() };
+    const failedRun = failedState().run;
+    const failedView = await render(<PhotoModelResult run={failedRun} {...props} onRetry={onRetry} />);
+    await fireEvent.press(failedView.getByTestId('photo-model-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    await cleanup();
+    for (const value of [run(), READY, failedState({ status: 'CANCELLED' }).run]) {
+      const view = await render(<PhotoModelResult run={value} {...props} onRetry={onRetry} />);
+      expect(view.queryByTestId('photo-model-retry')).toBeNull();
+      await cleanup();
+    }
+    const noHandler = await render(<PhotoModelResult run={failedRun} {...props} />);
+    expect(noHandler.queryByTestId('photo-model-retry')).toBeNull();
   });
 });
 

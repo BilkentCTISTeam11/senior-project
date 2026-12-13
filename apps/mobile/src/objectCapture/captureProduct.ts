@@ -5,7 +5,8 @@ import { API_URL } from '../config';
  * OC-15 P2 §2.4 with §14 B2 (docs/tasks/capture/OC-15-p2-capture-to-model-spec.md): which product a guided capture is for,
  * and how far its photos got. One AsyncStorage entry per API and phone owner holds `captureId → binding`:
  * - written when the native start resolves (and for a resume), with both marks null;
- * - `setUploadedAt` and `setId` at the photo-set 201, `startedAt` at the photo-model start's 201 (ISO dates of the phone).
+ * - `setUploadedAt` and `setId` at the photo-set 201, `startedAt` at the photo-model start's 201 (ISO dates of the phone);
+ * - OC-16b §4: `runId` at the start's 201 (the run that start made); a new upload clears `startedAt` and `runId`.
  * A finished, bound capture without `startedAt` is the screen's "pending upload" row; the row asks the server first
  * (`pendingRowAction` in photoModel.api.ts). Reads never throw; writes reject on a storage failure.
  */
@@ -21,6 +22,8 @@ export type CaptureProductBinding = {
   setId: string | null;
   /** At the photo-model start's 201 (phone clock). */
   startedAt: string | null;
+  /** OC-16b §4: the run that start made (its id from the 201); null before a start and for bindings made before OC-16b. */
+  runId: string | null;
 };
 
 export const captureProductKey = (ownerKey: string): string => `${CAPTURE_PRODUCT_KEY}:${API_URL.replace(/\/$/, '')}:${ownerKey}`;
@@ -40,7 +43,9 @@ function bindingOf(value: unknown): CaptureProductBinding | null {
   const startedAt = mark(entry.startedAt);
   const setId = entry.setId === null || entry.setId === undefined ? null : isText(entry.setId) ? entry.setId : undefined;
   if (setUploadedAt === undefined || startedAt === undefined || setId === undefined) return null;
-  return { productId: entry.productId, productName: entry.productName, boundAt: entry.boundAt, setUploadedAt, setId, startedAt };
+  // OC-16b: added later, so an absent or malformed run id reads as null and never drops (or flags) the binding.
+  const runId = isText(entry.runId) ? entry.runId : null;
+  return { productId: entry.productId, productName: entry.productName, boundAt: entry.boundAt, setUploadedAt, setId, startedAt, runId };
 }
 
 /**
@@ -104,27 +109,31 @@ export function setCaptureProduct(ownerKey: string, captureId: string, product: 
   return update(ownerKey, (all) => {
     const old = all[captureId];
     all[captureId] = old?.productId === product.productId ? { ...old, productName: product.productName }
-      : { productId: product.productId, productName: product.productName, boundAt: at.toISOString(), setUploadedAt: null, setId: null, startedAt: null };
+      : { productId: product.productId, productName: product.productName, boundAt: at.toISOString(), setUploadedAt: null, setId: null, startedAt: null, runId: null };
     return true;
   });
 }
 
-/** The photo-set 201: its set id and the time. An unbound capture is left unbound. Rejects when storage fails. */
+/**
+ * The photo-set 201: its set id and the time. A new upload starts the binding over (OC-16b §4.6): `startedAt` and `runId`
+ * are cleared, so the capture is pending until this set's start. An unbound capture is left unbound. Rejects when storage
+ * fails.
+ */
 export function markCaptureSetUploaded(ownerKey: string, captureId: string, setId: string, at: Date = new Date()): Promise<void> {
   return update(ownerKey, (all) => {
     const old = all[captureId];
     if (!old || !isText(setId)) return false;
-    all[captureId] = { ...old, setUploadedAt: at.toISOString(), setId };
+    all[captureId] = { ...old, setUploadedAt: at.toISOString(), setId, startedAt: null, runId: null };
     return true;
   });
 }
 
-/** The photo-model start's 201. An unbound capture is left unbound. Rejects when storage fails. */
-export function markCaptureStarted(ownerKey: string, captureId: string, at: Date = new Date()): Promise<void> {
+/** The photo-model start's 201 with the run it made (null when the answer had none). An unbound capture is left unbound. Rejects when storage fails. */
+export function markCaptureStarted(ownerKey: string, captureId: string, runId: string | null, at: Date = new Date()): Promise<void> {
   return update(ownerKey, (all) => {
     const old = all[captureId];
     if (!old) return false;
-    all[captureId] = { ...old, startedAt: at.toISOString() };
+    all[captureId] = { ...old, startedAt: at.toISOString(), runId: isText(runId) ? runId : null };
     return true;
   });
 }
@@ -140,3 +149,7 @@ export function removeCaptureProduct(ownerKey: string, captureId: string): Promi
 /** A finished, bound capture whose model was not started yet: the "pending upload" row (§2.4). */
 export const isPendingCaptureProduct = (binding: CaptureProductBinding | null | undefined): binding is CaptureProductBinding =>
   !!binding && binding.startedAt === null;
+
+/** OC-16b §4: a bound capture whose model was started (its run may since have failed: the failed row asks the server). */
+export const isStartedCaptureProduct = (binding: CaptureProductBinding | null | undefined): binding is CaptureProductBinding =>
+  !!binding && binding.startedAt !== null;

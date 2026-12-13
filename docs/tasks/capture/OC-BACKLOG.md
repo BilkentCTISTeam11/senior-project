@@ -12,3 +12,13 @@ architect review when picked up.
   photos can be sent as CLOSEUP.
 - Touch points to check: `POST /vendor/products/:id/photo-set` slot validation, `apps/api/src/photo-model/prompts.ts`,
   `apps/mobile/src/objectCapture/photoSlots.ts`, tr/en strings, the web photo-set form.
+
+## B2. Use a stored capture for a product (owner, 2026-12-13, phone test)
+
+- Request: finished captures without a product binding show only "Sil"; the owner wanted to use them for the selected
+  product ("Bu ürün için kullan").
+- Decision 2026-12-13: after the launch. The vendor build cannot make unbound captures (start needs a product), so only
+  pre-P2 and test-build captures are affected; phones drop them after 14 days.
+- Spec ready: `OC-16b-stored-captures-spec.md` §3 (architect: approve with changes; keep rebind with it). Owner already
+  approved the sentence N1 "Bu ürün için kullan" / "Use for this product", the optional hint N2, and uploading old
+  captures under the product-photos consent.

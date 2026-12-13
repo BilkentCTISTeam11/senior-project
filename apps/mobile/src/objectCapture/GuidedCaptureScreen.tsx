@@ -21,7 +21,7 @@ import {
   type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureStill, type ProductCaptureTemplateId,
 } from './depthCapture';
 import {
-  getCaptureProduct, isPendingCaptureProduct, listCaptureProducts, markCaptureSetUploaded, markCaptureStarted, removeCaptureProduct, setCaptureProduct,
+  getCaptureProduct, isPendingCaptureProduct, isStartedCaptureProduct, listCaptureProducts, markCaptureSetUploaded, markCaptureStarted, removeCaptureProduct, setCaptureProduct,
   type CaptureProductBinding,
 } from './captureProduct';
 import { poseFromPosition } from './coverage';
@@ -29,9 +29,10 @@ import { MIN_SHARPNESS } from './guidance';
 import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
 import { isScanId, listedSizeCm, type ScanProduct } from './model';
 import {
-  getPhotoModelRun, getPhotoSet, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelRun, type StartResult,
+  failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startPhotoModel, uploadPhotoSet,
+  type FailedAction, type PhotoModelRun, type StartResult,
 } from './photoModel.api';
-import { PhotoModelResult, photoModelPanelPath } from './PhotoModelResult';
+import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
 import { choosePhotoSlot, initialPhotoChoices, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, type PhotoChoice, type PhotoStill } from './photoSlots';
 import { useScanProducts } from './products.api';
@@ -444,7 +445,8 @@ function GuidedCaptureFlow() {
   useEffect(() => { reviewRef.current = review; }, [review]);
   const [uploading, setUploading] = useState(false);
   const uploadInFlight = useRef(false);
-  const [modelFor, setModelFor] = useState<{ productId: string; poll: number } | null>(null);
+  /** The product whose run the result section reads, and the capture it is for (null when not known: OC-16b §4.4). */
+  const [modelFor, setModelFor] = useState<{ productId: string; captureId: string | null; poll: number } | null>(null);
   const [modelRun, setModelRun] = useState<PhotoModelRun | null>(null);
   const [pollTimedOut, setPollTimedOut] = useState(false);
   const [retryStart, setRetryStart] = useState<{ productId: string; captureId: string } | null>(null);
@@ -461,6 +463,14 @@ function GuidedCaptureFlow() {
   const bindTried = useRef(new Set<string>());
   /** One photo action at a time: a pending row, "Çekime başla", an upload or a start never overlap. */
   const photoBusy = () => pendingInFlight.current || startInFlight.current || runInFlight.current || uploadInFlight.current || startModelInFlight.current;
+  /** OC-16b §4.2: started captures whose run FAILED and is theirs, with the run (for its lines); replaced by each read. */
+  const [failed, setFailed] = useState<Record<string, { action: FailedAction; run: PhotoModelRun }>>({});
+  /** Bumped when a photo action begins (a retry, a start, an upload, a pending row): reads begun before it are dropped. */
+  const failedGen = useRef(0);
+  /** The latest `readFailedRuns` call: an older one answering later is dropped. */
+  const failedSeq = useRef(0);
+  /** Bumped to read the failed runs again (a retry ended, the poll stopped on FAILED). */
+  const [failedReads, setFailedReads] = useState(0);
 
   const refresh = useCallback(async () => {
     if (!ownerKey) return;
@@ -503,13 +513,56 @@ function GuidedCaptureFlow() {
     setPollTimedOut(false);
     const poll = pollPhotoModel(modelFor.productId, (state) => { if (mounted.current) setModelRun(state.run); });
     void poll.done.then((end) => {
-      if (!mounted.current || end.kind === 'cancelled' || end.kind === 'stopped') return;
+      if (!mounted.current || end.kind === 'cancelled') return;
+      // OC-16b §4.2: a run that ended FAILED: the failed rows are read again.
+      if (end.kind === 'stopped') { if (end.state.run?.status === 'FAILED') setFailedReads((n) => n + 1); return; }
       if (end.kind === 'timeout') setPollTimedOut(true);
       else if (end.kind === 'closed') setPhotoLine(t('objectCapture.photoModel.closed'));
       else setPhotoLine(t('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'));
     });
     return () => poll.cancel();
   }, [modelFor, t]));
+
+  /**
+   * OC-16b §4.2: the run of each product with a started capture (the newest upload per product, at most 5 products), read in
+   * parallel; a FAILED run that is the capture's gives it the failed row. A failed read gives no row. Applied only when no
+   * photo action began meanwhile (`failedGen`).
+   */
+  const readFailedRuns = useCallback(async (rows: FinishedRow[]) => {
+    const gen = failedGen.current;
+    // Two reads of the same generation may answer out of order: only the latest one is applied.
+    const seq = ++failedSeq.current;
+    const at = (value: string | null) => { const parsed = value ? Date.parse(value) : NaN; return Number.isFinite(parsed) ? parsed : 0; };
+    const newest = new Map<string, { captureId: string; binding: CaptureProductBinding }>();
+    for (const row of rows) {
+      const binding = row.binding;
+      if (!isStartedCaptureProduct(binding)) continue;
+      const have = newest.get(binding.productId);
+      if (!have || at(binding.setUploadedAt) > at(have.binding.setUploadedAt)) newest.set(binding.productId, { captureId: row.entry.captureId, binding });
+    }
+    const picked = [...newest.values()].sort((a, b) => at(b.binding.setUploadedAt) - at(a.binding.setUploadedAt)).slice(0, 5);
+    const reads = await Promise.all(picked.map((item) => getPhotoModelRun(item.binding.productId).catch(() => null)));
+    if (!mounted.current || failedGen.current !== gen || failedSeq.current !== seq) return;
+    const next: Record<string, { action: FailedAction; run: PhotoModelRun }> = {};
+    picked.forEach((item, index) => {
+      const read = reads[index];
+      if (read?.kind !== 'ok' || !read.value.run) return;
+      const action = failedRunAction(item.binding, read.value);
+      if (action) next[item.captureId] = { action, run: read.value.run };
+    });
+    setFailed(next);
+  }, []);
+  const finishedRef = useRef(finished);
+  useEffect(() => { finishedRef.current = finished; }, [finished]);
+  const startedKey = finished.flatMap((row) => (isStartedCaptureProduct(row.binding)
+    ? [`${row.entry.captureId}:${row.binding.productId}:${row.binding.setUploadedAt}:${row.binding.startedAt}:${row.binding.runId}`] : [])).join('|');
+  // On focus (also the return from the panel page), when a started binding changes, and on a `failedReads` bump; only while
+  // the photos' consent holds.
+  useFocusEffect(useCallback(() => {
+    if (!ownerKey || consent.state !== 'granted') return undefined;
+    void readFailedRuns(finishedRef.current);
+    return undefined;
+  }, [ownerKey, consent.state, startedKey, failedReads, readFailedRuns]));
 
   if (!enabled) return <Redirect href="/" />;
 
@@ -779,9 +832,9 @@ function GuidedCaptureFlow() {
   };
 
   /** Reads the run while focused (the result section), from this state. */
-  const showRun = (productId: string, value: PhotoModelRun | null) => {
+  const showRun = (productId: string, captureId: string | null, value: PhotoModelRun | null) => {
     setReview(null); setPhotoLine(null); setModelRun(value);
-    setModelFor((current) => ({ productId, poll: (current?.poll ?? 0) + 1 }));
+    setModelFor((current) => ({ productId, captureId, poll: (current?.poll ?? 0) + 1 }));
   };
   /** The product of a capture's binding as the size fields need it (the loaded list's size when it knows the product). */
   const productForFix = (productId: string, name: string): GuidedProduct => {
@@ -797,13 +850,14 @@ function GuidedCaptureFlow() {
   const startModel = async (productId: string, captureId: string) => {
     if (!ownerKey || startModelInFlight.current) return;
     startModelInFlight.current = true; setStartingModel(true);
+    failedGen.current += 1;
     setRetryStart(null); setSizeFix(null); setPrepareRetry(null);
     try {
       const answer: StartResult = await startPhotoModel(productId);
       if (answer.kind === 'started') {
-        await markCaptureStarted(ownerKey, captureId).catch(() => undefined);
+        await markCaptureStarted(ownerKey, captureId, answer.state.run?.id ?? null).catch(() => undefined);
         if (!mounted.current) return;
-        showRun(productId, answer.state.run);
+        showRun(productId, captureId, answer.state.run);
         void refresh();
         return;
       }
@@ -811,12 +865,15 @@ function GuidedCaptureFlow() {
         const [binding, read] = await Promise.all([getCaptureProduct(ownerKey, captureId), getPhotoModelRun(productId)]);
         const live = read.kind === 'ok' ? read.value.run : null;
         const since = binding?.setUploadedAt ? Date.parse(binding.setUploadedAt) : NaN;
+        // OC-16b: a binding with the start's run id owns only that run (a run started on the web is not ours); without it,
+        // as before (we started, or the run was made at or after our upload).
         const ours = !!live && PHOTO_MODEL_LIVE_STATUSES.includes(live.status)
-          && (binding?.startedAt != null || (Number.isFinite(since) && Date.parse(live.createdAt ?? '') >= since));
-        if (ours) {
-          await markCaptureStarted(ownerKey, captureId).catch(() => undefined);
+          && (binding?.runId ? live.id === binding.runId
+            : binding?.startedAt != null || (Number.isFinite(since) && Date.parse(live.createdAt ?? '') >= since));
+        if (live && ours) {
+          await markCaptureStarted(ownerKey, captureId, live.id).catch(() => undefined);
           if (!mounted.current) return;
-          showRun(productId, live);
+          showRun(productId, captureId, live);
           void refresh();
           return;
         }
@@ -884,6 +941,7 @@ function GuidedCaptureFlow() {
     const { captureId, product: bound } = current;
     const photos = selectedPhotos(current.choices);
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
+    failedGen.current += 1;
     try {
       line('objectCapture.photoModel.slots.uploadingUnknown');
       let prepared;
@@ -905,6 +963,8 @@ function GuidedCaptureFlow() {
         let setId = sent.set?.id ?? null;
         if (!setId) { const read = await getPhotoSet(bound.productId); setId = read.kind === 'ok' ? read.value?.id ?? null : null; }
         if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId).catch(() => undefined);
+        // OC-16b §4.6: the mark starts the binding over (pending until this set's start), so the list is read again.
+        if (setId) void refresh();
       }
       if (!mounted.current) return;
       switch (sent.kind) {
@@ -920,7 +980,8 @@ function GuidedCaptureFlow() {
       }
     } finally {
       uploadInFlight.current = false;
-      if (mounted.current) setUploading(false);
+      // OC-16b §4.5: reads dropped by this upload's `failedGen` bump are made again.
+      if (mounted.current) { setUploading(false); setFailedReads((n) => n + 1); }
     }
   };
 
@@ -945,27 +1006,54 @@ function GuidedCaptureFlow() {
     }
   };
 
-  /** §2.4 with §14 B2: a pending row asks the server first (run and set), then polls, starts again or opens the grid. */
-  const continuePending = async (row: FinishedRow) => {
-    const binding = row.binding;
-    if (!ownerKey || !binding || photoBusy()) return;
-    pendingInFlight.current = true; setPendingBusy(true);
+  /** §2.4 with §14 B2: the server first (run and set), then poll, start again or open the grid. The caller holds the guard. */
+  const continueWith = async (captureId: string, binding: CaptureProductBinding) => {
     closePhotoFlow();
+    failedGen.current += 1;
+    const [runRead, setRead] = await Promise.all([getPhotoModelRun(binding.productId), getPhotoSet(binding.productId)]);
+    if (!mounted.current) return;
+    if (runRead.kind === 'closed' || setRead.kind === 'closed') { line('objectCapture.photoModel.closed'); return; }
+    if (runRead.kind !== 'ok' || setRead.kind !== 'ok') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return; }
+    const action = pendingRowAction(binding, runRead.value, setRead.value);
+    if (action === 'poll') {
+      setModelRun(runRead.value.run);
+      setModelFor((current) => ({ productId: binding.productId, captureId, poll: (current?.poll ?? 0) + 1 }));
+    } else if (action === 'upload') {
+      await openReview(captureId, { productId: binding.productId, productName: binding.productName });
+    } else await startModel(binding.productId, captureId);
+  };
+  /** A pending row ("Aç"): one photo action at a time. */
+  const continuePending = async (captureId: string, binding: CaptureProductBinding) => {
+    if (!ownerKey || photoBusy()) return;
+    pendingInFlight.current = true; setPendingBusy(true);
+    try { await continueWith(captureId, binding); } finally {
+      pendingInFlight.current = false;
+      // OC-16b §4.5: reads dropped by this action's `failedGen` bump are made again.
+      if (mounted.current) { setPendingBusy(false); setFailedReads((n) => n + 1); }
+    }
+  };
+  /**
+   * OC-16b §4.4: "Tekrar dene" for a failed run (its row, or the result section in the same session). The guard is taken
+   * before any await; the binding is read fresh (the listed one may predate the start's mark). `again` asks the server
+   * (`pendingRowAction`: same set → start, else the grid); `photos` opens the grid. The failed runs are read again after.
+   */
+  const retryFailed = async (captureId: string, failedRun: PhotoModelRun) => {
+    if (!ownerKey || photoBusy()) return;
+    pendingInFlight.current = true; setPendingBusy(true);
+    failedGen.current += 1;
+    setFailed((current) => { const next = { ...current }; delete next[captureId]; return next; });
     try {
-      const [runRead, setRead] = await Promise.all([getPhotoModelRun(binding.productId), getPhotoSet(binding.productId)]);
-      if (!mounted.current) return;
-      if (runRead.kind === 'closed' || setRead.kind === 'closed') { line('objectCapture.photoModel.closed'); return; }
-      if (runRead.kind !== 'ok' || setRead.kind !== 'ok') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return; }
-      const action = pendingRowAction(binding, runRead.value, setRead.value);
-      if (action === 'poll') {
-        setModelRun(runRead.value.run);
-        setModelFor((current) => ({ productId: binding.productId, poll: (current?.poll ?? 0) + 1 }));
-      } else if (action === 'upload') {
-        await openReview(row.entry.captureId, { productId: binding.productId, productName: binding.productName });
-      } else await startModel(binding.productId, row.entry.captureId);
+      const binding = await getCaptureProduct(ownerKey, captureId);
+      if (!binding || !mounted.current) return;
+      const action = failedRunAction(binding, { run: failedRun }) ?? 'again';
+      if (action === 'none') return;
+      if (action === 'photos') {
+        closePhotoFlow();
+        await openReview(captureId, { productId: binding.productId, productName: binding.productName });
+      } else await continueWith(captureId, binding);
     } finally {
       pendingInFlight.current = false;
-      if (mounted.current) setPendingBusy(false);
+      if (mounted.current) { setPendingBusy(false); setFailedReads((n) => n + 1); }
     }
   };
   const removeFinished = async (row: FinishedRow) => {
@@ -1074,9 +1162,16 @@ function GuidedCaptureFlow() {
   const label = (key: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t(key)}</Text>;
   const vendorBuild = build === 'vendor';
   const photoConsent = consent.state === 'granted';
+  // OC-16b §4.3: a started capture whose run FAILED (pending wins over a stale failed entry); the result section's own
+  // capture is not listed (its retry is there).
+  const failureOf = (row: FinishedRow) => (isStartedCaptureProduct(row.binding) ? failed[row.entry.captureId] ?? null : null);
   // A pending row's capture already open in the grid is not listed twice; the test build lists only bound captures.
-  const finishedRows = finished.filter((row) => (row.binding ? isPendingCaptureProduct(row.binding) : vendorBuild && !row.entry.productId)
+  const finishedRows = finished.filter((row) => (row.binding
+    ? isPendingCaptureProduct(row.binding) || (!!failureOf(row) && row.entry.captureId !== modelFor?.captureId)
+    : vendorBuild && !row.entry.productId)
     && row.entry.captureId !== review?.captureId);
+  const resultRetry = modelFor?.captureId && modelRun?.status === 'FAILED' && failedReasonAction(modelRun.reason) !== 'none'
+    ? { captureId: modelFor.captureId, run: modelRun } : null;
 
   return <Screen scroll keyboardInsets>
     <AppBar title={t(vendorBuild ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')} back safeArea={false} />
@@ -1124,18 +1219,30 @@ function GuidedCaptureFlow() {
             <Button testID="guided-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceWarn(false)}>{t('common.cancel')}</Button>
           </View>
         </Card>}
-        {/* OC-15 P2 §2.4: finished, bound captures whose model did not start (the server is asked first); pre-P2 ones: "Sil". */}
+        {/* OC-15 P2 §2.4: finished, bound captures whose model did not start (the server is asked first); pre-P2 ones: "Sil".
+            OC-16b §4.3: a started capture whose run FAILED: the product, the status, the reason and "Tekrar dene". */}
         {finishedRows.length > 0 && <Card testID="guided-finished" style={{ gap: spacing[3] }}>
-          {finishedRows.map((row) => <View key={row.entry.captureId} style={{ gap: spacing[2] }}>
-            <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{!row.binding ? t('objectCapture.guided.result.finished', { count: row.entry.frameCount })
-              : row.binding.productName ? t('objectCapture.pendingRow', { product: row.binding.productName }) : t('objectCapture.pendingRowNoName')}</Text>
-            <View style={{ flexDirection: 'row', gap: spacing[2] }}>
-              {row.binding && <Button testID={`guided-pending-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={busy || pendingBusy || uploading || starting || startingModel}
-                onPress={() => { void continuePending(row); }}>{t('objectCapture.pendingOpen')}</Button>}
-              <Button testID={`guided-finished-delete-${row.entry.captureId}`} size="sm" variant="secondary" disabled={busy || pendingBusy || uploading || starting || startingModel}
-                onPress={() => { void removeFinished(row); }}>{t('objectCapture.guided.delete')}</Button>
-            </View>
-          </View>)}
+          {finishedRows.map((row) => {
+            const failure = failureOf(row);
+            const reasonLine = failure ? photoModelReasonLine(failure.run, t) : null;
+            const disabled = busy || pendingBusy || uploading || starting || startingModel;
+            return <View key={row.entry.captureId} style={{ gap: spacing[2] }}>
+              {failure ? <>
+                {!!row.binding?.productName && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{row.binding.productName}</Text>}
+                <Text testID={`guided-failed-${row.entry.captureId}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.photoModel.run.FAILED')}</Text>
+                {reasonLine && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{reasonLine}</Text>}
+              </> : <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{!row.binding ? t('objectCapture.guided.result.finished', { count: row.entry.frameCount })
+                : row.binding.productName ? t('objectCapture.pendingRow', { product: row.binding.productName }) : t('objectCapture.pendingRowNoName')}</Text>}
+              <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+                {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
+                  onPress={() => { void retryFailed(row.entry.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>
+                  : row.binding && <Button testID={`guided-pending-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
+                    onPress={() => { if (row.binding) void continuePending(row.entry.captureId, row.binding); }}>{t('objectCapture.pendingOpen')}</Button>}
+                <Button testID={`guided-finished-delete-${row.entry.captureId}`} size="sm" variant="secondary" disabled={disabled}
+                  onPress={() => { void removeFinished(row); }}>{t('objectCapture.guided.delete')}</Button>
+              </View>
+            </View>;
+          })}
         </Card>}
         {drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
           {label('objectCapture.guided.drafts')}
@@ -1161,6 +1268,7 @@ function GuidedCaptureFlow() {
       {sizeFix && photoConsent && <Button testID="photo-size-retry" variant="secondary" disabled={!form?.declared || product?.id !== sizeFix.productId || starting || startingModel}
         onPress={() => { void fixSizeAndStart(); }}>{t('objectCapture.guided.retry')}</Button>}
       {modelFor && photoConsent && <PhotoModelResult run={modelRun} timedOut={pollTimedOut}
+        onRetry={resultRetry ? () => { void retryFailed(resultRetry.captureId, resultRetry.run); } : undefined}
         onRefresh={() => setModelFor((current) => (current ? { ...current, poll: current.poll + 1 } : current))}
         onOpen={() => router.push({ pathname: '/vendor-panel', params: { path: photoModelPanelPath(modelFor.productId) } })} />}
       {confirming && <ConfirmSheet key={confirming.captureId} size={confirming.size} inferred={confirming.inferred} onConfirm={(facts) => {
