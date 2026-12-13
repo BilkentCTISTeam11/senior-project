@@ -527,8 +527,9 @@ export class HomeDesignsService {
        ORDER BY s.created_at ASC, s.id ASC`;
     const productIds = new Set<string>();
     for (const r of rows) for (const it of Array.isArray(r.items) ? r.items : []) if (typeof (it as { productId?: unknown })?.productId === 'string') productIds.add((it as { productId: string }).productId);
-    const { dims, priced } = await this.designs.catalogForProductIds(productIds);
-    const result = buildFurniture(rows.map((r) => ({ spaceId: r.space_id, floorPolygon: r.floor_polygon, ceilingHeight: Number(r.ceiling_height), items: r.items })), dims, priced);
+    // `fixtures` carries each OBJECT product's listed (catalogue) width/depth/height: the plan draws those, not the measured model bounds.
+    const { dims, priced, fixtures } = await this.designs.catalogForProductIds(productIds);
+    const result = buildFurniture(rows.map((r) => ({ spaceId: r.space_id, floorPolygon: r.floor_polygon, ceilingHeight: Number(r.ceiling_height), items: r.items })), dims, priced, fixtures);
     return { homeDesignId: setId, ...result };
   }
 

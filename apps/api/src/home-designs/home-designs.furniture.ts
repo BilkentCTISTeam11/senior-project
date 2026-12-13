@@ -5,8 +5,10 @@ import { homeItemBoxesOf, itemDims, type HomeItemDims, type PlanFurnitureItem, t
  * PRO-V1-3 (docs/tasks/pro/PRO-V1-3-furniture-plan.md §4): the pure half of `GET /home-designs/:id/furniture`. The service reads each placed
  * room's outline, ceiling and member design's `scene.items` (unvalidated) and one catalogue; this turns them into the plan's items.
  *
- * Position, yaw and skips are `homeItemBoxesOf`'s (the home view's design-item boxes), so the plan and the 3D view agree; the size is
- * `itemDims` WITHOUT the view's ceiling clamp; surface guests (`parentItemId`) are left out; an item whose product is not in the catalogue
+ * Position, yaw and skips are `homeItemBoxesOf`'s (the home view's design-item boxes), so the plan and the 3D view agree. The size drawn
+ * and listed is the product's CATALOGUE size (`listing`: the listed width/depth/height, e.g. Ege Kanepe 228×98), not the measured 3D
+ * model bounds the engine uses, axis by axis falling back to the 3D size where the listing has none; a configured or stretched item keeps
+ * its own size (`itemDims`). No ceiling clamp. Surface guests (`parentItemId`) are left out; an item whose product is not in the catalogue
  * any more (deleted) is counted as `unknownProduct`.
  */
 
@@ -23,6 +25,10 @@ export interface FurnitureResult {
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000 + 0;
+const listed = (v: number | undefined, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback);
+
+/** The catalogue (listing) size of a product, as `catalogForProductIds`'s `fixtures` carry it. */
+export type ListingSize = Pick<HomeItemDims, 'width' | 'depth' | 'height'>;
 
 function parseItems(raw: unknown): PlacedItem[] {
   if (!Array.isArray(raw)) return [];
@@ -32,7 +38,18 @@ function parseItems(raw: unknown): PlacedItem[] {
   });
 }
 
-export function buildFurniture(rooms: readonly FurnitureRoomInput[], dims: ReadonlyMap<string, HomeItemDims>, priced: ReadonlyMap<string, PricedProduct>): FurnitureResult {
+export function buildFurniture(
+  rooms: readonly FurnitureRoomInput[],
+  dims: ReadonlyMap<string, HomeItemDims>,
+  priced: ReadonlyMap<string, PricedProduct>,
+  listing: ReadonlyMap<string, ListingSize>,
+): FurnitureResult {
+  // The engine dims with the listed size where there is one, so `itemDims` then applies a config or a stretch on top as usual.
+  const sized = new Map<string, HomeItemDims>();
+  for (const [id, d] of dims) {
+    const l = listing.get(id);
+    sized.set(id, l ? { ...d, width: listed(l.width, d.width), depth: listed(l.depth, d.depth), height: listed(l.height, d.height) } : d);
+  }
   const items: PlanFurnitureItem[] = [];
   let unknownProduct = 0;
   for (const room of rooms) {
@@ -45,7 +62,7 @@ export function buildFurniture(rooms: readonly FurnitureRoomInput[], dims: Reado
     const byId = new Map(known.map((i) => [i.id, i]));
     for (const box of homeItemBoxesOf(known, dims, geometry).objects) {
       const item = byId.get(box.i);
-      const size = item ? itemDims(item, dims) : undefined;
+      const size = item ? itemDims(item, sized) : undefined;
       if (!item || !size) continue;
       const p = priced.get(item.productId);
       items.push({
