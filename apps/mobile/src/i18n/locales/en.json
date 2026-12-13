@@ -1719,6 +1719,23 @@
     "save": "Save password",
     "mismatch": "Passwords do not match."
   },
+  "consentHistory": {
+    "title": "Consent history",
+    "active": "Active",
+    "granted": "Granted on {{date}}",
+    "withdrawn": "Withdrawn on {{date}}",
+    "types": {
+      "PRIVACY": "Privacy",
+      "CAPTURE": "Room scan",
+      "CAMERA": "Camera",
+      "MARKETING": "Marketing",
+      "OBJECT_CAPTURE": "Object scan",
+      "DETECTOR": "Object recognition",
+      "OBJECT_PHOTOS": "Object photos",
+      "OBJECT_PHOTOS_GEN": "3D generation from photos",
+      "TRAINING": "Model training"
+    }
+  },
   "settings": {
     "title": "Settings",
     "language": "Language",

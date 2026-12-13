@@ -102,3 +102,31 @@ test.describe('room creation and My Rooms', () => {
     await expect(page.getByText('Kullanım: 3 / 3')).toBeVisible();
   });
 });
+
+test('withdrawing scan consent retains the dated history and saved room', async ({ page }) => {
+  const { accessToken } = await freshUser(page, 'e2e-scan-consent');
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  await completeOnboarding(page);
+  const capture = await page.request.post('/api/v1/rooms/capture', {
+    headers,
+    data: {
+      name: 'Onay test odası', consent: true, consentVersion: 4, ceilingHeight: 2.7,
+      floorPolygon: [[0, 0], [5, 0], [5, 4], [0, 4]], openings: [], capturedObjects: [],
+    },
+  });
+  expect(capture.status()).toBe(201);
+  await page.goto('/settings');
+  const withdraw = page.getByRole('button', { name: 'Geri çek', exact: true });
+  await expect(withdraw).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await withdraw.click();
+  await expect(page.getByText(/Geri çekildi \(/)).toBeVisible();
+  const me = await page.request.get('/api/v1/users/me', { headers });
+  const { consents } = await me.json() as { consents: { type: string; withdrawnAt: string | null }[] };
+  const date = consents.find(c => c.type === 'CAPTURE')?.withdrawnAt;
+  expect(date).toBeTruthy();
+  await page.reload();
+  await expect(page.getByText(`Geri çekildi (${new Date(date!).toLocaleDateString('tr')})`)).toBeVisible();
+  await page.goto('/rooms');
+  await expect(page.getByText('Onay test odası', { exact: true }).first()).toBeVisible();
+});

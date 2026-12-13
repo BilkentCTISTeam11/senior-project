@@ -93,6 +93,20 @@ export default function Settings() {
             plain
           />
         </ListGroup>
+        {!!me.data?.consents.length && (
+          <>
+            <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>
+              {t('consentHistory.title')}
+            </Text>
+            {me.data.consents.map(({ type, grantedAt, withdrawnAt }, index) => (
+              <Card key={index}>
+                <Text style={{ fontWeight: typography.weights.semibold }}>{t(`consentHistory.types.${type}`, { defaultValue: type })}</Text>
+                <Text>{t('consentHistory.granted', { date: new Date(grantedAt).toLocaleDateString(i18n.language) })}</Text>
+                <Text>{withdrawnAt ? t('consentHistory.withdrawn', { date: new Date(withdrawnAt).toLocaleDateString(i18n.language) }) : t('consentHistory.active')}</Text>
+              </Card>
+            ))}
+          </>
+        )}
         {(activeConsent || showRawScans || detectorConsentRowsShown(me.data)) && (
           <>
             <Text accessibilityRole="header" style={{ color: colors.ink[700], fontWeight: typography.weights.semibold }}>

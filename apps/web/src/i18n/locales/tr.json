@@ -7220,6 +7220,25 @@
     "expired": "Bu bağlantının süresi dolmuş veya bağlantı zaten kullanılmış.",
     "success": "Şifren sıfırlandı ve tüm cihazlardaki oturumların kapatıldı. Yeni şifrenle giriş yap."
   },
+  "consentHistory": {
+    "title": "Onay geçmişi",
+    "active": "Aktif",
+    "granted": "Onay tarihi: {{date}}",
+    "withdrawn": "Geri çekildi ({{date}})",
+    "types": {
+      "PRIVACY": "Gizlilik",
+      "CAPTURE": "Oda tarama",
+      "CAMERA": "Kamera",
+      "MARKETING": "Pazarlama",
+      "OBJECT_CAPTURE": "Nesne tarama",
+      "DETECTOR": "Nesne tanıma",
+      "OBJECT_PHOTOS": "Nesne fotoğrafları",
+      "OBJECT_PHOTOS_GEN": "Fotoğraflardan 3B üretim",
+      "TRAINING": "Model eğitimi"
+    },
+    "withdraw": "Geri çek",
+    "confirm": "Oda tarama onayını geri çekmek istiyor musun? Kayıtlı odaların korunur. Taranan nesnelerin fotoğrafları ve bunlardan oluşturulan 3B modeller silinir. Yeni tarama öncesinde tekrar onay vermen gerekir."
+  },
   "settings": {
     "title": "Ayarlar",
     "language": "Dil",

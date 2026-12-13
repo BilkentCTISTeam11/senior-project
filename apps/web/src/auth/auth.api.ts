@@ -156,6 +156,14 @@ export function useDeleteAccount() {
   });
 }
 
+export function useWithdrawCaptureConsent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>('/users/me/consents/capture/withdraw', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meQueryKey }),
+  });
+}
+
 export function useUpdateMe() {
   const qc = useQueryClient();
   return useMutation({

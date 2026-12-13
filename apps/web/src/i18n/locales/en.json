@@ -7228,6 +7228,25 @@
     "expired": "This link has expired or has already been used.",
     "success": "Your password was reset and you were signed out on all devices. Sign in with your new password."
   },
+  "consentHistory": {
+    "title": "Consent history",
+    "active": "Active",
+    "granted": "Granted on {{date}}",
+    "withdrawn": "Withdrawn on {{date}}",
+    "types": {
+      "PRIVACY": "Privacy",
+      "CAPTURE": "Room scan",
+      "CAMERA": "Camera",
+      "MARKETING": "Marketing",
+      "OBJECT_CAPTURE": "Object scan",
+      "DETECTOR": "Object recognition",
+      "OBJECT_PHOTOS": "Object photos",
+      "OBJECT_PHOTOS_GEN": "3D generation from photos",
+      "TRAINING": "Model training"
+    },
+    "withdraw": "Withdraw",
+    "confirm": "Withdraw room scan consent? Your saved rooms will stay. Scanned object photos and their generated 3D models will be deleted. You will need to consent again before scanning."
+  },
   "settings": {
     "title": "Settings",
     "language": "Language",
