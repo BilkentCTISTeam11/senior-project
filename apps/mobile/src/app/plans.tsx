@@ -1,4 +1,4 @@
-import { groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
+import { isPlanCatalogue, groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,7 @@ export default function Plans() {
   const me = useMe();
   const [period, setPeriod] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
   const [busy, setBusy] = useState(false);
-  const catalogue = plans.data;
+  const catalogue = isPlanCatalogue(plans.data) ? plans.data : undefined;
   const cards = groupPlans(catalogue?.plans ?? []);
   const currentCode = me.data?.entitlements.plan.code;
   const money = (amount: number, currency: string) => amount.toLocaleString(i18n.language, { style: 'currency', currency });
@@ -41,7 +41,7 @@ export default function Plans() {
       <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing[8], gap: spacing[4] }}>
         <Text style={{ color: colors.ink[700] }}>{t('plans.noPayment')}</Text>
         {plans.isPending && <Text>{t('common.loading')}</Text>}
-        {plans.isError && <Button variant="secondary" onPress={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
+        {(plans.isError || (!plans.isPending && !catalogue)) && <Button variant="secondary" onPress={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
         {cards.length > 0 && (
           <View style={{ flexDirection: 'row', gap: spacing[2] }} accessibilityLabel={t('plans.billingPeriod')}>
             {(['MONTHLY', 'ANNUAL'] as const).map((value) => (

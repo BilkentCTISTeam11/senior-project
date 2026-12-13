@@ -111,3 +111,12 @@ describe('consumer plan comparison', () => {
     expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith('user_free');
   });
 });
+
+it.each([ { data: [] }, { data: { plans: [] } } ])('offers retry for invalid catalogue $data', async ({ data }) => {
+  const refetch = vi.fn();
+  mocks.usePlanCatalogue.mockReturnValue({ data, refetch });
+  await render();
+  const retry = buttons().find(button => button.textContent === i18n.t('common.retry'));
+  await act(async () => retry?.click());
+  expect(refetch).toHaveBeenCalledOnce();
+});

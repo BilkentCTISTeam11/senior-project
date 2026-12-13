@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
+import { isPlanCatalogue, groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import { useMe, usePlanCatalogue, useSwitchPlan } from '../auth/auth.api';
@@ -22,7 +22,7 @@ export function PlansPage() {
   const currentCode = me.data?.entitlements.plan.code;
   const money = (amount: number, currency: string) => amount.toLocaleString(i18n.language, { style: 'currency', currency });
   const number = (value: number | null) => value === null ? t('plans.unlimited') : value.toLocaleString(i18n.language);
-  const catalogue = plans.data;
+  const catalogue = isPlanCatalogue(plans.data) ? plans.data : undefined;
   const cards = groupPlans(catalogue?.plans ?? []);
 
   return (
@@ -32,7 +32,7 @@ export function PlansPage() {
       {switchPlan.isSuccess && <Alert tone="success" className="mt-4">{t('plans.switched')}</Alert>}
       {switchPlan.isError && <Alert tone="danger" className="mt-4">{t('common.error')}</Alert>}
       {plans.isPending && <p className="mt-5 text-ink-500">{t('common.loading')}</p>}
-      {plans.isError && <Button className="mt-4" variant="secondary" onClick={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
+      {(plans.isError || (!plans.isPending && !catalogue)) && <Button className="mt-4" variant="secondary" onClick={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
       {cards.length > 0 && (
         <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label={t('plans.billingPeriod')}>
           {(['MONTHLY', 'ANNUAL'] as const).map((value) => (
