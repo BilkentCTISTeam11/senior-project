@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { applyHomeDesignOp, effectiveRoom, type CostSummary, type HomeDesignKept, type HomeDesignOp, type HomeDesignOpKind, type HomeDesignPrevious, type VendorSubtotal } from '@keyif/scene-engine';
 import { Prisma, type Design, type HomeDesign } from '../generated/prisma/client';
@@ -9,6 +9,7 @@ import { etagMatches } from '../buildings/buildings.rules';
 import { HomesService, LIVE_SPACE, limit, notFound } from '../homes/homes.service';
 import { buildContents, type ContentsSpaceRow, type HomeContentsBody } from '../homes/homes.contents';
 import { DesignsService, type PreparedSave } from '../rooms/designs.service';
+import { DesignBakesService } from '../rooms/design-bakes.service';
 import {
   ApplyBodyError,
   HOME_DESIGN_LIMITS,
@@ -126,6 +127,7 @@ export class HomeDesignsService {
     private readonly homes: HomesService,
     private readonly designs: DesignsService,
     private readonly config: AppConfigService,
+    @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
   // ───────────────────────── reads ─────────────────────────
@@ -176,14 +178,20 @@ export class HomeDesignsService {
     });
   }
 
-  /** Soft-deletes the set and its live member designs (they would otherwise stay as orphans no list shows). */
+  /**
+   * Soft-deletes the set and its live member designs (they would otherwise stay as orphans no list shows), then removes the
+   * members' S7-03 bake objects, best effort as on a design or room delete (S9 audit).
+   */
   async remove(userId: string, id: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const memberIds = await this.prisma.$transaction(async (tx) => {
       await this.lockSet(tx, userId, id);
       const now = new Date();
+      const members = await tx.design.findMany({ where: { homeDesignId: id, deletedAt: null }, select: { id: true } });
       await tx.design.updateMany({ where: { homeDesignId: id, deletedAt: null }, data: { deletedAt: now } });
       await tx.homeDesign.update({ where: { id }, data: { deletedAt: now } });
+      return members.map((m) => m.id);
     });
+    await this.bakes?.purgeForDesignIds(memberIds);
   }
 
   /**
