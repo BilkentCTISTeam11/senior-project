@@ -1,16 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import sharp from 'sharp';
 import { type DesignBake, type Prisma } from '../generated/prisma/client';
 import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { redact } from '../capture/generated-models-purge';
+import { purgeBakesOfDesigns } from './design-bakes-purge';
 
 export const ALLOWED_SHELL_RESOLUTIONS = new Set([256, 512, 1024, 2048]);
 export const ALLOWED_ITEM_RESOLUTIONS = new Set([0, 256, 512, 1024]);
 export const MAX_BAKE_FILE_BYTES = 4 * 1024 * 1024;
 const SIGNATURE_RE = /^[0-9a-f]{64}$/;
+/**
+ * S9 audit (KVKK): a day, not a year `immutable`. Deleting an object from R2 does not evict Cloudflare's cached copy of the public
+ * URL, so the origin header bounds how long a deleted bake can still be served (unless a zone Cache Rule overrides it). Each bake
+ * has its own id in the key, so nothing ever needs revalidation for correctness.
+ */
+export const BAKE_CACHE_CONTROL = 'public, max-age=86400';
 
 export interface DesignBakeMetaInput {
   designVersion: number;
@@ -69,6 +77,8 @@ function keysOfBake(row: Pick<DesignBake, 'dayShellKey' | 'dayItemsKey' | 'night
 
 @Injectable()
 export class DesignBakesService {
+  private readonly log = new Logger(DesignBakesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
@@ -153,7 +163,7 @@ export class DesignBakesService {
 
     const putWebp = async (name: string, buf: Buffer): Promise<{ key: string; url: string }> => {
       const key = `${prefix}/${name}.webp`;
-      const url = await this.storage.put(key, buf, 'image/webp', 'public, max-age=31536000, immutable');
+      const url = await this.storage.put(key, buf, 'image/webp', BAKE_CACHE_CONTROL);
       uploadedKeys.push(key);
       return { key, url };
     };
@@ -279,19 +289,17 @@ export class DesignBakesService {
   }
 
   /**
-   * Shared S3 + DB cleanup helper called when designs or rooms are soft-deleted.
+   * Design, room (and merge) and home design set deletion: every object under each design's `bakes/<id>/` prefix, then its rows
+   * (design-bakes-purge.ts). Best effort, never throws: the person keeps the account here; account deletion has its own retried
+   * purge (`purgeAccountBakes`). A design whose objects could not all be deleted keeps its rows and is logged (counts only).
    */
   async purgeForDesignIds(designIds: readonly string[]): Promise<void> {
     if (designIds.length === 0) return;
-    const rows = await this.prisma.designBake.findMany({
-      where: { designId: { in: [...designIds] } },
-    });
-    if (rows.length === 0) return;
-    await this.prisma.designBake.deleteMany({
-      where: { id: { in: rows.map((r) => r.id) } },
-    });
-    for (const row of rows) {
-      await this.safeDeleteKeys(row.designId, keysOfBake(row));
+    try {
+      const result = await purgeBakesOfDesigns(this.prisma, this.storage, designIds);
+      if (result.objects || result.bakes || result.failed) this.log.log({ event: 'design_bakes.purged', ...result });
+    } catch (error) {
+      this.log.warn({ event: 'design_bakes.purge_failed', err: redact((error as Error).message) });
     }
   }
 

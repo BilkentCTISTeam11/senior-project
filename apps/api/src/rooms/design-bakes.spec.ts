@@ -189,19 +189,39 @@ describe('S7-03 DesignBakesService', () => {
     expect(del).toHaveBeenCalledWith('bakes/d1/b1/day-shell.webp');
   });
 
-  it('purgeForDesignIds deletes all DB rows and S3 keys for deleted designs', async () => {
+  it('purgeForDesignIds lists each design prefix, deletes every object (rowless ones too), then the rows; never throws', async () => {
     const del = vi.fn(async () => undefined);
+    const listKeys = vi.fn(async (prefix: string) => [`${prefix}b1/day-shell.webp`, `${prefix}b1/night-shell.webp`, `${prefix}orphan/day-shell.webp`]);
     const deleteMany = vi.fn(async () => ({ count: 1 }));
-    const prisma = {
-      designBake: {
-        findMany: vi.fn(async () => [makeBakeRow('b1', 'd1', SIG_A)]),
-        deleteMany,
-      },
-    };
-    const service = new DesignBakesService(prisma as never, {} as never, { put: vi.fn(), delete: del } as never, bakesOn);
+    const prisma = { designBake: { deleteMany } };
+    const service = new DesignBakesService(prisma as never, {} as never, { put: vi.fn(), delete: vi.fn(), deleteStrict: del, listKeys } as never, bakesOn);
     await service.purgeForDesignIds(['d1']);
-    expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['b1'] } } });
+    expect(listKeys).toHaveBeenCalledWith('bakes/d1/');
     expect(del).toHaveBeenCalledWith('bakes/d1/b1/day-shell.webp');
-    expect(del).toHaveBeenCalledWith('bakes/d1/b1/night-shell.webp');
+    expect(del).toHaveBeenCalledWith('bakes/d1/orphan/day-shell.webp');
+    expect(deleteMany).toHaveBeenCalledWith({ where: { designId: 'd1' } });
+
+    // A storage failure keeps the rows and does not throw (design/room delete must not fail on it).
+    del.mockRejectedValueOnce(new Error('down'));
+    deleteMany.mockClear();
+    await expect(service.purgeForDesignIds(['d2'])).resolves.toBeUndefined();
+    expect(deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('S9: new bake objects get a one-day cache header, not a year immutable (deleted bakes leave the edge cache)', async () => {
+    const webp = await makeWebp(64, 64);
+    const put = vi.fn(async (key: string) => `https://cdn.example/${key}`);
+    const prisma = {
+      design: { findFirst: vi.fn(async () => ({ id: 'd1' })) },
+      $transaction: vi.fn(async () => ({ row: makeBakeRow('b-new', 'd1', SIG_A), keysToDelete: [] })),
+    };
+    const entitlements = { forUser: vi.fn(async () => ({ bakeMaxResolution: 1024, bakeMaxPerDesign: 2 })) };
+    const service = new DesignBakesService(prisma as never, entitlements as never, { put, delete: vi.fn() } as never, bakesOn);
+    await service.upload('u1', 'd1', { designVersion: 1, sceneSignature: SIG_A, resolution: 256, itemResolution: 0, manifest: {} }, {
+      dayShell: [{ buffer: webp } as Express.Multer.File],
+      nightShell: [{ buffer: webp } as Express.Multer.File],
+    });
+    expect(put).toHaveBeenCalledTimes(2);
+    for (const call of put.mock.calls) expect(call[3]).toBe('public, max-age=86400');
   });
 });
