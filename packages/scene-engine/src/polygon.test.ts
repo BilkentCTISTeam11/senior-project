@@ -137,3 +137,25 @@ describe('minAreaRect determinism', () => {
     expect(r.angle).toBe(0);
   });
 });
+
+describe('UT-SCN-17 corners that are almost on top of each other', () => {
+  const withGap = (gap: number): [number, number][] => [[0, 0], [gap, 0], [3, 0], [3, 3], [0, 3]];
+
+  it('UT-SCN-17 a 0.5 mm edge is rejected as DEGENERATE_EDGE', () => {
+    expect(validatePolygon(withGap(0.0005)).map((i) => i.code)).toEqual(['DEGENERATE_EDGE']);
+  });
+
+  it.each([
+    ['1 mm (the limit itself)', 0.001],
+    ['2 mm', 0.002],
+  ])('UT-SCN-17 an edge of %s is accepted', (_label, gap) => {
+    expect(validatePolygon(withGap(gap))).toEqual([]);
+  });
+});
+
+describe('UT-SCN-16 bow-tie boundary', () => {
+  it('UT-SCN-16 is rejected as SELF_INTERSECTING and the message says the walls cross', () => {
+    const issues = validatePolygon([[0, 0], [2, 2], [2, 0], [0, 2]]);
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'SELF_INTERSECTING', message: 'Walls cross each other.' }));
+  });
+});
