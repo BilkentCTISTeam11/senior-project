@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Text, View } from 'react-native';
 import { usePlanCatalogue, switchPlan } from '../account/account.api';
-import { planFeatureLines } from '../account/model';
+import { planName, planFeatureLines } from '../account/model';
 import { useMe } from '../api/client';
 import { useSession } from '../auth/session';
 import { colors, spacing, typography } from '../theme';
@@ -62,7 +62,7 @@ export default function Plans() {
           return (
             <Card key={key} style={{ gap: spacing[2] }}>
               <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>
-                {tier ? t(`plans.tiers.${tier}`) : t(`planNames.${plan.code}`, { defaultValue: plan.name })}
+                {tier ? t(`plans.tiers.${tier}`) : planName(plan, t)}
               </Text>
               {Object.values(periods).map((row) => (
                 <Text key={row.code} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>
