@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import sharp from 'sharp';
 import { type DesignBake, type Prisma } from '../generated/prisma/client';
+import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -72,6 +73,7 @@ export class DesignBakesService {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     private readonly storage: StorageService,
+    private readonly config: AppConfigService,
   ) {}
 
   async list(
@@ -101,6 +103,14 @@ export class DesignBakesService {
     rawMeta: unknown,
     files: DesignBakeFiles,
   ): Promise<DesignBakeResponse> {
+    // S9 audit: kill switch for bake uploads until KVKK R2 purge is implemented (should-fix S2)
+    if (!this.config.get('BAKE_UPLOADS_ENABLED')) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Bake uploads are disabled.',
+        details: { feature: 'BAKE_UPLOADS_ENABLED' },
+      });
+    }
     await this.assertOwnedDesign(userId, designId);
     const ent = await this.entitlements.forUser(userId);
     const meta = this.parseMeta(rawMeta, ent.bakeMaxResolution);

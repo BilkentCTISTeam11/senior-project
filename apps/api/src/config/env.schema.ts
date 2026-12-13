@@ -183,6 +183,12 @@ export const envSchema = z.object({
    * `profileId` values are refused (422 FEATURE_DISABLED) while existing ones remain saveable and removal is always allowed.
    */
   LIGHT_PROFILES_ENABLED: bool.default(true),
+  /**
+   * S9 audit: S7-03 bake uploads kill switch. While false (the default), the POST /designs/:id/bakes endpoint returns
+   * 422 FEATURE_DISABLED; GET (listing) and DELETE remain available. Turn on only after KVKK R2 purge is implemented
+   * (should-fix S2). Once on, users may upload bakes to R2.
+   */
+  BAKE_UPLOADS_ENABLED: bool.default(false),
 
   /**
    * M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md §6). While false (the default) nothing is

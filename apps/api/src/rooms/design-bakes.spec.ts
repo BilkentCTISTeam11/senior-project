@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { UnprocessableEntityException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { DesignBakesService } from './design-bakes.service';
 import type { DesignBake } from '../generated/prisma/client';
@@ -12,6 +13,12 @@ async function makeWebp(width = 64, height = 64): Promise<Buffer> {
 const SIG_A = 'a'.repeat(64);
 const SIG_B = 'b'.repeat(64);
 const SIG_C = 'c'.repeat(64);
+
+/** AppConfigService stand-in: BAKE_UPLOADS_ENABLED on or off (S9 kill switch). */
+function bakeConfig(enabled: boolean) {
+  return { get: (key: string) => (key === 'BAKE_UPLOADS_ENABLED' ? enabled : undefined) } as never;
+}
+const bakesOn = bakeConfig(true);
 
 function makeBakeRow(id: string, designId: string, sig: string, createdAt = new Date()): DesignBake {
   return {
@@ -72,7 +79,7 @@ describe('S7-03 DesignBakesService', () => {
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     };
 
-    const service = new DesignBakesService(prisma as never, entitlements as never, storage as never);
+    const service = new DesignBakesService(prisma as never, entitlements as never, storage as never, bakesOn);
     const result = await service.upload(
       'u1',
       'd1',
@@ -99,7 +106,7 @@ describe('S7-03 DesignBakesService', () => {
     const prisma = {
       design: { findFirst: vi.fn(async ({ where }: { where: { id: string; userId: string } }) => (where.userId === 'u1' ? { id: 'd1' } : null)) },
     };
-    const service = new DesignBakesService(prisma as never, entitlements as never, storage as never);
+    const service = new DesignBakesService(prisma as never, entitlements as never, storage as never, bakesOn);
 
     // Non-owner -> 404
     await expect(service.list('u2', 'd1')).rejects.toThrow(/Design not found/);
@@ -138,6 +145,50 @@ describe('S7-03 DesignBakesService', () => {
     expect(storage.put).not.toHaveBeenCalled();
   });
 
+  it('S9 kill switch: with BAKE_UPLOADS_ENABLED off, upload is 422 FEATURE_DISABLED before any ownership, parsing or storage work', async () => {
+    const webp = await makeWebp(64, 64);
+    const storage = { put: vi.fn(), delete: vi.fn() };
+    const entitlements = { forUser: vi.fn() };
+    const prisma = { design: { findFirst: vi.fn(async () => ({ id: 'd1' })) } };
+    const service = new DesignBakesService(prisma as never, entitlements as never, storage as never, bakeConfig(false));
+
+    const err = await service
+      .upload('u1', 'd1', { designVersion: 1, sceneSignature: SIG_A, resolution: 64 as never, itemResolution: 0, manifest: {} }, {
+        dayShell: [{ buffer: webp } as Express.Multer.File],
+        nightShell: [{ buffer: webp } as Express.Multer.File],
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UnprocessableEntityException);
+    expect((err as UnprocessableEntityException).getResponse()).toMatchObject({
+      code: 'FEATURE_DISABLED',
+      details: { feature: 'BAKE_UPLOADS_ENABLED' },
+    });
+    expect(prisma.design.findFirst).not.toHaveBeenCalled();
+    expect(entitlements.forUser).not.toHaveBeenCalled();
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('S9 kill switch: with BAKE_UPLOADS_ENABLED off, list and remove still work', async () => {
+    const del = vi.fn(async () => undefined);
+    const row = makeBakeRow('b1', 'd1', SIG_A);
+    const prisma = {
+      design: { findFirst: vi.fn(async () => ({ id: 'd1' })) },
+      designBake: {
+        findMany: vi.fn(async () => [row]),
+        findFirst: vi.fn(async () => row),
+        delete: vi.fn(async () => row),
+      },
+    };
+    const entitlements = { forUser: vi.fn(async () => ({ bakeMaxResolution: 1024, bakeMaxPerDesign: 2 })) };
+    const service = new DesignBakesService(prisma as never, entitlements as never, { put: vi.fn(), delete: del } as never, bakeConfig(false));
+
+    const listed = await service.list('u1', 'd1');
+    expect(listed.bakes).toHaveLength(1);
+    await service.remove('u1', 'd1', 'b1');
+    expect(prisma.designBake.delete).toHaveBeenCalledWith({ where: { id: 'b1' } });
+    expect(del).toHaveBeenCalledWith('bakes/d1/b1/day-shell.webp');
+  });
+
   it('purgeForDesignIds deletes all DB rows and S3 keys for deleted designs', async () => {
     const del = vi.fn(async () => undefined);
     const deleteMany = vi.fn(async () => ({ count: 1 }));
@@ -147,7 +198,7 @@ describe('S7-03 DesignBakesService', () => {
         deleteMany,
       },
     };
-    const service = new DesignBakesService(prisma as never, {} as never, { put: vi.fn(), delete: del } as never);
+    const service = new DesignBakesService(prisma as never, {} as never, { put: vi.fn(), delete: del } as never, bakesOn);
     await service.purgeForDesignIds(['d1']);
     expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['b1'] } } });
     expect(del).toHaveBeenCalledWith('bakes/d1/b1/day-shell.webp');
