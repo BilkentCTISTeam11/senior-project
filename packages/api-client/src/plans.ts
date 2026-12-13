@@ -60,3 +60,22 @@ export function parsePlanCatalogue(value: unknown): Catalogue {
   if (!isPlanCatalogue(value)) throw new Error('Invalid plan catalogue');
   return value;
 }
+
+// Single-item creates report the projected count including the rejected item.
+export function quotaParams(details: unknown): Record<string, string> {
+  const reason = 'quota';
+  if (!record(details)) return { reason };
+  const { action, used, limit } = details;
+  if (typeof used !== 'number' || typeof limit !== 'number' || !Number.isSafeInteger(used) ||
+      !Number.isSafeInteger(limit) || used < 0 || limit < 0) return { reason };
+  const current = action === 'room.create' || action === 'design.create' ? Math.max(0, used - 1) : used;
+  return { reason, used: String(current), limit: String(limit) };
+}
+
+export function quotaUsage(params: unknown) {
+  if (!record(params) || params.reason !== 'quota') return;
+  const { used, limit } = params;
+  if (typeof used === 'string' && typeof limit === 'string' && /^\d+$/.test(used) && /^\d+$/.test(limit)) {
+    return { used, limit };
+  }
+}

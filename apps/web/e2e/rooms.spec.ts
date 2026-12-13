@@ -68,7 +68,7 @@ test.describe('room creation and My Rooms', () => {
   });
 
   test('freeform closes a four-corner room and the fourth room redirects to the quota plan prompt', async ({
-    page,
+    page, isMobile,
   }) => {
     const { accessToken } = await freshUser(page, 'e2e-room-freeform');
     await completeOnboarding(page);
@@ -81,7 +81,9 @@ test.describe('room creation and My Rooms', () => {
     await grid.click({ position: { x: 260, y: 220 } });
     await grid.click({ position: { x: 60, y: 220 } });
     await grid.click({ position: { x: 60, y: 60 } });
-    await expect(page.getByText(/Alan: .* m²/)).toBeVisible();
+    // Closing the polygon replaces the area readout with opening controls on phones.
+    if (isMobile) await expect(page.getByRole('heading', { name: 'Kapı ve pencereler' })).toBeVisible();
+    else await expect(page.getByText(/Alan: .* m²/)).toBeVisible();
     await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();
     await expect(page).toHaveURL(/\/editor\/[0-9a-f-]+$/);
 
@@ -96,8 +98,7 @@ test.describe('room creation and My Rooms', () => {
     await page.getByLabel('Oda adı').fill('Kota Aşan Oda');
     await page.getByRole('button', { name: 'Kaydet ve düzenleyiciyi aç' }).click();
     await expect(page).toHaveURL('/plans');
-    await expect(
-      page.getByRole('heading', { name: 'Ücretsiz planın sınırına ulaştın' }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Plan limitine ulaştın' })).toBeVisible();
+    await expect(page.getByText('Kullanım: 3 / 3')).toBeVisible();
   });
 });

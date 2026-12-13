@@ -1,4 +1,4 @@
-import { isPlanCatalogue, groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
+import { quotaUsage, isPlanCatalogue, groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +12,9 @@ import { AppBar, Button, Card, Screen, toast } from '../ui';
 
 export default function Plans() {
   const { t, i18n } = useTranslation();
-  const { reason } = useLocalSearchParams<{ reason?: string }>();
+  const params = useLocalSearchParams<{ reason?: string; used?: string; limit?: string }>();
+  const { reason } = params;
+  const usage = quotaUsage(params);
   const status = useSession((s) => s.status);
   const plans = usePlanCatalogue();
   const me = useMe();
@@ -39,6 +41,7 @@ export default function Plans() {
     <Screen scroll padded={false}>
       <AppBar title={reason === 'quota' ? t('plans.limitTitle') : t('plans.title')} back safeArea={false} />
       <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing[8], gap: spacing[4] }}>
+        {usage && <Text>{t('plans.limitUsage', usage)}</Text>}
         <Text style={{ color: colors.ink[700] }}>{t('plans.noPayment')}</Text>
         {plans.isPending && <Text>{t('common.loading')}</Text>}
         {(plans.isError || (!plans.isPending && !catalogue)) && <Button variant="secondary" onPress={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}

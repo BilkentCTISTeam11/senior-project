@@ -1,3 +1,4 @@
+import { quotaParams } from '@keyif/api-client';
 import {
   ChevronDown,
   Copy,
@@ -130,7 +131,7 @@ export function RoomsPage() {
 
   const failOrQuota = (error: unknown) => {
     if (isApiError(error) && error.code === 'QUOTA_EXCEEDED') {
-      navigate('/plans', { state: { reason: 'quota' } });
+      navigate('/plans', { state: quotaParams(error.details) });
       return;
     }
     setActionError(error);

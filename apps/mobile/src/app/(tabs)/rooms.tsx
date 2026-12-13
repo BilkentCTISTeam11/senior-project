@@ -1,4 +1,4 @@
-import { ApiError, type Design, type Room } from '@keyif/api-client';
+import { quotaParams, ApiError, type Design, type Room } from '@keyif/api-client';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { ChevronRight, House, MoreHorizontal, Plus, Sofa } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -88,7 +88,7 @@ export default function RoomsScreen() {
     if (busy) return;
     try { setBusy(true); await action(); }
     catch (error) {
-      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push({ pathname: '/plans', params: { reason: 'quota' } });
+      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push({ pathname: '/plans', params: quotaParams(error.details) });
       else toast.show(t('common.error'));
     } finally { setBusy(false); }
   }

@@ -287,7 +287,8 @@
   },
   "plans": {
     "title": "Planını seç",
-    "limitTitle": "Ücretsiz planın sınırına ulaştın",
+    "limitTitle": "Plan limitine ulaştın",
+    "limitUsage": "Kullanım: {{used}} / {{limit}}",
     "chooseTitle": "Sana uygun planı seç",
     "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
     "free": "0 TL",

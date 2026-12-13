@@ -1,4 +1,4 @@
-import { ApiError, type Room } from '@keyif/api-client';
+import { quotaParams, ApiError, type Room } from '@keyif/api-client';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -32,7 +32,7 @@ export default function Templates() {
       // CV2-16c2: the new room opens with its default ceiling spots.
       router.replace(`/editor/${design.id}${newRoomEditorSearch(place, compose)}`);
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push({ pathname: '/plans', params: { reason: 'quota' } });
+      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push({ pathname: '/plans', params: quotaParams(error.details) });
       else toast.show(t('common.error'));
     } finally { setBusy(false); }
   }

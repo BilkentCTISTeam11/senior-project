@@ -120,3 +120,13 @@ it.each([ { data: [] }, { data: { plans: [] } } ])('offers retry for invalid cat
   await act(async () => retry?.click());
   expect(refetch).toHaveBeenCalledOnce();
 });
+
+it('shows current usage after a room refusal', async () => {
+  await act(async () => root.render(
+    <MemoryRouter initialEntries={[{ pathname: '/plans', state: { reason: 'quota', used: '3', limit: '3' } }]}>
+      <PlansPage />
+    </MemoryRouter>
+  ));
+  expect(host.textContent).toContain('3 / 3');
+  expect(host.textContent).not.toContain('limit on the free plan');
+});

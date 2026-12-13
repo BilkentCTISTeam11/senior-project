@@ -288,7 +288,8 @@
   },
   "plans": {
     "title": "Choose your plan",
-    "limitTitle": "You've hit a limit on the free plan",
+    "limitTitle": "You’ve reached a plan limit",
+    "limitUsage": "Usage: {{used}} / {{limit}}",
     "chooseTitle": "Pick the plan that fits you",
     "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
     "free": "0 TL",
