@@ -133,5 +133,16 @@ remains.
 
 ## Out of scope
 
-- Hiding the web bake button while `BAKE_UPLOADS_ENABLED=false` (owner decision pending; moot if the flag ships on).
+- Hiding the web bake button while `BAKE_UPLOADS_ENABLED=false`: moot, the owner decided (2026-12-13) that bake uploads ship
+  **on** in this deploy.
 - Vendor product path gating for light profiles: unnecessary once the table is seeded.
+
+## Owner decision and edge-cache check (2026-12-13)
+
+- `BAKE_UPLOADS_ENABLED=true` in production for this deploy. The schema default stays `false` (an environment without the line is off).
+- Read-only check of `assets.renoda.app` (an existing catalogue WebP, `curl` GET three times): `cf-cache-status` MISS, then HIT
+  with `age`. The edge caches these objects, and the origin `cache-control` (`public, max-age=31536000, immutable` on that old
+  object) reaches the client unchanged, so no Browser TTL override applies. Response headers cannot show whether a Cache Rule
+  overrides the **Edge** TTL. That needs a look at the zone's Cache Rules, or a `max-age=86400` object observed for more than a day.
+  No bake object exists on live yet. (A HEAD request answered `DYNAMIC`; only GET reflects the cache.)
+
