@@ -21,9 +21,10 @@ function CartPage({ buyerId }: { buyerId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const consentVersion = cart.data?.madeToOrderConsentVersion;
   const consentQuote = consentVersion === undefined ? null : cart.data?.quoteToken ?? null;
-  const [acceptedQuote, setAcceptedQuote] = useState<string | null>(null);
-  useEffect(() => setAcceptedQuote(null), [consentQuote]);
-  const consentSatisfied = consentVersion === undefined || (consentVersion === 1 && consentQuote !== null && consentQuote === acceptedQuote);
+  const [consent, setConsent] = useState({ quote: consentQuote, accepted: false });
+  if (consent.quote !== consentQuote) setConsent({ quote: consentQuote, accepted: false });
+  const consentSatisfied = consentVersion === undefined
+    || (consentVersion === 1 && consentQuote !== null && consent.quote === consentQuote && consent.accepted);
   useEffect(() => () => request.current?.abort(), []);
 
   async function change(line?: Cart['lines'][number], quantity?: number) {
@@ -95,7 +96,7 @@ function CartPage({ buyerId }: { buyerId: string }) {
         {!readiness.data?.ready && !readiness.isPending && <p>{t('commerce.buyer.checkoutClosed')}</p>}
         {consentVersion === 1 && consentQuote && <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5" disabled={blocked} checked={consentSatisfied}
-            onChange={(event) => setAcceptedQuote(event.currentTarget.checked ? consentQuote : null)} />
+            onChange={(event) => setConsent({ quote: consentQuote, accepted: event.currentTarget.checked })} />
           {t('commerce.buyer.madeToOrderConsentV1')}
         </label>}
         <Button disabled={blocked || !cart.data.quoteToken || !readiness.data?.ready || !consentSatisfied} loading={busy} onClick={() => void change()}>{t('commerce.buyer.continue')}</Button>
