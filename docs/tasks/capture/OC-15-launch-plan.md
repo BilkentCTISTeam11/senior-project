@@ -180,3 +180,9 @@ text and sentences 18–20 Dec, then TestFlight; the presentation runs on the te
 - Launch credits: the owner assigns Pro or Business to each approved vendor from the admin panel (no new code).
 - Apple Developer: the owner is opening an individual account (no company yet). Selling plans inside the iOS app
   would bring Apple's in-app purchase rules; plan sales stay on the web. Revisit when checkout is specified.
+- Native C3 on the owner's Mac (2026-12-13, bundle oc15-61822dd27, sha verified): `run-host-tests.sh productcapture`
+  exit 0 with `-warnings-as-errors`; ProductCaptureMathTests OK (includes the C3 stills/upload/metadata/header checks),
+  ProductCaptureCostTests OK (p50 1.29 ms); ProductCaptureReplayTests skipped (`KEYIF_PRODUCT_REPLAY` unset). Log:
+  Mac `~/oc-pull/oc15-61822dd27-productcapture.log`.
+- Test stack checked for the device test: API 3300 and web 5473 answer 200; `PHOTO_MODEL_ENABLED=true`, budget 3 USD per
+  product, the test vendor is APPROVED and in `PHOTO_MODEL_VENDOR_IDS`; drafts are grantable outside production.
