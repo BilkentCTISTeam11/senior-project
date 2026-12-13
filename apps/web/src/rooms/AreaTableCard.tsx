@@ -13,7 +13,7 @@ import { areaCsvFileName, buildAreaCsv, downloadTextFile, usePlanExportAck } fro
  */
 export function AreaTableCard({ home, zeroLevelId, voids: givenVoids }: { home: HomeDetail; zeroLevelId: string | null; voids?: readonly SpaceVoid[] }) {
   const { t, i18n } = useTranslation();
-  const english = i18n.language.startsWith('en');
+  const english = i18n?.language?.startsWith('en') ?? false;
   const acknowledged = usePlanExportAck();
   // P3-6q: the gallery voids are derived once per saved version (here, or by the page that passes them), not on every table.
   const ownVoids = useHomeSpaceVoids(givenVoids ? null : home);
