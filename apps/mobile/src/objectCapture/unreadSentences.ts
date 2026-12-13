@@ -38,7 +38,7 @@ export const SKELETON_RESULT_SENTENCES_RELEASED = false;
 
 /**
  * OC-15 P2 §8.4, the vendor build's guided capture (`EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE=1`): the guided keys it can show
- * (the list `objectCaptureVendorBuild.test.tsx` generates) and the new P2 sentences (spec §9). Not yet read by the owner.
+ * (the list `objectCaptureVendorBuild.test.tsx` generates) and the new P2 sentences (spec §9). Read and approved by the owner on 2026-12-13 (proofreading page, "all accepted").
  * While this is false the VendorOverview entry is hidden in a vendor build (the test build keeps its own entry).
  */
-export const PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED = false;
+export const PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED = true;
