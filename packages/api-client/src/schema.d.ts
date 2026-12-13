@@ -7583,6 +7583,8 @@ export interface components {
             northAngle: number | null;
             /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
             outerWallThickness: number | null;
+            /** @description B7: the client project this home is linked to, if any; null = not linked to a project. */
+            project: components["schemas"]["HomeProjectResponse"] | null;
             /** @description Entries not applied; the rest of the layout was */
             skipped: components["schemas"]["CaptureSkippedResponse"][];
             /** @description Live spaces, lowest level first */
@@ -9704,6 +9706,8 @@ export interface components {
             northAngle: number | null;
             /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
             outerWallThickness: number | null;
+            /** @description B7: the client project this home is linked to, if any; null = not linked to a project. */
+            project: components["schemas"]["HomeProjectResponse"] | null;
             /** @description Live spaces, lowest level first */
             spaces: components["schemas"]["HomeSpaceResponse"][];
             /**
@@ -9719,6 +9723,10 @@ export interface components {
             name: string;
             /** @description Stacking order, 0 = lowest */
             sortOrder: number;
+        };
+        HomeProjectResponse: {
+            id: string;
+            name: string;
         };
         HomeRoomContentsResponse: {
             /** @description Largest volume first, ties by id */

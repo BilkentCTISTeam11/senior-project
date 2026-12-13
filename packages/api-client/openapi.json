@@ -3415,6 +3415,17 @@
               "null"
             ]
           },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeProjectResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B7: the client project this home is linked to, if any; null = not linked to a project."
+          },
           "skipped": {
             "description": "Entries not applied; the rest of the layout was",
             "items": {
@@ -3443,6 +3454,7 @@
           "northAngle",
           "exterior",
           "buildingUnit",
+          "project",
           "levels",
           "spaces",
           "connections",
@@ -10688,6 +10700,17 @@
               "null"
             ]
           },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeProjectResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B7: the client project this home is linked to, if any; null = not linked to a project."
+          },
           "spaces": {
             "description": "Live spaces, lowest level first",
             "items": {
@@ -10709,6 +10732,7 @@
           "northAngle",
           "exterior",
           "buildingUnit",
+          "project",
           "levels",
           "spaces",
           "connections",
@@ -10739,6 +10763,21 @@
           "name",
           "sortOrder",
           "elevation"
+        ],
+        "type": "object"
+      },
+      "HomeProjectResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
