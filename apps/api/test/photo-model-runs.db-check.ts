@@ -1,5 +1,5 @@
 /**
- * OC-10a part 2b against a real PostgreSQL: the four photo-model tables (migration 20261115120000_photo_model_runs) and
+ * OC-10a part 2b against a real PostgreSQL: the four photo-model tables (migration 20261213110300_photo_model_runs) and
  * their stores. Real SQL through the real stores; no runner, no worker, no storage, no network, no Redis, no AppModule, no
  * model call. Covered: every CHECK and unique index, the delete rules, the claim under concurrency (row lease, SKIP
  * LOCKED), a whole round, the write-once trigger of versions, the worker's write-once guard and deadline, the one waiting

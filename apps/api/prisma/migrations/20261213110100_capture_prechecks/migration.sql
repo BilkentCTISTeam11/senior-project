@@ -4,7 +4,7 @@
 -- conditions it saw, the photo slot of each photo). The photos are not kept. The route proposal, the size verdict and the
 -- advice shown are derived at read. Codes are text checked against the lists of today; the API drops what it does not know.
 -- No personal data. Deleted with its product.
--- Reviewed rollback: prisma/rollbacks/20261114180000_capture_prechecks.sql.
+-- Reviewed rollback: prisma/rollbacks/20261213110100_capture_prechecks.sql.
 SET LOCAL lock_timeout = '10s';
 
 -- CreateTable

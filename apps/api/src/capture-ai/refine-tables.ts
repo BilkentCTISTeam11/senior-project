@@ -2,7 +2,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 
 /**
  * OC-11 slice 2a: whether this database has the refinement layer's tables at their newest shape (the column of migration
- * 20261116170000_capture_refine_worker_lease). Until then no statement of this API names them (the runner, the judge's wait,
+ * 20261213110900_capture_refine_worker_lease). Until then no statement of this API names them (the runner, the judge's wait,
  * the gate's waiting queue, the admin's view), so this build may start before its migration, or with the flags off against a
  * database without it, and the order of build and migration does not matter. A catalog read, never the tables themselves;
  * cached once true (a rollback first deploys an older build). The worker has the same probe (`apps/worker/src/db.ts`).

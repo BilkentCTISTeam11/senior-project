@@ -1,5 +1,5 @@
 -- OC-11 slice 2a, review fixes (docs/tasks/capture/OC-11-ai-directed-repair.md, "As built: slice 2a", "Review fixes").
--- Additive on "capture_refine_runs" (20261116160000_capture_refine): three nullable columns and a wider try count.
+-- Additive on "capture_refine_runs" (20261213110800_capture_refine): three nullable columns and a wider try count.
 --
 -- 1. "worker_started_at" / "worker_lease_until": written by the worker when it actually starts a refine job (after its wait
 --    in the BullMQ queue and at the photo-model queue's gate), under the job's nonce. The lease is the worker's own
@@ -15,8 +15,8 @@
 --
 -- Deploy: the `migrate` service runs it before `api` and `worker` start. Even so, the API and worker of this build read the
 -- refine tables only once this migration's column exists (a catalog probe), so the order of build and migration does not
--- matter. Reviewed rollback: prisma/rollbacks/20261116170000_capture_refine_worker_lease.sql (run it before the rollback of
--- 20261116160000_capture_refine).
+-- matter. Reviewed rollback: prisma/rollbacks/20261213110900_capture_refine_worker_lease.sql (run it before the rollback of
+-- 20261213110800_capture_refine).
 SET LOCAL lock_timeout = '10s';
 
 ALTER TABLE "capture_refine_runs"

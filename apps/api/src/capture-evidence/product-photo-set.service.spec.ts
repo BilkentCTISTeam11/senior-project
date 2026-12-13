@@ -41,7 +41,7 @@ function fakeDb() {
   const live = (e: Ev) => e.purged_at === null && e.expires_at > clock && e.vendor_id !== null && e.product_id !== null
     && (e.asset_id !== null || e.purpose === 'PRODUCT_PHOTOS') && products.some(p => p.id === e.product_id && p.deleted_at === null) && complete(e);
   const fullTerm = (e: Ev) => e.expires_at === e.created_at + 30 * DAY;
-  /** The CHECKs and the partial unique index of migration 20261114200000_capture_evidence_purpose. */
+  /** The CHECKs and the partial unique index of migration 20261213110200_capture_evidence_purpose. */
   const constraints = () => {
     for (const e of evidence.filter(x => x.purpose === 'PRODUCT_PHOTOS')) {
       if (e.slots.length !== e.frame_count) throw new Error('capture_evidence_slots_check');

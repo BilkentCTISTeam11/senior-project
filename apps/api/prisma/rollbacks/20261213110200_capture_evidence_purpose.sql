@@ -1,4 +1,4 @@
--- Reviewed manual rollback of 20261114200000_capture_evidence_purpose (OC-10a part 2a). NOT a Prisma migration: it lives
+-- Reviewed manual rollback of 20261213110200_capture_evidence_purpose (OC-10a part 2a). NOT a Prisma migration: it lives
 -- outside prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own
 -- transaction), after a manual backup, on the target the owner named, and only AFTER the API code that writes or reads
 -- `purpose` and `slots` has been rolled back (deploy first, then this SQL): a newer API fails every evidence query without
@@ -40,8 +40,8 @@ ALTER TABLE capture_evidence
 DROP TYPE "CaptureEvidencePurpose";
 
 -- Step 3: forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
-DELETE FROM _prisma_migrations WHERE migration_name = '20261114200000_capture_evidence_purpose';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110200_capture_evidence_purpose';
 
 COMMIT;
--- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261114200000_capture_evidence_purpose' -> 0;
+-- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110200_capture_evidence_purpose' -> 0;
 --         SELECT count(*) FROM information_schema.columns WHERE table_name = 'capture_evidence' AND column_name IN ('purpose', 'slots') -> 0.

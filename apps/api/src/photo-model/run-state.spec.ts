@@ -14,7 +14,7 @@ import {
   type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
 } from './run-state';
 
-const MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261115120000_photo_model_runs/migration.sql'), 'utf8');
+const MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261213110300_photo_model_runs/migration.sql'), 'utf8');
 const SCHEMA = readFileSync(join(__dirname, '../../prisma/schema.prisma'), 'utf8');
 const sqlList = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
 

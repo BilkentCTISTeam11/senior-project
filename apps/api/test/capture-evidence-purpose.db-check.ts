@@ -4,7 +4,7 @@
  * real sweep and the real approve handler; the evidence bucket is an in-memory stand-in (no storage, network, Redis or AppModule).
  *
  * Runs only against a disposable local database named in CAPTURE_EVIDENCE_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
- * migrated to head (20261114200000_capture_evidence_purpose), never one of the shared development databases:
+ * migrated to head (20261213110200_capture_evidence_purpose), never one of the shared development databases:
  *   CAPTURE_EVIDENCE_DB_CHECK_DATABASE=oc10a_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc10a_tmp_xxxx \
  *     pnpm --filter @keyif/api test:capture-evidence-db:reviewed
  * It creates its own users, plan, vendor and products and deletes them afterwards.

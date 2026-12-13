@@ -1278,10 +1278,10 @@ and score `< line − 7`: HOLD. Score in `[line − 7, line + 6]` (43 to 56 at 5
 when the mean is under the line and the second names a major structural flaw, OPEN otherwise. Otherwise OPEN. A score
 outside 0 to 100 or a malformed flaw list is OPEN.
 
-**Data.** Migration `20261116150000_capture_review_gate`: `CaptureJudgementTrigger` gets `CONFIRM`; table
+**Data.** Migration `20261213110700_capture_review_gate`: `CaptureJudgementTrigger` gets `CONFIRM`; table
 `capture_review_holds` (`root_asset_id` unique, `judgement_id`, `confirm_judgement_id`, `rule_version`, `mode`
 `WATCH|ENFORCED`, `score`, `confirm_score`, `flaws` jsonb, `created_at`, `released_at`, `released_by_id`,
-`release_reason` `ADMIN_PULLED_IN|ADMIN_DECIDED`, CHECKs). Reviewed rollback `prisma/rollbacks/20261116150000_capture_review_gate.sql`
+`release_reason` `ADMIN_PULLED_IN|ADMIN_DECIDED`, CHECKs). Reviewed rollback `prisma/rollbacks/20261213110700_capture_review_gate.sql`
 (drops the table, deletes CONFIRM rows, rebuilds the enum and the `capture_judgements_auto_key` index). Not run anywhere.
 
 **Settings.** `CAPTURE_REVIEW_GATE=off|watch|on` (default `off`), `CAPTURE_REVIEW_GATE_SCORE` (50),
@@ -1359,14 +1359,14 @@ Plan rules 32 to 34; owner caps of rule 33 a. Every switch defaults to off; noth
 `CAPTURE_REFINE_MONTHLY_BUDGET_USD` (120), `AI_CAPTURE_REFINE_MODEL` (Opus 5.5). `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD`'s default
 is now 50 (was 20; rule 33 a). All in `.env.example` and `infra/.env.production.example`.
 
-**Data.** Migration `20261116160000_capture_refine`: `capture_refine_runs` (one per refined child; status `API|WORKER|DONE`;
+**Data.** Migration `20261213110800_capture_refine`: `capture_refine_runs` (one per refined child; status `API|WORKER|DONE`;
 mode; closed end reason; root, c0, accepted and final sha256; step counters; spend; deadline; lease; worker kind, nonce and
 tries; CHECKs on every closed list and on the worker/end coherence) and `capture_refine_steps` (`PREPARE|INSPECT|APPLY`; in/out
 sha256; answer, plan, result, renders; verdict; ledger operation id `refine-<step id>`, enforced by a CHECK; cost). Reviewed
-rollback `prisma/rollbacks/20261116160000_capture_refine.sql` (unfinished children FAILED, tables dropped). New
+rollback `prisma/rollbacks/20261213110800_capture_refine.sql` (unfinished children FAILED, tables dropped). New
 `REPAIR_ALGORITHM_VERSIONS` value `refine-v1` (text column, no migration). Database check written, not run:
 `apps/api/test/capture-refine.db-check.ts` (`pnpm --filter @keyif/api test:capture-refine-db:reviewed`, a disposable database).
-Review fixes add migration `20261116170000_capture_refine_worker_lease` (with its rollback, to run before the first one's):
+Review fixes add migration `20261213110900_capture_refine_worker_lease` (with its rollback, to run before the first one's):
 `worker_started_at`, `worker_lease_until`, `first_call_at`, `worker_tries` up to 4, and a CHECK that a started job has a lease.
 No statement of this build names the refine tables until a catalog probe (`to_regclass` and the new column; `refine-tables.ts`,
 worker `db.ts`) finds them, so the build may start before its migration and the order does not matter (see "Review fixes").
@@ -1504,7 +1504,7 @@ en as drafted in R8), none added to a locale file. The admin lines of R8 are not
 **Review fixes of `f729ee7c` (2026-11-16, not committed).** (1) FINALISE re-reads the lineage under locks: an admin decision
 taken while it was queued ends the run `ADMIN_DECIDED` (Recovery above). (2) Lost jobs count from the job's start and lease,
 never from queue time; never-started bound 240 min; FINALISE up to four tries; failed enqueues retried with their nonce
-without a try (Recovery above; new migration). (3) The rollback of `20261116160000` fails every unfinished `refine-v1` child,
+without a try (Recovery above; new migration). (3) The rollback of `20261213110800` fails every unfinished `refine-v1` child,
 with or without a run row, with `{"issues":[{"code":"PROCESSING_FAILED"}]}` (a code the web and phone render) and
 `refine.state = RAW`; run the new migration's rollback first. (4) Debris without a frame: deviation 16. Minors: a step's
 removals capped at 5 % of the surface, no partly covered piece, >64 targets aggregated; the waits in SQL; each enqueue
@@ -1519,7 +1519,7 @@ Deliberately not gated on `SCAN_REFINE_ENABLED`/`CAPTURE_REFINE` themselves: a r
 finished after it is switched off (the rollback order relies on it), and the probe already makes the order of build and
 migration irrelevant. Deploy order: the usual one (`migrate` runs both migrations, then `api` and `worker` start); a build that
 starts first simply does not read the tables until they exist. Rollback order: flags off, wait for runs to end (or accept
-step 1's FAILED children), deploy the older build, run `20261116170000`'s rollback, then `20261116160000`'s.
+step 1's FAILED children), deploy the older build, run `20261213110900`'s rollback, then `20261213110800`'s.
 
 **Tests.** API unit: `refine-schema.spec.ts`, `refine-plan.spec.ts`, `refine.runner.spec.ts` (a scripted fake model: first look,
 accepted and rejected steps, watch, the step cap, every gate and cap, busy/timeout/invalid answers, admin decided, deadline, a

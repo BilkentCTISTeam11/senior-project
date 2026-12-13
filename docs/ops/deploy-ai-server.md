@@ -336,7 +336,7 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
 9. **Switching off**: `PHOTO_MODEL_ENABLED=false` and a deploy. Runs in flight stop where they are and wait; their
    files are still purged with their sets. Rollback of this release alone needs nothing else: no migration, no bucket
    change.
-10. **Accept (OC-10a part 10): the enum migration `20261116120000_asset_tier_photo_model`.** `AssetTier` gains
+10. **Accept (OC-10a part 10): the enum migration `20261213110400_asset_tier_photo_model`.** `AssetTier` gains
     `TIER3_PHOTO_MODEL` (one `ALTER TYPE … ADD VALUE`, nothing else; it takes a brief lock on the type only).
     - **Order.** `infra/deploy.sh` runs `prisma migrate deploy` before the new API takes traffic, which is the order
       needed: the API that writes the value must never run against a database without it (an accept would answer 500).
@@ -349,7 +349,7 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
       it was built from and ends the run in the same transaction (EXPIRED, reason MODEL_APPROVED; the run's files go 30
       minutes later, with the purge); rejecting it makes the run READY again. The admin detail shows the run, the checks, the vendor's confirmations and rounds, and proxies the six
       renders and the GLB (catalog roles that may decide on models).
-    - **Second migration `20261116130000_photo_model_accepts`** (one table, backfilled; foreign keys take a brief lock on
+    - **Second migration `20261213110500_photo_model_accepts`** (one table, backfilled; foreign keys take a brief lock on
       products, runs, versions, assets and users; off-peak) ships in the same deploy. Its sweep (`PhotoModelAcceptSweep`,
       60 s) re-sends an accepted model's job left unconfirmed, fails it after 3 re-sends or 30 minutes, turns down a model
       in review whose photos or consents were withdrawn, and deletes the raw copy and the processed files of models that do
@@ -378,11 +378,11 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
          3. decide on every asset of the tier (each is an owner decision: VALIDATED ones are published models; deleting
             them deletes the product's model) and remove them;
          4. wait until the accept sweep has deleted their files (30 minutes after each delete): the query in
-            `apps/api/prisma/rollbacks/20261116130000_photo_model_accepts.sql` returns nothing;
+            `apps/api/prisma/rollbacks/20261213110500_photo_model_accepts.sql` returns nothing;
          5. deploy the old build (no asset of the tier is left, so it reads every asset);
-         6. run `apps/api/prisma/rollbacks/20261116130000_photo_model_accepts.sql` (it refuses while a row still names
+         6. run `apps/api/prisma/rollbacks/20261213110500_photo_model_accepts.sql` (it refuses while a row still names
             files to delete; the guard is not to be weakened);
-         7. run `…/20261116120000_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds
+         7. run `…/20261213110400_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds
             the enum, rewriting `assets_3d` under an exclusive lock: off-peak), then restart API and worker.
 
 **Render build (S1-04)**: the editor's Render action (the WebGPU path tracer, LV-8i) is a web build flag,
@@ -424,10 +424,10 @@ Serving such a build on an Access-protected host is a later owner decision; this
    `CAPTURE_JUDGE_ENABLED` stays `false` until the owner switches it (OC-08). The judge runs inside the API; it does
    nothing without `S3_REVIEW_BUCKET` (for the API and the worker), capture evidence on, both capture budgets above 0 and
    an approved `OBJECT_CAPTURE` text. `c logs api` shows why it is idle; the admin status page shows rows waiting longer
-   than 10 minutes. Migration `20261114120000_capture_judgements` (one table) ships with it; its rollback is in
+   than 10 minutes. Migration `20261213110000_capture_judgements` (one table) ships with it; its rollback is in
    `apps/api/prisma/rollbacks/`.
    `CAPTURE_PRECHECK_ENABLED` stays `false` until the owner switches it (OC-08c). It needs both capture budgets above 0
-   and an approved `OBJECT_CAPTURE` text; it stores no photo. Migration `20261114180000_capture_prechecks` (one table)
+   and an approved `OBJECT_CAPTURE` text; it stores no photo. Migration `20261213110100_capture_prechecks` (one table)
    ships with it; its rollback is in `apps/api/prisma/rollbacks/`.
    `CAPTURE_LEAVE_CHECK_ENABLED` stays `false` until the owner switches it (OC-08d). It needs what the pre-check needs
    plus the evidence bucket, shares the pre-check's budget line and daily count, stores nothing and has no migration.

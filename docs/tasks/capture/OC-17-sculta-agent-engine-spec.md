@@ -90,7 +90,7 @@ default engine is DETAILED; F0 passed, so O6's gate is met (§2, §13, §17).
   - `PhotoModelVersion` starts at `:3287`; its `draft` is at `:3300`.
   - There is **no round-number column**. The round is identified by `round_id`; `rounds_used` counts rounds per run
     (`migration.sql:42,48`).
-- Status, step, round and task limits are raw-SQL CHECKs in `20261115120000_photo_model_runs/migration.sql`:
+- Status, step, round and task limits are raw-SQL CHECKs in `20261213110300_photo_model_runs/migration.sql`:
   - step list (`:65`);
   - WAITING_WORKER only at `SCAN_MEASURE`/`RENDER` (`:72-74`);
   - the round's layer is set exactly for CORRECTION (`:84-90`);

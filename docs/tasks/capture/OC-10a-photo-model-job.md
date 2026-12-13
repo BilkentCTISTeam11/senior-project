@@ -700,7 +700,7 @@ parts must know:
   are gone.
 
 **Deploy.**
-- Migration `20261115120000_photo_model_runs` adds foreign keys to five existing tables (`products`,
+- Migration `20261213110300_photo_model_runs` adds foreign keys to five existing tables (`products`,
   `vendor_profiles`, `capture_evidence`, `users`, `assets_3d`) and takes a brief SHARE ROW EXCLUSIVE lock on each; writes
   to them wait for that moment (`lock_timeout` 10 s bounds it). Deploy off-peak.
 - A ledger row of a `pm-` operation without a cost counts as 0 against the product's cap (orchestrator's decision,
@@ -1030,7 +1030,7 @@ Database checks: `apps/api/test/photo-model-runner.db-check.ts`, part 9 block, s
 
 ## As built in part 10: accept, the tier, the admin's view (2026-11-15)
 
-Code: migration `20261116120000_asset_tier_photo_model` (one enum value; rollback in `prisma/rollbacks/`, refused while an
+Code: migration `20261213110400_asset_tier_photo_model` (one enum value; rollback in `prisma/rollbacks/`, refused while an
 asset of the tier exists), `assets/asset-intake.ts` (the upload's key scheme, caps, sniffing, version under the product
 lock and "failed enqueue fails the asset", now shared by the upload and the accept), `photo-model/accept-rules.ts`,
 `photo-model-accept.service.ts`, `photo-model-admin-review.ts`, `admin-projection.ts`, `admin-asset-photo-model.controller.ts`,
@@ -1093,7 +1093,7 @@ migration).
 
 ### Review of part 10: what changed (2026-11-15)
 
-New migration `20261116130000_photo_model_accepts` (one table, backfilled from accepted versions; rollback refuses while a
+New migration `20261213110500_photo_model_accepts` (one table, backfilled from accepted versions; rollback refuses while a
 row still names files to delete). One row per accept = per asset: the intended raw key (written before the copy), this
 asset's own acceptance record, the outbox state, `files_deleted_at`. `assets_3d.repair_metadata` was not reused: it cannot
 hold a key before the asset exists or one record per asset, and a non-null value shows a `repairReview` block and is read
@@ -1138,7 +1138,7 @@ by the judge. New `PhotoModelAcceptSweep` (60 s, whatever the switch says).
 
 ### Review of 82ad7418: what changed (2026-11-15)
 
-Migration `20261116130000_photo_model_accepts` and its rollback were edited in place (never deployed): a row trigger
+Migration `20261213110500_photo_model_accepts` and its rollback were edited in place (never deployed): a row trigger
 `photo_model_accepts_detached`, a comment on the backfill, and one rollback order.
 
 - **Accept rows are claimed before a file is deleted (M-A, M-B, m7).** After a failed accept transaction the row is taken
@@ -1169,7 +1169,7 @@ Migration `20261116130000_photo_model_accepts` and its rollback were edited in p
 
 ### After f4e04259: two residuals closed (2026-11-15)
 
-Migration `20261116130000_photo_model_accepts` edited in place again (not deployed): columns `enqueue_since` and `job_id`,
+Migration `20261213110500_photo_model_accepts` edited in place again (not deployed): columns `enqueue_since` and `job_id`,
 CHECK `photo_model_accepts_outbox_check` (an ENQUEUE_PENDING row has both), the backfill fills them.
 
 - **An admin retry is recoverable.** The retry's transaction (after the asset is set PENDING) makes the accept row wait

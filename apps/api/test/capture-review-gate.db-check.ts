@@ -11,7 +11,7 @@
  * and reject ending the hold in their own transaction; the publish lock leaving a held scan out while the gate is on.
  *
  * Runs only against a disposable local database named in CAPTURE_REVIEW_GATE_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
- * migrated to head (20261116150000_capture_review_gate), never one of the shared development databases:
+ * migrated to head (20261213110700_capture_review_gate), never one of the shared development databases:
  *   CAPTURE_REVIEW_GATE_DB_CHECK_DATABASE=oc11_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc11_tmp_xxxx \
  *     pnpm --filter @keyif/api test:capture-review-gate-db:reviewed
  * It creates its own users, plan, vendor, products, assets, sets and judgements and deletes them afterwards.

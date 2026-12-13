@@ -11,7 +11,7 @@ export type CaptureEvidencePurposeName = (typeof CAPTURE_EVIDENCE_PURPOSES)[numb
 
 /**
  * OC-10a part 10: the tier of an asset made by accepting a photo-model version (migration
- * `20261116120000_asset_tier_photo_model`). What the review of part 2a left to part 10:
+ * `20261213110400_asset_tier_photo_model`). What the review of part 2a left to part 10:
  *  - approval expires the set the model was BUILT FROM: `expireForApprovedAsset` takes the version's `evidenceId` (the
  *    admin approve finds it through `runOfAcceptedAsset`).
  *  - a repair child of a photo model would have to carry this tier too, or its approval would skip that rule. No such child

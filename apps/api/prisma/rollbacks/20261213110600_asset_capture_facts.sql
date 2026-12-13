@@ -1,4 +1,4 @@
--- Reviewed manual rollback of 20261116140000_asset_capture_facts (OC-07 07e). NOT a Prisma migration: it lives outside
+-- Reviewed manual rollback of 20261213110600_asset_capture_facts (OC-07 07e). NOT a Prisma migration: it lives outside
 -- prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own transaction),
 -- after a manual backup, on the target the owner named.
 --
@@ -15,8 +15,8 @@ ALTER TABLE "assets_3d" DROP CONSTRAINT IF EXISTS "assets_3d_capture_facts_objec
 ALTER TABLE "assets_3d" DROP COLUMN IF EXISTS "capture_facts";
 
 -- Forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
-DELETE FROM _prisma_migrations WHERE migration_name = '20261116140000_asset_capture_facts';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110600_asset_capture_facts';
 
 COMMIT;
 -- Verify: SELECT count(*) FROM information_schema.columns WHERE table_name = 'assets_3d' AND column_name = 'capture_facts' -> 0;
---         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261116140000_asset_capture_facts' -> 0.
+--         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110600_asset_capture_facts' -> 0.

@@ -8,7 +8,7 @@
  * call, no storage, no Blender: candidates are hashes, nothing is read or written outside the database.
  *
  * Runs only against a disposable local database named in CAPTURE_REFINE_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
- * migrated to head (20261116170000_capture_refine_worker_lease), never one of the shared development databases. The review
+ * migrated to head (20261213110900_capture_refine_worker_lease), never one of the shared development databases. The review
  * fixes add: the second migration's CHECKs and the catalog probe, a FINALISE ending ADMIN_DECIDED after an admin decision,
  * the lost-job rule from the job's start (lease) and the never-started bound, a failed enqueue retried without a try, four
  * FINALISE tries, the first call counted, the waits decided by the database in an Istanbul session, and the rollback's step 1:
@@ -303,7 +303,7 @@ const runRow = async (runId: string): Promise<Row> => (await q(`SELECT status, w
 const ago = (runId: string, column: 'worker_enqueued_at' | 'updated_at', minutes: number) =>
   q(`UPDATE capture_refine_runs SET ${column} = ${UTC_NOW} - ($2::int * interval '1 minute') WHERE id = $1`, [runId, minutes]);
 
-describe('migration 20261116170000 (worker lease, first call, FINALISE tries)', () => {
+describe('migration 20261213110900 (worker lease, first call, FINALISE tries)', () => {
   it('a started job has a lease and is a worker wait; a FINALISE may have four tries, not five', async () => {
     const r = await started();
     const claimed = await claimRun(r.runId);
@@ -484,7 +484,7 @@ describe('the judge and the gate wait for an active run (R7.4)', () => {
   });
 });
 
-describe('the rollback of 20261116160000, step 1 (in a transaction that is rolled back)', () => {
+describe('the rollback of 20261213110800, step 1 (in a transaction that is rolled back)', () => {
   it('fails every unfinished refine child, with or without a run row, with a JSON code the apps render; nothing else', async () => {
     const withRun = await started();
     const waiting = await lineage();
@@ -492,7 +492,7 @@ describe('the rollback of 20261116160000, step 1 (in a transaction that is rolle
     const v2 = randomUUID();
     await q(`INSERT INTO assets_3d(id, product_id, tier, source_format, status, version, repair_source_asset_id, repair_algorithm_version, updated_at)
       VALUES ($1, $2, 'TIER3_VENDOR_SCAN', 'GLB', 'CONVERTING', 3, $3, 'heuristic-v2', now())`, [v2, waiting.productId, waiting.root]);
-    const file = readFileSync(resolve(__dirname, '../prisma/rollbacks/20261116160000_capture_refine.sql'), 'utf8');
+    const file = readFileSync(resolve(__dirname, '../prisma/rollbacks/20261213110800_capture_refine.sql'), 'utf8');
     const from = file.indexOf('UPDATE assets_3d a SET status = \'FAILED\'');
     const step1 = file.slice(from, file.indexOf(';', from) + 1);
     expect(step1).toContain("repair_algorithm_version = 'refine-v1'");

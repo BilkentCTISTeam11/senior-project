@@ -1,7 +1,7 @@
 /**
  * OC-10a part 3c against a real PostgreSQL: the worker's own statements for the two photo-model jobs
  * (`src/photo-model-jobs.ts`), run through plain `pg` with the worker's real parameter binding, against the tables of
- * migration 20261115120000_photo_model_runs. The unit tests compare these statements with the API's as text; this
+ * migration 20261213110300_photo_model_runs. The unit tests compare these statements with the API's as text; this
  * check is what shows that PostgreSQL accepts them as the worker binds them (one parameter used twice, null
  * parameters) and that their guards hold on real rows. No storage, no Blender, no Redis, no network, no model call.
  *

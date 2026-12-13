@@ -24,9 +24,9 @@
  * TIER3_PHOTO_MODEL asset, the version's accept fields and the run ACCEPTED, and a second accept refused while the asset is
  * on its way or in review; a rejection taking the run back to READY, a new round, and a version accepted again; an approval
  * expiring the set the model was built from, refusing rounds and accepts, and the sweep ending and purging the run; the
- * write-once accept trigger. Needs migration 20261116120000_asset_tier_photo_model.
+ * write-once accept trigger. Needs migration 20261213110400_asset_tier_photo_model.
  *
- * Review of 82ad7418 (needs 20261116130000_photo_model_accepts as edited in place, with its trigger): the accept rows under
+ * Review of 82ad7418 (needs 20261213110500_photo_model_accepts as edited in place, with its trigger): the accept rows under
  * a refused enqueue whose FAILED write fails too, a commit the caller did not see, a transaction that did not commit; the
  * orphan claim against a committed row, a held row and a later `complete`; two sweeps at once; the delete grace after an
  * asset row is deleted; the vendor's cancel statement; the run ended in the approve transaction; the retry's grant check

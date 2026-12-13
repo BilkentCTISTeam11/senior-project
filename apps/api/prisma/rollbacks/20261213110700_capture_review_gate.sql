@@ -1,4 +1,4 @@
--- Reviewed manual rollback of 20261116150000_capture_review_gate (OC-11 part A). NOT a Prisma migration: it lives outside
+-- Reviewed manual rollback of 20261213110700_capture_review_gate (OC-11 part A). NOT a Prisma migration: it lives outside
 -- prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own transaction),
 -- after a manual backup, on the target the owner named. Restart the API after it: a process that has cached the old type's
 -- OID fails its first query on capture_judgements until it reconnects.
@@ -43,9 +43,9 @@ DROP TYPE "CaptureJudgementTrigger_oc11_old";
 CREATE UNIQUE INDEX "capture_judgements_auto_key" ON "capture_judgements"("asset_id", "evidence_id", "prompt_version") WHERE "trigger" = 'AUTO';
 
 -- Step 4: forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
-DELETE FROM _prisma_migrations WHERE migration_name = '20261116150000_capture_review_gate';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110700_capture_review_gate';
 
 COMMIT;
 -- Verify: SELECT to_regclass('public.capture_review_holds') -> NULL;
 --         SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'CaptureJudgementTrigger' AND e.enumlabel = 'CONFIRM' -> 0;
---         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261116150000_capture_review_gate' -> 0.
+--         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110700_capture_review_gate' -> 0.

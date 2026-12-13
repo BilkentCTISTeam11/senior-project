@@ -1,4 +1,4 @@
--- Reviewed manual rollback of 20261114180000_capture_prechecks (OC-08c). NOT a Prisma migration: it lives outside
+-- Reviewed manual rollback of 20261213110100_capture_prechecks (OC-08c). NOT a Prisma migration: it lives outside
 -- prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own transaction),
 -- after a manual backup, on the target the owner named, and only AFTER the API code that writes or reads capture pre-checks
 -- has been rolled back or CAPTURE_PRECHECK_ENABLED is false and no client reads GET .../capture-precheck (deploy first, then
@@ -15,8 +15,8 @@ SET LOCAL lock_timeout = '10s';
 DROP TABLE capture_prechecks;
 
 -- Step 2: forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
-DELETE FROM _prisma_migrations WHERE migration_name = '20261114180000_capture_prechecks';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110100_capture_prechecks';
 
 COMMIT;
--- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261114180000_capture_prechecks' -> 0;
+-- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110100_capture_prechecks' -> 0;
 --         SELECT to_regclass('public.capture_prechecks') -> NULL.

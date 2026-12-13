@@ -1,4 +1,4 @@
--- Reviewed manual rollback of 20261116130000_photo_model_accepts (OC-10a part 10 review). NOT a Prisma migration: it lives
+-- Reviewed manual rollback of 20261213110500_photo_model_accepts (OC-10a part 10 review). NOT a Prisma migration: it lives
 -- outside prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own
 -- transaction), after a manual backup, on the target the owner named.
 --
@@ -12,7 +12,7 @@
 --   4. wait until the accept sweep has deleted the files: the query below returns nothing;
 --   5. deploy the old build (with no asset of the tier left, it reads every asset);
 --   6. run THIS file;
---   7. run rollbacks/20261116120000_asset_tier_photo_model.sql, then restart the API and the worker.
+--   7. run rollbacks/20261213110400_asset_tier_photo_model.sql, then restart the API and the worker.
 --
 -- What is lost: each asset's own acceptance record (the version keeps only its newest accept), the outbox state of an
 -- accept whose process-asset job was not yet confirmed queued (such an asset stays PENDING until an admin retries it), and
@@ -56,9 +56,9 @@ END $$;
 DROP TABLE photo_model_accepts;
 DROP FUNCTION photo_model_accepts_detached();
 
-DELETE FROM _prisma_migrations WHERE migration_name = '20261116130000_photo_model_accepts';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110500_photo_model_accepts';
 
 COMMIT;
 -- Verify: SELECT to_regclass('public.photo_model_accepts') -> NULL;
 --         SELECT to_regprocedure('photo_model_accepts_detached()') -> NULL;
---         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261116130000_photo_model_accepts' -> 0.
+--         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110500_photo_model_accepts' -> 0.

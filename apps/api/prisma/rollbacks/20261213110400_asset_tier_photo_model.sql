@@ -1,4 +1,4 @@
--- Reviewed manual rollback of 20261116120000_asset_tier_photo_model (OC-10a part 10). NOT a Prisma migration: it lives
+-- Reviewed manual rollback of 20261213110400_asset_tier_photo_model (OC-10a part 10). NOT a Prisma migration: it lives
 -- outside prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own
 -- transaction), after a manual backup, on the target the owner named. Restart the API and the worker after it: a process
 -- that has cached the old type's OID fails its first query on assets_3d until it reconnects.
@@ -8,9 +8,9 @@
 -- every typed query that loads such an asset fails. Therefore:
 --   1. while no asset of the tier exists, the old build may be deployed first and this file run after (or never);
 --   2. once one exists, stay on a build that knows the value, or follow the one order of docs/ops/deploy-ai-server.md
---      ("Accept (OC-10a part 10)", step 3; the same as in rollbacks/20261116130000_photo_model_accepts.sql): switch
+--      ("Accept (OC-10a part 10)", step 3; the same as in rollbacks/20261213110500_photo_model_accepts.sql): switch
 --      PHOTO_MODEL_ENABLED off, end the live runs, decide on and remove every asset of the tier (an owner decision per
---      asset), let the accept sweep delete their files, deploy the old build, run 20261116130000_photo_model_accepts.sql,
+--      asset), let the accept sweep delete their files, deploy the old build, run 20261213110500_photo_model_accepts.sql,
 --      then THIS file, then restart the API and the worker.
 --
 -- WHAT IT CAN UNDO. PostgreSQL cannot drop a value from an enum. Step 2 rebuilds "AssetTier" without the value (rename,
@@ -49,8 +49,8 @@ ALTER TABLE assets_3d ALTER COLUMN "tier" TYPE "AssetTier" USING ("tier"::text::
 DROP TYPE "AssetTier_oc10a_old";
 
 -- Step 3: forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
-DELETE FROM _prisma_migrations WHERE migration_name = '20261116120000_asset_tier_photo_model';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110400_asset_tier_photo_model';
 
 COMMIT;
--- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261116120000_asset_tier_photo_model' -> 0;
+-- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110400_asset_tier_photo_model' -> 0;
 --         SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'AssetTier' AND e.enumlabel = 'TIER3_PHOTO_MODEL' -> 0.

@@ -1,9 +1,9 @@
--- Reviewed manual rollback of 20261115120000_photo_model_runs (OC-10a part 2b). NOT a Prisma migration: it lives outside
+-- Reviewed manual rollback of 20261213110300_photo_model_runs (OC-10a part 2b). NOT a Prisma migration: it lives outside
 -- prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own transaction),
 -- after a manual backup, on the target the owner named, and only AFTER the API and worker code that enrols, claims, renders
 -- or reads photo model runs has been rolled back or PHOTO_MODEL_ENABLED is false and both are restarted (deploy first, then
 -- this SQL): a newer runner would fail on every tick, and a render job would have no row to write to.
--- Order with the other OC-10a rollbacks: this one BEFORE 20261114200000_capture_evidence_purpose (runs point at evidence).
+-- Order with the other OC-10a rollbacks: this one BEFORE 20261213110200_capture_evidence_purpose (runs point at evidence).
 --
 -- What is lost: every run with its versions (drafts, check results, keys), the vendors' corrections and answers, and the
 -- per-product round counters (a product's rounds start at zero again; its spend stays in ai_calls under `pm-<run id>`).
@@ -61,10 +61,10 @@ DROP TABLE photo_model_versions;
 DROP TABLE photo_model_runs;
 
 -- Step 3: forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
-DELETE FROM _prisma_migrations WHERE migration_name = '20261115120000_photo_model_runs';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110300_photo_model_runs';
 
 COMMIT;
--- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261115120000_photo_model_runs' -> 0;
+-- Verify: SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110300_photo_model_runs' -> 0;
 --         SELECT to_regclass('public.photo_model_runs'), to_regclass('public.photo_model_versions'),
 --                to_regclass('public.photo_model_corrections'), to_regclass('public.photo_model_questions') -> all NULL;
 --         SELECT count(*) FROM pg_proc WHERE proname LIKE 'photo_model_versions_%' -> 0;

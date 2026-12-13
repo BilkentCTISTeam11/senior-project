@@ -376,7 +376,7 @@ multipart text field, `captureFacts`, holding a JSON string. The field goes befo
   NULL. NULL means **unknown** (an old app, a capture made before this build), never "complete".
 - **No personal data, no image data.** The facts are four numbers and a boolean.
 - **Stored** on `assets_3d.capture_facts` (jsonb, nullable; CHECK: NULL or a JSON object). Migration
-  `20261116140000_asset_capture_facts`, rollback `prisma/rollbacks/20261116140000_asset_capture_facts.sql`.
+  `20261213110600_asset_capture_facts`, rollback `prisma/rollbacks/20261213110600_asset_capture_facts.sql`.
 - **Who reads it.**
   - The worker reads it for the flag.
   - The asset routes return it as `captureFacts`, because they return the row. This holds for both vendor routes

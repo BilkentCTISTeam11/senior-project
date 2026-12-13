@@ -326,7 +326,7 @@ export async function getRepairTarget(job: RepairAssetJob): Promise<RepairTarget
 
 /**
  * OC-11 slice 2a: whether this database has the refine tables at their newest shape (the column of migration
- * 20261116170000). Until then this worker never names them in a statement: with the flags off it may start before its
+ * 20261213110900). Until then this worker never names them in a statement: with the flags off it may start before its
  * migration, or against a database without it, and the order of build and migration does not matter. A catalog read, never
  * the tables; cached once true (a rollback first deploys an older build, R7.3 rollback order).
  */

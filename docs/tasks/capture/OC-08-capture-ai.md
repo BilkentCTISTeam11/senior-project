@@ -206,7 +206,7 @@ A pre-check never blocks a shoot: on any error the client shows "the check is no
 
 - Routes: `POST vendor/products/:productId/capture-precheck` (multipart: `photos` 1 or 2, optional `source` =
   `PHOTOS` or `SCAN_FRAMES` for the first frames of a running scan, rule 17) and `GET` on the same path (the newest
-  stored answer, no model call). Table `capture_prechecks` (migration `20261114180000_capture_prechecks`, rollback in
+  stored answer, no model call). Table `capture_prechecks` (migration `20261213110100_capture_prechecks`, rollback in
   `prisma/rollbacks/`).
 - The model states what it sees: `route`, `complexity`, `reflective`, `blockers` (`THIN_PARTS`, `SEE_THROUGH`,
   `MIRROR`, `CHROME`, `HIGH_GLOSS`), `frontal`, `frontRatio`, `conditions` (the six condition codes) and one photo

@@ -1,11 +1,11 @@
--- Reviewed manual rollback of 20261116160000_capture_refine (OC-11 slice 2a). NOT a Prisma migration: it lives outside
+-- Reviewed manual rollback of 20261213110800_capture_refine (OC-11 slice 2a). NOT a Prisma migration: it lives outside
 -- prisma/migrations and is never applied automatically. Run it in ONE psql session (the file holds its own transaction),
 -- after a manual backup, on the target the owner named.
 --
 -- ORDER: first set SCAN_REFINE_ENABLED=false on the worker and CAPTURE_REFINE=off on the API (no new run is made; a run
 -- in progress is finalised without AI), wait until no run is in status API or WORKER (or accept that those children are
 -- failed by step 1), then deploy the build before slice 2a, then run
--- prisma/rollbacks/20261116170000_capture_refine_worker_lease.sql, then this file.
+-- prisma/rollbacks/20261213110900_capture_refine_worker_lease.sql, then this file.
 --
 -- WHAT IT LOSES: every run and step record (which faults the AI located, which operations ran, their checks and verdicts,
 -- the cost per step). The spend stays in ai_calls (operation id `refine-<step id>`, feature `capture-refine`). Refined
@@ -34,8 +34,8 @@ DROP TABLE capture_refine_steps;
 DROP TABLE capture_refine_runs;
 
 -- Step 3: forget the migration, otherwise `prisma migrate deploy` skips a corrected migration of the same name.
-DELETE FROM _prisma_migrations WHERE migration_name = '20261116160000_capture_refine';
+DELETE FROM _prisma_migrations WHERE migration_name = '20261213110800_capture_refine';
 
 COMMIT;
 -- Verify: SELECT to_regclass('public.capture_refine_runs') -> NULL; SELECT to_regclass('public.capture_refine_steps') -> NULL;
---         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261116160000_capture_refine' -> 0.
+--         SELECT count(*) FROM _prisma_migrations WHERE migration_name = '20261213110800_capture_refine' -> 0.

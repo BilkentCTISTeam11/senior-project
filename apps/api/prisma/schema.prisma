@@ -1796,7 +1796,7 @@ model Asset3D {
 /// follow from the id (`evidence/<id>/00.jpg` … `11.jpg`) and are never stored. Deleted only by the sweep, after `expiresAt`
 /// (30 days, or earlier on approval, replacement or withdrawal); the row stays as a record with `frames` emptied.
 /// Partial indexes (raw SQL, migration 20261113120000_capture_evidence): (expires_at) and (product_id) WHERE purged_at IS NULL.
-/// OC-10a (raw SQL, migration 20261114200000_capture_evidence_purpose): a partial UNIQUE index, one PRODUCT_PHOTOS set at
+/// OC-10a (raw SQL, migration 20261213110200_capture_evidence_purpose): a partial UNIQUE index, one PRODUCT_PHOTOS set at
 /// its full 30-day term per product, and the CHECKs that tie slots, asset and consent version to the purpose.
 model CaptureEvidence {
   id              String    @id @default(uuid(7))
@@ -1870,7 +1870,7 @@ enum CaptureJudgementSkipReason {
 
 /// OC-08 08b-1: one judgement of one scan by the capture judge (`CaptureJudgeRunner`): enrolled PENDING, claimed under a lease,
 /// finished DONE, SKIPPED or FAILED. Scores, flaw and advice codes and a short note on the model; no personal data.
-/// Partial indexes (raw SQL, migration 20261114120000_capture_judgements): unique (asset_id) WHERE status = 'PENDING', unique
+/// Partial indexes (raw SQL, migration 20261213110000_capture_judgements): unique (asset_id) WHERE status = 'PENDING', unique
 /// (asset_id, evidence_id, prompt_version) WHERE trigger = 'AUTO', and (created_at) WHERE status = 'PENDING'.
 model CaptureJudgement {
   id            String                      @id @default(uuid(7))
@@ -1928,7 +1928,7 @@ model CaptureJudgement {
 /// OC-11 part A: the score gate's hold of one lineage (keyed by its root scan). Written by the API's judge runner when the
 /// gate answers HOLD (`capture-ai/review-gate.ts`): WATCH (recorded only) or ENFORCED (left out of the admin's default list,
 /// the vendor told to shoot again). Ended by an admin; never an approval or a rejection (the asset stays ADMIN_REVIEW).
-/// CHECKs (raw SQL, migration 20261116150000_capture_review_gate): mode, scores 0-100, flaws an array, release reason exactly
+/// CHECKs (raw SQL, migration 20261213110700_capture_review_gate): mode, scores 0-100, flaws an array, release reason exactly
 /// with the release time.
 model CaptureReviewHold {
   id                 String    @id @default(uuid(7))
@@ -4065,7 +4065,7 @@ model PhotoModelQuestion {
 /// OC-10a part 10 review (M2, M4, minor 1): one accept of a photo-model version, i.e. one asset it made. Written before the
 /// copy (COPYING, the intended raw key), completed in the accept's transaction (the asset, the acceptance record), its
 /// process-asset job confirmed afterwards (the outbox); the accept sweep re-sends, abandons, and deletes the files of an
-/// asset that does not stand. Statuses and CHECKs in migration `20261116130000_photo_model_accepts`.
+/// asset that does not stand. Statuses and CHECKs in migration `20261213110500_photo_model_accepts`.
 model PhotoModelAccept {
   id             String    @id @default(uuid(7))
   /// SET NULL with a hard product delete: the row still names the files to delete (the product's id is in `rawKey`).

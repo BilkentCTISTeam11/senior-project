@@ -12,7 +12,7 @@
 --    a deleted judgement. No personal data; deleted with its root scan.
 --
 -- Deploy: the API of this build; the worker does not read either. An older API never writes CONFIRM and never reads the
--- table. Reviewed rollback: prisma/rollbacks/20261116150000_capture_review_gate.sql.
+-- table. Reviewed rollback: prisma/rollbacks/20261213110700_capture_review_gate.sql.
 SET LOCAL lock_timeout = '10s';
 
 -- AlterEnum (the new value is not used in this transaction)

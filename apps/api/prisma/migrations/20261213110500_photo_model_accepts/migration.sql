@@ -18,7 +18,7 @@
 --                           bounds count from the time (after f4e04259: a retry whose enqueue and put-back both failed).
 --   updated_at              the row's last change; also the moment its product or asset row was deleted (the trigger
 --                           below), from which the sweep's delete grace counts; and the sweep's claim of its files.
--- Reviewed rollback: prisma/rollbacks/20261116130000_photo_model_accepts.sql.
+-- Reviewed rollback: prisma/rollbacks/20261213110500_photo_model_accepts.sql.
 SET LOCAL lock_timeout = '10s';
 
 -- Delete rules: nothing that owns the row's files may take the row with it. A hard product delete (or an asset delete) leaves

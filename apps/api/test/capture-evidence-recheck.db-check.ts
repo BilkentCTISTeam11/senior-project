@@ -6,7 +6,7 @@
  * in-memory stand-ins (no storage, network, Redis or AppModule).
  *
  * Runs only against a disposable local database named in CAPTURE_EVIDENCE_DB_CHECK_DATABASE (and equal to DATABASE_URL's),
- * migrated to head (20261116140000_asset_capture_facts), never one of the shared development databases:
+ * migrated to head (20261213110600_asset_capture_facts), never one of the shared development databases:
  *   CAPTURE_EVIDENCE_DB_CHECK_DATABASE=oc_recheck_tmp_xxxx DATABASE_URL=postgresql://…@localhost:5432/oc_recheck_tmp_xxxx \
  *     pnpm --filter @keyif/api test:capture-evidence-db:reviewed
  * (the script runs this file with the other capture-evidence db checks). It creates its own users, plan, vendor and products

@@ -2,7 +2,7 @@
 -- A row is one judgement of one scan by the capture judge: enrolled PENDING by the API's CaptureJudgeRunner (AUTO) or by an
 -- admin (ADMIN), claimed under a lease, and finished DONE, SKIPPED or FAILED. It holds scores, flaw and advice codes and a
 -- short Turkish note about the model; no personal data. Deleted with its asset.
--- Reviewed rollback: prisma/rollbacks/20261114120000_capture_judgements.sql.
+-- Reviewed rollback: prisma/rollbacks/20261213110000_capture_judgements.sql.
 SET LOCAL lock_timeout = '10s';
 
 -- CreateEnum
