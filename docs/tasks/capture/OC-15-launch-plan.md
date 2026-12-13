@@ -149,3 +149,18 @@ text and sentences 18–20 Dec, then TestFlight; the presentation runs on the te
    model needs only photos and slots, not poses, so a turned product or a stray "Turned it" no longer blocks the result.
    The mode question may go (not ask), but turning stays allowed.
 4. Product names from the owner: M07 wardrobe = Atlas, M27 corner sofa = Alfa, M29 chair = Serenity (confirmed).
+
+## 9. P0: bring origin/main in (dry run 2026-12-13, isolated worktree, aborted, nothing kept)
+
+- Now 344 commits ahead / 1126 behind (base 21117212f). `git merge --no-ff origin/main`: **40 conflicted files**,
+  2,627 paths merge cleanly. No delete/rename conflicts; `packages/legal`, `infra/deploy.sh`,
+  `docker-compose.prod.yml` merge cleanly.
+- Hard ones: `apps/api/src/ai/ai.client.ts` (our `CaptureReserves` vs main's shared budget ledger / `worstCaseCost`;
+  a design merge), `env.schema.ts` (+spec), `apps/web/src/router.tsx` (main moved routes to `routes/`), worker
+  `convert.ts`/`main.ts`/`repair/render.ts`, mobile `PanelWebView`/`usePanelBridge`/`_layout`, `web.Dockerfile`.
+  Generated (`openapi.json`, `schema.d.ts`, `pnpm-lock.yaml`) are regenerated; i18n and `schema.prisma` are appends.
+- Migrations: ours 10 (2026-11-14…16) sort before 45+ of main's already applied on live → rename ours after
+  20261212160000 before merging (they were applied only to test databases), then main's migration-chain CI.
+- Main gives the blender service a GPU device (`BLENDER_GPU_DEVICE`); live needs the NVIDIA toolkit or the off switch.
+- Estimate (from reading, no build run): 3.5–5 working days incl. typecheck/test fixes. Main keeps moving (other teams
+  deploy `main`), so the merge lands as late as possible and is re-run then; the owner pushes from the Mac.
