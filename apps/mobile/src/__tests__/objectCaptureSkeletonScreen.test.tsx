@@ -1,3 +1,4 @@
+import type * as ReactNativeModule from 'react-native';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { requireOptionalNativeModule } from 'expo';
@@ -15,7 +16,16 @@ import { requestSkeleton, requestSkeletonResult, skeletonFiles, SkeletonRequestE
 import { fakeXhr, type FakeAnswer, type FakeXhr, type FakeXhrRegistry } from '../test-utils/fakeXhr';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null),
+  useLocalSearchParams: () => ({}), useFocusEffect: jest.fn() }));
+jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn(), PATCH: jest.fn() }, useMe: jest.fn() }));
+jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.fn(async () => undefined) } }));
+jest.mock('expo-image', () => {
+  const { View } = jest.requireActual<typeof ReactNativeModule>('react-native');
+  return { Image: (props: Record<string, unknown>) => <View {...props} /> };
+});
+// OC-15 P2: the product step's list (no products here: the test build goes on without one).
+jest.mock('../objectCapture/products.api', () => ({ useScanProducts: () => ({ data: { pages: [] }, isPending: false, isError: false, hasNextPage: false }) }));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 // OC-15 P2: the vendor build's screen guard reads the vendor (unused in the test build).
 jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { status: 'APPROVED' }, isLoading: false }) }));

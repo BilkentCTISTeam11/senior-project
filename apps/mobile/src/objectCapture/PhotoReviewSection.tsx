@@ -1,0 +1,80 @@
+import { CAPTURE_PHOTO_SLOTS, type CapturePhotoSlot } from '@keyif/scene-schema';
+import { Image } from 'expo-image';
+import { useTranslation } from 'react-i18next';
+import { Text, View } from 'react-native';
+import { colors, spacing, typography } from '../theme';
+import { Button, Card, Chip } from '../ui';
+import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { PHOTO_UPLOAD_MAX, PHOTO_UPLOAD_MIN, photoUploadState, type PhotoChoice, type PhotoStill, type PhotoUploadState } from './photoSlots';
+
+/** The grid's thumbnail side (expo-image at a fixed small size, §14 item 8). */
+export const REVIEW_THUMB_PX = 96;
+
+/**
+ * The thumbnail's rotation: `turns` are counter-clockwise quarter turns (native `productCaptureUprightTurns`) and a React
+ * Native `rotate` is clockwise for positive degrees, so the sign flips. Not yet checked on a device (§13).
+ */
+export const thumbRotation = (turns: number): string => `${turns === 0 ? 0 : -90 * turns}deg`;
+
+/** The missing required groups as one text: each group's views joined by " / ", the groups by ", ". */
+export function missingSlotsText(missing: readonly (readonly CapturePhotoSlot[])[], label: (slot: CapturePhotoSlot) => string): string {
+  return missing.map((group) => group.map(label).join(' / ')).join(', ');
+}
+
+/**
+ * Why "Yükle" is disabled, one line (null when it is enabled): fewer than 3 selected, more than 12, a selected photo
+ * without a known view (cannot happen through the chips; a guard), then the missing required views.
+ */
+export function uploadBlockedReason(choices: readonly PhotoChoice[], state: PhotoUploadState, label: (slot: CapturePhotoSlot) => string,
+  t: (key: string, options?: Record<string, unknown>) => string): string | null {
+  if (state.canUpload) return null;
+  if (state.count < PHOTO_UPLOAD_MIN) return t('objectCapture.review.needMore');
+  if (state.count > PHOTO_UPLOAD_MAX) return t('objectCapture.review.tooMany');
+  if (choices.some((choice) => choice.slot !== null && !(CAPTURE_PHOTO_SLOTS as readonly string[]).includes(choice.slot))) return t('objectCapture.review.needSlot');
+  if (state.missing.length > 0) return t('objectCapture.photoModel.slots.reason.missing', { slots: missingSlotsText(state.missing, label) });
+  return null;
+}
+
+/**
+ * OC-15 P2 §5.3-5.5 with §14 B1: the review grid. One tile per still (thumbnail turned upright), its slot chips (the
+ * approved `captureAdvice.slot.*`) and "Kullanma"; a tile is selected exactly when it has a slot. The count ("N / 12"),
+ * the reason "Yükle" is disabled,
+ * "Yükle" (3-12 selected, every required group there), what "Yükle" sends (R8) and "Bir fotoğraf daha çek" (the append).
+ * Nothing leaves the phone before "Yükle".
+ */
+export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore }: {
+  stills: readonly PhotoStill[]; choices: readonly PhotoChoice[]; busy: boolean;
+  onChoose: (index: number, slot: CapturePhotoSlot | null) => void; onUpload: () => void; onMore?: () => void;
+}) {
+  const { t } = useTranslation();
+  const state = photoUploadState(choices);
+  const slotLabel = (slot: CapturePhotoSlot) => t(`captureAdvice.slot.${slot}`);
+  const slotOf = (index: number) => choices.find((choice) => choice.index === index)?.slot ?? null;
+  const reason = uploadBlockedReason(choices, state, slotLabel, t);
+  return <Card testID="photo-review" style={{ gap: spacing[3] }}>
+    <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.review.title')}</Text>
+    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.review.intro')}</Text>
+    {stills.map((still) => {
+      const slot = slotOf(still.index);
+      return <View key={still.index} testID={`photo-tile-${still.index}`} style={{ gap: spacing[2] }}>
+        <View style={{ width: REVIEW_THUMB_PX, height: REVIEW_THUMB_PX, overflow: 'hidden', borderRadius: 8 }}>
+          <Image testID={`photo-thumb-${still.index}`} source={{ uri: still.uri }} cachePolicy="memory" contentFit="cover" accessible={false}
+            accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+            style={{ width: REVIEW_THUMB_PX, height: REVIEW_THUMB_PX, transform: [{ rotate: thumbRotation(still.turns) }] }} />
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
+          {CAPTURE_PHOTO_SLOTS.map((option) => <Chip key={option} testID={`photo-slot-${still.index}-${option}`} active={slot === option} disabled={busy}
+            onPress={() => onChoose(still.index, option)}>{slotLabel(option)}</Chip>)}
+          <Chip testID={`photo-slot-${still.index}-none`} active={slot === null} disabled={busy} onPress={() => onChoose(still.index, null)}>{t('objectCapture.review.unused')}</Chip>
+        </View>
+      </View>;
+    })}
+    <Text testID="photo-review-count" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.review.count', { count: state.count })}</Text>
+    {reason && <Text testID="photo-review-reason" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{reason}</Text>}
+    <Button testID="photo-review-upload" accessibilityLabel={t('objectCapture.review.upload')} loading={busy} disabled={!state.canUpload || busy}
+      onPress={onUpload}>{t('objectCapture.review.upload')}</Button>
+    <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.review.sendNote')}</Text>
+    {onMore && <Button testID="photo-review-more" variant="secondary" disabled={busy} accessibilityLabel={t('objectCapture.review.more')}
+      onPress={onMore}>{t('objectCapture.review.more')}</Button>}
+  </Card>;
+}

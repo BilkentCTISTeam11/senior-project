@@ -1,7 +1,11 @@
-import { Redirect } from 'expo-router';
+import { unwrap } from '@keyif/api-client';
+import type { CapturePhotoSlot } from '@keyif/scene-schema';
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
+import { client } from '../api/client';
+import { queryClient } from '../api/queryClient';
 import i18n from '../i18n';
 import { ConsentCard } from '../legal/ConsentCard';
 import { colors, spacing, typography } from '../theme';
@@ -12,10 +16,25 @@ import { useVendorMe } from '../vendor/vendor.api';
 import { useObjectCaptureConsent } from './consent';
 import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
-  guidedCaptureBuild, guidedEntryShown, productCaptureFileSource, type GuidedCaptureBuild,
+  guidedCaptureBuild, guidedEntryShown, productCaptureFileSource, productCaptureStillSource, type GuidedCaptureBuild,
   PRODUCT_CAPTURE_MAX_FRAMES, readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
-  type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureTemplateId,
+  type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureStill, type ProductCaptureTemplateId,
 } from './depthCapture';
+import {
+  getCaptureProduct, isPendingCaptureProduct, listCaptureProducts, markCaptureSetUploaded, markCaptureStarted, removeCaptureProduct, setCaptureProduct,
+  type CaptureProductBinding,
+} from './captureProduct';
+import { poseFromPosition } from './coverage';
+import { MIN_SHARPNESS } from './guidance';
+import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
+import { isScanId, listedSizeCm, type ScanProduct } from './model';
+import {
+  getPhotoModelRun, getPhotoSet, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelRun, type StartResult,
+} from './photoModel.api';
+import { PhotoModelResult, photoModelPanelPath } from './PhotoModelResult';
+import { PhotoReviewSection } from './PhotoReviewSection';
+import { choosePhotoSlot, initialPhotoChoices, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, type PhotoChoice, type PhotoStill } from './photoSlots';
+import { useScanProducts } from './products.api';
 import { requestGuide, requestRecognise } from './captureAi';
 import {
   appendGuidedDiagnostics, captureGuidedStill, endGuidedCapture, guidedCaptureAvailable, guidedCaptureErrorMessage, prepareGuidedAiImage, resumeGuidedCapture,
@@ -130,6 +149,82 @@ export function guidedAiDeps(build: GuidedCaptureBuild | null, deps: Required<Gu
   return build === 'vendor' ? {} : deps;
 }
 
+/** OC-15 P2 §2: the product a capture is for, as the screen holds it (its listed size in cm, null when it has none). */
+export type GuidedProduct = { id: string; name: string; listed: { width: number; depth: number; height: number } | null };
+export const guidedProductOf = (product: ScanProduct): GuidedProduct => ({ id: product.id, name: product.name, listed: listedSizeCm(product) });
+/** The form's size fields from a listed size (cm, the app's decimal comma). */
+export const sizeInputOf = (listed: GuidedProduct['listed']): Pick<GuidedFormInput, 'width' | 'depth' | 'height'> => {
+  const text = (value: number | undefined) => (value === undefined ? '' : String(value).replace('.', ','));
+  return { width: text(listed?.width), depth: text(listed?.depth), height: text(listed?.height) };
+};
+
+/** A size in metres as the listed size (cm, one decimal). */
+const cmSize = (size: ProductCaptureSize): NonNullable<GuidedProduct['listed']> =>
+  ({ width: Math.round(size.width * 1000) / 10, depth: Math.round(size.depth * 1000) / 10, height: Math.round(size.height * 1000) / 10 });
+
+/** OC-15 P2 §2.3: the form's size differs from the product's listed one (compared in cm, as both show it). */
+export function sizeChanged(listed: GuidedProduct['listed'], declared: ProductCaptureSize | null): boolean {
+  if (!declared) return false;
+  if (!listed) return true;
+  const cmOf = (metres: number) => Math.round(metres * 1000) / 10;
+  return cmOf(declared.width) !== listed.width || cmOf(declared.depth) !== listed.depth || cmOf(declared.height) !== listed.height;
+}
+
+/**
+ * OC-15 P2 §2.3: `PATCH vendor/products/:id` with the size in metres (no entitlement is touched: only `activate` checks
+ * quota). True when the server took it; the product list is read again then.
+ */
+/** The product update's size fields (`PATCH vendor/products/:id`, `UpdateProductDto` width/depth/height, metres). */
+type ProductSizeBody = { width: number; depth: number; height: number };
+/**
+ * The generated `UpdateProductDto` marks `fixtureType` and `isBundle` required, but the route is a partial update (only
+ * the fields sent change; vendor-products.controller.ts:210), so the typed client is given the size alone through this.
+ */
+const sizeUpdate = <T,>(body: ProductSizeBody): NonNullable<T> => body as unknown as NonNullable<T>;
+export async function saveProductSize(productId: string, size: ProductCaptureSize): Promise<boolean> {
+  try {
+    await unwrap(client.PATCH('/api/v1/vendor/products/{id}', { params: { path: { id: productId } },
+      body: sizeUpdate({ width: size.width, depth: size.depth, height: size.height }) }));
+  } catch { return false; }
+  void queryClient.invalidateQueries({ queryKey: ['object-capture-products'] }).catch(() => undefined);
+  return true;
+}
+
+/**
+ * OC-15 P2 §5.1, §14 item 10: the native stills as the grid's stills. The face is the labelled manifest's (the labels the
+ * guided run decided, `manifestWithLabels`), else the still's own; the azimuth comes from the frame's camera position
+ * (column-major transform, `[12..14]`) about the manifest's box (`poseFromPosition`), null without a box. It is in the
+ * world frame, so on a product turned between stills it can be wrong: it only picks the diagonal hint.
+ */
+export function reviewStills(stills: readonly ProductCaptureStill[], manifest: ProductCaptureManifest | null): PhotoStill[] {
+  return stills.map((still) => {
+    const frame = manifest?.frames.find((item) => item.index === still.index);
+    const face = frame?.face ?? still.face;
+    const azimuth = frame && manifest?.box && frame.transform.length === 16 ? poseFromPosition(frame.transform.slice(12, 15), manifest.box)?.azimuth ?? null : null;
+    return { index: still.index, uri: still.uri, target: still.target, sharpness: still.sharpness, turns: still.turns, role: still.role, azimuth,
+      ...(face ? { face } : {}) };
+  });
+}
+
+/** The grid's choices after its stills were read again (an append): a still already shown keeps the vendor's choice. */
+export function mergedChoices(previous: readonly PhotoChoice[] | null, next: readonly PhotoChoice[]): PhotoChoice[] {
+  if (!previous) return [...next];
+  const kept = new Map(previous.map((choice) => [choice.index, choice]));
+  // A new still keeps its hint only while the selection stays within 12; past that it starts as "Kullanma".
+  let selected = next.filter((choice) => kept.get(choice.index)?.slot).length;
+  return next.map((choice) => {
+    const old = kept.get(choice.index);
+    if (old) return old;
+    if (!choice.slot) return choice;
+    if (selected >= PHOTO_UPLOAD_MAX) return { index: choice.index, slot: null };
+    selected += 1;
+    return choice;
+  });
+}
+
+/** OC-15 P2 §2.4: a finished capture of this owner with its binding (the "pending upload" row), or none (pre-P2: "Sil" only). */
+type FinishedRow = { entry: ProductCaptureEntry; binding: CaptureProductBinding | null };
+
 /** OC-12 §12 P2.3: the templates whose underside shows (on legs or a cantilever frame, open under the seat). */
 export const LEGGED_TEMPLATES: ReadonlySet<string> = new Set(['four_leg_chair', 'cantilever_chair', 'cantilever_chair_v2', 'armchair']);
 
@@ -221,6 +316,8 @@ async function timed<T>(kind: 'skeleton' | 'submit', run: () => Promise<T>): Pro
 const aiLocale = (): 'tr' | 'en' => (i18n.language?.startsWith('en') ? 'en' : 'tr');
 
 type Running = { start: GuidedStart; hints: Record<string, string>; declared: ProductCaptureSize | null };
+/** OC-15 P2 §2.4: the product a run's capture is bound to. */
+type BoundProduct = { productId: string; productName: string };
 
 /** A resumed or appended draft's start: its template (confirmed or not), its form answers and its stored stills. */
 export function draftRunning(draft: ProductCaptureDraft): Running {
@@ -269,8 +366,11 @@ function VendorGuidedCapture() {
 
 function GuidedCaptureFlow() {
   const { t } = useTranslation();
-  // OC-15 P2 §3.1: the vendor build's stills go to the photo model (the PRODUCT_PHOTOS grant, version 2 or later).
-  const consent = useObjectCaptureConsent({ purpose: guidedCaptureBuild() === 'vendor' ? 'productPhotos' : 'scanFrames' });
+  // OC-15 P2 §2: the product the next capture is for (none: the test build without one).
+  const [product, setProduct] = useState<GuidedProduct | null>(null);
+  // OC-15 P2 §3.1: stills that go to the photo model need the PRODUCT_PHOTOS grant (version 2 or later): every vendor-build
+  // capture, and a test-build capture once a product is chosen.
+  const consent = useObjectCaptureConsent({ purpose: guidedCaptureBuild() === 'vendor' || product ? 'productPhotos' : 'scanFrames' });
   const ownerKey = consent.userId;
   // §20.2: the capture starts with the bottom not required (seeing it needs the phone held low, from 15° below the box
   // centre); §12 P2.3: the sheet after the scan sets "bottom visible" for the manifest.
@@ -310,8 +410,8 @@ function GuidedCaptureFlow() {
   const decidedLabels = useRef<{ captureId: string; labels: Map<number, ProductCaptureFrameLabel> } | null>(null);
   const labelsFor = (captureId: string): ProductCaptureFrameLabel[] =>
     decidedLabels.current?.captureId === captureId ? [...decidedLabels.current.labels.values()] : [];
-  // The last launch, for "Tekrar dene" after a failure (§19).
-  const lastRun = useRef<{ running: Running; launch: (options: GuidedStartOptions) => Promise<GuidedCaptureResult> } | null>(null);
+  // The last launch, for "Tekrar dene" after a failure (§19), with the product it was for (OC-15 P2).
+  const lastRun = useRef<{ running: Running; launch: (options: GuidedStartOptions) => Promise<GuidedCaptureResult>; product: BoundProduct | null } | null>(null);
   const [canRetry, setCanRetry] = useState(false);
   const [submitLine, setSubmitLine] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -321,12 +421,95 @@ function GuidedCaptureFlow() {
   const build = guidedCaptureBuild();
   const enabled = build !== null && isProductDepthCaptureSupported() && guidedCaptureAvailable();
 
+  // OC-15 P2 §2: the product step (the route's optional `productId`, as ScanScreen), its preflight and size, the binding.
+  const vendor = useVendorMe();
+  const { productId: productParam } = useLocalSearchParams<{ productId?: string | string[] }>();
+  const requestedParam = Array.isArray(productParam) ? productParam[0] : productParam;
+  const requestedProduct = requestedParam && isScanId(requestedParam) ? requestedParam.toLowerCase() : undefined;
+  const products = useScanProducts(vendor.data?.id ?? '', !!vendor.data?.id && enabled && consent.state === 'granted');
+  // The loaded products' names, for a binding made from a list row (`refresh`, `resume`).
+  const productNames = useRef(new Map<string, string>());
+  useEffect(() => { for (const item of scannableProducts(products)) productNames.current.set(item.id, item.name); }, [products]);
+  // The route's product is picked once: after a pick ("Başka ürün" remounts the step) the picker stays.
+  const [requestUsed, setRequestUsed] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const startInFlight = useRef(false);
+  const [replaceWarn, setReplaceWarn] = useState(false);
+  /** The product of the next `run` (a new capture, a resume, an append); `run` takes it at its start. */
+  const runProduct = useRef<BoundProduct | null>(null);
+  // OC-15 P2 §5, §6: the review grid, the upload and start, the run and its poll; one line for every step and refusal.
+  const [photoLine, setPhotoLine] = useState<string | null>(null);
+  const [review, setReview] = useState<{ captureId: string; product: BoundProduct; stills: PhotoStill[]; choices: PhotoChoice[] } | null>(null);
+  const reviewRef = useRef(review);
+  useEffect(() => { reviewRef.current = review; }, [review]);
+  const [uploading, setUploading] = useState(false);
+  const uploadInFlight = useRef(false);
+  const [modelFor, setModelFor] = useState<{ productId: string; poll: number } | null>(null);
+  const [modelRun, setModelRun] = useState<PhotoModelRun | null>(null);
+  const [pollTimedOut, setPollTimedOut] = useState(false);
+  const [retryStart, setRetryStart] = useState<{ productId: string; captureId: string } | null>(null);
+  const [sizeFix, setSizeFix] = useState<{ productId: string; captureId: string } | null>(null);
+  const [consentProblem, setConsentProblem] = useState(false);
+  const [finished, setFinished] = useState<FinishedRow[]>([]);
+  const [pendingBusy, setPendingBusy] = useState(false);
+  const pendingInFlight = useRef(false);
+  const startModelInFlight = useRef(false);
+  /** After a failed list or prepare: what "Tekrar dene" does again (open the grid, or the upload). */
+  const [prepareRetry, setPrepareRetry] = useState<{ kind: 'open'; captureId: string; bound: BoundProduct } | { kind: 'upload' } | null>(null);
+  const [startingModel, setStartingModel] = useState(false);
+  /** Bindings this screen already tried to write from a list row or to name: a failed write is not retried in a loop. */
+  const bindTried = useRef(new Set<string>());
+  /** One photo action at a time: a pending row, "Çekime başla", an upload or a start never overlap. */
+  const photoBusy = () => pendingInFlight.current || startInFlight.current || runInFlight.current || uploadInFlight.current || startModelInFlight.current;
+
   const refresh = useCallback(async () => {
     if (!ownerKey) return;
     const rows = await listProductDepthCaptures(ownerKey).catch(() => []);
-    if (mounted.current) setDrafts(rows.filter((row) => row.status === 'draft' && !appended.current.has(row.captureId)));
+    if (!mounted.current) return;
+    setDrafts(rows.filter((row) => row.status === 'draft' && !appended.current.has(row.captureId)));
+    // OC-15 P2 §2.4, §14.2: a finished capture started for a product but killed before its binding was written (the native
+    // header keeps the product) is bound now, from the list row (its name when the product list knows it).
+    const bindings = await listCaptureProducts(ownerKey);
+    for (const row of rows) {
+      if (row.status !== 'finished' || bindings[row.captureId] || !row.productId || bindTried.current.has(row.captureId)) continue;
+      bindTried.current.add(row.captureId);
+      const made = Date.parse(row.createdAt);
+      const bound = { productId: row.productId, productName: productNames.current.get(row.productId) ?? '' };
+      await setCaptureProduct(ownerKey, row.captureId, bound, Number.isFinite(made) ? new Date(made) : new Date()).catch(() => undefined);
+    }
+    const all = await listCaptureProducts(ownerKey);
+    if (mounted.current) setFinished(rows.filter((row) => row.status === 'finished').map((entry) => ({ entry, binding: all[entry.captureId] ?? null })));
   }, [ownerKey]);
   useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
+  // A binding made before the product list was read (a killed capture's row, a killed draft's resume) has no name: it gets
+  // the product's name once the list knows it.
+  useEffect(() => {
+    if (!ownerKey) return;
+    const names = new Map(scannableProducts(products).map((item) => [item.id, item.name]));
+    const unnamed = finished.flatMap((row) => (row.binding && !row.binding.productName && names.has(row.binding.productId)
+      && !bindTried.current.has(`name:${row.entry.captureId}`)
+      ? [{ captureId: row.entry.captureId, productId: row.binding.productId, productName: names.get(row.binding.productId)! }] : []));
+    if (unnamed.length === 0) return;
+    for (const row of unnamed) bindTried.current.add(`name:${row.captureId}`);
+    // Once per capture; the list is read again only when a write went through (a failing storage never loops).
+    void Promise.all(unnamed.map((row) => setCaptureProduct(ownerKey, row.captureId, row).then(() => true, () => false)))
+      .then((written) => { if (written.some(Boolean)) void refresh(); });
+  }, [ownerKey, products, finished, refresh]);
+
+  // OC-15 P2 §6.3: the run is read while the screen is focused (at once, then every 2.5 s while it works); leaving the screen
+  // stops it, and coming back (from the panel page) reads it again.
+  useFocusEffect(useCallback(() => {
+    if (!modelFor) return undefined;
+    setPollTimedOut(false);
+    const poll = pollPhotoModel(modelFor.productId, (state) => { if (mounted.current) setModelRun(state.run); });
+    void poll.done.then((end) => {
+      if (!mounted.current || end.kind === 'cancelled' || end.kind === 'stopped') return;
+      if (end.kind === 'timeout') setPollTimedOut(true);
+      else if (end.kind === 'closed') setPhotoLine(t('objectCapture.photoModel.closed'));
+      else setPhotoLine(t('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'));
+    });
+    return () => poll.cancel();
+  }, [modelFor, t]));
 
   if (!enabled) return <Redirect href="/" />;
 
@@ -369,7 +552,9 @@ function GuidedCaptureFlow() {
       const labelled = manifestWithLabels(confirmedManifest(manifest, facts), labelsFor(captureId));
       const answer = await timed('skeleton', async () => requestSkeleton(labelled, await source(ownerKey, captureId)));
       if (current()) { setSkeleton(answer.result); setModel(answer.model); }
-    } catch {
+    } catch (failure) {
+      // OC-15 P2 §7: a 404 (the skeleton route not served here) shows no card and no line.
+      if (failure instanceof SkeletonRequestError && failure.status === 404) { if (current()) { setSkeleton(null); setMeasured(null); } return; }
       // §23 P1.6: the request itself failed (no server answer): its own line, not the card's failed-run sentence.
       if (current()) { setSkeleton(runningSkeleton('failed')); setRequestFailed(true); setSkeletonError(t('objectCapture.skeleton.requestFailed')); }
     }
@@ -383,6 +568,9 @@ function GuidedCaptureFlow() {
   const run = async (running: Running, launch: (options: GuidedStartOptions) => Promise<GuidedCaptureResult>, appendOf?: string, knownId?: string) => {
     if (runInFlight.current) return;
     runInFlight.current = true;
+    // OC-15 P2 §2.4: this run's product (none: the test build without a product, or a pre-P2 draft).
+    const bound = runProduct.current;
+    runProduct.current = null;
     // OC-12 P2.5: recorded only on the test stack with the capture AI test route known on (recording.ts).
     const startOptions = ownerKey ? await recordingStartOption(ownerKey).catch((): GuidedStartOptions => ({})) : {};
     const recorder = new CaptureRecorder(ownerKey ?? '', knownId ?? appendOf ?? null, startOptions.record === true);
@@ -402,7 +590,7 @@ function GuidedCaptureFlow() {
         throw error;
       });
     // Wave 1 review: an append is never relaunched by "Tekrar dene" (a new photo request prepares a new append draft).
-    lastRun.current = appendOf ? null : { running, launch };
+    lastRun.current = appendOf ? null : { running, launch, product: bound };
     setBusy(true); setError(null); setCanRetry(false); setResult(null); setSkeleton(null); setSkeletonError(null); setMeasured(null); setModel(null); setPreviewOpen(false);
     setConfirming(null);
     measurement.current += 1;
@@ -460,6 +648,9 @@ function GuidedCaptureFlow() {
     try {
       const outcome = await launch(startOptions).finally(detachNative);
       if (outcome.status !== 'cancelled') recorder.setCaptureId(outcome.captureId);
+      // OC-15 P2 §2.4: the binding is written when the start (or the resume) resolves; a failed write leaves the native
+      // header's product, which `refresh` binds from.
+      if (outcome.status !== 'cancelled' && bound && ownerKey) await setCaptureProduct(ownerKey, outcome.captureId, bound).catch(() => undefined);
       recorder.event('end', { status: outcome.status, ...(outcome.status !== 'cancelled' ? { frameCount: outcome.frameCount, endReason: outcome.endReason } : {}) });
       if (!mounted.current) return;
       // Wave 1 review: an append that ends paused or cancelled leaves the finished capture as it was. Its card comes back
@@ -485,6 +676,9 @@ function GuidedCaptureFlow() {
         const previous = decidedLabels.current?.captureId === outcome.captureId ? decidedLabels.current.labels : new Map<number, ProductCaptureFrameLabel>();
         for (const label of controller.frameLabels) previous.set(label.index, label);
         decidedLabels.current = { captureId: outcome.captureId, labels: previous };
+        // OC-15 P2 §5, §7: a bound capture opens the review grid first; the test build's measure comes after it and never
+        // holds it (its sheet, failure or 404 only touch the card).
+        if (bound && mounted.current) await openReview(outcome.captureId, bound);
         // OC-12 §12 P2.3: the wall from the host's depth (null: unknown) and the bottom from the recognised template.
         inferredFor.current = { captureId: outcome.captureId, facts: { againstWall: controller.wallBehind,
           bottomVisible: inferBottomVisible(controller.template.confirmed ? controller.template.id : null, controller.aiPartsNamed) } };
@@ -504,10 +698,299 @@ function GuidedCaptureFlow() {
   };
 
   const form = guidedFormOf(input);
-  const start = () => {
-    if (!ownerKey || !form) return;
-    const next = guidedNewStart(build, form);
-    void run({ start: next.start, hints: form.materialHints, declared: form.declared }, (options) => startGuidedCapture(ownerKey, next.form, options));
+  // OC-15 P2 §2.3: the vendor build needs a product and its size; the test build goes on as before without one.
+  const formReady = !!form && (build !== 'vendor' || (!!product && form.declared !== null));
+  const line = (key: string, options?: Record<string, unknown>) => { if (mounted.current) setPhotoLine(t(key, options)); };
+  const closePhotoFlow = () => {
+    setReview(null); setModelFor(null); setModelRun(null); setPollTimedOut(false); setRetryStart(null); setSizeFix(null); setConsentProblem(false); setPhotoLine(null);
+    setPrepareRetry(null);
+  };
+  const pickProduct = (picked: ScanProduct) => {
+    const next = guidedProductOf(picked);
+    setProduct(next); setReplaceWarn(false); setPhotoLine(null); setRequestUsed(true);
+    setInput((current) => ({ ...current, ...sizeInputOf(next.listed) }));
+  };
+
+  /**
+   * OC-15 P2 §2.5 with §14 item 5: before the camera. The text not released (`grantable`) or the gate closed (403/503):
+   * the closed line; a model in review: its line; either stops. A live run asks the replace warning first. A failed read
+   * says the service cannot be reached and starts nothing.
+   */
+  const preflight = async (productId: string): Promise<'go' | 'warn' | 'stop'> => {
+    if (consent.grantable === false) { line('objectCapture.photoModel.closed'); return 'stop'; }
+    const read = await getPhotoModelRun(productId);
+    if (read.kind === 'closed') { line('objectCapture.photoModel.closed'); return 'stop'; }
+    if (read.kind === 'failed') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return 'stop'; }
+    if (read.value.run?.inReview) { line('objectCapture.photoModel.run.inReview'); return 'stop'; }
+    return read.value.run?.canCancel ? 'warn' : 'go';
+  };
+
+  /** "Çekime başla": for a product, the preflight (unless the replace warning was just answered) and the size, then the camera. */
+  const start = async (replaceAccepted = false) => {
+    if (!ownerKey || !form || !formReady || photoBusy()) return;
+    const chosen = product;
+    startInFlight.current = true; setStarting(true); setReplaceWarn(false);
+    try {
+      if (chosen) {
+        closePhotoFlow();
+        if (!replaceAccepted) {
+          const answer = await preflight(chosen.id);
+          if (answer === 'stop') return;
+          if (answer === 'warn') { if (mounted.current) setReplaceWarn(true); return; }
+        }
+        if (form.declared && sizeChanged(chosen.listed, form.declared)) {
+          if (!(await saveProductSize(chosen.id, form.declared))) { line('objectCapture.errors.sizeSave'); return; }
+          if (mounted.current) setProduct({ ...chosen, listed: cmSize(form.declared) });
+        }
+      }
+      if (!mounted.current) return;
+      const next = guidedNewStart(build, form);
+      const nativeForm = chosen ? { ...next.form, productId: chosen.id } : next.form;
+      runProduct.current = chosen ? { productId: chosen.id, productName: chosen.name } : null;
+      void run({ start: next.start, hints: form.materialHints, declared: form.declared }, (options) => startGuidedCapture(ownerKey, nativeForm, options));
+    } finally {
+      startInFlight.current = false;
+      if (mounted.current) setStarting(false);
+    }
+  };
+
+  /** OC-15 P2 §5: the grid for a finished, bound capture: its stills (faces and hints from the labelled manifest when it reads). */
+  const openReview = async (captureId: string, bound: BoundProduct) => {
+    if (!ownerKey) return;
+    const source = productCaptureStillSource();
+    setPrepareRetry(null);
+    if (!source) { line('objectCapture.review.prepareFailed', { code: 'UNSUPPORTED' }); return; }
+    try {
+      const stills = await source.list(ownerKey, captureId);
+      const manifest = await readProductDepthManifest(ownerKey, captureId).catch(() => null);
+      const labelled = manifest ? manifestWithLabels(manifest, labelsFor(captureId)) : null;
+      const shown = reviewStills(stills, labelled);
+      if (!mounted.current) return;
+      const previous = reviewRef.current?.captureId === captureId ? reviewRef.current.choices : null;
+      setReview({ captureId, product: bound, stills: shown, choices: mergedChoices(previous, initialPhotoChoices(shown, MIN_SHARPNESS)) });
+    } catch (failure) {
+      line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
+      if (mounted.current) setPrepareRetry({ kind: 'open', captureId, bound });
+    }
+  };
+
+  const chooseSlot = (index: number, slot: CapturePhotoSlot | null) => {
+    setReview((current) => (current ? { ...current, choices: choosePhotoSlot(current.choices, index, slot) } : current));
+  };
+
+  /** Reads the run while focused (the result section), from this state. */
+  const showRun = (productId: string, value: PhotoModelRun | null) => {
+    setReview(null); setPhotoLine(null); setModelRun(value);
+    setModelFor((current) => ({ productId, poll: (current?.poll ?? 0) + 1 }));
+  };
+  /** The product of a capture's binding as the size fields need it (the loaded list's size when it knows the product). */
+  const productForFix = (productId: string, name: string): GuidedProduct => {
+    const loaded = scannableProducts(products).find((item) => item.id === productId);
+    return loaded ? guidedProductOf(loaded) : { id: productId, name, listed: null };
+  };
+
+  /**
+   * One line for each start answer (§6.2, §14 item 5); `started` marks the binding (whatever happens to the screen after)
+   * and reads the run while focused. One start at a time. RUN_EXISTS for a run that is this capture's (made at or after
+   * our upload, or we started it) is our own start: the run is read, not refused.
+   */
+  const startModel = async (productId: string, captureId: string) => {
+    if (!ownerKey || startModelInFlight.current) return;
+    startModelInFlight.current = true; setStartingModel(true);
+    setRetryStart(null); setSizeFix(null); setPrepareRetry(null);
+    try {
+      const answer: StartResult = await startPhotoModel(productId);
+      if (answer.kind === 'started') {
+        await markCaptureStarted(ownerKey, captureId).catch(() => undefined);
+        if (!mounted.current) return;
+        showRun(productId, answer.state.run);
+        void refresh();
+        return;
+      }
+      if (answer.kind === 'generic' && answer.code === 'PHOTO_MODEL_RUN_EXISTS') {
+        const [binding, read] = await Promise.all([getCaptureProduct(ownerKey, captureId), getPhotoModelRun(productId)]);
+        const live = read.kind === 'ok' ? read.value.run : null;
+        const since = binding?.setUploadedAt ? Date.parse(binding.setUploadedAt) : NaN;
+        const ours = !!live && PHOTO_MODEL_LIVE_STATUSES.includes(live.status)
+          && (binding?.startedAt != null || (Number.isFinite(since) && Date.parse(live.createdAt ?? '') >= since));
+        if (ours) {
+          await markCaptureStarted(ownerKey, captureId).catch(() => undefined);
+          if (!mounted.current) return;
+          showRun(productId, live);
+          void refresh();
+          return;
+        }
+      }
+      if (!mounted.current) return;
+      switch (answer.kind) {
+        case 'retryAt':
+          setRetryStart({ productId, captureId });
+          if (answer.retryAt) line('objectCapture.errors.retryAt', { time: new Date(answer.retryAt).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }) });
+          else line('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_PREVIOUS_RUN_ENDING' });
+          return;
+        case 'dayLimit': line('objectCapture.errors.dayLimit'); return;
+        case 'productLimit': line('objectCapture.photoModel.run.reason.PRODUCT_LIMIT'); return;
+        case 'inReview': line('objectCapture.photoModel.run.inReview'); return;
+        case 'slotsMissing': {
+          const missing = answer.missing.map((group) => group.map((slot) => t(`captureAdvice.slot.${slot}`)).join(' / ')).join(', ');
+          line('objectCapture.photoModel.slots.reason.missing', { slots: missing });
+          return;
+        }
+        // The server has no usable size: the form switches to this product's size fields; the same photos start again.
+        case 'size': {
+          const name = reviewRef.current?.captureId === captureId ? reviewRef.current.product.productName
+            : finished.find((row) => row.entry.captureId === captureId)?.binding?.productName ?? '';
+          const fixFor = productForFix(productId, name);
+          setProduct(fixFor);
+          setInput((current) => ({ ...current, ...sizeInputOf(fixFor.listed) }));
+          setSizeFix({ productId, captureId });
+          line('objectCapture.photoModel.run.reason.NOT_READY');
+          return;
+        }
+        // No live set any more (expired or withdrawn): back to the grid to upload again.
+        case 'reupload': {
+          line('objectCapture.photoModel.setGone');
+          const bound = reviewRef.current?.captureId === captureId ? reviewRef.current.product : finished.find((row) => row.entry.captureId === captureId)?.binding;
+          if (bound && reviewRef.current?.captureId !== captureId) await openReview(captureId, { productId: bound.productId, productName: bound.productName });
+          return;
+        }
+        case 'closed': line('objectCapture.photoModel.closed'); return;
+        case 'consent': await askConsentAgain(); return;
+        case 'generic': case 'failed': line('objectCapture.photoModel.startFailed', { code: answer.code }); return;
+        default: return;
+      }
+    } finally {
+      startModelInFlight.current = false;
+      if (mounted.current) setStartingModel(false);
+    }
+  };
+  /** "Tekrar dene" after retryAt: only when no other photo action runs. */
+  const retryStartModel = (productId: string, captureId: string) => { if (!photoBusy()) void startModel(productId, captureId); };
+
+  /** A server consent refusal: the account is read again so the consent card comes back; R19 with "İzin ver" meanwhile. */
+  const askConsentAgain = async () => {
+    if (mounted.current) { setConsentProblem(true); setPhotoLine(null); }
+    await queryClient.invalidateQueries({ queryKey: ['me'] }).catch(() => undefined);
+  };
+
+  /**
+   * "Yükle" (§6.1, §14 items 1, 6): the upload copies of the selected stills (one at a time: a second tap does nothing), one
+   * photo-set POST, the copies cleared whatever the answer, the set's mark, then the start.
+   */
+  const uploadReview = async () => {
+    const current = reviewRef.current;
+    const source = productCaptureStillSource();
+    if (!ownerKey || !current || !source || photoBusy() || !photoUploadState(current.choices).canUpload) return;
+    const { captureId, product: bound } = current;
+    const photos = selectedPhotos(current.choices);
+    uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
+    try {
+      line('objectCapture.photoModel.slots.uploadingUnknown');
+      let prepared;
+      try { prepared = await source.prepare(ownerKey, captureId, photos.map((photo) => photo.index)); }
+      catch (failure) {
+        line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
+        if (mounted.current) setPrepareRetry({ kind: 'upload' });
+        return;
+      }
+      let sent;
+      try {
+        sent = await uploadPhotoSet({ productId: bound.productId, captureId, userId: ownerKey,
+          photos: prepared.map((copy, position) => ({ uri: copy.uri, slot: photos[position]!.slot })) });
+      } finally {
+        await source.clear(ownerKey, captureId).catch(() => undefined);
+      }
+      // The set's mark is written whatever happens to the screen meanwhile (the pending row reads it).
+      if (sent.kind === 'uploaded') {
+        let setId = sent.set?.id ?? null;
+        if (!setId) { const read = await getPhotoSet(bound.productId); setId = read.kind === 'ok' ? read.value?.id ?? null : null; }
+        if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId).catch(() => undefined);
+      }
+      if (!mounted.current) return;
+      switch (sent.kind) {
+        case 'uploaded': {
+          line('objectCapture.photoModel.slots.uploaded');
+          await startModel(bound.productId, captureId);
+          return;
+        }
+        case 'closed': line('objectCapture.photoModel.closed'); return;
+        case 'consent': await askConsentAgain(); return;
+        case 'inReview': line('objectCapture.photoModel.run.inReview'); return;
+        default: line('objectCapture.errors.upload', { code: sent.code });
+      }
+    } finally {
+      uploadInFlight.current = false;
+      if (mounted.current) setUploading(false);
+    }
+  };
+
+  /** §5.4: "Bir fotoğraf daha çek": the append (one more still in the capture's world frame), then the grid again. */
+  const moreForReview = async () => {
+    const current = reviewRef.current;
+    if (!ownerKey || !current || !appendSource || appending.current || photoBusy()) return;
+    if (current.stills.length >= PRODUCT_CAPTURE_MAX_FRAMES) { line('objectCapture.skeleton.appendFailed.full'); return; }
+    appending.current = true;
+    try {
+      appended.current.add(current.captureId);
+      await appendSource(ownerKey, current.captureId);
+      const draft = await readProductCaptureDraft(ownerKey, current.captureId);
+      if (!draft) throw Object.assign(new Error('DRAFT_UNREADABLE'), { code: 'DRAFT_UNREADABLE' });
+      runProduct.current = current.product;
+      setPhotoLine(null);
+      void run(draftRunning(draft), (options) => resumeGuidedCapture(ownerKey, current.captureId, options), current.captureId);
+    } catch (failure) {
+      if (mounted.current) setPhotoLine(appendFailureMessage(failure));
+    } finally {
+      appending.current = false;
+    }
+  };
+
+  /** §2.4 with §14 B2: a pending row asks the server first (run and set), then polls, starts again or opens the grid. */
+  const continuePending = async (row: FinishedRow) => {
+    const binding = row.binding;
+    if (!ownerKey || !binding || photoBusy()) return;
+    pendingInFlight.current = true; setPendingBusy(true);
+    closePhotoFlow();
+    try {
+      const [runRead, setRead] = await Promise.all([getPhotoModelRun(binding.productId), getPhotoSet(binding.productId)]);
+      if (!mounted.current) return;
+      if (runRead.kind === 'closed' || setRead.kind === 'closed') { line('objectCapture.photoModel.closed'); return; }
+      if (runRead.kind !== 'ok' || setRead.kind !== 'ok') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return; }
+      const action = pendingRowAction(binding, runRead.value, setRead.value);
+      if (action === 'poll') {
+        setModelRun(runRead.value.run);
+        setModelFor((current) => ({ productId: binding.productId, poll: (current?.poll ?? 0) + 1 }));
+      } else if (action === 'upload') {
+        await openReview(row.entry.captureId, { productId: binding.productId, productName: binding.productName });
+      } else await startModel(binding.productId, row.entry.captureId);
+    } finally {
+      pendingInFlight.current = false;
+      if (mounted.current) setPendingBusy(false);
+    }
+  };
+  const removeFinished = async (row: FinishedRow) => {
+    if (!ownerKey || photoBusy()) return;
+    await deleteProductDepthCapture(ownerKey, row.entry.captureId).catch(() => undefined);
+    await removeCaptureProduct(ownerKey, row.entry.captureId).catch(() => undefined);
+    if (reviewRef.current?.captureId === row.entry.captureId) setReview(null);
+    void refresh();
+  };
+  /** §2.3 after a start refused for its size: the corrected size is saved on the product, then the same photos start again. */
+  const fixSizeAndStart = async () => {
+    const fix = sizeFix;
+    // Only the refused product's size is saved: the form must show that product (never another one's fields).
+    if (!fix || !form?.declared || product?.id !== fix.productId || photoBusy()) return;
+    const declared = form.declared;
+    startInFlight.current = true; setStarting(true);
+    try {
+      if (!(await saveProductSize(fix.productId, declared))) { line('objectCapture.errors.sizeSave'); return; }
+      if (mounted.current) setProduct((current) => (current?.id === fix.productId ? { ...current, listed: cmSize(declared) } : current));
+      startInFlight.current = false;
+      await startModel(fix.productId, fix.captureId);
+    } finally {
+      startInFlight.current = false;
+      if (mounted.current) setStarting(false);
+    }
   };
   // The card's one request for a photo: the measured (finished) capture takes one more still in its own world frame,
   // then is measured again (the run's `finished` outcome). Earlier frames stay as they are.
@@ -566,11 +1049,18 @@ function GuidedCaptureFlow() {
     if (!ownerKey || runInFlight.current) return;
     const draft = await readProductCaptureDraft(ownerKey, entry.captureId).catch(() => null);
     if (!draft) { setError(t('objectCapture.errors.notFound')); return; }
+    // OC-15 P2 §2.4: a draft started for a product keeps it (the native header's, with the stored binding's name).
+    const stored = entry.productId ? (await listCaptureProducts(ownerKey))[entry.captureId] : undefined;
+    runProduct.current = entry.productId
+      ? { productId: entry.productId, productName: stored?.productId === entry.productId ? stored.productName : productNames.current.get(entry.productId) ?? '' } : null;
+    if (entry.productId) closePhotoFlow();
     void run(draftRunning(draft), (options) => resumeGuidedCapture(ownerKey, entry.captureId, options), undefined, entry.captureId);
   };
   const retry = () => {
     const last = lastRun.current;
-    if (last) void run(last.running, last.launch);
+    if (!last) return;
+    runProduct.current = last.product;
+    void run(last.running, last.launch);
   };
   const remove = async (entry: ProductCaptureEntry) => {
     if (!ownerKey) return;
@@ -582,11 +1072,16 @@ function GuidedCaptureFlow() {
     try { await (grant ? consent.give() : consent.decline()); } finally { if (mounted.current) setConsentBusy(false); }
   };
   const label = (key: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t(key)}</Text>;
+  const vendorBuild = build === 'vendor';
+  const photoConsent = consent.state === 'granted';
+  // A pending row's capture already open in the grid is not listed twice; the test build lists only bound captures.
+  const finishedRows = finished.filter((row) => (row.binding ? isPendingCaptureProduct(row.binding) : vendorBuild && !row.entry.productId)
+    && row.entry.captureId !== review?.captureId);
 
   return <Screen scroll keyboardInsets>
-    <AppBar title={t('objectCapture.guided.title')} back safeArea={false} />
+    <AppBar title={t(vendorBuild ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')} back safeArea={false} />
     <View testID="guided-capture" style={{ gap: spacing[4] }}>
-      <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.entryHint')}</Text>
+      <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorEntryHint' : 'objectCapture.guided.entryHint')}</Text>
       {consent.state === 'loading' && <Spinner />}
       {consent.state === 'ask' && consent.text && <ConsentCard testID="guided-capture-consent" text={consent.text} busy={consentBusy} error={null}
         labels={{ checkbox: t('objectCapture.consent.checkbox'), grant: t('objectCapture.consent.grant'),
@@ -599,18 +1094,49 @@ function GuidedCaptureFlow() {
         {!consent.blocked && <Button testID="guided-consent-give" size="sm" variant="secondary" disabled={consentBusy}
           onPress={() => { void consent.undecline(); }}>{t('objectCapture.consent.rowGive')}</Button>}
       </Card>}
+      {consentProblem && consent.state === 'granted' && <Card testID="guided-consent-needed" style={{ gap: spacing[3] }}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.consent.needed')}</Text>
+        <Button testID="guided-consent-give" size="sm" variant="secondary" onPress={() => { setConsentProblem(false); void consent.undecline(); }}>{t('objectCapture.consent.rowGive')}</Button>
+      </Card>}
       {consent.state === 'granted' && <>
-        <Card style={{ gap: spacing[3] }}>
-          <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.formNote')}</Text>
-          {label('objectCapture.guided.size')}
+        {/* OC-15 P2 §2.2: the product first (optional in the test build, which goes on as before without one). */}
+        {product ? <Card testID="guided-product" style={{ gap: spacing[3] }}>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{product.name}</Text>
+          {product.listed && <Text testID="guided-size-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.sizeFromProduct')}</Text>}
+          <Button testID="guided-product-change" size="sm" variant="secondary" disabled={busy || starting}
+            onPress={() => { setProduct(null); setReplaceWarn(false); }}>{t('objectCapture.guided.changeProduct')}</Button>
+        </Card> : <GuidedProductStep products={products} requestedId={requestUsed ? undefined : requestedProduct} onPick={pickProduct} />}
+        {(!vendorBuild || product) && <Card style={{ gap: spacing[3] }}>
+          <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorFormNote' : 'objectCapture.guided.formNote')}</Text>
+          {!vendorBuild && label('objectCapture.guided.size')}
           {(['width', 'depth', 'height'] as const).map((key) => <Field key={key} testID={`guided-size-${key}`} label={t(`objectCapture.guided.${key}`)}
             keyboardType="decimal-pad" value={input[key]} onChangeText={(text) => setInput({ ...input, [key]: text })} />)}
           {!form && <ErrorText testID="guided-size-error" style={{ color: colors.danger }}>{t('objectCapture.guided.sizeInvalid')}</ErrorText>}
           <Field testID="guided-hint" label={t('objectCapture.guided.hint')} value={input.hint} maxLength={200}
             onChangeText={(hint) => setInput({ ...input, hint })} />
-          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy} disabled={!form || busy}
-            onPress={start}>{t('objectCapture.guided.start')}</Button>
-        </Card>
+          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy || starting} disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel}
+            onPress={() => { void start(); }}>{t('objectCapture.guided.start')}</Button>
+        </Card>}
+        {replaceWarn && <Card testID="guided-replace-warn" style={{ gap: spacing[3] }}>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.photoModel.slots.replaceWarnRun')}</Text>
+          <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+            <Button testID="guided-replace-go" size="sm" disabled={starting} onPress={() => { void start(true); }}>{t('objectCapture.flow.continue')}</Button>
+            <Button testID="guided-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceWarn(false)}>{t('common.cancel')}</Button>
+          </View>
+        </Card>}
+        {/* OC-15 P2 §2.4: finished, bound captures whose model did not start (the server is asked first); pre-P2 ones: "Sil". */}
+        {finishedRows.length > 0 && <Card testID="guided-finished" style={{ gap: spacing[3] }}>
+          {finishedRows.map((row) => <View key={row.entry.captureId} style={{ gap: spacing[2] }}>
+            <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{!row.binding ? t('objectCapture.guided.result.finished', { count: row.entry.frameCount })
+              : row.binding.productName ? t('objectCapture.pendingRow', { product: row.binding.productName }) : t('objectCapture.pendingRowNoName')}</Text>
+            <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+              {row.binding && <Button testID={`guided-pending-${row.entry.captureId}`} size="sm" loading={pendingBusy} disabled={busy || pendingBusy || uploading || starting || startingModel}
+                onPress={() => { void continuePending(row); }}>{t('objectCapture.pendingOpen')}</Button>}
+              <Button testID={`guided-finished-delete-${row.entry.captureId}`} size="sm" variant="secondary" disabled={busy || pendingBusy || uploading || starting || startingModel}
+                onPress={() => { void removeFinished(row); }}>{t('objectCapture.guided.delete')}</Button>
+            </View>
+          </View>)}
+        </Card>}
         {drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
           {label('objectCapture.guided.drafts')}
           {drafts.map((entry) => <View key={entry.captureId} style={{ gap: spacing[2] }}>
@@ -624,6 +1150,19 @@ function GuidedCaptureFlow() {
         </Card>}
       </>}
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
+      {/* OC-15 P2: the photo sections only while the photos' consent holds. */}
+      {review && photoConsent && <PhotoReviewSection stills={review.stills} choices={review.choices} busy={uploading || busy || startingModel} onChoose={chooseSlot}
+        onUpload={() => { void uploadReview(); }} onMore={appendSource ? () => { void moreForReview(); } : undefined} />}
+      {photoLine && <Text testID="photo-line" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{photoLine}</Text>}
+      {prepareRetry && photoConsent && <Button testID="photo-prepare-retry" variant="secondary" disabled={uploading || pendingBusy}
+        onPress={() => { if (prepareRetry.kind === 'open') { if (!photoBusy()) void openReview(prepareRetry.captureId, prepareRetry.bound); } else void uploadReview(); }}>{t('common.retry')}</Button>}
+      {retryStart && photoConsent && <Button testID="photo-start-retry" variant="secondary" disabled={uploading || startingModel || pendingBusy}
+        onPress={() => retryStartModel(retryStart.productId, retryStart.captureId)}>{t('objectCapture.guided.retry')}</Button>}
+      {sizeFix && photoConsent && <Button testID="photo-size-retry" variant="secondary" disabled={!form?.declared || product?.id !== sizeFix.productId || starting || startingModel}
+        onPress={() => { void fixSizeAndStart(); }}>{t('objectCapture.guided.retry')}</Button>}
+      {modelFor && photoConsent && <PhotoModelResult run={modelRun} timedOut={pollTimedOut}
+        onRefresh={() => setModelFor((current) => (current ? { ...current, poll: current.poll + 1 } : current))}
+        onOpen={() => router.push({ pathname: '/vendor-panel', params: { path: photoModelPanelPath(modelFor.productId) } })} />}
       {confirming && <ConfirmSheet key={confirming.captureId} size={confirming.size} inferred={confirming.inferred} onConfirm={(facts) => {
         confirmedFor.current.set(confirming.captureId, facts);
         // P2.5: the confirm sheet's answers into the capture's recording (its run's recorder; none when not recorded).

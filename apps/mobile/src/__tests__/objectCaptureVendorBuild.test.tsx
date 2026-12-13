@@ -1,3 +1,4 @@
+import type * as ReactNativeModule from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
@@ -22,7 +23,24 @@ import { noteCaptureAiRoute, recordingStartOption, resetCaptureAiProbes } from '
  * start options and the guided keys it can show.
  */
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null) }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null),
+  useLocalSearchParams: () => ({}), useFocusEffect: jest.fn() }));
+jest.mock('expo-image', () => {
+  const { View } = jest.requireActual<typeof ReactNativeModule>('react-native');
+  return { Image: (props: Record<string, unknown>) => <View {...props} /> };
+});
+jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn(), PATCH: jest.fn() }, useMe: jest.fn() }));
+jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.fn(async () => undefined) } }));
+// OC-15 P2 C4: one product with its listed size (metres); the preflight finds no run.
+const mockProduct = { id: '7d1c9a52-1111-4a2b-8c3d-0e1f2a3b4c5d', name: 'Koltuk', kind: 'OBJECT', thumbnailUrl: null, asset: null, width: 0.8, depth: 0.7, height: 0.9 };
+jest.mock('../objectCapture/products.api', () => ({
+  useScanProducts: () => ({ data: { pages: [{ items: [mockProduct], page: 1, pageSize: 30, total: 1 }] }, isPending: false, isError: false, hasNextPage: false }),
+}));
+jest.mock('../objectCapture/photoModel.api', () => ({
+  ...jest.requireActual<object>('../objectCapture/photoModel.api'),
+  getPhotoModelRun: jest.fn(async () => ({ kind: 'ok', value: { run: null, canStart: true } })),
+  getPhotoSet: jest.fn(async () => ({ kind: 'ok', value: null })),
+}));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 let mockConsent: { state: string; userId: string | undefined; text: unknown; blocked?: boolean } = { state: 'granted', userId: 'vendor-user-1', text: null };
 const mockConsentCalls: unknown[] = [];
@@ -165,16 +183,20 @@ describe('§8.3 the vendor build start', () => {
   const wrap = () => render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>
     <GuidedCaptureScreen /></SafeAreaProvider>);
 
-  it('the screen: native start options with templateNone and "both", no diagnostics or record, a controller without AI', async () => {
+  it('the screen: native start options with templateNone and "both", the product and its size, no diagnostics or record, a controller without AI', async () => {
     setFlags(false, true);
     mockPhotoReleased = true;
     const mod = nativeModule();
     jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
     const screen = await wrap();
+    // OC-15 P2 §2: no form before the product; its listed size fills the form.
+    expect(screen.queryByTestId('guided-start')).toBeNull();
+    await fireEvent.press(screen.getByTestId(`guided-product-${mockProduct.id}`));
     await fireEvent.press(screen.getByTestId('guided-start'));
     await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
     expect(mod.startProductDepthCapture).toHaveBeenCalledTimes(1);
-    expect(mod.startProductDepthCapture.mock.calls[0]![2]).toEqual({ ...form, templateNone: true, captureMode: 'both' });
+    expect(mod.startProductDepthCapture.mock.calls[0]![2]).toEqual({ ...form, declared: { width: 0.8, depth: 0.7, height: 0.9 }, templateNone: true, captureMode: 'both',
+      productId: mockProduct.id });
     const [start, deps] = jest.mocked(GuidedController).mock.calls[0]! as unknown as [Record<string, unknown>, Record<string, unknown>];
     expect(start).toMatchObject({ templateNone: true, captureMode: 'both', templateConfirmed: false });
     for (const key of ['aiImage', 'recognise', 'guideAi']) expect(deps).not.toHaveProperty(key);
@@ -192,6 +214,7 @@ describe('§8.3 the vendor build start', () => {
       const mod = { ...nativeModule(files), ...files };
       jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
       const screen = await wrap();
+      if (photo && !depth) await fireEvent.press(screen.getByTestId(`guided-product-${mockProduct.id}`));
       await fireEvent.press(screen.getByTestId('guided-start'));
       await waitFor(() => expect(screen.getByTestId('guided-result')).toBeTruthy());
       if (depth) {
@@ -332,7 +355,10 @@ describe('C2 §3.3 the consent on the guided screen', () => {
  * §8.4: the keys the vendor build can show, for the owner to read before `PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED` turns
  * true. The spec's list, plus what the review found beyond it: the "both" mode's turn lines (`guidedController.ts`
  * turnLine), the dial, the finishing line, the screen's form and draft keys, and the consent keys the screen uses (the
- * card's labels, R19 and "İzin ver"). Prefixes under `objectCapture`, matched against tr.json, sorted.
+ * card's labels, R19 and "İzin ver"). OC-15 P2 C4/C5/C7: the vendor title, hint and form note (R1, R2, R5 replace the test
+ * build's), the product step (R3, R4 and the reused picker keys), the review grid (R6-R11), the result (R12-R14), the
+ * pending row (R15), the lines (R16-R18, R20), the copied web sentences (`photoModel.*`), the append's lines and the
+ * resume's not-found line. Full keys, matched against tr.json, sorted. (`captureAdvice.slot.*` is shared and approved.)
  */
 const VENDOR_KEY_PREFIXES = [
   // §8.4
@@ -340,17 +366,27 @@ const VENDOR_KEY_PREFIXES = [
     'result.pausedStorage', 'errors', 'retry', 'drafts', 'resume', 'delete'],
   // beyond §8.4 (code review): "both" mode, dial, finishing
   ...['turn.bothLine', 'turn.missingStart', 'turn.lower', 'dial', 'finishing'],
-  // the screen's form and draft rows (until C4/C7 replace them)
-  ...['title', 'entryHint', 'formNote', 'size', 'width', 'depth', 'height', 'sizeInvalid', 'hint', 'start', 'draftRow', 'otherProduct'],
-].map((key) => `guided.${key}`).concat(['consent.checkbox', 'consent.grant', 'consent.decline', 'consent.draft', 'consent.needed', 'consent.rowGive']);
+  // the screen's form and draft rows
+  ...['width', 'depth', 'height', 'sizeInvalid', 'hint', 'start', 'draftRow', 'otherProduct'],
+  // OC-15 P2 §9 R1-R5
+  ...['vendorTitle', 'vendorEntryHint', 'pickProduct', 'sizeFromProduct', 'vendorFormNote', 'changeProduct'],
+].map((key) => `objectCapture.guided.${key}`).concat([
+  'consent.checkbox', 'consent.grant', 'consent.decline', 'consent.draft', 'consent.needed', 'consent.rowGive',
+  // OC-15 P2 §9 R6-R18, R20 and the copied web sentences
+  'review', 'result.open', 'result.keepGoing', 'result.refresh', 'pendingRow', 'pendingRowNoName', 'pendingOpen', 'errors.upload', 'errors.retryAt', 'errors.dayLimit', 'errors.sizeSave',
+  'photoModel',
+  // the product step (ScanScreen's picker keys), the replace warning's button, the grid's append and the resume's line
+  'flow.search', 'flow.loadedSearch', 'flow.noProducts', 'flow.select', 'flow.selectProduct', 'flow.loadMore', 'flow.continue',
+  'skeleton.appendFailed', 'skeleton.appendPaused', 'errors.notFound',
+].map((key) => `objectCapture.${key}`)).concat(['common.cancel', 'common.retry', 'panel.tools.newProduct']);
 const flatten = (node: unknown, prefix = ''): [string, string][] => typeof node === 'object' && node !== null
   ? Object.entries(node).flatMap(([key, value]) => flatten(value, prefix ? `${prefix}.${key}` : key))
   : [[prefix, String(node)]];
 const matches = (key: string, prefix: string) => key === prefix || key.startsWith(`${prefix}.`) || key.startsWith(`${prefix}_`);
 
 describe('§8.4 the keys reachable in the vendor build', () => {
-  const trKeys = flatten({ guided: tr.objectCapture.guided, consent: tr.objectCapture.consent });
-  const enKeys = new Map(flatten({ guided: en.objectCapture.guided, consent: en.objectCapture.consent }));
+  const trKeys = flatten(tr);
+  const enKeys = new Map(flatten(en));
   it('every prefix matches a key in tr and in en', () => {
     for (const prefix of VENDOR_KEY_PREFIXES) {
       expect([prefix, trKeys.some(([key]) => matches(key, prefix))]).toEqual([prefix, true]);
@@ -359,7 +395,7 @@ describe('§8.4 the keys reachable in the vendor build', () => {
   });
   it('generates the list (key, tr, en)', () => {
     const reachable = trKeys.filter(([key]) => VENDOR_KEY_PREFIXES.some((prefix) => matches(key, prefix)))
-      .map(([key, text]) => ({ key: `objectCapture.${key}`, tr: text, en: enKeys.get(key) ?? null }))
+      .map(([key, text]) => ({ key, tr: text, en: enKeys.get(key) ?? null }))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     for (const row of reachable) expect(row.en).not.toBeNull();
     expect({ count: reachable.length, keys: reachable }).toMatchSnapshot();

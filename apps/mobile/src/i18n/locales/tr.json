@@ -2637,6 +2637,78 @@
     }
   },
   "objectCapture": {
+    "pendingOpen": "Aç",
+    "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
+    "review": {
+      "prepareFailed": "Fotoğraflar hazırlanamadı ({{code}}); hiçbir şey gönderilmedi.",
+      "count": "{{count}} / 12 fotoğraf seçildi",
+      "needMore": "En az 3 fotoğraf seç.",
+      "tooMany": "En çok 12 fotoğraf seçebilirsin.",
+      "needSlot": "Seçtiğin her fotoğrafın görünümünü işaretle.",
+      "title": "Yüklenecek fotoğrafları seç",
+      "intro": "En çok 12 fotoğraf seç ve her birinin görünümünü işaretle. Ön, bir çapraz ve yan gerekli.",
+      "sendNote": "“Yükle”ye dokunduğunda seçtiğin fotoğraflar 3B model için gönderilir.",
+      "unused": "Kullanma",
+      "more": "Bir fotoğraf daha çek",
+      "upload": "Yükle"
+    },
+    "result": {
+      "open": "Modeli incele ve kabul et",
+      "keepGoing": "Uygulamayı kapatabilirsin; hazırlık devam eder.",
+      "refresh": "Yenile"
+    },
+    "pendingRow": "{{product}}: çekim bitti, fotoğraflar yüklenmedi",
+    "photoModel": {
+      "startFailed": "Model başlatılamadı ({{code}}). Tekrar dene.",
+      "setGone": "Fotoğraflar artık sunucuda yok; yeniden yükle.",
+      "run": {
+        "step": {
+          "PREPARING": "Fotoğrafların hazırlanıyor.",
+          "DRAFTING": "Ürünün parçaları ve ölçüleri çıkarılıyor.",
+          "BUILDING": "Model kuruluyor ve kontrol ediliyor.",
+          "RENDERING": "Modelin görüntüleri hazırlanıyor."
+        },
+        "READY": "Modelin hazır.",
+        "FAILED": "Model hazırlanamadı.",
+        "CANCELLED": "Model çalışması iptal edildi.",
+        "EXPIRED": "Model çalışmasının süresi doldu.",
+        "WAITING_ANSWER": "Devam etmek için bir sorunun cevaplanması gerekiyor.",
+        "WAITING_BUDGET": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
+        "inReview": "Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.",
+        "reason": {
+          "CANCELLED_BY_VENDOR": "Çalışma mağazan tarafından iptal edildi.",
+          "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",
+          "PHOTOS_GONE": "Fotoğrafların saklama süresi dolduğu için çalışma sona erdi. Fotoğrafları yeniden yükle.",
+          "CONSENT_WITHDRAWN": "Fotoğraf izni geri çekildiği için çalışma sona erdi.",
+          "PRODUCT_GONE": "Ürün silindiği için çalışma sona erdi.",
+          "ENDED_BY_TEAM": "Çalışmayı ekibimiz sonlandırdı. Ayrıntı için ekibimize başvur.",
+          "NOT_READY": "Fotoğraflar veya ölçüler model için hazır değildi. Fotoğrafları ve ölçüleri kontrol edip yeniden dene.",
+          "PHOTOS_UNREADABLE": "Fotoğraflar okunamadı. Fotoğrafları yeniden yükle.",
+          "PHOTOS_CHANGED": "Çalışma sırasında fotoğraflar değişti. Yeniden dene.",
+          "COULD_NOT_BUILD": "Bu fotoğraflardan model kurulamadı. Daha net fotoğraflarla yeniden dene.",
+          "COULD_NOT_RENDER": "Modelin görüntüleri hazırlanamadı. Yeniden dene.",
+          "PRODUCT_LIMIT": "Bu ürün için model hazırlama sınırına ulaşıldı. Devam etmek için ekibimize başvur.",
+          "SERVICE_UNAVAILABLE": "Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden dene.",
+          "INTERNAL": "Bizden kaynaklanan bir sorun oluştu. Yeniden dene; sorun sürerse ekibimize başvur.",
+          "MODEL_APPROVED": "Kabul ettiğin model ekibimizce onaylandı ve ürününde duruyor. Çalışma bununla sona erdi; çalışmanın görüntüleri, dosyaları ve fotoğrafların silinir.",
+          "MODEL_TURNED_DOWN": "Kabul ettiğin model reddedildi ve yayımlanmayacak. Ret ekibimizden, otomatik dosya kontrollerinden ya da fotoğrafların veya iznin artık geçerli olmamasından gelmiş olabilir.",
+          "MODEL_NOT_PROCESSED": "Kabul ettiğin model işlenemedi; ekibimizin incelemesine ulaşmadı.",
+          "MODEL_TURNED_DOWN_BY_TEAM": "Kabul ettiğin model ekibimiz tarafından reddedildi ve yayımlanmayacak.",
+          "MODEL_TURNED_DOWN_BY_CHECKS": "Kabul ettiğin model otomatik dosya kontrollerinden geçemedi ve yayımlanmayacak.",
+          "MODEL_TURNED_DOWN_CONSENT_GONE": "Kabul ettiğin model, fotoğrafları ya da kullanım izni artık geçerli olmadığı için kendiliğinden reddedildi ve yayımlanmayacak.",
+          "unknown": "Çalışma tamamlanamadı. Yeniden dene; sorun sürerse ekibimize başvur."
+        }
+      },
+      "slots": {
+        "replaceWarnRun": "Fotoğrafları değiştirirsen bu fotoğraflardan hazırlanan model çalışması sona erer; görüntüleri ve model dosyası silinir. Devam etmek istiyor musun?",
+        "uploadingUnknown": "Fotoğraflar yükleniyor.",
+        "uploaded": "Fotoğraflar yüklendi.",
+        "reason": {
+          "missing": "Eksik görünüm: {{slots}}."
+        }
+      },
+      "closed": "Bu özellik mağazan için henüz açık değil."
+    },
     "skeleton": {
       "steps": { "measured": "Ölçüldü", "parts": "Parçalar çıkarıldı", "material": "Malzeme", "check": "Kontrol" },
       "stepState": { "done": "tamam", "current": "sürüyor", "waiting": "bekliyor", "failed": "olmadı" },
@@ -2678,6 +2750,12 @@
       }
     },
     "guided": {
+      "changeProduct": "Ürünü değiştir",
+      "vendorTitle": "Ürünü çek, 3B modelini oluştur",
+      "vendorEntryHint": "Ürününü telefonla çek; fotoğraflardan 3B modelini hazırlayalım.",
+      "pickProduct": "Hangi ürünü çekiyorsun?",
+      "sizeFromProduct": "Ölçüler üründen geldi. Yanlışsa düzelt; ürünün ölçüleri de güncellenir.",
+      "vendorFormNote": "Ürünün etrafında dolaşabilir ya da ürünü çevirebilirsin. Bitirince yüklenecek fotoğrafları sen seçersin.",
       "title": "Ölçülü çekim (test)",
       "entryHint": "LiDAR ile yönlendirmeli ürün çekimi. Yalnızca test ortamında.",
       "templates": {
@@ -2931,6 +3009,10 @@
       "detectionRetry": "Nesne algılanamadı. Yeniden ortala, masa veya zeminin bir kısmını kadrajda tut ve tekrar dene."
     },
     "errors": {
+      "upload": "Fotoğraflar yüklenemedi ({{code}}). Tekrar dene.",
+      "retryAt": "Önceki çalışma bitiyor; saat {{time}} sonrasında yeniden dene.",
+      "dayLimit": "Bugünlük model hakkı doldu; yarın yeniden dene.",
+      "sizeSave": "Ölçüler üründe kaydedilemedi. Tekrar dene.",
       "unsupported": "Bu cihazda nesne taraması kullanılamıyor.",
       "cameraDenied": "Ürün taramak için Ayarlar’dan kamera erişimine izin ver.",
       "storageFull": "Başlamadan önce telefonunda en az 1,5 GB yer aç.",

@@ -189,6 +189,8 @@ export function useObjectCaptureConsent({ purpose = 'scanFrames' }: { purpose?: 
   decline(): Promise<void>;
   undecline(): Promise<void>;
   blocked: boolean;
+  /** OC-15 P2 §14.5: the account's `objectCaptureConsent.grantable` (the text is released); false while unknown. */
+  grantable: boolean;
 } {
   const { i18n } = useTranslation();
   const me = useMe();
@@ -226,6 +228,6 @@ export function useObjectCaptureConsent({ purpose = 'scanFrames' }: { purpose?: 
     await queryClient.invalidateQueries({ queryKey: ['me'] }).catch(() => {});
   }, [userId]);
   return { state, text, userId, grant: objectCaptureGrantKnowledge(me.data, purpose), give, decline, undecline,
-    blocked: objectCaptureConsentBlocked(me.data, !!text, purpose),
+    blocked: objectCaptureConsentBlocked(me.data, !!text, purpose), grantable: me.data?.objectCaptureConsent?.grantable === true,
     request: userId && granted ? { userId, consentVersion: granted.textVersion, grantedAt: granted.grantedAt } : null };
 }

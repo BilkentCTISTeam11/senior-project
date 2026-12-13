@@ -1,0 +1,75 @@
+import { Image } from 'expo-image';
+import type { TFunction } from 'i18next';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Text } from 'react-native';
+import i18n from '../i18n';
+import { useSession } from '../auth/session';
+import { colors, spacing } from '../theme';
+import { Button, Card } from '../ui';
+import { MAX_FONT_SCALE } from '../ui/fontScale';
+import { newestRenderUrl, type PhotoModelRun } from './photoModel.api';
+
+/** The panel page where the vendor reviews and accepts the model (web `router.tsx`; every accept needs the size tick). */
+export const photoModelPanelPath = (productId: string): string => `/vendor/products/${encodeURIComponent(productId)}/photo-model`;
+
+const RENDER_PX = 240;
+
+/** The run's reason line: its own sentence when this build has one, else the unknown one; null without a reason. */
+function reasonLine(run: PhotoModelRun, t: TFunction): string | null {
+  if (!run.reason) return null;
+  const key = `objectCapture.photoModel.run.reason.${run.reason}`;
+  return i18n.exists(key) ? t(key) : t('objectCapture.photoModel.run.reason.unknown');
+}
+
+/**
+ * OC-15 P2 §6.3: what the vendor reads of a run, as lines: the model in review first (it stops every change); a working
+ * run its step (PREPARING until the server names one); WAITING_BUDGET, WAITING_ANSWER, READY its status; an ended run
+ * its status and its reason. ACCEPTED reads as in review (the copy is on its way to the team).
+ */
+export function photoModelRunLines(run: PhotoModelRun | null, t: TFunction): string[] {
+  if (!run) return [];
+  if (run.inReview || run.status === 'ACCEPTED') return [t('objectCapture.photoModel.run.inReview')];
+  if (run.status === 'WORKING') return [t(`objectCapture.photoModel.run.step.${run.step ?? 'PREPARING'}`)];
+  const status = t(`objectCapture.photoModel.run.${run.status}`);
+  if (run.status === 'FAILED' || run.status === 'CANCELLED' || run.status === 'EXPIRED') {
+    const reason = reasonLine(run, t);
+    return reason ? [status, reason] : [status];
+  }
+  return [status];
+}
+
+/** READY or WAITING_ANSWER (and not in review): the render and the hand-off to the panel page (§6.4, §6.5). */
+export const photoModelHandOff = (run: PhotoModelRun | null): boolean =>
+  !!run && !run.inReview && (run.status === 'READY' || run.status === 'WAITING_ANSWER');
+
+/**
+ * OC-15 P2 §6.3-6.5: the result section. The run's lines; after 15 minutes of work the keep-going line and "Yenile";
+ * READY/WAITING_ANSWER: the newest version's front render (the API's route, with the session's token as an Authorization
+ * header, kept in memory only) and "Modeli incele ve kabul et", which opens the panel page (the accept always happens
+ * there: §1, SIZE_UNCHECKED).
+ */
+export function PhotoModelResult({ run, timedOut, onRefresh, onOpen }: {
+  run: PhotoModelRun | null; timedOut: boolean; onRefresh: () => void; onOpen: () => void;
+}) {
+  const { t } = useTranslation();
+  const handOff = photoModelHandOff(run);
+  const render = handOff ? newestRenderUrl(run) : null;
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    if (!render) return;
+    let live = true;
+    void Promise.resolve(useSession.getState().getValidAccessToken()).then((value) => { if (live) setToken(value ?? null); }, () => undefined);
+    return () => { live = false; };
+  }, [render]);
+  return <Card testID="photo-model-result" style={{ gap: spacing[3] }}>
+    {photoModelRunLines(run, t).map((line) => <Text key={line} testID="photo-model-line" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{line}</Text>)}
+    {timedOut && <>
+      <Text testID="photo-model-keep-going" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.result.keepGoing')}</Text>
+      <Button testID="photo-model-refresh" variant="secondary" accessibilityLabel={t('objectCapture.result.refresh')} onPress={onRefresh}>{t('objectCapture.result.refresh')}</Button>
+    </>}
+    {render && token && <Image testID="photo-model-render" source={{ uri: render, headers: { Authorization: `Bearer ${token}` } }} cachePolicy="memory"
+      contentFit="contain" accessible={false} style={{ width: RENDER_PX, height: RENDER_PX, alignSelf: 'center' }} />}
+    {handOff && <Button testID="photo-model-open" accessibilityLabel={t('objectCapture.result.open')} onPress={onOpen}>{t('objectCapture.result.open')}</Button>}
+  </Card>;
+}

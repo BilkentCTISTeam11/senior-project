@@ -2645,6 +2645,78 @@
     }
   },
   "objectCapture": {
+    "pendingOpen": "Open",
+    "pendingRowNoName": "Capture finished, photos not uploaded",
+    "review": {
+      "prepareFailed": "The photos could not be prepared ({{code}}); nothing was sent.",
+      "count": "{{count}} / 12 photos chosen",
+      "needMore": "Choose at least 3 photos.",
+      "tooMany": "You can choose at most 12 photos.",
+      "needSlot": "Mark the view of every photo you chose.",
+      "title": "Choose the photos to upload",
+      "intro": "Choose up to 12 photos and mark each one's view. A front, a diagonal and a side are required.",
+      "sendNote": "When you tap “Upload”, the photos you chose are sent to build the 3D model.",
+      "unused": "Don't use",
+      "more": "Take one more photo",
+      "upload": "Upload"
+    },
+    "result": {
+      "open": "Review and accept the model",
+      "keepGoing": "You can close the app; the work goes on.",
+      "refresh": "Refresh"
+    },
+    "pendingRow": "{{product}}: capture finished, photos not uploaded",
+    "photoModel": {
+      "startFailed": "The model could not be started ({{code}}). Try again.",
+      "setGone": "The photos are no longer on the server; upload them again.",
+      "run": {
+        "step": {
+          "PREPARING": "Your photos are being prepared.",
+          "DRAFTING": "The product's parts and sizes are being worked out.",
+          "BUILDING": "The model is being built and checked.",
+          "RENDERING": "The model's images are being made."
+        },
+        "READY": "Your model is ready.",
+        "FAILED": "The model could not be built.",
+        "CANCELLED": "The model run was cancelled.",
+        "EXPIRED": "The model run has expired.",
+        "WAITING_ANSWER": "A question has to be answered before the run can go on.",
+        "WAITING_BUDGET": "The model run is waiting right now. It goes on by itself.",
+        "inReview": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",
+        "reason": {
+          "CANCELLED_BY_VENDOR": "The run was cancelled by your store.",
+          "PHOTOS_REPLACED": "The run ended because the photos were replaced.",
+          "PHOTOS_GONE": "The run ended because the photos' keeping time was over. Upload the photos again.",
+          "CONSENT_WITHDRAWN": "The run ended because the consent for the photos was withdrawn.",
+          "PRODUCT_GONE": "The run ended because the product was deleted.",
+          "ENDED_BY_TEAM": "Our team ended the run. Ask our team for details.",
+          "NOT_READY": "The photos or the size were not ready for a model. Check the photos and the size and try again.",
+          "PHOTOS_UNREADABLE": "The photos could not be read. Upload the photos again.",
+          "PHOTOS_CHANGED": "The photos changed during the run. Try again.",
+          "COULD_NOT_BUILD": "A model could not be built from these photos. Try again with clearer photos.",
+          "COULD_NOT_RENDER": "The model's images could not be made. Try again.",
+          "PRODUCT_LIMIT": "The limit of model builds for this product is reached. Ask our team to go on.",
+          "SERVICE_UNAVAILABLE": "The model building service cannot be reached right now. Try again later.",
+          "INTERNAL": "Something went wrong on our side. Try again; if it happens again, ask our team.",
+          "MODEL_APPROVED": "Our team approved the model you accepted; it stays with your product. The run ended with it; the run's images, files and your photos are deleted.",
+          "MODEL_TURNED_DOWN": "The model you accepted was turned down and will not be published. It may have been turned down by our team, by the automatic file checks, or because the photos or the consent are no longer valid.",
+          "MODEL_NOT_PROCESSED": "The model you accepted could not be processed; it did not reach our team's review.",
+          "MODEL_TURNED_DOWN_BY_TEAM": "Our team turned down the model you accepted; it will not be published.",
+          "MODEL_TURNED_DOWN_BY_CHECKS": "The model you accepted did not pass the automatic file checks; it will not be published.",
+          "MODEL_TURNED_DOWN_CONSENT_GONE": "The model you accepted was turned down automatically because its photos or the consent to use them are no longer valid; it will not be published.",
+          "unknown": "The run could not be finished. Try again; if it happens again, ask our team."
+        }
+      },
+      "slots": {
+        "replaceWarnRun": "If you replace the photos, the model run made from them ends; its images and model file are deleted. Do you want to go on?",
+        "uploadingUnknown": "Uploading photos.",
+        "uploaded": "The photos were uploaded.",
+        "reason": {
+          "missing": "Missing view: {{slots}}."
+        }
+      },
+      "closed": "This feature is not open for your store yet."
+    },
     "skeleton": {
       "steps": { "measured": "Measured", "parts": "Parts found", "material": "Materials", "check": "Check" },
       "stepState": { "done": "done", "current": "in progress", "waiting": "waiting", "failed": "failed" },
@@ -2686,6 +2758,12 @@
       }
     },
     "guided": {
+      "changeProduct": "Change product",
+      "vendorTitle": "Shoot your product, get its 3D model",
+      "vendorEntryHint": "Shoot your product with the phone; we build its 3D model from the photos.",
+      "pickProduct": "Which product are you shooting?",
+      "sizeFromProduct": "The size comes from your product. If it is wrong, fix it; the product's size is updated too.",
+      "vendorFormNote": "You can walk around the product or turn it. When you finish, you choose the photos to upload.",
       "title": "Measured capture (test)",
       "entryHint": "Guided product capture with LiDAR. Test stack only.",
       "templates": {
@@ -2939,6 +3017,10 @@
       "detectionRetry": "Detection could not lock onto the object. Re-center it, keep some table or floor visible, and try again."
     },
     "errors": {
+      "upload": "The photos could not be uploaded ({{code}}). Try again.",
+      "retryAt": "The previous run is ending; try again after {{time}}.",
+      "dayLimit": "Today's model runs are used up; try again tomorrow.",
+      "sizeSave": "The size could not be saved on the product. Try again.",
       "unsupported": "Object capture is not available on this device.",
       "cameraDenied": "Allow camera access in Settings to scan a product.",
       "storageFull": "Free at least 1.5 GB on your phone before starting.",

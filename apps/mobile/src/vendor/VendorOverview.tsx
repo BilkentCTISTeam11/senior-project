@@ -8,7 +8,7 @@ import { AppBar, Button, Card, ListGroup, ListRow, Screen, Spinner } from '../ui
 import { useVendorMe } from './vendor.api';
 import { getObjectCaptureSupport } from '../objectCapture/objectCapture';
 import { canScanVendorProduct } from '../objectCapture/model';
-import { guidedEntryShown } from '../objectCapture/depthCapture';
+import { guidedCaptureBuild, guidedEntryShown } from '../objectCapture/depthCapture';
 
 export function VendorOverview() {
   const { t, i18n } = useTranslation();
@@ -41,9 +41,10 @@ export function VendorOverview() {
         {/* OC-12 S4R-5 / OC-15 P2 §8.2: the guided capture's own entry, for an approved vendor in the test build, or in the
             vendor build once its sentences are read (rule 29). */}
         {guidedEntryShown(v.status) && <Card style={{ gap: spacing[3] }}>
-          <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('objectCapture.guided.entryHint')}</Text>
-          <Button variant="secondary" testID="guided-capture-entry" accessibilityLabel={t('objectCapture.guided.title')}
-            onPress={() => router.push('/vendor-scan/guided')}>{t('objectCapture.guided.title')}</Button>
+          {/* OC-15 P2 §9: the vendor build's own title and hint (R1, R2). */}
+          <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t(guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorEntryHint' : 'objectCapture.guided.entryHint')}</Text>
+          <Button variant="secondary" testID="guided-capture-entry" accessibilityLabel={t(guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')}
+            onPress={() => router.push('/vendor-scan/guided')}>{t(guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')}</Button>
         </Card>}
         <Card style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('vendorOverview.home.activeListings')}</Text>
