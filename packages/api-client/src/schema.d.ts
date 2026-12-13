@@ -4036,6 +4036,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home-designs/{id}/furniture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The placed products of the set’s member designs, for the furniture layout plan (PRO-V1-3)
+         * @description Every placed live room of the set’s home that has a member design, all levels: its items with room-frame position, yaw and product size, plus product name, variant and vendor from the same catalogue as the cost sheet. Position, yaw and skips are those of the contents boxes (door/window products, ceiling items, footprints under 10 cm and items outside the room are left out); surface guests are left out; the size is not clamped to the ceiling. Items whose product is no longer in the catalogue are counted in `skipped.unknownProduct`. Owner only; a foreign set is 404.
+         */
+        get: operations["HomeDesignsController_furniture_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home-designs/{id}/members/{roomId}": {
         parameters: {
             query?: never;
@@ -9557,6 +9577,47 @@ export interface components {
             vendors: {
                 [key: string]: unknown;
             }[];
+        };
+        HomeDesignFurnitureItemResponse: {
+            /** @description Depth (local z), metres */
+            d: number;
+            /** @description Height, metres */
+            h: number;
+            itemId: string;
+            /** @description Product name as the cost sheet names it */
+            name: string;
+            /** Format: uuid */
+            productId: string;
+            /** @description Yaw about +Y, radians (a WALL item faces into the room); the model’s front is +Z */
+            r: number;
+            /**
+             * Format: uuid
+             * @description The item’s home space (room)
+             */
+            spaceId: string;
+            variantId: string | null;
+            /** @description null without a variant or when the variant is no longer in the catalogue */
+            variantName: string | null;
+            /** @description Vendor company name; null for a configurable template */
+            vendorName: string | null;
+            /** @description Width (local x), metres, the product size (not clamped to the ceiling) */
+            w: number;
+            /** @description Footprint centre x, room frame, metres */
+            x: number;
+            /** @description Bottom, metres above the room floor */
+            y: number;
+            /** @description Footprint centre z, room frame, metres */
+            z: number;
+        };
+        HomeDesignFurnitureResponse: {
+            /** Format: uuid */
+            homeDesignId: string;
+            items: components["schemas"]["HomeDesignFurnitureItemResponse"][];
+            skipped: components["schemas"]["HomeDesignFurnitureSkippedResponse"];
+        };
+        HomeDesignFurnitureSkippedResponse: {
+            /** @description Items whose product is no longer in the catalogue (not drawn) */
+            unknownProduct: number;
         };
         HomeDesignKeptResponse: {
             /** @description Per-wall baseboard overrides with their own style (baseboard op) */
@@ -20513,6 +20574,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_furniture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignFurnitureResponse"];
                 };
             };
             404: {

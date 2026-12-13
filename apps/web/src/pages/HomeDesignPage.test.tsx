@@ -12,12 +12,12 @@ import { testI18n } from '../test-i18n';
 import { HomeDesignPage } from './HomeDesignPage';
 
 type Call = { path: string; method?: string };
-const state = vi.hoisted(() => ({ supported: true, api: undefined as unknown as (path: string, options?: { method?: string }) => Promise<unknown> }));
+const state = vi.hoisted(() => ({ supported: true, furniture: true, api: undefined as unknown as (path: string, options?: { method?: string }) => Promise<unknown> }));
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   api: (path: string, options?: { method?: string }) => state.api(path, options),
 }));
-vi.mock('../api/capabilities', () => ({ useServerCapability: () => ({ supported: state.supported, pending: false }) }));
+vi.mock('../api/capabilities', () => ({ useServerCapability: (key: string) => ({ supported: key === 'home-design-furniture@1' ? state.supported && state.furniture : state.supported, pending: false }) }));
 vi.mock('../rooms/HomeOverview', () => ({
   default: ({ state: stage, onStateChange, contents }: { state: { stage: string; levelId: string | null }; onStateChange: (s: unknown) => void; contents?: { levelId?: string } | null }) => (
     <div data-testid="overview" data-stage={stage.stage} data-level={stage.levelId ?? ''} data-contents={contents?.levelId ?? ''}>
@@ -65,6 +65,7 @@ beforeEach(() => {
   calls = [];
   ensureError = undefined;
   state.supported = true;
+  state.furniture = true;
   state.api = async (path, options) => {
     calls.push({ path, method: options?.method });
     if (path === '/homes/h1') return home();
@@ -111,6 +112,27 @@ describe('HomeDesignPage', () => {
     expect(calls.map((c) => c.path)).toContain('/home-designs/set1/contents?levelId=l1');
     expect(calls.some((c) => c.path.startsWith('/homes/h1/contents'))).toBe(false);
     expect(q(element, 'overview')?.getAttribute('data-contents')).toBe('l1');
+    done();
+  });
+
+  it('PRO-V1-3: "Mobilya planı" opens the plan export dialog for this set and fetches the set furniture only on download', async () => {
+    const { element, done } = await mountPage();
+    await flush();
+    const open = q(element, 'home-design-furniture-plan');
+    expect(text(open)).toBe('Mobilya planı');
+    await click(open);
+    await flush();
+    expect(text(element.querySelector('#plan-export-title'))).toBe('Mobilya planını dışa aktar');
+    expect(calls.some((c) => c.path.includes('/furniture'))).toBe(false);
+    done();
+  });
+
+  it('PRO-V1-3: no "Mobilya planı" button when the server does not publish home-design-furniture@1', async () => {
+    state.furniture = false;
+    const { element, done } = await mountPage();
+    await flush();
+    expect(q(element, 'home-design-title')?.textContent).toBe('Yaz');
+    expect(q(element, 'home-design-furniture-plan')).toBeNull();
     done();
   });
 

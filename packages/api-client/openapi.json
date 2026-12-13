@@ -10224,6 +10224,126 @@
         ],
         "type": "object"
       },
+      "HomeDesignFurnitureItemResponse": {
+        "properties": {
+          "d": {
+            "description": "Depth (local z), metres",
+            "type": "number"
+          },
+          "h": {
+            "description": "Height, metres",
+            "type": "number"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Product name as the cost sheet names it",
+            "type": "string"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "r": {
+            "description": "Yaw about +Y, radians (a WALL item faces into the room); the model’s front is +Z",
+            "type": "number"
+          },
+          "spaceId": {
+            "description": "The item’s home space (room)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantName": {
+            "description": "null without a variant or when the variant is no longer in the catalogue",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendorName": {
+            "description": "Vendor company name; null for a configurable template",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "w": {
+            "description": "Width (local x), metres, the product size (not clamped to the ceiling)",
+            "type": "number"
+          },
+          "x": {
+            "description": "Footprint centre x, room frame, metres",
+            "type": "number"
+          },
+          "y": {
+            "description": "Bottom, metres above the room floor",
+            "type": "number"
+          },
+          "z": {
+            "description": "Footprint centre z, room frame, metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "spaceId",
+          "itemId",
+          "productId",
+          "variantId",
+          "name",
+          "variantName",
+          "vendorName",
+          "x",
+          "y",
+          "z",
+          "w",
+          "d",
+          "h",
+          "r"
+        ],
+        "type": "object"
+      },
+      "HomeDesignFurnitureResponse": {
+        "properties": {
+          "homeDesignId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignFurnitureItemResponse"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "$ref": "#/components/schemas/HomeDesignFurnitureSkippedResponse"
+          }
+        },
+        "required": [
+          "homeDesignId",
+          "items",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "HomeDesignFurnitureSkippedResponse": {
+        "properties": {
+          "unknownProduct": {
+            "description": "Items whose product is no longer in the catalogue (not drawn)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "unknownProduct"
+        ],
+        "type": "object"
+      },
       "HomeDesignKeptResponse": {
         "properties": {
           "baseboardOverrides": {
@@ -35858,6 +35978,53 @@
           }
         ],
         "summary": "The cost of the set’s member designs, per room and together",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
+    "/api/v1/home-designs/{id}/furniture": {
+      "get": {
+        "description": "Every placed live room of the set’s home that has a member design, all levels: its items with room-frame position, yaw and product size, plus product name, variant and vendor from the same catalogue as the cost sheet. Position, yaw and skips are those of the contents boxes (door/window products, ceiling items, footprints under 10 cm and items outside the room are left out); surface guests are left out; the size is not clamped to the ceiling. Items whose product is no longer in the catalogue are counted in `skipped.unknownProduct`. Owner only; a foreign set is 404.",
+        "operationId": "HomeDesignsController_furniture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignFurnitureResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The placed products of the set’s member designs, for the furniture layout plan (PRO-V1-3)",
         "tags": [
           "home-designs"
         ]

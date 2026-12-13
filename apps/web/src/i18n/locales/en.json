@@ -10381,6 +10381,11 @@
         "kept": "Keeps its own finish ({{parts}})",
         "blocked": "Blocked: {{reason}}"
       }
+    },
+    "furniturePlan": {
+      "button": "Furniture plan",
+      "title": "Export the furniture plan",
+      "hint": "The products of this design are drawn from above as their outer box, numbered, with a legend (DXF)."
     }
   },
   "assistant": {

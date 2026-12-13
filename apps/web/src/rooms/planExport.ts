@@ -6,6 +6,7 @@ import {
   planDrawingToDxf,
   planDxfFileName,
   planZeroLevel,
+  type PlanFurnitureInput,
 } from '@keyif/scene-engine';
 import type { HomeDetail } from './homes.api';
 
@@ -82,14 +83,18 @@ export interface DxfFile {
   content: string;
 }
 
-/** One DXF per chosen level, every level drawn in the same frame (see `homePlanDrawing`). File names are made unique per level. */
-export function buildDxfFiles(home: HomeDetail, levelIds: readonly string[], zeroLevelId: string | null, outerWallThickness: number | null): DxfFile[] {
+/**
+ * One DXF per chosen level, every level drawn in the same frame (see `homePlanDrawing`). File names are made unique per level. With `furniture`
+ * (PRO-V1-3, a home design's placed products) each level carries its products and legend and the file is `<home>-<level>-mobilya.dxf`.
+ */
+export function buildDxfFiles(home: HomeDetail, levelIds: readonly string[], zeroLevelId: string | null, outerWallThickness: number | null, furniture?: PlanFurnitureInput): DxfFile[] {
   const used = new Set<string>();
   return levelIds.flatMap((levelId) => {
     const level = home.levels.find((l) => l.id === levelId);
     if (!level) return [];
-    const drawing = homePlanDrawing(home, levelId, { homeName: home.name, zeroLevelId, outerWallThickness });
+    const drawing = homePlanDrawing(home, levelId, { homeName: home.name, zeroLevelId, outerWallThickness, furniture });
     let name = planDxfFileName(home.name, level.name);
+    if (furniture) name = name.replace(/-rolove-taslak\.dxf$/, '-mobilya.dxf');
     if (used.has(name)) name = name.replace(/\.dxf$/, `-${used.size + 1}.dxf`);
     used.add(name);
     return [{ name, content: planDrawingToDxf(drawing) }];

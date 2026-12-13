@@ -8,6 +8,7 @@ import { Field } from '../components/ui/Field';
 import { toErrorText } from '../lib/errorText';
 import { handleHomeChanged, invalidateAfterHomeRename, updateHomePlanSettings, type HomeDetail } from './homes.api';
 import { PlanExportAck } from './PlanExportAck';
+import type { PlanFurnitureInput } from '@keyif/scene-engine';
 import { buildDxfFiles, defaultZeroLevel, downloadTextFiles, OUTER_WALL_MAX_M, OUTER_WALL_MIN_M, usePlanExportAck } from './planExport';
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   zeroLevelId: string | null;
   onZeroLevelChange: (levelId: string | null) => void;
   onClose: () => void;
+  /** PRO-V1-3: opened from a home design: its placed products, fetched fresh on each download and drawn with a legend. */
+  loadFurniture?: () => Promise<PlanFurnitureInput>;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -23,7 +26,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 const cmText = (m: number | null | undefined): string => (m == null ? '' : String(Math.round(m * 1000) / 10));
 
 /** P3-8c-1: the export dialog: levels, ±0,00, outer wall thickness, the acknowledgement and the DXF download. */
-export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose }: Props) {
+export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose, loadFurniture }: Props) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const acknowledged = usePlanExportAck();
@@ -83,7 +86,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
     try {
       // Every file is built before anything is written or downloaded, so the clicks below follow each other without work in between.
       const ids = choice === 'all' ? levels.map((l) => l.id) : [choice];
-      const files = buildDxfFiles(home, ids, zeroLevelId, metres);
+      const furniture = loadFurniture ? await loadFurniture() : undefined;
+      const files = buildDxfFiles(home, ids, zeroLevelId, metres, furniture);
       const stored = home.outerWallThickness ?? null;
       if (metres !== stored) {
         try {
@@ -112,7 +116,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
       ref={dialogRef}
     >
       <Card className="max-h-full w-full max-w-md overflow-y-auto rounded-[20px] bg-ink-50 p-5 shadow-xl">
-        <h2 id="plan-export-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{t('homes.export.title')}</h2>
+        <h2 id="plan-export-title" ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">{loadFurniture ? t('homeDesigns.furniturePlan.title') : t('homes.export.title')}</h2>
+        {loadFurniture && <p className="mt-1 text-sm text-ink-500">{t('homeDesigns.furniturePlan.hint')}</p>}
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('homes.export.levels')}</span>

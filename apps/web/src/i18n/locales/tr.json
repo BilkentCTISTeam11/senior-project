@@ -10373,6 +10373,11 @@
         "kept": "Kendi kaplamasını korur ({{parts}})",
         "blocked": "Engelli: {{reason}}"
       }
+    },
+    "furniturePlan": {
+      "button": "Mobilya planı",
+      "title": "Mobilya planını dışa aktar",
+      "hint": "Bu tasarımdaki ürünler üstten dış ölçü kutusuyla, numaralı ve lejantlı çizilir (DXF)."
     }
   },
   "assistant": {
