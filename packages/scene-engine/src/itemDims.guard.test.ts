@@ -199,6 +199,7 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/sheets/MatchSurfaceSection.tsx", "const p = products[c.productId]!;", "P3: candidate name, thumbnail and size shown on the row (display)"],
   ["apps/web/src/editor/usePendingPlacements.ts", "const product = byId.get(item.productId);", "P3/B1: the hand-off reads the product's placeability and, for an unkeyed chip, its quota decision (not dims)"],
   ["apps/api/src/config-lines/config-lines.service.ts", "const key = `${templates.get(productId)!.lineId}:${kind}`;", "template line of a shared config (CV3-01b-2 review S4)"],
+  ["apps/api/src/home-designs/home-designs.furniture.ts", "const p = priced.get(item.productId);", "name, variant and vendor of the furniture plan legend; the size comes from itemDims (PRO-V1-3)"],
   ["apps/api/src/messaging/design-snapshot.ts", "currency: (lines[0] ? priced.get(lines[0].productId)?.currency : undefined) ?? cost.currency,", "currency"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "(ownLines[0] ? byProduct.get(ownLines[0].productId)?.currency : undefined) ?? snapshot?.currency;", "currency and product name"],
   ["apps/api/src/messaging/vendor-inbox.service.ts", "const product = byProduct.get(l.productId);", "currency and product name"],
