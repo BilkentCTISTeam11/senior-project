@@ -210,7 +210,7 @@ describe('S7-03 DesignBakesService', () => {
 
   it('S9: new bake objects get a one-day cache header, not a year immutable (deleted bakes leave the edge cache)', async () => {
     const webp = await makeWebp(64, 64);
-    const put = vi.fn(async (key: string) => `https://cdn.example/${key}`);
+    const put = vi.fn(async (key: string, _body: Buffer, _type: string, _cacheControl?: string) => `https://cdn.example/${key}`);
     const prisma = {
       design: { findFirst: vi.fn(async () => ({ id: 'd1' })) },
       $transaction: vi.fn(async () => ({ row: makeBakeRow('b-new', 'd1', SIG_A), keysToDelete: [] })),

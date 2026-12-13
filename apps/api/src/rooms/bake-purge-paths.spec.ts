@@ -7,7 +7,8 @@ describe('S9: bake purge on room removal (delete and P3-4d merge share afterRoom
   it('purges the bakes of the room soft-deleted designs only (a design moved to A stays live and keeps its bakes)', async () => {
     const findMany = vi.fn(async () => [{ id: 'd1' }, { id: 'd2' }]);
     const purgeForDesignIds = vi.fn(async () => undefined);
-    const service = Object.assign(Object.create(RoomsService.prototype) as RoomsService, {
+    const service = Object.create(RoomsService.prototype) as RoomsService;
+    Object.assign(service, {
       prisma: { design: { findMany } },
       objectCrops: { purgeRoomBestEffort: vi.fn(async () => undefined) },
       bakes: { purgeForDesignIds },
