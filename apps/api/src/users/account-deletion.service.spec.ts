@@ -70,7 +70,11 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const counter = new PerUserRateCounter();
   const training = { purge: vi.fn(async (_id: string, _reason: string) => over.training ?? 'done') };
   const config = { get: () => 'postgresql://u:p@localhost:5432/db?schema=public' };
-  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never);
+  const professional = {
+    purgeForAccount: vi.fn(async () => { calls.push('professional.purge'); return ['professionals/u/documents/a.pdf']; }),
+    deleteObjects: vi.fn(async () => { calls.push('professional.objects'); }),
+  };
+  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never, professional as never);
   return { service, calls, roomUpdates, raw, evidence, crops, reviews, mail, counter, training };
 }
 const idx = (calls: string[], name: string) => calls.indexOf(name);
@@ -177,6 +181,18 @@ describe('AccountDeletionService.request', () => {
     const resumed = harness({ marks: { contentRemovedAt: NOW } });
     await resumed.service.request(USER, 'pw', NOW);
     expect(resumed.calls).not.toContain('building.deleteMany');
+  });
+
+  it('removes the professional profile in the content step and its documents after that commit (PRO-V1-1)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(idx(h.calls, 'professional.purge')).toBeGreaterThan(idx(h.calls, 'building.deleteMany'));
+    expect(idx(h.calls, 'professional.purge')).toBeLessThan(idx(h.calls, 'professional.objects'));
+    expect(idx(h.calls, 'professional.objects')).toBeLessThan(idx(h.calls, 'user.update'));
+    const resumed = harness({ marks: { contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls).not.toContain('professional.purge');
   });
 
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {

@@ -921,7 +921,8 @@
       "plans": "Plans & limits",
       "costs": "Costs & infrastructure",
       "modularSystems": "Modular systems",
-      "profile": "Profile settings"
+      "profile": "Profile settings",
+      "professionals": "Professionals"
     },
     "table": {
       "records": "{{count}} records",
@@ -1460,7 +1461,11 @@
         "message_report_restrict": "Conversation restricted",
         "plan_update": "Plan limits changed",
         "asset_retry": "3D job queued again",
-        "user_features": "Features changed"
+        "user_features": "Features changed",
+        "professional_approve": "Professional verified",
+        "professional_reject": "Professional application rejected",
+        "professional_revoke": "Professional verification revoked",
+        "professional_document_view": "Professional document opened"
       },
       "types": {
         "vendor": "vendor",
@@ -1873,7 +1878,11 @@
       "CONFIG_NOT_APPROVED": "Only an approved table can be revoked.",
       "UNKNOWN_EMBEDDER": "The labelled runs do not name their embedding model; label again.",
       "NO_SOURCE_ACCOUNTS": "No active source account is allowlisted.",
-      "CONFIG_INVALID": "The table is not valid for the matcher; propose again."
+      "CONFIG_INVALID": "The table is not valid for the matcher; propose again.",
+      "PROFESSIONAL_CHANGED": "The applicant changed the details while you were reviewing. Check the current version and decide again.",
+      "PROFESSIONAL_TRANSITION": "Another decision was taken on this application; showing the current state.",
+      "PROFESSIONAL_NOT_FOUND": "The application was withdrawn or deleted; the queue was refreshed.",
+      "PROFESSIONAL_EMAIL_UNVERIFIED": "Cannot approve: the applicant has not verified their e-mail."
     },
     "categories": {
       "title": "Categories & Taxonomy",
@@ -3348,6 +3357,48 @@
         "none": "No data"
       },
       "nextPage": "Next tasks"
+    },
+    "professionals": {
+      "title": "Professional applications",
+      "subtitle": "The verified-professional badge is given only by an approval here; a Pro plan never gives it.",
+      "columns": {
+        "user": "Applicant",
+        "title": "Title",
+        "submitted": "Applied",
+        "decided": "Decided",
+        "documents": "Docs"
+      },
+      "status": {
+        "PENDING": "To review",
+        "APPROVED": "Verified",
+        "REJECTED": "Rejected",
+        "REVOKED": "Revoked"
+      },
+      "search": "Search name, e-mail or office",
+      "filterLabel": "Status",
+      "listTitle": "Applications",
+      "empty": "No applications in this status.",
+      "submittedAt": "Applied: {{date}}",
+      "openWebsite": "Open website",
+      "documents": "Documents",
+      "noDocuments": "No documents attached.",
+      "documentsDeleted": "Documents were deleted at the decision.",
+      "documentsAudited": "Every document opening is written to the activity log. Documents are deleted at the decision.",
+      "approve": "Verify",
+      "reject": "Reject",
+      "revoke": "Revoke verification",
+      "rulesTitle": "What to check",
+      "rulesBody": "Do the title, chamber registration or diploma and portfolio match? The badge shows no title. Accepted documents and the retention period await a team decision.",
+      "approveTitle": "Verify {{name}}?",
+      "approveBody": "The badge shows at once; documents are deleted. The note stays in the activity log only.",
+      "rejectTitle": "Reject {{name}}?",
+      "rejectBody": "The reason is shown to the applicant and e-mailed. Documents and the registration number are deleted.",
+      "revokeTitle": "Revoke the verification of {{name}}?",
+      "revokeBody": "The badge disappears at once. The reason is shown to the user.",
+      "internalNote": "Internal note",
+      "reasonToUser": "Reason shown to the user",
+      "emailUnverified": "E-mail not verified",
+      "emailUnverifiedHint": "The applicant has not verified their e-mail; it cannot be approved until then. You can reject it."
     }
   },
   "common": {
@@ -3744,6 +3795,9 @@
       "removeWindow": "Remove window",
       "tapEdge": "Choose an opening type, then tap the wall where you want to add it.",
       "wall": "Wall",
+      "toolLabel": "Add:",
+      "wallFull": "No free space left on wall {{number}}.",
+      "numbered": "{{type}} {{number}}",
       "wallNumber": "Wall {{number}}",
       "width": "Opening width (cm)",
       "offset": "Distance from wall start (cm)",
@@ -10845,5 +10899,68 @@
     "closedOthers": "Signed out of {{count}} other sessions.",
     "onlyThis": "This is the only device signed in.",
     "error": "The session list could not be loaded."
+  },
+  "professional": {
+    "badge": "Verified professional",
+    "title": "Professional profile",
+    "verifiedShort": "Verified",
+    "intro": "If you are an interior architect or designer, have your profile verified by the Renoda team. Once verified, a badge shows on your profile and on the requests you send to vendors. It is independent of your plan: Pro opens tools, only verification gives the badge.",
+    "privacy": "We ask only for what we need: do not enter an ID number, address or phone. Documents you upload are deleted once a decision is made.",
+    "saved": "Your application is saved; the team will review it.",
+    "submit": "Send application",
+    "resubmit": "Save details",
+    "reason": "Reason",
+    "withdraw": "Delete professional profile",
+    "withdrawHint": "You can delete your profile and documents at any time; the badge goes too.",
+    "withdrawConfirm": "Yes, delete",
+    "fields": {
+      "title": "Title",
+      "titlePlaceholder": "Choose",
+      "titleHint": "Only the team sees your title; the badge does not show it.",
+      "officeName": "Office or studio name",
+      "city": "City",
+      "registrationNo": "Chamber registration no.",
+      "registrationNoHint": "Optional; speeds up verification.",
+      "websiteUrl": "Website or portfolio (https)"
+    },
+    "titles": {
+      "INTERIOR_ARCHITECT": "Interior architect",
+      "INTERIOR_DESIGNER": "Interior designer",
+      "ARCHITECT": "Architect",
+      "OTHER": "Other"
+    },
+    "status": {
+      "NONE": "You have not applied yet. Applying is optional.",
+      "PENDING": "Your application is under review. Meanwhile you can update your details and add documents.",
+      "APPROVED": "Your profile is verified.",
+      "REJECTED": "Your application was not approved. Add the missing document below or fix your details, then apply again.",
+      "REVOKED": "Your verification was removed. Add documents if needed and apply again."
+    },
+    "documents": {
+      "title": "Documents",
+      "hint": "Add proof such as a chamber registration, diploma or portfolio (PDF, JPG or PNG; up to 5 MB). Documents are deleted once a decision is made.",
+      "deleted": "The documents were deleted because a decision was made.",
+      "choose": "Choose file",
+      "limits": "Up to {{max}} documents",
+      "remove": "Remove",
+      "removeDoc": "Remove {{name}}"
+    },
+    "errors": {
+      "FILE_TYPE": "Only PDF, JPG or PNG files can be uploaded.",
+      "FILE_TOO_LARGE": "The file is larger than 5 MB.",
+      "DOCUMENTS_LIMIT": "You reached the document limit.",
+      "PROFESSIONAL_APPROVED": "A verified profile cannot be edited; delete it and apply again.",
+      "PRIVATE_STORAGE_OFF": "Document upload is not available right now. You can send your application without documents.",
+      "VALIDATION": "Some fields are invalid; fix the marked fields.",
+      "generic": "Something went wrong. Try again.",
+      "EMAIL_NOT_VERIFIED": "Verify your e-mail address first to apply.",
+      "PROFESSIONAL_DOCUMENTS_LOCKED": "A verified profile has no documents to change."
+    },
+    "reapply": "Apply again",
+    "emailNotVerified": "Verify your e-mail address before applying. Click the link in your inbox; unverified accounts cannot get the badge.",
+    "fieldErrors": {
+      "tooShort": "Enter at least 2 characters or leave it empty.",
+      "https": "The address must start with https:// (e.g. https://example.com)."
+    }
   }
 }

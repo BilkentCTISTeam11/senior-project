@@ -8,6 +8,7 @@ import { ObjectCropsService } from '../capture/object-crops.service';
 import { AppConfigService } from '../config/app-config.service';
 import { Prisma, ReviewStatus, Role } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
+import { ProfessionalService } from '../professional/professional.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { purgeSurfaceData } from '../capture/room-match/surface-purge';
 import { PerUserRateCounter } from '../rate-limit/per-user-throttle';
@@ -74,6 +75,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     private readonly mail: MailService,
     private readonly failures: PerUserRateCounter,
     private readonly training: TrainingPurgeService,
+    private readonly professional: ProfessionalService,
   ) {}
 
   /** One run shortly after boot and then daily (the API runs one replica; the advisory lock covers a second process). */
@@ -151,6 +153,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
     //    wrote to stores is blanked, public share links and copy invites are gone, favourites and AI chat conversations too, analytics and security logs
     //    lose their link to the account, rooms and designs are soft-deleted (the 30-day shell, then cascade), buildings are hard-deleted at once (P3-8a).
     if (!row.contentRemovedAt) {
+      let professionalKeys: string[] = [];
       await this.prisma.$transaction(
         async (tx) => {
           const products = await tx.productReview.findMany({ where: { userId, status: { not: ReviewStatus.REMOVED } }, select: { productId: true } });
@@ -185,10 +188,13 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           // NO ACTION foreign key to the level then fails (23503), the same order as BuildingsService.remove.
           await tx.buildingUnit.deleteMany({ where: { building: { userId } } });
           await tx.building.deleteMany({ where: { userId } });
+          // PRO-V1-1: the professional profile (office, registration number) and its proof documents go now (KVKK minimum).
+          professionalKeys = await this.professional.purgeForAccount(tx, userId);
           await tx.accountDeletion.update({ where: { userId }, data: { contentRemovedAt: now } });
         },
         { timeout: 60_000, maxWait: 10_000 },
       );
+      await this.professional.deleteObjects(professionalKeys);
     }
 
     // 4. Farewell mail to the old address, claimed once and sent best effort (a mail outage never blocks the deletion).

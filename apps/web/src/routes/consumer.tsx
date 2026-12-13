@@ -26,6 +26,7 @@ import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { PlansPage } from '../pages/PlansPage';
 import { ProductPage } from '../pages/ProductPage';
 import { ProfilePage } from '../pages/ProfilePage';
+import { ProfessionalPage } from '../pages/ProfessionalPage';
 import { RoomConfiguratorPage } from '../pages/RoomConfiguratorPage';
 import { RoomNewPage } from '../pages/RoomNewPage';
 import { RoomsPage } from '../pages/RoomsPage';
@@ -148,6 +149,7 @@ export function consumerRoutes(): RouteObject[] {
           ),
         },
         { path: 'profile', Component: ProfilePage },
+        { path: 'profile/professional', Component: ProfessionalPage },
         { path: 'plans', Component: PlansPage },
         {
           path: 'invite/:code',
