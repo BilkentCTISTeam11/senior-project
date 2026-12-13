@@ -2,6 +2,7 @@ import { type INestApplication, Logger, type LoggerService } from '@nestjs/commo
 import type { CorsOptions, CorsOptionsDelegate } from '@nestjs/common/interfaces/external/cors-options.interface';
 import { type Request } from 'express';
 import { type AppConfigService } from '../config/app-config.service';
+import { redactUrl } from './redact-url';
 import { strictRequestSurface, surfaceCorsOrigins, surfaceVerdict } from './surface';
 
 /**
@@ -29,7 +30,7 @@ export function corsOptionsFor(
   const sameOrigin = req.headers['sec-fetch-site'] === 'same-origin';
   const verdict = surfaceVerdict(mode, () => sameOrigin || !origin || !base.includes(origin) || allowed.includes(origin));
   if (verdict === 'log') {
-    log.warn({ origin, surface: surface ?? 'none', method: req.method, route: req.originalUrl }, 'surface CORS rule would refuse this origin');
+    log.warn({ origin, surface: surface ?? 'none', method: req.method, route: redactUrl(req.originalUrl) }, 'surface CORS rule would refuse this origin');
   }
   return { origin: mode === 'enforce' ? allowed : base, credentials: true };
 }

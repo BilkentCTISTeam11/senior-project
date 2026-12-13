@@ -57,6 +57,10 @@ model User {
   creditLedger                  CreditLedgerEntry[]
   consents                      UserConsent[]
   accountDeletion               AccountDeletion?
+  commerceCart                  CommerceCart?
+  commerceCheckouts             CommerceCheckout[]
+  commerceOrders                CommerceOrder[]
+  commerceClaimInspections      CommerceClaimInspection[]
   tokens                        UserToken[]
   refreshTokens                 RefreshToken[]
   /// M3: sign-in records (kept 90 days, MD6).
@@ -779,6 +783,8 @@ model VendorProfile {
   /// S6-5: scan-credit grants and charges (billing/vendor-scan-credits.service.ts).
   scanGrants          VendorScanGrant[]
   scanSpends          VendorScanSpend[]
+  commerceApprovals   CommerceApproval[]
+  commerceOrders      CommerceOrder[]
 
   @@index([status])
   @@map("vendor_profiles")
@@ -1277,6 +1283,7 @@ model ProductParamSpec {
 
 model Product {
   id               String                   @id @default(uuid(7))
+  commerceApproval CommerceApproval?
   vendorId         String                   @map("vendor_id")
   categoryId       String                   @map("category_id")
   name             String
@@ -1302,6 +1309,8 @@ model Product {
   sku              String?
   /// Stock for products without variants (V14); products with variants track stock per variant.
   stock            Int?
+  /// Internal counter read and updated only through parameterized commerce queries.
+  commerceReservedStock Int @default(0) @map("commerce_reserved_stock") @ignore
   minStock         Int?                     @map("min_stock")
   leadTimeDays     Int?                     @map("lead_time_days")
   status           ProductStatus            @default(DRAFT)
@@ -1615,6 +1624,8 @@ model ProductVariant {
   sku          String?
   /// Units on hand; null = not tracked. Reaching 0 switches `available` off (V14 auto-pause).
   stock        Int?
+  /// Internal counter read and updated only through parameterized commerce queries.
+  commerceReservedStock Int @default(0) @map("commerce_reserved_stock") @ignore
   minStock     Int?        @map("min_stock")
   /// Made-to-order preparation time in days (V14 "Siparişe üretim").
   leadTimeDays Int?        @map("lead_time_days")
@@ -3561,4 +3572,619 @@ model MailWebhookEvent {
 
   @@index([receivedAt])
   @@map("mail_webhook_events")
+}
+
+enum CommerceFulfillmentMode {
+  STOCKED
+  MADE_TO_ORDER
+}
+
+/// Explicit enrollment after verification of the seller's commercial rights.
+model CommerceApproval {
+  productId    String   @id @map("product_id")
+  vendorId     String   @map("vendor_id")
+  authorizedAt DateTime @default(now()) @map("authorized_at")
+  fulfillmentMode CommerceFulfillmentMode @default(STOCKED) @map("fulfillment_mode")
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  vendor       VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("commerce_approvals")
+}
+
+model CommerceCart {
+  id       String @id @default(uuid(7))
+  buyerId  String @unique @map("buyer_id")
+  revision Int    @default(0)
+  buyer    User   @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  lines    CommerceCartLine[]
+
+  @@map("commerce_carts")
+}
+
+model CommerceCartLine {
+  id        String @id @default(uuid(7))
+  cartId    String @map("cart_id")
+  // Keep stale selections addressable if a listing or variant is removed.
+  productId String @map("product_id")
+  /// Variant ID, or the empty string for a product without variants.
+  selection String
+  quantity  Int
+  cart      CommerceCart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId, selection])
+  @@map("commerce_cart_lines")
+}
+
+model CommerceCheckout {
+  id          String   @id @default(uuid(7))
+  buyerId     String?  @map("buyer_id")
+  requestKey  String   @map("request_key")
+  fingerprint String
+  cartRevision Int     @map("cart_revision")
+  madeToOrderConsentVersion Int? @map("made_to_order_consent_version")
+  madeToOrderConsentedAt DateTime? @map("made_to_order_consented_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  buyer       User?    @relation(fields: [buyerId], references: [id], onDelete: SetNull)
+  orders      CommerceOrder[]
+  paymentAttempts CommercePaymentAttempt[]
+
+  @@unique([buyerId, requestKey])
+  @@map("commerce_checkouts")
+}
+
+enum CommerceOrderState {
+  CREATED
+  PAID_HELD
+  SHIPPED
+  DELIVERED
+  CONFIRMED
+  DISPUTED
+  REFUND_PENDING
+  REFUNDED
+  CANCELLED
+}
+
+enum CommerceOrderEventSource {
+  BUYER
+  VENDOR
+  PROVIDER
+  SYSTEM
+  ADMIN
+}
+
+model CommerceOrder {
+  id               String             @id @default(uuid(7))
+  checkoutId       String             @map("checkout_id")
+  buyerId          String?            @map("buyer_id")
+  vendorId         String?            @map("vendor_id")
+  state            CommerceOrderState @default(CREATED)
+  stateRevision    Int                @default(0) @map("state_revision")
+  preDisputeState  CommerceOrderState? @map("pre_dispute_state")
+  currency         String
+  subtotalMinor    BigInt             @map("subtotal_minor")
+  commissionMinor  BigInt?            @map("commission_minor")
+  vendorNetMinor   BigInt?            @map("vendor_net_minor")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  checkout         CommerceCheckout   @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+  buyer            User?              @relation(fields: [buyerId], references: [id], onDelete: SetNull)
+  vendor           VendorProfile?     @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  lines            CommerceOrderLine[]
+  events           CommerceOrderEvent[]
+  shipment         CommerceShipment?
+  refundPlans      CommerceRefundPlan[]
+  payoutPlan       CommercePayoutPlan?
+  claims           CommerceOrderClaim[]
+  claimSettlementOutcomes CommerceClaimSettlementOutcome[]
+
+  @@unique([checkoutId, vendorId])
+  @@index([buyerId, createdAt, id])
+  @@index([vendorId, createdAt, id])
+  @@map("commerce_orders")
+}
+
+model CommerceShipment {
+  orderId        String   @id @map("order_id")
+  trackingNumber String   @map("tracking_number")
+  requestKey     String   @map("request_key")
+  fingerprint    String
+  shippedAt      DateTime @default(now()) @map("shipped_at")
+  order          CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  photos         CommerceShipmentPhoto[]
+
+  @@map("commerce_shipments")
+}
+
+model CommerceShipmentPhoto {
+  id       String @id @default(uuid(7))
+  orderId  String @map("order_id")
+  position Int
+  bytes    Bytes
+  shipment CommerceShipment @relation(fields: [orderId], references: [orderId], onDelete: Restrict)
+
+  @@unique([orderId, position])
+  @@map("commerce_shipment_photos")
+}
+
+model CommerceOrderLine {
+  id                String  @id @default(uuid(7))
+  orderId           String  @map("order_id")
+  productId         String  @map("product_id")
+  productName       String  @map("product_name")
+  variantId         String? @map("variant_id")
+  variantName       String? @map("variant_name")
+  categoryId        String  @map("category_id")
+  sku               String?
+  quantity          Int
+  unitMinor         BigInt  @map("unit_minor")
+  subtotalMinor     BigInt  @map("subtotal_minor")
+  commissionRateBps Int?    @map("commission_rate_bps")
+  commissionMinor   BigInt? @map("commission_minor")
+  commissionRuleId  String? @map("commission_rule_id")
+  commissionRuleRevision Int? @map("commission_rule_revision")
+  fulfillmentMode   CommerceFulfillmentMode @default(STOCKED) @map("fulfillment_mode")
+  order             CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  reservations      CommerceStockReservation[]
+  paymentSplit      CommercePaymentSplit?
+  refundOperations  CommerceRefundOperation[]
+
+  @@index([orderId])
+  @@map("commerce_order_lines")
+}
+
+model CommerceOrderEvent {
+  orderId   String                   @map("order_id")
+  sequence  Int
+  state     CommerceOrderState
+  source    CommerceOrderEventSource
+  reason    String
+  createdAt DateTime                 @default(now()) @map("created_at")
+  order     CommerceOrder            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payoutPlan CommercePayoutPlan?
+  claim      CommerceOrderClaim?
+  claimRefundOutcome CommerceClaimSettlementOutcome?
+
+  @@id([orderId, sequence])
+  @@map("commerce_order_events")
+}
+
+enum CommerceClaimKind {
+  DAMAGE
+  WITHDRAWAL
+  NOT_RECEIVED
+}
+
+model CommerceOrderClaim {
+  id               String @id @default(uuid(7))
+  orderId          String @map("order_id")
+  kind             CommerceClaimKind
+  requestKey       String @map("request_key")
+  requestRevision  Int @map("request_revision")
+  disputeRevision  Int? @map("dispute_revision")
+  openedAt         DateTime @default(now()) @map("opened_at")
+  closedAt         DateTime? @map("closed_at")
+  order   CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  dispute CommerceOrderEvent? @relation(fields: [orderId, disputeRevision], references: [orderId, sequence], onDelete: Restrict)
+  evidence CommerceClaimEvidence[]
+  inspection CommerceClaimInspection?
+  refundProposal CommerceClaimRefundProposal?
+  settlement CommerceClaimSettlement?
+
+  @@unique([orderId, requestKey])
+  @@unique([orderId, disputeRevision])
+  @@unique([id, orderId, disputeRevision], map: "commerce_order_claims_settlement_scope_key")
+  @@map("commerce_order_claims")
+}
+
+enum CommerceClaimEvidenceSide {
+  BUYER
+  VENDOR
+}
+
+model CommerceClaimEvidence {
+  id          String @id @default(uuid(7))
+  claimId     String @map("claim_id")
+  side        CommerceClaimEvidenceSide
+  slot        Int
+  requestKey  String @map("request_key")
+  fingerprint String
+  createdAt   DateTime @default(now()) @map("created_at")
+  claim CommerceOrderClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  photos CommerceClaimEvidencePhoto[]
+
+  @@unique([claimId, side, slot])
+  @@unique([claimId, side, requestKey])
+  @@map("commerce_claim_evidence")
+}
+
+model CommerceClaimEvidencePhoto {
+  id         String @id @default(uuid(7))
+  evidenceId String @map("evidence_id")
+  position   Int
+  bytes      Bytes
+  evidence CommerceClaimEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict)
+
+  @@unique([evidenceId, position])
+  @@map("commerce_claim_evidence_photos")
+}
+
+enum CommerceClaimInspectionOutcome {
+  NO_VISIBLE_ISSUE
+  DAMAGED
+  INCOMPLETE
+}
+
+enum CommerceClaimRefundProposalKind {
+  FULL
+  PARTIAL
+}
+
+model CommerceClaimRefundProposal {
+  claimId     String @id @map("claim_id")
+  kind        CommerceClaimRefundProposalKind
+  amountMinor BigInt @map("amount_minor")
+  limitMinor  BigInt @map("limit_minor")
+  requestKey  String @map("request_key")
+  createdAt   DateTime @default(now()) @map("created_at")
+  claim CommerceOrderClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  response CommerceClaimRefundProposalResponse?
+
+  @@map("commerce_claim_refund_proposals")
+}
+
+enum CommerceClaimRefundDecision {
+  ACCEPTED
+  DECLINED
+}
+
+model CommerceClaimRefundProposalResponse {
+  claimId    String @id @map("claim_id")
+  decision   CommerceClaimRefundDecision
+  requestKey String @map("request_key")
+  recordedAt DateTime @default(now()) @map("recorded_at")
+  proposal CommerceClaimRefundProposal @relation(fields: [claimId], references: [claimId], onDelete: Restrict)
+  settlement CommerceClaimSettlement?
+
+  @@map("commerce_claim_refund_proposal_responses")
+}
+
+model CommerceClaimInspection {
+  claimId     String @id @map("claim_id")
+  outcome     CommerceClaimInspectionOutcome
+  requestKey  String @map("request_key")
+  recordedAt  DateTime @default(now()) @map("recorded_at")
+  recordedById String? @map("recorded_by_id")
+  claim      CommerceOrderClaim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  recordedBy User? @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([recordedById])
+  @@map("commerce_claim_inspections")
+}
+
+/// An override for one vendor, category, or vendor/category pair. A reset retains its revision.
+model CommerceCommissionRule {
+  id         String   @id @default(uuid(7))
+  scopeKey   String   @unique @map("scope_key")
+  vendorId   String?  @map("vendor_id")
+  categoryId String?  @map("category_id")
+  rateBps    Int?     @map("rate_bps")
+  revision   Int
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([vendorId])
+  @@index([categoryId])
+  @@map("commerce_commission_rules")
+}
+
+enum CommercePaymentAttemptState {
+  INITIALIZING
+  DISPATCHING
+  AWAITING_BUYER
+  RECONCILING
+  HELD
+  NO_CHARGE
+  COMPENSATED
+}
+
+enum CommerceReservationState {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+model CommercePaymentAttempt {
+  id             String                      @id @default(uuid(7))
+  checkoutId     String                      @map("checkout_id")
+  accountId      String                      @map("account_id")
+  conversationId String                      @map("conversation_id")
+  idempotencyKey String                       @map("idempotency_key")
+  fingerprint    String
+  hostedPayload  String?                     @map("hosted_payload")
+  tokenDigest    String?                     @map("token_digest")
+  acceptedTokenDigest String?                @map("accepted_token_digest")
+  providerPaymentId String?                  @map("provider_payment_id")
+  dispatchClaimedAt DateTime?                @map("dispatch_claimed_at")
+  reconcileAfter DateTime?                   @default(now()) @map("reconcile_after")
+  reconcileLeaseId String?                   @map("reconcile_lease_id")
+  reconcileLeaseUntil DateTime?              @map("reconcile_lease_until")
+  reconcileWakeVersion Int                   @default(0) @map("reconcile_wake_version")
+  reconcileChecks Int                        @default(0) @map("reconcile_checks")
+  reconcileIssue String?                      @map("reconcile_issue")
+  state          CommercePaymentAttemptState @default(INITIALIZING)
+  createdAt      DateTime                    @default(now()) @map("created_at")
+  updatedAt      DateTime                    @updatedAt @map("updated_at")
+  checkout       CommerceCheckout            @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+  reservations   CommerceStockReservation[]
+  splits         CommercePaymentSplit[]
+  refundPlan     CommerceRefundPlan?
+  payoutPlans    CommercePayoutPlan[]
+  claimSettlements CommerceClaimSettlement[]
+  providerTransactions CommerceProviderTransaction[]
+
+  @@unique([accountId, conversationId])
+  @@unique([accountId, tokenDigest])
+  @@unique([id, accountId])
+  @@unique([accountId, acceptedTokenDigest])
+  @@unique([accountId, providerPaymentId])
+  @@unique([checkoutId, idempotencyKey])
+  @@map("commerce_payment_attempts")
+}
+
+/// Shared claim namespace for held allocations and refunds of non-fulfillable charges.
+model CommerceProviderTransaction {
+  accountId     String @map("account_id")
+  transactionId String @map("transaction_id")
+  attemptId     String @map("attempt_id")
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+
+  @@id([accountId, transactionId])
+  @@index([attemptId])
+  @@map("commerce_provider_transactions")
+}
+
+/// A confirmed, held allocation. Provider fees are independent of the frozen marketplace commission.
+model CommercePaymentSplit {
+  attemptId            String @map("attempt_id")
+  accountId            String @map("account_id")
+  orderLineId          String @id @map("order_line_id")
+  transactionId        String @map("transaction_id")
+  grossMinor           BigInt @map("gross_minor")
+  sellerMinor          BigInt @map("seller_minor")
+  sellerDigest         String? @map("seller_digest")
+  sellerPayout         String? @map("seller_payout")
+  processingFee        String? @map("processing_fee")
+  processingCommission String? @map("processing_commission")
+  attempt   CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+  orderLine CommerceOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  payoutOperation CommercePayoutOperation?
+
+  @@unique([accountId, transactionId])
+  @@index([attemptId])
+  @@map("commerce_payment_splits")
+}
+
+enum CommercePayoutOperationState {
+  PREPARED
+  APPROVAL_DISPATCHING
+  APPROVED
+  REVOCATION_DISPATCHING
+  REVOKED
+}
+
+model CommercePayoutPlan {
+  orderId           String @id @map("order_id")
+  accountId         String @map("account_id")
+  attemptId         String @map("attempt_id")
+  confirmedRevision Int    @map("confirmed_revision")
+  createdAt         DateTime @default(now()) @map("created_at")
+  processAfter      DateTime? @map("process_after")
+  leaseId           String?   @map("lease_id")
+  leaseUntil        DateTime? @map("lease_until")
+  checks            Int       @default(0)
+  finishedAs        String?   @map("finished_as")
+  issue             String?
+  disputeRevision   Int?      @map("dispute_revision")
+  order CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  confirmation CommerceOrderEvent @relation(fields: [orderId, confirmedRevision], references: [orderId, sequence], onDelete: Restrict)
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+  operations CommercePayoutOperation[]
+
+  @@unique([orderId, confirmedRevision])
+  @@unique([orderId, accountId])
+  @@index([attemptId])
+  @@map("commerce_payout_plans")
+}
+
+model CommercePayoutOperation {
+  orderLineId     String @id @map("order_line_id")
+  orderId         String @map("order_id")
+  accountId       String @map("account_id")
+  transactionId   String @map("transaction_id")
+  approvalKey     String @unique @map("approval_key")
+  revocationKey   String @unique @map("revocation_key")
+  state           CommercePayoutOperationState @default(PREPARED)
+  approvedAt      DateTime? @map("approved_at")
+  revokedAt       DateTime? @map("revoked_at")
+  plan CommercePayoutPlan @relation(fields: [orderId, accountId], references: [orderId, accountId], onDelete: Restrict)
+  split CommercePaymentSplit @relation(fields: [orderLineId], references: [orderLineId], onDelete: Restrict)
+
+  @@unique([accountId, transactionId])
+  @@index([orderId])
+  @@map("commerce_payout_operations")
+}
+
+model CommerceClaimSettlement {
+  claimId         String @id @map("claim_id")
+  orderId         String @map("order_id")
+  disputeRevision Int @map("dispute_revision")
+  attemptId       String @map("attempt_id")
+  accountId       String @map("account_id")
+  kind            CommerceClaimRefundProposalKind
+  amountMinor     BigInt @map("amount_minor")
+  limitMinor      BigInt @map("limit_minor")
+  createdAt       DateTime @default(now()) @map("created_at")
+  claim CommerceOrderClaim @relation(fields: [claimId, orderId, disputeRevision], references: [id, orderId, disputeRevision], onDelete: Restrict, map: "commerce_claim_settlements_claim_fkey")
+  response CommerceClaimRefundProposalResponse @relation(fields: [claimId], references: [claimId], onDelete: Restrict, map: "commerce_claim_settlements_response_fkey")
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict, map: "commerce_claim_settlements_attempt_fkey")
+  activePlans CommerceRefundPlan[]
+  operations CommerceRefundOperation[]
+  outcome CommerceClaimSettlementOutcome?
+
+  @@unique([claimId, orderId, disputeRevision], map: "commerce_claim_settlements_claim_scope_key")
+  @@unique([claimId, attemptId, accountId], map: "commerce_claim_settlements_attempt_scope_key")
+  @@unique([claimId, attemptId, accountId, orderId], map: "commerce_claim_settlements_active_scope_key")
+  @@index([orderId])
+  @@map("commerce_claim_settlements")
+}
+
+enum CommerceClaimSettlementDisposition {
+  FULL_CLOSED
+  PARTIAL_REVIEW
+  ORDER_REVIEW
+}
+
+model CommerceClaimSettlementOutcome {
+  claimId       String @id @map("claim_id")
+  orderId       String @map("order_id")
+  attemptId     String @map("attempt_id")
+  accountId     String @map("account_id")
+  kind          CommerceClaimRefundProposalKind
+  amountMinor   BigInt @map("amount_minor")
+  verifiedAt    DateTime @map("verified_at")
+  disposition   CommerceClaimSettlementDisposition
+  eventRevision Int? @map("event_revision")
+  settlement CommerceClaimSettlement @relation(fields: [claimId, attemptId, accountId, orderId], references: [claimId, attemptId, accountId, orderId], onDelete: Restrict, map: "commerce_claim_outcome_settlement_fkey")
+  order CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict, map: "commerce_claim_outcome_order_fkey")
+  event CommerceOrderEvent? @relation(fields: [orderId, eventRevision], references: [orderId, sequence], onDelete: Restrict, map: "commerce_claim_outcome_event_fkey")
+
+  @@unique([claimId, attemptId, accountId, orderId], map: "commerce_claim_outcome_scope_key")
+  @@unique([orderId, eventRevision], map: "commerce_claim_outcome_event_key")
+  @@index([orderId, verifiedAt, claimId], map: "commerce_claim_outcome_order_verified_idx")
+  @@map("commerce_claim_settlement_outcomes")
+}
+
+/// Attempt-wide slot for a refund plan and its durable operations.
+model CommerceRefundPlan {
+  attemptId String @id @map("attempt_id")
+  accountId String @map("account_id")
+  reason    String
+  activeOrderId String? @map("active_order_id")
+  activeClaimId String? @map("active_claim_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  processAfter DateTime? @default(now()) @map("process_after")
+  leaseId String? @map("lease_id")
+  leaseUntil DateTime? @map("lease_until")
+  checks Int @default(0)
+  issue String?
+  completedAt DateTime? @map("completed_at")
+  attempt CommercePaymentAttempt @relation(fields: [attemptId, accountId], references: [id, accountId], onDelete: Restrict)
+  activeOrder CommerceOrder? @relation(fields: [activeOrderId], references: [id], onDelete: Restrict)
+  activeClaim CommerceClaimSettlement? @relation(fields: [activeClaimId, attemptId, accountId, activeOrderId], references: [claimId, attemptId, accountId, orderId], onDelete: Restrict, map: "commerce_refund_plans_active_claim_fkey")
+  operations CommerceRefundOperation[]
+
+  @@unique([attemptId, accountId])
+  @@map("commerce_refund_plans")
+}
+
+model CommerceRefundOperation {
+  attemptId      String @map("attempt_id")
+  accountId      String @map("account_id")
+  orderLineId    String @map("order_line_id")
+  transactionId  String @map("transaction_id")
+  conversationId String @map("conversation_id")
+  amountMinor    BigInt @map("amount_minor")
+  originReason   String @map("origin_reason")
+  claimSettlementId String? @map("claim_settlement_id")
+  state          String @default("PREPARED")
+  providerRefundId String? @map("provider_refund_id")
+  plan CommerceRefundPlan @relation(fields: [attemptId, accountId], references: [attemptId, accountId], onDelete: Restrict)
+  orderLine CommerceOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  claimSettlement CommerceClaimSettlement? @relation(fields: [claimSettlementId, attemptId, accountId], references: [claimId, attemptId, accountId], onDelete: Restrict, map: "commerce_refund_operations_claim_settlement_fkey")
+
+  @@id([attemptId, orderLineId])
+  @@unique([accountId, transactionId])
+  @@unique([accountId, conversationId])
+  @@unique([accountId, providerRefundId])
+  @@index([claimSettlementId])
+  @@map("commerce_refund_operations")
+}
+
+enum CommerceSubmerchantState {
+  SUBMITTING
+  RECONCILING
+  ACTIVE
+}
+
+/// Sandbox provider reference. Legal and banking inputs are only sent to the provider.
+model CommerceSubmerchant {
+  vendorId       String                   @map("vendor_id")
+  accountId      String                   @map("account_id")
+  externalId     String                   @map("external_id")
+  conversationId String                   @map("conversation_id")
+  legalType      String                   @map("legal_type")
+  state          CommerceSubmerchantState @default(SUBMITTING)
+  providerKey    String?                  @map("provider_key")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  updatedAt      DateTime                 @updatedAt @map("updated_at")
+
+  bankChanges CommerceSubmerchantBankChange[]
+
+  @@id([vendorId, accountId])
+  @@unique([accountId, externalId])
+  @@map("commerce_submerchants")
+}
+
+enum CommerceSubmerchantBankChangeState {
+  DISPATCHING
+  VERIFIED
+}
+
+model CommerceSubmerchantBankChange {
+  id                 String @id @default(uuid(7))
+  vendorId           String @map("vendor_id")
+  accountId          String @map("account_id")
+  requestKey         String @map("request_key")
+  enrollmentDigest   String @map("enrollment_digest")
+  targetDigest       String @map("target_digest")
+  profileDigest      String @map("profile_digest")
+  conversationId     String @map("conversation_id")
+  state              CommerceSubmerchantBankChangeState
+  createdAt          DateTime @default(now()) @map("created_at")
+  verifiedAt         DateTime? @map("verified_at")
+  submerchant CommerceSubmerchant @relation(fields: [vendorId, accountId], references: [vendorId, accountId], onDelete: Restrict, map: "commerce_bank_changes_submerchant_fkey")
+
+  @@unique([vendorId, accountId, requestKey], map: "commerce_bank_changes_request_key")
+  @@unique([accountId, conversationId], map: "commerce_bank_changes_conversation_key")
+  @@map("commerce_submerchant_bank_changes")
+}
+
+/// Verified HPP notifications for later reconciliation, including events delivered before the hosted response is saved.
+model CommercePaymentNotification {
+  accountId      String   @map("account_id")
+  eventKey       String   @map("event_key")
+  conversationId String   @map("conversation_id")
+  paymentId      String   @map("payment_id")
+  status         String
+  tokenDigest    String   @map("token_digest")
+  sealedToken    String   @map("sealed_token")
+  receivedAt     DateTime @default(now()) @map("received_at")
+
+  @@id([accountId, eventKey])
+  @@index([accountId, conversationId, receivedAt], map: "commerce_payment_notifications_correlation_idx")
+  @@map("commerce_payment_notifications")
+}
+
+model CommerceStockReservation {
+  attemptId   String                   @map("attempt_id")
+  orderLineId String                   @map("order_line_id")
+  productId   String                   @map("product_id")
+  variantId   String?                  @map("variant_id")
+  quantity    Int
+  state       CommerceReservationState @default(ACTIVE)
+  attempt     CommercePaymentAttempt   @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  orderLine   CommerceOrderLine        @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+
+  @@id([attemptId, orderLineId])
+  @@index([orderLineId])
+  @@map("commerce_stock_reservations")
 }

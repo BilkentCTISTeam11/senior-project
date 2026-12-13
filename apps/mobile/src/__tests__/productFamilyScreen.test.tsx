@@ -1,4 +1,5 @@
 import type { ProductDetail } from '@keyif/api-client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, within } from '@testing-library/react-native';
 import type { ComponentProps, ReactNode } from 'react';
 import type * as ReactNative from 'react-native';
@@ -64,6 +65,21 @@ beforeEach(async () => {
 });
 
 describe('product screen with a family (CV2-05v-4)', () => {
+  it('preserves the existing contact action when commerce is absent and requires a sellable variant when enabled', async () => {
+    const screen = await render(wrap(<ProductScreen />));
+    expect(screen.getByTestId('ask-vendor')).toBeTruthy();
+    expect(screen.queryByText('Sepete ekle')).toBeNull();
+
+    useProduct.mockReturnValue({ data: detail({ commerceAvailable: true, commerceVariantIds: ['tint-1'] }) });
+    const queryClient = new QueryClient();
+    await screen.rerender(wrap(<QueryClientProvider client={queryClient}><ProductScreen /></QueryClientProvider>));
+    expect(screen.getByRole('button', { name: 'Sepete ekle' })).toBeDisabled();
+    await fireEvent.press(screen.getByTestId('variant-tint-1'));
+    expect(screen.getByRole('button', { name: 'Sepete ekle' })).toBeEnabled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sepete ekle' }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/auth/gate', params: { feature: 'cart', returnTo: '/product/sofa-gri' } });
+  });
+
   it('shows the picker above the tint chips with the shown product selected and its own price', async () => {
     const screen = await render(wrap(<ProductScreen />));
     const picker = screen.getByTestId('family-picker');

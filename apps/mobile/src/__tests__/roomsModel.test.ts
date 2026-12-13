@@ -22,7 +22,7 @@ test('filters template categories from server data and reads dimensions', () => 
   expect(templateDimensions(rows[0]!)).toEqual([4, 3]);
 });
 test('routes a full room quota to plans', () => {
-  expect(newRoomDestination(2, 2)).toBe('/plans?reason=quota');
+  expect(newRoomDestination(2, 2)).toBe('/plans?reason=quota&used=2&limit=2');
   expect(newRoomDestination(1, 2)).toBe('/rooms/new');
   expect(newRoomDestination(100, null)).toBe('/rooms/new');
 });

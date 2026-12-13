@@ -223,6 +223,7 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
           deletedAt: now,
         },
       });
+      await tx.commerceClaimInspection.updateMany({ where: { recordedById: userId }, data: { recordedById: null } });
       // PRO-V1-2 (review): a client, project or share link written by a request still in flight after the content step goes now
       // too, not at the 30-day hard delete. Sessions were revoked in step 1, so nothing new can follow `deleted_at`.
       await this.projects.purgeForAccount(tx, userId);

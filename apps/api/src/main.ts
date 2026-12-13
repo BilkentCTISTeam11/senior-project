@@ -25,7 +25,7 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', 1);
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cookieParser());
-  configureBodyParsers(app);
+  configureBodyParsers(app, config.get('COMMERCE_ENABLED') === 'on');
   // Subdomains P3b: per surface under SURFACE_ENFORCEMENT; `off` = { origin: CORS_ORIGINS, credentials: true } as before.
   configureCors(app, config);
   app.enableShutdownHooks();

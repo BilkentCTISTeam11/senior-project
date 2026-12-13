@@ -13,6 +13,8 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 
 import { VendorMeResponse } from './vendor-me.response';
 import { StepUp } from '../auth/step-up/step-up.guard';
+import { AppConfigService } from '../config/app-config.service';
+import { vendorCanReadCommerce } from '../commerce/panel-access';
 
 class SwitchVendorPlanDto {
   @ApiProperty({ example: 'vendor_pro_monthly' })
@@ -32,6 +34,7 @@ export class VendorMeController {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     private readonly scanCredits: VendorScanCreditsService,
+    private readonly config: AppConfigService,
   ) {}
 
   @Get()
@@ -55,6 +58,7 @@ export class VendorMeController {
       decisionReason: vendor.decisionReason,
       decidedAt: vendor.decidedAt?.toISOString() ?? null,
       memberRole,
+      ...(memberRole === 'OWNER' && this.config.get('COMMERCE_ENABLED') === 'on' && vendorCanReadCommerce(vendor.status, vendor.slug) && { commerceAvailable: true }),
       locations: vendor.locations.map(({ id, name, address, city, district, latitude }) => ({
         id, name, address, city, district, latitude,
       })),

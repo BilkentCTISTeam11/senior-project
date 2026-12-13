@@ -81,6 +81,7 @@ export function adminPanelRoute(options: PanelOptions = {}): RouteObject {
       { path: 'settings', lazy: page((p) => p.AdminSettingsPage) },
       { path: 'settings/policies', lazy: page((p) => p.AdminPoliciesPage) },
       { path: 'settings/plans', lazy: page((p) => p.AdminPlansPage) },
+      { path: 'settings/commissions', lazy: page((p) => p.AdminCommissionPage) },
       { path: 'settings/costs', lazy: page((p) => p.AdminCostsPage) },
       { path: 'account', lazy: page((p) => p.AdminProfilePage) },
       { path: 'account/password', element: <ChangePasswordPage backTo="/admin/account" /> },

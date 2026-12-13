@@ -11,7 +11,7 @@ import { toast } from '../ui';
 const mockRefetch = jest.fn();
 const mockMe = {
   name: 'Test User', email: 'test@example.com', emailVerified: false, role: 'END_USER',
-  entitlements: { plan: { name: 'Free' }, rooms: { used: 0, limit: 1 } },
+  entitlements: { plan: { code: 'user_free', name: 'Ücretsiz' }, rooms: { used: 0, limit: 1 } },
 };
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() }, useFocusEffect: jest.fn() }));
@@ -59,4 +59,10 @@ it('refetches me when the Profile tab gains focus', async () => {
   const focusCallback = (useFocusEffect as jest.Mock).mock.calls[0]?.[0] as (() => void) | undefined;
   await act(async () => { focusCallback?.(); });
   expect(mockRefetch).toHaveBeenCalledTimes(1);
+});
+
+it('localizes a Turkish plan name by code', async () => {
+  const screen = await render(<ProfileScreen />);
+  expect(screen.getByText(/Free/)).toBeTruthy();
+  expect(screen.queryByText(/Ücretsiz/)).toBeNull();
 });

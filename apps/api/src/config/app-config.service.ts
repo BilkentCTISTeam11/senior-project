@@ -98,6 +98,22 @@ export class AppConfigService {
     return this.get('NODE_ENV') === 'test';
   }
 
+  get commerceAutoConfirmHours(): number {
+    return this.get('COMMERCE_AUTO_CONFIRM_HOURS');
+  }
+
+  get commerceShipmentTimeoutHours(): number {
+    return this.get('COMMERCE_SHIPMENT_TIMEOUT_HOURS');
+  }
+
+  get sandboxPayoutEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_PAYOUT_ENABLED') === 'on';
+  }
+
+  get sandboxClaimRefundsEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED') === 'on';
+  }
+
   get logLevel(): Env['LOG_LEVEL'] {
     return this.get('LOG_LEVEL');
   }
