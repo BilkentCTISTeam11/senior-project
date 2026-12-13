@@ -1,7 +1,7 @@
-import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Res } from '@nestjs/common';
+import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsEmail, IsEnum, IsIn, IsOptional, IsString, Length } from 'class-validator';
-import { type Response } from 'express';
+import { type Request, type Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { REASON_CODES, type ReasonCode } from '../audit/reason-codes';
@@ -9,6 +9,7 @@ import { type AuthUser } from '../auth/auth.types';
 import { claimLost } from '../common/claim';
 import { CSV_BOM, csvLine } from '../common/csv-write';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { requestSurface } from '../common/surface';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AppConfigService } from '../config/app-config.service';
 import { AdminMemberStatus, AdminRole, Prisma, Role } from '../generated/prisma/client';
@@ -102,11 +103,14 @@ export class AdminTeamController {
   @Get('me')
   @AdminAreas(...ADMIN_AREAS)
   @ApiOperation({ summary: 'The signed-in admin: role, the console areas it covers, read-only or not' })
-  async me(@CurrentUser() admin: AuthUser) {
+  async me(@CurrentUser() admin: AuthUser, @Req() request: Request) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: admin.id }, select: { id: true, name: true } });
     const role = admin.adminRole ?? AdminRole.ANALYST;
     // M1: on the phone the reduced list, so the phone's tool list and the console's navigation hide the rest by themselves.
-    return { ...user, role, areas: admin.adminAreas ?? ROLE_AREAS[role], readOnly: READ_ONLY_ROLES.includes(role) };
+    return {
+      ...user, role, areas: admin.adminAreas ?? ROLE_AREAS[role], readOnly: READ_ONLY_ROLES.includes(role),
+      ...(role === AdminRole.SUPER_ADMIN && requestSurface(request) !== 'app' && this.config.get('COMMERCE_ENABLED') === 'on' && { commerceAvailable: true }),
+    };
   }
 
   @Get('admins')

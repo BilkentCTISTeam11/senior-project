@@ -188,6 +188,10 @@
     "district": "İlçe"
   },
   "gate": {
+    "cart": {
+      "title": "Sepete ürün eklemek için giriş yapın",
+      "body": "Sepetiniz hesabınıza kaydedilir."
+    },
     "rooms": {
       "title": "Odalarım için hesap gerekiyor",
       "body": "Oda oluşturup kaydetmek için giriş yapın. Ürünlere göz atmaya devam edebilirsiniz."
@@ -348,6 +352,9 @@
     },
     "variants": "Seçenekler",
     "standard": "Standart",
+    "addToCart": "Sepete ekle",
+    "addedToCart": "Sepete eklendi.",
+    "addToCartError": "Ürün sepete eklenemedi. Tekrar deneyin.",
     "variantsNote": "Ölçüler tüm seçeneklerde aynıdır.",
     "description": "Açıklama",
     "materials": "Malzeme",

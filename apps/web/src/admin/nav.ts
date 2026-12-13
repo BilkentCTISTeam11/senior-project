@@ -24,6 +24,7 @@ export interface AdminNavItem {
   key: string;
   end?: boolean;
   ready: boolean;
+  requiresCommerce?: boolean;
   areas: AdminArea[];
   /** Other paths that belong to the tab (it stays highlighted on them). */
   also?: string[];
@@ -97,6 +98,7 @@ export const settingsNav: AdminNavItem[] = [
   { to: '/admin/settings', key: 'admin.nav.systemSettings', end: true, ready: true, areas: ['settings'] },
   { to: '/admin/settings/policies', key: 'admin.nav.policies', ready: true, areas: ['settings'] },
   { to: '/admin/settings/plans', key: 'admin.nav.plans', ready: true, areas: ['settings'] },
+  { to: '/admin/settings/commissions', key: 'commerce.commissionRules', ready: true, areas: ['settings'], requiresCommerce: true },
   { to: '/admin/settings/costs', key: 'admin.nav.costs', ready: true, areas: ['settings', 'catalog'] },
   { to: '/admin/account', key: 'admin.nav.profile', ready: true, areas: ['audit'] },
 ];
@@ -115,8 +117,8 @@ export const usersNav: AdminNavItem[] = [
 ];
 
 /** The link an item leads to for this admin, or null when the role covers none of it. */
-export function navTarget(item: AdminNavItem, areas: readonly AdminArea[] | undefined): string | null {
-  if (!item.ready) return null;
+export function navTarget(item: AdminNavItem, areas: readonly AdminArea[] | undefined, commerceAvailable = false): string | null {
+  if (!item.ready || (item.requiresCommerce && !commerceAvailable)) return null;
   // Until /admin/me has answered, show everything (the API still refuses what the role does not cover).
   if (!areas) return item.to;
   if (item.areas.some((a) => areas.includes(a))) {

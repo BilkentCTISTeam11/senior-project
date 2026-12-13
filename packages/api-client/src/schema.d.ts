@@ -535,6 +535,38 @@ export interface paths {
         patch: operations["AdminCategoriesController_updateField_v1"];
         trace?: never;
     };
+    "/api/v1/admin/commerce/commission-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommissionController_list_v1"];
+        put: operations["CommissionController_update_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/commerce/commission-rules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommissionController_history_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/config-lines": {
         parameters: {
             query?: never;
@@ -3467,6 +3499,358 @@ export interface paths {
         patch: operations["ClientsController_update_v1"];
         trace?: never;
     };
+    "/api/v1/commerce/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_cart_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/cart/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["CommerceController_putLine_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/cart/lines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["CommerceController_deleteLine_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkout-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkoutReadiness_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkouts_v1"];
+        put?: never;
+        post: operations["CommerceController_checkout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkoutDetail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckoutPaymentController_status_v1"];
+        put?: never;
+        post: operations["CheckoutPaymentController_initialize_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment/cancel-preparation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CheckoutPaymentController_cancelPreparation_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckoutPaymentController_state_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/iyzico/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HostedCheckoutReturnController_returned_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_orders_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_order_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CommerceController_createClaim_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/claims/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_openClaim_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/confirm-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CommerceController_confirmDelivery_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerShipmentController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/shipment/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerShipmentController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimEvidenceController_read_v1"];
+        put?: never;
+        post: operations["BuyerClaimEvidenceController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/evidence/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimEvidenceController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimInspectionController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimRefundProposalController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal/response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["BuyerClaimRefundProposalController_respond_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -5536,6 +5920,214 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/commerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_orders_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/claims/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_openClaim_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorShipmentController_read_v1"];
+        put?: never;
+        post: operations["VendorShipmentController_ship_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/shipment/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorShipmentController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimEvidenceController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimEvidenceController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/evidence/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimEvidenceController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimInspectionController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimInspectionController_record_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimRefundProposalController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimRefundProposalController_propose_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SubmerchantController_status_v1"];
+        put: operations["SubmerchantController_enroll_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant/bank-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SubmerchantBankChangeController_status_v1"];
+        put?: never;
+        post: operations["SubmerchantBankChangeController_submit_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant/bank-change/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubmerchantBankChangeController_recheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubmerchantController_recheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/documents": {
         parameters: {
             query?: never;
@@ -6934,6 +7526,15 @@ export interface components {
             name: string;
             summary: components["schemas"]["DesignSnapshotResponse"] | null;
         };
+        /** @enum {string} */
+        BankChangeState: "NOT_STARTED" | "DISPATCHING" | "VERIFIED";
+        BankChangeStatusResponse: {
+            canRecheck: boolean;
+            canSubmit: boolean;
+            state: components["schemas"]["BankChangeState"];
+            /** Format: date-time */
+            verifiedAt: string | null;
+        };
         BatchAssetResponse: {
             boundsDepth: number | null;
             boundsHeight: number | null;
@@ -7866,6 +8467,31 @@ export interface components {
             id: string;
             visible: boolean;
         };
+        CartLineDto: {
+            /** Format: uuid */
+            productId: string;
+            quantity: number;
+            revision: number;
+            /** Format: uuid */
+            variantId?: string;
+        };
+        CartLineResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            quantity: number;
+            quote: components["schemas"]["LineQuoteResponse"] | null;
+            variantId: string | null;
+        };
+        CartResponse: {
+            /** @enum {string} */
+            currency: "TRY";
+            lines: components["schemas"]["CartLineResponse"][];
+            madeToOrderConsentVersion?: number;
+            quoteToken: string | null;
+            revision: number;
+        };
         CatalogCreditsResponse: {
             /** @description Licence summary over the whole public catalogue. */
             groups: components["schemas"]["CreditGroupResponse"][];
@@ -7925,6 +8551,97 @@ export interface components {
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
         };
+        CheckoutDto: {
+            /** @description The quoted made-to-order consent version explicitly accepted by the buyer. */
+            madeToOrderConsentVersion?: number;
+            quoteToken: string;
+            revision: number;
+        };
+        CheckoutHistoryResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["CheckoutSummaryResponse"][];
+        };
+        CheckoutReadinessResponse: {
+            ready: boolean;
+        };
+        CheckoutResponse: {
+            /** Format: uuid */
+            id: string;
+            orders: components["schemas"]["OrderResponse"][];
+        };
+        CheckoutSummaryResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            subtotalMinor: string;
+        };
+        ClaimEvidenceBatchResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            photos: components["schemas"]["ClaimEvidencePhotoResponse"][];
+            side: components["schemas"]["CommerceClaimEvidenceSide"];
+        };
+        ClaimEvidencePhotoResponse: {
+            /** Format: uuid */
+            id: string;
+        };
+        ClaimEvidenceResponse: {
+            batches: components["schemas"]["ClaimEvidenceBatchResponse"][];
+            canUpload: boolean;
+            /** Format: uuid */
+            claimId: string;
+        };
+        ClaimInspectionReceipt: {
+            /** Format: uuid */
+            claimId: string;
+            outcome: components["schemas"]["CommerceClaimInspectionOutcome"];
+            /** Format: date-time */
+            recordedAt: string;
+        };
+        ClaimInspectionResponse: {
+            canRecord: boolean;
+            inspection: components["schemas"]["ClaimInspectionReceipt"] | null;
+        };
+        ClaimOutcomeReceipt: {
+            amountMinor: string;
+            /** Format: uuid */
+            claimId: string;
+            /** @enum {string} */
+            currency: "TRY";
+            disposition: components["schemas"]["CommerceClaimSettlementDisposition"];
+            kind: components["schemas"]["CommerceClaimRefundProposalKind"];
+            /** Format: date-time */
+            verifiedAt: string;
+        };
+        ClaimRefundDecisionReceipt: {
+            /** Format: uuid */
+            claimId: string;
+            decision: components["schemas"]["CommerceClaimRefundDecision"];
+            /** Format: date-time */
+            recordedAt: string;
+        };
+        ClaimRefundProposalReceipt: {
+            amountMinor: string;
+            /** Format: uuid */
+            claimId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            kind: components["schemas"]["CommerceClaimRefundProposalKind"];
+            limitMinor: string;
+        };
+        ClaimRefundProposalResponse: {
+            canAccept: boolean;
+            canDecline: boolean;
+            canPropose: boolean;
+            limitMinor: string | null;
+            proposal: components["schemas"]["ClaimRefundProposalReceipt"] | null;
+            response: components["schemas"]["ClaimRefundDecisionReceipt"] | null;
+        };
         ClientInputDto: {
             email?: string | null;
             name: string;
@@ -7943,6 +8660,60 @@ export interface components {
             projectCount: number;
             /** Format: date-time */
             updatedAt: string;
+        };
+        /** @enum {string} */
+        CommerceClaimEvidenceSide: "BUYER" | "VENDOR";
+        /** @enum {string} */
+        CommerceClaimInspectionOutcome: "NO_VISIBLE_ISSUE" | "DAMAGED" | "INCOMPLETE";
+        /** @enum {string} */
+        CommerceClaimKind: "DAMAGE" | "WITHDRAWAL" | "NOT_RECEIVED";
+        /** @enum {string} */
+        CommerceClaimRefundDecision: "ACCEPTED" | "DECLINED";
+        /** @enum {string} */
+        CommerceClaimRefundProposalKind: "FULL" | "PARTIAL";
+        /** @enum {string} */
+        CommerceClaimSettlementDisposition: "FULL_CLOSED" | "PARTIAL_REVIEW" | "ORDER_REVIEW";
+        /** @enum {string} */
+        CommerceFulfillmentMode: "STOCKED" | "MADE_TO_ORDER";
+        /** @enum {string} */
+        CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUND_PENDING" | "REFUNDED" | "CANCELLED";
+        CommissionHistoryEntry: {
+            actorId: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            note: string | null;
+            previousRateBps: number | null;
+            previousRevision: number;
+            rateBps: number | null;
+            revision: number;
+        };
+        CommissionHistoryResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["CommissionHistoryEntry"][];
+        };
+        CommissionRuleResponse: {
+            categoryId: string | null;
+            categoryName: string | null;
+            id: string | null;
+            rateBps: number | null;
+            revision: number;
+            vendorId: string | null;
+            vendorName: string | null;
+        };
+        CommissionRulesResponse: {
+            defaultRateBps: number;
+            hasNext: boolean;
+            items: components["schemas"]["CommissionRuleResponse"][];
+        };
+        CommissionUpdateDto: {
+            /** Format: uuid */
+            categoryId?: string;
+            expectedRevision: number;
+            note: string;
+            rateBps: number | null;
+            /** Format: uuid */
+            vendorId?: string;
         };
         ConfigLineCarcassResponse: {
             /** @description Back panel thickness, metres. */
@@ -9002,6 +9773,13 @@ export interface components {
             /** @enum {string} */
             status: "scheduled";
         };
+        DeliveryConfirmationResponse: {
+            /** Format: date-time */
+            confirmedAt: string;
+            confirmedRevision: number;
+            /** Format: uuid */
+            orderId: string;
+        };
         DesignCheckResponse: {
             cost: components["schemas"]["CostResponse"];
             validation: components["schemas"]["ValidationResponse"];
@@ -9171,6 +9949,11 @@ export interface components {
         EnableDto: {
             note: string;
         };
+        EnrollmentStatusResponse: {
+            legalType: string | null;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "SUBMITTING" | "RECONCILING" | "ACTIVE";
+        };
         EntitlementPlanResponse: {
             code: string;
             id: string;
@@ -9202,6 +9985,9 @@ export interface components {
             frames: number;
             /** Format: uuid */
             id: string;
+        };
+        ExpectedRevisionDto: {
+            revision: number;
         };
         FacadeHomeLevelResponse: {
             /** @description The building level this home level is mapped to; null = unmapped */
@@ -10069,6 +10855,24 @@ export interface components {
             };
             version: number;
         };
+        LineQuoteResponse: {
+            /** Format: uuid */
+            categoryId: string;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            quantity: number;
+            sku: string | null;
+            /** @description Line subtotal in kuruş. */
+            subtotalMinor: string;
+            /** @description Unit price in kuruş. */
+            unitMinor: string;
+            variantId: string | null;
+            variantName: string | null;
+            /** Format: uuid */
+            vendorId: string;
+        };
         ListingDraftDto: Record<string, never>;
         ListingDraftResponseDto: {
             categoryNote?: string;
@@ -10836,6 +11640,10 @@ export interface components {
             client: "web" | "mobile";
             seen: boolean;
         };
+        OpenOrderClaimDto: {
+            kind: components["schemas"]["CommerceClaimKind"];
+            revision: number;
+        };
         OpenThreadDto: {
             body: string;
             /** @description Attach a saved design snapshot (FR-MSG-04) */
@@ -10940,6 +11748,65 @@ export interface components {
              * @enum {string|null}
              */
             stackHint?: "LEFT" | "RIGHT" | null;
+        };
+        OrderClaimResponse: {
+            disputeRevision: number | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CommerceClaimKind"];
+            /** Format: date-time */
+            openedAt: string;
+            openedRevision: number;
+            /** Format: uuid */
+            orderId: string;
+        };
+        OrderLineResponse: {
+            /** Format: uuid */
+            categoryId: string;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            quantity: number;
+            sku: string | null;
+            /** @description Line subtotal in kuruş. */
+            subtotalMinor: string;
+            /** @description Unit price in kuruş. */
+            unitMinor: string;
+            variantId: string | null;
+            variantName: string | null;
+        };
+        OrderResponse: {
+            canConfirmDelivery: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            eligibleClaimKinds: components["schemas"]["CommerceClaimKind"][];
+            hasOpenClaim: boolean;
+            /** Format: uuid */
+            id: string;
+            lines: components["schemas"]["OrderLineResponse"][];
+            state: components["schemas"]["CommerceOrderState"];
+            stateRevision: number;
+            /** @description Order subtotal in kuruş. */
+            subtotalMinor: string;
+            vendorId: string | null;
+            verifiedClaimRefund: components["schemas"]["ClaimOutcomeReceipt"] | null;
+        };
+        OrderSummaryResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["CommerceOrderState"];
+            /** @description Order subtotal in kuruş. */
+            subtotalMinor: string;
+            vendorId: string | null;
         };
         OutlinePlacementDto: {
             /** @description Radians about +Y */
@@ -11051,6 +11918,17 @@ export interface components {
              * @default true
              */
             usePhoto: boolean;
+        };
+        PaymentStateResponse: {
+            canResume: boolean;
+            canStart: boolean;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "INITIALIZING" | "DISPATCHING" | "AWAITING_BUYER" | "RECONCILING" | "HELD" | "NO_CHARGE" | "COMPENSATED";
+        };
+        PaymentStatusResponse: {
+            hostedUrl: string | null;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "INITIALIZING" | "DISPATCHING" | "AWAITING_BUYER" | "RECONCILING" | "HELD" | "NO_CHARGE" | "COMPENSATED";
         };
         PhotoCreditResponse: {
             author: string;
@@ -11360,6 +12238,11 @@ export interface components {
             /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
             categorySlug: string;
             colours: string[];
+            /** @description Can be added to a cart when commerce is enabled. */
+            commerceAvailable?: boolean;
+            commerceFulfillmentMode?: components["schemas"]["CommerceFulfillmentMode"];
+            /** @description Eligible variant IDs. Empty for an eligible product without variants. */
+            commerceVariantIds?: string[];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
@@ -11737,6 +12620,11 @@ export interface components {
             limit: number | null;
             used: number;
         };
+        RecordClaimInspectionDto: {
+            outcome: components["schemas"]["CommerceClaimInspectionOutcome"];
+            /** @enum {boolean} */
+            received: true;
+        };
         RefreshDto: {
             /** @description M5: ECDSA-SHA256 signature (DER, base64) of "renoda-device-refresh-v1\n<refreshToken>" by the key this session is bound to (phone only). */
             deviceSignature?: string;
@@ -12052,6 +12940,13 @@ export interface components {
             /** @description Task 63: seat plane as a fraction of the model height. null clears; omitted preserves. */
             softHostSeatFraction?: number | null;
         };
+        RuleStateResponse: {
+            categoryId: string | null;
+            id: string | null;
+            rateBps: number | null;
+            revision: number;
+            vendorId: string | null;
+        };
         SaveAppealDto: {
             message: string;
         };
@@ -12190,6 +13085,18 @@ export interface components {
             id: string;
             /** Format: date-time */
             revokedAt: string | null;
+        };
+        ShipmentPhotoResponse: {
+            /** Format: uuid */
+            id: string;
+        };
+        ShipmentResponse: {
+            /** Format: uuid */
+            orderId: string;
+            photos: components["schemas"]["ShipmentPhotoResponse"][];
+            /** Format: date-time */
+            shippedAt: string;
+            trackingNumber: string;
         };
         /** @enum {string} */
         SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
@@ -13303,6 +14210,7 @@ export interface components {
         };
         VendorMeResponse: {
             _count: components["schemas"]["VendorMeCountsResponse"];
+            commerceAvailable?: boolean;
             companyName: string;
             /** Format: date-time */
             decidedAt: string | null;
@@ -13315,6 +14223,46 @@ export interface components {
             slug: string;
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        VendorOrderDetailResponse: {
+            commissionMinor: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            grossMinor: string;
+            hasOpenClaim: boolean;
+            id: string;
+            lines: components["schemas"]["VendorOrderLineResponse"][];
+            state: components["schemas"]["CommerceOrderState"];
+            stateRevision: number;
+            vendorNetMinor: string | null;
+            verifiedClaimRefund: components["schemas"]["ClaimOutcomeReceipt"] | null;
+        };
+        VendorOrderLineResponse: {
+            commissionMinor: string | null;
+            commissionRateBps: number | null;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
+            grossMinor: string;
+            id: string;
+            productName: string;
+            quantity: number;
+            variantName: string | null;
+        };
+        VendorOrderPageResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["VendorOrderSummaryResponse"][];
+        };
+        VendorOrderSummaryResponse: {
+            commissionMinor: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            grossMinor: string;
+            id: string;
+            state: components["schemas"]["CommerceOrderState"];
+            vendorNetMinor: string | null;
         };
         VendorProfileResponse: {
             averageRating: number;
@@ -14147,6 +15095,84 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    CommissionController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                vendorId?: string;
+                categoryId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionRulesResponse"];
+                };
+            };
+        };
+    };
+    CommissionController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionUpdateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleStateResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    CommissionController_history_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionHistoryResponse"];
+                };
             };
         };
     };
@@ -19258,6 +20284,608 @@ export interface operations {
             };
         };
     };
+    CommerceController_cart_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_putLine_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartLineDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_deleteLine_v1: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkoutReadiness_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutReadinessResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkouts_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutHistoryResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkout_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A unique opaque key of 16–128 ASCII letters, digits, dots, underscores, colons or hyphens. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkoutDetail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStatusResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_initialize_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    billingAddress: {
+                        address: string;
+                        city: string;
+                        contactName: string;
+                        country: string;
+                        zipCode?: string;
+                    };
+                    buyer: {
+                        city: string;
+                        country: string;
+                        gsmNumber: string;
+                        identityNumber: string;
+                        name: string;
+                        registrationAddress: string;
+                        surname: string;
+                        zipCode?: string;
+                    };
+                    shippingAddress: {
+                        address: string;
+                        city: string;
+                        contactName: string;
+                        country: string;
+                        zipCode?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStatusResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_cancelPreparation_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStateResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_state_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStateResponse"];
+                };
+            };
+        };
+    };
+    HostedCheckoutReturnController_returned_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Redirect to the fixed checkout return page. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CommerceController_orders_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSummaryResponse"][];
+                };
+            };
+        };
+    };
+    CommerceController_order_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_createClaim_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenOrderClaimDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_openClaim_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_confirmDelivery_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedRevisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryConfirmationResponse"];
+                };
+            };
+        };
+    };
+    BuyerShipmentController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    BuyerShipmentController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    BuyerClaimEvidenceController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimEvidenceController_upload_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceBatchResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimEvidenceController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    BuyerClaimInspectionController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimRefundProposalController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimRefundProposalController_respond_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    amountMinor: string;
+                    /** @enum {string} */
+                    decision: "ACCEPTED" | "DECLINED";
+                    /** @enum {string} */
+                    kind: "FULL" | "PARTIAL";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundDecisionReceipt"];
+                };
+            };
+        };
+    };
     ConfigLinesController_options_v1: {
         parameters: {
             query?: never;
@@ -23791,6 +25419,533 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorCommerceOrdersController_orders_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrderPageResponse"];
+                };
+            };
+        };
+    };
+    VendorCommerceOrdersController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrderDetailResponse"];
+                };
+            };
+        };
+    };
+    VendorCommerceOrdersController_openClaim_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_ship_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    revision: string;
+                    trackingNumber: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    VendorClaimEvidenceController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimEvidenceController_upload_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceBatchResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimEvidenceController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    VendorClaimInspectionController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimInspectionController_record_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordClaimInspectionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionReceipt"];
+                };
+            };
+        };
+    };
+    VendorClaimRefundProposalController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimRefundProposalController_propose_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "FULL";
+                    limitMinor: string;
+                } | {
+                    amountMinor: string;
+                    /** @enum {string} */
+                    kind: "PARTIAL";
+                    limitMinor: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalReceipt"];
+                };
+            };
+        };
+    };
+    SubmerchantController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+        };
+    };
+    SubmerchantController_enroll_v1: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Commerce-Vendor-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    address: string;
+                    contactName: string;
+                    contactSurname: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    identityNumber: string;
+                    name: string;
+                    /** @enum {string} */
+                    type: "PERSONAL";
+                } | {
+                    address: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    identityNumber?: string;
+                    legalCompanyTitle: string;
+                    name: string;
+                    taxNumber?: string;
+                    taxOffice: string;
+                    /** @enum {string} */
+                    type: "PRIVATE_COMPANY";
+                } | {
+                    address: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    legalCompanyTitle: string;
+                    name: string;
+                    taxNumber: string;
+                    taxOffice: string;
+                    /** @enum {string} */
+                    type: "LIMITED_OR_JOINT_STOCK_COMPANY";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_submit_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Commerce-Vendor-Id": string;
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    iban: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_recheck_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Commerce-Vendor-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantController_recheck_v1: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Commerce-Vendor-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ConditionalModule } from '@nestjs/config';
+import { CommerceModule } from './commerce/commerce.module';
 import { ChatModule } from './ai/chat/chat.module';
 import { AiModule } from './ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
@@ -50,7 +52,7 @@ import { VendorModule } from './vendor/vendor.module';
           transport: config.isProduction
             ? undefined
             : { target: 'pino-pretty', options: { singleLine: true, colorize: true } },
-          redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body', 'req.raw.body'],
+          redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-iyz-signature-v3"]', 'req.body', 'req.raw.body'],
           serializers: {
             req: (req) => {
               const url = redactUrl(req.url);
@@ -82,6 +84,7 @@ import { VendorModule } from './vendor/vendor.module';
     VendorModule,
     AdminModule,
     CatalogModule,
+    ConditionalModule.registerWhen(CommerceModule, (env) => env.COMMERCE_ENABLED === 'on', { debug: false }),
     ConfigLinesModule,
     ModularSystemsModule,
     AssetsModule,

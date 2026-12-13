@@ -8,7 +8,7 @@ import { resetEmbedForTests } from '../embed/host';
 import i18n from '../i18n';
 import { useAuthStore } from './auth.store';
 import { StepUpDialog } from './StepUpDialog';
-import { resetStepUpForTests } from './stepUp';
+import { resetStepUpForTests, useStepUpStore } from './stepUp';
 
 /** M4: 403 STEP_UP_REQUIRED → one prompt, POST /auth/step-up, one retry. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,6 +72,20 @@ afterEach(() => {
 });
 
 describe('browser', () => {
+  it('cancels a scoped sensitive request when the store changes during step-up', async () => {
+    const session = (vendorId: string) => ({ accessToken: `header.${btoa(JSON.stringify({ sub: 'u', role: 'VENDOR_USER', vendorId }))}.sig` });
+    useAuthStore.getState().setTokens(session('first'));
+    const calls = server(() => required('password'));
+    const request = api('/vendor/commerce/submerchant', {
+      method: 'PUT', body: { iban: 'sandbox-only' }, principalScope: { id: 'u', vendorId: 'first' },
+    });
+    const cancelled = expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    await waitFor(() => expect(useStepUpStore.getState().pending).toBeTruthy());
+    useAuthStore.getState().setTokens(session('second'));
+    await cancelled;
+    useStepUpStore.getState().finish(true);
+    expect(calls).toHaveLength(1);
+  });
   it('asks for the password, posts it, then retries the request once', async () => {
     let passed = false;
     const calls = server((call) => {

@@ -11,7 +11,7 @@ export function SubNav({ items, label }: { items: AdminNavItem[]; label: string 
   return (
     <nav aria-label={label} className="flex flex-wrap gap-2">
       {items
-        .filter((item) => navTarget(item, me.data?.areas) !== null)
+        .filter((item) => navTarget(item, me.data?.areas, me.data?.commerceAvailable) !== null)
         .map((item) => (
           <NavLink
             key={item.to}

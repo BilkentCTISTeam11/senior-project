@@ -188,6 +188,10 @@
     "district": "District"
   },
   "gate": {
+    "cart": {
+      "title": "Sign in to add items to your cart",
+      "body": "Your cart is saved to your account."
+    },
     "rooms": {
       "title": "My Rooms needs an account",
       "body": "Sign in to create and save rooms. You can still browse products."
@@ -348,6 +352,9 @@
     },
     "variants": "Options",
     "standard": "Standard",
+    "addToCart": "Add to cart",
+    "addedToCart": "Added to cart.",
+    "addToCartError": "Could not add this item. Try again.",
     "variantsNote": "Dimensions are the same across all options.",
     "description": "Description",
     "materials": "Material",
