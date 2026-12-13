@@ -289,8 +289,15 @@ export class ProjectsService {
         await tx.projectHome.create({ data: { projectId: id, homeId } });
       } catch (err) {
         // Two projects linking the same home at once: the unique home_id index decides; the loser gets the same 409.
-        if ((err as { code?: string }).code === 'P2002')
-          throw new ConflictException({ code: 'HOME_IN_OTHER_PROJECT', message: 'This home is linked to another project.' });
+        if ((err as { code?: string }).code === 'P2002') {
+          const winner = await tx.projectHome.findUnique({ where: { homeId }, include: { project: { select: { id: true, name: true } } } });
+          throw new ConflictException({
+            code: 'HOME_IN_OTHER_PROJECT',
+            message: 'This home is linked to another project.',
+            projectId: winner?.project.id,
+            projectName: winner?.project.name, // B4: include name for the error message
+          });
+        }
         throw err;
       }
       await tx.project.update({ where: { id }, data: { updatedAt: new Date() } });
@@ -343,6 +350,7 @@ export class ProjectsService {
       return {
         id: share.id,
         token,
+        tokenHint: token.slice(-4), // B1: last 4 chars for row distinction
         url: `${this.config.webUrl.replace(/\/$/, '')}/share/project/${token}`,
         createdAt: share.createdAt.toISOString(),
         expiresAt: share.expiresAt?.toISOString() ?? null,

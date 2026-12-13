@@ -11581,6 +11581,8 @@ export interface components {
             id: string;
             /** @description Shown once; only its hash is stored */
             token: string;
+            /** @description Last 4 characters of the token (for row distinction) */
+            tokenHint: string;
             url: string;
         };
         ProjectShareResponse: {

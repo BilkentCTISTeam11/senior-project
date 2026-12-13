@@ -225,6 +225,7 @@ export class CreateProjectShareDto {
 export class ProjectShareCreatedResponse {
   @ApiProperty() id!: string;
   @ApiProperty({ description: 'Shown once; only its hash is stored' }) token!: string;
+  @ApiProperty({ description: 'Last 4 characters of the token (for row distinction)' }) tokenHint!: string;
   @ApiProperty() url!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) expiresAt!: string | null;

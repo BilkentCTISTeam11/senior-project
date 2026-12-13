@@ -17801,6 +17801,10 @@
             "description": "Shown once; only its hash is stored",
             "type": "string"
           },
+          "tokenHint": {
+            "description": "Last 4 characters of the token (for row distinction)",
+            "type": "string"
+          },
           "url": {
             "type": "string"
           }
@@ -17808,6 +17812,7 @@
         "required": [
           "id",
           "token",
+          "tokenHint",
           "url",
           "createdAt",
           "expiresAt"
