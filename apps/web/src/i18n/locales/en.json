@@ -1,4 +1,216 @@
 {
+  "commerce": {
+    "madeToOrder": "Made to order",
+    "claim": {
+      "refundOutcome": {
+        "title": "Verified refund",
+        "FULL": "Full refund verified · {{amount}}",
+        "PARTIAL": "Partial refund verified · {{amount}}",
+        "disposition": {
+          "FULL_CLOSED": "The case was closed.",
+          "PARTIAL_REVIEW": "The case remains open for review of the remaining payment.",
+          "ORDER_REVIEW": "The order status requires review."
+        }
+      },
+      "comparison": {
+        "show": "Compare evidence photos",
+        "hide": "Hide evidence comparison",
+        "shipment": "Before shipment",
+        "shipmentUnavailable": "Shipment photos are unavailable.",
+        "retry": "Retry loading"
+      },
+      "proposal": {
+        "title": "Refund proposal",
+        "kind": "Refund type",
+        "choose": "Choose a refund type",
+        "kinds": {
+          "FULL": "Full refund",
+          "PARTIAL": "Partial refund"
+        },
+        "limit": "Order amount eligible for a proposal · {{amount}}",
+        "partial": "Proposed amount (TRY)",
+        "submit": "Save refund proposal",
+        "saved": "Proposed · {{kind}} · {{amount}}",
+        "disputeGuidance": "If you could not reach an agreement, the Ministry of Trade explains Consumer Arbitration Committees and the available application routes.",
+        "disputeGuidanceLink": "Ministry of Trade guidance (Turkish)",
+        "verifiedAcceptance": "The buyer accepted the proposal.",
+        "accept": "Accept proposal",
+        "decline": "Decline proposal",
+        "cancelDecision": "Back",
+        "confirm": {
+          "ACCEPTED": "Confirm that you accept the proposal: {{kind}} · {{amount}}.",
+          "DECLINED": "Confirm that you decline the proposal: {{kind}} · {{amount}}. The case will stay open."
+        },
+        "submitDecision": {
+          "ACCEPTED": "Confirm acceptance",
+          "DECLINED": "Confirm decline"
+        },
+        "decisions": {
+          "ACCEPTED": "The buyer accepted. The refund is pending verification.",
+          "DECLINED": "The buyer declined the proposal."
+        },
+        "responseError": "The decision could not be confirmed. Reload the case or try again.",
+        "readError": "The refund proposal could not be loaded.",
+        "saveError": "The proposal could not be confirmed. Review the order amount and try again."
+      },
+      "inspection": {
+        "heading": "Returned item inspection",
+        "received": "I received and inspected the returned goods",
+        "outcome": "Inspection result",
+        "choose": "Choose a result",
+        "submit": "Save inspection",
+        "saved": "Seller’s recorded result · {{outcome}}",
+        "readError": "The inspection could not be loaded.",
+        "saveError": "The inspection could not be confirmed. Try again or reload the case.",
+        "outcomes": {
+          "NO_VISIBLE_ISSUE": "No visible issue",
+          "DAMAGED": "Damage found",
+          "INCOMPLETE": "Missing item or parts"
+        }
+      },
+      "evidence": {
+        "show": "View evidence photos",
+        "hide": "Hide evidence photos",
+        "add": "Evidence photos",
+        "upload": "Upload photos",
+        "instructions": "Add 1–3 JPEG, PNG or WebP photos up to 3 MB each. Keep addresses, shipping labels and identity documents out of the frame.",
+        "invalid": "Choose 1–3 valid photos, up to 3 MB each.",
+        "saveError": "The upload couldn’t be verified. Check the photos before trying again.",
+        "readError": "Evidence photos could not be loaded.",
+        "empty": "This claim has no photos yet.",
+        "alt": "{{side}} · {{index}}",
+        "sides": {"BUYER":"Buyer photos","VENDOR":"Seller photos"}
+      },
+      "open": "Report a problem",
+      "reason": "Reason for the claim",
+      "chooseReason": "Choose a reason",
+      "explanation": "Open a case for review on this order.",
+      "submit": "Open claim",
+      "openCase": "Open claim · {{reason}}",
+      "changed": "The order changed. Check the current order details.",
+      "submitError": "We couldn’t verify the claim. Check the order before trying again.",
+      "readError": "The open claim could not be loaded.",
+      "reasons": {"DAMAGE":"Damaged or defective item","WITHDRAWAL":"Return or withdrawal request","NOT_RECEIVED":"Item not received"}
+    },
+    "delivery": {
+      "open": "I received the package",
+      "prompt": "Confirm delivery for this order once you have received the package.",
+      "confirm": "Confirm delivery",
+      "recorded": "Your delivery confirmation was recorded.",
+      "changed": "The order status changed. Check the current status.",
+      "unverified": "We couldn’t verify the delivery confirmation. Check the order status before trying again."
+    },
+    "shipment": {
+      "title": "Shipment",
+      "tracking": "Tracking number",
+      "shippedAt": "Shipped on",
+      "dispatch": "Dispatch order",
+      "photos": "Package photos",
+      "instructions": "Add 1–3 JPEG, PNG or WebP photos, up to 3 MB each. Photograph the packaged item and keep addresses and shipping labels out of the frame.",
+      "submit": "Record shipment",
+      "trackingInvalid": "Enter a tracking number with 3–64 letters, digits, spaces or hyphens. Start with a letter or digit.",
+      "photosInvalid": "Select 1–3 JPEG, PNG or WebP photos, each up to 3 MB.",
+      "stale": "The order changed. Check the current order details before trying again.",
+      "saveError": "We could not verify the shipment. Check the order status before trying again.",
+      "loadError": "Shipment details could not be loaded.",
+      "photoError": "The shipment photo could not be loaded.",
+      "showPhotos": "View shipment photos",
+      "hidePhotos": "Hide shipment photos",
+      "photoAlt": "Shipment photo {{index}}"
+    },
+    "buyer": {
+      "paymentStatusUnavailable": "The payment status is currently unavailable.",
+      "cart": "My cart", "viewCart": "View cart", "checkouts": "My orders", "checkout": "Order and payment",
+      "emptyCart": "Your cart is empty.", "unavailable": "Purchase information is currently unavailable.",
+      "cartChanged": "The cart, prices, or fulfillment details have changed. Review your cart before continuing.",
+      "madeToOrderConsentV1": "I agree that the marked items in this cart will be made to order.",
+      "cartError": "We could not verify the request. Check your cart and orders.",
+      "itemUnavailable": "This item is currently unavailable", "unavailableLines": "Remove unavailable items to continue.",
+      "remove": "Remove", "decrease": "Decrease quantity for {{product}}", "increase": "Increase quantity for {{product}}",
+      "total": "Total {{amount}}", "checkoutClosed": "Payment is currently unavailable.", "continue": "Continue to checkout",
+      "billingDetails": "Buyer and billing details", "sandboxNotice": "Enter your test account’s sample details. Enter card information on the iyzico page.",
+      "shippingAddress": "Shipping address", "billingAddress": "Billing address", "sameAddress": "Billing address is the same as shipping",
+      "toPayment": "Continue to iyzico", "resumePayment": "Resume payment", "refreshStatus": "Refresh status", "cancelPreparation": "Cancel payment preparation",
+      "newBuyerPaymentLimit": "This payment exceeds the amount limit for new accounts.",
+      "paymentError": "We could not verify the payment request. Check the status before trying again.", "billingInvalid": "Check the buyer and address details.",
+      "fields": { "name": "First name", "surname": "Last name", "identityNumber": "Identity number", "gsmNumber": "Phone (+ country code)", "address": "Address", "city": "City", "country": "Country", "zipCode": "Postal code (optional)" },
+      "states": { "NOT_STARTED": "Payment has not started.", "INITIALIZING": "Payment is being prepared.", "DISPATCHING": "Payment details are being verified.", "AWAITING_BUYER": "Complete your payment on iyzico.", "RECONCILING": "The payment result is being verified.", "HELD": "Payment verified.", "NO_CHARGE": "No charge was made.", "COMPENSATED": "Refund verified." }
+    },
+    "enrollment": {
+      "title": "Payment account enrollment",
+      "unavailable": "Sandbox payment enrollment is currently unavailable.",
+      "sandboxNotice": "This enrollment is for the iyzico sandbox. Enter your test account’s sample details.",
+      "legalType": "Legal type",
+      "optional": "optional",
+      "submit": "Submit enrollment",
+      "recheck": "Recheck enrollment",
+      "invalid": "Check the details you entered.",
+      "saveError": "The request could not be completed. Check the enrollment status and try again.",
+      "states": { "NOT_STARTED": "Payment account enrollment is pending.", "SUBMITTING": "Enrollment is being submitted.", "RECONCILING": "Enrollment is awaiting verification.", "ACTIVE": "The sandbox payment account is active." },
+      "types": { "PERSONAL": "Individual", "PRIVATE_COMPANY": "Sole proprietorship", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited or joint-stock company" },
+      "fields": { "name": "Store name", "email": "Email", "gsmNumber": "Phone (+ country code)", "iban": "IBAN (without spaces)", "contactName": "First name", "contactSurname": "Last name", "identityNumber": "Identity number", "taxNumber": "Tax number", "legalCompanyTitle": "Registered company name", "taxOffice": "Tax office", "address": "Address" }
+    },
+    "bankChange": {
+      "title": "Change payout IBAN",
+      "notice": "Use a test IBAN provided for the iyzico Sandbox.",
+      "iban": "New sandbox IBAN (no spaces)",
+      "submit": "Request IBAN change",
+      "recheck": "Recheck the change",
+      "invalid": "Enter a valid Turkish test IBAN.",
+      "error": "We couldn’t verify the IBAN change. Check its status.",
+      "states": {
+        "DISPATCHING": "Waiting for iyzico to verify the IBAN change.",
+        "VERIFIED": "iyzico verified the sandbox IBAN."
+      }
+    },
+    "paymentReturnTitle": "Payment result",
+    "paymentReturnMessage": "The payment status updates after the provider’s result is verified.",
+    "commissionRules": "Commission rules",
+    "precedence": "The vendor and category rule takes priority, followed by the vendor rule, the category rule and the default ({{rate}}).",
+    "newRule": "New rule",
+    "editRule": "Edit rule",
+    "scope": "Rule scope",
+    "scopePair": "Vendor and category",
+    "scopeVendor": "Vendor",
+    "scopeCategory": "Category",
+    "findVendor": "Search vendors",
+    "chooseVendor": "Choose a vendor",
+    "chooseCategory": "Choose a category",
+    "ratePercent": "Commission rate (%)",
+    "resetRate": "Remove the override",
+    "note": "Reason for the change",
+    "staleRule": "This rule changed. Review its current rate before saving again.",
+    "reloadRule": "Review current rule",
+    "currentRate": "Current rate",
+    "ruleError": "Could not save the commission rule.",
+    "loadError": "Could not load the data.",
+    "noRules": "No overrides.",
+    "previous": "Previous",
+    "next": "Next",
+    "history": "Change history",
+    "inherited": "Inherited",
+    "orders": "Orders",
+    "orderDetails": "Order details",
+    "status": "Status",
+    "gross": "Gross",
+    "commission": "Commission",
+    "net": "Net",
+    "noOrders": "No orders yet.",
+    "unavailable": "Unavailable",
+    "unpaidBreakdown": "Payment is pending. The net amount is calculated from the order.",
+    "lineBreakdown": "{{gross}} gross · {{commission}} commission ({{rate}})",
+    "states": {
+      "CREATED": "Awaiting payment",
+      "PAID_HELD": "Payment held",
+      "SHIPPED": "Shipped",
+      "DELIVERED": "Delivered",
+      "CONFIRMED": "Delivery confirmed",
+      "DISPUTED": "In dispute",
+      "REFUNDED": "Refunded",
+      "REFUND_PENDING": "Refund pending",
+      "CANCELLED": "Cancelled"
+    }
+  },
   "stepUp": {
     "title": "Confirm it is you",
     "totpIntro": "This is a sensitive action. Enter the 6-digit code from your authenticator app.",
@@ -246,6 +458,7 @@
     "district": "District"
   },
   "gate": {
+    "checkout": { "title": "Sign in to view your cart and orders." },
     "rooms": {
       "title": "My Rooms needs an account"
     },
@@ -3332,6 +3545,9 @@
     },
     "variants": "Options",
     "standard": "Standard",
+    "addToCart": "Add to cart",
+    "addedToCart": "Added to cart.",
+    "addToCartError": "Could not add this item. Try again.",
     "variantsNote": "Dimensions are the same across all options.",
     "description": "Description",
     "materials": "Material",
@@ -7165,6 +7381,7 @@
     }
   },
   "messages": {
+    "checkoutSafety": "Use Renoda checkout for eligible products. Keep card details, passwords and verification codes out of messages.",
     "vendorsSkipped": "{{names}} do not accept messages right now, so they were skipped.",
     "emptyUser": "You haven't asked a vendor anything yet. Start from a product page or from your design's cost summary.",
     "emptyVendor": "No inquiries yet.",

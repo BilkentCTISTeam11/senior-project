@@ -12,6 +12,7 @@ export interface VendorMe {
   decisionReason: string | null;
   decidedAt: string | null;
   memberRole: VendorMemberRole;
+  commerceAvailable?: boolean;
   locations: {
     id: string;
     name: string;

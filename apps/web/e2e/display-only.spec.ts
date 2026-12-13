@@ -56,7 +56,7 @@ const detail = (slug: string, displayOnly: boolean) => ({
   bundleMembers: [],
 });
 
-async function mockProducts(page: Page) {
+async function mockProducts(page: Page, commerceEnabled = false) {
   // ReviewsSection reads `/products/<product id>/reviews` (and `/mine` when signed in).
   await page.route(
     (url) => new RegExp(`/api/v1/products/(${DISPLAY_ID}|${ORDINARY_ID})/reviews`).test(url.pathname),
@@ -74,7 +74,9 @@ async function mockProducts(page: Page) {
         return route.fulfill({ json: { productSlug: slug, productName: slug, models: [], textures: [] } });
       if (sub === 'reviews') return route.fulfill({ json: [] });
       if (sub) return route.fulfill({ status: 404, json: { statusCode: 404, code: 'NOT_FOUND', message: 'Not found' } });
-      return route.fulfill({ json: detail(slug!, slug === DISPLAY) });
+      return route.fulfill({
+        json: { ...detail(slug!, slug === DISPLAY), ...(commerceEnabled && { commerceAvailable: true, commerceVariantIds: [] }) },
+      });
     },
   );
 }
@@ -90,6 +92,7 @@ test('a display product shows the badge and offers no ask-vendor action or vendo
   await expect(page.getByTestId('ask-vendor')).toHaveCount(0);
   await expect(page.getByTestId('ask-vendor-bar')).toHaveCount(0);
   await expect(page.getByTestId('vendor-site')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sepete ekle', exact: true })).toHaveCount(0);
 });
 
 test('an ordinary product keeps the ask-vendor action and shows no display badge', async ({ page, isMobile }) => {
@@ -100,4 +103,29 @@ test('an ordinary product keeps the ask-vendor action and shows no display badge
   await expect(page.getByTestId('price-indicative')).toBeVisible();
   await expect(page.getByTestId(isMobile ? 'ask-vendor-bar' : 'ask-vendor')).toBeVisible();
   await expect(page.getByTestId('vendor-site')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sepete ekle', exact: true })).toHaveCount(0);
+});
+
+test('enabled commerce adds an eligible product using the current cart revision', async ({ page }) => {
+  await mockProducts(page, true);
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const registration = await page.request.post('/api/v1/auth/register', {
+    data: { name: 'E2E Sepet', email: `sa1-cart-${stamp}@test.local`, password: 'password123', privacyConsent: true },
+  });
+  expect(registration.status()).toBe(201);
+  const { accessToken } = await registration.json() as { accessToken: string };
+  await page.addInitScript((token) => localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: token }, version: 0 })), accessToken);
+  await page.route('**/api/v1/commerce/cart', (route) => route.fulfill({ json: { revision: 4, lines: [] } }));
+  await page.route('**/api/v1/commerce/cart/lines', (route) => {
+    expect(route.request().method()).toBe('PUT');
+    expect(route.request().postDataJSON()).toEqual({ productId: ORDINARY_ID, quantity: 1, revision: 4 });
+    return route.fulfill({ json: { revision: 5, lines: [] } });
+  });
+  await page.goto(`/p/${ORDINARY}`);
+  await page.getByRole('button', { name: 'Sepete ekle', exact: true }).click();
+  await expect(page.getByText('Sepete eklendi.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Satın al', exact: true })).toHaveCount(0);
+  await page.goto(`/p/${DISPLAY}`);
+  await expect(page.getByTestId('display-only')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sepete ekle', exact: true })).toHaveCount(0);
 });

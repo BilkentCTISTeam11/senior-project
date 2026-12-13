@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { VendorMemberRole, VendorStatus } from '../generated/prisma/client';
 import type { VendorMeController } from './vendor-me.controller';
 
@@ -51,6 +51,7 @@ export class VendorMeEntitlementsResponse implements OverviewEntitlements {
 type VendorOverview = Pick<VendorMe, 'id' | 'companyName' | 'slug' | 'status' | 'decisionReason' | 'decidedAt' | 'memberRole' | '_count'> & { locations: VendorMeLocationResponse[]; entitlements: OverviewEntitlements };
 
 export class VendorMeResponse implements VendorOverview {
+  @ApiPropertyOptional({ type: Boolean }) commerceAvailable?: boolean;
   @ApiProperty() id!: string;
   @ApiProperty() companyName!: string;
   @ApiProperty() slug!: string;

@@ -7,6 +7,7 @@ import {
   Megaphone,
   MessagesSquare,
   Package,
+  ReceiptText,
   Settings,
   Star,
   Store,
@@ -30,6 +31,10 @@ export const primaryNav: PortalNavItem[] = [
   { to: '/vendor/products', key: 'vendorPortal.nav.products', ready: true, Icon: Package },
   { to: '/vendor/inbox', key: 'vendorPortal.nav.inbox', ready: true, Icon: Inbox },
 ];
+
+export const commerceOrdersNav: PortalNavItem = {
+  to: '/vendor/orders', key: 'commerce.orders', ready: true, Icon: ReceiptText,
+};
 
 export const moduleNav: PortalNavItem[] = [
   { to: '/vendor/inquiries', key: 'vendorPortal.module.inquiries', ready: true, Icon: MessagesSquare },

@@ -16,6 +16,7 @@ import {
   useThread,
 } from '../../messaging/messaging.api';
 import { useQuery } from '@tanstack/react-query';
+import { CheckoutSafetyNotice } from '../../messaging/CheckoutSafetyNotice';
 import { useOptionalVendorAccess } from '../../vendor/access';
 
 /**
@@ -140,6 +141,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
       </div>
 
       <form onSubmit={send} className="space-y-2 border-t border-ink-200 p-3 md:p-4">
+        {scope === 'user' && !readOnly && <CheckoutSafetyNotice />}
         {attachDesignId && (
           <p className="text-xs text-ink-700">
             <Paperclip className="mr-1 inline size-3.5" aria-hidden />

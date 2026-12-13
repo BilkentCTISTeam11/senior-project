@@ -11,7 +11,9 @@ const ROLES: Record<string, AdminArea[]> = {
   ANALYST: ALL,
 };
 const settingsTab = adminTabs.find((tab) => tab.key === 'admin.nav.settings')!;
-const visible = (areas: AdminArea[]) => settingsNav.filter((item) => navTarget(item, areas) !== null).map((item) => item.to);
+const visible = (areas: AdminArea[], commerceAvailable = false) => settingsNav
+  .filter((item) => navTarget(item, areas, commerceAvailable) !== null)
+  .map((item) => item.to);
 
 describe('admin Ayarlar navigation (profile settings)', () => {
   it('leads roles that cover the settings area to the system settings', () => {
@@ -25,6 +27,13 @@ describe('admin Ayarlar navigation (profile settings)', () => {
 
   it('keeps the tab highlighted on the profile pages', () => {
     expect(settingsTab.also).toContain('/admin/account');
+  });
+
+  it('shows the commission link when commerce and the settings area are available', () => {
+    const path = '/admin/settings/commissions';
+    expect(visible(ROLES.SUPER_ADMIN!, true)).toContain(path);
+    expect(visible(ROLES.SUPER_ADMIN!)).not.toContain(path);
+    expect(visible(ROLES.CONTENT_EDITOR!, true)).not.toContain(path);
   });
 
   it('lists the profile settings for every role and the system pages only for the roles that cover them', () => {
