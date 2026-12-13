@@ -8,7 +8,7 @@ import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { Card } from '../ui';
 import type { HomeDetail } from './homeCapture.api';
 
-// Engine column headings used by the phone rows (the engine's wording is Turkish by definition): No, Oda, Net m², Net h (m), Not.
+// Engine column headings used by the phone rows: No, Oda, Net m², Net h (m), Not.
 const COL_NO = 0, COL_NET = 4, COL_HEIGHT = 5, COL_NOTE = 8;
 
 /**
@@ -16,13 +16,14 @@ const COL_NO = 0, COL_NET = 4, COL_HEIGHT = 5, COL_NOTE = 8;
  * (No, Oda, Net m², Net h, Not; rows wrap, so no horizontal scroll), the total and the §8 notice. Collapsed by default; no file export.
  */
 export function HomeAreaTableCard({ home }: { home: HomeDetail }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const english = i18n.language.startsWith('en');
   const [open, setOpen] = useState(false);
   // P3-6q: the gallery voids are derived once per version of the home (the table would derive them again on its own).
   const voids = useMemo(() => homeSpaceVoids(home as unknown as HomePlanInput), [home]);
-  const table = useMemo(() => homeAreaTable(home as unknown as HomePlanInput, { voids }), [home, voids]);
+  const table = useMemo(() => homeAreaTable(home as unknown as HomePlanInput, { voids, translate: english ? (key, values) => t(key, values) : undefined }), [english, t, home, voids]);
   const groups = table.groups.filter((g) => g.rows.length > 0);
-  const num = (v: number | null) => (v === null ? '–' : commaNumber(v, 2));
+  const num = (v: number | null) => (v === null ? '–' : english ? v.toFixed(2) : commaNumber(v, 2));
   const text = { maxFontSizeMultiplier: MAX_FONT_SCALE } as const;
   return <Card testID="home-area-table-card">
     <Pressable testID="home-area-table-toggle" accessibilityRole="button" accessibilityLabel={t('homes.areaTable.title')}

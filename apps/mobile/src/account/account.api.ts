@@ -1,4 +1,4 @@
-import { unwrap, type Me, type PlanCatalogue, type TokenPair } from '@keyif/api-client';
+import { parsePlanCatalogue, unwrap, type Me, type PlanCatalogue, type TokenPair } from '@keyif/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
@@ -26,7 +26,7 @@ export async function updateMe(body: { name?: string; locale?: 'tr' | 'en' }) {
 export function usePlanCatalogue() {
   return useQuery({
     queryKey: ['plans', 'END_USER'],
-    queryFn: () => unwrap<PlanCatalogue>(client.GET('/api/v1/plans', { params: { query: { audience: 'END_USER' } } })),
+    queryFn: () => unwrap<PlanCatalogue>(client.GET('/api/v1/plans', { params: { query: { audience: 'END_USER' } } })).then(parsePlanCatalogue),
     staleTime: 300_000,
   });
 }

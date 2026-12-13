@@ -1,4 +1,216 @@
 {
+  "commerce": {
+    "madeToOrder": "Sipariş üzerine üretilir",
+    "claim": {
+      "refundOutcome": {
+        "title": "Doğrulanan iade",
+        "FULL": "Tam iade doğrulandı · {{amount}}",
+        "PARTIAL": "Kısmi iade doğrulandı · {{amount}}",
+        "disposition": {
+          "FULL_CLOSED": "Talep kapatıldı.",
+          "PARTIAL_REVIEW": "Kalan ödeme için talep incelemede.",
+          "ORDER_REVIEW": "Sipariş durumu inceleme gerektiriyor."
+        }
+      },
+      "comparison": {
+        "show": "Kanıt fotoğraflarını karşılaştır",
+        "hide": "Kanıt karşılaştırmasını gizle",
+        "shipment": "Gönderim öncesi",
+        "shipmentUnavailable": "Gönderi fotoğrafları görüntülenemiyor.",
+        "retry": "Yeniden yükle"
+      },
+      "proposal": {
+        "title": "İade teklifi",
+        "kind": "İade türü",
+        "choose": "İade türü seç",
+        "kinds": {
+          "FULL": "Tam iade",
+          "PARTIAL": "Kısmi iade"
+        },
+        "limit": "Teklife esas sipariş tutarı · {{amount}}",
+        "partial": "Teklif tutarı (TL)",
+        "submit": "İade teklifini kaydet",
+        "saved": "Teklif edildi · {{kind}} · {{amount}}",
+        "disputeGuidance": "Anlaşma sağlanamadıysa, Tüketici Hakem Heyetleri ve başvuru yolları hakkında Ticaret Bakanlığının rehberini inceleyebilirsiniz.",
+        "disputeGuidanceLink": "Ticaret Bakanlığı rehberi",
+        "verifiedAcceptance": "Alıcı teklifi kabul etti.",
+        "accept": "Teklifi kabul et",
+        "decline": "Teklifi reddet",
+        "cancelDecision": "Geri dön",
+        "confirm": {
+          "ACCEPTED": "{{kind}} · {{amount}} tutarındaki teklifi kabul ettiğini onayla.",
+          "DECLINED": "{{kind}} · {{amount}} tutarındaki teklifi reddettiğini onayla. Talep açık kalacak."
+        },
+        "submitDecision": {
+          "ACCEPTED": "Kabulü onayla",
+          "DECLINED": "Reddi onayla"
+        },
+        "decisions": {
+          "ACCEPTED": "Alıcı teklifi kabul etti. İade için ödeme doğrulaması bekleniyor.",
+          "DECLINED": "Alıcı teklifi reddetti."
+        },
+        "responseError": "Karar doğrulanamadı. Talebi yenile veya tekrar dene.",
+        "readError": "İade teklifi yüklenemedi.",
+        "saveError": "Teklif doğrulanamadı. Sipariş tutarını kontrol edip tekrar dene."
+      },
+      "inspection": {
+        "heading": "İade edilen ürünün incelemesi",
+        "received": "İade edilen ürünü teslim aldım ve inceledim",
+        "outcome": "İnceleme sonucu",
+        "choose": "Sonuç seç",
+        "submit": "İncelemeyi kaydet",
+        "saved": "Satıcının kaydettiği sonuç · {{outcome}}",
+        "readError": "İnceleme kaydı yüklenemedi.",
+        "saveError": "İnceleme kaydı doğrulanamadı. Tekrar dene veya talebi yenile.",
+        "outcomes": {
+          "NO_VISIBLE_ISSUE": "Gözle görülür sorun yok",
+          "DAMAGED": "Hasar tespit edildi",
+          "INCOMPLETE": "Ürün veya parça eksik"
+        }
+      },
+      "evidence": {
+        "show": "Kanıt fotoğraflarını göster",
+        "hide": "Kanıt fotoğraflarını gizle",
+        "add": "Kanıt fotoğrafları",
+        "upload": "Fotoğrafları yükle",
+        "instructions": "En fazla 3 MB boyutunda 1–3 JPEG, PNG veya WebP fotoğrafı ekleyin. Adresleri, kargo etiketlerini ve kimlik belgelerini kadraj dışında bırakın.",
+        "invalid": "Her biri en fazla 3 MB olan 1–3 geçerli fotoğraf seçin.",
+        "saveError": "Yükleme doğrulanamadı. Tekrar denemeden önce fotoğrafları kontrol edin.",
+        "readError": "Kanıt fotoğrafları yüklenemedi.",
+        "empty": "Bu talepte henüz fotoğraf yok.",
+        "alt": "{{side}} · {{index}}",
+        "sides": {"BUYER":"Alıcının fotoğrafları","VENDOR":"Satıcının fotoğrafları"}
+      },
+      "open": "Sorun bildir",
+      "reason": "Talep nedeni",
+      "chooseReason": "Neden seçin",
+      "explanation": "Bu sipariş için inceleme talebi oluşturun.",
+      "submit": "Talebi aç",
+      "openCase": "Açık talep · {{reason}}",
+      "changed": "Sipariş durumu değişti. Güncel sipariş ayrıntılarını kontrol edin.",
+      "submitError": "Talep doğrulanamadı. Tekrar denemeden önce siparişi kontrol edin.",
+      "readError": "Açık talep yüklenemedi.",
+      "reasons": {"DAMAGE":"Hasarlı veya ayıplı ürün","WITHDRAWAL":"İade veya cayma talebi","NOT_RECEIVED":"Ürün teslim edilmedi"}
+    },
+    "delivery": {
+      "open": "Teslim aldım",
+      "prompt": "Paketi teslim aldıysanız bu siparişin teslimatını onaylayın.",
+      "confirm": "Teslimatı onayla",
+      "recorded": "Teslimat onayınız kaydedildi.",
+      "changed": "Siparişin durumu değişti. Güncel durumu kontrol edin.",
+      "unverified": "Teslimat onayı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin."
+    },
+    "shipment": {
+      "title": "Gönderi",
+      "tracking": "Takip numarası",
+      "shippedAt": "Kargoya verilme tarihi",
+      "dispatch": "Siparişi kargoya ver",
+      "photos": "Paket fotoğrafları",
+      "instructions": "Her biri en fazla 3 MB olan 1–3 JPEG, PNG veya WebP fotoğrafı ekleyin. Paketlenmiş ürünü çekin, adresleri ve kargo etiketlerini kadraj dışında bırakın.",
+      "submit": "Gönderiyi kaydet",
+      "trackingInvalid": "Harf veya rakamla başlayan, 3–64 karakterlik bir takip numarası girin. Harf, rakam, boşluk ve kısa çizgi kullanabilirsiniz.",
+      "photosInvalid": "Her biri en fazla 3 MB olan 1–3 JPEG, PNG veya WebP fotoğrafı seçin.",
+      "stale": "Sipariş değişti. Tekrar denemeden önce güncel sipariş ayrıntılarını kontrol edin.",
+      "saveError": "Gönderi kaydı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin.",
+      "loadError": "Gönderi ayrıntıları yüklenemedi.",
+      "photoError": "Gönderi fotoğrafı yüklenemedi.",
+      "showPhotos": "Gönderi fotoğraflarını göster",
+      "hidePhotos": "Gönderi fotoğraflarını gizle",
+      "photoAlt": "Gönderi fotoğrafı {{index}}"
+    },
+    "buyer": {
+      "paymentStatusUnavailable": "Ödeme durumu şu anda yüklenemiyor.",
+      "cart": "Sepetim", "viewCart": "Sepeti gör", "checkouts": "Siparişlerim", "checkout": "Sipariş ve ödeme",
+      "emptyCart": "Sepetiniz boş.", "unavailable": "Satın alma bilgileri şu anda yüklenemiyor.",
+      "cartChanged": "Sepet, fiyatlar veya üretim bilgisi değişti. Devam etmeden önce sepeti yeniden inceleyin.",
+      "madeToOrderConsentV1": "Bu sepette işaretli ürünlerin siparişim üzerine üretileceğini kabul ediyorum.",
+      "cartError": "İşlem doğrulanamadı. Sepeti ve siparişlerinizi kontrol edin.",
+      "itemUnavailable": "Ürün şu anda satın alınamıyor", "unavailableLines": "Devam etmek için satın alınamayan ürünleri sepetten kaldırın.",
+      "remove": "Kaldır", "decrease": "{{product}} adedini azalt", "increase": "{{product}} adedini artır",
+      "total": "Toplam {{amount}}", "checkoutClosed": "Ödeme şu anda kullanılamıyor.", "continue": "Ödemeye devam et",
+      "billingDetails": "Alıcı ve fatura bilgileri", "sandboxNotice": "Test hesabına ait örnek bilgileri girin. Kart bilgileri iyzico sayfasında girilir.",
+      "shippingAddress": "Teslimat adresi", "billingAddress": "Fatura adresi", "sameAddress": "Fatura adresi teslimat adresiyle aynı",
+      "toPayment": "iyzico’ya geç", "resumePayment": "Ödemeye dön", "refreshStatus": "Durumu güncelle", "cancelPreparation": "Ödeme hazırlığını iptal et",
+      "newBuyerPaymentLimit": "Bu ödeme yeni hesaplara uygulanan tutar sınırını aşıyor.",
+      "paymentError": "Ödeme isteği doğrulanamadı. Yeniden denemeden önce durumu kontrol edin.", "billingInvalid": "Alıcı ve adres bilgilerini kontrol edin.",
+      "fields": { "name": "Ad", "surname": "Soyad", "identityNumber": "Kimlik numarası", "gsmNumber": "Telefon (+90…)", "address": "Adres", "city": "Şehir", "country": "Ülke", "zipCode": "Posta kodu (isteğe bağlı)" },
+      "states": { "NOT_STARTED": "Ödeme başlatılmadı.", "INITIALIZING": "Ödeme hazırlanıyor.", "DISPATCHING": "Ödeme bilgileri doğrulanıyor.", "AWAITING_BUYER": "Ödemenizi iyzico’da tamamlayabilirsiniz.", "RECONCILING": "Ödeme sonucu doğrulanıyor.", "HELD": "Ödeme doğrulandı.", "NO_CHARGE": "Tahsilat yapılmadı.", "COMPENSATED": "İade doğrulandı." }
+    },
+    "enrollment": {
+      "title": "Ödeme hesabı kaydı",
+      "unavailable": "Test ortamında ödeme hesabı kaydı şu anda kullanılamıyor.",
+      "sandboxNotice": "Bu kayıt iyzico test ortamı içindir. Test hesabına ait örnek bilgileri girin.",
+      "legalType": "Hukuki statü",
+      "optional": "isteğe bağlı",
+      "submit": "Kaydı gönder",
+      "recheck": "Kaydı yeniden sorgula",
+      "invalid": "Girilen bilgileri kontrol edin.",
+      "saveError": "İşlem tamamlanamadı. Kaydın durumunu kontrol edip tekrar deneyin.",
+      "states": { "NOT_STARTED": "Ödeme hesabı kaydı bekleniyor.", "SUBMITTING": "Kayıt gönderiliyor.", "RECONCILING": "Kayıt doğrulaması bekleniyor.", "ACTIVE": "Test ödeme hesabı etkin." },
+      "types": { "PERSONAL": "Bireysel", "PRIVATE_COMPANY": "Şahıs şirketi", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited veya anonim şirket" },
+      "fields": { "name": "Mağaza adı", "email": "E-posta", "gsmNumber": "Telefon (+90…)", "iban": "IBAN (boşluksuz)", "contactName": "Ad", "contactSurname": "Soyad", "identityNumber": "Kimlik numarası", "taxNumber": "Vergi numarası", "legalCompanyTitle": "Ticari unvan", "taxOffice": "Vergi dairesi", "address": "Adres" }
+    },
+    "bankChange": {
+      "title": "Ödeme IBAN’ını değiştir",
+      "notice": "Yalnızca iyzico Sandbox için tanımlanmış test IBAN’ını girin.",
+      "iban": "Yeni test IBAN’ı (boşluksuz)",
+      "submit": "IBAN değişikliğini iste",
+      "recheck": "Değişikliği yeniden sorgula",
+      "invalid": "Geçerli bir Türkiye test IBAN’ı girin.",
+      "error": "IBAN değişikliği doğrulanamadı. Durumu kontrol edin.",
+      "states": {
+        "DISPATCHING": "IBAN değişikliği iyzico tarafından doğrulanmayı bekliyor.",
+        "VERIFIED": "Test IBAN’ı iyzico kaydında doğrulandı."
+      }
+    },
+    "paymentReturnTitle": "Ödeme sonucu",
+    "paymentReturnMessage": "Ödeme durumu, sağlayıcının sonucu doğrulandıktan sonra güncellenir.",
+    "commissionRules": "Komisyon kuralları",
+    "precedence": "Önce satıcı ve kategoriye özel kural uygulanır. Ardından satıcı kuralı, kategori kuralı ve varsayılan oran ({{rate}}) gelir.",
+    "newRule": "Yeni kural",
+    "editRule": "Kuralı düzenle",
+    "scope": "Kural kapsamı",
+    "scopePair": "Satıcı ve kategori",
+    "scopeVendor": "Satıcı",
+    "scopeCategory": "Kategori",
+    "findVendor": "Satıcı ara",
+    "chooseVendor": "Satıcı seç",
+    "chooseCategory": "Kategori seç",
+    "ratePercent": "Komisyon oranı (%)",
+    "resetRate": "Özel oranı kaldır",
+    "note": "Değişiklik nedeni",
+    "staleRule": "Bu kural değişti. Kaydetmeden önce güncel oranı kontrol edin.",
+    "reloadRule": "Güncel kuralı göster",
+    "currentRate": "Güncel oran",
+    "ruleError": "Komisyon kuralı kaydedilemedi.",
+    "loadError": "Veriler yüklenemedi.",
+    "noRules": "Özel oran yok.",
+    "previous": "Önceki",
+    "next": "Sonraki",
+    "history": "Değişiklik geçmişi",
+    "inherited": "Üst kural geçerli",
+    "orders": "Siparişler",
+    "orderDetails": "Sipariş ayrıntıları",
+    "status": "Durum",
+    "gross": "Brüt",
+    "commission": "Komisyon",
+    "net": "Net",
+    "noOrders": "Henüz sipariş yok.",
+    "unavailable": "Kayıt yok",
+    "unpaidBreakdown": "Ödeme bekleniyor. Net tutar sipariş üzerinden hesaplandı.",
+    "lineBreakdown": "{{gross}} brüt · {{commission}} komisyon ({{rate}})",
+    "states": {
+      "CREATED": "Ödeme bekleniyor",
+      "PAID_HELD": "Ödeme bekletiliyor",
+      "SHIPPED": "Kargoya verildi",
+      "DELIVERED": "Teslim edildi",
+      "CONFIRMED": "Teslimat onaylandı",
+      "DISPUTED": "İtiraz açık",
+      "REFUNDED": "İade edildi",
+      "REFUND_PENDING": "İade bekleniyor",
+      "CANCELLED": "İptal edildi"
+    }
+  },
   "stepUp": {
     "title": "Sen olduğunu doğrula",
     "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",
@@ -245,6 +457,7 @@
     "district": "İlçe"
   },
   "gate": {
+    "checkout": { "title": "Sepetinizi ve siparişlerinizi görmek için giriş yapın." },
     "rooms": {
       "title": "Odalarım için hesap gerekiyor"
     },
@@ -287,7 +500,8 @@
   },
   "plans": {
     "title": "Planını seç",
-    "limitTitle": "Ücretsiz planın sınırına ulaştın",
+    "limitTitle": "Plan limitine ulaştın",
+    "limitUsage": "Kullanım: {{used}} / {{limit}}",
     "chooseTitle": "Sana uygun planı seç",
     "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
     "free": "0 TL",
@@ -707,7 +921,8 @@
       "plans": "Planlar ve limitler",
       "costs": "Maliyet ve altyapı",
       "modularSystems": "Modüler sistemler",
-      "profile": "Profil ayarları"
+      "profile": "Profil ayarları",
+      "professionals": "Profesyoneller"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -1246,7 +1461,11 @@
         "message_report_restrict": "Görüşme kısıtlandı",
         "plan_update": "Plan limitleri değişti",
         "asset_retry": "3D işi yeniden kuyruğa alındı",
-        "user_features": "Özellikler değiştirildi"
+        "user_features": "Özellikler değiştirildi",
+        "professional_approve": "Profesyonel doğrulandı",
+        "professional_reject": "Profesyonel başvurusu reddedildi",
+        "professional_revoke": "Profesyonel doğrulaması kaldırıldı",
+        "professional_document_view": "Profesyonel belgesi açıldı"
       },
       "types": {
         "vendor": "vendor",
@@ -1659,7 +1878,11 @@
       "CONFIG_NOT_APPROVED": "Yalnızca onaylı tablo geri çekilebilir.",
       "UNKNOWN_EMBEDDER": "Etiketlenen çalışmalar gömme modelini belirtmiyor; yeniden etiketle.",
       "NO_SOURCE_ACCOUNTS": "İzin listesinde etkin kaynak hesap yok.",
-      "CONFIG_INVALID": "Tablo matcher için geçerli değil; yeniden öner."
+      "CONFIG_INVALID": "Tablo matcher için geçerli değil; yeniden öner.",
+      "PROFESSIONAL_CHANGED": "Başvuran bilgileri sen incelerken değiştirdi. Güncel hâlini kontrol edip yeniden karar ver.",
+      "PROFESSIONAL_TRANSITION": "Bu başvuru için başka bir karar verilmiş; güncel durum gösteriliyor.",
+      "PROFESSIONAL_NOT_FOUND": "Başvuru geri çekilmiş ya da silinmiş; kuyruk yenilendi.",
+      "PROFESSIONAL_EMAIL_UNVERIFIED": "Başvuranın e-postası doğrulanmadığı için onaylanamaz."
     },
     "categories": {
       "title": "Kategoriler & Taksonomi",
@@ -3134,6 +3357,48 @@
         "none": "Veri yok"
       },
       "nextPage": "Sonraki görevler"
+    },
+    "professionals": {
+      "title": "Profesyonel başvuruları",
+      "subtitle": "Doğrulanmış profesyonel rozeti yalnızca buradaki onayla verilir; Pro plan rozet vermez.",
+      "columns": {
+        "user": "Başvuran",
+        "title": "Unvan",
+        "submitted": "Başvuru",
+        "decided": "Karar",
+        "documents": "Belge"
+      },
+      "status": {
+        "PENDING": "İncelenecek",
+        "APPROVED": "Doğrulandı",
+        "REJECTED": "Reddedildi",
+        "REVOKED": "Kaldırıldı"
+      },
+      "search": "Ad, e-posta veya ofis ara",
+      "filterLabel": "Durum",
+      "listTitle": "Başvurular",
+      "empty": "Bu durumda başvuru yok.",
+      "submittedAt": "Başvuru: {{date}}",
+      "openWebsite": "Web sitesini aç",
+      "documents": "Belgeler",
+      "noDocuments": "Belge eklenmemiş.",
+      "documentsDeleted": "Belgeler karar verilince silindi.",
+      "documentsAudited": "Her belge açılışı işlem geçmişine yazılır. Belgeler karar verilince silinir.",
+      "approve": "Doğrula",
+      "reject": "Reddet",
+      "revoke": "Doğrulamayı kaldır",
+      "rulesTitle": "Neye bakılır",
+      "rulesBody": "Unvan, oda kaydı veya diploma ve portfolyo birbirini tutuyor mu? Rozet unvan göstermez. Kabul edilen belgeler ve saklama süresi ekip kararını bekliyor.",
+      "approveTitle": "{{name}} doğrulansın mı?",
+      "approveBody": "Rozet hemen görünür; belgeler silinir. Not yalnızca işlem geçmişinde kalır.",
+      "rejectTitle": "{{name}} reddedilsin mi?",
+      "rejectBody": "Gerekçe başvurana gösterilir ve e-postayla gönderilir. Belgeler ve oda sicil no silinir.",
+      "revokeTitle": "{{name}} için doğrulama kaldırılsın mı?",
+      "revokeBody": "Rozet hemen kalkar. Gerekçe kullanıcıya gösterilir.",
+      "internalNote": "İç not",
+      "reasonToUser": "Kullanıcıya gösterilecek gerekçe",
+      "emailUnverified": "E-posta doğrulanmadı",
+      "emailUnverifiedHint": "Başvuranın e-postası doğrulanmadı; doğrulanana kadar onaylanamaz. Reddedebilirsin."
     }
   },
   "common": {
@@ -3280,6 +3545,9 @@
     },
     "variants": "Seçenekler",
     "standard": "Standart",
+    "addToCart": "Sepete ekle",
+    "addedToCart": "Sepete eklendi.",
+    "addToCartError": "Ürün sepete eklenemedi. Tekrar deneyin.",
     "variantsNote": "Ölçüler tüm seçeneklerde aynıdır.",
     "description": "Açıklama",
     "materials": "Malzeme",
@@ -7237,6 +7505,7 @@
     }
   },
   "messages": {
+    "checkoutSafety": "Satın almaya açık ürünler için Renoda’nın ödeme ekranını kullanın. Kart bilgilerinizi, şifrenizi veya doğrulama kodlarınızı mesajla paylaşmayın.",
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
     "emptyVendor": "Henüz soru gelmedi.",
@@ -7298,6 +7567,25 @@
     "missingToken": "Bu sıfırlama bağlantısı eksik ya da hatalı. Yeni bir bağlantı iste.",
     "expired": "Bu bağlantının süresi dolmuş veya bağlantı zaten kullanılmış.",
     "success": "Şifren sıfırlandı ve tüm cihazlardaki oturumların kapatıldı. Yeni şifrenle giriş yap."
+  },
+  "consentHistory": {
+    "title": "Onay geçmişi",
+    "active": "Aktif",
+    "granted": "Onay tarihi: {{date}}",
+    "withdrawn": "Geri çekildi ({{date}})",
+    "types": {
+      "PRIVACY": "Gizlilik",
+      "CAPTURE": "Oda tarama",
+      "CAMERA": "Kamera",
+      "MARKETING": "Pazarlama",
+      "OBJECT_CAPTURE": "Nesne tarama",
+      "DETECTOR": "Nesne tanıma",
+      "OBJECT_PHOTOS": "Nesne fotoğrafları",
+      "OBJECT_PHOTOS_GEN": "Fotoğraflardan 3B üretim",
+      "TRAINING": "Model eğitimi"
+    },
+    "withdraw": "Geri çek",
+    "confirm": "Oda tarama onayını geri çekmek istiyor musun? Kayıtlı odaların korunur. Taranan nesnelerin fotoğrafları ve bunlardan oluşturulan 3B modeller silinir. Yeni tarama öncesinde tekrar onay vermen gerekir."
   },
   "settings": {
     "title": "Ayarlar",
@@ -8615,6 +8903,45 @@
     "loading": "3D model yükleniyor…",
     "error": "3D önizleme yüklenemedi.",
     "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
+  },
+  "area": {
+    "INDOOR": "İç mekân",
+    "OUTDOOR": "Açık alan",
+    "CIRCULATION": "Merdiven ve sirkülasyon",
+    "GARDEN": "Bahçe",
+    "stairHall": "Merdiven holü",
+    "other": "Diğer",
+    "room": "Oda",
+    "invalid": "geçersiz oda, alan yok",
+    "unplaced": "yerleştirilmemiş, toplama girmez",
+    "nested": "üst üste biniyor, toplama dahil değil",
+    "overlapArea": "üst üste biniyor: {{n}} m² toplamda bir kez sayıldı",
+    "overlap": "üst üste biniyor",
+    "stairs": "boşluk: merdiven {{n}} m² (alt katta sayıldı)",
+    "gallery": "boşluk: çift yükseklik {{n}} m² (alt katta sayıldı)",
+    "tall": "çift yükseklik",
+    "minimumArea": "PAİY 29 {{type}} asgarisi {{n}} m² altında",
+    "minimumSide": "PAİY 29 {{type}} kısa kenar asgarisi {{n}} m altında",
+    "total": "Toplam (yerleştirilmiş {{placed}}/{{rooms}} oda)",
+    "outside": "Açık alan toplama dahil değildir.",
+    "garden": "Bahçe toplama dahil değildir.",
+    "net": "Her alan taramadan net alandır; brüt alan verilmez.",
+    "deduct": "Üst üste binen alanlar toplamda bir kez sayılmıştır ({{n}} m² düşüldü).",
+    "notice": "Tarama ile üretilmiş rölöve taslağı. Ölçülmüş rölöve, mimari proje veya ruhsat belgesi değildir; imzasız ve onaysızdır. Resmi işlemlerde (iskan, ruhsat/tadilat, tapu, kat mülkiyeti, sigorta, satış) kullanılamaz. Ölçüler ve alanlar doğrulanmalıdır. Alanlar tapu/iskan alanı değildir.",
+    "tolerance": "Tolerans doğrulanmadı.",
+    "netLabel": "taramadan net alan",
+    "unknown": "bilinmiyor",
+    "columns": [
+      "No",
+      "Oda",
+      "Tür",
+      "Kat",
+      "Net m²",
+      "Net h (m)",
+      "Kısa kenar (m)",
+      "1,80 m altı m²",
+      "Not"
+    ]
   },
   "roomType": {
     "LIVING": "Oturma odası",
@@ -10754,5 +11081,168 @@
     "closedOthers": "{{count}} oturum kapatıldı.",
     "onlyThis": "Şu an yalnızca bu cihazda oturum açık.",
     "error": "Oturum listesi yüklenemedi."
+  },
+  "professional": {
+    "badge": "Doğrulanmış profesyonel",
+    "title": "Profesyonel profil",
+    "verifiedShort": "Doğrulandı",
+    "intro": "İç mimar veya tasarımcıysan profilini Renoda ekibine doğrulat. Doğrulanınca profilinde ve satıcılara yazdığın taleplerde rozet görünür. Planından bağımsızdır: Pro plan araçları açar, rozeti yalnızca doğrulama verir.",
+    "privacy": "Yalnızca gerekenleri istiyoruz: T.C. kimlik no, adres veya telefon yazma. Yüklediğin belgeler karar verilince silinir.",
+    "saved": "Başvurun kaydedildi; ekip inceleyecek.",
+    "submit": "Başvuruyu gönder",
+    "resubmit": "Bilgileri kaydet",
+    "reason": "Gerekçe",
+    "withdraw": "Profesyonel profili sil",
+    "withdrawHint": "Profilini ve belgelerini istediğin zaman silebilirsin; rozet de kalkar.",
+    "withdrawConfirm": "Evet, sil",
+    "fields": {
+      "title": "Unvan",
+      "titlePlaceholder": "Seç",
+      "titleHint": "Unvanın yalnızca ekip tarafından görülür; rozet unvan göstermez.",
+      "officeName": "Ofis veya stüdyo adı",
+      "city": "Şehir",
+      "registrationNo": "Oda sicil no",
+      "registrationNoHint": "İsteğe bağlı; doğrulamayı hızlandırır.",
+      "websiteUrl": "Web sitesi veya portfolyo (https)"
+    },
+    "titles": {
+      "INTERIOR_ARCHITECT": "İç mimar",
+      "INTERIOR_DESIGNER": "İç tasarımcı",
+      "ARCHITECT": "Mimar",
+      "OTHER": "Diğer"
+    },
+    "status": {
+      "NONE": "Henüz başvurmadın. Başvuru isteğe bağlıdır.",
+      "PENDING": "Başvurun inceleniyor. Bu sırada bilgilerini güncelleyebilir ve belge ekleyebilirsin.",
+      "APPROVED": "Profilin doğrulandı.",
+      "REJECTED": "Başvurun onaylanmadı. Eksik belgeyi aşağıdan ekleyip ya da bilgilerini düzeltip yeniden başvurabilirsin.",
+      "REVOKED": "Doğrulaman kaldırıldı. Gerekirse belge ekleyip yeniden başvurabilirsin."
+    },
+    "documents": {
+      "title": "Belgeler",
+      "hint": "Oda kaydı, diploma veya portfolyo gibi bir kanıt ekle (PDF, JPG veya PNG; en fazla 5 MB). Belgeler karar verilince silinir.",
+      "deleted": "Karar verildiği için belgeler silindi.",
+      "choose": "Dosya seç",
+      "limits": "En fazla {{max}} belge",
+      "remove": "Kaldır",
+      "removeDoc": "{{name}} belgesini kaldır"
+    },
+    "errors": {
+      "FILE_TYPE": "Yalnızca PDF, JPG veya PNG yükleyebilirsin.",
+      "FILE_TOO_LARGE": "Dosya 5 MB’tan büyük.",
+      "DOCUMENTS_LIMIT": "Belge sınırına ulaştın.",
+      "PROFESSIONAL_APPROVED": "Doğrulanmış profil düzenlenemez; silip yeniden başvurman gerekir.",
+      "PRIVATE_STORAGE_OFF": "Belge yükleme şu an kullanılamıyor. Başvurunu belgesiz gönderebilirsin.",
+      "VALIDATION": "Bazı alanlar geçersiz; işaretli alanları düzelt.",
+      "generic": "Bir şeyler ters gitti. Tekrar dene.",
+      "EMAIL_NOT_VERIFIED": "Başvurmak için önce e-posta adresini doğrula.",
+      "PROFESSIONAL_DOCUMENTS_LOCKED": "Doğrulanmış profilde belge değiştirilemez."
+    },
+    "reapply": "Yeniden başvur",
+    "emailNotVerified": "Başvurmadan önce e-posta adresini doğrula. Gelen kutundaki bağlantıya tıkla; doğrulanmamış hesaplar rozet alamaz.",
+    "fieldErrors": {
+      "tooShort": "En az 2 karakter yaz ya da boş bırak.",
+      "https": "Adres https:// ile başlamalı (ör. https://ornek.com)."
+    }
+  },
+  "projects": {
+    "title": "Projelerim",
+    "myProjects": "Projelerim",
+    "new": "Yeni proje",
+    "create": "Projeyi aç",
+    "proOnly": "Müşteri projeleri Pro planla açılır.",
+    "seePlans": "Planları gör",
+    "filterAll": "Tümü",
+    "status": {
+      "ACTIVE": "Aktif",
+      "ON_HOLD": "Beklemede",
+      "COMPLETED": "Tamamlandı",
+      "ARCHIVED": "Arşiv"
+    },
+    "empty": "Henüz proje yok",
+    "emptyBody": "Pro plana geçtikten sonra her müşterin için bir proje açabilirsin.",
+    "emptyFiltered": "Bu durumda proje yok",
+    "homeCount_one": "{{count}} ev",
+    "homeCount_other": "{{count}} ev",
+    "noClient": "Müşteri yok",
+    "newClient": "Yeni müşteri",
+    "noClientYet": "Bu projeye henüz müşteri bağlanmadı.",
+    "clientPrivacy": "Müşteri iletişim bilgileri (e-posta, telefon, not) yalnızca sende görünür; paylaşım linkinde gösterilmez. Proje adı görünür; müşteri adını içeriyorsa linki gören herkes görür.",
+    "fields": {
+      "name": "Proje adı",
+      "status": "Durum",
+      "note": "Not",
+      "client": "Müşteri",
+      "clientName": "Müşteri adı",
+      "clientEmail": "E-posta",
+      "clientPhone": "Telefon",
+      "clientNote": "Müşteri notu"
+    },
+    "details": "Proje bilgileri",
+    "saved": "Kaydedildi",
+    "client": "Müşteri",
+    "changeClient": "Müşteriyi değiştir",
+    "assignClient": "Müşteriyi bağla",
+    "removeClient": "Müşteriyi kaldır",
+    "deleteClient": "Müşteriyi sil",
+    "confirmDeleteClient": "Müşteri kaydı tamamen silinsin mi?",
+    "clientDeleted": "Müşteri silindi",
+    "clientSharedWarning_one": "Bu müşteri {{count}} projede kullanılıyor; değişiklik hepsini etkiler.",
+    "clientSharedWarning_other": "Bu müşteri {{count}} projede kullanılıyor; değişiklik hepsini etkiler.",
+    "homes": "Evler ve tasarımlar",
+    "noHomes": "Bu projeye bağlı ev yok.",
+    "noDesigns": "Henüz tasarım yok.",
+    "homeMeta": "{{levels}} kat · {{rooms}} oda",
+    "setMeta_one": "{{count}} oda tasarımı",
+    "setMeta_other": "{{count}} oda tasarımı",
+    "addHome": "Ev bağla",
+    "pickHome": "Bir ev seç",
+    "noCandidateHomes": "Bağlanacak başka ev yok",
+    "linkHome": "Bağla",
+    "unlinkHome": "Projeden çıkar",
+    "homesHint": "Bir ev yalnızca bir projede olabilir. Projeden çıkarmak evi ve tasarımlarını silmez.",
+    "shares": "Müşteri için salt okunur link",
+    "sharesHint": "Müşterin bu linkle proje adını, durumunu, evleri ve tasarım adlarını görür; hiçbir şeyi değiştiremez. İletişim bilgileri gösterilmez.",
+    "shareExpiry": "Geçerlilik",
+    "shareForever": "Süresiz",
+    "shareDays_one": "{{count}} gün",
+    "shareDays_other": "{{count}} gün",
+    "createShare": "Link oluştur",
+    "copy": "Kopyala",
+    "copied": "Link kopyalandı",
+    "copyFailed": "Kopyalanamadı; linki elle seç.",
+    "shareRow": "Oluşturma: {{created}} · Bitiş: {{expires}}",
+    "revokeShare": "İptal et",
+    "inactiveShares_one": "{{count}} geçersiz link",
+    "inactiveShares_other": "{{count}} geçersiz link",
+    "shareRevoked": "İptal edildi: {{date}}",
+    "shareExpired": "Süresi doldu: {{date}}",
+    "noShares": "Bu proje için henüz paylaşım linki oluşturulmadı.",
+    "delete": "Projeyi sil",
+    "deleteYes": "Evet, sil",
+    "deleteConfirm": "\"{{name}}\" projesi silinsin mi?",
+    "deleteNote": "Proje, ev bağlantıları ve paylaşım linkleri silinir; evler ve tasarımlar kalır.",
+    "loadFailed": "Proje yüklenemedi.",
+    "retry": "Tekrar dene",
+    "errors": {
+      "NOT_FOUND": "Proje bulunamadı.",
+      "FEATURE_NOT_IN_PLAN": "Müşteri projeleri Pro planla açılır.",
+      "PROJECT_LIMIT": "En fazla 100 projen olabilir.",
+      "CLIENT_LIMIT": "En fazla 200 müşterin olabilir.",
+      "HOME_IN_OTHER_PROJECT": "Bu ev başka bir projeye bağlı. Önce o projeden çıkar.",
+      "HOME_IN_OTHER_PROJECT_NAMED": "Bu ev \"{{projectName}}\" projesine bağlı. Önce o projeden çıkar.",
+      "PROJECT_HOME_LIMIT": "Bir projeye en fazla 10 ev bağlanabilir.",
+      "SHARE_LIMIT": "Bu projenin 5 etkin linki var. Yenisi için birini iptal et.",
+      "CLIENT_IN_USE": "Bu müşterinin projeleri var."
+    },
+    "public": {
+      "kicker": "Proje",
+      "meta": "{{designer}} · {{status}} · Güncelleme: {{date}}",
+      "empty": "Bu projede henüz ev yok.",
+      "rooms_one": "{{count}} oda",
+      "rooms_other": "{{count}} oda",
+      "readOnly": "Bu sayfa salt okunurdur.",
+      "gone": "Bu link geçersiz, süresi dolmuş ya da iptal edilmiş."
+    }
   }
 }

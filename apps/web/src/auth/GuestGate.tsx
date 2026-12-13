@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { RenodaLogo } from '../components/brand/RenodaLogo';
 
 /** Screen 30 — "Sign in to continue" card (FR-ACC-08). Never onboarding, never an empty list. */
-export function GuestGate({ feature }: { feature: 'rooms' | 'messages' | 'profile' | 'favorites' }) {
+export function GuestGate({ feature }: { feature: 'rooms' | 'messages' | 'profile' | 'favorites' | 'checkout' }) {
   const { t } = useTranslation();
   const location = useLocation();
   const state = { returnTo: location.pathname + location.search };

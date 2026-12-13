@@ -1,3 +1,4 @@
+import { quotaParams } from '@keyif/api-client';
 import { RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -435,7 +436,7 @@ export function RoomConfiguratorPage() {
       navigate(`/editor/${design.id}${newRoomSearch(search.get('place'), search.get('compose'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
-        navigate('/plans', { state: { reason: 'quota' } });
+        navigate('/plans', { state: quotaParams(value.details) });
         return;
       }
       setError(value);

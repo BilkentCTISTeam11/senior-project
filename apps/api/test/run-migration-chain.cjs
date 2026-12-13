@@ -6,7 +6,7 @@
  * named database: the connection in DATABASE_URL only supplies host, port and credentials, and the maintenance database
  * `postgres` is used to create and drop the scratch databases.
  *
- *   pnpm --filter @keyif/api test:migration-chain                 # base = CHAIN_BASE_REF or origin/main
+ *   pnpm --filter @keyif/api test:migration-chain                 # base = CHAIN_BASE_REF or origin/main (common ancestor on manual GitHub runs)
  *   CHAIN_BASE_REF=<sha|tag> pnpm --filter @keyif/api test:migration-chain
  *
  *  S1 empty -> head with `migrate deploy` (regression for `type "ProductKind" already exists` when two branches
@@ -140,7 +140,13 @@ const directoriesOf = (dir) => readdirSync(dir, { withFileTypes: true }).filter(
 const git = (args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
 
 function resolveBase() {
-  const wanted = (input.CHAIN_BASE_REF || '').trim() || 'origin/main';
+  const explicit = (input.CHAIN_BASE_REF || '').trim();
+  if (!explicit && input.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+    // A private CI mirror can stage unrelated work on main while testing this branch.
+    // A manual run validates the upgrade from their common ancestor.
+    return git(['merge-base', 'HEAD', 'refs/remotes/origin/main']).trim();
+  }
+  const wanted = explicit || 'origin/main';
   if (/^0+$/.test(wanted)) return null;
   try { return git(['rev-parse', '--verify', '--quiet', `${wanted}^{commit}`]).trim(); } catch { return null; }
 }

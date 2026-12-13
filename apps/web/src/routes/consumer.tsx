@@ -7,6 +7,9 @@ import { ChangePasswordPage } from '../pages/auth/ChangePasswordPage';
 import { AccountDeletedPage, DeleteAccountPage } from '../pages/auth/DeleteAccountPage';
 import { BuildingPage } from '../pages/BuildingPage';
 import { BuildingsPage } from '../pages/BuildingsPage';
+import { BuyerCartPage } from '../pages/BuyerCartPage';
+import { BuyerCheckoutPage } from '../pages/BuyerCheckoutPage';
+import { CheckoutPaymentReturnPage } from '../pages/CheckoutPaymentReturnPage';
 import { CreditsPage } from '../pages/CreditsPage';
 import { DiscoverPage } from '../pages/DiscoverPage';
 import { FavoritesPage } from '../pages/FavoritesPage';
@@ -23,6 +26,9 @@ import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { PlansPage } from '../pages/PlansPage';
 import { ProductPage } from '../pages/ProductPage';
 import { ProfilePage } from '../pages/ProfilePage';
+import { ProfessionalPage } from '../pages/ProfessionalPage';
+import { ProjectPage } from '../pages/ProjectPage';
+import { ProjectsPage } from '../pages/ProjectsPage';
 import { RoomConfiguratorPage } from '../pages/RoomConfiguratorPage';
 import { RoomNewPage } from '../pages/RoomNewPage';
 import { RoomsPage } from '../pages/RoomsPage';
@@ -51,6 +57,9 @@ export function consumerRoutes(): RouteObject[] {
         { path: 'p/:slug', Component: ProductPage },
         { path: 'v/:slug', Component: VendorPage },
         { path: 'credits', Component: CreditsPage },
+        { path: 'cart', element: <RequireAuth feature="checkout"><BuyerCartPage /></RequireAuth> },
+        { path: 'checkout/payment', element: <RequireAuth feature="checkout"><CheckoutPaymentReturnPage /></RequireAuth> },
+        { path: 'checkout/:checkoutId', element: <RequireAuth feature="checkout"><BuyerCheckoutPage /></RequireAuth> },
         { path: 'map', Component: MapPage },
         {
           path: 'rooms',
@@ -73,6 +82,22 @@ export function consumerRoutes(): RouteObject[] {
           element: (
             <RequireAuth feature="rooms">
               <BuildingPage />
+            </RequireAuth>
+          ),
+        },
+        {
+          path: 'projects',
+          element: (
+            <RequireAuth feature="rooms">
+              <ProjectsPage />
+            </RequireAuth>
+          ),
+        },
+        {
+          path: 'projects/:id',
+          element: (
+            <RequireAuth feature="rooms">
+              <ProjectPage />
             </RequireAuth>
           ),
         },
@@ -142,6 +167,7 @@ export function consumerRoutes(): RouteObject[] {
           ),
         },
         { path: 'profile', Component: ProfilePage },
+        { path: 'profile/professional', Component: ProfessionalPage },
         { path: 'plans', Component: PlansPage },
         {
           path: 'invite/:code',

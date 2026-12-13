@@ -152,7 +152,11 @@ export interface AreaTable {
   toleranceNote: string;
   areaLabel: string;
 }
+type AreaText = (key: string, values?: Record<string, string | number>) => string;
+
 export interface AreaTableOptions {
+  /** Optional UI translator. Exports and other callers keep the original Turkish wording. */
+  translate?: AreaText;
   zeroLevelId?: string | null;
   /** P3-6q: `spaceVoids(...).voids` of the home, when the caller has them memoised; absent = derived here. */
   voids?: readonly SpaceVoid[];
@@ -199,10 +203,10 @@ const ZONE_REMAINDER_MIN = 0.005;
  * gallery voids). A void inside a zone is taken off that zone (`inVoid`, m², one entry per zone; the floor that exists is shown),
  * so the sub-rows add up to what the room's row says. Without a void `target` is `scan` and `inVoid` is all zero: the original rows.
  */
-function zoneSubRows(spaceId: string, name: string, typeLabel: string, pr: PlanRoom, scan: number, target: number, inVoid: readonly number[]): AreaZoneRow[] | undefined {
+function zoneSubRows(spaceId: string, name: string, typeLabel: string, pr: PlanRoom, scan: number, target: number, inVoid: readonly number[], label: typeof roomKindLabel): AreaZoneRow[] | undefined {
   if (pr.zones.length === 0) return undefined;
   const floorOf = (z: PlanRoom['zones'][number], i: number) => Math.max(0, z.area - (inVoid[i] ?? 0));
-  const rows: AreaZoneRow[] = pr.zones.map((z, i) => ({ id: z.id, name: z.name, typeLabel: z.roomType ? roomKindLabel('ROOM', z.roomType) : typeLabel, area: cm2(floorOf(z, i)) }));
+  const rows: AreaZoneRow[] = pr.zones.map((z, i) => ({ id: z.id, name: z.name, typeLabel: z.roomType ? label('ROOM', z.roomType) : typeLabel, area: cm2(floorOf(z, i)) }));
   const raw = pr.netArea - (scan - target) - pr.zones.reduce((sum, z, i) => sum + floorOf(z, i), 0);
   const rest = cm2(target - rows.reduce((sum, z) => sum + z.area, 0));
   if (raw >= ZONE_REMAINDER_MIN && rest > 0) rows.push({ id: spaceId, name, typeLabel, area: rest });
@@ -377,6 +381,16 @@ function zoneVoidAreas(pr: PlanRoom, holes: readonly (readonly Vec2[])[] | undef
 }
 
 export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = {}): AreaTable {
+  const t = options.translate;
+  const label = (kind: string, type: string | null) => {
+    if (!t) return roomKindLabel(kind, type);
+    if (kind === 'STAIR_HALL') return t('area.stairHall');
+    if (type === 'GARDEN' || type === 'TERRACE') return t(`roomType.${type}`);
+    if (kind === 'OUTDOOR') return t('area.OUTDOOR');
+    if (kind === 'CORRIDOR') return t('roomType.HALLWAY');
+    if (type && TYPE_LABEL[type]) return t(`roomType.${type}`);
+    return t(kind === 'OTHER' ? 'area.other' : 'area.room');
+  };
   const levels = planLevels(input, options.zeroLevelId);
   const levelOf = new Map(levels.map((l) => [l.id, l]));
   const numbers = planRoomNumbers(input, homeViewAngle(input), options.zeroLevelId);
@@ -412,24 +426,24 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
     const rect = pr.polygon.length >= 3 ? minAreaRect(pr.polygon) : null;
     const shortSide = rect ? rect.width : null;
     const notes: string[] = [];
-    if (s.room.invalid) notes.push('geçersiz oda, alan yok');
-    else if (!s.placed) notes.push('yerleştirilmemiş, toplama girmez');
+    const typeLabel = label(s.kind, s.roomType);
+    if (s.room.invalid) notes.push(t?.('area.invalid') ?? 'geçersiz oda, alan yok');
+    else if (!s.placed) notes.push(t?.('area.unplaced') ?? 'yerleştirilmemiş, toplama girmez');
     const lap = placed ? cm2(Math.min(overlap.get(s.id) ?? 0, net)) : 0;
     const isNested = placed && nested.has(s.id);
-    if (isNested) notes.push('üst üste biniyor, toplama dahil değil');
-    else if (placed && lap >= OVERLAP_NOTE_MIN) notes.push(`üst üste biniyor: ${commaNumber(lap)} m² toplamda bir kez sayıldı`);
-    else if (pr.overlaps) notes.push('üst üste biniyor');
-    if (stairVoid > 0) notes.push(`boşluk: merdiven ${commaNumber(stairVoid)} m² (alt katta sayıldı)`);
-    if (galleryVoid >= 0.005) notes.push(`boşluk: çift yükseklik ${commaNumber(galleryVoid)} m² (alt katta sayıldı)`);
-    if (placed && tallIds.has(s.id)) notes.push('çift yükseklik');
+    if (isNested) notes.push(t?.('area.nested') ?? 'üst üste biniyor, toplama dahil değil');
+    else if (placed && lap >= OVERLAP_NOTE_MIN) notes.push(t?.('area.overlapArea', { n: lap.toFixed(2) }) ?? `üst üste biniyor: ${commaNumber(lap)} m² toplamda bir kez sayıldı`);
+    else if (pr.overlaps) notes.push(t?.('area.overlap') ?? 'üst üste biniyor');
+    if (stairVoid > 0) notes.push(t?.('area.stairs', { n: stairVoid.toFixed(2) }) ?? `boşluk: merdiven ${commaNumber(stairVoid)} m² (alt katta sayıldı)`);
+    if (galleryVoid >= 0.005) notes.push(t?.('area.gallery', { n: galleryVoid.toFixed(2) }) ?? `boşluk: çift yükseklik ${commaNumber(galleryVoid)} m² (alt katta sayıldı)`);
+    if (placed && tallIds.has(s.id)) notes.push(t?.('area.tall') ?? 'çift yükseklik');
     const min = s.kind === 'CORRIDOR' ? PAIY29_MINIMUMS.HALLWAY : s.roomType ? PAIY29_MINIMUMS[s.roomType] : undefined;
     if (min && !s.room.invalid) {
-      if (min.area !== undefined && net < min.area - 0.005) notes.push(`PAİY 29 ${min.label} asgarisi ${commaNumber(min.area)} m² altında`);
-      if (min.short !== undefined && shortSide !== null && shortSide < min.short - 0.005) notes.push(`PAİY 29 ${min.label} kısa kenar asgarisi ${commaNumber(min.short)} m altında`);
+      if (min.area !== undefined && net < min.area - 0.005) notes.push(t?.('area.minimumArea', { type: typeLabel, n: min.area }) ?? `PAİY 29 ${min.label} asgarisi ${commaNumber(min.area)} m² altında`);
+      if (min.short !== undefined && shortSide !== null && shortSide < min.short - 0.005) notes.push(t?.('area.minimumSide', { type: typeLabel, n: min.short }) ?? `PAİY 29 ${min.label} kısa kenar asgarisi ${commaNumber(min.short)} m altında`);
     }
     const below = placed ? areaBelowHeadroom(s.room) : null;
-    const typeLabel = roomKindLabel(s.kind, s.roomType);
-    const zoneRows = zoneSubRows(s.id, s.room.name, typeLabel, pr, scan, net, placed ? zoneVoidAreas(pr, voidRings.get(s.id)) : pr.zones.map(() => 0));
+    const zoneRows = zoneSubRows(s.id, s.room.name, typeLabel, pr, scan, net, placed ? zoneVoidAreas(pr, voidRings.get(s.id)) : pr.zones.map(() => 0), label);
     rows.push({
       spaceId: s.id,
       number: placed ? numbers.get(s.id) ?? null : null,
@@ -463,7 +477,7 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
   const groupDefs: readonly { key: AreaGroupKey; title: string }[] = hasGarden ? [AREA_TABLE_GROUPS[0], AREA_TABLE_GROUPS[1], GARDEN_AREA_GROUP, AREA_TABLE_GROUPS[2]] : AREA_TABLE_GROUPS;
   const groups: AreaTableGroup[] = groupDefs.map((g) => {
     const gr = rows.filter((r) => r.group === g.key);
-    return { key: g.key, title: g.title, rows: gr, subtotal: cm2(gr.reduce((sum, r) => sum + r.countedArea, 0)) };
+    return { key: g.key, title: t?.(`area.${g.key}`) ?? g.title, rows: gr, subtotal: cm2(gr.reduce((sum, r) => sum + r.countedArea, 0)) };
   });
   const sub = (k: AreaGroupKey) => groups.find((g) => g.key === k)!.subtotal;
   const eligible = rows.filter((r) => !r.invalid);
@@ -472,22 +486,22 @@ export function homeAreaTable(input: HomePlanInput, options: AreaTableOptions = 
   // What the overlaps took off the total (the open areas are not in it).
   const deducted = cm2(rows.filter((r) => r.counted && r.group !== 'OUTDOOR' && r.group !== 'GARDEN').reduce((sum, r) => sum + r.netArea - r.countedArea, 0));
   return {
-    columns: AREA_TABLE_COLUMNS,
+    columns: t ? AREA_TABLE_COLUMNS.map((_, i) => t(`area.columns.${i}`)) : AREA_TABLE_COLUMNS,
     groups,
     rows,
     total,
     placedCount,
     roomCount: eligible.length,
-    totalLabel: `Toplam (yerleştirilmiş ${placedCount}/${eligible.length} oda)`,
+    totalLabel: t?.('area.total', { placed: placedCount, rooms: eligible.length }) ?? `Toplam (yerleştirilmiş ${placedCount}/${eligible.length} oda)`,
     notes: [
-      'Açık alan toplama dahil değildir.',
-      ...(hasGarden ? ['Bahçe toplama dahil değildir.'] : []),
-      'Her alan taramadan net alandır; brüt alan verilmez.',
-      ...(deducted > 0 ? [`Üst üste binen alanlar toplamda bir kez sayılmıştır (${commaNumber(deducted)} m² düşüldü).`] : []),
+      t?.('area.outside') ?? 'Açık alan toplama dahil değildir.',
+      ...(hasGarden ? [t?.('area.garden') ?? 'Bahçe toplama dahil değildir.'] : []),
+      t?.('area.net') ?? 'Her alan taramadan net alandır; brüt alan verilmez.',
+      ...(deducted > 0 ? [t?.('area.deduct', { n: deducted.toFixed(2) }) ?? `Üst üste binen alanlar toplamda bir kez sayılmıştır (${commaNumber(deducted)} m² düşüldü).`] : []),
     ],
-    notice: PLAN_EXPORT_NOTICE,
-    toleranceNote: PLAN_EXPORT_TOLERANCE_NOTE,
-    areaLabel: NET_AREA_LABEL,
+    notice: t?.('area.notice') ?? PLAN_EXPORT_NOTICE,
+    toleranceNote: t?.('area.tolerance') ?? PLAN_EXPORT_TOLERANCE_NOTE,
+    areaLabel: t?.('area.netLabel') ?? NET_AREA_LABEL,
   };
 }
 

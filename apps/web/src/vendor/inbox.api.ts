@@ -14,7 +14,8 @@ export interface InboxItem {
   priority: boolean;
   source: InquirySource;
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null } | null;
-  customer: { id: string; name: string };
+  /** PRO-V1-1: `verifiedProfessional` is the admin-approved badge (optional: older API builds omit it). */
+  customer: { id: string; name: string; verifiedProfessional?: boolean };
   lastMessage: { body: string; sentAt: string; fromCustomer: boolean } | null;
   unreadCount: number;
   createdAt: string;
@@ -60,7 +61,7 @@ export interface InquiryContext {
     awaitingReply: boolean;
     source: InquirySource;
   };
-  customer: { id: string; name: string; inquiryCount: number };
+  customer: { id: string; name: string; inquiryCount: number; verifiedProfessional?: boolean };
   product: {
     id: string;
     slug: string;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Color } from 'three';
 import { skyGradient } from './skylight/skylightSky';
-import { opensOnNightSky, WINDOW_NIGHT_SKY_INSET, windowNightSkyCard, windowNightSkyColors } from './windowNightSkyData';
+import { opensOnNightSky, WINDOW_NIGHT_SKY_INSET, windowNightSkyCard, windowNightSkyColors } from './windowNightSkyMath';
 
 // S1-03c: which openings look out on the night sky card, its size and place, and its colours (spec L4, shot H2).
 const luma = (hex: string) => {

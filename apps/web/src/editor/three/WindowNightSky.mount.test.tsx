@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Color, type Material, type Mesh, type Object3D } from 'three';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { mountLiveScene, type LiveScene } from '../render/liveScene.testkit';
-import { windowNightSkyColors } from './windowNightSkyData';
+import { windowNightSkyColors } from './windowNightSkyMath';
 
 /**
  * S1-03c: the window night sky card mounted in the real RoomShell (LV-8i live-scene kit: `window-1` on wall 0, the procedural door

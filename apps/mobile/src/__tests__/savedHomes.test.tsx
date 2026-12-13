@@ -50,8 +50,8 @@ const home = {
   id: 'h1', name: 'My flat', customName: null, createdAt: '2026-11-08T10:00:00Z', updatedAt: '2026-11-08T10:00:00Z',
   levels: [{ id: 'l2', name: 'Upstairs', elevation: 3, sortOrder: 1 }, { id: 'l1', name: 'Ground', elevation: 0, sortOrder: 0 }],
   spaces: [
-    { id: 's-a', levelId: 'l1', kind: 'ROOM', roomType: 'LIVING', elevation: 0, rotationY: 0, x: 0, z: 0, room: { id: 'r-a', name: 'Atelier', invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [] } },
-    { id: 's-b', levelId: 'l2', kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, room: { id: 'r-b', name: 'Bedroom', invalid: true, ceilingHeight: 2.6, floorPolygon: [], openings: [], structures: [], structureOpenings: [] } },
+    { id: 's-a', placed: true, levelId: 'l1', kind: 'ROOM', roomType: 'LIVING', elevation: 0, rotationY: 0, x: 0, z: 0, room: { id: 'r-a', name: 'Atelier', invalid: false, ceilingHeight: 2.6, floorPolygon: square, openings: [], structures: [], structureOpenings: [] } },
+    { id: 's-b', placed: false, levelId: 'l2', kind: 'ROOM', roomType: null, elevation: 0, rotationY: 0, x: 0, z: 0, room: { id: 'r-b', name: 'Bedroom', invalid: true, ceilingHeight: 2.6, floorPolygon: [], openings: [], structures: [], structureOpenings: [] } },
   ],
   connections: [
     { id: 'c1', kind: 'DOOR', openingAId: 'oa', openingBId: 'ob', params: null, source: 'CAPTURE', spaceAId: 's-a', spaceBId: 's-b', stale: false },
@@ -126,7 +126,7 @@ describe('My Rooms by home', () => {
     expect(screen.getAllByTestId(/^room-row-/)).toHaveLength(4);
     expect(screen.queryByText('The rooms could not be loaded.')).toBeNull();
   });
-  it('opens the sheet from the tab with empty placedSpaceIds and no ledger', async () => {
+  it('opens the sheet from the tab with placed rooms and no neighbour hints', async () => {
     const screen = await render(<RoomsScreen />, { wrapper });
     await waitFor(() => expect(screen.getByTestId('room-row-r-a')).toBeTruthy());
     await fireEvent.press(screen.getByRole('button', { name: 'Actions for Atelier' }));
@@ -135,7 +135,8 @@ describe('My Rooms by home', () => {
     const props = jest.mocked(HomeRoomOpenings).mock.calls.at(-1)![0];
     expect(props).toMatchObject({ homeId: 'h1', roomId: 'r-a', roomName: 'Atelier', spaceId: 's-a', connectedIds: ['oa'], disabled: false });
     expect(props.placedSpaceIds).toBeInstanceOf(Set);
-    expect(props.placedSpaceIds!.size).toBe(0);
+    expect(props.placedSpaceIds).toEqual(new Set(['s-a']));
+    expect(props.hideNeighbourHints).toBe(true);
   });
   it('hides the action for non-capture rooms and rooms without a space', async () => {
     mockGet({ rooms: [roomOf('r-x', 'NoSpace', 'h1', null), roomOf('r-m', 'Manual', 'h1', 's-m', 'CONFIGURATOR_RECT')] });

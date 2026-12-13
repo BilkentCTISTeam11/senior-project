@@ -8,6 +8,8 @@ export interface ListRowProps {
   meta?: string;
   icon?: ReactNode;
   to?: string;
+  /** State to pass to the target route (react-router). */
+  state?: Record<string, unknown>;
   onClick?: () => void;
   className?: string;
   /** Hide the chevron (informational rows). */
@@ -15,7 +17,7 @@ export interface ListRowProps {
 }
 
 /** Figma symbol "ListRow": 72px row with leading icon, title, trailing meta + chevron. Used in Profile (18). */
-export function ListRow({ title, meta, icon, to, onClick, className, plain }: ListRowProps) {
+export function ListRow({ title, meta, icon, to, state, onClick, className, plain }: ListRowProps) {
   const body = (
     <>
       {icon && (
@@ -35,7 +37,7 @@ export function ListRow({ title, meta, icon, to, onClick, className, plain }: Li
   );
   if (to)
     return (
-      <Link to={to} className={cls}>
+      <Link to={to} state={state} className={cls}>
         {body}
       </Link>
     );

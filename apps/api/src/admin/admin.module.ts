@@ -20,6 +20,8 @@ import { AdminModelRequestsController } from './admin-model-requests.controller'
 import { AdminPlacementController } from './admin-placement.controller';
 import { AdminPlansController } from './admin-plans.controller';
 import { AdminPoliciesController } from './admin-policies.controller';
+import { AdminProfessionalsController } from './admin-professionals.controller';
+import { ProfessionalModule } from '../professional/professional.module';
 import { AdminProductFamilyService } from './admin-product-family.service';
 import { AdminProductModerationService } from './admin-product-moderation.service';
 import { AdminProductsController } from './admin-products.controller';
@@ -37,9 +39,10 @@ import { AdminVendorsController } from './admin-vendors.controller';
 import { AdminAccountSessionsController } from './admin-account-sessions.controller';
 @Module({
   // The connection is configured once in AssetsModule; Tier 1 deliveries enqueue on the same asset queue.
-  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, ConsentPolicyModule],
+  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, ConsentPolicyModule, ProfessionalModule],
   controllers: [
     AdminVendorsController,
+    AdminProfessionalsController,
     AdminAssetsController,
     AdminModelRequestsController,
     AdminCampaignsController,

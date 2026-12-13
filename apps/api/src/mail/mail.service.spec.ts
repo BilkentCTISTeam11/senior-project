@@ -60,6 +60,11 @@ const CALLS: Record<string, { audience: 'web' | 'partner' | 'admin' | 'none'; se
   sendVendorInvite: [{ audience: 'partner', send: (m) => m.sendVendorInvite('t@x.test', 'Can', 'Acme', 'Ada', 'inv/+=') }],
   sendAdminInvite: [{ audience: 'admin', send: (m) => m.sendAdminInvite('a@x.test', 'Can', 'Moderatör', 'Ada', 'adm/+=') }],
   sendAccountWarning: [{ audience: 'none', send: (m) => m.sendAccountWarning('u@x.test', 'Ada', 'Spam') }],
+  sendProfessionalDecision: [
+    { audience: 'web', send: (m) => m.sendProfessionalDecision('u@x.test', 'Ada', 'approve') },
+    { audience: 'web', send: (m) => m.sendProfessionalDecision('u@x.test', 'Ada', 'reject', 'Belge okunamıyor') },
+    { audience: 'web', send: (m) => m.sendProfessionalDecision('u@x.test', 'Ada', 'revoke', 'Oda kaydı düşmüş') },
+  ],
   sendAccountSuspended: [
     { audience: 'none', send: (m) => m.sendAccountSuspended('u@x.test', 'Ada', 'Spam', AT) },
     { audience: 'none', send: (m) => m.sendAccountSuspended('u@x.test', 'Ada', 'Spam', null) },
@@ -444,6 +449,62 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
       Spam
 
       Tekrarlanırsa hesabın geçici olarak askıya alınabilir.
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — profesyonel profilin doğrulandı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Profesyonel profilin doğrulandı. Profilinde ve satıcılara gönderdiğin taleplerde &quot;Doğrulanmış profesyonel&quot; rozeti görünür.</p><p style="margin:0 0 16px"><a href="https://renoda.app/profile" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Profiline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/profile</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendProfessionalDecision",
+          "subject": "Renoda — profesyonel profilin doğrulandı",
+          "text": "Merhaba Ada,
+
+      Profesyonel profilin doğrulandı. Profilinde ve satıcılara gönderdiğin taleplerde "Doğrulanmış profesyonel" rozeti görünür.
+
+      Profiline git: https://renoda.app/profile
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — profesyonel profil başvurun hakkında</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Profesyonel profil başvurun onaylanmadı.</p><p style="margin:0 0 16px">Gerekçe: Belge okunamıyor</p><p style="margin:0 0 16px">Bilgilerini güncelleyip yeniden başvurabilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/profile" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Profiline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/profile</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendProfessionalDecision",
+          "subject": "Renoda — profesyonel profil başvurun hakkında",
+          "text": "Merhaba Ada,
+
+      Profesyonel profil başvurun onaylanmadı.
+
+      Gerekçe: Belge okunamıyor
+
+      Bilgilerini güncelleyip yeniden başvurabilirsin.
+
+      Profiline git: https://renoda.app/profile
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — profesyonel doğrulaman kaldırıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Profesyonel doğrulaman kaldırıldı; rozet artık görünmüyor.</p><p style="margin:0 0 16px">Gerekçe: Oda kaydı düşmüş</p><p style="margin:0 0 16px">Bilgilerini güncelleyip yeniden başvurabilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/profile" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Profiline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/profile</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendProfessionalDecision",
+          "subject": "Renoda — profesyonel doğrulaman kaldırıldı",
+          "text": "Merhaba Ada,
+
+      Profesyonel doğrulaman kaldırıldı; rozet artık görünmüyor.
+
+      Gerekçe: Oda kaydı düşmüş
+
+      Bilgilerini güncelleyip yeniden başvurabilirsin.
+
+      Profiline git: https://renoda.app/profile
 
       —
       Renoda · renoda.app

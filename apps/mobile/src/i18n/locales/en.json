@@ -22,6 +22,45 @@
       "generic": "The check did not go through. Try again."
     }
   },
+  "area": {
+    "INDOOR": "Indoor",
+    "OUTDOOR": "Outdoor",
+    "CIRCULATION": "Stairs and circulation",
+    "GARDEN": "Garden",
+    "stairHall": "Stair hall",
+    "other": "Other",
+    "room": "Room",
+    "invalid": "Invalid room, area unavailable",
+    "unplaced": "Unplaced, excluded from the total",
+    "nested": "Overlapping, excluded from the total",
+    "overlapArea": "Overlap of {{n}} m² counted once",
+    "overlap": "Overlapping",
+    "stairs": "Stair opening of {{n}} m² counted downstairs",
+    "gallery": "Double-height opening of {{n}} m² counted downstairs",
+    "tall": "Double height",
+    "minimumArea": "{{type}} below the PAİY 29 minimum area of {{n}} m²",
+    "minimumSide": "{{type}} below the PAİY 29 minimum short side of {{n}} m",
+    "total": "Total ({{placed}}/{{rooms}} rooms placed)",
+    "outside": "Outdoor areas are excluded from the total.",
+    "garden": "The garden is excluded from the total.",
+    "net": "All areas are net areas from the scan. Gross areas are not provided.",
+    "deduct": "Overlapping areas are counted once ({{n}} m² deducted).",
+    "notice": "Draft based on a scan. This unsigned, unapproved draft is neither a measured survey, an architectural project nor a permit. It cannot be used for official purposes (occupancy, permits, renovations, title deeds, condominium registration, insurance or sales). Verify all dimensions and areas. Areas are not official title deed or occupancy figures.",
+    "tolerance": "Tolerance has not been verified.",
+    "netLabel": "net area from the scan",
+    "unknown": "unknown",
+    "columns": [
+      "No",
+      "Room",
+      "Type",
+      "Floor",
+      "Net m²",
+      "Net height (m)",
+      "Short side (m)",
+      "Below 1.80 m (m²)",
+      "Note"
+    ]
+  },
   "roomType": {
     "LIVING": "Living room",
     "DINING": "Dining room",
@@ -149,6 +188,10 @@
     "district": "District"
   },
   "gate": {
+    "cart": {
+      "title": "Sign in to add items to your cart",
+      "body": "Your cart is saved to your account."
+    },
     "rooms": {
       "title": "My Rooms needs an account",
       "body": "Sign in to create and save rooms. You can still browse products."
@@ -213,7 +256,8 @@
   },
   "plans": {
     "title": "Choose your plan",
-    "limitTitle": "You've hit a limit on the free plan",
+    "limitTitle": "You’ve reached a plan limit",
+    "limitUsage": "Usage: {{used}} / {{limit}}",
     "chooseTitle": "Pick the plan that fits you",
     "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
     "free": "0 TL",
@@ -308,6 +352,9 @@
     },
     "variants": "Options",
     "standard": "Standard",
+    "addToCart": "Add to cart",
+    "addedToCart": "Added to cart.",
+    "addToCartError": "Could not add this item. Try again.",
     "variantsNote": "Dimensions are the same across all options.",
     "description": "Description",
     "materials": "Material",
@@ -782,7 +829,7 @@
       "title": "Area table",
       "expand": "Expand the table",
       "collapse": "Collapse the table",
-      "caption": "Areas are shown as {{label}} (net area from the scan).",
+      "caption": "Areas are shown as {{label}}.",
       "subtotal": "subtotal"
     },
     "overlap": {
@@ -1717,6 +1764,23 @@
     "repeat": "New password (repeat)",
     "save": "Save password",
     "mismatch": "Passwords do not match."
+  },
+  "consentHistory": {
+    "title": "Consent history",
+    "active": "Active",
+    "granted": "Granted on {{date}}",
+    "withdrawn": "Withdrawn on {{date}}",
+    "types": {
+      "PRIVACY": "Privacy",
+      "CAPTURE": "Room scan",
+      "CAMERA": "Camera",
+      "MARKETING": "Marketing",
+      "OBJECT_CAPTURE": "Object scan",
+      "DETECTOR": "Object recognition",
+      "OBJECT_PHOTOS": "Object photos",
+      "OBJECT_PHOTOS_GEN": "3D generation from photos",
+      "TRAINING": "Model training"
+    }
   },
   "settings": {
     "title": "Settings",

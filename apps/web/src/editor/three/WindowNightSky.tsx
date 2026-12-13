@@ -5,10 +5,10 @@ import { ceilingVisible, resolveExterior } from '@keyif/scene-engine';
 import { type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import { renderExclude } from '../render/renderTags';
 import { useOpeningGlass } from './glazedOpenings';
-import { opensOnNightSky, windowNightSkyCard, windowNightSkyColors } from './windowNightSkyData';
+import { opensOnNightSky, windowNightSkyCard, windowNightSkyColors } from './windowNightSkyMath';
 
 /**
- * S1-03c: the night sky card of one opening of the room's walls (`windowNightSkyData.ts`), mounted in the opening's local frame inside its
+ * S1-03c: the night sky card of one opening of the room's walls (`windowNightSkyMath.ts`), mounted in the opening's local frame inside its
  * wall's group, so it fades and hides with its wall (`applyAlpha` scales `userData.base`). Only at night (MOON) and only for glazed
  * openings; by day nothing is mounted. `MeshBasicMaterial` with a two-stop vertex gradient (no texture, no lighting, not tone mapped),
  * front side only, facing the room: from outside the house it is culled. Hidden while the camera is above the ceiling (dollhouse, top

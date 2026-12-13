@@ -168,6 +168,12 @@ export interface HomeConnectionView {
   source: ConnectionSource;
 }
 
+/** B7: the client project this home is linked to, if any. */
+export interface HomeProjectView {
+  id: string;
+  name: string;
+}
+
 export interface HomeDetailView {
   id: string;
   name: string;
@@ -180,6 +186,8 @@ export interface HomeDetailView {
   exterior: HomeExterior | null;
   /** P3-7 S11a: the building this home is a unit of (the caller's own, live) with its live-unit count; null = not a unit of any. Detail only. */
   buildingUnit: BuildingUnitView | null;
+  /** B7: the client project this home is linked to, if any. */
+  project: HomeProjectView | null;
   levels: HomeLevelView[];
   spaces: HomeSpaceView[];
   connections: HomeConnectionView[];
@@ -530,6 +538,11 @@ export class HomesService {
     const liveUnitCount = unit
       ? await db.buildingUnit.count({ where: { buildingId: unit.buildingId, home: { deletedAt: null, spaces: { some: LIVE_SPACE } } } })
       : 0;
+    // B7: look up the project this home is linked to, if any.
+    const projectHome = await db.projectHome.findUnique({
+      where: { homeId: id },
+      select: { project: { select: { id: true, name: true } } },
+    });
     return {
       id: home.id,
       name: home.name ?? spaces[0]?.room.name ?? '',
@@ -538,6 +551,7 @@ export class HomesService {
       northAngle: home.northAngle,
       exterior: homeExteriorOf(home.exterior),
       buildingUnit: buildingUnitOf(unit && { buildingId: unit.buildingId, liveUnitCount }),
+      project: projectHome ? { id: projectHome.project.id, name: projectHome.project.name } : null,
       levels: home.levels.map(levelView),
       spaces: spaces.map((s) => homeSpaceView(s, geometry.get(s.room.id) ?? null)),
       connections: home.connections.map(connectionView),

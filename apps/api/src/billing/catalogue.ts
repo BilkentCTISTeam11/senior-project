@@ -109,6 +109,12 @@ export interface UserPlanSpec {
   aiDailyAttempts: number;
   chatDailyMessages: number;
   chatTiers: readonly ChatTier[];
+  /**
+   * PRO-V1-1: the Pro tools of docs/strategy/02 §5 (clients and projects, layout plan, PDF sheet, ...) are on. Payment
+   * only: it never gives the verified-professional badge, the professional inquiry label or trade prices (those follow
+   * an admin-approved professional profile, professional/professional.service.ts).
+   */
+  proTools: boolean;
 }
 
 export const USER_PLANS: Readonly<Record<UserTier, UserPlanSpec>> = {
@@ -127,6 +133,7 @@ export const USER_PLANS: Readonly<Record<UserTier, UserPlanSpec>> = {
     aiDailyAttempts: 10,
     chatDailyMessages: 30,
     chatTiers: ['fast', 'balanced'],
+    proTools: false,
   },
   plus: {
     name: 'Plus',
@@ -143,6 +150,7 @@ export const USER_PLANS: Readonly<Record<UserTier, UserPlanSpec>> = {
     aiDailyAttempts: 30,
     chatDailyMessages: 200,
     chatTiers: CHAT_TIERS,
+    proTools: false,
   },
   pro: {
     name: 'Pro',
@@ -159,6 +167,7 @@ export const USER_PLANS: Readonly<Record<UserTier, UserPlanSpec>> = {
     aiDailyAttempts: 60,
     chatDailyMessages: 400,
     chatTiers: CHAT_TIERS,
+    proTools: true,
   },
   studio: {
     name: 'Studio',
@@ -175,6 +184,7 @@ export const USER_PLANS: Readonly<Record<UserTier, UserPlanSpec>> = {
     aiDailyAttempts: 200,
     chatDailyMessages: 1000,
     chatTiers: CHAT_TIERS,
+    proTools: true,
   },
 };
 

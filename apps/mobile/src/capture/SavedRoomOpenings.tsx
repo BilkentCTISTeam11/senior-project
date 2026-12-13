@@ -8,14 +8,7 @@ import { connectedOpeningIds } from './homeReview';
 import { useHome } from './homeCapture.api';
 import { HomeRoomOpenings } from './HomeRoomOpenings';
 
-const NO_PLACED: ReadonlySet<string> = new Set();
-
-/**
- * P3-2e R5: the "Açıklıklar ve duvarlar" sheet of a saved room, with no capture ledger. It loads the home, and mounts
- * `HomeRoomOpenings` with the room's linked openings. `placedSpaceIds` is an empty set (not `undefined`, which would
- * count every space as placed), so no neighbour-door hints or width-mismatch buttons appear (R1). Without a `spaceId`
- * the sheet is read-only.
- */
+// Saved rooms can reconcile linked widths, but neighbour suggestions belong to scan review.
 export function SavedRoomOpenings({ homeId, roomId, roomName, spaceId, onClose }: {
   homeId: string;
   roomId: string;
@@ -40,7 +33,8 @@ export function SavedRoomOpenings({ homeId, roomId, roomName, spaceId, onClose }
     </Modal>;
   }
   const space = spaceId ?? undefined;
-  return <HomeRoomOpenings homeId={homeId} roomId={roomId} roomName={roomName} home={home.data} spaceId={space} placedSpaceIds={NO_PLACED}
+  return <HomeRoomOpenings homeId={homeId} roomId={roomId} roomName={roomName} home={home.data} spaceId={space}
+    placedSpaceIds={new Set(home.data.spaces.filter(s => s.placed).map(s => s.id))} hideNeighbourHints
     connectedIds={connectedOpeningIds(home.data, space)} disabled={!space}
     lockedNote={t('capture.home.review.openingsReadOnly')} onClose={onClose} />;
 }

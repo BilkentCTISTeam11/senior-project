@@ -70,7 +70,12 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
   const counter = new PerUserRateCounter();
   const training = { purge: vi.fn(async (_id: string, _reason: string) => over.training ?? 'done') };
   const config = { get: () => 'postgresql://u:p@localhost:5432/db?schema=public' };
-  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never);
+  const professional = {
+    purgeForAccount: vi.fn(async () => { calls.push('professional.purge'); return ['professionals/u/documents/a.pdf']; }),
+    deleteObjects: vi.fn(async () => { calls.push('professional.objects'); }),
+  };
+  const projects = { purgeForAccount: vi.fn(async () => { calls.push('projects.purge'); }) };
+  const service = new AccountDeletionService(prisma as never, config as never, crops as never, ev as never, reviews as never, mail as never, counter, training as never, professional as never, projects as never);
   return { service, calls, roomUpdates, raw, evidence, crops, reviews, mail, counter, training };
 }
 const idx = (calls: string[], name: string) => calls.indexOf(name);
@@ -122,7 +127,8 @@ describe('AccountDeletionService.request', () => {
     const h = harness();
     const result = await h.service.request(USER, 'pw', NOW);
     expect(result).toEqual({ status: 'scheduled', hardDeleteAt: '2026-12-10T00:00:00.000Z'.replace('00:00', '12:00'), purge: 'done' });
-    const order = ['refreshToken.updateMany', 'purge', 'room.updateMany', 'mail', 'user.update', 'evidence:account_deleted'].map((c) => idx(h.calls, c));
+    const order = ['refreshToken.updateMany', 'purge', 'room.updateMany', 'mail', 'user.update', 'commerceClaimInspection.updateMany',
+      'evidence:account_deleted'].map((c) => idx(h.calls, c));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(h.evidence).toEqual(['purge_done', 'account_deleted', 'purge_request']);
@@ -176,6 +182,31 @@ describe('AccountDeletionService.request', () => {
     const resumed = harness({ marks: { contentRemovedAt: NOW } });
     await resumed.service.request(USER, 'pw', NOW);
     expect(resumed.calls).not.toContain('building.deleteMany');
+  });
+
+  it('removes the professional profile in the content step and its documents after that commit (PRO-V1-1)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(idx(h.calls, 'professional.purge')).toBeGreaterThan(idx(h.calls, 'building.deleteMany'));
+    expect(idx(h.calls, 'professional.purge')).toBeLessThan(idx(h.calls, 'professional.objects'));
+    expect(idx(h.calls, 'professional.objects')).toBeLessThan(idx(h.calls, 'user.update'));
+    const resumed = harness({ marks: { contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls).not.toContain('professional.purge');
+  });
+
+  it('removes clients, projects and project share links in the content step and again with the anonymisation (PRO-V1-2)', async () => {
+    verifyPassword.mockResolvedValue(true);
+    const h = harness();
+    await h.service.request(USER, 'pw', NOW);
+    expect(idx(h.calls, 'projects.purge')).toBeGreaterThan(idx(h.calls, 'building.deleteMany'));
+    expect(idx(h.calls, 'projects.purge')).toBeLessThan(idx(h.calls, 'user.update'));
+    expect(h.calls.filter((c) => c === 'projects.purge')).toHaveLength(2); // the second sweeps a write still in flight after step 3
+    expect(h.calls.lastIndexOf('projects.purge')).toBeGreaterThan(idx(h.calls, 'user.update'));
+    const resumed = harness({ marks: { contentRemovedAt: NOW } });
+    await resumed.service.request(USER, 'pw', NOW);
+    expect(resumed.calls.filter((c) => c === 'projects.purge')).toHaveLength(1); // the anonymisation's sweep only
   });
 
   it('asks the training-set hook for the person (account_deleted); a pending answer is a pending purge that keeps the marker open', async () => {

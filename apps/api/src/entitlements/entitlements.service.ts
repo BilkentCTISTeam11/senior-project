@@ -13,7 +13,7 @@ export { utcMonth } from './user-lock';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
 export type UserAction =
-  'room.create' | 'design.create' | 'capture' | 'ai.room.draft' | 'building.create';
+  'room.create' | 'design.create' | 'capture' | 'ai.room.draft' | 'building.create' | 'project.create' | 'client.create';
 
 /** S6 §4.5: which limit a QUOTA_EXCEEDED is about, so a client can word it (rooms, placements in one room, placements in all). */
 export type QuotaScope = 'room' | 'perRoom' | 'total';
@@ -72,6 +72,8 @@ export interface UserEntitlements {
   /** S7-03 (Işık-3): max lightmap atlas resolution (px) and stored bakes per design. */
   bakeMaxResolution: number;
   bakeMaxPerDesign: number;
+  /** PRO-V1-1: the plan's Pro tools flag (Pro and Studio). Not a professional badge: see ProfessionalService. */
+  proTools: boolean;
 }
 
 /**
@@ -209,6 +211,8 @@ export class EntitlementsService {
       variantsEnabled: plan.variantsEnabled,
       bakeMaxResolution: plan.bakeMaxResolution ?? 1024,
       bakeMaxPerDesign: plan.bakeMaxPerDesign ?? 2,
+      // Vendor and admin accounts never get END_USER Pro tools, whatever plan row they resolve to.
+      proTools: sub.customer && plan.proTools,
     };
   }
 
@@ -239,6 +243,11 @@ export class EntitlementsService {
       }
       case 'capture':
         if (!ent.captureEnabled) throw new FeatureNotInPlanException(action);
+        return;
+      // PRO-V1-2: client projects are a Pro tool. Only a create is gated: after a downgrade existing projects stay readable and editable.
+      case 'project.create':
+      case 'client.create':
+        if (!ent.proTools) throw new FeatureNotInPlanException(action);
         return;
       case 'ai.room.draft': {
         // AI-05: a draft needs a plan with AI enabled but never touches the proposal allowance. Non-customer accounts

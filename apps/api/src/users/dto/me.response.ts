@@ -45,6 +45,8 @@ export class MeResponseDto implements MeResponse {
   @ApiProperty({ type: String }) locale!: string;
   @ApiProperty({ type: String, format: 'date-time' }) createdAt!: string;
   @ApiProperty({ enum: UserFeature, enumName: 'UserFeature', isArray: true }) features!: UserFeature[];
+  @ApiProperty({ type: Boolean, description: 'PRO-V1-1: an admin approved the professional profile (the badge). A Pro plan never sets it.' })
+  verifiedProfessional!: boolean;
   @ApiProperty({ type: MeVendorResponse, nullable: true }) vendor!: MeVendorResponse | null;
   @ApiProperty({ type: UserEntitlementsResponse }) entitlements!: UserEntitlementsResponse;
   @ApiProperty({ type: ConsentResponse, isArray: true }) consents!: ConsentResponse[];

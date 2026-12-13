@@ -152,6 +152,11 @@ jobs:
         run: pnpm lint
 
       - name: Typecheck
+        # apps/web's `tsc -b` peaks near Node's default ~2 GB heap (measured 1.8-2.1 GB on main, 2026-12-12) and was killed
+        # by "JavaScript heap out of memory" on ubuntu-latest (mirror run 48984703574). The limit only stops the OOM; the
+        # type check itself is unchanged.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm typecheck
 
       - name: Unit tests

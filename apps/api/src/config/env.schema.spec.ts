@@ -16,6 +16,69 @@ const BASE = {
   ASSET_PUBLIC_URL: 'http://localhost:9000/b',
 };
 
+describe('S8 commerce flag', () => {
+  it('defaults off and accepts only the documented values', () => {
+    expect(validateEnv(BASE).COMMERCE_ENABLED).toBe('off');
+    expect(validateEnv({ ...BASE, COMMERCE_ENABLED: 'on' }).COMMERCE_ENABLED).toBe('on');
+    expect(envSchema.safeParse({ ...BASE, COMMERCE_ENABLED: 'true' }).success).toBe(false);
+  });
+
+  it('rejects enabling commerce in production while S8 is in development', () => {
+    const result = envSchema.safeParse({ ...BASE, NODE_ENV: 'production', COMMERCE_ENABLED: 'on' });
+    expect(result.error?.issues).toEqual(expect.arrayContaining([expect.objectContaining({ path: ['COMMERCE_ENABLED'] })]));
+  });
+
+  it('disables delivery auto-confirmation by default and accepts only nonnegative integer hours', () => {
+    expect(validateEnv(BASE).COMMERCE_AUTO_CONFIRM_HOURS).toBe(0);
+    expect(validateEnv({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: '336' }).COMMERCE_AUTO_CONFIRM_HOURS).toBe(336);
+    expect(validateEnv(BASE).COMMERCE_SHIPMENT_TIMEOUT_HOURS).toBe(0);
+    expect(validateEnv({ ...BASE, COMMERCE_SHIPMENT_TIMEOUT_HOURS: '72' }).COMMERCE_SHIPMENT_TIMEOUT_HOURS).toBe(72);
+    for (const value of ['-1', '0.5', '1e2', 'on', '', true, '2147483648']) {
+      expect(envSchema.safeParse({ ...BASE, COMMERCE_AUTO_CONFIRM_HOURS: value }).success).toBe(false);
+      expect(envSchema.safeParse({ ...BASE, COMMERCE_SHIPMENT_TIMEOUT_HOURS: value }).success).toBe(false);
+    }
+  });
+
+  it('validates the new-buyer window and cumulative kuruş limit as a pair', () => {
+    expect(validateEnv(BASE)).toMatchObject({ COMMERCE_NEW_BUYER_AGE_HOURS: 0, COMMERCE_NEW_BUYER_LIMIT_MINOR: '0' });
+    const enabled = { ...BASE, COMMERCE_NEW_BUYER_AGE_HOURS: '72', COMMERCE_NEW_BUYER_LIMIT_MINOR: '9223372036854775807' };
+    expect(envSchema.safeParse(enabled).success).toBe(true);
+    for (const value of ['', '00', '0', '-1', '900e3', '1.2', ' 1', true, '9223372036854775808']) {
+      expect(envSchema.safeParse({ ...enabled, COMMERCE_NEW_BUYER_LIMIT_MINOR: value }).success).toBe(false);
+    }
+    expect(envSchema.safeParse({ ...enabled, COMMERCE_NEW_BUYER_AGE_HOURS: '0' }).success).toBe(false);
+  });
+});
+
+describe('S8 iyzico sandbox', () => {
+  const sandbox = {
+    ...BASE, IYZICO_SANDBOX_ENABLED: 'on', IYZICO_SANDBOX_ACCOUNT_ID: 'fixture-account',
+    IYZICO_SANDBOX_API_KEY: 'fixture-key', IYZICO_SANDBOX_SECRET_KEY: 'fixture-secret',
+    IYZICO_SANDBOX_CALLBACK_ORIGIN: 'https://s8.example.test', IYZICO_SANDBOX_PAYLOAD_KEY: Buffer.alloc(32).toString('base64url'),
+  };
+
+  it('requires fresh authentication and a separate web host for sandbox enrollment', () => {
+    expect(envSchema.safeParse(sandbox).error?.issues).toContainEqual(expect.objectContaining({ path: ['STEP_UP'] }));
+    expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce' }).success).toBe(true);
+    for (const web of ['https://renoda.app', 'https://partner.renoda.app.', 'http://s8.example.test']) {
+      expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', WEB_PUBLIC_URL: web }).error?.issues)
+        .toContainEqual(expect.objectContaining({ path: ['WEB_PUBLIC_URL'] }));
+    }
+  });
+
+  it('refuses checkout readiness while compensation and sandbox verification are pending', () => {
+    expect(envSchema.safeParse({ ...sandbox, STEP_UP: 'enforce', IYZICO_SANDBOX_CHECKOUT_READY: 'on' }).error?.issues)
+      .toContainEqual(expect.objectContaining({ path: ['IYZICO_SANDBOX_CHECKOUT_READY'] }));
+  });
+
+  it('defaults sandbox payout approval off and rejects ambiguous setting values', () => {
+    expect(validateEnv(BASE).IYZICO_SANDBOX_PAYOUT_ENABLED).toBe('off');
+    expect(envSchema.safeParse({ ...BASE, IYZICO_SANDBOX_PAYOUT_ENABLED: 'true' }).success).toBe(false);
+    expect(validateEnv(BASE).IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED).toBe('off');
+    expect(envSchema.safeParse({ ...BASE, IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED: 'true' }).success).toBe(false);
+  });
+});
+
 describe('AI-29 flags survive env validation', () => {
   it('keeps AI_SEATING_GROUPS / AI_SEATING_GENERATOR so @nestjs/config copies them into process.env (a .env value reaches the readers)', () => {
     const env = validateEnv({ ...BASE, AI_SEATING_GROUPS: '1', AI_SEATING_GENERATOR: '0' });
