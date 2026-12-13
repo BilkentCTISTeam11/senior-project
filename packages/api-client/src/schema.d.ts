@@ -3431,6 +3431,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My clients, by name, each with its project count */
+        get: operations["ClientsController_list_v1"];
+        put?: never;
+        /** Add a client (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 200: 409 CLIENT_LIMIT) */
+        post: operations["ClientsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a client that has no project (409 CLIENT_IN_USE) */
+        delete: operations["ClientsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Edit a client (an empty optional field clears it) */
+        patch: operations["ClientsController_update_v1"];
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -4687,6 +4723,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/project-shares/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a project share link (owner only; idempotent) */
+        delete: operations["ProjectsController_revokeShare_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My client projects, newest change first; optional status filter */
+        get: operations["ProjectsController_list_v1"];
+        put?: never;
+        /** Open a project for an existing client (`clientId`), a new one (`client`) or none (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 100: 409 PROJECT_LIMIT) */
+        post: operations["ProjectsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project with its client and linked live homes, each with its design sets and standalone designs */
+        get: operations["ProjectsController_get_v1"];
+        put?: never;
+        post?: never;
+        /** Delete the project, its home links and share links; homes and designs are kept */
+        delete: operations["ProjectsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set status or note, or change the client (null unlinks it) */
+        patch: operations["ProjectsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/homes/{homeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Link one of my homes (idempotent; a home is in at most one project, at most 10 homes per project) */
+        put: operations["ProjectsController_linkHome_v1"];
+        post?: never;
+        /** Unlink a home (idempotent); the home and its designs are kept */
+        delete: operations["ProjectsController_unlinkHome_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Share link metadata, newest first (no tokens) */
+        get: operations["ProjectsController_listShares_v1"];
+        put?: never;
+        /** Create a read-only link for the client (at most 5 active: 409 SHARE_LIMIT); the token is shown once */
+        post: operations["ProjectsController_createShare_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proxy-meshes": {
         parameters: {
             query?: never;
@@ -4696,6 +4822,23 @@ export interface paths {
         };
         /** Active captured-item proxy templates, ordered by code */
         get: operations["ProxyMeshesController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/project-shares/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The client’s read-only project view without a session; invalid, revoked or expired links return 404 */
+        get: operations["ProjectsController_publicShare_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7440,6 +7583,8 @@ export interface components {
             northAngle: number | null;
             /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
             outerWallThickness: number | null;
+            /** @description B7: the client project this home is linked to, if any; null = not linked to a project. */
+            project: components["schemas"]["HomeProjectResponse"] | null;
             /** @description Entries not applied; the rest of the layout was */
             skipped: components["schemas"]["CaptureSkippedResponse"][];
             /** @description Live spaces, lowest level first */
@@ -7779,6 +7924,25 @@ export interface components {
             checked: boolean;
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
+        };
+        ClientInputDto: {
+            email?: string | null;
+            name: string;
+            note?: string | null;
+            phone?: string | null;
+        };
+        ClientResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            email: string | null;
+            id: string;
+            name: string;
+            note: string | null;
+            phone: string | null;
+            /** @description Projects of this client (any status) */
+            projectCount: number;
+            /** Format: date-time */
+            updatedAt: string;
         };
         ConfigLineCarcassResponse: {
             /** @description Back panel thickness, metres. */
@@ -8517,6 +8681,23 @@ export interface components {
              * @example 2.1
              */
             width: number;
+        };
+        CreateProjectDto: {
+            /** @description A new client, created with the project (not with `clientId`) */
+            client?: components["schemas"]["ClientInputDto"];
+            /** @description An existing client of mine (not with `client`) */
+            clientId?: string;
+            name: string;
+            note?: string | null;
+            /**
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+        };
+        CreateProjectShareDto: {
+            /** @description Omitted means no expiry. */
+            expiresInDays?: number;
         };
         CreateRectRoomDto: {
             /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
@@ -9525,6 +9706,8 @@ export interface components {
             northAngle: number | null;
             /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
             outerWallThickness: number | null;
+            /** @description B7: the client project this home is linked to, if any; null = not linked to a project. */
+            project: components["schemas"]["HomeProjectResponse"] | null;
             /** @description Live spaces, lowest level first */
             spaces: components["schemas"]["HomeSpaceResponse"][];
             /**
@@ -9540,6 +9723,10 @@ export interface components {
             name: string;
             /** @description Stacking order, 0 = lowest */
             sortOrder: number;
+        };
+        HomeProjectResponse: {
+            id: string;
+            name: string;
         };
         HomeRoomContentsResponse: {
             /** @description Largest volume first, ties by id */
@@ -11331,6 +11518,100 @@ export interface components {
             name: string;
             size: number;
         };
+        ProjectClientResponse: {
+            email: string | null;
+            id: string;
+            name: string;
+            note: string | null;
+            phone: string | null;
+        };
+        ProjectDesignResponse: {
+            id: string;
+            name: string;
+            roomId: string;
+            roomName: string;
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ProjectDesignSetResponse: {
+            id: string;
+            /** @description Live member designs */
+            memberCount: number;
+            name: string;
+            /** @description A member design’s thumbnail */
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ProjectDetailResponse: {
+            client: components["schemas"]["ProjectClientResponse"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Linked live homes */
+            homeCount: number;
+            homes: components["schemas"]["ProjectHomeResponse"][];
+            id: string;
+            name: string;
+            note: string | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ProjectHomeResponse: {
+            /** @description Live home design sets */
+            designSets: components["schemas"]["ProjectDesignSetResponse"][];
+            /** @description Live standalone designs (not in a set) */
+            designs: components["schemas"]["ProjectDesignResponse"][];
+            id: string;
+            levelCount: number;
+            /** Format: date-time */
+            linkedAt: string;
+            /** @description Home name, or the primary room’s name when none was set */
+            name: string;
+            primaryRoomId: string | null;
+            spaceCount: number;
+        };
+        ProjectShareCreatedResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** @description Shown once; only its hash is stored */
+            token: string;
+            /** @description Last 4 characters of the token (for row distinction) */
+            tokenHint: string;
+            url: string;
+        };
+        ProjectShareResponse: {
+            /** @description Not revoked and not expired */
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** Format: date-time */
+            revokedAt: string | null;
+            /** @description Last 4 characters of the token (shown only while active) */
+            tokenHint: string;
+        };
+        ProjectSummaryResponse: {
+            client: components["schemas"]["ProjectClientResponse"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Linked live homes */
+            homeCount: number;
+            id: string;
+            name: string;
+            note: string | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+            /** Format: date-time */
+            updatedAt: string;
+        };
         ProposeDto: {
             /** @description Must be the current MATCHER_VERSION. */
             matcherVersion: string;
@@ -11372,6 +11653,32 @@ export interface components {
             scene: {
                 [key: string]: unknown;
             };
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PublicProjectDesignResponse: {
+            name: string;
+            roomName: string;
+            thumbnailUrl: string | null;
+        };
+        PublicProjectDesignSetResponse: {
+            memberCount: number;
+            name: string;
+            thumbnailUrl: string | null;
+        };
+        PublicProjectHomeResponse: {
+            designSets: components["schemas"]["PublicProjectDesignSetResponse"][];
+            designs: components["schemas"]["PublicProjectDesignResponse"][];
+            name: string;
+            spaceCount: number;
+        };
+        PublicProjectResponse: {
+            /** @description The project owner’s display name */
+            designerName: string;
+            homes: components["schemas"]["PublicProjectHomeResponse"][];
+            name: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
             /** Format: date-time */
             updatedAt: string;
         };
@@ -12326,6 +12633,12 @@ export interface components {
             /** @enum {string} */
             status?: "ACTIVE" | "HIDDEN";
         };
+        UpdateClientDto: {
+            email?: string | null;
+            name?: string;
+            note?: string | null;
+            phone?: string | null;
+        };
         UpdateConfigLineDto: {
             carcassDefaults?: {
                 [key: string]: unknown;
@@ -12617,6 +12930,14 @@ export interface components {
         UpdateProductReviewDto: {
             body?: string;
             rating?: number;
+        };
+        UpdateProjectDto: {
+            /** @description One of my clients; null unlinks the client */
+            clientId?: string | null;
+            name?: string;
+            note?: string | null;
+            /** @enum {string} */
+            status?: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
         };
         UpdateProxyMeshDto: {
             /** @enum {string} */
@@ -18801,6 +19122,142 @@ export interface operations {
             };
         };
     };
+    ClientsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ClientsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientInputDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN (action client.create) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ClientsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CLIENT_IN_USE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ClientsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClientDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ConfigLinesController_options_v1: {
         parameters: {
             query?: never;
@@ -21697,6 +22154,331 @@ export interface operations {
             };
         };
     };
+    ProjectsController_revokeShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_list_v1: {
+        parameters: {
+            query?: {
+                status?: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummaryResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN (action project.create) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_linkHome_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            /** @description HOME_IN_OTHER_PROJECT, PROJECT_HOME_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_unlinkHome_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_listShares_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectShareResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_createShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectShareDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectShareCreatedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ProxyMeshesController_list_v1: {
         parameters: {
             query?: never;
@@ -21712,6 +22494,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProxyMeshResponse"][];
+                };
+            };
+        };
+    };
+    ProjectsController_publicShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicProjectResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };

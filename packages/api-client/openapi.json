@@ -3415,6 +3415,17 @@
               "null"
             ]
           },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeProjectResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B7: the client project this home is linked to, if any; null = not linked to a project."
+          },
           "skipped": {
             "description": "Entries not applied; the rest of the layout was",
             "items": {
@@ -3443,6 +3454,7 @@
           "northAngle",
           "exterior",
           "buildingUnit",
+          "project",
           "levels",
           "spaces",
           "connections",
@@ -4738,6 +4750,91 @@
         "required": [
           "item",
           "checked"
+        ],
+        "type": "object"
+      },
+      "ClientInputDto": {
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ClientResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "projectCount": {
+            "description": "Projects of this client (any status)",
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "phone",
+          "note",
+          "projectCount",
+          "createdAt",
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -7170,6 +7267,59 @@
           "height",
           "anchorType"
         ],
+        "type": "object"
+      },
+      "CreateProjectDto": {
+        "properties": {
+          "client": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ClientInputDto"
+              }
+            ],
+            "description": "A new client, created with the project (not with `clientId`)"
+          },
+          "clientId": {
+            "description": "An existing client of mine (not with `client`)",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "default": "ACTIVE",
+            "enum": [
+              "ACTIVE",
+              "ON_HOLD",
+              "COMPLETED",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateProjectShareDto": {
+        "properties": {
+          "expiresInDays": {
+            "description": "Omitted means no expiry.",
+            "maximum": 90,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
         "type": "object"
       },
       "CreateRectRoomDto": {
@@ -10550,6 +10700,17 @@
               "null"
             ]
           },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeProjectResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B7: the client project this home is linked to, if any; null = not linked to a project."
+          },
           "spaces": {
             "description": "Live spaces, lowest level first",
             "items": {
@@ -10571,6 +10732,7 @@
           "northAngle",
           "exterior",
           "buildingUnit",
+          "project",
           "levels",
           "spaces",
           "connections",
@@ -10601,6 +10763,21 @@
           "name",
           "sortOrder",
           "elevation"
+        ],
+        "type": "object"
+      },
+      "HomeProjectResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -17383,6 +17560,365 @@
         ],
         "type": "object"
       },
+      "ProjectClientResponse": {
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "phone",
+          "note"
+        ],
+        "type": "object"
+      },
+      "ProjectDesignResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "roomId",
+          "roomName",
+          "thumbnailUrl",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ProjectDesignSetResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "memberCount": {
+            "description": "Live member designs",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "description": "A member design’s thumbnail",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "memberCount",
+          "thumbnailUrl",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "ProjectDetailResponse": {
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectClientResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "homeCount": {
+            "description": "Linked live homes",
+            "type": "number"
+          },
+          "homes": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectHomeResponse"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ON_HOLD",
+              "COMPLETED",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "note",
+          "client",
+          "homeCount",
+          "createdAt",
+          "updatedAt",
+          "homes"
+        ],
+        "type": "object"
+      },
+      "ProjectHomeResponse": {
+        "properties": {
+          "designSets": {
+            "description": "Live home design sets",
+            "items": {
+              "$ref": "#/components/schemas/ProjectDesignSetResponse"
+            },
+            "type": "array"
+          },
+          "designs": {
+            "description": "Live standalone designs (not in a set)",
+            "items": {
+              "$ref": "#/components/schemas/ProjectDesignResponse"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "levelCount": {
+            "type": "number"
+          },
+          "linkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "Home name, or the primary room’s name when none was set",
+            "type": "string"
+          },
+          "primaryRoomId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spaceCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "levelCount",
+          "spaceCount",
+          "primaryRoomId",
+          "linkedAt",
+          "designSets",
+          "designs"
+        ],
+        "type": "object"
+      },
+      "ProjectShareCreatedResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "description": "Shown once; only its hash is stored",
+            "type": "string"
+          },
+          "tokenHint": {
+            "description": "Last 4 characters of the token (for row distinction)",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "tokenHint",
+          "url",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "ProjectShareResponse": {
+        "properties": {
+          "active": {
+            "description": "Not revoked and not expired",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tokenHint": {
+            "description": "Last 4 characters of the token (shown only while active)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tokenHint",
+          "createdAt",
+          "expiresAt",
+          "revokedAt",
+          "active"
+        ],
+        "type": "object"
+      },
+      "ProjectSummaryResponse": {
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectClientResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "homeCount": {
+            "description": "Linked live homes",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ON_HOLD",
+              "COMPLETED",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "note",
+          "client",
+          "homeCount",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "ProposeDto": {
         "properties": {
           "matcherVersion": {
@@ -17541,6 +18077,117 @@
           "scene",
           "updatedAt",
           "cost"
+        ],
+        "type": "object"
+      },
+      "PublicProjectDesignResponse": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "roomName": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "roomName",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "PublicProjectDesignSetResponse": {
+        "properties": {
+          "memberCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "memberCount",
+          "thumbnailUrl"
+        ],
+        "type": "object"
+      },
+      "PublicProjectHomeResponse": {
+        "properties": {
+          "designSets": {
+            "items": {
+              "$ref": "#/components/schemas/PublicProjectDesignSetResponse"
+            },
+            "type": "array"
+          },
+          "designs": {
+            "items": {
+              "$ref": "#/components/schemas/PublicProjectDesignResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "spaceCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "spaceCount",
+          "designSets",
+          "designs"
+        ],
+        "type": "object"
+      },
+      "PublicProjectResponse": {
+        "properties": {
+          "designerName": {
+            "description": "The project owner’s display name",
+            "type": "string"
+          },
+          "homes": {
+            "items": {
+              "$ref": "#/components/schemas/PublicProjectHomeResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ON_HOLD",
+              "COMPLETED",
+              "ARCHIVED"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "designerName",
+          "updatedAt",
+          "homes"
         ],
         "type": "object"
       },
@@ -20985,6 +21632,37 @@
         },
         "type": "object"
       },
+      "UpdateClientDto": {
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 1000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdateConfigLineDto": {
         "properties": {
           "carcassDefaults": {
@@ -21863,6 +22541,39 @@
             "maximum": 5,
             "minimum": 1,
             "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateProjectDto": {
+        "properties": {
+          "clientId": {
+            "description": "One of my clients; null unlinks the client",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ON_HOLD",
+              "COMPLETED",
+              "ARCHIVED"
+            ],
+            "type": "string"
           }
         },
         "type": "object"
@@ -32985,6 +33696,204 @@
         ]
       }
     },
+    "/api/v1/clients": {
+      "get": {
+        "operationId": "ClientsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClientResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My clients, by name, each with its project count",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "ClientsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientInputDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN (action client.create)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a client (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 200: 409 CLIENT_LIMIT)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/clients/{id}": {
+      "delete": {
+        "operationId": "ClientsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "CLIENT_IN_USE"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a client that has no project (409 CLIENT_IN_USE)",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "operationId": "ClientsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateClientDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a client (an empty optional field clears it)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/config-lines/{id}/options": {
       "get": {
         "operationId": "ConfigLinesController_options_v1",
@@ -37607,6 +38516,521 @@
         ]
       }
     },
+    "/api/v1/project-shares/{id}": {
+      "delete": {
+        "operationId": "ProjectsController_revokeShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Revoke a project share link (owner only; idempotent)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects": {
+      "get": {
+        "operationId": "ProjectsController_list_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "ON_HOLD",
+                "COMPLETED",
+                "ARCHIVED"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My client projects, newest change first; optional status filter",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectsController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN (action project.create)"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Open a project for an existing client (`clientId`), a new one (`client`) or none (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 100: 409 PROJECT_LIMIT)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}": {
+      "delete": {
+        "operationId": "ProjectsController_remove_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete the project, its home links and share links; homes and designs are kept",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "operationId": "ProjectsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOT_FOUND: unknown or another user’s project"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Project with its client and linked live homes, each with its design sets and standalone designs",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "operationId": "ProjectsController_update_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProjectDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename, set status or note, or change the client (null unlinks it)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/homes/{homeId}": {
+      "delete": {
+        "operationId": "ProjectsController_unlinkHome_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "homeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unlink a home (idempotent); the home and its designs are kept",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "operationId": "ProjectsController_linkHome_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "homeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "HOME_IN_OTHER_PROJECT, PROJECT_HOME_LIMIT"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Link one of my homes (idempotent; a home is in at most one project, at most 10 homes per project)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/shares": {
+      "get": {
+        "operationId": "ProjectsController_listShares_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectShareResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Share link metadata, newest first (no tokens)",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectsController_createShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectShareDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectShareCreatedResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a read-only link for the client (at most 5 active: 409 SHARE_LIMIT); the token is shown once",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/proxy-meshes": {
       "get": {
         "operationId": "ProxyMeshesController_list_v1",
@@ -37629,6 +39053,47 @@
         "summary": "Active captured-item proxy templates, ordered by code",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/public/project-shares/{token}": {
+      "get": {
+        "operationId": "ProjectsController_publicShare_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicProjectResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "The client’s read-only project view without a session; invalid, revoked or expired links return 404",
+        "tags": [
+          "projects"
         ]
       }
     },
