@@ -1,9 +1,18 @@
 # OC-17: the DETAILED engine, a Sculta-script agent beside the parts list (spec, draft)
 
-Date 2026-12-13. Status: **revision 2**, after the independent architect review of 2026-12-13 (APPROVE WITH CHANGES,
-conditional on F0). The changes are listed in §16. This spec changes no code.
+Date 2026-12-13. Status: **revision 3.1** (the architect's rev-3 review, APPROVE WITH CHANGES, applied; §17 items 19–30).
+Revision 3 was written after F0 passed (owner verdict 2026-12-13, `OC-17-F0-results.md`) and the owner's
+decisions of the same day. Revision 3 changes are listed in §17; revision 2's (architect review, APPROVE WITH CHANGES
+conditional on F0) in §16. §2–§15 are rewritten for revision 3; where a rev-2 item is withdrawn, §17 says so. This spec
+changes no code. Revision 3 needs a fresh architect review before implementation starts.
 
-**Line numbers.** API, worker, jobs, web and infra cites are at 7ae61496c and unchanged at the current HEAD ca6ad5eec.
+**Revision 2 text** (its §2–§15, which §16 and some rev-3 lines refer to as "rev 2 §n") is at
+`git show aa12ec269:docs/tasks/capture/OC-17-sculta-agent-engine-spec.md`. Section numbers inside §16 are rev 2's.
+
+**Line numbers (rev 3).** All code cites hold at HEAD aa12ec269. `git diff --stat ca6ad5eec aa12ec269 -- apps packages infra`
+is empty, and mobile cites already use the ca6ad5eec numbers. The rev-2 note below is history.
+
+**Line numbers (rev 2).** API, worker, jobs, web and infra cites are at 7ae61496c and unchanged at the current HEAD ca6ad5eec.
 While this revision was written, another agent committed its OC-16b work as ca6ad5eec. That commit touches only mobile
 files (`GuidedCaptureScreen.tsx` +194/−…, `photoModel.api.ts`, `captureProduct.ts`, `PhotoModelResult.tsx`, three mobile
 tests) plus the OC-16b spec and `OC-BACKLOG.md`.
@@ -11,7 +20,7 @@ tests) plus the OC-16b spec and `OC-BACKLOG.md`.
 - Mobile cites marked "HEAD" below are at 7ae61496c.
 - At ca6ad5eec, mobile's `startPhotoModel` call is at `GuidedCaptureScreen.tsx:856`, `startPhotoModel` is at
   `photoModel.api.ts:292`, and `newestRenderUrl` is at `:379`.
-- The working tree now holds only the untracked OC-16 and OC-17 specs.
+- (Rev 2) The working tree then held only the untracked OC-16 and OC-17 specs. At aa12ec269 both are committed.
 
 Anything marked **(to verify)** has not been read or run yet.
 
@@ -32,6 +41,10 @@ are in the session scratchpad:
 - the binary `sculta-dl/x/forma` and the release tarball `sculta-dl/forma.tgz`.
 
 **Owner decisions (2026-12-13), restated as requirements.**
+
+**Revision 3 note:** O1–O6 below are the rev-2 restatement. Revision 3 supersedes their launch narrowings: no scope cuts,
+so credits (FAST 1, DETAILED 2), the revision box, the mobile engine choice and the photo swatch are in the launch set; the
+default engine is DETAILED; F0 passed, so O6's gate is met (§2, §13, §17).
 
 - **O1. Simple vendor flow.** The vendor shoots, taps "create 3D model", and the job runs in the background. The model
   appears in the app, and the vendor accepts it. The DETAILED engine asks no questions: uncertain things get sensible
@@ -55,15 +68,16 @@ are in the session scratchpad:
 - Workflow (`OC-14-wp0-spec.md` §0): verify, spec, architect review, implement, review (code, API, web, security), checks,
   local commit. No push, PR or deploy without the owner. Everything runs on the test stack first.
 - Rule 22 / rule 29: no new vendor sentence is shown before the owner has read it. New sentences sit behind a new
-  `*_RELEASED = false` constant on web (`apps/web/src/lib/unreadSentences.ts`). The launch set has no mobile sentence
-  (§9).
+  `*_RELEASED = false` constant on web (`apps/web/src/lib/unreadSentences.ts`). Rev 3: the owner approved the 9 DETAILED
+  sentences on 2026-12-13, so their constant is `true`, and mobile uses 6 of the same sentences (§9).
 - Plan rule 21: no stored JSON holds a `score` key (`run-state.ts` `hasScoreKey`). The agent's difficulty is a closed enum
   named `difficulty`, never a score.
 - The vendor projection never names a model, prompt, cost or script (`vendor-projection.ts:7-8`). DETAILED keeps that.
-- Paid calls only on the test stack, inside the product cap, and only after the owner says go (F0 and §12).
+- Paid calls only on the test stack, inside the product cap, and only after the owner says go (§12; the §5.5 measurement
+  needs its own go).
 - New migrations must sort after `20261212160000` (main's migrations; `OC-15-launch-plan.md` §9).
 - **Production enablement of DETAILED requires the sculpt sidecar (§8).** The worker's config refuses the in-worker mode in
-  production.
+  production. The agent's Python runs only inside the same sandbox as forma (rev 3).
 
 ## 1. Facts this spec builds on (verified)
 
@@ -302,857 +316,927 @@ are in the session scratchpad:
     it (§5.1).
   - Whether the model writes such a list well, from photos, without a helper, and **on products it was not tuned on**, is
     **unproven**. **F0 is a paid feasibility test of exactly this (§12), and it gates everything.**
+  - **Rev 3: F0 settled this.** The agent wrote Python, sandboxed, that prints the Forma script, using `min`/`max`, loops
+    and branches; or it wrote forma directly. This passed on two unseen products. Python is therefore the build tool's
+    first language (§5.3). Neither literal point lists nor comprehensions are required.
 - **Axes (checked with an asymmetric 800×300×500 mm box, mark at −Y).**
   - Forma X becomes glTF X (width), Forma Z becomes glTF +Y (height), and Forma −Y becomes glTF +Z (the front).
   - The `front` view looks from −Y, so a part at Forma −Y faces the camera.
   - That matches the legacy convention (front +Z), so the script convention is "front faces −Y". The GLB carries no node
     transforms.
 
-## 2. Decisions
+**Added in revision 3 (verified at HEAD aa12ec269; `git diff --stat ca6ad5eec aa12ec269 -- apps packages infra` is empty, so
+every rev-2 code cite above still holds):**
 
-1. **Where the loop runs.** Paid calls stay in the **API runner**: the ledger, leases, ceilings, `setStillHolds`,
-   `noteCall` and the photos are all there. `forma` runs on the worker side: in a sidecar in production, or in-worker on
-   the test stack (§8).
-   - Each turn goes: API step `SCULPT` (one call) → worker job `photo-model-sculpt` on its own queue (run the script, about
-     1 s) → API.
-   - This is the existing WAITING_WORKER pattern (`run-store.ts:397-399`).
-   - Wall time per turn is the call (30–365 s) plus at most a 15 s tick plus the job. At most 6 turns, so about 4–20
-     minutes per round. That suits a background job.
-   - `forma` never runs in the API process or container, because it executes model-written input.
-2. **Stateless turns.** Each call carries:
-   - the photos (the cached prefix, the same bytes each turn);
-   - the system prompt (cached);
-   - the product facts;
-   - the **previous script**, its JSON observation and its one quad preview.
+- **The AI client cannot run a tool loop today.**
+  - Capture user messages take only text and image blocks, and assistant messages only text blocks
+    (`ai.client.ts:80-82`). A request has at most 32 messages and 48 blocks per message (`:53,80-83`), at most 20 images and
+    at most 2 image breakpoints per request (`:52-54,80-83`). The JSON envelope, with the image data emptied, is capped at
+    1 MiB (`:56`, checked at `:300-303`), and the base64 image data at 12 MiB (`ai.types.ts:114`).
+  - A response whose `stop_reason` is not `end_turn`, or which has a block other than text or thinking, is booked as
+    `invalid_output` (`ai.client.ts:545-546`). A `tool_use` answer therefore fails today.
+  - Every capture call first runs a count step (`:480-484`). It reserves a worst case of 80 000 prompt tokens written to
+    the cache plus `maxTokens` of output (`MAX_PROMPT_TOKENS`, `:161`; reserve `:344-346`; look-ahead `:423-425`).
+  - The system prefix is always cached (`:469`). Effort `high` is allowed only for `capture-build` and `capture-review`
+    (`:97-103`).
+  - `capture-precheck` runs on `AI_CAPTURE_PRECHECK_MODEL`, default `claude-haiku-5-5` (`env.schema.ts:194`). It needs a
+    schema, effort `low` or `medium` (`ai.client.ts:104-110`) and at most 2 048 tokens (`ai.types.ts:21`). It runs on the
+    plain `vendor:<id>` lease: only `judge`, `refine` and `build` have scopes (`ai.types.ts:69-75`).
+  - `capture-review` runs on the build model (`ai.types.ts:97`), has a cap of 24 000 tokens (`:23`), and is a build feature
+    under the `build` scope (`:55,74`).
+- **Usable models.**
+  - Haiku 5.5 is the only model the existing features may use (`AI_EXISTING_FEATURE_MODELS`, `ai-pricing.ts:38`).
+  - Capture settings may name Haiku or Opus.
+  - Sonnet is priced (`:29-33`) but listed in `AI_PRICED_NOT_APPROVED` (`:44`), so `assertAiModelPriced` refuses it
+    (`:56-58`).
+- **Row lease.** The row lease (480 s) is renewed by each of these: `renew` (`run-store.ts:427-428`), `advance` (`:444`),
+  `setWork` (`:457`) and `noteCall` (`:485`). `CLEAR_ROUND` resets `round_tasks` and `work` (`:222`).
+- **Photos and `sharp`.** The API has `sharp` 0.35.4 (`apps/api/package.json:87`), and the runner already uses it
+  (`photo-model.runner.ts:10`, `round-images.ts:10`). Call photos are 1280 or 1024 px (`CALL_PHOTO_EDGES`,
+  `image-budget.ts:44`).
+- **Renders.** The version's six Blender views are `PHOTO_MODEL_VIEWS` (`packages/jobs/src/photo-model-keys.ts:17`), and
+  web has its own copy (`apps/web/src/vendor/photoModel.api.ts:111`). Blender is 5.2.2, sha256 `84098912…a168`
+  (`infra/docker/blender.Dockerfile:13-16`).
+- **The blender runner** sets itself non-dumpable with `prctl(PR_SET_DUMPABLE, 0)` (`infra/docker/blender-runner.py:183-189`).
+- **Mobile** (HEAD) starts with no body (`apps/mobile/src/objectCapture/photoModel.api.ts:292-297`; call at
+  `GuidedCaptureScreen.tsx:856`). It polls for at most 15 minutes, then shows the keep-going line (`photoModel.api.ts:302-303`).
+- **Corrections** take `{layer, points:[{text, photo?, render?, counts?}], baseVersionId?}` (`correction.ts:81-82,126-156`).
+  `queueCorrection` is at `photo-model.service.ts:392-414`.
+- **Credits on `origin/main` only** (not merged; `git merge-base --is-ancestor origin/main HEAD` fails):
+  - `VendorScanCreditsService.spend(vendorId, {kind, operationKey})` and `refund` (`billing/vendor-scan-credits.service.ts`
+    on origin/main, `:163-165,213`);
+  - `VENDOR_SCAN_KINDS = ['product_scan','image_to_3d']`, each costing `creditsPerProductScan` = 10, with the kinds held by a
+    CHECK (`billing/catalogue.ts:62-74` on origin/main).
+  - The P0 merge is 3.5–5 days, with `ai.client.ts` and `env.schema.ts` among its hard conflicts (`OC-15-launch-plan.md:153-166`).
+- **Forma 0.4.6, checked on the binary in the session scratchpad:**
+  - The usage has `forma render` as its own command and `--critique` (`forma --help`).
+  - `forma spec --topic uv` lists `unwrap()`, an LSCM atlas in [0,1]². That has no world scale, so a wood swatch would not
+    keep its real size, and rev 3 does not use it.
+  - `eval --critique --json` adds `lint.contacts[] {a, b, kind:'Intersecting', min_distance}` and `lint.findings[]
+    {code, part, severity}` (run on the sehpa's final script). The observation's `parts` carry no material. The GLB maps
+    node → mesh → material.
+  - **Union epilogue, tested:** appending `apron = apron_front | add(apron_right) | add(apron_back) | add(apron_left) |
+    add(top)` and `del(...)` to the sehpa's final script evaluates `--strict` OK in 42 ms. The result has 3 parts, all
+    watertight, and the material `walnut_gloss` stays on the merged node.
+  - **Not yet shown:** that this removes the black faces in a render (**to verify** in B1).
+- **F0 logs** are only in the session scratchpad (`f0/{sehpa,konsol,koltuk}/run3/log.json`), not in git. The figures are
+  per product, Opus high, including the checker's calls:
 
-   Nothing accumulates. The request stays bounded, and `work` holds only the last script and observation.
-3. **Engine is a per-run column.** It is fixed at start and never changes inside a run. Old rows are `FAST`.
-4. **At launch, no AI client change.** DETAILED calls use the existing feature `capture-build`: its model setting (Opus),
-   the `build` lease, the build ceiling, and its 32 000-token cap.
-   - Tiering at launch is **effort and output cap only**. `call()` already takes the effort (`photo-model.runner.ts:1208`).
-   - The changes to `call()` itself are in §5.0.
-   - A per-tier model (a closed `modelTier` on `AiRequest`) is part L2, after a measurement and the owner's approval
-     (§5.4).
-5. **Texturing happens in the API**, in the builder thread, with `@gltf-transform`. At launch that is **colour and
-   clearcoat only**: no photo swatch, no UVs (§7). The worker only runs scripts, renders and validates. It never sees a
-   photo.
-6. **Renders for DETAILED come from `forma`.** There are six views (`front`, `right`, `back`, `left`, `top`, `iso`),
-   flat-coloured from the `mat()` colours.
-   - The six-entry CHECK still holds.
-   - `front` keeps the mobile result working unchanged.
-   - The vendor judges the model in the GLB viewer (O5). Web opens the viewer by default for DETAILED (§9).
-7. **Size: the loop fits the declared size; it does not verify it.** The final script's bounding box is checked against
-   the declared size inside the loop, and a version is written only when it fits (§6).
-   - That check is circular: the model was given the same numbers. It proves the model obeys the declared size, not that
-     the declared size is right.
-   - So the version's `SIZE_MEASURED` row is `independent: 'no'`.
-   - Whether accept still needs the size tick is an **owner policy choice** (§14 decision 4). Proposed: keep FAST's
-     `SIZE_UNCHECKED` row and tick.
-8. **No revision on DETAILED at launch.** These are refused in the API, fail-closed, not only hidden in the UI:
-   - `/corrections` and `/answers` on a DETAILED run;
-   - photos added to the set of a live DETAILED run.
+  | Product | Calls | USD | Longest call | Output tokens, max | Prompt, max | Model time, total |
+  |---|---|---|---|---|---|---|
+  | Sehpa | 21 | 1.29 | 53 s | 4 932 | 55 k | 364 s |
+  | Console | 13 | 0.82 | 73 s | 6 860 | 50 k | 207 s |
+  | Armchair (cap hit) | 18 | 1.50 | 112 s | 10 764 | 67 k | 421 s |
 
-   A database CHECK backs this up (§3). The runner also refuses a non-FIRST DETAILED round at PREPARE. The vendor accepts,
-   or cancels and starts again (FAST or DETAILED, within the caps). Revision text is post-launch work (R1, §13).
-9. **One colour source.** The script's `mat()` sets colour, roughness and metallic, for both the renders and the GLB. The
-   JSON material plan adds only the clearcoat, so the renders and the GLB cannot disagree on colour.
-10. **No questions.** DETAILED writes no `photo_model_questions` rows. If the agent cannot settle a doubt, it picks the
-    sensible default and lists the choice in `assumptions`. Those are stored and shown to the admin, never to the vendor at
-    launch.
-11. **No vendor-facing FLAG at launch.** Every DETAILED check is either loop-must-pass (a version is written only when it
-    holds), or admin-only in `build_report`. So a READY DETAILED version carries only OK rows and, if the owner keeps it
-    (decision 7), FAST's existing `SIZE_UNCHECKED` NOT_CHECKED row. That row behaves exactly as on FAST today: it adds a
-    tick, does not change `band` (`vendorBand`, `packages/photo-model/src/checks/table.ts:302-306`), and its rewritten
-    sentence stays behind `PHOTO_ROUTE_SIZE_SENTENCE_RELEASED = false` (`apps/web/src/lib/unreadSentences.ts:29`). No new
-    check sentence is needed.
+  - Images sent: 11 overviews (0.4–1.1 MB in all), 11–22 zooms (1.0–1.9 MB) and 3–12 previews (0.1–1.9 MB). That is
+    about 34–48 images and 3–5 MB per run.
+  - Final script sizes: 9 KB (sehpa), 15 KB (console) and 38 KB (armchair). The Python sources were 1.3–4.6 KB.
 
-## 3. Data model (P1)
+## 2. Decisions (revision 3; supersedes the rev-2 list)
 
-Migration `20261214100000_photo_model_engine` (after 20261212160000; it must be renamed again if main moves past it):
+1. **The production loop is the F0 v3 method** (`oc17-f0/f0v3.py`): a tool-use conversation with `zoom`, `build`, `check`
+   and `finish`, not "the model returns a script, we run it".
+   - Rev 2's §5 (stateless turns, at most 6 turns, the JSON answer) is withdrawn.
+2. **The loop runs in the API runner**, one paid call per step, under the existing row lease and the existing ledger. The tools
+   run like this:
+   - `zoom` runs **in the API** with `sharp`, because the photos are there. The worker still never sees a photo.
+   - `build` runs on the worker side as a WAITING_WORKER step: in-worker on the test stack, in the sidecar in production.
+   - `check` (the reviewer) runs in the API as its own short conversation, with its own `zoom`.
+   - `finish` ends the loop.
+3. **Engine is a per-run column, and DETAILED is the default.** A start without an engine gets DETAILED when this vendor may
+   start DETAILED now (flag, allow-list, not paused). Otherwise it gets FAST. So the phone, which sends no body, starts
+   DETAILED for allow-listed vendors with no mobile change. That is the walking skeleton's path (§13).
+4. **The AI client gains a tool-loop method** (`AiClient.converse`, §5.2), for `capture-build` (the agent) and
+   `capture-review` (the reviewer). Ledger, ceilings, reserves, leases and pricing are shared with `generate`.
+   - Rev 2's "no AI client change at launch" is withdrawn.
+5. **Call accounting is a counter, not `round_tasks`.** A DETAILED round counts its started calls in a new column
+   `round_calls`. It is incremented in the pre-send UPDATE, bounded by a CHECK and by the tier's cap (§3, §5.4).
+   - `round_tasks` stays empty on DETAILED rounds, and its CHECK stays at 10. Rev 2's raise to 12 is withdrawn.
+6. **Model and effort follow difficulty, chosen by the system** (§5.5):
+   - a Haiku classifier call before the loop sets the tier;
+   - the tier sets effort, call cap, check count and budget, on Opus;
+   - escalation mid-run is at most one step.
+   - Sonnet stays off until it is measured and the owner approves it.
+7. **Materials:** colour from `mat()`, clearcoat by roughness (the F0 rule), and **a photo swatch per patterned material with
+   seamless tiling and box-projected UVs**, all in the API builder thread (§7).
+   - Rev 2's L3 deferral is withdrawn (owner, 2026-12-13).
+8. **Version renders: the existing Blender `photo-model-render` job, unchanged. Pending owner confirmation, default
+   Blender** (owner 2026-12-13: he liked those renders; Sculta builds the model and the GLB).
+   - The owner judged F0 on textured Blender renders (`final_render.py`).
+   - The forma flat renders are only the agent's previews.
+   - This removes rev 2's `photo-model-sculpt-render` job, the DETAILED view names and the `parseRenders` change.
+   - The agent loop itself uses no Blender, so O5 holds for the engine.
+9. **Revision on DETAILED is in the launch set.** The vendor sends one short sentence through the existing `/corrections`
+   route (layer `PARTS`, one text point). A new round re-opens the agent loop on the base version's source, with a smaller
+   tier (§5.6).
+   - `/answers` stays refused: DETAILED asks no questions.
+   - Photos added to a live DETAILED run stay refused (409): a new set means a new run.
+10. **Credits:** a charge per started round through a `PhotoModelCharge` port (§4): FAST 10, DETAILED 20, the first
+    revision free and later ones 5, in main's scan-credit unit (owner, rev 3.1).
+    - The adapter to `VendorScanCreditsService` lands only after the P0 merge.
+    - At launch the admin assigns plans; there are no payments.
+11. **Size, questions and flags** stay as in rev 2:
+    - the fit to the declared size is checked, `SIZE_MEASURED` has `independent: 'no'`, and the size-tick policy stays
+      open (§14);
+    - no questions;
+    - no vendor-facing FLAG rows.
+12. **Sandbox:** forma and the agent's Python run with the same isolation. The worker's local mode is allowed only on the
+    test stack, and it **wraps both in `docker run --network none --read-only`** as F0 did. The sidecar is mandatory in
+    production (§8).
+
+## 3. Data model (part A1)
+
+Migration `20261214100000_photo_model_engine`. It sorts after 20261212160000, and is renamed if main moves past it.
 
 ```sql
 ALTER TABLE photo_model_runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'FAST'
   CONSTRAINT photo_model_runs_engine_check CHECK (engine IN ('FAST', 'DETAILED'));
--- steps: add SCULPT (API, a paid call), SCULPT_RUN (worker), FINISH (API, texturing + checks + version)
+-- DETAILED steps: CLASSIFY (API, Haiku call), AGENT (API, one paid call + inline zooms), AGENT_BUILD (worker),
+-- AGENT_CHECK (API, reviewer calls), FINISH (API, materials + checks + version); RENDER and READY are the existing ones.
 ALTER TABLE photo_model_runs DROP CONSTRAINT photo_model_runs_step_check, ADD CONSTRAINT photo_model_runs_step_check CHECK (step IN
-  ('PREPARE','SCAN_MEASURE','SIZE_QUESTION','DRAFT','REVISE','BUILD','FIX','FRAME','RENDER','READY','SCULPT','SCULPT_RUN','FINISH'));
--- WAITING_WORKER also at SCULPT_RUN: re-create photo_model_runs_waiting_worker_check with
---   step IN ('SCAN_MEASURE','RENDER','SCULPT_RUN')
--- Fix 1 (rev 2): a SCULPT round has 6 tasks, each started at most twice, so up to 12 entries.
-ALTER TABLE photo_model_runs DROP CONSTRAINT photo_model_runs_round_tasks_check, ADD CONSTRAINT photo_model_runs_round_tasks_check CHECK (
-  CASE WHEN jsonb_typeof(round_tasks) <> 'array' THEN false ELSE jsonb_array_length(round_tasks) <= 12 END);
--- Launch backstop for decision 8: a DETAILED run holds only FIRST rounds. Dropped by the revision part (R1).
-ALTER TABLE photo_model_runs ADD CONSTRAINT photo_model_runs_detailed_round_check CHECK (
-  engine = 'FAST' OR round_origin IS NULL OR round_origin = 'FIRST');
+  ('PREPARE','SCAN_MEASURE','SIZE_QUESTION','DRAFT','REVISE','BUILD','FIX','FRAME','RENDER','READY',
+   'CLASSIFY','AGENT','AGENT_BUILD','AGENT_CHECK','FINISH'));
+-- re-create photo_model_runs_waiting_worker_check with step IN ('SCAN_MEASURE','RENDER','AGENT_BUILD')
+ALTER TABLE photo_model_runs ADD COLUMN round_calls INT NOT NULL DEFAULT 0
+  CONSTRAINT photo_model_runs_round_calls_check CHECK (round_calls BETWEEN 0 AND 64 AND (engine = 'DETAILED' OR round_calls = 0));
 ALTER TABLE photo_model_versions ADD COLUMN engine TEXT NOT NULL DEFAULT 'FAST'
   CONSTRAINT photo_model_versions_engine_check CHECK (engine IN ('FAST', 'DETAILED')),
   ADD COLUMN script TEXT NULL
-  CONSTRAINT photo_model_versions_script_check CHECK ((script IS NULL) = (engine = 'FAST') AND octet_length(script) <= 65536);
--- write-once trigger: CREATE OR REPLACE the function adding  OR NEW.engine IS DISTINCT FROM OLD.engine
---   OR NEW.script IS DISTINCT FROM OLD.script  to the first IF (migration.sql:316-320)
+  CONSTRAINT photo_model_versions_script_check CHECK ((script IS NULL) = (engine = 'FAST') AND octet_length(script) <= 262144);
+-- write-once trigger (migration.sql:316-320): add OR NEW.engine IS DISTINCT FROM OLD.engine OR NEW.script IS DISTINCT FROM OLD.script
 ```
 
-- **Fix 1, the choice.** We raise the CHECK to 12 rather than add a separate total-starts guard in `mayCall`/`noteCall`.
-  - The store already bounds each kind at `tasks.length × 2`, so the CHECK is the matching backstop.
-  - `PHOTO_MODEL_ROUND_MAX_STARTS` becomes the max over kinds (12).
-  - A unit test reads the migration's number and compares it with the constant.
-  - Cost is bounded by the round budget (§5.5), not by the entry count.
-- `schema.prisma`:
-  - `engine String @default("FAST")` on `PhotoModelRun`, beside `promptVersion` (`:3218`).
-  - On `PhotoModelVersion`: `engine` and `script String?`, beside `draft` (`:3300`).
+- **`round_calls`** is reset to 0 in `CLEAR_ROUND` (`run-store.ts:222`) and at every round start.
+  - New store method `noteAgentCall(run, cap)` runs `UPDATE … SET round_calls = round_calls + 1, lease_until = now() +
+    interval '480 seconds' WHERE <held> AND engine = 'DETAILED' AND step IN ('CLASSIFY','AGENT','AGENT_CHECK') AND
+    round_calls < $cap RETURNING round_calls`.
+  - It is written BEFORE the call, like `noteCall` (`:462-490`), so a call that dies with its process still counts.
+  - The classifier, the agent's calls and the reviewer's calls all count. A transient retry is a new count.
+  - 64 is the hard backstop. The tier cap (24–40, §5.5) is the working bound.
+- **`script` raised to 256 KiB.** F0's armchair script was 38 KB, and the build tool admits 256 KiB (§5.3).
+  - The agent's Python source is not a column. It is stored as `…/<n>/source.py`, and its key goes in `build_report`.
+- No `photo_model_runs_detailed_round_check`: revisions are allowed on DETAILED now (decision 9).
 - `run-state.ts`:
-  - `PHOTO_MODEL_ENGINES = ['FAST','DETAILED']`;
-  - add the steps to `PHOTO_MODEL_STEPS` (`:75`);
-  - `STEP_NEXT` (`:91-105`) for the DETAILED path: `PREPARE→SCULPT`, `SCULPT→SCULPT_RUN`, `SCULPT_RUN→SCULPT|FINISH`,
-    `FINISH→RENDER`;
-  - `mayStep` (`:121`) gains the engine. It refuses the DETAILED steps on a FAST run and the FAST steps on a DETAILED run;
-  - `waitingStatusOf` (`:134`) and `PHOTO_MODEL_WORKER_STEPS` (`:141`) gain `SCULPT_RUN`.
-- Round kind and tasks:
-  - `PhotoModelRoundKind` gains `'SCULPT'`, with tasks `['turn1',…,'turn6']` in `PHOTO_MODEL_ROUND_TASKS` (`:174`).
-  - **Three places derive the kind, and all three gain the engine:**
-    - `roundKindOf(round, frameConditionHolds, engine)` (`:165`): `engine === 'DETAILED'` gives `SCULPT`;
-    - the runner's `kindOf` (`photo-model.runner.ts:96`);
-    - the `CASE` in `noteCall`'s SQL (`run-store.ts:487`): `CASE WHEN engine = 'DETAILED' THEN 'SCULPT' WHEN …`.
-  - A unit test runs one table of (engine, origin, layer, step) rows through `roundKindOf` and `kindOf` and checks the
-    same answer. The store test checks the SQL case on the same rows.
-- **The draft column on a DETAILED version** holds the agent's material plan and evidence:
-  - `{engine:'DETAILED', materials:[…], evidence:[…], assumptions:[…], difficulty}`;
-  - all keys are closed and validated, with no `score`.
-  - `build_report` holds the turn log (per turn: model, effort, tier, tokens, exit code, part count, triangles, size
-    delta, the first 300 characters of any error) and the admin-only notes (§6). `frame` is null.
-- **The script is the editable source.** It is stored on the version (`script`), and written once like the draft. The
-  admin projection may show it. The vendor projection never does.
-- Old rows parse unchanged: `engine` defaults to `FAST`, `script` is null, and no FAST path reads the new columns.
-- **Storage keys** (`packages/jobs/src/photo-model-keys.ts`, and the API copy `storage-keys.ts`). There is no round-number
-  column, so turn files are keyed by the row's **`round_id`** (a UUID, present while the round runs). Everything stays under
-  the run prefix, so the purge takes it:
-  - `review/photo-model/<runId>/t/<roundId>/<turn>/script.forma`, written by the API;
-  - `…/t/<roundId>/<turn>/out.glb`, `…/preview.png` (quad, 1024 px) and `…/observation.json`, written by the worker;
-  - the final version's `…/<n>/build.glb` as today, plus `…/<n>/script.forma`. The API writes both at FINISH, and the
-    DETAILED render job reads the script;
-  - renders `…/<n>/<sha>-<view>.png` with the DETAILED view names.
-  - `parsePhotoModelKey` (`:68`) gains the `t/` and `script.forma` forms.
-  - `parseRenders` (`:91`) takes the engine and checks against `PHOTO_MODEL_VIEWS` or the new
-    `PHOTO_MODEL_DETAILED_VIEWS`. `photo-model.controller.ts:449` accepts either list for a version of that engine.
-- **Storage methods**, each one checking its key with `parsePhotoModelKey` against the run, round and turn (or n):
-  - API `StorageService` gains `putPhotoModelTurnScript`,
-    `getPhotoModelTurnOutput(runId, roundId, turn, 'glb'|'png'|'json')` and `putPhotoModelScript` (beside
-    `putPhotoModelBuild`, `photo-model.runner.ts:824`).
-  - Worker deps (`apps/worker/src/photo-model-wiring.ts:19-23`, today `getBuild` and `putObject`) gain `getTurnScript`
-    and `getVersionScript`. Outputs go through the existing `putObject`, with key checks.
-  - The worker still reads no photo.
+  - `PHOTO_MODEL_ENGINES`;
+  - the new steps in `PHOTO_MODEL_STEPS` (`:75`);
+  - `STEP_NEXT` for DETAILED: `PREPARE→CLASSIFY→AGENT`, `AGENT→AGENT|AGENT_BUILD|AGENT_CHECK|FINISH`,
+    `AGENT_BUILD→AGENT`, `AGENT_CHECK→AGENT`, `FINISH→RENDER`;
+  - `mayStep` with the engine, refusing cross-engine steps;
+  - `waitingStatusOf` and `PHOTO_MODEL_WORKER_STEPS` gain `AGENT_BUILD`.
+  - **No new round kind.** DETAILED rounds never call `noteCall`/`mayCall`. The runner's `kindOf` (`photo-model.runner.ts:96`)
+    and the `noteCall` SQL CASE (`run-store.ts:487`) are untouched. A guard in `noteCall` refuses a DETAILED row (`engine =
+    'FAST'` added to its WHERE), with a unit test.
+- `draft` on a DETAILED version is `{engine:'DETAILED', tier, materials:[…], swatches:[…], evidence:[…], merged:[…],
+  summary}`, with closed keys and no `score`.
+- `build_report` holds the call log (per call: role agent|reviewer|classifier, model, effort, tokens, cache read/write, ms,
+  tool names), the builds (per build: exit codes, parts, triangles, size deltas, union result), the escalations and the
+  admin notes.
+- **Storage keys** (`photo-model-keys.ts` and the API copy `storage-keys.ts`), all under the run prefix so the purge takes
+  them. `parsePhotoModelKey` (`:68`) gains these forms:
+  - `review/photo-model/<runId>/a/<roundId>/t-<seq>.json`: the transcript, write-once per seq (§5.3);
+  - (rev 3.1) **no zoom or overview objects are stored.** Photo-derived bytes never go to the review prefix, which the worker
+    can read.
+  - `…/a/<roundId>/b<k>/{source.py|script.forma}`, written by the API;
+  - `…/a/<roundId>/b<k>/{script.forma,out.glb,front.png,left.png,iso.png,report.json}`, written by the worker (for a Python
+    build, `script.forma` is the program's output);
+  - `…/<n>/build.glb` (existing), `…/<n>/script.forma` and `…/<n>/source.py`.
+  - The renders keep today's `…/<n>/<sha>-<view>.png` with `PHOTO_MODEL_VIEWS`, so `parseRenders` is unchanged.
 
-## 4. API: start, gates, refusals (P1)
+## 4. API: start, gates, refusals, credits (parts A1, B4)
 
-- **Start body.** New DTO `StartPhotoModelBody { engine?: 'FAST' | 'DETAILED' }`, strict (unknown keys give 400
-  `VALIDATION_FAILED`).
-  - It goes on `start()` (`photo-model.controller.ts:340`), then `PhotoModelService.start` (`photo-model.service.ts:211`),
-    then `runs.enrol` (`run-store.ts:334`). The INSERT at `:356` gets `engine`.
-  - The default when the field is missing is `FAST`, so today's web `{}` and mobile no-body keep working.
+- **Start body** `StartPhotoModelBody { engine?: 'FAST' | 'DETAILED' }`, strict.
+  - **Rev 3.1:** today's `start` takes no body (`photo-model.controller.ts:327-344`), and mobile POSTs none
+    (`apps/mobile/src/objectCapture/photoModel.api.ts:292-297`). A1 adds `@Body() body: unknown` and parses `body ?? {}`, so
+    a missing body, an empty body and `{}` all mean "no engine".
+  - Controller tests for each of the three (supertest with no body and no content-type; `{}`; `{engine:'FAST'}`), plus a
+    test that an unknown key gives 400.
+  - Missing → DETAILED when `enginesFor(vendor)` holds DETAILED, else FAST (decision 3).
+  - An explicit DETAILED that is not allowed → 409 `PHOTO_MODEL_ENGINE_UNAVAILABLE`, or 503 while paused.
   - `promptVersion` is `sc-1` for DETAILED.
-- **Gates**, all env, checked by `assertOpen('start')` for a DETAILED start, in this order after the existing ones:
-  - `PHOTO_MODEL_DETAILED_ENABLED` (bool, default false) → 409 `PHOTO_MODEL_ENGINE_UNAVAILABLE`.
-  - `PHOTO_MODEL_DETAILED_VENDOR_IDS` (UUID list, **default empty, which means nobody**) → 409
-    `PHOTO_MODEL_ENGINE_UNAVAILABLE`. This allow-list replaces credits at launch. The admin adds a vendor by env.
-  - No separate DETAILED pause flag. The worker answers a sculpt job with `SCULPT_UNAVAILABLE` when its boot check failed
-    (§8).
-    - The runner then sets a new `PhotoModelPause.pauseDetailedStarts(ms)` (`photo-model.pause.ts`, next to `pauseStarts`,
-      `:15`).
-    - While it is paused, a DETAILED start gives 503 `PHOTO_MODEL_ENGINE_UNAVAILABLE`, and the GET leaves `DETAILED` out
-      of `engines`. FAST starts are not paused.
-- **The GET adds `engines: ('FAST'|'DETAILED')[]`** to `VendorPhotoModelView` (`vendor-projection.ts:354-362`): the engines
-  this vendor may start now. `VendorRunView` and `VendorVersionView` get `engine`. That is a closed enum, not a model name.
-- **Refusals on a DETAILED run** (decision 8). All are checked before anything is queued:
-  - `queueCorrection` (`photo-model.service.ts:392`) → 409 `PHOTO_MODEL_ENGINE_NO_REVISION`;
-  - `answerQuestions` (`:419`) → the same 409;
-  - `mayAppend` (`photo-set-run.guard.ts:30-37`) on a set whose live run is DETAILED → the same 409, so the photos are not
-    added.
-  - The web hides the controls, so a vendor reaches these only through an old client or mobile's append on a product that
-    has a web-started DETAILED run. The client's generic error line covers that; no new sentence.
-  - The CHECK in §3 is the backstop.
-- **Cancel and start again.** The existing cancel (`photo-model.service.ts:284`) then start works for either engine. The
-  product caps count both (**to verify** in P1 that `start` after `cancel` is allowed within the caps).
+  - The wiring is as in rev 2: `photo-model.controller.ts:340` → `photo-model.service.ts:211` → `run-store.ts:334/356`.
+- **Gates** (as rev 2):
+  - `PHOTO_MODEL_DETAILED_ENABLED` (default false);
+  - `PHOTO_MODEL_DETAILED_VENDOR_IDS` (default empty = nobody);
+  - the `pauseDetailedStarts` set by a worker `SCULPT_UNAVAILABLE`.
+  - The GET adds `engines`, and the run and version views carry `engine`.
+- **Refusals on a DETAILED run:**
+  - `answerQuestions` → 409 `PHOTO_MODEL_ENGINE_NO_ANSWERS`;
+  - `mayAppend` → 409 `PHOTO_MODEL_ENGINE_NO_APPEND`.
+  - `queueCorrection` is allowed only as one text point with layer `PARTS` and no photo, render or counts. Anything else →
+    400 `CORRECTION_DETAILED_TEXT_ONLY`.
+  - The existing caps (`mayStartRound`, runs per product and per day) apply.
+  - **Rev 3.1, engine-dependent reserve.** `mayStartRound` holds back `PHOTO_MODEL_ROUND_RESERVE_MICRO_USD` = 0.66 USD under
+    the product cap (`run-state.ts:403,438`). For a DETAILED round the reserve is the converse worst call, 0.82 USD
+    (§5.2).
+- **Credits port (B4).** `PhotoModelCharge { charge(vendorId, operationKey, engine): Promise<'OK'|'EXHAUSTED'>;
+  refund(vendorId, operationKey) }` (new, `apps/api/src/photo-model/charge.ts`).
+  - The operation key is `pm-<runId>-<roundId>`.
+  - It is called in the same transaction that queues the round (`enrol`, `queueRound`).
+  - Refund happens when a round ends without a version (FAILED, CANCELLED before READY).
+  - **Launch costs (owner, 2026-12-13, rev 3.1):** in main's scan-credit unit, where a product scan costs 10:
+    - FAST round 10;
+    - DETAILED round 20;
+    - the **first revision round of a run free**, later revisions 5 each.
+    - `PHOTO_MODEL_CREDIT_COST = { FAST: 10, DETAILED: 20, REVISION: 5, FIRST_REVISION: 0 }`.
+    - A revision is any CORRECTION round of a run. That FAST corrections follow the same rule is **to confirm**; the
+      proposal is yes, one rule for both engines.
+    - A refunded round never counts as the free one.
+  - On this branch the adapter is `NoCharge` (always OK, logs the would-be charge). After the P0 merge, `ScanCreditsCharge`
+    wraps `VendorScanCreditsService.spend/refund`. That needs new kinds `photo_model_fast` and `photo_model_detailed` in
+    main's CHECK-held `VENDOR_SCAN_KINDS`, plus `photo_model_revision`, and a migration on main's table. That is part P0b
+    (§13).
+  - `EXHAUSTED` → 403 `SCAN_CREDITS_EXHAUSTED`, with main's existing exception and sentence. **To verify** that main
+    already has the vendor sentence.
 
-## 5. The agent loop (P3)
+## 5. The agent loop (parts A2, A3)
 
-**5.0 Changes to `call()` and the round plumbing (fix 5)**
+**5.1 Steps of a DETAILED round** (runner methods; `step()` at `photo-model.runner.ts:398` and `prepare()` at `:417` check
+the engine first):
 
-`call()` cannot serve DETAILED unchanged. P3 makes these changes, each with a unit test:
+1. **PREPARE** (`prepareAgent`): the live set and slot checks as FIRST (`:434-461`), and the photo plan.
+   - Overviews are the call photos at the 1024 px edge (`CALL_PHOTO_EDGES[1]`), which is F0's overview size.
+   - `work = {phase:'CLASSIFY', seq:0}`.
+2. **CLASSIFY:** one `capture-precheck` call (Haiku) through `generate` (§5.5). It sets `work.tier`. A failure → MODERATE.
+3. **AGENT:** load the transcript `t-<seq>.json`, then `noteAgentCall`, then `converse` (`capture-build`).
+   - The assistant content is appended **verbatim**, thinking blocks and signatures included, and written as `t-<seq+1>`.
+     `work.seq` is set BEFORE any tool runs.
+   - Then the `tool_use` blocks run in order:
+     - `zoom` runs inline;
+     - `build` writes its source and goes to `AGENT_BUILD` (`waitForWorker`, deadline 180 s; job `photo-model-sculpt`);
+     - `check` goes to `AGENT_CHECK`;
+     - `finish` goes to `FINISH` when the loop checks pass on the last build (§6). Otherwise its tool result lists the
+       failures and the loop goes on.
+   - Several tool uses in one answer: zooms run first, then at most one of build, check or finish, in that order. Any
+     extra one gets the tool result "one build, check or finish per turn".
+   - An answer with no tool use gets "Continue with the tools; finish when done." (`f0v3.py:232-233`). Two such answers in
+     a row → FINISH with the last passing build.
+4. **AGENT_BUILD**, back from the worker: read `report.json` and the 3 previews, and append the tool result (§5.3).
+   - That is the report text, the per-axis size deltas against the declared size, the union result and the 3 PNGs.
+   - Write `t-<seq+1>`, then AGENT.
+5. **AGENT_CHECK:** the reviewer conversation (§5.3) runs to its answer within this claim. Each reviewer call is
+   `noteAgentCall` + `converse` (`capture-review`), and its zooms run inline.
+   - Its transcript is persisted the same way under `…/a/<roundId>/c<j>-<seq>.json`.
+   - The final difference list becomes the `check` tool result. Then AGENT.
+6. **FINISH** (builder thread, §7): materials, swatches, clearcoat, the version rows, then `build.glb`, `script.forma`,
+   `source.py` and the version.
+   - Then the **existing** `photo-model-render` enqueue → RENDER → READY (`renderJob`, `photo-model-jobs.ts:348-470`,
+     unchanged).
 
-1. **System prompt.** `call()` gains `options.systemPrefix?: string`. It defaults to `SYSTEM`; DETAILED passes
-   `SCULPT_SYSTEM`. The hard-coded `systemPrefix: SYSTEM` (`photo-model.runner.ts:1206`) reads the option.
-2. **Limits.**
-   - `call-limits.ts` gains the tasks `turn1`…`turn6` in `PHOTO_MODEL_CALL_LIMITS`, so they belong to `PhotoModelTask`.
-   - It gains `SCULPT_TIER_LIMITS = { LITE: {16 000, 240 s}, STANDARD: {24 000, 300 s}, HARD: {32 000, 365 s} }`.
-   - `photoModelCallLimits(kind, task, tier?)` accepts `kind: 'SCULPT'` and returns the tier's limits.
-   - `call()` takes `options.tier`, so the `captureCeilings` look-ahead (`:1136-1141`) and `maxTokens` use the same
-     number.
-3. **Cache flags.** Each `OtherImage` gets `cache?: boolean`. Today's default stays "the last one is cached". The sculpt
-   preview passes `cache: false`.
-   - So a sculpt call has exactly one image breakpoint: the last photo. The system prefix is cached by the client anyway.
-   - The preview changes every turn and is never cached.
-4. **First task.** `firstTaskOf('SCULPT')` is `turn1`. So the in-call `mayRetryUnderCap` check (`:1185`) applies to turns
-   2–6, which is the product-cap stop rule.
-5. **Dispatch.**
-   - `step()` (`:398`) gains `SCULPT`, `SCULPT_RUN` and `FINISH`. A FAST step on a DETAILED run fails
-     `ROUND_NOT_SUPPORTED`, and the reverse too.
-   - `prepare()` (`:417`) checks the engine **first**, before the `origin !== 'FIRST'` branch (`:422-433`). A DETAILED run
-     goes to `prepareSculpt`, so it never reaches `prepareRevise`/`prepareFrame`.
-   - A DETAILED round that is not FIRST fails `ROUND_NOT_SUPPORTED` there (defence behind §4 and the CHECK).
-   - `ClaimedRun` gains `engine` (the claim's SELECT, `run-store.ts:176`).
-6. **Store waits (fix 3).**
-   - `waitForWorker`'s step type becomes `'SCAN_MEASURE' | 'SCULPT_RUN'` (`run-store.ts:522`). It still checks
-     `mayStep`, now with the engine.
-   - `enqueueAgain`'s SQL list becomes `step IN ('SCAN_MEASURE','RENDER','SCULPT_RUN')` (`:543`).
-   - The sculpt job id is `pm-sculpt-<runId>-<wait>-<try>` from `photoModelJobId`, with `wait` (the nonce) in the payload,
-     like the scan job. So a later turn's wait, or a re-enqueue, is a new job, and a doubled enqueue of one try is not.
-7. **Failure codes (fix 3).**
-   - `SCULPT_UNAVAILABLE` is added to both worker lists: `run-state.ts:201` and `packages/jobs/src/photo-model.ts:101`.
-     Nothing else is added: a forma timeout, an output over its cap or an rlimit kill is not a job failure (§8).
-   - `workerFailureEffect` (`:296-299`) gains a `SCULPT_RUN` branch. `SCULPT_UNAVAILABLE` gives
-     `FAIL_ROUND` with a new `pauseDetailedMs` (30 minutes): the DETAILED starts are paused, never all enrolment. Any other
-     code fails the round as today.
-   - `workerDeadlineEffect` (`:309-312`) at `SCULPT_RUN` re-enqueues once, then fails `WORKER_TIMEOUT`.
-   - In both cases, a round that already has a `best` turn goes to `FINISH` with it instead of failing.
-   - **The DETAILED render** (`RENDER` on a DETAILED version) follows the same rules on its own job:
-     - the deadline's re-enqueue (`enqueueAgain`, then the enqueue) sends `photo-model-sculpt-render` to the sculpt queue,
-       with its 300 s deadline, never `photo-model-render`;
-     - `SCULPT_UNAVAILABLE` from that job fails the round and pauses DETAILED starts, like `BLENDER_UNAVAILABLE` today;
-     - the RENDER branch of `workerFailureEffect` reads the run's engine for this.
-8. **Finishing with `best` (`keep`).** Every sculpt call after turn 1 passes `keep: true` to `call()`. Otherwise `call()`
-   ends the round itself:
-   - on `PRODUCT_CAPPED` (`:1185`, and `noteCall`'s capped answer);
-   - in `afterFailedCall` (`:1229`) on a refusal, a truncation or a second transient fault.
+**Hops and attempts.**
 
-   With `keep`, these come back as `failed`, and the sculpt step applies §5.3: FINISH with `best`, or the next turn, or the
-   round's failure. Turn 1 passes `keep: false`, since there is no `best` yet.
+- A claim walks at most `MAX_HOPS` = 10 steps (`photo-model.runner.ts:85,323-328`). Running out today is
+  `retryOrFail(run, 'INTERNAL')` (`:329`), a failure. F0's 13–21 calls were mostly zoom-only AGENT→AGENT turns.
+- **Rev 3.1: the runner is single-flight.** `runOnce` joins a run in progress (`photo-model.runner.ts:283-288`), and one run
+  processes up to `PHOTO_MODEL_ROWS_PER_RUN` = 3 rows **one after another** (`:299-309`, `runner-rules.ts:15`). Rows are
+  claimed oldest first (`ORDER BY created_at, id … FOR UPDATE SKIP LOCKED`, `run-store.ts:401-403`). So a long DETAILED
+  claim holds up every other run, FAST included.
+- **Yield rule (rev 3.1; replaces "after 8 hops").** A DETAILED claim yields after **3 paid calls** (classifier, agent and
+  reviewer calls all count) **or 120 s of wall time** in that claim, whichever comes first. Both are checked before the next
+  call or zoom.
+  - The yield is `release(run, {afterMs: 0, countAttempt: false, code: 'YIELD'})` (`run-store.ts:713`).
+  - A reviewer conversation in progress also yields between its calls (its state is in `work.check`).
+  - So one claim is at most 120 s plus one call (≤ 240 s), and `MAX_HOPS` = 10 is never reached (3 calls plus zooms is
+    fewer than 10 hops).
+- **Parallel claim slots (rev 3.1, A2).** `run()` processes up to `PHOTO_MODEL_PARALLEL_ROWS` claims concurrently (default
+  2, env 1–3) instead of one after another.
+  - The claim SQL is already safe for concurrent claimers (`SKIP LOCKED`, `run-store.ts:381-403`).
+  - Each claim keeps its own lease, and AI leases are per vendor (`ai.client.ts:328-334`), so two vendors' DETAILED runs
+    proceed side by side.
+  - With slots = 1, the yield rule alone keeps FAST from starving, but two DETAILED vendors would roughly double each
+    other's wall time.
+- **Fairness.** The order is oldest-created first. A yielded row keeps its `created_at`, so within one tick it is claimed
+  before younger rows. Between ticks every due row is reached, because each tick claims up to 3 and each claim is bounded
+  as above. A young FAST row waits at most about one tick plus one bounded claim per slot.
+- AGENT→AGENT is an `advance` to the same step (allowed in `STEP_NEXT`,
+  §3). `advance` resets `attempts` to 0 (`run-store.ts:444`), so the claim's `attempts + 1` (`:404`) can never reach
+  `PHOTO_MODEL_MAX_ATTEMPTS` = 3 (`run-state.ts:265`; sweep `run-store.ts:801`) during a healthy loop.
+- A yield costs ≤ 15 s (the next tick). At about 20 calls per round that is about 7 yields, ≤ 105 s.
+- The FAST path keeps `MAX_HOPS` unchanged.
 
-**Steps of a DETAILED round** (new runner methods):
+**Wall time.**
 
-1. **PREPARE** (`prepareSculpt`, reusing the FIRST checks at `:434-461`):
-   - photo plan as today (`pickCallImages`, `CALL_PHOTO_EDGES`);
-   - the slot check and the size check;
-   - then `SCULPT`, with `work = {photoPlan, turn: 0, best: null, last: null, tier, spentMicroUsd: 0}`.
-2. **SCULPT**: one paid call `turn<k+1>` through `call()`, with the tier's effort and limits.
-   - The answer is parsed strictly (§5.2).
-   - An unreadable answer or a sculpt-specific AI failure becomes a failed-turn observation, by the table in §5.3.
-   - The script is written to `t/<roundId>/<turn>/script.forma`, and `work.last` is set.
-   - `waitForWorker(run, 'SCULPT_RUN', 120)` follows, then `photo-model-sculpt` is enqueued on the sculpt queue.
-3. **SCULPT_RUN** (back from the worker): read `observation.json` and the preview, then run the **loop checks** (§6) on
-   the observation.
-   - Passing checks with `done:true` in the answer → `FINISH`.
-   - Passing checks with `done:false` → keep it as `best`, then `SCULPT` while turns and budget remain, else `FINISH` with
-     `best`.
-   - Failing checks → `SCULPT` while turns and budget remain.
-   - Otherwise `FINISH` with `best`, or fail `DRAFT_UNUSABLE` when there is no `best`.
-4. **FINISH** (builder thread, §7):
-   - set colour and clearcoat on `best`'s GLB;
-   - write the checks, `build.glb`, `script.forma` and the version (`engine`, `script`, draft = the material plan);
-   - then enqueue `photo-model-sculpt-render` on the sculpt queue → `RENDER`.
+- F0 model time was 3.5–7 minutes per product.
+- A build adds at most a 15 s tick (`runner-rules.ts:14`) plus the job (python ≤ 20 s, eval ≤ 60 s, 3 previews, typically
+  2–5 s). With about 10 builds that is up to about 2.5 minutes.
+- Then FINISH plus the Blender render (deadline 1500 s, `packages/jobs/src/photo-model.ts:86`; measured on FAST, **to
+  verify** for DETAILED GLBs).
+- With the yield waits: about **9–16 minutes** per round for one DETAILED vendor.
+- **Two DETAILED vendors at once (rev 3.1 check):**
+  - with 2 slots, about the same 9–16 minutes each, plus the AI-ceiling reserves running in parallel;
+  - with 1 slot, about 16–28 minutes each.
+- Mobile's 15-minute poll (`photoModel.api.ts:302-303`) is therefore **exceeded in the worse cases**. Mobile then shows its
+  existing keep-going line and "Yenile"; nothing breaks.
+- B3 raises mobile's limit to 30 minutes for a DETAILED run. The skeleton lives with the keep-going line.
+- The optional Redis wake-up (rev 2 §8) moves into A2 as a stretch item if the skeleton measures over 12 minutes.
 
-**5.1 Prompt** (`apps/api/src/photo-model/sculpt-prompts.ts`, new; version `sc-1`)
+**5.2 `AiClient.converse` (part A1, `ai.client.ts`; new types in `ai.types.ts`)**
 
-- **System** (cached):
-  - the role (a furniture modeller writing one Forma-Pipe script for a room planner);
-  - the full `forma spec` text plus the five topics. These are read from the vendored data file
-    `infra/vendor/forma/spec-0.4.6.txt` (GPL-3.0-or-later, §10), not pasted into TypeScript. A unit test compares it with
-    the pinned binary's output.
-  - the conventions:
-    - `units("mm")`; Z up; the product's front faces −Y; the footprint is centred on X/Y; the lowest point at z=0;
-    - every part named, and one `mat()` per real material;
-    - `--scene` exports all parts.
-  - the language limits found in §1: no `min`/`max`, no conditional, no `**`, no list `+`.
-    - Write shaped edges as **literal closed point lists** (the curve plus its closing points).
-    - Use at most about 48 points per curve; the stated cap keeps the answer inside the token limits (§5.4).
-    - Overlap cutters by ≥ 1 mm, and never leave a cut face coplanar.
-  - **one worked example: a hand-written fourth object**, a small bench with a quarter-round seat edge (literal closed
-    point list) and four legs.
-    - It is **none of the F0 products** and not the coffee table. No scallop, pedestal or lathe profile is shown.
-    - `sehpa.forma` stays a unit-test fixture only and never enters the prompt.
-  - colour, roughness and metallic only in `mat()` (decision 9);
-  - the triangle budget (≤ 40 000, leaving room under 50 000);
-  - the rules:
-    - "model only what is visible in at least two photos; list for each part the photos that show it";
-    - "when unsure, choose the common construction and record it in `assumptions`";
-    - "never ask the vendor".
-  - the answer schema (§5.2).
-- **User**, in this order:
-  - photos `Photo <i>`, with the cache flag on the last;
-  - the product facts:
-    - name and category;
-    - the declared size W×D×H in mm (`product.width/depth/height`);
-    - the vendor's `materials` and `colours` lists as hints (`schema.prisma:842-843`);
-  - from turn 2:
-    - `Previous script:` plus the text;
-    - `Result:` plus the observation reduced to a fixed shape: per part `tris, WT, NM, B, size, bbox`; the totals; the size
-      delta per axis against the declared size; `error`; `warnings` cut to 600 characters;
-    - the quad preview PNG, never cached (§5.0 item 3);
-  - the task line: "write the whole script again; set done when the result matches the photos".
+- **Request.** `{feature: 'capture-build'|'capture-review', vendorId, operationId, systemPrefix, tools, messages, effort,
+  maxTokens, timeoutMs, leaseScope: 'build', signal}`.
+  - `tools`: 1–4 entries `{name, description, input_schema}`, names `^[a-z_]{1,32}$`, ≤ 8 KB in all.
+  - User blocks: `text`, `image` (`cache?`) and `tool_result {tool_use_id, content: (text|image)[], is_error?}`.
+  - Assistant blocks are **opaque provider blocks** (`text`, `thinking`, `redacted_thinking`, `tool_use`). They are passed
+    back unchanged and validated only for type and size.
+- **Limits** for `converse` only. `generate` keeps every existing limit:
+  - ≤ 120 messages;
+  - ≤ 64 images;
+  - ≤ 3 cache breakpoints: the system (automatic), one fixed image (the last overview) and one moving breakpoint on the
+    last block of the newest user message, as F0 did (`f0v3.py:221-228`);
+  - JSON envelope ≤ 2 MiB (scripts appear inside `tool_use` inputs);
+  - image data ≤ 12 MiB (`AI_CAPTURE_IMAGE_DATA_CHARS`);
+  - counted prompt ≤ 100 000 tokens (`CONVERSE_MAX_PROMPT_TOKENS`). The worst-case reserve uses that, so one Opus call
+    reserves at most 100 k × 5 + 16 k × 20 = 0.82 USD.
+- **Response.**
+  - `{content: ProviderBlock[], stopReason, usage, callId, model, durationMs}`.
+  - `end_turn` and `tool_use` are success.
+  - `max_tokens` → `AI_MAX_TOKENS`, and `refusal` → `AI_REFUSAL`, both booked as today.
+  - No JSON parsing in the client.
+- The same pre-checks as `generate` (`:272-356`): vendor id shape, build scope, deadline ≤ lease TTL − 5 s, ceilings and
+  reserves, `assertAiModelPriced`, and one ledger row per call.
+  - **Merge note:** `converse` shares `generate`'s reserve and ledger helpers. Keep it a separate method at the end of the
+    class, with helpers extracted rather than edited in place, so the P0 merge's conflict in this file stays in the reserve
+    code it already conflicts on.
+- **Pruning.** When the count step reports more than 90 k prompt tokens, the runner replaces the images of the oldest
+  `tool_result` blocks with the text `[zoom N removed to save space; zoom again if needed]` (or `[preview of build K
+  removed]`) until the prompt is under 70 k. It then writes a new transcript seq.
+  - That costs one cache rewrite (about 0.35 USD at 70 k).
+  - F0 never passed 67 k.
+  - Assistant blocks are never edited.
 
-**5.2 Answer** (plain JSON, read like the build answers; no structured output, because scripts can be long):
+**5.3 Tools** (system prompt `sc-1` = F0 v3's `system_prompt()`, `f0v3.py:156-188`, plus the forma spec text read from
+`infra/vendor/forma/spec-0.4.6.txt`; the tool descriptions are F0's, `f0v3.py:136-154`)
 
-```json
-{ "script": "units(\"mm\")\n…", "done": false, "difficulty": "SIMPLE|MEDIUM|COMPLEX",
-  "materials": [{ "name": "walnut_gloss", "clearcoat": { "factor": 1, "roughness": 0.05 } | null }],
-  "evidence": [{ "part": "top", "photos": [0, 4, 9] }], "assumptions": ["back panel assumed plain (not visible)"] }
-```
+- **zoom**`(photo, x0, y0, x1, y1)`, in the API.
+  - It crops the **original** photo with `sharp`: the stored set photo at up to 2048 px, as the builder reads it
+    (`photo-model.runner.ts:735`), not the 1024 px overview. F0 zoomed full-resolution frames, so zoom detail may be lower
+    in production (**to verify** in the skeleton).
+  - The scale is F0's: `min(1, 1400/max side) × clamp(700/max side, 1, 3)`.
+  - It overlays a 25 px cyan grid and a 100 px yellow grid, aligned to absolute original-pixel multiples, as an SVG
+    composite.
+  - Output: JPEG q80 plus F0's text line (`f0v3.py:53-55`).
+  - It refuses regions under 20 px, and a photo index outside the set.
+  - **Rev 3.1:** the crop is **re-made on replay**, not stored. It comes from the same stored set photo (its sha is checked
+    against the set), with fixed parameters and `sharp` pinned at 0.35.4 (`apps/api/package.json:87`), so the bytes are
+    identical. The transcript keeps only the zoom parameters and the crop's sha, and a sha mismatch is only a cache miss
+    (logged). The same rule makes the 1024 px overviews byte-identical for the cached prefix: they are re-encoded at each
+    call, with their shas in `work.photoPlan`.
+- **build**`(language: 'python'|'forma', code)`.
+  - `code` ≤ 64 KiB for Python, and ≤ 256 KiB for forma or for Python's output.
+  - The worker runs Python (if any), then `forma eval --scene --strict --critique --no-fs --json --unit mm --out out.glb`,
+    then the union epilogue (§6.1), then `forma render --scene --no-fs --view front|left|iso --size 768`.
+  - Python failures, forma exit 1 or 3, and timeouts are **tool results with `is_error: true`**, never job failures (as rev 2
+    §8).
+- **check**(), at most `tier.checks` times (§5.5).
+  - The reviewer gets F0's prompt (`f0v3.py:94-100`): the overviews, the last build's 3 previews and its own `zoom`.
+  - It may not question the declared overall size, and makes at most 8 calls.
+  - The agent's system prompt keeps F0's rule: verify each point by zooming.
+- **finish**`(swatches[], evidence[], summary)`.
+  - `swatches`: as in F0, `{material, photo, x0..y1, width_mm}`.
+  - `evidence`: `[{part, photos:[≥2]}]`.
+  - `summary` ≤ 300 characters, admin-only.
 
-- `script` ≤ 64 KiB.
-- `materials[].name` must match a `mat()` name in the script, ≤ 16 materials (`BLUEPRINT_LIMITS.materials`). There is no
-  `swatch` key at launch; it comes back with L3.
-- Photo indices must be photos of the set.
-- `assumptions` ≤ 5 × 160 characters, control-stripped with `cleanSentence` (`correction.ts:40`).
+**Resume after a lease loss mid-loop.** The row keeps `work = {phase, seq, transcriptSha, roundStartedAt, tier, escalated, builds, lastBuild,
+lastPassingBuild, checksUsed, check?: {j, seq}}`. On the next claim:
 
-**5.3 Turns, stop rule and failures**
+- the transcript `t-<work.seq>` is read and its sha is checked against `work.transcriptSha`. Transcripts hold images **by
+  reference** (`{ref:'photo',i}`, `{ref:'zoom',photo,x0,y0,x1,y1,sha}`, `{ref:'preview',build,view}`), never inline base64. The runner
+  resolves them to bytes before each call, so a seq object is tens of kB, not about 5 MB;
+- an assistant turn with `tool_use` blocks and no results re-runs them. Zoom re-crops (rev 3.1). A build whose
+  `report.json` exists is read, not rebuilt; otherwise it is re-enqueued with a new wait nonce (the rev-2 job-id rule).
+- A noted call with no stored answer stays counted in `round_calls` and in the ledger, at its worst case when no usage came
+  back (`ai.types.ts:193-196`). The loop re-sends from the last stored transcript. The cache is then probably cold.
+- A failure to read the transcript → the round fails `INTERRUPTED` (existing code).
+- **Commit (rev 3.1).** Transcript objects are named `t-<seq>-<callId>.json` after a call, or `t-<seq>-r<toolUseId>.json`
+  after tool results. The step commits with a compare-and-set:
+  `UPDATE photo_model_runs SET work = $new WHERE <held> AND work->>'seq' = $prevSeq AND work->>'transcriptSha' = $prevSha`.
+  - A failed CAS means another claim moved on. This one stops without a write.
+  - Objects never committed (orphans) are ignored on read and removed with the run prefix by the purge.
 
-- At most **6 turns** per round (`PHOTO_MODEL_SCULPT_MAX_TURNS`, env, 1–6).
-- The loop stops:
-  - at the first passing turn that says `done`;
-  - when turns run out, at the last passing turn (`best`);
-  - when the round budget (§5.5) or `mayRetryUnderCap` (the product cap) fails: with `best` → FINISH, without →
-    `PRODUCT_CAPPED`;
-  - when a turn's script is byte-identical to the previous one (no progress), the same way.
-- **Failure table for sculpt turns (fix 4).** `aiFailureEffect` (`run-state.ts:367`) gains a `kind === 'SCULPT'` branch,
-  `PHOTO_MODEL_SCULPT_AI_EFFECTS`, checked first. A new `AiErrorCode` fails to compile until it has a row there too.
+**5.4 Budgets, timeouts, failures**
 
-  | AI row | Today (FAST) | SCULPT turn |
-  |---|---|---|
-  | `UNUSABLE` (`AI_INVALID_OUTPUT`), or our parser refuses the answer | repair / `KEEP_PREVIOUS` | new effect `NEXT_TURN`, observation `{ok:false, error:'ANSWER_UNREADABLE'}`. The next turn is the repair; there is no repair task. |
-  | `FAIL` for `AI_MAX_TOKENS` (billed) | fail round | `NEXT_TURN`, observation `{ok:false, error:'ANSWER_TRUNCATED'}`, tier raised one step (up to HARD), and the line "your last answer was cut off; use fewer points per curve". A second truncation at HARD → FINISH with `best`, else `DRAFT_UNUSABLE`. |
-  | `FAIL` for `AI_REFUSAL` or `AI_INPUT_TOO_LARGE` | fail round | FINISH with `best` if any, else fail the round with the code |
-  | `TRANSIENT` | retry once after 15 min | the same; a second fault → FINISH with `best`, else fail the round |
-  | `BUDGET`, `BUSY`, `CONFIGURATION` | as today | as today |
+- **Rev 3.1, set re-check.** `setStillHolds` (`photo-model.runner.ts:378`; used before calls at `:1179`) runs before every
+  classifier, agent and reviewer call and before every zoom. It covers consent, the live set and the product. When it ends
+  the run, nothing more is sent or cropped.
 
-  - `NEXT_TURN` uses the next task (`turn<k+1>`), so it counts against the 6 turns.
-  - When no turn is left, it ends like the last row of the stop rule.
+- **Before each call (rev 3.1 order):**
+  1. `setStillHolds`;
+  2. the round budget: **round spend from the ledger** < the tier budget. The round spend is `SUM(cost)` of `ai_calls` rows
+     with `operation_id = 'pm-<runId>'` and `created_at >= work.roundStartedAt` (`schema.prisma:348-363`: `id`,
+     `operation_id`, `created_at`). One run has one round at a time, so this is exact, and it includes worst-case bookings
+     of calls whose answer was lost. `work.roundStartedAt` is set once at PREPARE.
+  3. the product cap (`productUsage` < cap, the `mayRetryUnderCap` rule, `run-state.ts:450-452`);
+  4. only then `noteAgentCall(cap)`.
+  - `work.spentMicroUsd` is removed.
+  - Both compare **spend so far**, not spend plus a worst case. With a 0.82 USD worst case, SIMPLE would otherwise stop at
+    0.38 USD, under the console's 0.82.
+  - So a round or a product can end at most one call over its budget (≤ 0.82 USD, typically 0.02–0.12 per F0 call). That
+    is rev 2's accepted rule for the product cap (`photo-model.runner.ts:1182-1185`). F0 stopped at 85 % of its cap
+    (`f0v3.py:220`).
+  - If any of them fails: with a passing build → FINISH; without one → fail `PRODUCT_CAPPED` (product cap) or
+    `DRAFT_UNUSABLE`.
+- **Timeouts:** 180 s at `medium` and 240 s at `high`. F0's longest call was 112 s; the rule is 1.5× the longest call plus
+  margin. Both are under the build lease less 5 s.
+- **`maxTokens`:** 12 000 at `medium` and 16 000 at `high`. F0's largest output was 10 764 tokens.
+- **Failure rules for agent and reviewer calls** (a new `aiFailureEffect` branch for `engine === 'DETAILED'`; a new
+  `AiErrorCode` fails to compile without a row):
 
-**5.4 Model and effort by difficulty**
+  | AI row | DETAILED call |
+  |---|---|
+  | `AI_MAX_TOKENS` (billed) | not appended; the text "your last answer was cut off; work in smaller steps" is added to the last user message; next call. The second time → FINISH with the last passing build, else `DRAFT_UNUSABLE`. |
+  | `AI_INVALID_OUTPUT` (bad block shape) | the same as `AI_MAX_TOKENS` |
+  | `AI_REFUSAL`, `AI_INPUT_TOO_LARGE` | FINISH with the last passing build, else fail with the code |
+  | `TRANSIENT` | the existing 15-minute retry (`run-state.ts:262`); the cache goes cold (+~0.25 USD). The second → FINISH or fail. |
+  | `BUDGET`, `BUSY`, `CONFIGURATION` | as today (wait, 60 s uncounted release, fail) |
 
-| Signal | When | Use |
-|---|---|---|
-| Category, slot count, `materials` count | before turn 1 | starting tier |
-| Previous FAST version of the product with `BUILDER`/`DETAIL` FAIL rows | before turn 1 | raise the tier |
-| `difficulty` in the answer, part count, script length, triangles | after turn 1 | tier for turns 2+ |
-| Strict failures in a row (exit 3), or a truncated answer | after each turn | raise the tier once |
+  - A reviewer failure never fails the round. The `check` tool result says "review unavailable; continue", and the check
+    still counts.
 
-- **Launch:** the tiers map to effort and output cap on the one build model (Opus, `capture-build`):
-  - `LITE` = `medium`, 16 000 max tokens, 240 s;
-  - `STANDARD` = `high`, 24 000, 300 s;
-  - `HARD` = `high`, 32 000 (the feature cap), 365 s (LONG's measured timing).
-- **Sizing (fix 4).** Literal point lists are long. Each turn's output is:
-  - the script: a point is about 10 tokens, so a 48-point curve is about 0.5 k and a product with 6–10 curves is
-    5–8 k tokens;
-  - plus about 10 % for the JSON string escaping;
-  - plus thinking at `high` (8–15 k).
+**5.5 Automatic difficulty: classifier, tiers, escalation (part A3)**
 
-  So STANDARD gets 24 k and HARD gets the 32 k cap. All three timeouts stay inside the 400 s `build` lease less 5 s.
-- Only Opus is usable for now. Sonnet is priced but not approved (`ai-pricing.ts:44`). Haiku has never been measured
-  writing CSG.
-- **L2 (after launch):** a model per tier.
-  - `AiRequest.modelTier?` is allowed only for `capture-build` calls of a DETAILED run.
-  - `modelForFeature` (`ai.types.ts:106`) reads `AI_CAPTURE_SCULPT_MODEL_LITE|STANDARD|HARD`, default Opus.
-  - `assertAiModelPriced` (`ai.client.ts:318-319`) keeps an unapproved model failing closed.
-  - Sonnet needs the owner to remove it from `AI_PRICED_NOT_APPROVED`.
+- **Classifier.** One `capture-precheck` call through `generate` (Haiku 5.5, approved; effort `low`; ≤ 2 048 tokens, the feature cap, rev 3.1;
+  structured schema).
+  - Input: the overviews re-encoded at 768 px (≤ 12 images, under the 20-image limit), the declared W×D×H, category, the
+    vendor's materials/colours hints, and whether the product has an earlier FAST version with `BUILDER`/`DETAIL` FAIL
+    rows.
+  - Output (closed): `{tier: 'SIMPLE'|'MODERATE'|'COMPLEX', features: ('curved_profile'|'scallop_or_carving'|'turned'|
+    'upholstery'|'many_parts'|'glass'|'metal_frame'|'tapered_or_flared')[], reason: string ≤ 120}`. There is no `score` key
+    (plan rule 21).
+  - Code rule on top: `upholstery` or `scallop_or_carving` → at least MODERATE; `upholstery` together with
+    `curved_profile` → COMPLEX.
+  - Cost: about 11 × 0.6 k image tokens at 1 USD per million, about **0.01 USD**.
+  - Lease: the plain `vendor:<id>` lease. A collision with the vendor's own product-capture pre-check gives `AI_BUSY`,
+    which is the existing 60 s uncounted release.
+- **Tier table** (launch; Opus 5.5 for agent and reviewer; provisional until the measurement below):
 
-**5.5 Limits and cost caps**
+  | Tier | Effort | Call cap (agent + reviewer) | Checks | Round budget | `maxTokens` / timeout | F0 reference |
+  |---|---|---|---|---|---|---|
+  | SIMPLE (box, cabinet, straight parts) | high (medium after measurement (a) passes) | 24 | 1 | 1.20 USD | 12 k / 180 s | console: 13 calls, 0.82 (high) |
+  | MODERATE (profiles, turned or tapered parts, scallops) | high | 32 | 2 | 1.80 USD | 16 k / 240 s | sehpa: 21 calls, 1.29 |
+  | COMPLEX (upholstery with curves, carving, many curved parts) | high | 40 | 2 | 2.50 USD | 16 k / 240 s | armchair: 18 calls, 1.50 at the cap, unfinished |
+  | REVISE (a revision round, any tier) | the base tier's | 16 | 1 | 1.00 USD | the base tier's | — |
 
-- The tier limits are provisional until F0 re-measures them by `call-limits.ts`'s own rule (1.5× the longest call, 1.25×
-  the most tokens).
-- **Cost estimate (fix 7: the image tokens; fix 4: the cache).** Assumptions: Opus at 4 / 20 USD per million tokens,
-  cache write 1.25×, cache read 0.1×. 11 photos at 1568 px are about **27 k image tokens** (about 2.4–2.5 k each). With the
-  system prompt, the cached prefix is about 33 k tokens.
-  - **Turn 1:** about 0.17 USD cache write plus about 0.24 USD output (12 k tokens incl. thinking), so about **0.40 USD**.
-  - **Later turns:**
-    - cache read about 0.01 USD;
-    - uncached input about 0.05 USD (script 8 k, observation, preview about 1.4 k);
-    - output 0.24–0.64 USD;
-    - so about **0.30 USD** at STANDARD and up to **0.70 USD** at HARD.
-  - **Rounds:** a pass in 3 turns is about 1.0 USD. A 6-turn worst round at STANDARD is about 1.9 USD.
-  - **Cold cache.** The 5-minute ephemeral cache survives a turn only if the next call starts within 5 minutes. Then the
-    next call reads the photos instead of writing them again, and the read refreshes the cache.
-    - A turn is the call plus at most a 15 s tick plus about 1 s of job. A 300–365 s call (STANDARD/HARD) lets it expire.
-    - The 15-minute transient retry, a budget wait, or a 60 s busy wait behind a long call do too.
-    - Each cold turn pays the write again (+0.17 USD).
-- **Caps.**
-  - New env `PHOTO_MODEL_DETAILED_ROUND_BUDGET_USD` (default 2) stops the loop early when the round's booked spend would
-    pass it.
-  - The round's spend is `work.spentMicroUsd`, summed from each `AiResult` and from the worst-case booking of a failed
-    billed call. That needs no ledger time filter.
-  - The product cap is unchanged (3 USD on test, 6 by default).
-- **Reserve and worst call.**
-  - `mayStartRound`'s reserve (0.66 USD) is below one HARD turn's worst case (32 k × 20 = 0.64 plus about 0.23 USD write,
-    so about 0.87 USD). That is still under `PHOTO_MODEL_CALL_WORST_MICRO_USD` (1.04).
-  - So a product can end at most one call over its cap. That is today's accepted rule (`photo-model.runner.ts:1182-1185`).
+  - Env overrides: `PHOTO_MODEL_DETAILED_TIERS` (JSON, validated, each value bounded by the defaults × 1.5).
+  - The test stack's `PHOTO_MODEL_PRODUCT_BUDGET_USD` goes from 3 to 6 USD (**owner, 2026-12-13**; env only, equal to the
+    default). COMPLEX plus one revision is 3.5 USD.
+  - **Cache TTL (rev 3.1, considered):** a 1-hour TTL on the system and overview breakpoints would survive the 15-minute
+    transient retry and yields. It is not priced: `AI_PRICES.cacheWrite` is the 5-minute rate (`ai-pricing.ts:6`). Revisit
+    after the measurement, with a pricing entry. Launch keeps 5 minutes.
+- **Escalation** (at most once per round, recorded in `build_report.escalations`):
+  - E1: two build failures in a row (Python error, or forma exit 1 or 3) at SIMPLE → MODERATE's effort (once SIMPLE runs at
+    medium), caps and checks.
+  - E2: the first check returns 3 or more differences at SIMPLE → MODERATE (adds the second check).
+  - E3: spend reaches 75 % of the round budget with no passing build → the next tier's budget and caps (from SIMPLE or
+    MODERATE), never above the product cap's headroom. With a passing build, it instead adds the line "budget nearly used:
+    finish with your best build now".
+  - E4 (not an escalation): 3 calls left → the same "finish now" line. At 0 → FINISH with the last passing build, or
+    `DRAFT_UNUSABLE`.
+- **Measurement to fill the table (paid; owner go needed; harness, not app code).**
+  - Re-run the three F0 products (sehpa, console, armchair) with `f0v3.py` extended by `--effort` and `--model`. Then:
+    - (a) Opus `medium` on all three;
+    - (b) only with the owner's separate approval, Sonnet 5.5 `high` on all three, as a direct API call from the harness;
+      the app cannot call Sonnet (`ai-pricing.ts:44`);
+    - (c) the classifier on all three, recording the tier it picks.
+  - The owner judges each product's 6 renders against the photos, as in F0, beside the F0 Opus-high result.
+  - Estimate:
+    - (a) about 0.6–0.7 × the F0 Opus-high spend (3.61 USD) = **2.2–2.6 USD**;
+    - (b) half the Opus price per token, but likely more calls = **1.8–2.4 USD**;
+    - (c) about 0.03 USD.
+  - Cap: **5 USD total, 2 USD per product run**.
+  - Result: the table above becomes measured, and a Sonnet tier is proposed only if (b) passes. Moving Sonnet out of
+    `AI_PRICED_NOT_APPROVED` is then the owner's call (L2, after launch).
 
-## 6. Checks (P3 loop checks, P4 version rows)
+**5.6 Revision rounds (part A5)**
 
-The loop checks are pure, in `sculpt-checks.ts`, and run on the observation:
+- `queueCorrection` on a DETAILED run (§4) queues origin CORRECTION, layer PARTS, with the one sentence.
+- PREPARE → AGENT, with no classifier: the tier is the base version's (`draft.tier`), and the caps are REVISE's.
+- The first user message holds:
+  - the overviews;
+  - the declared size;
+  - the base version's `source.py` (or `script.forma`);
+  - its 3 forma previews;
+  - "The vendor asks: «<sentence>». Change only that, keep everything else, rebuild, check once if useful, finish."
+- The sentence is `cleanSentence`'d (`correction.ts:40-44`) and sent inside a delimited data block, as FAST does.
+- The version gets `n+1` as today.
 
-| Check | Rule | On fail |
-|---|---|---|
-| Ran | `ok:true`, exit 0 | feed `error` back |
-| Watertight | every part `watertight`, `non_manifold_edges=0`, `boundary_edges=0` (strict already enforces this; checked again) | feed back |
-| Size | scene bbox (union of parts) vs declared W×D×H (X=width, Y=depth, Z=height), each axis within max(10 mm, 2 %) | feed back the deltas |
-| On floor, centred | min z within ±1 mm of 0; X/Y centre within ±5 mm | feed back |
-| Triangles | Σ `tris` ≤ 50 000 (`BLUEPRINT_LIMITS.triangles`) | feed back |
-| Parts | 1–64 named parts; no part thinner than 1 mm on an axis; no part with `components` > 8 | feed back |
-| Evidence | every part in `evidence` with ≥ 2 distinct valid photo indices; every evidence part exists | feed back ("model only what two photos show") |
-| Materials | every `mat()` name has a `materials` entry, and the reverse | feed back |
+**5.6b Stale sculpt jobs (rev 3.1).**
 
-- **All of these are must-pass** (decision 11). A version is written only when every one held on the chosen turn.
-- **"Visible in two photos" can only be partly checked.** Code checks that the agent claimed two photos for every part and
-  that the indices exist. Whether the photos really show the part is the agent's self-check, plus the vendor's look.
-- **Floating parts.** `forma lint --report-disjoint --json` lists DISJOINT pairs **(to verify the JSON shape)**. A part
-  disjoint from all the others (floor contact aside) is fed back once.
-  - If it remains, the turn still passes. It is recorded **admin-only** in `build_report.notes` as `PART_FLOATS`, never as
-    a check row.
+- `waitForWorker` always starts at `worker_tries = 1` (`run-store.ts:526`). The worker's write-back guards match only `step`,
+  `worker_tries` and `worker_result_at IS NULL` (`apps/worker/src/photo-model-jobs.ts:55,60,73`; give-back `:92`;
+  `expireWorkerDeadline` `run-store.ts:558-561`). So a late result from build k−1 (try 1) would be taken as build k's.
+- **Fix:** the sculpt write-back and the sculpt `expireWorkerDeadline` also match the wait:
+  `(EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint = $waitMs`. That is the nonce `waitNonce` already derives from
+  (`run-store.ts:225`), so no new column is needed.
+- The S0 job payload carries `{wait, waitMs, build}`. The worker writes its outputs under `b<build>/`, and the API reads
+  only the `b<k>` named in `work.lastBuild`.
+- **Unit test:** start build k's wait, then deliver a write-back carrying build k−1's `waitMs` with try 1 → 0 rows, and no
+  `report.json` is read for k.
 
-Version rows (`CheckRow`, `packages/photo-model/src/checks/table.ts:104`). The new codes `SIZE_MEASURED` and `WATERTIGHT`
-are added to `CheckCode` (`:84-104`). All the rows are OK:
+**5.7 Store and worker plumbing** (restated from rev 2 §5.0 items 6–7 and §8, renamed for `AGENT_BUILD`; parts A1, B1)
 
-- `SIZE_MEASURED`: layer `size`, OK, **`independent: 'no'`**, `detail: {declared, model}` in mm. It records the fit to the
-  declared size; it is not an independent measurement (decision 7).
-- `WATERTIGHT`: layer `structure`, OK.
-- `TRIANGLE_BUDGET`: OK (a version is never written otherwise).
-- `GLB_VALIDATION`, from the render job as today.
-- **Size tick, the owner's policy choice (§14 decision 4).**
-  - **Proposed:** also write FAST's existing `SIZE_UNCHECKED` NOT_CHECKED row. Accept then needs the same size tick as
-    FAST, with today's sentence and UI.
-  - **Alternative:** drop it. Accept is then one tap with an empty body, and nothing ever confirms the declared size.
+- `waitForWorker`'s step type becomes `'SCAN_MEASURE' | 'AGENT_BUILD'` (`run-store.ts:522`), still checked by `mayStep` with
+  the engine.
+- `enqueueAgain`'s SQL list becomes `step IN ('SCAN_MEASURE','RENDER','AGENT_BUILD')` (`:543`).
+- The job id carries the wait nonce: `photoModelJobId` gives `pm-sculpt-<runId>-<wait>-<try>` (`packages/jobs/src/photo-model.ts:69-72`).
+  A later build or a re-enqueue is a new job; a doubled enqueue of one try is not.
+- `SCULPT_UNAVAILABLE` is added to both worker code lists (`run-state.ts:201`, `packages/jobs/src/photo-model.ts:101`).
+- `workerFailureEffect` (`run-state.ts:296-299`) gains an `AGENT_BUILD` branch: `SCULPT_UNAVAILABLE` → `FAIL_ROUND` (or FINISH
+  with the last passing build) with `pauseDetailedMs` = 30 minutes. That is `PhotoModelPause.pauseDetailedStarts(ms)`, new,
+  next to `pauseStarts` (`photo-model.pause.ts:15`). It pauses DETAILED starts only, never all enrolment.
+- `workerDeadlineEffect` (`:309-312`) at `AGENT_BUILD`: re-enqueue once, then the tool result "build timed out" (§8).
+- **Worker config** (`apps/worker/src/config.ts`):
+  - `SCULPT_MODE` (`off|local|runner`, default `off`; `local` refused with `NODE_ENV=production`);
+  - `FORMA_BIN`, `FORMA_SHA256`, and `SCULPT_PYTHON_IMAGE` / `SCULPT_FORMA_IMAGE` (digest-pinned, local only);
+  - `SCULPT_SOCKET_PATH` and `SCULPT_RUNNER_TOKEN` (runner only, 32–256 bytes);
+  - `PHOTO_MODEL_SCULPT_CONCURRENCY` (1–2) for the sculpt queue's Worker.
 
-There is no `EVIDENCE_TWO_PHOTOS` row and no FLAG row of any kind. A READY DETAILED version never carries a FAIL row, so
-`band` is `GOOD`.
+## 6. Checks (parts A2, B1)
 
-**How failures show.** A round with no passing turn fails with `DRAFT_UNUSABLE` (existing code and vendor sentence).
-`PRODUCT_CAPPED`, `INTERRUPTED`, `WORKER_TIMEOUT` and the AI codes are existing codes too. The vendor sees the failed line
-and "start again" (OC-16b's retry). The one new code is `SCULPT_UNAVAILABLE`. It maps to the existing "temporarily
-unavailable" sentence, so no new sentence is needed (**to verify** the mapping in `photoModelText.ts` in P5).
+**6.1 Same-material union (defect 1, worker).** After a strict eval passes:
 
-## 7. Materials and the GLB (P4: colour and clearcoat only)
+- build a graph whose nodes are the named parts, and whose edges are the `lint.contacts` with `kind:'Intersecting'` whose two
+  parts share one material (material per part read from `out.glb`: node → mesh → primitive material);
+- for each connected component of 2 or more parts, append `<keep> = <keep> | add(<p2>) | … ` and `del("<p2>")` …, where
+  `<keep>` is the part with the largest volume;
+- re-run the strict eval.
+- If the union fails strict, keep the un-unioned build and add to the report "parts a, b (material m) overlap; join them with
+  add() in your script".
+- `report.json.merged = [{keep, members}]`. The finish evidence of a merged part is the union of its members' photos.
+- **To verify in B1:** a Blender render of the sehpa script before and after shows the black apron corners gone.
 
-In the API builder thread (`photo-model-builder.ts:80-90` gets a second task `finish`):
+**6.2 Loop checks at finish** (pure, `agent-checks.ts`, run on the build that `finish` names; all must pass, else `finish`
+returns the failures):
 
-1. Read `best`'s `out.glb` from storage (≤ 16 MiB). Open it with `@gltf-transform/core`, and add
-   `@gltf-transform/extensions` 4.5.0 to `apps/api` (MIT, the worker's version). `functions` is not needed without UVs.
-2. For each material entry, find the glTF material by name. Colour, roughness and metallic stay as `mat()` wrote them
-   (decision 9).
-3. With `clearcoat`, add `KHRMaterialsClearcoat`, with the factor and roughness clamped to [0,1].
-4. **No swatch and no UVs at launch.**
-   - The swatch, the box-projected UVs and the glare guard are part L3 (after launch, with OC-16 P2).
-   - Without a swatch, OC-16 P2's glare question does not arise at launch.
-5. Write `build.glb`, capped at 6 MiB (`PHOTO_MODEL_GLB_MAX_BYTES`). With no textures it is far below.
-   - Traced: the worker's IO registers `ALL_EXTENSIONS` (`apps/worker/src/glb.ts:6,43`), so clearcoat is read and written
-     back.
-   - `normalizeGlb` runs `flatten, dedup, resample, prune` (`:652-655`). `dedup` may merge identical materials, which is
-     harmless.
-   - The asset pipeline after accept refuses no extension. The only extension allow-list is the catalogue's
-     (`catalog/glb-budget.ts:4-19,57-62`), and it lists clearcoat (`:12`).
-6. P4 tests:
-   - round-trip a clearcoat GLB through `normalizeGlb` and the mobile derivative;
-   - render the final `build.glb` once (optional review item). This is a dev-only test with the existing Blender render
-     path, skipped when Blender is absent. It catches material, axis or clearcoat problems that the flat forma renders
-     hide. It is not in the product path (O5).
+- strict OK;
+- size: each axis within max(10 mm, 2 %) of W×D×H (X width, Y depth, Z height);
+- min z within ±1 mm of 0, and the X/Y centre within ±5 mm;
+- Σ tris ≤ 50 000 after the union;
+- 1–64 parts and ≤ 16 materials;
+- `evidence`: each part has ≥ 2 distinct valid photos, and every evidence part exists;
+- each swatch material exists, and its region is ≥ 64 px on each side and inside the photo.
 
-## 8. Running `forma` safely (P2): sidecar in production, in-worker on the test stack
+**6.3 Version rows**, as rev 2 §6: `SIZE_MEASURED` (OK, `independent:'no'`), `WATERTIGHT`, `TRIANGLE_BUDGET`,
+`GLB_VALIDATION`, plus `SIZE_UNCHECKED` NOT_CHECKED if the owner keeps the tick (§14). No FLAG rows. `PART_FLOATS` (a lint
+`DISJOINT`/`NEAR_GAP` finding left at finish) is admin-only.
 
-**The problem.**
+## 7. Materials, swatches and the GLB (part A4, API builder thread)
 
-- The worker has the full `env_file` (DB URL, S3 keys, tokens; `docker-compose.prod.yml:240`) and network.
-- A `forma` child under the worker's uid could read `/proc/<worker>/environ`, whatever `--no-fs` blocks inside the
-  language.
-- Rlimits alone do not fix that. Revision 1 also claimed that `blender-runner.py` sets rlimits; it does not (§1).
+`photo-model-builder.ts:80-90` gains a task `finish`. Add `@gltf-transform/extensions` 4.5.0 to `apps/api` (MIT, the worker's
+version, `apps/worker/package.json:35`).
 
-**Decision (architect review, rev 2):**
+1. Read the chosen build's `out.glb`, after the union, ≤ 16 MiB.
+2. **Clearcoat** by the F0 rule (`final_render.py:19-24`): a material with roughness ≤ 0.12 gets `KHR_materials_clearcoat`
+   factor 1, coat roughness 0.03, and base roughness max(r, 0.15).
+3. **Swatch (defect 2: no mirror tiling).**
+   - Crop the region from the original photo with `sharp`, so photos stay in the API.
+   - Flatten the lighting: divide by a Gaussian blur with σ = ¼ of the patch's short side, then rescale to the patch mean.
+   - **Make it seamless by offset cross-fade:**
+     - the tile is the patch minus a 20 % band;
+     - the right band is blended linearly into the left edge, and the bottom band into the top;
+     - the tile is then repeated plainly. No mirroring, so no diamond pattern.
+   - Resize to ≤ 1024 px and encode JPEG q85, ≤ 4 swatches.
+   - **Glare guard:** if more than 8 % of the patch pixels have luminance > 0.92 and saturation < 0.08, skip the swatch and
+     keep the `mat()` colour (admin note `SWATCH_GLARE`).
+   - **To verify** on the F0 console top, which shows the diamond today.
+4. **UVs, box-projected** per triangle by the dominant normal axis, in world millimetres divided by `width_mm` of the patch
+   (one tile = the real patch width).
+   - Only the primitives of a swatched material get them.
+   - The vertices are un-welded where a vertex's triangles pick different axes. That is done with `@gltf-transform/core`
+     accessors only; `functions` is not needed.
+   - The base colour texture is set on the material, and the material colour factor is set to white.
+   - **To verify:** that the worker's `normalizeGlb` (`flatten, dedup, resample, prune`, `apps/worker/src/glb.ts:652-655`, as rev 2 cited) and the
+     mobile derivative keep `TEXCOORD_0` and the texture.
+5. Write `build.glb` (≤ 6 MiB), `script.forma` and `source.py`, then the version. Then the existing render enqueue.
 
-- **Test stack:** an in-worker subprocess (`SCULPT_MODE=local`). The test stack runs only our own test vendor's photos and
-  test keys.
-- **Production:** only the `sculpt` sidecar (`SCULPT_MODE=runner`). It is a **launch gate**, in the launch set (+1 day,
-  P2).
-- **Hard guard:** the worker's zod config (`config.ts` superRefine) **refuses to boot** with `SCULPT_MODE=local` when
-  `NODE_ENV=production`. `SCULPT_MODE` defaults to `off`, so production stays untouched until the sidecar is set up.
+## 8. Running forma and the agent's Python safely (parts B1, B2)
 
-**One interface, two adapters** (`apps/worker/src/photo-model/sculpt.ts`, new):
+**Threat.** The worker has the whole `env_file` and network (`docker-compose.prod.yml:240-246`). The agent's Python is
+arbitrary model-written code, worse than forma's `--no-fs` language. The input is shaped by vendor photos, so prompt injection
+through a photo is possible.
+
+**One interface, two adapters** (`apps/worker/src/photo-model/sculpt.ts`; the types land in S0):
 
 ```ts
 interface SculptRunner {
-  run(job: { mode: 'eval' | 'render'; script: string; view: 'quad' | DetailedView; size: number }, signal: AbortSignal):
-    Promise<{ exit: number; stdout: string; stderrTail: string; killed: null | 'TIMEOUT' | 'OUTPUT_TOO_LARGE' | 'RLIMIT';
-              files: { glb?: Buffer; png?: Buffer } }>;
+  run(job: { kind: 'python'; code: string } | { kind: 'eval'; script: string } | { kind: 'render'; script: string; view: 'front'|'left'|'iso' },
+      signal: AbortSignal): Promise<{ exit: number; stdout: Buffer; stderrTail: string; killed: null | 'TIMEOUT' | 'OUTPUT_TOO_LARGE' | 'RLIMIT';
+                                      files: { glb?: Buffer; png?: Buffer } }>;
 }
 ```
 
-- **`local` adapter** (test stack only). It uses `spawn`, not `execFile`, because we need the process group:
-  - The command is `spawn('prlimit', ['--as=1610612736', '--cpu=20', '--fsize=67108864', '--nofile=64', '--core=0', '--',
-    FORMA_BIN, 'eval', '--scene', '--strict', '--no-fs', '--json', '--out', 'out.glb', '--render', 'preview.png', '--view',
-    'quad', '--size', '1024', '-'])`.
-  - `cwd` is a fresh `mkdtemp` under `WORKER_TMP_DIR` (mode 0700), and `env` is only `{ PATH: '/usr/bin:/bin' }`.
-  - `detached: true`, so it gets its own process group. stdin is the script, then closed.
-  - `prlimit` is from util-linux (**to verify `which prlimit` on the test host**; fallback `sh -c 'ulimit -v …; exec …'`).
-  - Optional on the test stack: `FORMA_BIN` may point at a wrapper that runs the pinned binary in
-    `docker run --rm --network none --user 10001 --read-only`, as the spike did. That closes the environ path on the test
-    stack too.
-- **`runner` adapter: the sidecar** (production). It follows the `blender` service (`docker-compose.prod.yml:266-309`).
-  - **Image.** `infra/docker/sculpt.Dockerfile`: `debian:bookworm-slim` plus `python3` (standard library only). It copies
-    the vendored tarball, checks the sha256 and installs `/opt/forma/forma` (root, 0555).
-    - The GPL `LICENSE` and the source tarball go beside it (§10).
-    - The runner script is `/opt/keyif/sculpt-runner.py`.
-  - **Compose service `sculpt`:**
-    - `user: '10003:10003'`, `network_mode: none`, `read_only: true`;
-    - `tmpfs: /tmp:size=256m,mode=1777,noexec,nosuid,nodev`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`,
-      `ipc: private`;
-    - `pids_limit: 64`, `mem_limit: 2g`, `memswap_limit: 2g`, `cpus: 1`;
-    - volume `sculpt-socket:/run/keyif-sculpt`;
-    - no `env_file`, and no healthcheck (the blender rule: never `docker exec` into it).
-  - **Its one variable is `SCULPT_RUNNER_TOKEN`**, the socket secret, as the blender service has `BLENDER_RUNNER_TOKEN`.
-    That is how "no env" is read. `forma` never sees the token: its environment is built from scratch, and the runner is
-    non-dumpable.
-  - **Protocol:** the blender runner's frames (`blender-runner.py:19-23`), unchanged in shape:
-    - the worker listens on `SCULPT_SOCKET_PATH=/run/keyif-sculpt/sculpt.sock`, and the runner connects;
-    - `H` hello (the token), first on every connection;
-    - worker → runner: `J` header (JSON ≤ 4 kB: `{jobId, mode, view, size, timeoutSeconds: 20}`) and `S` script
-      (≤ 64 KiB). There is no `I` frame;
-    - runner → worker: `R` result header (`{exit, elapsedMs, killed, stdoutBytes, stderrTail, outputs: [sizes]}`), then
-      `O` frames: stdout (≤ 1 MiB, the JSON observation), `out.glb` (≤ 16 MiB) and `preview.png` (≤ 2 MiB), or one
-      `<view>.png` for a render.
-  - **Runner duties**, a trimmed copy of `blender-runner.py`:
-    - a fresh job directory in `/tmp`, and `Popen(start_new_session=True, close_fds=True, env={'PATH': …})`;
-    - `resource.setrlimit` in `preexec_fn` (AS 1.5 GiB, CPU 20 s, FSIZE 64 MiB, NOFILE 64, CORE 0). This is new code;
-      the blender runner has none;
-    - a 20 s wall timeout, then a group kill;
-    - lstat'ed regular-file outputs only, and the job directory emptied after each job;
-    - exit (and a container restart) if anything cannot be removed.
-  - **Concurrency.** The runner serves one job per connection. It opens `SCULPT_RUNNER_CONNECTIONS` (default 1, max 2)
-    independent connection loops. A turn takes about 1 s and a render about 6 × 1 s, so one runner serves many runs.
-- **Both adapters:**
-  - stdout is capped at 1 MiB and stderr at 64 KiB;
-  - outputs are checked by lstat as regular non-symlink files, with magic bytes (`glTF`, PNG) and size caps (the
-    `runner.ts:40-55,100-102` checks);
-  - the observation is parsed with zod (closed shape; unknown fields dropped).
-- **A forma problem is a turn result, not a job failure (fix 3).** Exit 1 or 3, the 20 s timeout, the output cap and an
-  rlimit kill all write an observation and complete the job normally:
-  - `{ok:false, error}` for exit 1 or 3;
-  - `{ok:false, error:'TIMEOUT'|'OUTPUT_TOO_LARGE'|'KILLED'}` for the rest.
+**Limits, the same in both adapters:**
 
-  The runner feeds these back as a failed turn. Only an unavailable runner or binary is a job failure
-  (`SCULPT_UNAVAILABLE`).
+| Kind | Wall | CPU | Address space | File size | stdout | Other |
+|---|---|---|---|---|---|---|
+| python | 20 s | 20 s | 512 MiB | 1 MiB | 256 KiB (the script) | `python3 -I -S -B -`, code on stdin, stdlib only |
+| eval | 45 s (rev 3.1; inside the 150 s job budget) | 45 s | 1.5 GiB | 64 MiB | 1 MiB (JSON) | `--strict --critique --no-fs --json --unit mm` |
+| render | 20 s each (rev 3.1) | 20 s | 1.5 GiB | 16 MiB | 64 KiB | `--no-fs`, 768 px |
 
-**Binary and boot check.**
+- F0 used python 256 MB / 20 s and forma 512 MB / 60 s.
+- Every kind gets: a fresh 0700 job directory, `env` only `{PATH, LANG=C.UTF-8}`, all other descriptors closed, its own
+  process group (group kill), stdin closed after the input, stderr capped at 64 KiB, and output files lstat'ed as regular
+  non-symlink files with magic bytes and size caps.
 
-- `infra/vendor/forma/` holds:
-  - `forma-0.4.6-linux-x86_64-musl.tar.gz` (1.5 MB, sha `28716daf…cd4`);
-  - the upstream `LICENSE` (GPL-3.0 text);
-  - the source tarball of tag v0.4.6;
-  - `spec-0.4.6.txt`;
-  - a `SOURCE.md` with the release URL, the tag, all the shas (the binary's is `forma` inside the tarball), and how the
-    files were fetched.
-  - The LICENSE and source shas are **to verify**, and they need one network fetch at vendoring time, with the owner's go.
-- Worker config:
-  - `SCULPT_MODE` (`off|local|runner`, default `off`);
-  - `FORMA_BIN` (local only, default `/opt/forma/forma`);
-  - `FORMA_SHA256`;
-  - `SCULPT_SOCKET_PATH` and `SCULPT_RUNNER_TOKEN` (runner only, 32–256 bytes, as `BLENDER_RUNNER_TOKEN`);
-  - `PHOTO_MODEL_SCULPT_CONCURRENCY` (default 1, max 2), tied to the sculpt queue's Worker (below).
-- **Local mode** hashes `FORMA_BIN` at start, then expects `forma version` to say `0.4.6`. **Runner mode** gets the sha and
-  version in the runner's hello header.
-- On a mismatch, an absent runner or `off`, every sculpt job fails with `SCULPT_UNAVAILABLE`. That pauses DETAILED starts
-  in the API (§4).
+**`local` adapter (test stack only; `SCULPT_MODE=local`; the worker config refuses it with `NODE_ENV=production`).**
 
-**Jobs and queue (fix 2).**
+- Both python and forma run inside `docker run --rm --network none --read-only --cap-drop ALL --security-opt
+  no-new-privileges --pids-limit 32 --memory <AS> --cpus 1 --ulimit nofile=64 --ulimit core=0 --user 65534 --tmpfs /w:size=96m,mode=1777 …` with digest-pinned images.
+  - python: `python:3.12-slim@sha256:<pin>`;
+  - forma: `busybox@sha256:<pin>`, with the pinned binary mounted read-only.
+- This is the F0 harness's isolation (`f0v3.py:61-62,71-72`), tightened (cap-drop, no-new-privileges, tmpfs).
+- No model-written code runs under the worker's own uid.
+- **To verify in B1:** that the test-stack worker's user can run docker (the F0 harness could, as the host user).
+  Fallback: no local mode, and the sidecar on the test stack too.
 
-- New queue `PHOTO_MODEL_SCULPT_QUEUE = 'photo-model-sculpt'` (`packages/jobs/src/photo-model.ts`).
-  - It has its **own BullMQ Worker** in `apps/worker/src/main.ts`, with concurrency `PHOTO_MODEL_SCULPT_CONCURRENCY`.
-  - It has **no `QueueGate`**: sculpt jobs never wait for asset jobs or Blender renders.
-  - Revision 1 cited `photo-model-queue.ts:2-10` as the gate. The gate is applied at `:109` and `:142`, and the existing
-    concurrency is `config.ts:71`.
-- Jobs on it, a zod union beside the existing one:
-  - `photo-model-sculpt` `{type, runId, roundId, turn, wait, tries}`, with id `pm-sculpt-<runId>-<wait>-<try>` and
-    deadline `sculpt: 120`;
-  - `photo-model-sculpt-render` `{type, versionId, tries}`, with id `pm-srender-<versionId>-<try>` and deadline
-    `sculptRender: 300`. This is the **DETAILED render**:
-    - normalise, validate and store the GLB as `renderJob` does (`photo-model-jobs.ts:348-470`);
-    - then, instead of Blender (`:429`), six `forma eval --scene --no-fs --render <v>.png --view <v> --size 768` runs on
-      the version's `script.forma`;
-    - the same result write as the render job.
-  - The existing `photo-model-render` stays Blender-only, on its gated queue.
-- The sculpt write-back SQL is like `RECORD_RENDER_RESULT_SQL` (`photo-model-jobs.ts:68-81`):
-  - it is guarded by `step = 'SCULPT_RUN'`, `round_id = $roundId`, `worker_tries` and `worker_result_at IS NULL`;
-  - it sets only `worker_result_at` and `worker_failure_code`. The observation and preview go to storage first.
-- **Optional (not in the launch set): a worker notify.** After the write-back, the worker publishes a Redis wake-up that
-  makes the API runner tick at once. That saves up to 15 s per turn, about 90 s per round.
+**`runner` adapter: the `sculpt` sidecar (production; mandatory).**
 
-## 9. UI and strings (P5 web only)
+- **Image** `infra/docker/sculpt.Dockerfile`: `debian:bookworm-slim@sha256:734a72b3…` (the blender image's base,
+  `blender.Dockerfile:11`) plus `python3` (stdlib) plus the vendored forma, sha-checked.
+  - Installed at `/opt/forma/forma` (root, 0555), with the GPL `LICENSE` and the source tarball beside it.
+  - The runner script is `/opt/keyif/sculpt-runner.py`.
+- **Compose `sculpt`:**
+  - `user 10003`, `network_mode: none`, `read_only`;
+  - `tmpfs /tmp:size=256m,mode=1777,noexec,nosuid,nodev`, `cap_drop: [ALL]`, `no-new-privileges`, `ipc: private`;
+  - `pids_limit 64`, `mem_limit 2g`, `memswap_limit 2g`, `cpus 1`;
+  - socket volume `sculpt-socket:/run/keyif-sculpt`;
+  - no `env_file`, one variable `SCULPT_RUNNER_TOKEN`, and no healthcheck.
+- **Runner duties** (from `blender-runner.py`):
+  - PID 1, and non-dumpable at start (`prctl(PR_SET_DUMPABLE,0)`, `:183-189`);
+  - it reads the token, then deletes it from `os.environ`;
+  - it runs each job kind as a **child process** (`Popen(start_new_session=True, close_fds=True, env={…}, cwd=job dir,
+    preexec_fn=setrlimit(AS, CPU, FSIZE, NOFILE=32, CORE=0))`). Model-written Python is never `exec`'d in the runner's
+    interpreter;
+  - wall timeout, then `killpg`;
+  - the job directory is emptied after each job, and the runner exits (container restart) if that fails.
+- **Why the child cannot escalate:**
+  - no network;
+  - it cannot read the token: the runner is non-dumpable, so `/proc/1/environ` and `mem` are closed to the uid, and the
+    child's env is fresh;
+  - it has no descriptor of the runner's socket (`close_fds`);
+  - a new socket connection must send the `H` hello token first (the blender protocol), which the child cannot;
+  - read-only rootfs, and noexec tmpfs (the interpreter reads the code from stdin);
+  - CPU, memory, files and pids are bounded.
+- **Protocol:** the blender frames (`blender-runner.py:19-23`).
+  - `J` header `{jobId, kind, view?}`, then `S` input (≤ 256 KiB).
+  - `R` result header, then `O` frames: stdout, `out.glb` (≤ 16 MiB) or one PNG (≤ 2 MiB).
+  - The runner opens `SCULPT_RUNNER_CONNECTIONS` loops: **1 at launch** (rev 3.1), 2 allowed only after a load test.
+- **Worker job** `photo-model-sculpt` `{type, runId, roundId, build, language, wait, tries}`, id
+  `pm-sculpt-<runId>-<wait>-<try>`, deadline 180 s.
+  - **Rev 3.1: one wall budget of 150 s per job**, shared by its steps. Each step gets `min(its own cap, what is left)`:
+    python ≤ 20 s, eval ≤ 45 s, union ≤ 30 s, and each preview ≤ 20 s.
+  - A preview that does not fit is left out, and the tool result says so.
+  - Eval or union running out is the tool result "build took too long; simplify". It is not a job failure.
+  - 150 s plus up to 30 s of queue wait fits the 180 s deadline. Worst case before this rule: 20 + 60 + 60 + 3 × 60 = 320 s.
+  - It runs on its **own queue** `photo-model-sculpt` with its own Worker and **no `QueueGate`** (rev 2 fix 2; the gate is
+    at `photo-model-queue.ts:109,142`).
+  - Its steps: read the source → python (if any) → eval → union (§6.1) → 3 renders → write the outputs and `report.json`
+    → the write-back. The write-back is guarded like `RECORD_RENDER_RESULT_SQL` (`photo-model-jobs.ts:68-81`) with
+    `step = 'AGENT_BUILD'`.
+  - Only an unavailable runner or binary is a job failure (`SCULPT_UNAVAILABLE`, which pauses DETAILED starts; rev 2 §5.0
+    item 7). `workerDeadlineEffect` at `AGENT_BUILD` re-enqueues once, then gives the tool result "build timed out", not a
+    round failure.
+- **Boot check:** local hashes `FORMA_BIN` and the pinned image digests. The runner reports the forma sha, the version and
+  `python3 --version` in its hello header.
+- **Sidecar tests (B2, compose on the test host):**
+  - `ip link` shows only `lo`;
+  - the environment is empty but the token, and a child cannot read `/proc/1/environ`;
+  - a Python `socket.create_connection` fails;
+  - `open('/etc/x','w')` fails;
+  - a fork bomb stops at the pids limit;
+  - `while True: pass` is killed at 20 s with no process left;
+  - a 300 KiB print gives `OUTPUT_TOO_LARGE`;
+  - a forged connection without the token is dropped.
 
-**Web** (`apps/web/src/pages/vendor/photoModel/`):
+## 9. UI and strings (parts A6 web, B3 mobile)
 
-- `PhotoModelRunCard.tsx:155-171`: when `state.engines` holds both engines, show a two-option choice above "Modelimi
-  oluştur" (radio cards, default from §14 decision 2). With one engine, no choice is shown. `useStartPhotoModel`
-  (`photoModel.api.ts:601-604`) sends `{engine}`.
-- `PhotoModelVersionCard.tsx:324-325`: for `engine === 'DETAILED'`, open `Preview` (the GLB viewer) by default and put the
-  renders below it.
-- `PhotoModelWorkbench.tsx:178-205`: for DETAILED, hide `PhotoModelCorrectionForm`, `PhotoModelAnswers` and the add-photos
-  control. Accept stays, and so does cancel.
-- Accept is unchanged (`PhotoModelAccept.tsx`). With the size tick kept (decision 4), it is FAST's accept.
-- Types: `engine` on run and version, and `engines` on state (`photoModel.api.ts:173-191,213-236,313-322`). The parser
-  accepts the DETAILED view names.
+**Approved vendor sentences** (owner, 2026-12-13; used exactly; `DETAILED_ENGINE_SENTENCES_RELEASED = true` in
+`apps/web/src/lib/unreadSentences.ts`, with the approval date in its comment):
 
-**Mobile: no change at launch (P6 cut).**
-
-- The phone keeps auto-starting FAST after upload. Its result (one `front` render) works for DETAILED versions unchanged.
-- The web panel inside the WebView shows the choice and the viewer.
-- A DETAILED run is started from the web panel: on desktop, or on the phone's WebView after cancelling the auto-started
-  FAST run.
-- P6 (engine chips before upload, binding stores the engine) is after launch. It touches the same files OC-16b just changed
-  (`GuidedCaptureScreen.tsx`, `photoModel.api.ts`, `captureProduct.ts`, committed as ca6ad5eec), so it must be re-planned
-  on top of that commit.
-
-**New vendor sentences** (web only, behind `DETAILED_ENGINE_SENTENCES_RELEASED = false`; the old UI stays when false and
-no choice is shown, so FAST only):
-
-| Key | tr | en |
+| Key (`vendorPhotoModel.`) | tr | en |
 |---|---|---|
 | `engine.title` | Model türü | Model type |
 | `engine.fast` | Hızlı | Fast |
 | `engine.fastHint` | Birkaç dakikada, sade çizgilerle. | Ready in a few minutes, with simple lines. |
 | `engine.detailed` | Detaylı | Detailed |
 | `engine.detailedHint` | Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer. | Takes a little longer; also draws carvings, curves and profiles. |
+| `revise.label` | Neyi değiştirelim? | What should we change? |
+| `revise.placeholder` | Örnek: Tabla kenarları daha yuvarlak olmalı. | Example: The top's edges should be rounder. |
+| `revise.send` | Düzeltmeyi gönder | Send the change |
 | `working.detailed` | Detaylı model hazırlanıyor. Bitince burada görünecek. | The detailed model is being made. It will appear here when ready. |
 
-- The namespace is `vendorPhotoModel` (`apps/web/src/i18n/locales/tr.json:8579`, `en.json:8586`).
-- No sentence names a model, Sculta, or a cost.
-- The revision sentences of revision 1 (`revise.label`, `revise.placeholder`, `revise.send`) are dropped with the revision
-  box (R1).
+- **Web (A6):**
+  - the engine choice (radio cards, default DETAILED) in `PhotoModelRunCard.tsx:155-171` when both engines are offered;
+  - GLB-first for DETAILED (`PhotoModelVersionCard.tsx:324-325`);
+  - for DETAILED, the revision box (`revise.*`) replaces `PhotoModelCorrectionForm`. It posts `{layer:'PARTS',
+    points:[{text}], baseVersionId}`;
+  - answers and add-photos stay hidden;
+  - `working.detailed` while a DETAILED run works.
+  - The new error codes fall back to the generic line; no new sentence.
+- **Mobile (B3), re-planned on top of OC-16b (ca6ad5eec):**
+  - engine chips (`engine.*`) on the review step before the upload, shown only when the GET offers both engines;
+  - the choice is passed to `startPhotoModel(productId, engine)` (`photoModel.api.ts:292`), which sends `{engine}`;
+  - `working.detailed` in `PhotoModelResult.tsx`.
+  - The same 9 sentences go into the mobile tr/en locales. Only the 6 that mobile shows are used there.
+  - Accept and revision stay in the web panel in the WebView (`PanelWebView.tsx:7`).
+  - The owner's phone runs development builds (owner, 2026-12-13; no TestFlight yet).
+- **The skeleton needs no client change.** The phone's no-body start becomes DETAILED for an allow-listed vendor (decision
+  3).
+  - The vendor projection maps every internal step through the exhaustive `STEP: Record<PhotoModelStep, VendorRunStep |
+    null>` (`vendor-projection.ts:35-38`). A1 maps the new steps: CLASSIFY → PREPARING; AGENT, AGENT_BUILD and AGENT_CHECK →
+    DRAFTING; FINISH → BUILDING. So clients only ever see the existing vendor steps.
+  - Mobile reads the run with `record()` and `member(PHOTO_MODEL_STEPS, …)` (`photoModel.api.ts:74,81-83`), so the new
+    `engine`/`engines` keys are ignored. Mobile shows the newest version's `front` render, which is the existing Blender view (decision 8). The web panel
+  shows the GLB.
 
-## 10. Licence (P2)
+## 10. Licence (part B2)
 
-- **Source: vendor it (recommended; owner decides, §14 decision 6).**
-  - GPL-3.0 §6 obliges us to give the corresponding source only if we convey the binary. Server-side use does not convey
-    it.
-  - Still, a copy of the source tarball beside the binary in `infra/vendor/forma/` costs little. It also covers us if an
-    image is ever handed to someone else, and if upstream disappears.
-  - The alternative is a `SOURCE.md` pointer to the upstream tag only.
-- **The spec text** (`forma spec` plus the five topics) is GPL-3.0-or-later. The upstream README gives no separate docs
-  licence. So:
-  - it is stored only as `infra/vendor/forma/spec-0.4.6.txt`, beside the LICENSE, with a header line naming the source
-    and licence;
-  - the API reads it as a data file at build or start time, and it is never pasted into a `.ts` file;
-  - it is listed in `THIRD_PARTY_NOTICES.md`;
-  - it is sent to the model provider as prompt text. That is use, not distribution to users.
-  - The alternative, if the owner prefers no GPL text in the repo, is a short language summary in our own words. It costs
-    about 0.5 day and risks the model missing a rule.
-- **The tarball has no LICENSE** (§1). The GPL-3.0 text and the source come from the upstream tag, fetched once (to
-  verify the shas).
-- `THIRD_PARTY_NOTICES.md`, new section `## Server-side programs (GPL, separate processes)`, with two entries **in this
-  part** (P2):
-  - The use sentence: "Command-line programs run by the worker or a sidecar container as separate processes; never linked
-    into our code and never shipped to users' devices or browsers."
+- **Vendor the source** (owner, 2026-12-13). `infra/vendor/forma/` holds:
+  - the binary tarball (sha `28716daf…cd4`);
+  - the upstream `LICENSE`;
+  - the **source tarball of tag v0.4.6**;
+  - `spec-0.4.6.txt` (header line naming source and licence);
+  - `SOURCE.md` (URLs, tag, every sha, fetch date).
+  - The LICENSE and source come from **one network fetch at build-prep time** (owner-approved); their shas are recorded
+    then.
+- **`THIRD_PARTY_NOTICES.md`**, new section `## Server-side programs (GPL, separate processes)`:
+  - use sentence: "Command-line programs run by the worker or a sidecar container as separate processes; never linked into
+    our code and never shipped to users' devices or browsers."
   - `**Sculta / forma** (v0.4.6, release tarball sha256 28716daf…cd4): wrong-nebula, GNU General Public License v3.0 or
-    later (https://github.com/wrong-nebula/sculta). Unmodified upstream binary pinned by sha256; our copy, the source
-    tarball, the licence and the language text spec-0.4.6.txt are in infra/vendor/forma/; licence at /opt/forma/LICENSE
+    later (https://github.com/wrong-nebula/sculta). Unmodified upstream binary pinned by sha256; the binary, its source
+    tarball, the licence and the language text spec-0.4.6.txt are kept in infra/vendor/forma/; licence at /opt/forma/LICENSE
     in the image.`
-  - `**Blender** (<version from blender.Dockerfile>): Blender Foundation, GNU General Public License v2.0 or later
-    (https://www.blender.org/about/license/). Unmodified upstream build, downloaded and checked by sha256 in
-    infra/docker/blender.Dockerfile; runs in its own container. Corresponding source: the upstream release tag.` The exact
-    version and URL are copied from `blender.Dockerfile` in P2 (**to verify**).
-- **AGENTS.md carve-out.** This needs the owner's go, because AGENTS.md is the working agreement. Exact draft text, to go
-  directly under `AGENTS.md:122`:
+  - `**Blender** (5.2.2, linux-x64 tarball sha256 84098912789dc450e95697c4184fb8a90acbe5111c2ba4aede3fecb57806a168):
+    Blender Foundation, GNU General Public License v2.0 or later (https://www.blender.org/about/license/). Unmodified
+    upstream build downloaded and checked by sha256 in infra/docker/blender.Dockerfile; runs in its own container.
+    Corresponding source: the upstream v5.2.2 tag.` (`blender.Dockerfile:13-16`)
+- **AGENTS.md carve-out** (owner approved GPL server-side separate-process use). Draft for directly under `AGENTS.md:122`:
 
-  > - Exception (owner, 2026-12-13): GPL programs may run server-side as separate, unmodified, sha-pinned processes in
-  >   their own container or process — never linked, imported or shipped to users' devices or browsers — when recorded in
+  > - Exception (owner, 2026-12-13): GPL programs may run server-side as separate, unmodified, sha-pinned processes in their
+  >   own container or process — never linked, imported or shipped to users' devices or browsers — when recorded in
   >   `THIRD_PARTY_NOTICES.md` with their source kept under `infra/vendor/`. Covered today: Sculta `forma` 0.4.6 (OC-17,
-  >   GPL-3.0-or-later) and Blender (GPL-2.0-or-later, `renoda/blender` images).
+  >   GPL-3.0-or-later) and Blender 5.2.2 (GPL-2.0-or-later, `renoda/blender` images).
 
-- Fallback if upstream dies: Blender in the existing `renoda/blender` images. Mentioned only.
+  - The text goes in with B2's commit once the owner confirms the wording.
+- The Python sandbox images (`python:3.12-slim`, `busybox`) are test-stack tooling only and never shipped. Production's
+  sidecar uses Debian's `python3` (PSF licence, separate process). That is recorded in the same notices section.
 
 ## 11. Observability
 
-- Per turn, one log line: run, round, turn, tier, model, effort, exit code, ms, part count, triangles, size delta, loop
-  check result, whether the cache was read. There is no script, prompt or answer text in it. The ledger already holds tokens and
-  cost per call (`ai_calls`, one operation per run).
-- `build_report.turns[]` and `build_report.notes[]` are on the version (§3). The admin projection (`admin-projection.ts`)
-  shows the turns, the notes and the script (admin only).
-- Worker counters: sculpt jobs ok, failed, timed out and over cap, and p50/p95 ms.
-- Start warnings (`photoModelStartWarnings`, `runner-rules.ts:92`): DETAILED enabled with an unapproved tier model, or the
-  worker not ready.
-- **Build-lease fairness (optional note).** The `build` lease is one per vendor (`ai.client.ts:329-334`).
-  - A vendor running DETAILED on two products takes turns with itself. Each loser waits 60 s, uncounted.
-  - There is no queue order, so one product can be passed over several times, and a long wait lets its cache go cold.
-  - This is acceptable for allow-listed launch vendors. Watch the per-turn `AI_BUSY` count, and revisit with credits.
+- **Per call**, one log line: run, round, role, seq, tier, model, effort, tokens, cache read/write, ms, tools used,
+  `round_calls`, and spend so far. It never holds prompt, answer, code or image data.
+- **Per build:** exit codes, ms per kind, parts, triangles, size deltas, union result, killed reason.
+- The admin projection shows `build_report` (calls, builds, escalations, notes), the final script, the source and the
+  classifier's tier. The vendor projection never does (`vendor-projection.ts:7-8`).
+- **Counters:** sculpt jobs by result, p50/p95 ms; rounds by tier and outcome; cost per round by tier (from the ledger,
+  operation `pm-<runId>`).
+- Build-lease fairness is as rev 2 §11. With 15–40 calls per round, a vendor running two DETAILED products takes turns at
+  every call. Watch the `AI_BUSY` count.
 
 ## 12. Tests and rollout
 
-**F0, before any build work (paid, test stack, owner go needed, cap 6 USD, go/no-go 15 Dec).**
+**Unit:**
 
-A throwaway script (not in the repo runtime) does the following:
-
-- it sends each product's photos plus the §5.1 prompt to Opus (high) through the real `AiClient`, on the test stack's
-  ledger;
-- it asks for the §5.2 answer and parses it with a draft of the §5.2 parser, so parse failures count;
-- it runs the script with the pinned `forma` in the docker sandbox;
-- it loops up to 6 turns by hand with the §5.1 feedback.
-
-- **Products: three, at least two unseen by the prompt.**
-  1. **A box or cabinet** (doors, plinth or handles), unseen.
-  2. **A curved or turned piece** (a turned-leg stool, a round side table or a vase-like lamp base), unseen.
-  3. The **coffee table** (evidence `a7cf8d83…`), as the one product the spike already saw.
-  - The prompt's worked example is the bench of §5.1, not any of the three. No coffee-table approach is copied.
-- **Photo sets.** Only the coffee table exists on the test stack today. So the **owner shoots two more products** (one box
-  or cabinet, one curved or turned piece) in the app, as a normal photo set on the test stack.
-  - Alternative: the owner allowed read-only use of labelled frames under `~/renoda-veri` for product models on
-    2026-12-13. A set built from those frames is an option if he prefers. This spec has not read them.
-- **Pass rules, declared before the run.** A product passes when all five hold:
-  1. the script parses (answer and forma both);
-  2. a `--strict` run passes within **4 turns**;
-  3. the bbox is within the §6 size tolerance;
-  4. **the owner judges the quad preview against the photos**: the defining feature is present (the cabinet's doors and
-     plinth, the turned profile, the table's scallops), and no part is invented;
-  5. the cost of the passing round is **≤ 1.5 USD**.
-- **Go (proposed threshold, owner confirms, §14 decision 1).** At least 2 of the 3 products pass, including at least one
-  of the unseen ones.
-  - Otherwise, or if F0 slips past **16 Dec**, DETAILED does not ship for 25 Dec. FAST plus OC-16 carry the launch.
-- **Recorded per product:** the turns to pass, the size deltas, the tokens and cost per turn, the cache reads, whether
-  literal point lists or comprehensions were used, and the owner's verdict.
-- One run at `medium` effort goes on the product that passed cheapest, if the cap allows.
-- Results go to `docs/tasks/capture/OC-17-part0-results.md`. The measured tokens and times replace the §5.4 numbers.
-
-**Unit tests:**
-
-- run-state:
-  - the new steps and tables, and `mayStep` per engine;
-  - SCULPT tasks, `PHOTO_MODEL_ROUND_MAX_STARTS` = 12 against the migration's CHECK number;
-  - the kind-agreement table (`roundKindOf`, `kindOf`, the SQL case);
-  - `PHOTO_MODEL_SCULPT_AI_EFFECTS` row by row, with `workerFailureEffect` and `workerDeadlineEffect` at `SCULPT_RUN`.
-- `call()`:
-  - the `systemPrefix` option;
-  - the SCULPT limits used by both the look-ahead and the request;
-  - a preview image sent with no cache flag, and one image breakpoint in total.
-- the answer parser: closed keys, no `score`, no `swatch`, name matching, size limits;
-- the loop checks on recorded observations, both pass and fail.
-  - The fixtures are `sehpa.forma` and its observation, copied into `apps/api/src/photo-model/__fixtures__/sculpt/`.
-  - Plus failing ones: non-manifold, oversize, missing evidence.
-- an **asymmetric fixture**: an 800×300×500 box with a mark at −Y.
-  - The size check reads X=width, Y=depth and Z=height.
-  - The GLB accessor bounds are X ±0.4, Y 0..0.5, Z ±0.15, with the mark at +Z.
-  - The `front` render shows the mark.
-  - This catches axis swaps that the square table hides.
-- finish: material by name, clearcoat written, size ≤ 6 MiB;
-- start DTO: default FAST, DETAILED gated by both env lists (empty list = nobody), unknown key 400;
-- refusals: correction, answers and append on a DETAILED run give 409 `PHOTO_MODEL_ENGINE_NO_REVISION`;
-- the projection's `engines` and `engine`;
+- run-state: steps and `mayStep` per engine; `noteCall` refuses DETAILED; the failure table for DETAILED calls.
+- store: `noteAgentCall` bound and reset; the migration CHECKs (64, FAST = 0); `script` 256 KiB; the write-once trigger.
+- converse:
+  - block validation (tool_result, opaque assistant blocks kept byte-equal);
+  - ≤ 3 breakpoints, 64 images, 2 MiB envelope;
+  - `tool_use` and `end_turn` success, and `max_tokens`/`refusal` booked;
+  - `generate` limits unchanged (the existing snapshot tests pass).
+- zoom: crop bounds, grid alignment (a fixture photo with known pixel positions), identical bytes on replay, refusals.
+- transcript: write-once seq, sha check, resume cases (tool_use without result, build report present or absent, noted call
+  without answer).
+- classifier parse and code rules; tier selection; escalation E1–E4 on scripted sequences; budget and product cap stops.
+- loop checks (sehpa fixture, the asymmetric fixture: an 800×300×500 box with a mark at −Y, so the size check reads X=width, Y=depth, Z=height, the GLB
+  bounds are X ±0.4, Y 0..0.5, Z ±0.15 with the mark at +Z, and the `front` preview shows the mark; failing cases); union grouping on recorded
+  lint and GLB.
+- finish: clearcoat rule, seamless tile (the left and right edge columns match within tolerance; no mirror symmetry), glare
+  guard, box UVs (texel scale = `width_mm`), size ≤ 6 MiB.
+- start: default DETAILED for an allowed vendor, FAST otherwise; explicit DETAILED refused when not allowed; unknown key 400.
+- refusals: answers and append 409; correction text-only on DETAILED.
+- charge port: charge and refund calls and keys; `NoCharge` on this branch.
 - the vendored spec text equals the pinned binary's output.
 
-**Worker tests:**
+**Worker (B1, B2):** both adapters, per §8's limits and test list; a Python build that prints the sehpa script; union on the
+sehpa; a timeout as a tool result; `SCULPT_UNAVAILABLE` on a sha mismatch; a sculpt job running while Blender holds the gate.
 
-- both adapters, gated on `FORMA_BIN` or a running sidecar;
-- `sehpa.forma` runs ok, 3 parts, WT;
-- a `load()` script gives `ok:false`;
-- an endless script (`[box(1,1,1) for i in range(100000000)]`) is killed at 20 s, with no process left (`pgrep`). It
-  completes the job with `{ok:false,error:'TIMEOUT'}`, not a job failure;
-- an output-cap case, the same way;
-- the DETAILED render job writes 6 views;
-- a sha mismatch, or no runner, gives `SCULPT_UNAVAILABLE`;
-- config refuses `SCULPT_MODE=local` with `NODE_ENV=production`;
-- a sculpt job runs while a Blender render holds the gate (separate queue).
+**E2E on the test stack** (API 3300, `oc_test_1205`, web 5473):
 
-**Migration test:**
+- **Skeleton (end of A2):**
+  - the owner's phone uploads a set;
+  - the run is DETAILED by default, goes through CLASSIFY (or a fixed tier before A3), AGENT/AGENT_BUILD/AGENT_CHECK,
+    FINISH, RENDER and READY;
+  - the phone shows the front render, and the web panel shows the GLB;
+  - cost and wall time are recorded.
+- **Full (P8):**
+  - console, sehpa and armchair-like products;
+  - classifier tiers recorded;
+  - swatches without diamonds;
+  - no black faces;
+  - one revision round;
+  - accept → ADMIN_REVIEW;
+  - FAST still works from phone and web;
+  - a lease loss injected mid-loop (kill the API watcher during AGENT) resumes;
+  - cost per round is within the tier budget.
 
-- old rows read as FAST;
-- the CHECKs hold: 12 tasks are allowed and 13 are refused, and a non-FIRST round on a DETAILED run is refused;
-- the write-once trigger refuses an update of `script`.
+**Rollout (test stack):** build jobs/photo-model; apply the migration to `oc_test_1205`; `SCULPT_MODE=local` with pinned
+digests; restart the API watcher and the worker; `PHOTO_MODEL_DETAILED_ENABLED=true` with the test vendor;
+`PHOTO_MODEL_PRODUCT_BUDGET_USD=6`. Never touch other stacks.
 
-**Sidecar test** (P2, compose on the test host, no production): the container has no network (`ip link` shows only `lo`)
-and an empty environment except the token. `forma` cannot read `/proc/1/environ`.
+**Live:** only through main and `infra/deploy.sh`. It needs the **P0 merge** (`OC-15-launch-plan.md` §9), the sidecar on live,
+a manual backup, and the owner's go.
 
-**E2E on the test stack** (API 3300, `oc_test_1205`, the F0 products, a fresh product copy so db2d stays evidence):
+## 13. Parts, tracks and order (revision 3.1)
 
-1. Start DETAILED from the web. The run reaches READY.
-2. The version has 6 renders, a GLB with clearcoat, and the size within tolerance. Accept passes, with the size tick if
-   decision 4 keeps it.
-3. A correction POST on the DETAILED run gives 409, and the web shows no revision box.
-4. Accept goes to ADMIN_REVIEW.
-5. A FAST start on the same build still works, from the web and from the phone.
-6. Cost per round is recorded.
+The owner said on 2026-12-13 that **order matters, dates do not**. So this section gives a sequence and estimates, with no
+weekend assumption and no calendar.
 
-**Rollout (test stack only):**
+Two implementers work in parallel:
 
-1. `pnpm --filter @keyif/jobs build`, then `@keyif/photo-model build`.
-2. Apply the migration to `oc_test_1205`.
-3. Put the pinned binary on the host at a fixed path. Set `SCULPT_MODE=local`, `FORMA_BIN` and `FORMA_SHA256` in the
-   test-stack env.
-4. Restart the API watcher and the worker (`OC-16-profiled-edges-spec.md` §8).
-5. Set `PHOTO_MODEL_DETAILED_ENABLED=true` with the test vendor's id in `PHOTO_MODEL_DETAILED_VENDOR_IDS`.
-6. Never touch other stacks, ports or databases on this machine.
+- **Track A:** API (runner, client, revision).
+- **Track B:** worker, infra, sandbox, materials, mobile, credits, web.
 
-Live goes through main and `infra/deploy.sh`, with the sculpt sidecar and the owner's go.
+They share no files after S0, except B4's call sites (below), which merge before A5 starts.
 
-## 13. Parts and estimates (launch set per the architect review)
+| Part | Track | Content | Files (main ones) | Depends on | Estimate | Reviewers |
+|---|---|---|---|---|---|---|
+| **S0** | A, first | Shared contracts: the `photo-model-sculpt` job zod type, its payload `{runId, roundId, build, wait, waitMs, tries, language}` and job id; the `SculptRunner` types; the report zod schema; the storage key forms and parser | `packages/jobs/src/photo-model.ts`, `photo-model-keys.ts`, `apps/api/src/photo-model/storage-keys.ts`, `apps/worker/src/photo-model/sculpt-types.ts` | — | 0.25 d | code |
+| **B1** | B | **Sandbox part 1, first into security review.** The sculpt queue and Worker (no gate); the job with its 150 s budget; the `local` adapter (docker-wrapped python and forma with the §8 limits); the union epilogue; the report; the nonce-matched write-back and give-back (§5.6b); the boot check; the config refusal in production | `apps/worker/src/photo-model/sculpt*.ts`, `apps/worker/src/main.ts`, `config.ts`, `photo-model-wiring.ts` | S0 | 1.25 d | **security**, code |
+| **A1** | A | Migration and run-state (engine, steps, `round_calls`); start body (`body ?? {}`) and default DETAILED; gates; `engines`; projection step map; `noteAgentCall`; engine-dependent reserve; `AiClient.converse` | `prisma/migrations/2026121410…`, `schema.prisma`, `run-state.ts`, `run-store.ts`, `photo-model.service.ts`, `photo-model.controller.ts`, `vendor-projection.ts`, `ai.client.ts`, `ai.types.ts`, `env.schema.ts` | S0 | 1.5 d | code, API, security (client) |
+| **A2** | A | Runner tool loop: PREPARE/AGENT/AGENT_BUILD/AGENT_CHECK/FINISH; zoom in the API (re-crop, no storage); transcript with CAS commit and resume; reviewer; `setStillHolds` before each call and zoom; ledger-based round budget; yield rule and parallel slots; loop checks; fixed tier (MODERATE); the API-side sculpt queue producer; FINISH with the forma GLB as is → the existing RENDER | `photo-model.runner.ts` (dispatch, `run()` slots), `photo-model-job.module.ts`, new `agent-loop.ts`, `agent-tools.ts`, `agent-transcript.ts`, `agent-checks.ts`, `agent-prompts.ts`, `photo-model-builder.ts` | A1, B1 | **3–4 d** | code, API |
+| **Skeleton E2E** | A + owner | The owner's phone (a development build) on the test stack | — | A2 | 0.25 d | evidence |
+| **B2** | B | **Sandbox part 2: the sidecar** (image; compose; runner with child processes and rlimits; 1 connection); sidecar tests; licence vendoring (one fetch); notices; AGENTS.md draft | `infra/docker/sculpt.Dockerfile`, `infra/docker/sculpt-runner.py`, `docker-compose.prod.yml`, `infra/vendor/forma/*`, `THIRD_PARTY_NOTICES.md`, `apps/worker/src/photo-model/sculpt-runner-adapter.ts` | B1 | 2 d | **security**, code |
+| **A4** | **B** (moved, rev 3.1) | Clearcoat; swatch with seamless tile; glare guard; box UVs; `@gltf-transform/extensions` in the API | new `apps/api/src/photo-model/agent-finish.ts`, `swatch-tile.ts`, `apps/api/package.json`; the FINISH hook in `photo-model-builder.ts` (one call site, agreed with A2) | A2 | 1 d | code |
+| **A3** | A | Classifier, tier table, escalation, budgets per tier | `agent-tier.ts`, `agent-loop.ts`, `env.schema.ts` | A2 | 0.75 d | code, API |
+| **B3** | B | Mobile engine chips, `working.detailed`, a 30-minute poll for DETAILED, on top of OC-16b; development build | `apps/mobile/src/objectCapture/{GuidedCaptureScreen.tsx,photoModel.api.ts,PhotoModelResult.tsx}`, mobile locales | A1 merged | 1 d | web (mobile), code |
+| **B4** | B | Credits port and `NoCharge` with the owner's costs (10/20, first revision free, later 5); call sites at enrol/queueRound and on refund | `apps/api/src/photo-model/charge.ts`, `photo-model.module.ts`; call sites in `run-store.ts`, `round-store.ts` and the round-end paths | A1 | 0.75 d | API, code |
+| **A5** | A | Revision rounds on DETAILED (API and runner) | `photo-model.service.ts`, `agent-loop.ts`, `agent-prompts.ts` | A3, B4 merged | 1 d | API, code |
+| **A6** | B | Web: engine choice, GLB-first, revision box, `working.detailed`, the 9 sentences released | `apps/web/src/pages/vendor/photoModel/*`, `apps/web/src/vendor/photoModel.api.ts`, `unreadSentences.ts`, web locales | A1; A5's API contract (§4, fixed now) | 1 d | web, code |
+| **P8** | both | Full E2E, results note, test-stack rollout | — | all above | 1 d | evidence |
+| **P0** | third agent, or after the tracks | Merge origin/main (OC-15 §9): migrations renamed after 20261212160000; conflicts incl. `ai.client.ts` (reserves vs main's ledger; keep `converse` separate), `env.schema.ts`, worker `main.ts` | the conflict set of `OC-15-launch-plan.md:153-166` | runs when its turn comes; easier after A1 and B1 | **3.5–5 d** | code, API, security |
+| **P0b** | after P0 | `ScanCreditsCharge` adapter; kinds `photo_model_fast`/`_detailed`/`_revision` in main's CHECK; migration | `charge.ts`, main's `billing/catalogue.ts`, a migration | P0, B4 | 0.5 d | API |
+| **Live** | — | Manual backup, `infra/deploy.sh origin/main`, sidecar on live, owner's check | — | P0, P0b, P8, B2 approved | 1 d | owner |
 
-| Part | Content | Estimate | Launch |
-|---|---|---|---|
-| F0 | Paid feasibility run on 3 products (§12), results note. Owner shoots 2 products first. | 1 day (+ owner shooting) | **gate, go/no-go 15 Dec** |
-| P1 | Migration (engine, steps, 12-task CHECK, DETAILED-round backstop), run-state tables and kinds, start DTO + gates + `engines`, refusals, keys/`parseRenders` per engine, unit tests | 1.5 days | **yes** |
-| P2 | Vendored binary + source + licence, `SculptRunner` with local adapter, **sidecar** (image, compose, runner, protocol), sculpt queue and Worker, sculpt + sculpt-render jobs, boot checks, licence entries (forma + Blender), worker and sidecar tests | 3 days | **yes** |
-| P3 | `call()` changes (§5.0), store waits and codes, effort tiers, sculpt prompt + parser, SCULPT/SCULPT_RUN steps, loop checks, sculpt failure table, stop rule, round budget, unit tests | 3 days | **yes** |
-| P4 | FINISH step: colour + clearcoat in the builder thread, version rows (no swatch, no UVs) | 0.75 day | **yes** |
-| P5 | Web: engine choice, GLB-first for DETAILED, revision controls hidden, 6 strings behind the flag | 0.75 day | **yes** |
-| P8 | E2E on the test stack, results, rollout | 1 day | **yes** |
-| P6 | Mobile engine chips before upload (re-planned on top of OC-16b, ca6ad5eec) | 1 day | no (after launch) |
-| P7 | Credits per engine (after the P0 merge) | 1 day | no (after launch) |
-| R1 | Revision text on DETAILED (one sentence → new round from the base script), its 3 sentences | 1.5 days | no |
-| L2 | Model per tier (`modelTier` in AiClient, Sonnet/Haiku `LITE`) after measurement + approval | 1 day | no |
-| L3 | Photo swatch + UVs + glare guard on clearcoat (with OC-16 P2) | 1 day | no |
+**Totals:**
 
-**Total and calendar.**
+- Track A: S0 0.25 + A1 1.5 + A2 3–4 + skeleton 0.25 + A3 0.75 + A5 1 = **6.75–7.75 d**.
+- Track B: B1 1.25 + B2 2 + A4 1 + B3 1 + B4 0.75 + A6 1 = **7 d**.
+- Joint: P8 1 d. Then P0 3.5–5 d (in parallel if a third agent runs it), P0b 0.5 d, and live 1 d.
 
-- The launch set is about **11 working days** of implementation (F0 1, P1 1.5, P2 3, P3 3, P4 0.75, P5 0.75, P8 1).
-- Today is Sunday 13 Dec. F0 decides on 15 Dec, and build work starts on **16 Dec**. That leaves 9 calendar days to 24 Dec,
-  including the weekend of 19–20 Dec. The plan below assumes that weekend is worked; without it there are 7 working days.
-- **With one implementer it does not fit.** About 10 days of build work against 9 calendar days, before any live deploy.
-- **With two implementers in parallel it fits, tightly:**
-  - P1 runs 16–17 Dec;
-  - then P2 (3 days) runs beside P3 (3 days) to 20 Dec, with P5 beside them;
-  - P4 on 21 Dec, P8 on 22 Dec;
-  - 23–24 Dec are for the live backup, the deploy and the owner's check.
-  - Any slip in P2's sidecar moves DETAILED off the launch: production cannot enable it without the sidecar.
-- Each part is reviewed and committed on its own.
+**Walking skeleton:** S0 + A1 + A2 (4.75–5.75 d on Track A), with B1 (1.25 d) beside it, plus 0.25 d on the phone. That is
+**about 5–6 working days**. It needs no client change, and the phone is a development build.
 
-**Cut rule.** If F0 fails, or slips past 16 Dec, DETAILED does not ship. FAST plus OC-16 carry 25 Dec, and the parts above
-wait for after launch. There is no further cut inside the launch set: each part left is needed for a safe, working
-DETAILED run.
+**Critical path:**
 
-## 14. Open decisions for the owner
+1. S0 → A1 → A2 → skeleton → A3 → A5 → P8, then live.
+2. In parallel, B1 → B2 (the sidecar is a production gate). A4, B3, B4 and A6 fit beside A3 and A5.
+3. **P0** is the second critical chain for live: it must finish before P0b and live. With a third agent it runs beside the
+   tracks; without one it adds 3.5–5 d after P8.
 
-1. **F0 go:** a paid run of at most 6 USD on the test stack, and **shooting two products** (a box or cabinet, and a curved
-   or turned piece). Alternative: a set from the labelled `~/renoda-veri` frames. Also confirm the proposed go threshold:
-   2 of 3 products pass, at least one of them unseen.
-2. **Default engine** when both are offered: DETAILED (the quality the owner asked for) or FAST (cheaper, faster).
-   Proposed: DETAILED.
-3. **"Appears in the app"**: DETAILED is web-panel-only at launch. The phone auto-starts FAST, shows one render, and hands
-   off to the web panel in a WebView, where the GLB viewer and the engine choice live. Is that enough for 25 Dec?
-4. **Size tick on DETAILED accept** (policy): keep FAST's `SIZE_UNCHECKED` tick (proposed, honest: the size fit is
-   circular), or drop it (one-tap accept, the declared size never confirmed).
-5. **The 6 new web sentences** in §9 (tr + en).
-6. **Licence:**
-   - vendor the forma source tarball beside the binary (proposed), or a pointer only;
-   - keep the GPL spec text as a vendored data file (proposed), or write our own summary (+0.5 day);
-   - one network fetch for the LICENSE and source at vendoring time.
-7. **AGENTS.md carve-out**: the exact text in §10.
-8. **Implementation capacity**: two implementers in parallel from 16 Dec, otherwise DETAILED does not fit 25 Dec (§13).
-9. **Sonnet** for the `LITE` tier: after launch, once measured (L2).
+**Merge order:** S0 → B1 → A1 → A2 → (skeleton) → B2 → A4 → A3 → B3 → B4 → A5 → A6 → P8 → P0 → P0b → live. P0 moves
+earlier if a third agent runs it, then both tracks rebase on it.
 
-## 15. Risks
+**Can start now** (once the architect accepts rev 3.1):
 
-- **Script quality on unseen products** is unproven (§1). F0 decides. If F0 fails, DETAILED does not launch (§13).
-- Literal point lists cost output tokens. The per-curve cap in the prompt and the truncation row of §5.3 bound that, but
-  they may cost detail on very ornate pieces.
-- Strict booleans fail on fine cuts. The repair hint helps, but it can burn turns. The 6-turn cap and the round budget
-  bound the cost.
-- Long turns (≥ 300 s) and retries let the 5-minute cache go cold, which adds about 0.17 USD per cold turn (§5.5).
-- Flat-colour renders can look plainer than the GLB. The vendor is pointed at the viewer first.
-- The loop adds up to about 15 s per turn waiting for a tick. The optional worker notify (§8) removes that.
-- An upstream bug in forma (crash or hang) is contained by the timeout, the group kill and the rlimits, and in production
-  by the sidecar. The binary is pinned, so an upstream change never arrives silently.
-- The sidecar is new production infrastructure on a short calendar. If it is not ready and reviewed by about 21 Dec,
-  DETAILED stays test-stack-only for 25 Dec.
+- S0;
+- right after it, A1 and B1 in parallel;
+- P0, if a third agent is assigned.
+
+**Cut rule:** none inside the set (owner: "kesmeden ilerle"). If B2 is not security-approved by the time P8 is done,
+DETAILED goes live off, and FAST carries live.
+
+## 14. Open decisions for the owner (revision 3.1)
+
+Decided on 2026-12-13 and written in:
+
+- credits FAST 10 / DETAILED 20, first revision free, later 5;
+- test-stack budget 6 USD;
+- order over dates;
+- development builds for the phone;
+- Blender renders for the 6 vendor images, **pending owner confirmation, default Blender** (§2.8).
+
+Still open:
+
+1. **Renders:** confirm the default (Blender for the 6 images; Sculta builds the model and the GLB).
+2. **Revision pricing on FAST:** does "first free, later 5" apply to FAST corrections too (proposed: yes)?
+3. **P0 merge:** a third agent now, or after the tracks (adds 3.5–5 d before live)?
+4. **Size tick on DETAILED accept:** keep (proposed) or drop.
+5. **Measurement (§5.5):** a paid harness run, ≤ 5 USD; Sonnet high only with a separate yes.
+6. **AGENTS.md carve-out wording** (§10).
+7. **Docker access** for the test-stack worker (B1's local sandbox).
+
+## 15. Risks (revision 3)
+
+- **Script quality** was proven on two unseen products. The flare and wing curves are still flattened (F0 defect 3). The
+  revision box is the vendor's lever.
+- **Wall time** of 8–14 minutes is near mobile's 15-minute poll. Mitigation: the Redis wake-up (stretch in A2), and a
+  smaller build count by the prompt.
+- **Cache cold** on a 15-minute transient retry or after pruning: +0.25–0.35 USD each.
+- **The tool loop's client change** collides with the P0 merge in `ai.client.ts`. Keep `converse` separate (§5.2).
+- **Sandbox:** model-written Python is new attack surface. Two security reviews (B1, B2), and local mode only on the test
+  stack inside docker.
+- **Unverified items** (marked in the text): black faces gone after the union, the seamless tile on the console, `TEXCOORD`
+  surviving `normalizeGlb`, the Blender render time for DETAILED GLBs, and docker access for the test-stack worker.
+- **Schedule (rev 3.1):** no calendar. The tracks run 6.75–7.75 d and 7 d, and P0 (3.5–5 d) gates live.
 
 ## 16. Revision 2 (architect review 2026-12-13)
 
@@ -1232,3 +1316,146 @@ written down.
 
 **Optional items included:** build-lease fairness (§11), one Blender render of the final GLB in the P4 tests (§7), and a
 worker notify (§8, not in the launch set).
+
+## 17. Revision 3 (2026-12-13, after F0 passed and the owner's decisions)
+
+Inputs:
+
+- F0 passed (owner verdict, `OC-17-F0-results.md`; harness `oc17-f0/f0v3.py`, `final_render.py`, `PASS-RULES.md`);
+- the owner's decisions of 2026-12-13 ("kesmeden ilerle");
+- the coordinator's two added requirements: an in-app walking skeleton first, and automatic model and effort by difficulty.
+
+Every new claim was checked at aa12ec269. API, worker, jobs and infra are unchanged since ca6ad5eec, so rev-2 cites carry
+over.
+
+1. **Loop redesigned to F0 v3** (§2.1–2.2, §5).
+   - A tool-use conversation (zoom, build, check, finish) replaces rev 2's stateless ≤ 6-turn JSON loop. Rev 2's §5.0–5.5
+     (`turn1…6`, `SCULPT_TIER_LIMITS`, the §5.2 answer, the §5.3 table) are withdrawn.
+   - The loop runs in the API runner, one paid call per step, under the row lease.
+   - `build` is a WAITING_WORKER step (`AGENT_BUILD`).
+   - Zoom runs in the API with `sharp`, so the worker still never sees a photo.
+   - The reviewer runs in the API.
+2. **AI client** (§1 additions, §5.2).
+   - Verified that `generate` cannot carry `tool_use`/`tool_result` and refuses a non-`end_turn` answer
+     (`ai.client.ts:80-83,545-546`).
+   - Its 32-message, 20-image and 2-breakpoint limits are below F0's runs: about 40 messages and 34–48 images.
+   - New `converse` method with its own limits: 120 messages, 64 images, 3 breakpoints with a moving one, a 2 MiB envelope
+     and a 100 k prompt. Assistant blocks pass back verbatim, thinking included.
+   - Image pruning above 90 k.
+3. **Accounting** (§3, §5.4).
+   - New `round_calls` counter (CHECK ≤ 64, the tier cap 24–40), noted before each call, counting the classifier, the
+     agent and the reviewer.
+   - `round_tasks` stays empty on DETAILED and its CHECK stays 10. Rev 2's raise to 12 and the SCULPT round kind are
+     dropped, so `kindOf` and the `noteCall` CASE are untouched.
+4. **Resume** (§5.3). Write-once transcript objects per seq in storage, keyed from `work.seq` with a sha.
+   - Tool replays are idempotent: zoom crops are stored, and build reports are reused.
+   - A noted call with no stored answer stays counted.
+5. **Caching** (§5.2): system, the last overview and one moving breakpoint, as F0 did.
+6. **Per-call limits from F0's measurements** (§5.4).
+   - 12 k / 16 k output tokens: F0's maximum was 10 764.
+   - 180 s / 240 s timeouts: F0's longest call was 112 s.
+7. **Automatic difficulty** (§5.5).
+   - A Haiku `capture-precheck` classifier (approved model; its constraints checked: schema, ≤ 2 048 tokens, plain lease).
+   - Tier table SIMPLE/MODERATE/COMPLEX/REVISE on Opus, with effort, caps, checks and budgets anchored on F0.
+   - Escalation E1–E4.
+   - Measurement plan: Opus medium, and Sonnet high only with the owner's yes, on the 3 F0 products, ≤ 5 USD.
+   - Sonnet stays in `AI_PRICED_NOT_APPROVED` (`ai-pricing.ts:44`).
+8. **Defects carried from F0.**
+   - Same-material union epilogue (§6.1), with the epilogue tested on the sehpa script. The black faces' removal is still
+     to verify.
+   - Seamless offset cross-fade tiling instead of mirror tiling (§7), to verify.
+   - Budget per difficulty (§5.5).
+9. **Sandbox** (§8).
+   - The agent's Python gets the same isolation as forma: in production a child process in the sidecar with rlimits, a
+     fresh env, no network, read-only and uid 10003, never run in the runner's interpreter.
+   - On the test stack it is docker-wrapped as in F0, tightened.
+   - The sidecar test list is extended for Python.
+10. **Scope restored** (owner):
+    - P6 mobile chips (B3);
+    - P7 credits (B4: a port now, the adapter after P0; FAST 1, DETAILED 2);
+    - the revision box (A5, A6; via the existing `/corrections`, text only);
+    - the photo swatch with box UVs (A4).
+    - Rev 2's `photo_model_runs_detailed_round_check` is dropped.
+11. **Default engine DETAILED** (§2.3, §4). A missing engine means DETAILED for allowed vendors, so the phone's no-body start
+    gives the skeleton with no client change.
+12. **Sentences.** The owner's original 9 are used exactly and marked approved (`DETAILED_ENGINE_SENTENCES_RELEASED = true`).
+    Rev 2's drop to 6 is reversed, and mobile uses 6 of them.
+13. **Licence** (§10).
+    - Vendor the source tarball (one fetch at build-prep).
+    - Notices entries for forma and for Blender 5.2.2 with its sha (`blender.Dockerfile:13-16`).
+    - AGENTS.md carve-out drafted, wording to confirm.
+14. **Renders** (§2.8). Proposed: the existing Blender render job for the version's six views. That drops the
+    sculpt-render job, the new views and the `parseRenders` change. **The owner must confirm** (§14 item 1).
+15. **Plan** (§13).
+    - Shared contracts S0 first; then two tracks with disjoint files.
+    - The sandbox (B1, then B2) goes first into security review.
+    - Walking skeleton on the owner's phone in about 4 days (Fri 18 Dec).
+    - The critical path and merge order are stated.
+    - The P0 merge is flagged as outside both tracks and blocking live.
+16. **Deviations from the F0 harness**, for the architect:
+    - `finish` also takes `evidence` (≥ 2 photos per part), checked in code;
+    - at most one build, check or finish per turn;
+    - the build result adds per-axis size deltas and the union result;
+    - zoom uses stored set photos of up to 2048 px;
+    - previews are rendered with `forma render`, as F0 did (`f0v3.py:79`);
+    - transcripts are persisted per seq;
+    - the classifier and tiers are new;
+    - the swatch tiling is cross-fade instead of mirror.
+17. **Hops and the budget rule** (§5.1, §5.4). Ten hops per claim would fail a loop of 13–21 calls (`photo-model.runner.ts:329`),
+    so the DETAILED path yields after 8. Budgets compare spend so far, accepting one call over.
+18. **Open decisions** replaced (§14): render path, credit unit, P0 owner, size tick, measurement go, AGENTS wording, test-stack
+    env and docker, mobile build path.
+
+### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
+
+Each point was checked against the code at aa12ec269 before it was written down.
+
+19. **Runner throughput** (§5.1).
+    - The runner is single-flight (`photo-model.runner.ts:283-288`) and processes ≤ 3 rows one after another (`:299-309`),
+      oldest first (`run-store.ts:401-403`).
+    - The yield is now after 3 paid calls or 120 s per claim, replacing "8 hops".
+    - New parallel claim slots, default 2: the claim is already `SKIP LOCKED`.
+    - Fairness is stated.
+    - The 15-minute mobile poll is re-checked with 2 DETAILED vendors: exceeded in the worse cases, so mobile shows the
+      keep-going line. B3 adds a 30-minute limit for DETAILED.
+20. **Stale sculpt results** (§5.6b).
+    - Verified: `waitForWorker` starts at try 1 (`run-store.ts:526`), and the worker guards ignore the nonce
+      (`photo-model-jobs.ts:55,60,73,92`).
+    - The sculpt write-back and give-back now also match `worker_deadline_at` against the job's `waitMs`. No new column.
+    - `build`, `wait` and `waitMs` are in the S0 payload.
+    - A unit test covers a late write from the previous build.
+21. **Sculpt job budget** (§8). One 150 s budget per job shared by its steps (eval 45 s, previews 20 s each), inside the
+    180 s deadline. The old worst case was 320 s.
+22. **Zoom and overviews** (§3, §5.3). Nothing photo-derived is stored in the review prefix. Crops and overviews are re-made
+    deterministically on replay (`sharp` pinned at 0.35.4, the same stored photo by sha); shas are kept, and a mismatch is
+    only a cache miss.
+23. **`setStillHolds`** before every classifier, agent and reviewer call and every zoom (§5.4).
+24. **Budget order and source** (§5.4). The budgets are checked before `noteAgentCall`. Round spend comes from `ai_calls`
+    (`operation_id = pm-<runId>`, `created_at >= work.roundStartedAt`); `work.spentMicroUsd` is removed.
+25. **Transcript commit** (§5.3). Objects are `t-<seq>-<callId>.json` and are committed by CAS on `work.seq` and
+    `transcriptSha`; orphans are ignored and purged with the run.
+26. **Clearcoat** moves to A4. The skeleton's A2 ships the forma GLB as is and needs only `@gltf-transform/core`
+    (`apps/api/package.json:91`).
+27. **Start body and queue producer** (§4, §13).
+    - `body ?? {}`, with tests for no body, an empty body and `{}`. Mobile's no-body POST is at
+      `photoModel.api.ts:292-297`.
+    - The API's sculpt queue producer (`photo-model-job.module.ts:27`, `PhotoModelJobQueue`) is assigned to A2.
+28. **Recommended items, taken:**
+    - sidecar `SCULPT_RUNNER_CONNECTIONS=1` at launch;
+    - local `docker run --cpus 1 --ulimit nofile=64 --ulimit core=0`;
+    - classifier ≤ 2 048 tokens;
+    - byte-identical overviews by deterministic re-encoding (not storage, per item 22);
+    - a 1-hour cache TTL considered and deferred, because it is unpriced (`ai-pricing.ts:6`);
+    - an engine-dependent `mayStartRound` reserve, 0.82 USD for DETAILED (`run-state.ts:403,438`).
+29. **Plan** (§13).
+    - A2 is re-estimated at 3–4 d, and A4 moves to Track B.
+    - No calendar: the owner said order matters, dates do not.
+    - The skeleton is about 5–6 working days.
+    - P0 (3.5–5 d), P0b (the credits adapter, 0.5 d) and live (1 d) are listed as parts.
+    - S0, then A1 and B1 can start now.
+30. **Owner decisions of 2026-12-13, written in:**
+    - credits FAST 10 / DETAILED 20, first revision free, later 5 (§4);
+    - test-stack product budget 3 → 6 USD (§5.5);
+    - order over dates (§13);
+    - development builds for the phone (§9);
+    - Blender for the 6 vendor images, pending owner confirmation, default Blender (§2.8, §14).
