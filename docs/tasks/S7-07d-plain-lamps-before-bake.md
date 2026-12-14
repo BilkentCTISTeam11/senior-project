@@ -320,3 +320,76 @@ There is no schema, API or migration change and no new dependency.
 - Auto-bake on lamp switch.
 - Fake light pools.
 - Any change to Render's lamp look, the bake itself, the glow gain or the night share.
+
+## 13. Architect review (2026-12-14): approve with changes, no blockers
+
+Verified against the code: every emitter classifier (bake receivers, probe targets, Render clones,
+key samples, bake tracer, Render glow) reads the ungated base (`fixtureGlowBase`) or scene data,
+never the live intensity. The binding-sync-before-`setLightmapApplied(true)` order is safe.
+`renderKeySamples` runs on Render clones (base via `standardClone`), not the live registry; §2.3
+wording is corrected by this note.
+
+### Decisions
+
+| | Decision | Kind |
+|---|---|---|
+| D1 | Gate G1–G5 and L1–L3; L4 unchanged. Hidden LED (L1–L3) gating awaits the owner's yes. | Owner |
+| D2 | Gate = `useBakeStore.lightmapApplied`. | Technical |
+| D3 | Gate the `interior.led` +0.12 lift too, as an intensity update; drop `led` from the `liftedCarcass` memo deps (removes a material rebuild and re-sync). Base lift stays. | Technical |
+| D4 | D4-a, simplified: the clone already sets `castShadow = !shadowless`; remove castShadow handling and `shadowChanged` from `applyFixtureEmission` and the `emits` prop from proxies. The key shadow map is on demand, so the steady-state cost is zero (CV2-14's +45 % was per-frame cube maps). | Technical |
+| D5 | As specced. | Technical |
+| D6 | Disc render tag stays as today. Extra reason: the disc counts toward the v2 item-mesh index, so a gated tag would shift receiver keys between syncs. | Technical |
+| D7 | Accepted. Render's baked snapshot exists only with an applied bake (always glowing). Share captures taken before a bake show plain lamps. Owner is informed, no question. | Technical |
+| D8 | As specced, plus the e2e details below. | Technical |
+
+### Required changes (should-fix)
+
+1. **Live lint contract** (`renderSceneLint` `color-write` rule):
+   - L2 wash: do not use `colorWrite`; use `setLedWashScale(wash, shown ? overlayScale : 0)`
+     (additive black adds nothing).
+   - ON disc before a bake: tag `{gatedGlow: true}` and exempt it in the lint rule; update
+     `liveScene.lint.test.tsx`.
+2. **Glow blink on a lamp switch in a baked room.** `computeSceneBakeSignature` is async, so a lamp
+   just switched on glows for 1–3 frames before the bake goes stale. Decision: close the gate
+   synchronously on a non-transient scene change that alters the signature input, and reopen it
+   when the signature resolves and still matches. Add a test.
+3. **Halos:** keep the `sources` memo and capacity ungated; set instance `count = 0` in `useFrame`
+   while the gate is closed (no `key={capacity}` remount).
+4. **Spec accuracy:** the emission layout effect lives in `Model` (`PlacedItemMesh.tsx` ~1021);
+   `Model` reads `useLampGlowShown()`. Test 6's halo count is 23 (19 lamps + 4 strip quads).
+5. **e2e (D8):**
+   - The test-only `lightmapApplied` flip also dims the rig and removes the key shadow; note this
+     per affected spec (`default-spots.spec.ts:321`, `display-lighting` halo patches).
+   - Import `bake.store.ts` through the same `?t=`-stamped module lookup as `editor.store.ts`
+     (helper in `cv220-20b-flake.spec.ts`), or the test gets a second store.
+   - Add `cv220-20b-flake.spec.ts` to the check list (reads disc `colorWrite`).
+   - Real-bake e2e: add one on-fixture item to `light-invalidation.spec.ts`, recompute
+     `initialSignature`, assert `fixture-halos` count 0 → N on apply, 0 on stale, N on undo.
+6. **Phones / non-WebGPU devices** cannot bake: lamps there never look lit unless the design was
+   baked on a computer. Owner question.
+7. `setLedGlow`: add a strength-only setter so a gate flip does not re-upload the cell texture.
+8. `fixtureEmission.ts` documents the invariant: every gated emissive write goes through the
+   registry (the `?? emissiveIntensity` fallback in `bakeReceivers` relies on it).
+9. `setFixtureGlowGain` writes `shown ? base·gain : 0` and returns `false` for `gainable: false`.
+
+### Added tests
+
+- `buildRenderScene` bake mode: an on, gate-closed G3 body is not flattened and keeps its map.
+- `collectBakeReceivers` keys identical with the gate closed and open, disc included.
+- TOP_DOWN with applied v1 and v2 bakes: intensity equals the base (gain 1).
+- No halo remount when the gate opens with more than 64 sources.
+- Lint exemption and wash scale-0 path.
+- Blink test (should-fix 2).
+- D3: lift intensity with LED on, gate closed/open, no material rebuild.
+
+### Nits (recorded, not in scope)
+
+- `/dev/render-harness` has no `BakeLightmapLayer`: its live view shows plain lamps.
+- AI preview lamps glow over the real scene's bake (existing mismatch class, rare).
+- Multi-canvas cleanup ordering (§7) is more visible with the gate.
+- S7 backlog: live `isEmissiveGlowMesh` treats an opened cabinet's interior-lift carcass as glow
+  while the bake clone zeroes it; that carcass gets no lightmap or probe in the live binding.
+
+### Estimate
+
+2–2.5 days (was 1.5–2): lint contract, blink fix, halo `useFrame` gate, D3, real-bake e2e.
