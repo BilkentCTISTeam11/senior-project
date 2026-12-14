@@ -10823,7 +10823,7 @@ export interface components {
             createdAt: string;
             id: string;
             number: number;
-            professionalRequest: boolean;
+            professionalRequest?: boolean;
             /** Format: date-time */
             routedAt: string | null;
             /** @enum {string} */
@@ -10873,7 +10873,7 @@ export interface components {
             priority: boolean;
             product: components["schemas"]["InboxProductResponse"] | null;
             /** @description PRO-V1-6: professional request label, frozen at opening */
-            professionalRequest: boolean;
+            professionalRequest?: boolean;
             /** Format: date-time */
             routedAt: string | null;
             /** @enum {string} */
@@ -10892,12 +10892,12 @@ export interface components {
             awaiting: number;
             closed: number;
             priority: number;
-            requestsLastMonth: number;
+            requestsLastMonth?: number;
             /** @description PRO-V1-6: new inquiry threads this calendar month (Europe/Istanbul) */
-            requestsThisMonth: number;
+            requestsThisMonth?: number;
             /** @description PRO-V1-6: of those, with the professional label */
-            requestsThisMonthProfessional: number;
-            requestsTotal: number;
+            requestsThisMonthProfessional?: number;
+            requestsTotal?: number;
             routed: number;
             today: number;
             total: number;
@@ -11301,7 +11301,7 @@ export interface components {
             id: string;
             mine: boolean;
             /** @description PRO-V1-6: a project quote request item list */
-            quote: components["schemas"]["QuoteSnapshotResponse"] | null;
+            quote?: components["schemas"]["QuoteSnapshotResponse"] | null;
             /** Format: date-time */
             readAt: string | null;
             senderId: string;
@@ -13726,9 +13726,9 @@ export interface components {
             lastMessageAt: string;
             product: components["schemas"]["InquiryProductResponse"] | null;
             /** @description PRO-V1-6: sent by a verified professional (frozen at opening) */
-            professionalRequest: boolean;
+            professionalRequest?: boolean;
             /** @description PRO-V1-6: opened by a project quote request */
-            quoteRequest: boolean;
+            quoteRequest?: boolean;
             /** @description A28: the team restricted the conversation; it stays readable, nobody can write. */
             restricted: boolean;
             /** @enum {string} */

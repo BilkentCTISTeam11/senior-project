@@ -12336,8 +12336,7 @@
           "vendorNote",
           "createdAt",
           "awaitingReply",
-          "source",
-          "professionalRequest"
+          "source"
         ],
         "type": "object"
       },
@@ -12554,7 +12553,6 @@
           "source",
           "product",
           "customer",
-          "professionalRequest",
           "lastMessage",
           "unreadCount",
           "createdAt",
@@ -12627,11 +12625,7 @@
           "awaiting",
           "priority",
           "routed",
-          "closed",
-          "requestsThisMonth",
-          "requestsThisMonthProfessional",
-          "requestsLastMonth",
-          "requestsTotal"
+          "closed"
         ],
         "type": "object"
       },
@@ -14062,8 +14056,7 @@
           "mine",
           "sentAt",
           "readAt",
-          "attachedDesign",
-          "quote"
+          "attachedDesign"
         ],
         "type": "object"
       },
@@ -23345,9 +23338,7 @@
           "unreadCount",
           "lastMessageAt",
           "createdAt",
-          "restricted",
-          "professionalRequest",
-          "quoteRequest"
+          "restricted"
         ],
         "type": "object"
       },

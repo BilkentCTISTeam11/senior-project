@@ -43,9 +43,9 @@ export class ThreadSummaryResponse implements ThreadSummary {
     description: 'A28: the team restricted the conversation; it stays readable, nobody can write.',
   })
   restricted!: boolean;
-  @ApiProperty({ description: 'PRO-V1-6: sent by a verified professional (frozen at opening)' })
+  @ApiProperty({ required: false, description: 'PRO-V1-6: sent by a verified professional (frozen at opening)' })
   professionalRequest!: boolean;
-  @ApiProperty({ description: 'PRO-V1-6: opened by a project quote request' })
+  @ApiProperty({ required: false, description: 'PRO-V1-6: opened by a project quote request' })
   quoteRequest!: boolean;
 }
 
@@ -134,6 +134,7 @@ export class MessageResponse implements MessageView {
   @ApiProperty({
     type: QuoteSnapshotResponse,
     nullable: true,
+    required: false,
     description: 'PRO-V1-6: a project quote request item list',
   })
   quote!: MessageView['quote'];

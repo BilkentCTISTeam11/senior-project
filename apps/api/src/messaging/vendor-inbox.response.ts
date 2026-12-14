@@ -32,7 +32,7 @@ export class InboxItemResponse implements InboxItem {
   @ApiProperty({ type: InboxProductResponse, nullable: true })
   product!: InboxProductResponse | null;
   @ApiProperty({ type: InboxCustomerResponse }) customer!: InboxCustomerResponse;
-  @ApiProperty({ description: 'PRO-V1-6: professional request label, frozen at opening' })
+  @ApiProperty({ required: false, description: 'PRO-V1-6: professional request label, frozen at opening' })
   professionalRequest!: boolean;
   @ApiProperty({ type: InboxLastMessageResponse, nullable: true })
   lastMessage!: InboxLastMessageResponse | null;
@@ -50,13 +50,14 @@ export class InboxMetricsResponse implements InboxMetrics {
   @ApiProperty() routed!: number;
   @ApiProperty() closed!: number;
   @ApiProperty({
+    required: false,
     description: 'PRO-V1-6: new inquiry threads this calendar month (Europe/Istanbul)',
   })
   requestsThisMonth!: number;
-  @ApiProperty({ description: 'PRO-V1-6: of those, with the professional label' })
+  @ApiProperty({ required: false, description: 'PRO-V1-6: of those, with the professional label' })
   requestsThisMonthProfessional!: number;
-  @ApiProperty() requestsLastMonth!: number;
-  @ApiProperty() requestsTotal!: number;
+  @ApiProperty({ required: false }) requestsLastMonth!: number;
+  @ApiProperty({ required: false }) requestsTotal!: number;
 }
 
 export class InboxOverviewResponse implements InboxOverview {
@@ -77,7 +78,7 @@ export class InboxContextThreadResponse implements InboxContextThreadResponseSha
   @ApiProperty() awaitingReply!: boolean;
   @ApiProperty({ enum: ['DESIGN', 'PRODUCT', 'STORE', 'QUOTE'] })
   source!: InboxContext['thread']['source'];
-  @ApiProperty() professionalRequest!: boolean;
+  @ApiProperty({ required: false }) professionalRequest!: boolean;
 }
 
 export class InboxContextCustomerResponse implements InboxContextCustomerResponseShape {
