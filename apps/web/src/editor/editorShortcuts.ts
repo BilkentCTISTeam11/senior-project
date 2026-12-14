@@ -80,7 +80,7 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
   if (target?.closest('[role="dialog"]')) {
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
-    if (!(e.key === 'Escape' || (mod && (key === 'z' || key === 's')))) return;
+    if (!(e.key === 'Escape' || (mod && (key === 'z' || key === 'y' || key === 's')))) return;
   }
   if (s.surfacePick) return; // SurfacePlacementUI owns picker keys.
   if (s.deleteTarget || s.openingDeleteTarget) return; // the confirmation dialog owns the keys
@@ -155,6 +155,9 @@ export function editorKeydown(e: KeyboardEvent, doSave: () => unknown) {
     e.preventDefault();
     if (e.shiftKey) s.redo();
     else s.undo();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    e.preventDefault();
+    s.redo();
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selectedId && focusIsFree(target)) {
     e.preventDefault();
     s.requestRemoveItem(s.selectedId);
