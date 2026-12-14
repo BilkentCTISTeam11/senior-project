@@ -386,3 +386,74 @@ teammate runs it after deploy.
 - **T6.** Counted live-camera holds (BakedCamera + AO compile).
 - **T7.** Free the AO targets while Render runs.
 - **T8.** File the instanced storage-fill lightmap suspicion (§2.3) as its own bug and verify it with a bake.
+
+## 12. Architect review (2026-12-14): approve direction (A2), changes before implementation
+
+Verified on three 0.186.1: `GTAOPass` works without a composer (`output = OUTPUT.Off`, read
+`gtaoMap`); it is one extra geometry pass (normals and depth share a draw); memory ≈ 42 MB at
+1.5 MP is correct. Claims confirmed: the lightmaps already contain AO; "products without uv2" is no
+longer an issue (dropping the SH probe is justified, pending O2); the instanced storage-fill bake
+defect is confirmed in the code (T8), not yet seen in a real bake.
+
+### Required changes (technical)
+
+1. **Own pre-pass.** Construct the pass normally, set `_renderGBuffer = false`, and render our own
+   normal/depth pre-pass into `pass.normalRenderTarget` (`setGBuffer` from the constructor crashes in
+   r186). Override material `side = DoubleSide`. Hide from the pre-pass with one predicate:
+   `depthWrite === false || colorWrite === false || transmissive || alphaTest > 0 || alphaMap ||
+   (transparent && restOpacity < 0.5) || toneMapped === false || loading placeholder || ledWash ||
+   renderTag exclude` (precedent `isProbePreviewMaterial`). This catches the selection outlines
+   (opacity 0.85, depthWrite false), CapturedObjectsMesh, see-through cabinets, opening and
+   ceiling-hole previews. Invariant: every mesh that receives AO is drawn in the pre-pass. The
+   subclass disposes `gtaoMaterial` and `blendMaterial`.
+2. **Uniforms on every compile.** The hook `Object.assign`s the AO uniforms on every compile, target
+   or not (the `bakedProbe.ts` lesson: r186 reuses the uniform map of a cached program).
+3. **Block-scoped GLSL** with unique names (`ambientOcclusion`/`dotNV` already exist under
+   `USE_AOMAP` / `USE_ENVMAP`); also occlude `clearcoatSpecularIndirect` and `sheenSpecularIndirect`.
+4. **Depth-aware upsample** in the patch: 4 AO taps weighted by linearised low-res depth against
+   `gl_FragCoord.z`, so silhouettes do not bleed or shimmer. Sample at
+   `gl_FragCoord.xy / drawingBufferSize` read each frame; resizes of the AO targets are debounced.
+5. **Eager hook installation instead of counted holds (replaces T6).** Install the hook (gate
+   closed: 1×1 white texture) on desktop perspective canvases in every mode, before a material's
+   first compile. Walkthrough entry then needs no AO compile and no hold. One warm-up producer run
+   during an existing hold compiles the GTAO and override programs.
+6. **Safety.** One-time `checkFramebufferStatus` on the GTAO targets; try/catch around the producer
+   falling back to plain `gl.render` with AO disabled for the session; AO floor `max(ao, 0.25)`;
+   module-level single-instance guard for the priority-1 takeover.
+7. **Perf guard.** Median frame interval; ignore deltas > 250 ms, hidden tabs, hold/compile windows,
+   the first second after activation and model-loading spikes. Prefer
+   `EXT_disjoint_timer_query_webgl2` on the producer (off above ~4–5 ms), rAF median as fallback.
+8. **T3 baked tuning.** Baked radius ≈ 0.06–0.08 m (2–3 item texels), intensity tuned. Acceptance:
+   ≤ 6/255 change about 10 cm from a crease; darkening at the crease allowed, capped.
+9. **`renderFrame()`** (producer then render) shared by the loop and capture, so the Render baked
+   snapshot taken right after a Render run also has AO.
+10. Context loss: the editor Canvas has no handler; three restores state itself. Correct §5, or
+    unmount the layer on `webglcontextlost`.
+11. Nit: AO detects its own hook anywhere in the chain (WeakSet + brand), not only outermost.
+
+### Added tests
+
+Uniforms after switching back to a cached program; block scoping with `USE_AOMAP` and
+`USE_ENVMAP`; idempotent wrapping with `installBakedProbeHook` both ways and on clones; pre-pass
+predicate (DoubleSide, alpha cut-outs, all depthWrite=false meshes, "receives ⇒ in pre-pass");
+perf-guard exclusions and median; producer exception / incomplete framebuffer fallback;
+single-instance guard; e2e asserts the layer is active (fail if SwiftShader lacks
+`EXT_color_buffer_float`) and samples open floor > 0.5 m from walls and items.
+
+### Owner questions (merged, minimal)
+
+- O1+O3: contact shadows in the walkthrough only, before and after a bake? Before a bake, corners
+  and the area under furniture look noticeably darker than today.
+- O2: drop the plan's extra light probe for products without uv2.
+- O4: no switch; on by default on computers, off on phones, automatically off when slow.
+
+### T8: instanced storage fill (separate bug, S7-06g)
+
+Confirmed in the code: the fill `InstancedMesh` is collected as one receiver; texel placement uses
+only `mesh.matrixWorld`; nothing under `bake/` reads `instanceMatrix`. All instances share one chart
+baked at the untransformed unit shape (likely inside the carcass, so dark). Fix separately.
+
+### Estimate
+
+4–5 days (was 3.5–4.5), plus an integrated-GPU frame-time measurement after deploy before the default
+is switched on.
