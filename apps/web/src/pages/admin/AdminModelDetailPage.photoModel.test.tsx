@@ -232,6 +232,21 @@ describe('PhotoModelCard on the admin model detail', () => {
     expect(versions[1]).toContain('Version 1 · First model · Ready');
   });
 
+  it('OC-17 part A5 review (3): a forced revision with unnamed parts changed is flagged in the version list (admin only); other versions say nothing', async () => {
+    const flagged = photoModel({
+      versions: [
+        { id: V2, n: 2, parentVersionId: V1, origin: 'CORRECTION', layer: 'PARTS', status: 'READY', createdAt: '2026-11-15T10:00:00.000Z', acceptedAt: '2026-11-15T11:00:00.000Z', assetId: A, band: 'GOOD', unnamedDrift: true },
+        { id: V1, n: 1, parentVersionId: null, origin: 'FIRST', layer: null, status: 'READY', createdAt: '2026-11-15T09:30:00.000Z', acceptedAt: null, assetId: null, band: 'NEEDS_WORK', unnamedDrift: 'yes' },
+      ],
+    });
+    expect(adminPhotoModelOf(flagged, A)!.versions.map((version) => version.unnamedDrift)).toEqual([true, undefined]);
+    await render(asset({ photoModel: flagged }));
+    const versions = [...host.querySelectorAll('[data-testid="photo-model-versions"] li')].map((li) => li.textContent);
+    expect(versions[0]).toContain(PM.unnamedDrift);
+    expect(versions[1]).not.toContain(PM.unnamedDrift);
+    expect(tr.admin.models.photoModel.unnamedDrift).toBeTruthy();
+  });
+
   it('OC-00 rule 23 (b): each check row is its code plus the sentence the vendor saw, by the vendor\'s own function, in the admin\'s language; a row without one is the code alone', async () => {
     const VC = en.vendorPhotoModel.version.checks;
     const TC = tr.vendorPhotoModel.version.checks;

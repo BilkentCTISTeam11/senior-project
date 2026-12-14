@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from 'react';
+import { DETAILED_ENGINE_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
 import {
   acceptRequirementsOf, type PhotoModelLimits, type PhotoModelRun, type PhotoModelVersion, useAcceptVersion, useSendAnswers, useSendCorrection,
 } from '../../../vendor/photoModel.api';
@@ -7,6 +8,7 @@ import { PhotoModelAnswers } from './PhotoModelAnswers';
 import { type ComparePhoto, PhotoModelCompare } from './PhotoModelCompare';
 import { PhotoModelCorrectionForm } from './PhotoModelCorrectionForm';
 import { cannotCorrectText } from './PhotoModelLimits';
+import { PhotoModelReviseForm } from './PhotoModelReviseForm';
 import { PhotoModelVersionCard } from './PhotoModelVersionCard';
 import { usePhotoModelText } from './photoModelText';
 import { layerOfCheck, type RoundDraft } from './roundDraft';
@@ -32,6 +34,8 @@ export function PhotoModelWorkbench({
   onRound,
   onBackToNewest,
   formRef,
+  revise,
+  onRevise,
 }: {
   productId: string;
   run: PhotoModelRun;
@@ -45,6 +49,9 @@ export function PhotoModelWorkbench({
   onRound: (next: RoundDraft) => void;
   onBackToNewest: () => void;
   formRef: RefObject<HTMLElement | null>;
+  /** OC-17 part A6: the revision box's sentence (a DETAILED run), held by the page. */
+  revise: string;
+  onRevise: (value: string) => void;
 }) {
   const text = usePhotoModelText();
   const correction = useSendCorrection(productId);
@@ -58,7 +65,11 @@ export function PhotoModelWorkbench({
   // A version whose files are gone cannot be the base of a round (the API answers BASE_INVALID).
   const correctable = cannot === null && version.renders.length > 0;
   const layers = (limits?.layers ?? []).filter((layer) => text(`round.layer.${layer}.title`) && text(`round.layer.${layer}.hint`));
-  const marking = correctable && round.open && round.editing !== null;
+  // OC-17 (spec §9): a DETAILED run takes no questions, answers, marks or counts; its one way to ask for a change is the
+  // revision box (one sentence, layer PARTS), in place of the correction form.
+  const detailed = run.engine === 'DETAILED';
+  const revisable = detailed && correctable && DETAILED_ENGINE_SENTENCES_RELEASED;
+  const marking = !detailed && correctable && round.open && round.editing !== null;
   const setDraft = (patch: Partial<RoundDraft['draft']>) => onRound({ ...round, draft: { ...round.draft, ...patch } });
   const openWith = (checkLayer: string) => {
     // Review of bee8df2b (m8): a frame or counts row without FRAME offered chooses no layer, and does not keep one chosen before
@@ -72,7 +83,14 @@ export function PhotoModelWorkbench({
       form?.querySelector<HTMLElement>('input, textarea, button')?.focus({ preventScroll: true });
     }, 0);
   };
-  const questions = run.questions.filter((question) => !isSizeQuestion(question));
+  const toRevise = () => {
+    setTimeout(() => {
+      const box = formRef.current;
+      box?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+      box?.querySelector<HTMLElement>('textarea')?.focus({ preventScroll: true });
+    }, 0);
+  };
+  const questions = detailed ? [] : run.questions.filter((question) => !isSizeQuestion(question));
   const open = isNewest ? questions.filter((question) => question.versionId === version.id) : [];
 
   // Part 10: accepting the version on screen. In review: nothing (the run card and the line above say why). While the
@@ -148,6 +166,7 @@ export function PhotoModelWorkbench({
     <PhotoModelVersionCard
       key={version.id}
       version={version}
+      newest={isNewest}
       questions={questions}
       excludeQuestionIds={run.questions.filter(isSizeQuestion).map((question) => question.id)}
       note={
@@ -162,7 +181,7 @@ export function PhotoModelWorkbench({
           </p>
         )
       }
-      onCorrect={correctable && layers.length > 0 ? openWith : undefined}
+      onCorrect={detailed ? (revisable ? toRevise : undefined) : correctable && layers.length > 0 ? openWith : undefined}
       onConfirm={acceptable ? confirmFromRow : undefined}
       actions={actions}
       compare={
@@ -175,7 +194,13 @@ export function PhotoModelWorkbench({
             onMarkPhoto={(index, rect) => setDraft({ photo: rect ? { index, rect, setId: photoSetId } : null })}
             onMarkRender={(view, rect) => setDraft({ render: rect ? { versionId: version.id, view, rect } : null })}
           />
-          {correctable && layers.length > 0 ? (
+          {detailed ? (
+            revisable ? (
+              <PhotoModelReviseForm ref={formRef} base={version} value={revise} onChange={onRevise} onSend={(input) => correction.mutateAsync(input)} />
+            ) : (
+              cannot && <p data-testid="round-unavailable" className="rounded-[10px] bg-ink-100 px-3 py-2 text-sm text-ink-700">{cannot}</p>
+            )
+          ) : correctable && layers.length > 0 ? (
             <PhotoModelCorrectionForm
               ref={formRef}
               round={round}
@@ -193,7 +218,7 @@ export function PhotoModelWorkbench({
         </div>
       }
       answering={
-        open.length > 0 ? (
+        !detailed && open.length > 0 ? (
           <PhotoModelAnswers
             key={version.id}
             questions={open}

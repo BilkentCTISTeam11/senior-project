@@ -62,6 +62,11 @@ export interface AdminPhotoModelVersion {
    * `versionRanAsOf` since 7f612a16; its rounds carry theirs through `vendorRoundsOf`).
    */
   ranAs?: PhotoModelRanAs;
+  /**
+   * OC-17 part A5 review (3): a forced DETAILED revision in which more than one part changed without being named
+   * (`buildReport.revision.unnamedDrift`); admin only, never shown to a vendor.
+   */
+  unnamedDrift?: true;
 }
 /**
  * What a CONFIRMED row's stored statement says, allow-listed (`PHOTO_MODEL_ACCEPT_WIRE.statement`): "the product is like
@@ -223,6 +228,7 @@ function versionOf(value: unknown): AdminPhotoModelVersion | null {
     id: versionId ?? `n${n}`, n, parentVersionId: id(version.parentVersionId), origin: word(version.origin), layer: word(version.layer), status: word(version.status),
     createdAt: date(version.createdAt), acceptedAt: date(version.acceptedAt), assetId: id(version.assetId),
     ...(version.layer === 'FRAME' && (version.ranAs === 'FRAME' || version.ranAs === 'PARTS') ? { ranAs: version.ranAs } : {}),
+    ...(version.unnamedDrift === true ? { unnamedDrift: true as const } : {}),
   };
 }
 

@@ -55,6 +55,7 @@ export function PhotoSlotsCard({
   photoSet,
   consentGranted,
   use,
+  appendHidden = false,
   hasRun,
   onUploaded,
   onConsentUnreleased,
@@ -76,6 +77,11 @@ export function PhotoSlotsCard({
   photoSet: PhotoSet | null;
   consentGranted: boolean;
   use: PhotoSetUse;
+  /**
+   * OC-17 (spec §9): the live run is a DETAILED one, which takes no added photos (the API answers 409
+   * PHOTO_MODEL_ENGINE_NO_APPEND). The ways to add are not shown at all (no sentence of their own); replacing the set stays.
+   */
+  appendHidden?: boolean;
   /** The product has a live run: replacing the set ends it, and the warning says so. */
   hasRun: boolean;
   /** The set changed on the server (or may have): read it and the run again. */
@@ -146,7 +152,8 @@ export function PhotoSlotsCard({
   const busy = phase !== null;
   // Part 10: while an accepted model is in our team's review the set is not changed at all (no append, no replace).
   const blocked = use === 'IN_REVIEW' ? use : mode === 'append' && (use === 'WORKING' || use === 'CLOSED') ? use : null;
-  const asRound = mode === 'append' && use === 'ROUND';
+  const noAppend = appendHidden && mode === 'append';
+  const asRound = mode === 'append' && use === 'ROUND' && !noAppend;
   // What is still missing once the chosen files are sent: the set's views (when adding to it) with the chosen ones.
   const missing = missingPhotoSlots([...stored.map((photo) => photo.slot), ...picks.map((pick) => pick.slot)]);
   const missingNames = missingGroupNames(text, missing);
@@ -312,6 +319,8 @@ export function PhotoSlotsCard({
                   ))}
                 </ul>
               )}
+              {/* OC-17: a DETAILED run takes no added photos; no way to choose them is shown. */}
+              {!noAppend && (
               <div>
                 <button
                   type="button"
@@ -341,6 +350,7 @@ export function PhotoSlotsCard({
                   }}
                 />
               </div>
+              )}
             </li>
           );
         })}
@@ -378,15 +388,17 @@ export function PhotoSlotsCard({
         />
       ) : (
         <div className="space-y-2">
-          {reason && !busy && (
+          {reason && !busy && (!noAppend || blocked === 'IN_REVIEW') && (
             <p data-testid="photo-upload-reason" className="text-sm text-ink-700">
               {reason}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button ref={opener} className="min-h-11" disabled={reason !== null} loading={busy} onClick={() => (mode === 'replace' || asRound ? setConfirming(true) : void send())}>
-              {text(mode === 'create' ? 'slots.upload' : mode === 'replace' ? 'slots.replaceUpload' : 'slots.append')}
-            </Button>
+            {!noAppend && (
+              <Button ref={opener} className="min-h-11" disabled={reason !== null} loading={busy} onClick={() => (mode === 'replace' || asRound ? setConfirming(true) : void send())}>
+                {text(mode === 'create' ? 'slots.upload' : mode === 'replace' ? 'slots.replaceUpload' : 'slots.append')}
+              </Button>
+            )}
             {mode === 'append' && (
               <Button
                 variant="secondary"

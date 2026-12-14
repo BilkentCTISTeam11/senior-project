@@ -258,9 +258,10 @@ export const PhotoModelCorrectionForm = forwardRef<HTMLElement, CorrectionFormPr
                 onChange={(event) => update({ draft: { ...draft, text: event.target.value } })}
                 className="block w-full rounded-[9px] border border-ink-200 p-3 text-sm text-ink-950"
               />
-              <p id={counterId} data-testid="round-counter" aria-live="polite" className={'text-xs ' + (length > CORRECTION_TEXT_MAX ? 'font-semibold text-red-700' : 'text-ink-500')}>
+              <p id={counterId} data-testid="round-counter" className={'text-xs ' + (length > CORRECTION_TEXT_MAX ? 'font-semibold text-red-700' : 'text-ink-500')}>
                 {text('round.counter', { count: length, max: CORRECTION_TEXT_MAX })}
-                {length > CORRECTION_TEXT_MAX && ` ${text('round.tooLong', { max: CORRECTION_TEXT_MAX, over: length - CORRECTION_TEXT_MAX }) ?? ''}`}
+                {/* Only the "too long" part is announced, not every keystroke's count. */}
+                <span aria-live="polite">{length > CORRECTION_TEXT_MAX && ` ${text('round.tooLong', { max: CORRECTION_TEXT_MAX, over: length - CORRECTION_TEXT_MAX }) ?? ''}`}</span>
               </p>
             </div>
             {markLines(text, { ...draft, counts: {} }, photos).map((line) => (

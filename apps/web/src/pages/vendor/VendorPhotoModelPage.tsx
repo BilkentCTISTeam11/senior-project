@@ -72,6 +72,15 @@ export function VendorPhotoModelPage() {
   const [shownId, setShownId] = useState<string | null>(null);
   const [round, setRound] = useState<RoundDraft>(emptyRound);
   const [pendingResend, setPendingResend] = useState<PhotoModelRound | null>(null);
+  // OC-17 part A6: the revision box's sentence of a DETAILED run (one sentence, no marks), kept here like the round.
+  const [revise, setRevise] = useState('');
+  // A sentence written for one run is not carried into another (adjusted while rendering, as the marks below).
+  const reviseRunId = model.data?.run?.id ?? null;
+  const [reviseFor, setReviseFor] = useState(reviseRunId);
+  if (reviseFor !== reviseRunId) {
+    setReviseFor(reviseRunId);
+    setRevise('');
+  }
   const formRef = useRef<HTMLElement | null>(null);
   const sent = useSentPhotos(photoSet.data ?? null);
   // The version on screen, however it changed (chosen in the history, or a poll that brought a newer one while the
@@ -192,8 +201,18 @@ export function VendorPhotoModelPage() {
     // Render marks of another version are dropped by the effect above once this version is on screen.
     setShownId(next);
   };
+  const detailed = run?.engine === 'DETAILED';
   const refill = (failed: PhotoModelRound) => {
     setPendingResend(null);
+    if (detailed) {
+      // OC-17 part A6: a failed revision's sentence goes back into the revision box, on the version it was based on.
+      const base = run?.versions.find((version) => version.id === failed.baseVersionId && version.renders.length > 0) ?? newest;
+      if (!base) return;
+      setShownId(base.id === newest?.id ? null : base.id);
+      setRevise(failed.points[0]?.text ?? '');
+      setTimeout(() => formRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 0);
+      return;
+    }
     // The round goes on from its own base when that version can still be looked at; otherwise from the newest.
     const base = run?.versions.find((version) => version.id === failed.baseVersionId && version.renders.length > 0) ?? newest;
     if (!base) return;
@@ -203,7 +222,7 @@ export function VendorPhotoModelPage() {
     setTimeout(() => formRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 0);
   };
   // A draft in progress is not overwritten without asking (review minor).
-  const resend = (failed: PhotoModelRound) => (draftInProgress(round) ? setPendingResend(failed) : refill(failed));
+  const resend = (failed: PhotoModelRound) => ((detailed ? revise.trim() !== '' : draftInProgress(round)) ? setPendingResend(failed) : refill(failed));
   // The file this page uploaded first; else the stored photo, fetched by the compare view only while it is shown.
   const photos: ComparePhoto[] = (set?.photos ?? []).map((photo) => ({
     index: photo.index, slot: photo.slot, url: sent.urlOf(photo.index), storedPath: storedPhotoPath(product.data.id, photo.index), identity: `${set!.id}:${photo.index}`,
@@ -260,6 +279,8 @@ export function VendorPhotoModelPage() {
             photoSet={set}
             consentGranted={consent === 'granted'}
             use={use}
+            // OC-17 (spec §9): a DETAILED run takes no added photos (409 PHOTO_MODEL_ENGINE_NO_APPEND); replacing stays.
+            appendHidden={Boolean(run?.canCancel) && detailed}
             hasRun={Boolean(run?.canCancel)}
             onUploaded={refresh}
             onConsentUnreleased={() => setUnreleased(true)}
@@ -296,7 +317,7 @@ export function VendorPhotoModelPage() {
           startWaiting={startWaiting}
           cancelWaiting={cancelWaiting}
           startError={start.isError && !consentTextUnreleased(start.error) ? photoModelErrorText(text, i18n.language, start.error) : null}
-          onStart={() => start.mutate(undefined, { onError: failed })}
+          onStart={(engine) => start.mutate(engine, { onError: failed })}
           cancelling={cancel.isPending}
           // A cancel's refusals have their own sentences (the API's cancel answers 409 PHOTO_MODEL_RUN_ENDING and IN_REVIEW).
           cancelError={cancel.isError ? photoModelErrorText(text, i18n.language, cancel.error, 'cancel') : null}
@@ -322,6 +343,8 @@ export function VendorPhotoModelPage() {
           onRound={setRound}
           onBackToNewest={() => show(null)}
           formRef={formRef}
+          revise={revise}
+          onRevise={setRevise}
         />
       )}
       {pendingResend && (
