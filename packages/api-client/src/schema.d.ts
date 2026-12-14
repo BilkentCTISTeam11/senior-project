@@ -7292,7 +7292,7 @@ export interface paths {
         /** The product's model run as its vendor sees it (poll every 2.5 s while it works): status, progress step, rendered versions with their checks, band and links, open questions, rounds left, and the date a waiting run goes on. Never a score or an amount. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet) */
         get: operations["VendorPhotoModelController_read_v1"];
         put?: never;
-        /** "Build my model": starts a run from the product's photo set and its declared size (plan rule 32(f): the product's scan is never used). Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt) */
+        /** "Build my model": starts a run from the product's photo set and its declared size (plan rule 32(f): the product's scan is never used). Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt). OC-17: the body is optional, { engine?: FAST | DETAILED, hint?: string (OC-21, one line, at most 200 characters) } and nothing else (400 PHOTO_MODEL_START_INVALID, details.field engine or hint); a named DETAILED that may not start is 409 PHOTO_MODEL_ENGINE_UNAVAILABLE, or 503 PHOTO_MODEL_PAUSED while it is paused */
         post: operations["VendorPhotoModelController_start_v1"];
         delete?: never;
         options?: never;
@@ -12991,6 +12991,8 @@ export interface components {
         PhotoModelResponse: {
             /** @description The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending) */
             canStart: boolean;
+            /** @description OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets) */
+            engines: ("FAST" | "DETAILED")[];
             /** @description Part 9: the product's caps in words, and what the vendor can do */
             limits: components["schemas"]["PhotoModelLimitsResponse"];
             /** @description Correction rounds the product may still start, over all of its runs */
@@ -13069,6 +13071,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             /**
+             * @description OC-17: the run's engine, chosen at its start
+             * @enum {string}
+             */
+            engine: "FAST" | "DETAILED";
+            /**
              * Format: date-time
              * @description When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before
              */
@@ -13076,6 +13083,8 @@ export interface components {
             filesPurged: boolean;
             /** Format: date-time */
             finishedAt: string | null;
+            /** @description OC-21: the material hint given at the start (e.g. "ayaklar şampanya altını #CDB696"); null without one. Untrusted text: show it as plain text */
+            hint: string | null;
             /** Format: uuid */
             id: string;
             /** @description An accepted model of this run is on its way to or in the team's review: corrections, answers, added photos, cancel and accept answer 409 PHOTO_MODEL_IN_REVIEW meanwhile */
@@ -13118,6 +13127,15 @@ export interface components {
             /** @description metres, 0.01 to 20 */
             width: number;
         };
+        PhotoModelStartBody: {
+            /**
+             * @description Left out (or no body at all): DETAILED when `engines` of the GET lists it, else FAST
+             * @enum {string}
+             */
+            engine?: "FAST" | "DETAILED";
+            /** @description OC-21: an optional material hint, one line of at most 200 characters (a hex colour such as #CDB696 for a named part is used exactly by the DETAILED engine) */
+            hint?: string;
+        };
         PhotoModelVersionResponse: {
             accepted: boolean;
             /**
@@ -13128,6 +13146,11 @@ export interface components {
             checks: components["schemas"]["PhotoModelCheckResponse"][];
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description OC-17: the engine that made the version
+             * @enum {string}
+             */
+            engine: "FAST" | "DETAILED";
             /** @description The route of this API that answers the GLB to the product's vendor; null once the files are deleted */
             glbPath: string | null;
             /** Format: uuid */
@@ -29427,7 +29450,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PhotoModelStartBody"];
+            };
+        };
         responses: {
             201: {
                 headers: {

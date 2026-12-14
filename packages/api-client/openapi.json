@@ -18158,6 +18158,17 @@
             "description": "The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending)",
             "type": "boolean"
           },
+          "engines": {
+            "description": "OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets)",
+            "items": {
+              "enum": [
+                "FAST",
+                "DETAILED"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "limits": {
             "allOf": [
               {
@@ -18184,6 +18195,7 @@
         },
         "required": [
           "run",
+          "engines",
           "roundsLeft",
           "canStart",
           "limits"
@@ -18435,6 +18447,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "engine": {
+            "description": "OC-17: the run's engine, chosen at its start",
+            "enum": [
+              "FAST",
+              "DETAILED"
+            ],
+            "type": "string"
+          },
           "expiresAt": {
             "description": "When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before",
             "format": "date-time",
@@ -18445,6 +18465,14 @@
           },
           "finishedAt": {
             "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hint": {
+            "description": "OC-21: the material hint given at the start (e.g. \"ayaklar şampanya altını #CDB696\"); null without one. Untrusted text: show it as plain text",
+            "maxLength": 200,
             "type": [
               "string",
               "null"
@@ -18547,6 +18575,8 @@
         },
         "required": [
           "id",
+          "engine",
+          "hint",
           "status",
           "step",
           "reason",
@@ -18609,6 +18639,24 @@
         ],
         "type": "object"
       },
+      "PhotoModelStartBody": {
+        "properties": {
+          "engine": {
+            "description": "Left out (or no body at all): DETAILED when `engines` of the GET lists it, else FAST",
+            "enum": [
+              "FAST",
+              "DETAILED"
+            ],
+            "type": "string"
+          },
+          "hint": {
+            "description": "OC-21: an optional material hint, one line of at most 200 characters (a hex colour such as #CDB696 for a named part is used exactly by the DETAILED engine)",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PhotoModelVersionResponse": {
         "properties": {
           "accepted": {
@@ -18631,6 +18679,14 @@
           },
           "createdAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "engine": {
+            "description": "OC-17: the engine that made the version",
+            "enum": [
+              "FAST",
+              "DETAILED"
+            ],
             "type": "string"
           },
           "glbPath": {
@@ -18702,6 +18758,7 @@
         },
         "required": [
           "id",
+          "engine",
           "n",
           "parentVersionId",
           "origin",
@@ -51561,6 +51618,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelStartBody"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "201": {
             "content": {
@@ -51578,7 +51645,7 @@
             "bearer": []
           }
         ],
-        "summary": "\"Build my model\": starts a run from the product's photo set and its declared size (plan rule 32(f): the product's scan is never used). Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt)",
+        "summary": "\"Build my model\": starts a run from the product's photo set and its declared size (plan rule 32(f): the product's scan is never used). Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt). OC-17: the body is optional, { engine?: FAST | DETAILED, hint?: string (OC-21, one line, at most 200 characters) } and nothing else (400 PHOTO_MODEL_START_INVALID, details.field engine or hint); a named DETAILED that may not start is 409 PHOTO_MODEL_ENGINE_UNAVAILABLE, or 503 PHOTO_MODEL_PAUSED while it is paused",
         "tags": [
           "vendor"
         ]
