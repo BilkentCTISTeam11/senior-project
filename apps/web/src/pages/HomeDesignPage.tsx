@@ -166,7 +166,7 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
           </Button>
         )}
       </header>
-      {planOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setPlanOpen(false)} loadFurniture={() => loadHomeDesignFurniture(setId)} />}
+      {planOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setPlanOpen(false)} loadFurniture={() => loadHomeDesignFurniture(setId)} projectName={name} />}
 
       {hasOverview && (
         <div data-testid="home-design-stage" aria-label={t('homeDesigns.stageTitle')}>
