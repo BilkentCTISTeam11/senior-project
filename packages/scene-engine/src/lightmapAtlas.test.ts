@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  analyzeLightmapSurface,
   generateBoxUv1,
   generatePlanarUv1,
   planItemsAtlas,
@@ -109,4 +110,57 @@ describe('S7-03 lightmapAtlas (shared UV2 planner)', () => {
     expect(empty.charts).toEqual([]);
     expect(empty.width).toBe(256);
   });
+
+  it('S7-06b analyzeLightmapSurface: a wall quad is planar with world-up V axis and true extents; a box is not', () => {
+    // Wall in the XY plane facing +Z, 4 m long, 2.7 m high (two triangles, non-indexed).
+    const wall = new Float32Array([0, 0, 0, 4, 0, 0, 4, 2.7, 0, 0, 0, 0, 4, 2.7, 0, 0, 2.7, 0]);
+    const a = analyzeLightmapSurface(wall);
+    expect(a.planar).toBe(true);
+    expect(a.axisV).toEqual([0, 1, 0]);
+    expect(Math.abs(a.axisU[0])).toBe(1);
+    expect(a.spanU).toBeCloseTo(4, 6);
+    expect(a.spanV).toBeCloseTo(2.7, 6);
+    expect(a.area).toBeCloseTo(10.8, 6);
+
+    // Floor facing up: V axis is world -Z projected.
+    const floor = new Float32Array([0, 0, 0, 0, 0, 3, 5, 0, 3, 0, 0, 0, 5, 0, 3, 5, 0, 0]);
+    const f = analyzeLightmapSurface(floor);
+    expect(f.planar).toBe(true);
+    expect(f.axisV).toEqual([0, 0, -1]);
+    expect(f.spanU).toBeCloseTo(5, 6);
+    expect(f.spanV).toBeCloseTo(3, 6);
+
+    // An L of two perpendicular quads is not planar.
+    const l = new Float32Array([...wall, 0, 0, 0, 0, 0, 1, 0, 2.7, 1, 0, 0, 0, 0, 2.7, 1, 0, 2.7, 0]);
+    expect(analyzeLightmapSurface(l).planar).toBe(false);
+    expect(analyzeLightmapSurface(new Float32Array(0)).planar).toBe(false);
+  });
+
+  it('S7-06b per-input texelsPerMetre: classes keep their densities, and keep their ratio when scaled down', () => {
+    const inputs = [
+      { key: 'room', widthM: 4, heightM: 2.5, texelsPerMetre: 56 },
+      { key: 'hidden', widthM: 4, heightM: 2.5, texelsPerMetre: 6 },
+    ];
+    const plan = planLightmapAtlas(inputs, { maxResolution: 1024, targetTexelsPerMetre: 56 });
+    const room = plan.charts.find((c) => c.key === 'room')!;
+    const hidden = plan.charts.find((c) => c.key === 'hidden')!;
+    expect(room.pw).toBe(224);
+    expect(hidden.pw).toBe(24);
+    expect(plan.width).toBe(256);
+
+    // Force overflow at 256: both scale by the same factor.
+    const big = planLightmapAtlas(
+      [
+        { key: 'room', widthM: 10, heightM: 10, texelsPerMetre: 56 },
+        { key: 'hidden', widthM: 10, heightM: 10, texelsPerMetre: 14 },
+      ],
+      { maxResolution: 256, targetTexelsPerMetre: 56 },
+    );
+    const r = big.charts.find((c) => c.key === 'room')!;
+    const h = big.charts.find((c) => c.key === 'hidden')!;
+    expect(big.width).toBe(256);
+    expect(r.pw / h.pw).toBeCloseTo(4, 0);
+    expect(big.texelsPerMetre).toBeLessThan(56);
+  });
 });
+

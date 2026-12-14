@@ -1,7 +1,7 @@
 /**
  * S7-03 (Işık-3) + S7-05 (Işık-5): Deterministic, DOM/WebGPU-free UV2 lightmap atlas planner.
- * Shared between `apps/web` (WebGPU baker + WebGL walkthrough) and `apps/mobile` (iPhone walkthrough)
- * so both platforms generate byte-identical `uv1` lightmap coordinates for room shells and placed items.
+ * Shared by the WebGPU baker and the WebGL walkthrough binder (`apps/web`, desktop and the phone WebView) so both generate
+ * byte-identical `uv1` lightmap coordinates for room shells and placed items.
  */
 
 export interface AtlasChartInput {
@@ -10,6 +10,8 @@ export interface AtlasChartInput {
   /** Physical width and height in metres (used to allocate proportional texels). */
   widthM: number;
   heightM: number;
+  /** S7-06b: this chart's own texel density (defaults to the plan's `targetTexelsPerMetre`); scaled together on overflow. */
+  texelsPerMetre?: number;
 }
 
 export interface PackedAtlasChart {
@@ -36,6 +38,12 @@ export interface LightmapAtlasPlan {
 
 export const DEFAULT_SHELL_TEXELS_PER_METRE = 28;
 export const DEFAULT_ITEMS_TEXELS_PER_METRE = 10;
+/** S7-06b: room-facing shell surfaces (floor, inner walls, ceiling, reveals, baseboards). */
+export const SHELL_ROOM_TEXELS_PER_METRE = 56;
+/** S7-06b: shell surfaces never seen from inside the room (outer walls, caps, slab bottoms and edges, roof rims). */
+export const SHELL_HIDDEN_TEXELS_PER_METRE = 6;
+/** S7-06c: placed items (unwrapped charts). */
+export const ITEMS_TEXELS_PER_METRE = 36;
 export const DEFAULT_GUTTER_PX = 2;
 export const MIN_CHART_PX = 8;
 
@@ -111,17 +119,23 @@ export function planLightmapAtlas(
   }
 
   const sortedInputs = [...inputs].sort((a, b) => a.key.localeCompare(b.key));
+  const target = options.targetTexelsPerMetre;
+  // S7-06b: every input keeps its own density (`texelsPerMetre`, default `target`); on overflow one factor scales them all,
+  // so the classes keep their ratio. `tpm` below is the density of an input at the default (`target`) rate.
   const makeBoxes = (tpm: number): RawBox[] =>
     sortedInputs
-      .map((item) => ({
-        key: item.key,
-        w: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.widthM) * tpm))),
-        h: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.heightM) * tpm))),
-      }))
+      .map((item) => {
+        const own = (item.texelsPerMetre ?? target) * (tpm / target);
+        return {
+          key: item.key,
+          w: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.widthM) * own))),
+          h: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.heightM) * own))),
+        };
+      })
       .sort((a, b) => b.h - a.h || b.w - a.w || a.key.localeCompare(b.key));
 
   // Try fitting at target density in the smallest power-of-two size <= maxRes first.
-  const targetBoxes = makeBoxes(options.targetTexelsPerMetre);
+  const targetBoxes = makeBoxes(target);
   for (let size = 256; size <= maxRes; size *= 2) {
     const packed = tryShelfPack(targetBoxes, size, size, gutterPx);
     if (packed) {
@@ -353,4 +367,98 @@ export function generatePlanarUv1(
   }
 
   return uv1;
+}
+
+export interface LightmapSurfaceAnalysis {
+  /** True when every non-degenerate face normal is within `PLANAR_COS` of the area-weighted mean normal. */
+  planar: boolean;
+  /** Deterministic in-plane axes (see `planeAxes` in `lightmapUnwrap.ts`), valid when `planar`. */
+  axisU: [number, number, number];
+  axisV: [number, number, number];
+  /** Extents along the axes in metres. */
+  spanU: number;
+  spanV: number;
+  /** Total triangle area in m². */
+  area: number;
+}
+
+/** S7-06b: faces this close to the mean normal count as one plane (≈ 2.6°). Decisions use only IEEE-exact operations
+ * (+ − × ÷ sqrt), so the baker and a binder on another engine agree. */
+export const PLANAR_COS = 0.999;
+
+const round6 = (v: number): number => Math.round(v * 1e6) / 1e6 || 0;
+
+/**
+ * S7-06b: is a (world-space, non-indexed) shell mesh one plane, and on which axes? Planar shell meshes get a single planar
+ * chart (`generatePlanarUv1`) instead of the 3 × 2 box grid, which used one tile = 1/6 of the chart for a flat wall.
+ */
+export function analyzeLightmapSurface(positions: ArrayLike<number>): LightmapSurfaceAnalysis {
+  const triCount = Math.floor(positions.length / 9);
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let area = 0;
+  const normals: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 9;
+    const e1x = positions[o + 3]! - positions[o]!;
+    const e1y = positions[o + 4]! - positions[o + 1]!;
+    const e1z = positions[o + 5]! - positions[o + 2]!;
+    const e2x = positions[o + 6]! - positions[o]!;
+    const e2y = positions[o + 7]! - positions[o + 1]!;
+    const e2z = positions[o + 8]! - positions[o + 2]!;
+    const cx = e1y * e2z - e1z * e2y;
+    const cy = e1z * e2x - e1x * e2z;
+    const cz = e1x * e2y - e1y * e2x;
+    const len = Math.sqrt(cx * cx + cy * cy + cz * cz);
+    if (len < 2e-12) continue;
+    area += len / 2;
+    sx += cx;
+    sy += cy;
+    sz += cz;
+    normals.push(cx / len, cy / len, cz / len);
+  }
+  const ml = Math.sqrt(sx * sx + sy * sy + sz * sz);
+  const none: LightmapSurfaceAnalysis = { planar: false, axisU: [1, 0, 0], axisV: [0, 1, 0], spanU: 0, spanV: 0, area };
+  if (!(ml > 0) || normals.length === 0) return none;
+  const n: [number, number, number] = [sx / ml, sy / ml, sz / ml];
+  for (let i = 0; i < normals.length; i += 3) {
+    if (normals[i]! * n[0] + normals[i + 1]! * n[1] + normals[i + 2]! * n[2] < PLANAR_COS) return none;
+  }
+  // Axes snapped to a 1e-6 grid after normalising (same rule as the item unwrapper's `planeAxes`).
+  const ref: [number, number, number] = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [0, 0, -1];
+  const d = ref[0] * n[0] + ref[1] * n[1] + ref[2] * n[2];
+  let vx = ref[0] - d * n[0];
+  let vy = ref[1] - d * n[1];
+  let vz = ref[2] - d * n[2];
+  const vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+  vx /= vl;
+  vy /= vl;
+  vz /= vl;
+  let ux = vy * n[2] - vz * n[1];
+  let uy = vz * n[0] - vx * n[2];
+  let uz = vx * n[1] - vy * n[0];
+  const ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+  ux /= ul;
+  uy /= ul;
+  uz /= ul;
+  const axisU: [number, number, number] = [round6(ux), round6(uy), round6(uz)];
+  const axisV: [number, number, number] = [round6(vx), round6(vy), round6(vz)];
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  const vertexCount = triCount * 3;
+  for (let i = 0; i < vertexCount; i++) {
+    const x = positions[i * 3]!;
+    const y = positions[i * 3 + 1]!;
+    const z = positions[i * 3 + 2]!;
+    const u = x * axisU[0] + y * axisU[1] + z * axisU[2];
+    const v = x * axisV[0] + y * axisV[1] + z * axisV[2];
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  return { planar: true, axisU, axisV, spanU: maxU - minU, spanV: maxV - minV, area };
 }

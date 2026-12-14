@@ -347,11 +347,12 @@ export class DesignBakesService {
         details: { maxResolution },
       });
     }
-    const maxItemRes = Math.min(1024, Math.max(256, Math.floor(maxResolution / 2)));
+    // S7-06c: the item atlas holds unwrapped charts at 36 tpm and may be larger than a (now tighter) shell atlas: capped
+    // by the plan alone (at most 1024), no longer by `resolution` or half the plan limit.
+    const maxItemRes = Math.min(1024, Math.max(256, maxResolution));
     if (
       typeof itemResolution !== 'number' ||
       !ALLOWED_ITEM_RESOLUTIONS.has(itemResolution) ||
-      itemResolution > resolution ||
       itemResolution > maxItemRes
     ) {
       throw new BadRequestException({ code: 'BAKE_META_INVALID', field: 'itemResolution', message: 'Invalid itemResolution.' });
