@@ -9178,7 +9178,23 @@
       "dxf": "Download DXF",
       "areaTable": "Area table",
       "csv": "Download CSV",
-      "subtotal": "subtotal"
+      "subtotal": "subtotal",
+      "format": "Format",
+      "formatDxf": "DXF (CAD drawing, one file per level)",
+      "formatPdf": "PDF sheet (to scale, one page per level)",
+      "sheetKind": "Sheet",
+      "sheetFurniture": "Furniture plan",
+      "sheetSurvey": "Survey plan",
+      "paper": "Paper",
+      "scale": "Scale",
+      "project": "Project",
+      "client": "Client",
+      "drawnBy": "Drawn by",
+      "revision": "Revision",
+      "titleHint": "Written in the title block, not saved.",
+      "printHint": "The scale is only right when printed at 100 % / actual size; turn off \"fit to page\" when printing.",
+      "pdf": "Download PDF",
+      "doesNotFit": "{{level}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available). Choose 1/100 or A3."
     },
     "areaNet": "{{area}} m² · net area from scan",
     "renameHome": "Rename home",
@@ -10661,7 +10677,7 @@
     "furniturePlan": {
       "button": "Furniture plan",
       "title": "Export the furniture plan",
-      "hint": "The products of this design are drawn from above as their outer box, numbered, with a legend (DXF)."
+      "hint": "The products of this design are drawn from above as their outer box, numbered, with a legend (DXF or PDF sheet)."
     }
   },
   "assistant": {

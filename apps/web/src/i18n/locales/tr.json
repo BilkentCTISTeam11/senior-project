@@ -9170,7 +9170,23 @@
       "dxf": "DXF indir",
       "areaTable": "Alan tablosu",
       "csv": "CSV indir",
-      "subtotal": "ara toplam"
+      "subtotal": "ara toplam",
+      "format": "Biçim",
+      "formatDxf": "DXF (CAD çizimi, her kat ayrı dosya)",
+      "formatPdf": "PDF pafta (ölçekli, her kat bir sayfa)",
+      "sheetKind": "Pafta",
+      "sheetFurniture": "Mobilya planı",
+      "sheetSurvey": "Rölöve planı",
+      "paper": "Kâğıt",
+      "scale": "Ölçek",
+      "project": "Proje",
+      "client": "Müşteri",
+      "drawnBy": "Çizen",
+      "revision": "Revizyon",
+      "titleHint": "Antete yazılır, kaydedilmez.",
+      "printHint": "Ölçek yalnızca %100 / gerçek boyut baskıda doğrudur; yazdırırken \"sayfaya sığdır\"ı kapatın.",
+      "pdf": "PDF indir",
+      "doesNotFit": "{{level}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var). 1/100 ya da A3 seçin."
     },
     "areaNet": "{{area}} m² · taramadan net alan",
     "renameHome": "Evi yeniden adlandır",
@@ -10653,7 +10669,7 @@
     "furniturePlan": {
       "button": "Mobilya planı",
       "title": "Mobilya planını dışa aktar",
-      "hint": "Bu tasarımdaki ürünler üstten dış ölçü kutusuyla, numaralı ve lejantlı çizilir (DXF)."
+      "hint": "Bu tasarımdaki ürünler üstten dış ölçü kutusuyla, numaralı ve lejantlı çizilir (DXF ya da PDF pafta)."
     }
   },
   "assistant": {

@@ -26,6 +26,18 @@ The web app bundles the variable display font Bricolage Grotesque (`apps/web/src
   the **SIL Open Font License, Version 1.1** (http://scripts.sil.org/OFL; https://openfontlicense.org). The font files are served unmodified
   as packaged by Fontsource. The licence text is the `LICENSE` file of the npm package and must accompany any redistribution of the font.
 
+## Plan sheet PDF font and writer (PRO-V1-4)
+
+The web app's PDF plan sheet (`apps/web/src/rooms/planPdf.ts`) embeds a subset of Liberation Sans Regular in each PDF it writes. The font file is
+loaded only when a PDF is exported.
+
+- **Liberation Sans Regular 2.1** (`apps/web/src/assets/fonts/LiberationSans-Regular.ttf`, unmodified, from Debian `fonts-liberation` 1:2.1.5):
+  Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine; Copyright (c) 2012 Red Hat, Inc. with Reserved
+  Font Name Liberation. Licensed under the **SIL Open Font License, Version 1.1**; the licence text is `apps/web/src/assets/fonts/LICENSE-LiberationSans.txt`
+  and must accompany any redistribution of the font. It is Arial-metric, which the plan's text clipping (`planTextMetrics`) relies on.
+- **pdf-lib** 1.17.1: MIT licence, Copyright (c) 2019 Andrew Dillon (npm package).
+- **@pdf-lib/fontkit** 1.1.1: MIT licence (npm package; pdf-lib's fork of fontkit by Devon Govett).
+
 ## Landing site fonts (LP-01)
 
 The public landing pages (`apps/landing`) bundle Bricolage Grotesque (as above) and the variable text font Inter through the npm package
