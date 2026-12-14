@@ -201,6 +201,7 @@ Verified by the reviewer:
   - The component is named `<BakedCamera />` (not `WalkthroughCamera`), in `three/BakedCamera.tsx`.
   - The baked snapshot in Render copies the live canvas, so it now always uses the Render-like camera while a bake is applied.
 - **3d: white balance is baked into the lightmap** (§6, §9 item 12).
-- **Decided 2026-12-14 (owner accepted the recommended defaults):**
-  - 3b: Render's automatic exposure is unchanged. The baked view keeps the bake's partial night adaptation.
-  - 3e: the headroom stays H = 8; revisit on a real bake after deploy.
+- **2026-12-14 update:**
+  - 3b: owner direction: night brightness follows the fixtures' light (no auto-brightening towards day). The law for Render
+    and the bake is being agreed (see S7-07 plan); until then the code is unchanged.
+  - 3e: still open; the default H = 8 stays.

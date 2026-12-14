@@ -55,11 +55,13 @@ quality (step 5). Reflections stay approximate while moving.
   patches (e.g. box-projected env maps) are allowed.
 - **Decision 2, approved:** step 5 ("sharpen when still") is in scope. Order stays 0 → 1 → 2 → 3, then measure, then 5.
 - **Decisions 3a/3c/3d:** see S7-07a §10.
-- **3b (owner, 2026-12-14): Render's automatic exposure is unchanged.** The baked walkthrough keeps the bake's partial night
-  adaptation, so a night walkthrough reads darker than the night Render. Render's night images stay bright and legible.
-- **3e (owner, 2026-12-14): the headroom stays H = 8.** To be looked at again on a real bake after deploy; raising it (12–16)
-  needs a re-bake and costs precision in the darks.
-- **Small rooms and the probe (owner, 2026-12-14): accepted.** A room whose shell fits a 256/512 atlas gets P = 64 or no
+- **3b (owner, 2026-12-14, superseding the earlier "Render unchanged" entry): night brightness follows the lights.** At
+  night the image must follow how much light the fixtures give, not be auto-brightened towards the day level. Today Render
+  fully normalises the night (`autoExposure`), and the bake only lets the night vary between 50 % and 100 % of the day level
+  (`NIGHT_ADAPTATION = 0.7`, `NIGHT_MIN_SHARE = 0.5`, capped at 1 above 150 lux). The exact law (fixed night exposure vs. a
+  mild compression) is being agreed with the owner before any change.
+- **3e: still open; the default H = 8 stays until the owner answers.**
+- **Small rooms and the probe (owner, 2026-12-14): stays as it is.** A room whose shell fits a 256/512 atlas gets P = 64 or no
   probe, because the atlas never grows for the probe (S7-07b §10).
 
 ## Owner decisions (original list)
