@@ -58,7 +58,7 @@ import {
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
 import { partWidths, taperDeltas } from './agent-taper';
-import { colourDemandOf, colourDemandsOf, colourDemandsText, colourFailures, colourPins, glbMaterialColours, mergeDemands, textureRequestMaterials, type ColourDemand, type ColourPin } from './agent-colour';
+import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
 import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
@@ -246,6 +246,12 @@ export interface DetailedWork {
   gates?: GateState;
   /** OC-21 B (`sc-3`): the exact colours read from the vendor's words at PREPARE (`colourDemandsOf`); held at finish and set at FINISH. */
   colours?: ColourDemand[];
+  /**
+   * OC-25 (`sc-3`, revisions): the parts whose earlier exact colour a revision sentence released (lighter, darker, another
+   * colour or finish): earlier revisions' releases and this round's (`baseN` the round's base). Their demands are not in
+   * `colours`, so neither the gate nor FINISH holds them; this round's are held to differ instead (`colourShiftFailures`).
+   */
+  colourReleases?: ColourRelease[];
   noToolTurns: number;
   cutOffs: number;
   transients: number;
@@ -347,6 +353,10 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   if (Array.isArray(value.colours)) {
     const colours = value.colours.map(colourDemandOf).filter((demand): demand is ColourDemand => demand !== null).slice(0, 4);
     if (colours.length > 0) work.colours = colours;
+  }
+  if (Array.isArray(value.colourReleases)) {
+    const releases = value.colourReleases.map(colourReleaseOf).filter((release): release is ColourRelease => release !== null).slice(0, COLOUR_RELEASES_MAX);
+    if (releases.length > 0) work.colourReleases = releases;
   }
   if (value.revision !== undefined && value.revision !== null) {
     // A revision round whose base does not read is not guessed at: run as a first round, it would drop the drift check.
@@ -641,7 +651,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   /** The round's first message as transcript seq 0, after the set and the consent once more; then the round's state and its next step. */
   private async open(
-    run: ClaimedRun, claim: C, input: { photos: number[]; shas: string[]; size: DetailedWork['size']; content: StoredUserBlock[]; tier: AgentTierName | null; revision?: RevisionWork; colours?: ColourDemand[] },
+    run: ClaimedRun, claim: C, input: { photos: number[]; shas: string[]; size: DetailedWork['size']; content: StoredUserBlock[]; tier: AgentTierName | null; revision?: RevisionWork; colours?: ColourDemand[]; colourReleases?: ColourRelease[] },
   ): Promise<AgentStepResult> {
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content: input.content }] };
     const ended = await this.host.setStillHolds(run, claim);
@@ -652,6 +662,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       engine: 'DETAILED', photoPlan: { photos: input.photos, edge: AGENT_OVERVIEW_EDGE, shas: input.shas }, roundStartedAt: run.claimedAt.toISOString(), size: input.size, tier: input.tier,
       seq: 0, transcriptSha: written.sha256, after: written.after, builds: 0, lastBuilt: null, lastPassing: null, checksUsed: 0, noToolTurns: 0, cutOffs: 0, transients: 0, promptTokens: 0,
       calls: [], buildLog: [], ...(input.revision ? { revision: input.revision } : {}), ...(input.colours && input.colours.length > 0 ? { colours: input.colours } : {}),
+      ...(input.colourReleases && input.colourReleases.length > 0 ? { colourReleases: input.colourReleases } : {}),
     };
     // A first round is classified; a revision has its base's tier and goes to the agent at once (spec §5.6).
     return this.advance(run, input.revision ? 'AGENT' : 'CLASSIFY', work);
@@ -729,9 +740,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const evidence = evidenceOf(draft.evidence);
     // OC-21 B (`sc-3`): the exact colours of the product, the run's hint and the sentence (the sentence's outweigh the others).
     const hint = sc3(run) ? run.materialHint ?? null : null;
-    // The base's own demands first (FINISH may have set a colour its program does not write), then the words, the sentence last.
+    // OC-25: newest words win. The product's and the hint's words; over them the base's own demands (FINISH may have set a
+    // colour its program does not write; earlier revisions' sentences included), without a part an earlier revision released;
+    // over that this sentence: its hexes, then its colour changes (lighter, darker, another colour or finish), which release the
+    // part's demand so that neither the gate nor FINISH puts the earlier colour back.
     const inherited = Array.isArray(report.colours) ? report.colours.map(colourDemandOf).filter((demand): demand is ColourDemand => demand !== null) : [];
-    const colours = sc3(run) ? mergeDemands(inherited, colourDemandsOf([{ text: claim.product.name, source: 'product' }, { text: claim.product.category, source: 'product' }, { text: hint, source: 'hint' }, { text: request, source: 'request' }])) : [];
+    const releasedBefore = Array.isArray(report.colourReleased) ? report.colourReleased.map(colourReleaseOf).filter((release): release is ColourRelease => release !== null) : [];
+    const palette = sc3(run) ? revisionColours({
+      words: colourDemandsOf([{ text: claim.product.name, source: 'product' }, { text: claim.product.category, source: 'product' }, { text: hint, source: 'hint' }]),
+      inherited, released: releasedBefore, request, baseN: base.n,
+    }) : { demands: [], released: [], changes: [] };
+    const colours = palette.demands;
+    const carried = palette.released.filter((release) => !palette.changes.includes(release));
+    const colourText = [colours.length > 0 ? colourDemandsText(colours) : null, carried.length > 0 ? colourReleasedText(carried) : null, palette.changes.length > 0 ? colourChangesText(palette.changes) : null]
+      .filter((text) => text !== null).join('\n');
     // OC-22 (`sc-3`): a sentence that asks for geometric precision runs this round on Opus high; the base's mirrored parts stay held.
     const precision = sc3(run) ? geometryPrecisionWords(request) : [];
     // A base part whose own check failed (its gate was bypassed) is not held again: the vendor accepted it as it is.
@@ -742,7 +764,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       product: { name: claim.product.name, category: claim.product.category, ...size }, baseN: base.n, previousSize: sizeChanged ? before : null, previews, language, source,
       parts: drift.parts, summary: typeof draft.summary === 'string' ? draft.summary : '',
       swatches: swatches.map((swatch) => ({ material: swatch.material, photo: swatch.photo, x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1, width_mm: swatch.widthMm })),
-      evidence, request, sc2: sc2(run), ...(sc3(run) ? { hint, colours: colours.length > 0 ? colourDemandsText(colours) : null } : {}),
+      evidence, request, sc2: sc2(run), ...(sc3(run) ? { hint, colours: colourText.length > 0 ? colourText : null } : {}),
     });
     for (const text of texts) content.push({ type: 'text', text });
     // OC-21c (`sc-3`): the materials this revision holds to the swatch size rule.
@@ -755,7 +777,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         baseVersionId: base.id, baseN: base.n, authorId: row.createdById, drift, swatches, ...(held.length > 0 ? { held } : {}), ...(precision.length > 0 ? { precision } : {}),
         ...(symmetric.length > 0 ? { symmetric } : {}),
       },
-      colours,
+      colours, colourReleases: palette.released,
     });
   }
 
@@ -1043,7 +1065,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // OC-21 A4: the build is the table's heights times one factor. OC-21 B: the vendor's exact colours.
             const k = firstRound && gates.table ? stretchAgainstTable(gates.table.parts, build.report) : null;
             if (k !== null && refuse('stretch')) lines.push(GATE_TEXT.stretchTable(k));
-            const wrong = work.colours && work.colours.length > 0 ? colourFailures(work.colours, build.report, glbMaterialColours(build.glb)) : [];
+            const changes = this.colourChanges(work);
+            const wrong = (work.colours && work.colours.length > 0) || changes.length > 0
+              ? [...colourFailures(work.colours ?? [], build.report, glbMaterialColours(build.glb)), ...colourShiftFailures(changes, build.report, glbMaterialColours(build.glb))] : [];
             if (wrong.length > 0 && refuse('colour')) lines.push(GATE_TEXT.colour(wrong));
             // OC-22: the parts built from one mirrored half (the table's symmetric profiles; a revision's named and inherited ones).
             const declared = firstRound ? [] : symmetricOf(major.input);
@@ -1636,7 +1660,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-21 B: the vendor's exact colours are set on their materials whatever the agent wrote (the finish gate is bounded; a forced finish skips it).
     const pins: ColourPin[] = sc3(run) && work.colours && work.colours.length > 0 ? colourPins(work.colours, report) : [];
     // OC-21c (`sc-3`): a texture under its photo's minimum edge is recorded (`lowResolution`); it is applied all the same.
-    const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches, pins, sc3(run) ? this.photoSizes(claim, work) : null);
+    // OC-25: a released metal part keeps the agent's colour and, as a pinned metal, takes no swatch and no clearcoat.
+    const releasedMetals = sc3(run) ? [...new Set((work.colourReleases ?? []).flatMap((release) => (release.part !== null && (release.metal ?? release.fromMetal) !== null ? partMaterials(release.part, report) : [])))] : [];
+    const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches, pins, sc3(run) ? this.photoSizes(claim, work) : null, releasedMetals);
     if (!('glb' in finished)) return finished.outcome;
     const { glb, report: finishReport } = finished;
     if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
@@ -1684,6 +1710,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           colours: (work.colours ?? []).map((demand) => ({ hex: demand.hex, part: demand.part, metal: demand.metal, source: demand.source })),
           pinned: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts], hex: pin.hex, applied: finishReport.pinned?.includes(pin.material) === true })),
           pinSplit: [...(finishReport.split ?? [])],
+          // OC-25: every release that holds (a later revision reads it back), and which colour each colour-bearing part got and why.
+          colourReleased: (work.colourReleases ?? []).map((release) => ({ ...release })),
+          colourDecisions: this.colourDecisions(work, pins, finishReport.pinned ?? [], report, glbMaterialColours(glb)),
           // OC-22: the parts held to the mirror check (a later revision holds them too), as measured on the chosen build, and
           // a precision revision's model (the tier stays the classified one: a later revision reads `draft.tier`).
           symmetric: mirroredParts,
@@ -1726,6 +1755,32 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * OC-22: the parts held to the mirror check: a first round's symmetric profiles; in a revision, the parts its finish named
    * and the base's mirrored parts (always: a profile reshaped inside the same box is not a drift; they were mirrored before).
    */
+  /** OC-25: this round's colour releases (those whose base is the round's own); none in a first round. */
+  private colourChanges(work: DetailedWork): ColourRelease[] {
+    const baseN = work.revision?.baseN;
+    return baseN === undefined ? [] : (work.colourReleases ?? []).filter((release) => release.baseN === baseN);
+  }
+
+  /**
+   * OC-25: which colour each part the vendor spoke of got, and why, as the build report keeps it (closed shapes): a pinned
+   * exact colour (`PRODUCT`, `HINT` or `REQUEST`, with whether FINISH set it), and a released one (`REQUEST_LIGHTER`, …) with the
+   * colour that no longer holds, the colour the agent gave the part's materials on the finished model, and whether it changed.
+   */
+  private colourDecisions(work: DetailedWork, pins: readonly ColourPin[], applied: readonly string[], report: PhotoModelSculptReport, materials: ReturnType<typeof glbMaterialColours>): unknown[] {
+    const pinned = (work.colours ?? []).filter((demand) => demand.part !== null).map((demand) => ({
+      part: demand.part, why: demand.source === 'request' ? 'REQUEST' : demand.source === 'hint' ? 'HINT' : 'PRODUCT', hex: demand.hex, metal: demand.metal,
+      applied: pins.some((pin) => pin.hex === demand.hex && applied.includes(pin.material)),
+    }));
+    const released = this.colourChanges(work).map((release) => {
+      const used = partColours(release.part, report, materials);
+      return {
+        part: release.part, why: `REQUEST_${release.shift}`, previous: release.from, metal: release.metal, used,
+        met: colourShiftFailures([release], report, materials).length === 0,
+      };
+    });
+    return [...pinned, ...released];
+  }
+
   private symmetricNames(work: DetailedWork, gates: GateState): string[] {
     if (!work.revision) return tableSymmetricParts(gates.table);
     return [...new Set([...(gates.symmetric ?? []), ...(work.revision.symmetric ?? [])])].slice(0, 16);
@@ -1934,7 +1989,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * (as `zoom` reads them), read after the set and the consent are held once more. A finish that fails or times out keeps
    * the build's own GLB (the version is still the passing build), with the reason in the report; a shutdown ends the step.
    */
-  private async finishGlb(run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[], pins: readonly ColourPin[] = [], minEdgeSizes: readonly PhotoSize[] | null = null): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
+  private async finishGlb(run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[], pins: readonly ColourPin[] = [], minEdgeSizes: readonly PhotoSize[] | null = null, metals: readonly string[] = []): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
     let frames: Buffer[] = [];
     if (swatches.length > 0) {
       if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
@@ -1953,6 +2008,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         ...(minEdgeSizes && swatchMinimums(minEdgeSizes[swatch.photo]) ? { minEdge: swatchMinimums(minEdgeSizes[swatch.photo])!.edge } : {}),
       })),
       ...(pins.length > 0 ? { pins: pins.map((pin) => ({ ...pin, linear: [...pin.linear] as [number, number, number] })) } : {}),
+      ...(metals.length > 0 ? { metals: [...metals] } : {}),
     };
     try {
       return await this.host.finishGlb(input);

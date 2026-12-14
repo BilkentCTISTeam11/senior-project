@@ -57,6 +57,18 @@ describe('PhotoSetRunGuard', () => {
     }
   });
 
+  it('OC-25 (F1): refusesPhotos answers 409 PHOTO_MODEL_ENGINE_NO_APPEND for a live DETAILED run only; nothing else is asked', async () => {
+    for (const status of ['READY', 'RUNNING'] as const) {
+      const t = setup({ id: 'run-1', status, engine: 'DETAILED' });
+      await expect(t.guard.refusesPhotos(tx, set)).rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_ENGINE_NO_APPEND' } });
+      expect(t.runs.liveRunOfEvidenceUnscoped).toHaveBeenCalledWith('e', tx);
+      expect(t.runs.hasAssetInReview).not.toHaveBeenCalled();
+    }
+    for (const run of [{ id: 'run-1', status: 'RUNNING' as const, engine: 'FAST' as const }, { id: 'run-1', status: 'READY' as const }, null]) {
+      await expect(setup(run).guard.refusesPhotos(tx, set)).resolves.toBeUndefined();
+    }
+  });
+
   it('a set no run uses may be replaced and may grow; nothing is cancelled or queued', async () => {
     const t = setup(null);
     await t.guard.mayReplace(tx, set);

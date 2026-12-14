@@ -764,7 +764,7 @@ describe('OC-17 part A2 review: the size the round was started with, and the rev
 });
 
 /** Part A4: a real GLB (buffers, not only bounds) of the test box: a walnut top the colour of photo 1, glossy steel legs. */
-async function realTableGlb(walnutRgb: [number, number, number] = [0xb0, 0xa0, 0x90]): Promise<Buffer> {
+async function realTableGlb(walnutRgb: [number, number, number] = [0xb0, 0xa0, 0x90], steelRgb: [number, number, number] | null = null): Promise<Buffer> {
   const lin = (v: number) => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const doc = new Document();
   const buffer = doc.createBuffer();
@@ -777,7 +777,7 @@ async function realTableGlb(walnutRgb: [number, number, number] = [0xb0, 0xa0, 0
     scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
   };
   const walnut = doc.createMaterial('walnut').setBaseColorFactor([lin(walnutRgb[0]), lin(walnutRgb[1]), lin(walnutRgb[2]), 1]).setRoughnessFactor(0.5);
-  const steel = doc.createMaterial('steel').setBaseColorFactor([0.3, 0.3, 0.3, 1]).setRoughnessFactor(0.08).setMetallicFactor(1);
+  const steel = doc.createMaterial('steel').setBaseColorFactor(steelRgb ? [lin(steelRgb[0]), lin(steelRgb[1]), lin(steelRgb[2]), 1] : [0.3, 0.3, 0.3, 1]).setRoughnessFactor(0.08).setMetallicFactor(1);
   box('top', walnut, [-0.4, 0.45, -0.15], [0.4, 0.5, 0.15]);
   box('legs', steel, [-0.35, 0, -0.1], [0.35, 0.45, 0.1]);
   return Buffer.from(await new NodeIO().writeBinary(doc));
@@ -2036,6 +2036,99 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     const third = (t.ai.converseCalls[at3]!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
     expect(third).toContain('- legs: #CDB696 (champagne, metallic)');
     expect(t.store.versions[2]!.input.buildReport).toMatchObject({ pinned: [{ material: 'steel', hex: '#CDB696', applied: true }] });
+  });
+
+  describe('OC-25 (F2): a revision\'s colour request outweighs the hint\'s pinned colour', () => {
+    const HINT = 'Tabla ceviz; ayaklar şampanya altını #CDB696';
+    const LIGHTER = 'Tabla biraz daha ince olsun, yaklaşık 12 mm; ayakların rengi biraz daha açık şampanya olsun.';
+    const legs = (changed: string[] = []) => [toolUse('finish', { ...FINISH, changed })] as ConverseStep;
+    const openingOf = (call: AiConverseRequest) => (call.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
+    /** Round 1 with the hint: refused twice at finish (steel is grey), then FINISH pins #CDB696 on the legs' steel. */
+    async function hinted(more: ConverseStep[]) {
+      const t = setup([...measured(), [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)], [toolUse('finish', FINISH3)], [toolUse('finish', FINISH3)], ...more], SC3);
+      t.store.materialHint = HINT;
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ pinned: [{ material: 'steel', hex: '#CDB696', applied: true }] });
+      return t;
+    }
+    const steelMaterialOf = async (t: ReturnType<typeof setup>, n: number) => {
+      const stored = [...t.storage.builds.entries()].find(([key]) => key.endsWith(`/${n}`))![1];
+      const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(stored);
+      return doc.getRoot().listMaterials().find((material) => material.getName() === 'steel')!;
+    };
+    const steelOf = async (t: ReturnType<typeof setup>, n: number) => (await steelMaterialOf(t, n)).getBaseColorFactor().slice(0, 3);
+    const lin = (v: number) => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+
+    it('the end-to-end sentence after hint #CDB696: the agent is told, the agent\'s lighter colour stays (FINISH pins nothing on the legs), the report says why; a later revision does not pin the hint again', async () => {
+      const t = await hinted([[BUILD()], legs(), [BUILD()], legs()]);
+      const lighter = await realTableGlb(undefined, [0xe4, 0xd6, 0xc0]);
+      const at = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: LIGHTER, photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, lighter);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const opening = openingOf(t.ai.converseCalls[at]!);
+      expect(opening).not.toContain('- legs: #CDB696');
+      expect(opening).toContain('Colour changes the vendor asks for in this revision');
+      expect(opening).toContain('- legs: a lighter shade than #CDB696 (champagne), champagne, metallic');
+      const v2 = t.store.versions[1]!.input.buildReport;
+      expect(v2).toMatchObject({
+        colours: [], pinned: [],
+        colourReleased: [{ part: 'legs', shift: 'LIGHTER', from: '#CDB696', fromMetal: 'champagne', metal: 'champagne', baseN: 1 }],
+        colourDecisions: [{ part: 'legs', why: 'REQUEST_LIGHTER', previous: '#CDB696', metal: 'champagne', used: [{ material: 'steel', hex: '#E4D6C0' }], met: true }],
+      });
+      expect(v2.gates).toMatchObject({ refusals: {} });
+      (await steelOf(t, 2)).forEach((value, i) => expect(value).toBeCloseTo(lin([0xe4, 0xd6, 0xc0][i]!), 3));
+      // The released metal is finished as a pinned one would be: no clearcoat, no texture, its metallic and roughness as built.
+      const steel = await steelMaterialOf(t, 2);
+      expect(steel.getExtension<Clearcoat>('KHR_materials_clearcoat')).toBeNull();
+      expect(steel.getBaseColorTexture()).toBeNull();
+      expect([steel.getMetallicFactor(), steel.getRoughnessFactor()]).toEqual([1, 0.08]);
+      // Revision 2 (the apron): the hint is read again, but the released part stays released: no pin, no "- legs: #CDB696".
+      const at3 = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[1]!.id, points: [{ text: 'Tablanın altındaki dalgalı etek biraz daha yüksek olsun, yaklaşık 70 mm.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, lighter);
+      expect(t.store.versions).toHaveLength(3);
+      const third = openingOf(t.ai.converseCalls[at3]!);
+      expect(third).not.toContain('#CDB696 (champagne, metallic)');
+      expect(third).not.toContain('Colour changes the vendor asks for');
+      expect(third).toContain('Exact colours an earlier revision released');
+      expect(third).toContain('- legs: #CDB696 no longer holds; keep the colour the program writes');
+      expect(t.store.versions[2]!.input.buildReport).toMatchObject({ pinned: [], colourReleased: [{ part: 'legs', baseN: 1 }], colourDecisions: [] });
+      (await steelOf(t, 3)).forEach((value, i) => expect(value).toBeCloseTo(lin([0xe4, 0xd6, 0xc0][i]!), 3));
+    });
+
+    it('an agent that leaves the colour as it was is refused at finish (bounded); FINISH still does not re-apply the hint, and the report says the request was not met', async () => {
+      const t = await hinted([[BUILD()], legs(), legs(), legs()]);
+      const at = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: LIGHTER, photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const refused = t.ai.converseCalls.slice(at + 2, at + 4).map((call) => resultText(call));
+      for (const text of refused) expect(text).toContain('the vendor asked the legs for a lighter shade than #CDB696 (champagne, metallic): material steel is not');
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({
+        gates: { refusals: { colour: 2 }, bypassed: { colour: 1 } }, pinned: [],
+        colourDecisions: [{ part: 'legs', why: 'REQUEST_LIGHTER', previous: '#CDB696', met: false }],
+      });
+      // The build's own grey, not the hint's champagne.
+      (await steelOf(t, 2)).forEach((value) => expect(value).toBeCloseTo(0.3, 3));
+    });
+
+    it('a hex in the sentence is pinned over the hint, and a later revision keeps it (the hint does not win back)', async () => {
+      const t = await hinted([[BUILD()], legs(), legs(), legs(), [BUILD()], legs(), legs(), legs()]);
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'ayakların rengi #E8DCC8 olsun', photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, await realTableGlb());
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({
+        colours: [{ hex: '#E8DCC8', part: 'legs', source: 'request' }], pinned: [{ material: 'steel', hex: '#E8DCC8', applied: true }],
+        colourDecisions: [{ part: 'legs', why: 'REQUEST', hex: '#E8DCC8', applied: true }],
+      });
+      const at3 = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[1]!.id, points: [{ text: 'Tabla biraz daha ince olsun.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, await realTableGlb());
+      expect(openingOf(t.ai.converseCalls[at3]!)).toContain('- legs: #E8DCC8');
+      expect(t.store.versions[2]!.input.buildReport).toMatchObject({ pinned: [{ material: 'steel', hex: '#E8DCC8', applied: true }] });
+      (await steelOf(t, 3)).forEach((value, i) => expect(value).toBeCloseTo(lin([0xe8, 0xdc, 0xc8][i]!), 2));
+    });
   });
 
   it('OC-21 A4: a build that is the table\'s heights times one factor is refused at finish (bounded), the line says to re-measure', async () => {

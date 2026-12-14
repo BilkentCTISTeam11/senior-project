@@ -272,3 +272,209 @@ export function colourPins(demands: readonly ColourDemand[], report: Pick<PhotoM
   }
   return [...pins.values()];
 }
+
+// ------------------------------------------------------------------------------------- OC-25: a revision's colour request
+
+/**
+ * OC-25 (F2 of the OC-17 end-to-end test, owner 2026-12-14): in a revision the vendor's newest words about a part's colour
+ * win. A hex in the sentence is a demand as before (it replaces the hint's). A sentence that asks for a lighter, darker or
+ * another colour for a part, or names another metal finish for it without a hex, RELEASES that part's earlier exact colour:
+ * the demand leaves the round (no gate, no pin at FINISH), the agent is told and sets the colour, and the change is recorded.
+ * A release holds for later revisions too, until a sentence gives that part a hex again.
+ */
+export type ColourShift = 'LIGHTER' | 'DARKER' | 'OTHER' | 'FINISH';
+/** `part` null: the sentence asked a change without naming a part (it reaches only a demand that names none either). */
+export interface ColourShiftRequest { part: string | null; shift: ColourShift; metal: MetalFinish | null }
+/** At most this many releases are kept (more than the parts the vendor can name, `PART_WORDS`, plus the part-less one). */
+export const COLOUR_RELEASES_MAX = 32;
+export interface ColourRelease {
+  /** null: the part-less demand (a hint's hex with no part word) was released. */
+  part: string | null;
+  shift: ColourShift;
+  /** The exact colour that no longer holds, and its finish. */
+  from: string;
+  fromMetal: MetalFinish | null;
+  /** The finish the sentence named, or null. */
+  metal: MetalFinish | null;
+  /** The base version the releasing revision edited (this round's releases carry the round's own base). */
+  baseN: number;
+}
+
+const COLOUR_CONTEXT_STEMS = ['renk', 'reng', 'ton', 'colour', 'color', 'shade', 'tone', 'hue'];
+const CHANGE_STEMS = ['farkli', 'baska', 'different', 'another', 'other', 'new', 'yeni'];
+/** Change verbs by their start, whatever the ending: değiş, değiştir, değişsin, değiştirin, değişik; change, changed. */
+const CHANGE_PREFIXES = ['degis', 'chang'];
+const isAny = (word: string, stems: readonly string[]) => stems.some((stem) => isWord(word, stem));
+const isChange = (word: string) => isAny(word, CHANGE_STEMS) || CHANGE_PREFIXES.some((prefix) => word.startsWith(prefix));
+/** A clause that keeps or negates ("aynı kalsın", "daha açık olmasın", "don't change", "keep") asks for no change. */
+const KEEP_WORDS = new Set(['ayni', 'kalsin', 'kalmali', 'olmasin', 'olmamali', 'degil', 'degistirme', 'degistirmeyin', 'degismesin', 'keep', 'same', 'unchanged', 'dont', 'not', 'never', 'without']);
+const keeps = (words: readonly string[]) => words.some((word, index) => KEEP_WORDS.has(word) || (word === 'don' && words[index + 1] === 't'));
+
+/**
+ * The colour changes a revision sentence asks for, per part, without a hex (a clause with a hex is a demand, `colourDemandsOf`).
+ * A clause holds at most one part: its last part word, else the part of the clause just before when that clause named a
+ * part and asked nothing about colour ("ayaklar, biraz daha açık"); else none (part null: it reaches only a part-less
+ * demand). `açık`/`light`/`dark` count only with a colour word (renk, ton, colour, shade, a metal finish) or `daha`/`more`
+ * before them: "kapak açık" is an open door, not a lighter one. `lighter`, `paler`, `darker`, `koyu`, `koyulaş…` and
+ * `açıklaş…` count alone. "Another colour" needs a colour word and a change word (`değiş…`, `chang…`, farklı, başka,
+ * another…). A metal finish named alone, after the part word ("ayaklar krom olsun"), is FINISH; one before it ("altın ayaklar
+ * daha kalın olsun") describes the part and asks nothing. A clause that keeps or negates (`KEEP_WORDS`: aynı, kalsın, değil,
+ * olmasın, keep, not…) asks for no change.
+ */
+export function colourShiftsOf(sentence: string | null | undefined): ColourShiftRequest[] {
+  if (!sentence) return [];
+  const out: ColourShiftRequest[] = [];
+  let carried: string | null = null;
+  for (const clause of sentence.slice(0, 2000).split(/[.;,\n]|\s(?:ve|and)\s/i)) {
+    const words = fold(clause).split(/[^a-z0-9]+/).filter((word) => word.length > 0);
+    const own = words.map(partOf).filter((entry) => entry !== undefined).at(-1)?.part ?? null;
+    const previous = carried;
+    // Handed on only by a clause that asked nothing about colour (set again below when it asks nothing).
+    carried = null;
+    if (/#[0-9a-fA-F]{6}(?![0-9a-fA-F])/.test(clause) || keeps(words)) continue;
+    const metal = words.map(metalOf).find((finish) => finish !== null) ?? null;
+    const context = metal !== null || words.some((word) => isAny(word, COLOUR_CONTEXT_STEMS));
+    const graded = (index: number) => context || (index > 0 && ['daha', 'more', 'bit'].includes(words[index - 1]!)) || (index > 1 && ['daha', 'more'].includes(words[index - 2]!));
+    let shift: ColourShift | null = null;
+    words.forEach((word, index) => {
+      if (shift) return;
+      if (['lighter', 'paler', 'brighter'].includes(word) || word.startsWith('aciklas') || (['acik', 'light', 'pale'].includes(word) && graded(index))) shift = 'LIGHTER';
+      else if (word === 'darker' || word.startsWith('koyu') || (word === 'dark' && graded(index))) shift = 'DARKER';
+    });
+    if (!shift && words.some((word) => isAny(word, COLOUR_CONTEXT_STEMS)) && words.some(isChange)) shift = 'OTHER';
+    const part = own ?? previous;
+    const partAt = own ? words.findLastIndex((word) => partOf(word)?.part === own) : -1;
+    if (!shift && metal !== null && words.findIndex((word) => metalOf(word) !== null) > partAt) shift = 'FINISH';
+    if (!shift) {
+      carried = own;
+      continue;
+    }
+    const same = out.findIndex((other) => other.part === part);
+    if (same >= 0) out.splice(same, 1);
+    out.push({ part, shift, metal });
+  }
+  return out;
+}
+
+/** A pedestal table's "ayak" is its base (as `partsFor`): a request for one part reaches a demand of the other. */
+const samePart = (a: string | null, b: string | null): boolean => a !== null && b !== null && (a === b || (['legs', 'base'].includes(a) && ['legs', 'base'].includes(b)));
+/** As `samePart`, and the part-less request reaches the part-less demand (and only it). */
+const sameKey = (a: string | null, b: string | null): boolean => (a === null && b === null) || samePart(a, b);
+
+/**
+ * OC-25: a revision's demands, newest words last. Order: the product's and the hint's words; over them, what the base
+ * version recorded (`inherited`, earlier revisions' demands included), without a part an earlier revision released; over
+ * that, this sentence: its hexes (a hex given again ends that part's release), then its colour changes, which release the
+ * part's demand (a finish named alone releases it only when it differs from the demand's own; a change that names no part
+ * releases the part-less demand, a hint's hex with no part word). Returns the demands, every
+ * release that holds (`released`, earlier ones kept) and this round's (`changes`).
+ */
+export function revisionColours(input: {
+  words: readonly ColourDemand[]; inherited: readonly ColourDemand[]; released: readonly ColourRelease[]; request: string | null | undefined; baseN: number;
+}): { demands: ColourDemand[]; released: ColourRelease[]; changes: ColourRelease[] } {
+  const asked = colourDemandsOf([{ text: input.request, source: 'request' }]);
+  let released = input.released.filter((release) => !asked.some((demand) => sameKey(demand.part, release.part)));
+  const held = (demand: ColourDemand) => !input.released.some((release) => sameKey(demand.part, release.part));
+  let demands = mergeDemands(mergeDemands(input.words.filter(held), input.inherited.filter(held)), asked);
+  const changes: ColourRelease[] = [];
+  for (const request of colourShiftsOf(input.request)) {
+    if (asked.some((demand) => sameKey(demand.part, request.part))) continue;
+    const current = demands.find((demand) => sameKey(demand.part, request.part));
+    if (!current) continue;
+    if (request.shift === 'FINISH' && request.metal === current.metal) continue;
+    demands = demands.filter((demand) => demand !== current);
+    const release: ColourRelease = { part: current.part, shift: request.shift, from: current.hex, fromMetal: current.metal, metal: request.metal ?? (request.shift === 'FINISH' ? null : current.metal), baseN: input.baseN };
+    released = [...released.filter((other) => !sameKey(other.part, release.part)), release];
+    changes.push(release);
+  }
+  return { demands, released: released.slice(-COLOUR_RELEASES_MAX), changes };
+}
+
+/** A stored release read back into its closed shape, or null. */
+export function colourReleaseOf(value: unknown): ColourRelease | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const part = raw.part === null ? null : PART_WORDS.find((entry) => entry.part === raw.part)?.part;
+  const metalOrNull = (metal: unknown): MetalFinish | null | undefined => (metal === null ? null : (METAL_FINISHES as readonly unknown[]).includes(metal) ? metal as MetalFinish : undefined);
+  const metal = metalOrNull(raw.metal);
+  const fromMetal = metalOrNull(raw.fromMetal);
+  if (part === undefined || metal === undefined || fromMetal === undefined || typeof raw.from !== 'string' || !/^#[0-9A-F]{6}$/.test(raw.from)) return null;
+  if (!['LIGHTER', 'DARKER', 'OTHER', 'FINISH'].includes(raw.shift as string) || !Number.isInteger(raw.baseN) || (raw.baseN as number) < 1) return null;
+  return { part, shift: raw.shift as ColourShift, from: raw.from, fromMetal, metal, baseN: raw.baseN as number };
+}
+
+const partLabel = (part: string | null): string => part ?? 'the main material (the part the vendor means)';
+const SHIFT_WORDS: Readonly<Record<ColourShift, string>> = { LIGHTER: 'a lighter shade than', DARKER: 'a darker shade than', OTHER: 'another colour than', FINISH: 'another finish than' };
+
+/** The agent's lines for this round's releases (in the round's first message, after the exact colours). */
+export function colourChangesText(changes: readonly ColourRelease[]): string {
+  return 'Colour changes the vendor asks for in this revision (their newest words win over the earlier exact colour, which no longer holds):\n'
+    + changes.map((change) => `- ${partLabel(change.part)}: ${SHIFT_WORDS[change.shift]} ${change.from}${change.fromMetal ? ` (${change.fromMetal})` : ''}`
+      + `${change.metal ? `, ${change.metal}, metallic: mat("<name>", color=(r, g, b), metallic=${METAL_PRESETS[change.metal].metallic}, roughness=${METAL_PRESETS[change.metal].roughness})` : ''}`
+      + `: choose the new colour yourself from the sentence and write it in mat(); checked in code at finish (it must differ from ${change.from}${change.shift === 'LIGHTER' ? ' and be lighter' : change.shift === 'DARKER' ? ' and be darker' : ''}).`).join('\n');
+}
+
+/** The smallest change a release asks for: CIELAB lightness for lighter or darker, CIEDE2000 otherwise. */
+export const COLOUR_SHIFT_MIN_L = 2;
+
+/**
+ * OC-25, the finish-time gate of this round's releases: every material of the released part differs from the colour that no
+ * longer holds (lighter or darker in CIELAB L* by `COLOUR_SHIFT_MIN_L`; another colour or finish by more than
+ * `COLOUR_MAX_DELTA_E`), and is metallic when the sentence named a metal. A part-less release (which material carried the
+ * part-less hex is not known) only asks that no material keep that colour (CIEDE2000 above `COLOUR_MAX_DELTA_E`).
+ */
+export function colourShiftFailures(changes: readonly ColourRelease[], report: Pick<PhotoModelSculptReport, 'parts'>, materials: readonly MaterialColour[]): string[] {
+  const failures: string[] = [];
+  const byName = new Map(materials.map((material) => [material.name, material]));
+  const parts = report.parts.map((part) => ({ name: part.name, material: part.material ?? null }));
+  for (const change of changes) {
+    const from = { hex: change.from, srgb: hexSrgb(change.from), part: change.part, metal: null, source: 'request' } as ColourDemand;
+    const fromL = srgbToLab(from.srgb.map((c) => c * 255))[0];
+    if (change.part === null) {
+      const kept = [...new Set(parts.filter((part) => {
+        const material = byName.get(part.material ?? '');
+        return material !== undefined && demandDeltaE(material.srgb255, from) <= COLOUR_MAX_DELTA_E;
+      }).map((part) => part.material!))];
+      if (kept.length > 0) failures.push(`the vendor asked for ${SHIFT_WORDS[change.shift]} ${change.from}: material ${kept.slice(0, 4).join(', ')} still has it; change its colour in mat()`);
+      continue;
+    }
+    const named = partsFor(from, parts);
+    const fits = (material: MaterialColour | undefined) => {
+      if (!material || (change.metal !== null && material.metallic < 0.9)) return false;
+      const lightness = srgbToLab(material.srgb255)[0];
+      if (change.shift === 'LIGHTER') return lightness >= fromL + COLOUR_SHIFT_MIN_L;
+      if (change.shift === 'DARKER') return lightness <= fromL - COLOUR_SHIFT_MIN_L;
+      return demandDeltaE(material.srgb255, from) > COLOUR_MAX_DELTA_E;
+    };
+    const wrong = [...new Set(named.filter((part) => !fits(byName.get(part.material ?? ''))).map((part) => part.material ?? 'no material'))];
+    if (named.length === 0) failures.push(`the vendor asked the ${change.part} for ${SHIFT_WORDS[change.shift]} ${change.from}; no part of the build is named for it: name the part (in English, e.g. ${change.part})`);
+    else if (wrong.length > 0) failures.push(`the vendor asked the ${change.part} for ${SHIFT_WORDS[change.shift]} ${change.from}${change.metal ? ` (${change.metal}, metallic)` : ''}: material ${wrong.slice(0, 4).join(', ')} is not; change its colour in mat()`);
+  }
+  return failures;
+}
+
+const hexSrgb = (hex: string): [number, number, number] => {
+  const value = parseInt(hex.slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((c) => Math.round((c / 255) * 1000) / 1000) as [number, number, number];
+};
+
+/** OC-25: the build's materials of a part (by its English words, as the gate and the pins find them). */
+export function partMaterials(part: string, report: Pick<PhotoModelSculptReport, 'parts'>): string[] {
+  const named = partsFor({ part } as ColourDemand, report.parts.map((entry) => ({ name: entry.name, material: entry.material ?? null })));
+  return [...new Set(named.map((entry) => entry.material).filter((name): name is string => name !== null))];
+}
+
+/** The agent's line for releases of earlier revisions that still hold (in every later revision's first message). */
+export function colourReleasedText(released: readonly ColourRelease[]): string {
+  return 'Exact colours an earlier revision released (the vendor asked for a change; they no longer hold, whatever the material note says):\n'
+    + released.map((release) => `- ${partLabel(release.part)}: ${release.from} no longer holds; keep the colour the program writes unless the request below asks otherwise.`).join('\n');
+}
+
+/** What a part's materials ended as on the finished model, as `#RRGGBB` (the build report's record of the colour used). */
+export function partColours(part: string | null, report: Pick<PhotoModelSculptReport, 'parts'>, materials: readonly MaterialColour[]): { material: string; hex: string; metallic: number }[] {
+  const named = partsFor({ part } as ColourDemand, report.parts.map((entry) => ({ name: entry.name, material: entry.material ?? null })));
+  const byName = new Map(materials.map((material) => [material.name, material]));
+  const hex = (c: readonly number[]) => `#${c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  return [...new Set(named.map((entry) => entry.material).filter((name): name is string => name !== null))]
+    .flatMap((name) => { const found = byName.get(name); return found ? [{ material: name, hex: hex(found.srgb255), metallic: found.metallic }] : []; });
+}

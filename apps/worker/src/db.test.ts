@@ -597,3 +597,16 @@ describe('repair versions (OC-07)', () => {
     expect(flat(query.mock.calls.at(-1)![0])).not.toContain('capture_refine_runs');
   });
 });
+
+describe('OC-25 (F3): capture evidence beside a root scan', () => {
+  it('asks for a complete, live photo set of the asset and answers the EXISTS', async () => {
+    const { hasCaptureEvidence } = await import('./db.js');
+    query.mockResolvedValue({ rows: [{ ok: true }] });
+    expect(await hasCaptureEvidence('asset')).toBe(true);
+    const sql = String(query.mock.calls[0]![0]);
+    for (const part of ['FROM capture_evidence', 'asset_id = $1', 'purged_at IS NULL', 'expires_at > now()', 'jsonb_array_length(frames) = frame_count']) expect(sql).toContain(part);
+    expect(query.mock.calls[0]![1]).toEqual(['asset']);
+    query.mockResolvedValue({ rows: [{ ok: false }] });
+    expect(await hasCaptureEvidence('asset')).toBe(false);
+  });
+});

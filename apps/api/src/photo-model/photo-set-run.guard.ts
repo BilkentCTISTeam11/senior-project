@@ -88,6 +88,12 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
     }
   }
 
+  /** OC-25 (F1): a live DETAILED run refuses added photos before the photo-set service reads them (no lock taken here). */
+  async refusesPhotos(db: Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>, set: { productId: string; evidenceId: string }): Promise<void> {
+    const run = await this.runs.liveRunOfEvidenceUnscoped(set.evidenceId, db);
+    if (run?.engine === 'DETAILED') throw noAppend();
+  }
+
   async mayAppend(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number }): Promise<void> {
     const run = await this.runs.liveRunOfEvidenceUnscoped(set.evidenceId, tx);
     if (!run) return;

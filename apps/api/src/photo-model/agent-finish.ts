@@ -53,6 +53,11 @@ export interface AgentFinishInput {
    * material is held to the pinned colour; a pinned metal takes no swatch (`SWATCH_PINNED_METAL`) and no clearcoat.
    */
   pins?: ColourPin[];
+  /**
+   * OC-25: the materials of a metal part whose exact colour a revision released (the agent sets the colour, nothing pins it):
+   * like a pinned metal, no swatch (`SWATCH_PINNED_METAL`) and no clearcoat.
+   */
+  metals?: string[];
 }
 export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL';
 /**
@@ -128,7 +133,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     // Two materials of one name: the first is the one a swatch names (as `applySwatch` and `applyClearcoat` take it).
     const byName = new Map<string, Material>();
     materials.forEach((material, index) => { if (!byName.has(nameOf(material, index))) byName.set(nameOf(material, index), material); });
-    const metals = new Set(pinOutcome.metals);
+    const metals = new Set([...pinOutcome.metals, ...(input.metals ?? [])]);
     const glossy = [...byName].filter(([name, material]) => !metals.has(name) && material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
     const pinned = pinOutcome.applied.length > 0 ? { pinned: pinOutcome.applied, ...(pinOutcome.split.length > 0 ? { split: pinOutcome.split } : {}) } : {};
 

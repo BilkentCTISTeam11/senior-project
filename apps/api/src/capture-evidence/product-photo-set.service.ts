@@ -224,6 +224,8 @@ export class ProductPhotoSetService {
     await this.preCheck(input);
     const before = await this.liveSetOfProduct(input.productId);
     assertAppendable(before, input.userId, slots.length);
+    // OC-25 (F1): a run that takes no added photos says so before anything is said about the photos (409 PHOTO_DUPLICATE).
+    await this.runs.refusesPhotos(this.prisma, { productId: input.productId, evidenceId: before.id });
 
     const processed = await this.process(input.photos, before.frameShas);
     const set = await this.prisma.$transaction((tx) => this.leaseUnderLocks(tx, input, processed));
@@ -380,6 +382,7 @@ export class ProductPhotoSetService {
     await this.lockAndCheck(tx, input);
     const set = await this.liveSetOfProduct(input.productId, tx, true);
     assertAppendable(set, input.userId, processed.length);
+    await this.runs.refusesPhotos(tx, { productId: input.productId, evidenceId: set.id });
     const known = new Set(set.frameShas);
     const repeated = processed.findIndex((frame) => known.has(frame.sha256));
     if (repeated >= 0) throw new ConflictException({ code: 'PHOTO_DUPLICATE', message: 'This photo is already in the set.', details: { frame: repeated } });

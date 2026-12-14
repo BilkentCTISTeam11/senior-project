@@ -9,7 +9,7 @@ import { type AssetJob, type AssetJobResult, type GenerateParametricJob, type Pr
 import type pino from 'pino';
 import { config } from './config.js';
 import { BLENDER_LINE_WAIT_MS, blenderLineIdle, ConversionError, fbxToGlb, fullGlbObjectKey, glbToUsdz, gltfJsonToGlb, objToGlb, mobileGlbObjectKey, usdzObjectKey, usdzToGlb } from './convert.js';
-import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, saveRepairMetadata, createRepairChild, createPartialScanChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
+import { assertObjectAssetTarget, pool, promoteAsset, updateAsset, getScanTarget, hasCaptureEvidence, saveRepairMetadata, createRepairChild, createPartialScanChild, getRepairTarget, claimRepair, heartbeatRepair, finishRepair, markRepairEnqueued, markRepairUnavailable } from './db.js';
 import { buildMobileDerivative, buildParametricBox, computeHeightMap, inspectGlb, normalizeGlb, readGlb, validateGlb, writeGlb, type ValidationIssue } from './glb.js';
 import { getObject, putObject, putReviewObject } from './storage.js';
 import { issueReason } from './reason.js';
@@ -294,7 +294,7 @@ async function closedSideOf(doc: Awaited<ReturnType<typeof readGlb>>, target: Aw
   return record;
 }
 
-type ScanCheckpoint = { analysis: AnalysisReport | AnalysisReportV2; before?: unknown; declared: ProcessAssetJob['declared'] };
+type ScanCheckpoint = { analysis: AnalysisReport | AnalysisReportV2; before?: unknown; declared: ProcessAssetJob['declared']; captureFacts?: unknown };
 /** The version new scans are analysed with (OC-07). Only an explicit v2 switches; anything else is today's v1. */
 const configuredVersion = (): RepairAlgorithmVersion => (config.SCAN_REPAIR_VERSION === 'v2' ? 'heuristic-v2' : 'heuristic-v1');
 /** A child's version is its stored analysis's, never the setting read again later. */
@@ -328,19 +328,33 @@ async function scanCheckpoint(job: ProcessAssetJob, bytes: Buffer, log: pino.Log
     }
     await saveRepairMetadata(job.assetId, { schemaVersion: 1, state: 'ANALYSED', analysis,
       before: before ?? null, ...(previewWarning ? { previewWarning } : {}) });
-    return { analysis, before, declared: target.declared };
+    return { analysis, before, declared: target.declared, captureFacts: target.captureFacts ?? null };
   } catch (err) {
     log.warn({ assetId: job.assetId, err }, 'optional scan analysis failed; source validation continues');
     try { await saveRepairMetadata(job.assetId, { schemaVersion: 1, state: 'ANALYSIS_FAILED', analysis: null, before: null }); } catch { /* best effort */ }
     return null;
   }
 }
+/** OC-25 (F3): the phone's capture facts on the row, or a live photo set for the asset. A failed lookup refines nothing. */
+async function scanHasEvidence(assetId: string, checkpoint: ScanCheckpoint, log: pino.Logger): Promise<boolean> {
+  if (checkpoint.captureFacts !== undefined && checkpoint.captureFacts !== null) return true;
+  try {
+    if (await hasCaptureEvidence(assetId)) return true;
+  } catch (err) {
+    log.warn({ assetId, err }, 'capture evidence lookup failed; the scan is not refined');
+    return false;
+  }
+  log.info({ assetId }, 'no capture facts or capture evidence (a ready model file); the scan is not refined');
+  return false;
+}
 async function enqueueScanChild(job: ProcessAssetJob, normalizedInputKey: string, bytes: Buffer,
   checkpoint: ScanCheckpoint | null, log: pino.Logger): Promise<string | undefined> {
   if (!checkpoint) return undefined;
   // OC-11 slice 2a (R7.1): with the refinement layer on, every root scan analysed by v2 gets one refine child, in place of the
   // v2 child and whatever v2's strategy says (`none` included: the AI may still find faults). v2's strategy runs in its PREPARE.
-  const refine = config.SCAN_REFINE_ENABLED && checkpoint.analysis.selector === 'heuristic-v2';
+  // OC-25 (F3): only a scan with capture evidence: the phone's capture facts, or a live photo set already beside it. A ready
+  // model file from the web panel has neither; its refine run would only wait for photos that never come.
+  const refine = config.SCAN_REFINE_ENABLED && checkpoint.analysis.selector === 'heuristic-v2' && await scanHasEvidence(job.assetId, checkpoint, log);
   if (!refine && checkpoint.analysis.strategy.strategy === 'none') return undefined;
   const algorithmVersion: RepairAlgorithmVersion = refine ? 'refine-v1' : analysisVersion(checkpoint.analysis);
   try {
