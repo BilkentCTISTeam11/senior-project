@@ -333,7 +333,7 @@ wording is corrected by this note.
 
 | | Decision | Kind |
 |---|---|---|
-| D1 | Gate G1–G5 and L1–L3; L4 unchanged. Hidden LED (L1–L3) gating awaits the owner's yes. | Owner |
+| D1 | Gate G1–G5 and L1–L3; L4 unchanged. Owner confirmed hidden LED gating (2026-12-14). | Owner |
 | D2 | Gate = `useBakeStore.lightmapApplied`. | Technical |
 | D3 | Gate the `interior.led` +0.12 lift too, as an intensity update; drop `led` from the `liftedCarcass` memo deps (removes a material rebuild and re-sync). Base lift stays. | Technical |
 | D4 | D4-a, simplified: the clone already sets `castShadow = !shadowless`; remove castShadow handling and `shadowChanged` from `applyFixtureEmission` and the `emits` prop from proxies. The key shadow map is on demand, so the steady-state cost is zero (CV2-14's +45 % was per-frame cube maps). | Technical |
@@ -393,3 +393,9 @@ wording is corrected by this note.
 ### Estimate
 
 2–2.5 days (was 1.5–2): lint contract, blink fix, halo `useFrame` gate, D3, real-bake e2e.
+
+### Owner answers (2026-12-14)
+
+- Phones / non-WebGPU devices: accepted. The rule is the same on every device; lamps there look
+  lit only when the design was baked on a computer.
+- Hidden LED (D1, L1–L3): gated like the lamps (plain before a bake, glowing after).
