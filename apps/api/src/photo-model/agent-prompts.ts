@@ -1,5 +1,6 @@
 /**
- * OC-17 part A2 (spec §5.3): the texts of the DETAILED engine's conversation, prompt version `sc-2` (`sc-1` before the texture fixes)
+ * OC-17 part A2 (spec §5.3): the texts of the DETAILED engine's conversation, prompt version `sc-3` (OC-20: the mandatory steps;
+ * `sc-2` before them, `sc-1` before the texture fixes; each older version's texts are kept byte for byte)
  * (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`). They are the texts the feasibility run passed with
  * (`docs/tasks/capture/oc17-f0/f0v3.py`: `system_prompt`, `TOOLS`, the reviewer's task), changed only where production
  * differs from the harness (spec §17 item 16):
@@ -30,29 +31,69 @@ export const overviewScale = (size: { width: number; height: number }, edge: num
 /** "2" for 2, "1.5" for 1.52: what to multiply an overview reading by. */
 const factorText = (scale: number): string => String(Math.round((1 / scale) * 10) / 10);
 
-export const AGENT_TOOL_NAMES = ['zoom', 'build', 'check', 'finish'] as const;
+export const AGENT_TOOL_NAMES = ['zoom', 'build', 'check', 'finish', 'measure'] as const;
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
 /**
  * The texture fixes and OC-18 (spec §17 items 93–100) are prompt version `sc-2`. A run enrolled with `sc-1` keeps `sc-1`'s
  * texts byte for byte (`sc2 = false` everywhere below), so its cached prefix and its record stay what they were.
  */
-const zoomTool = (sc2: boolean): AiToolDefinition => ({
+const zoomTool = (sc2: boolean, sc3 = false): AiToolDefinition => ({
   name: 'zoom',
   description: 'See a region of one ORIGINAL full-resolution photo, enlarged, with a pixel grid, to measure positions and proportions. '
-    + (sc2 ? 'Coordinates are ORIGINAL photo pixels, as the rulers on the overview photos show them (never the overview image\'s own pixels).' : 'Coordinates are original photo pixels.'),
+    + (sc2 ? 'Coordinates are ORIGINAL photo pixels, as the rulers on the overview photos show them (never the overview image\'s own pixels).' : 'Coordinates are original photo pixels.')
+    + (sc3 ? ' part: the name of the part you are measuring (as you will name it in the script). Ask for all the zooms one part needs in one turn (up to 12).' : ''),
   input_schema: {
     type: 'object',
-    properties: { photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' } },
+    properties: { photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' }, ...(sc3 ? { part: { type: 'string' } } : {}) },
     required: ['photo', 'x0', 'y0', 'x1', 'y1'],
   },
 });
+
+/** OC-20 C3 (`sc-3`, first rounds): the measurement table, checked in code before the first build. */
+const MEASURE_TOOL: AiToolDefinition = {
+  name: 'measure',
+  description: 'Write down your measurements before the first build (the first build is refused without an accepted table; a later table replaces it). '
+    + 'scales: for every photo you measured in, a known overall dimension (W, D or H), its length in px in that photo and mm_per_px. '
+    + 'parts: every visible part with its top and bottom width (measured separately), height and z0 (its lowest point) in mm, and the photos '
+    + '(at least two, or single: true when only one photo shows it). The parts must reach from z 0 to the declared H. profiles: each shaped edge, '
+    + 'its length in mm and 8 to 200 points [along_mm, depth_mm] over its whole length. Checked in code; one measure per turn (it may come with a build, which then sees it).',
+  input_schema: {
+    type: 'object',
+    properties: {
+      scales: {
+        type: 'array',
+        items: { type: 'object', properties: { photo: { type: 'integer' }, known: { type: 'string', enum: ['W', 'D', 'H'] }, px: { type: 'number' }, mm_per_px: { type: 'number' } }, required: ['photo', 'known', 'px', 'mm_per_px'] },
+      },
+      parts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            part: { type: 'string' }, top_width_mm: { type: 'number' }, bottom_width_mm: { type: 'number' }, height_mm: { type: 'number' }, z0_mm: { type: 'number' },
+            photos: { type: 'array', items: { type: 'integer' } }, single: { type: 'boolean' },
+          },
+          required: ['part', 'top_width_mm', 'bottom_width_mm', 'height_mm', 'z0_mm', 'photos'],
+        },
+      },
+      profiles: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { edge: { type: 'string' }, length_mm: { type: 'number' }, photos: { type: 'array', items: { type: 'integer' } }, points: { type: 'array', items: { type: 'array', items: { type: 'number' } } } },
+          required: ['edge', 'length_mm', 'photos', 'points'],
+        },
+      },
+    },
+    required: ['scales', 'parts', 'profiles'],
+  },
+};
 
 /**
  * The agent's four tools. `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  */
-export function agentTools(checks: number, revision = false, sc2 = true): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -65,6 +106,8 @@ export function agentTools(checks: number, revision = false, sc2 = true): AiTool
     name: 'finish',
     description: swatch + 'For every named part, give evidence: '
       + 'at least two different photos that show it.'
+      + (sc3 && !revision ? ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. A material that looks like wood, '
+        + 'fabric, leather or stone needs a swatch, or its name in plain to keep the flat colour on purpose. Evidence photos are photos you zoomed for that part.' : '')
       + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.' : ''),
     input_schema: {
       type: 'object',
@@ -85,21 +128,27 @@ export function agentTools(checks: number, revision = false, sc2 = true): AiTool
           items: { type: 'object', properties: { part: { type: 'string' }, photos: { type: 'array', items: { type: 'integer' } } }, required: ['part', 'photos'] },
         },
         summary: { type: 'string' },
+        ...(sc3 && !revision ? { plain: { type: 'array', items: { type: 'string' } } } : {}),
         ...(revision ? { changed: { type: 'array', items: { type: 'string' } } } : {}),
       },
       required: ['swatches', 'evidence', 'summary', ...(revision ? ['changed'] : [])],
     },
   };
   return [
-    zoomTool(sc2),
+    zoomTool(sc2, sc3),
     {
       name: 'build',
       description: 'Build the model. language "forma": code is a Forma-Pipe script. language "python": code is a Python 3 program (stdlib only, no files, '
         + 'no network) that PRINTS the Forma-Pipe script to stdout; use it to compute outlines with if/min/max/loops. Returns the forma report and '
-        + 'front/left/iso renders. One build per turn.',
+        + 'front/left/iso renders. One build per turn.'
+        + (sc3 ? ' A forma script must set units("mm"). After a review that listed differences, zoom to verify them before this build (it is refused '
+          + 'otherwise) and say in responses what you applied or rejected.' : ''),
       input_schema: {
         type: 'object',
-        properties: { language: { type: 'string', enum: ['forma', 'python'] }, code: { type: 'string' } },
+        properties: {
+          language: { type: 'string', enum: ['forma', 'python'] }, code: { type: 'string' },
+          ...(sc3 ? { responses: { type: 'array', items: { type: 'object', properties: { difference: { type: 'string' }, action: { type: 'string', enum: ['apply', 'reject'] }, photo: { type: 'integer' } }, required: ['difference', 'action'] } } } : {}),
+        },
         required: ['language', 'code'],
       },
     },
@@ -109,11 +158,13 @@ export function agentTools(checks: number, revision = false, sc2 = true): AiTool
       input_schema: { type: 'object', properties: {} },
     },
     finish,
+    ...(sc3 && !revision ? [MEASURE_TOOL] : []),
   ];
 }
 
 /** The reviewer has the zoom only. */
 export const reviewerTools = (sc2 = true): AiToolDefinition[] => [zoomTool(sc2)];
+/** OC-20: the agent's tools of prompt version `sc-3` add `measure` (first rounds) and these fields; the reviewer's are `sc-2`'s. */
 export const REVIEWER_TOOLS: AiToolDefinition[] = reviewerTools();
 
 /** `1500` for 1500, `812.5` for 812.5: a size as the prompt writes it. */
@@ -123,7 +174,9 @@ export const mm = (value: number): string => String(Math.round(value * 10) / 10)
  * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
  * photos in set order (what `zoom` crops).
  */
-export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true): string {
+export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false): string {
+  // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
+  const first = sc3 && !revision;
   const list = sizes.map((size, index) => `${index}: ${size.width}x${size.height}${sc2 ? ` (overview x${factorText(overviewScale(size, overviewEdge))})` : ''}`).join(', ');
   const forma = sc2 ? `
 - mat() is only a pipe stage: top = box(...) | mat("walnut", ...). Never write it on a line of its own.
@@ -142,12 +195,19 @@ Work like a careful draughtsman:
    same photo as the scale, prefer straight-on views, and correct for perspective by measuring in more than one photo.
    For every part measure its top width and its bottom width separately (front and side views) so tapers and flares are
    not lost, and trace each shaped edge point by point along its whole length.
-   Write down the measurements (part sizes, profile points as distance-from-corner and height pairs, tapers, flares).
+   Write down the measurements (part sizes, profile points as distance-from-corner and height pairs, tapers, flares).${sc3 ? `
+   Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).` : ''}${first ? ` Then call measure with the
+   table (a scale per photo, every part's top and bottom width, height and z0 in two photos, each shaped edge's profile).
+   The first build is refused until the table is accepted and you have zoomed enough regions in at least three photos
+   (zooms of earlier turns: you must have seen them).` : ''}
 2. Build with the build tool. Use language "python" to compute outlines from your measured points (if/min/max, loops,
    interpolation, mirroring) and print the Forma-Pipe script.
 3. Look at the renders, zoom into the photos again where they differ, fix, rebuild. Use check (an independent reviewer)
    when you think it matches. The reviewer can be wrong: zoom to verify each of its points, apply only what the photos
-   confirm, and never undo a shape you measured unless a zoom shows you misread it.
+   confirm, and never undo a shape you measured unless a zoom shows you misread it.${first ? `
+   check is required: finish is refused until the reviewer has seen your last (or second-last) passing build, while checks
+   are left.` : ''}${sc3 ? `
+   After a review that lists differences, the next build is refused until you have zoomed to verify them.` : ''}
 4. finish, with swatches for patterned materials and, for every part, the photos that show it.
 
 Modelling rules
@@ -158,9 +218,13 @@ Modelling rules
   that overlap (e.g. rails meeting at a corner) are joined with add() into one solid, never left as overlapping solids.
 - Materials with mat("name", color=(r,g,b), metallic=, roughness=): colours read from the photos (sRGB 0..1). Gloss lacquer or
   varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${forma}
-- Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.
+- Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.${sc3 ? `
+- A hidden counterpart of a visible symmetric part (back legs) is modelled by symmetry; say so in the summary. The model
+  must stand: its centre lies over what touches the floor.
+- The declared size is correct. If your measurements do not add up to it, your reading of the perspective is wrong:
+  measure again in a straight-on photo. Never scale one axis to fit.` : ''}
 - Curves: 40-200 points. Under about 40 000 triangles.
-- One build, check or finish per turn; any number of zooms.
+- One build, check or finish per turn${first ? ' (and at most one measure, which may come with a build)' : ''}; any number of zooms.
 ${frame}
 
 Forma-Pipe reference
@@ -263,7 +327,14 @@ export function revisionOpeningTexts(input: RevisionOpening): [string, string, s
  * `onPurpose` names the parts the build changed against the earlier model on purpose (part names only, never the vendor's
  * words), in a neutral line after the task; a first round's text is unchanged.
  */
-export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true): string {
+export interface ReviewerParts {
+  /** The checked build's parts, mm on the script's axes. */
+  parts: { name: string; material: string | null; min: readonly number[]; max: readonly number[] }[];
+  /** The agent's accepted measurement table, as `tableText` writes it; null without one. */
+  table: string | null;
+}
+
+export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null): string {
   const revision = onPurpose === undefined ? ''
     : onPurpose.length > 0
       ? ` This model is a revision of an earlier one. These parts were changed on purpose, on the product owner's request, and may differ from the photos: ${onPurpose.map((name) => unmark(name)).join(', ')}.`
@@ -274,16 +345,45 @@ export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' |
     + 'profiles (exact pattern of curves and scallops), tapers and flares (top vs bottom widths of each part), part count and position, '
     + 'colour, and anything the model has that the photos do not show. Zoom into the original photos to verify each point before you '
     + (sc2 ? 'report it (zoom coordinates are ORIGINAL photo pixels, as the rulers on the photos show; never the photo image\'s own pixels); ' : 'report it; ')
-    + 'report only what you verified. Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
-    + 'region","model":"","fix":""}]}; an empty list if it matches.'
+    + 'report only what you verified. '
+    + (sc3 ? reviewerPartsText(sc3) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
+    + 'region","model":"","fix":""}]}; an empty list if it matches.')
     + revision;
+}
+
+/** OC-20 C7.2 (`sc-3`): the part-by-part answer, with the model's parts and the agent's table. */
+function reviewerPartsText(input: ReviewerParts): string {
+  const box = (part: ReviewerParts['parts'][number]) =>
+    `- ${unmark(part.name)} [${part.material === null ? 'no material' : unmark(part.material)}]: x ${mm(part.min[0]!)}..${mm(part.max[0]!)}, y ${mm(part.min[1]!)}..${mm(part.max[1]!)}, z ${mm(part.min[2]!)}..${mm(part.max[2]!)}`;
+  return 'Judge the model PART BY PART: zoom at least one region per part (up to 8) and give a verdict for every part below. '
+    + 'Also list parts the photos show that the model lacks (missing) and parts the model has that the photos do not show (invented). '
+    + `\nThe model's parts, mm (x width, y depth, z up; the front faces -y):\n${input.parts.map(box).join('\n')}`
+    + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
+    + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
+    + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
+    + 'empty lists if it matches.';
 }
 
 // ------------------------------------------------------------------------------------------------ tool result texts
 
+/** OC-20 (`sc-3`): the gates' refusals and lines. */
+export const GATE_TEXT = {
+  measureFirst: 'Measure before the first build: call measure with your table (scales, parts, profiles); the first build is refused until it is accepted.',
+  unitsMm: 'A forma script must set units("mm") (lengths in millimetres). Add the line and build again.',
+  verifyFirst: (j: number, count: number): string => `Review #${j} listed ${count} difference${count === 1 ? '' : 's'}: zoom into the photos to verify ${count === 1 ? 'it' : 'them'}, look at the crops, `
+    + 'then build in a later turn, and say in responses what you applied or rejected.',
+  checkFirst: 'Not finished: check is required first. Ask the reviewer to check your last build (its result must be on your last or second-last passing build), then finish.',
+  evidence: (parts: readonly string[]): string => `evidence: for these parts, none of the evidence photos was zoomed for that part: ${parts.slice(0, 16).join(', ')}. Zoom them with their part (or name the photos you zoomed for them)`,
+  noSwatch: (materials: readonly string[]): string => `no swatch for ${materials.slice(0, 8).join(', ')}, which look${materials.length === 1 ? 's' : ''} patterned (wood, fabric, leather or stone): give a swatch, or name ${materials.length === 1 ? 'it' : 'them'} in plain to keep the flat colour on purpose`,
+  splitSolids: 'Two builds in a row failed the same way: build the failing part as separate overlapping solids (each watertight, overlapping by at least 1 mm) instead of one cut or loft.',
+  measureRows: (lines: readonly string[]): string => `Against your measurements:\n- ${lines.slice(0, 16).join('\n- ')}`,
+} as const;
+
 export const TEXT = {
   continue: 'Continue with the tools; finish when done.',
   onePerTurn: 'One build, check or finish per turn. This one was not run; ask again in your next turn.',
+  /** OC-20 (`sc-3`): a second `measure` in one turn. */
+  oneMeasurePerTurn: 'One measure per turn. This one was not read; the first one of this turn was.',
   unknownTool: 'Unknown tool.',
   buildFirst: 'Build first.',
   noChecksLeft: 'No checks left; finish.',

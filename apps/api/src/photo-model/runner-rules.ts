@@ -46,7 +46,14 @@ export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (fr
  * OC-17 (spec §4): the prompt version a DETAILED run is enrolled with: the script agent's system prompt (F0 v3's, with the
  * vendored forma spec text). FAST runs keep `photoModelPromptVersion`.
  */
-export const PHOTO_MODEL_PROMPT_VERSION_DETAILED = 'sc-2';
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
+/**
+ * The DETAILED versions before it, whose runs keep their texts and behaviour: `sc-2` (the texture fixes and the coordinate
+ * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
+/** OC-20's version as a literal: the loop gates its steps on exactly this version, never on the moving current one. */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
 /**
  * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
  * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch

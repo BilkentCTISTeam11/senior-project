@@ -13,7 +13,7 @@ import {
 } from './__fixtures__/runner-fakes';
 import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf } from './agent-loop';
 import { AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
-import { checksNowText, TEXT } from './agent-prompts';
+import { checksNowText, GATE_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
@@ -1479,5 +1479,312 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     expect(kept.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 2 }] });
     expect(kept.input.buildReport.finish).toMatchObject({ changed: true, clearcoat: ['steel'], swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] });
     expect((kept.input.buildReport.finish as { swatches: { deltaL: number }[] }).swatches[0]!.deltaL).toBeLessThan(-22);
+  });
+});
+
+describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
+  const SC3 = { promptVersion: 'sc-3' };
+  const zoomOf = (photo: number, part?: string) => toolUse('zoom', { photo, x0: 0, y0: 0, x1: 40, y1: 40, ...(part ? { part } : {}) });
+  /** Ten labelled zooms over the three photos: the MODERATE first-build coverage (they count from the next turn on). */
+  const tenZooms = () => [
+    zoomOf(0, 'top'), zoomOf(1, 'top'), zoomOf(0, 'top'), zoomOf(1, 'legs'), zoomOf(2, 'legs'), zoomOf(2, 'legs'), zoomOf(0), zoomOf(1), zoomOf(2), zoomOf(0),
+  ];
+  /** A table for the 800 x 300 x 500 mm box on 64 px photos. */
+  const TABLE = {
+    scales: [{ photo: 0, known: 'W', px: 64, mm_per_px: 12.5 }, { photo: 1, known: 'W', px: 64, mm_per_px: 12.5 }, { photo: 2, known: 'H', px: 64, mm_per_px: 500 / 64 }],
+    parts: [
+      { part: 'top', top_width_mm: 800, bottom_width_mm: 800, height_mm: 100, z0_mm: 400, photos: [0, 1] },
+      { part: 'legs', top_width_mm: 40, bottom_width_mm: 40, height_mm: 400, z0_mm: 0, photos: [1, 2] },
+    ],
+    profiles: [],
+  };
+  const BUILD = () => toolUse('build', { language: 'python', code: PYTHON });
+  const FINISH3 = { ...FINISH, plain: ['walnut'] };
+  const OK_REVIEW = JSON.stringify({ parts: [{ part: 'top', verdict: 'ok' }, { part: 'legs', verdict: 'ok' }], missing: [], invented: [], differences: [] });
+  /** The zooms in one turn, the table and the first build in the next: the gates' first-build steps. */
+  const measured = (): ConverseStep[] => [[...tenZooms()], [toolUse('measure', TABLE), BUILD()]];
+  /** A first round that passes every gate: coverage, the table, one part-by-part check, finish. */
+  const gatedRound = (): ConverseStep[] => [...measured(), [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]];
+  const resultText = (request: AiConverseRequest, name?: unknown): string => {
+    const results = blocks(request).filter((block: Block) => block.type === 'tool_result');
+    const pick = name ? results.find((block: Block) => block.tool_use_id === name) : results.find((block: Block) => block.content.some((part: Block) => part.type === 'text'));
+    return (pick?.content ?? []).filter((part: Block) => part.type === 'text').map((part: Block) => part.text as string).join('\n');
+  };
+  /** Ticks, builds and renders until the round is ready, failed, or `stop` holds. */
+  async function drive(t: ReturnType<typeof setup>, boxes: TestBox[] = [], stop: () => boolean = () => false): Promise<void> {
+    for (let i = 0; i < 80 && !stop(); i++) {
+      if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) {
+        const box = boxes.shift();
+        expect(await t.build(box ? { box } : {})).toBe(true);
+        continue;
+      }
+      if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) {
+        expect(t.store.renderResult('READY')).toBe(true);
+        continue;
+      }
+      if (['READY', 'FAILED', 'CANCELLED'].includes(t.store.status)) return;
+      await t.tick();
+    }
+  }
+
+  it('C2, C3, C7: the first build waits for coverage (zooms of earlier turns only) and a table, finish for a check; the Opus medium reviewer answers part by part, asked once more; gates survive yields', async () => {
+    const first = BUILD();
+    const second = BUILD();
+    const third = BUILD();
+    const fourth = BUILD();
+    const finishEarly = toolUse('finish', FINISH3);
+    const t = setup([
+      [first],
+      [...tenZooms(), second],
+      [third],
+      [toolUse('measure', TABLE), fourth],
+      [finishEarly],
+      [toolUse('check')],
+      [say(OK_REVIEW)],
+      [zoomOf(0), zoomOf(2)],
+      [say(OK_REVIEW)],
+      [toolUse('finish', FINISH3)],
+    ], SC3);
+    // Claim 1: the classifier, the refused build (coverage) and the next answer; then a yield. The refusal is in the row's gates.
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.work()).toMatchObject({ builds: 0, buildLog: [], gates: { refusals: { coverage: 1 }, zooms: { n: 0 } } });
+    const firstCall = t.ai.converseCalls[0]!;
+    expect(firstCall.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish', 'measure']);
+    expect(firstCall.systemPrefix).toContain('Then call measure with the');
+    expect(firstCall.systemPrefix).toContain('Never scale one axis to fit.');
+    expect(firstCall.systemPrefix).toContain('A hidden counterpart of a visible symmetric part (back legs) is modelled by symmetry');
+    expect(resultText(t.ai.converseCalls[1]!, first.id)).toContain('Measure before the first build: zoom at least 10 regions in at least 3 different photos (so far 0 zooms, no photo)');
+
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    // The zooms asked for with the second build did not count for it; they did for the third, which lacked the table.
+    expect(resultText(t.ai.converseCalls[2]!, second.id)).toContain('(so far 0 zooms, no photo)');
+    expect(resultText(t.ai.converseCalls[3]!, third.id)).toBe(GATE_TEXT.measureFirst);
+    expect(t.work()).toMatchObject({ builds: 1, gates: { refusals: { coverage: 2, measure: 1 }, zooms: { n: 10, photos: [0, 1, 2] } } });
+    expect(t.work().gates!.table!.parts.map((row) => row.part)).toEqual(['top', 'legs']);
+
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const calls = t.ai.converseCalls;
+    expect(calls).toHaveLength(10);
+    // The build's result compares the parts with the table (the box's top spans the whole height).
+    expect(resultText(calls[4]!, fourth.id)).toContain('Against your measurements:\n- top starts at z 0, measured 400 and is 500 high, measured 100 mm');
+    expect(resultText(calls[5]!, finishEarly.id)).toContain(GATE_TEXT.checkFirst);
+    // The reviewer: Opus at effort medium (the builder is Sonnet), told the parts and the table, asked once more for zooms.
+    const reviews = calls.filter((call) => call.feature === 'capture-review');
+    expect(reviews).toHaveLength(3);
+    for (const review of reviews) expect(review).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', maxTokens: 16_000 });
+    for (const agent of calls.filter((call) => call.feature === 'capture-build')) expect(agent).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high' });
+    const task = blocks(reviews[0]!, 0).at(-1).text as string;
+    expect(task).toContain('Judge the model PART BY PART');
+    expect(task).toContain('- top [walnut]: x -400..400, y -150..150, z 0..500');
+    expect(task).toContain('- legs: top width 40, bottom width 40, height 400, from z 0 mm; photos 1, 2');
+    expect(blocks(reviews[1]!).at(-1).text).toBe('Not complete: you zoomed 0 regions for 2 parts; zoom at least 2, one per part. Zoom into the original photos to verify, then answer again with the JSON only, a verdict for every part.');
+    // The agent's copy: differences first, ok verdicts left out.
+    expect(resultText(calls[9]!)).toBe('Independent review #1 (verify each point yourself with zoom before acting; apply only what the photos confirm):\n{"differences":[],"missing":[],"invented":[],"parts":[]}');
+    const report = t.store.versions[0]!.input.buildReport;
+    expect(report).toMatchObject({ checksUsed: 1, gates: { refusals: { coverage: 2, measure: 1, checkFirst: 1 }, bypassed: {}, zooms: 10, zoomedPhotos: 3 }, measurements: { scales: 3, profiles: 0 } });
+    expect((report.calls as { role: string; effort: string }[]).filter((call) => call.role === 'reviewer').map((call) => call.effort)).toEqual(['medium', 'medium', 'medium']);
+    for (const request of calls) expectToolResultsComplete(request);
+  });
+
+  it('C4, C8: overall-size differences are dropped; after a review with differences the next build waits for a zoom in an earlier turn; responses are counted', async () => {
+    const review = JSON.stringify({
+      parts: [{ part: 'top', verdict: 'ok' }, { part: 'legs', verdict: 'differs' }], missing: [], invented: [],
+      differences: [{ part: 'Overall height', fix: 'make it 420 mm' }, { part: 'legs', fix: 'taper them' }],
+    });
+    const blind = BUILD();
+    const together = BUILD();
+    const t = setup([
+      ...measured(),
+      [toolUse('check')],
+      [zoomOf(0), zoomOf(1)],
+      [say(review)],
+      [blind],
+      [zoomOf(1, 'legs'), together],
+      [toolUse('build', { language: 'python', code: PYTHON, responses: [{ difference: 'legs', action: 'apply', photo: 1 }] })],
+      [toolUse('finish', FINISH3)],
+    ], SC3);
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const calls = t.ai.converseCalls;
+    const told = resultText(calls[5]!);
+    expect(told).toContain('Independent review #1');
+    expect(told).toContain('taper them');
+    expect(told).not.toContain('Overall height');
+    expect(resultText(calls[6]!, blind.id)).toBe(GATE_TEXT.verifyFirst(1, 1));
+    // A zoom in the build's own turn does not count: the agent had not seen it.
+    expect(resultText(calls[7]!, together.id)).toBe(GATE_TEXT.verifyFirst(1, 1));
+    const report = t.store.versions[0]!.input.buildReport;
+    expect(report).toMatchObject({ escalations: [], gates: { refusals: { verify: 2 } } });
+    expect((report.builds as { responses?: unknown }[]).map((entry) => entry.responses ?? null)).toEqual([null, { apply: 1, reject: 0 }]);
+  });
+
+  it('C7.2: per-part verdicts, missing and invented parts count for escalation (a MODERATE round goes to Opus, whose reviewer is Opus high)', async () => {
+    const review = JSON.stringify({
+      parts: [{ part: 'top', verdict: 'differs' }, { part: 'legs', verdict: 'differs' }], missing: ['back panel'], invented: ['shelf'], differences: [{ part: 'legs', fix: 'four' }],
+    });
+    const t = setup([...measured(), [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(review)], [toolUse('check')], [zoomOf(0), zoomOf(1)]], SC3);
+    await drive(t, [], () => t.ai.converseScript.length === 0);
+    expect(t.work().escalation).toMatchObject({ from: 'MODERATE', trigger: 'REVIEW_DIFFERENCES' });
+    const calls = t.ai.converseCalls;
+    expect(calls[5]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-5', effort: 'high' });
+    expect(calls[6]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-5', effort: 'high' });
+  });
+
+  it('C5 and the bounds: units, coverage and the table refuse within their bounds and six in all, then the build goes through, never logged as a failed build', async () => {
+    const forma = toolUse('build', { language: 'forma', code: 'box(1, 1, 1)' });
+    const t = setup([[forma], [BUILD()], [BUILD()], [BUILD()], [BUILD()], [BUILD()], [BUILD()]], SC3);
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    expect(resultText(t.ai.converseCalls[1]!, forma.id)).toBe(GATE_TEXT.unitsMm);
+    // One classifier call and seven agent calls: the cap and the budget see every refusal; none of them is a build.
+    expect(t.store.roundCalls).toBe(8);
+    expect(t.work()).toMatchObject({ builds: 1, buildLog: [], gates: { refusals: { units: 1, coverage: 2, measure: 3 }, bypassed: { coverage: 4, measure: 1 } } });
+    expect(t.work().escalation).toBeUndefined();
+  });
+
+  it('a rejected table counts against the measure bound', async () => {
+    const bad = { ...TABLE, scales: [] };
+    const t = setup([[...tenZooms()], [toolUse('measure', bad)], [toolUse('measure', bad)], [toolUse('measure', bad), BUILD()]], SC3);
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD' || t.ai.converseScript.length === 0);
+    expect(resultText(t.ai.converseCalls[2]!)).toContain('Measurements not accepted:\n- give a scale for every photo you measured in: 0, 1, 2');
+    // Three rejected tables used the bound: the build goes through without one.
+    expect(t.work()).toMatchObject({ builds: 1, gates: { table: null, refusals: { measure: 3 }, bypassed: { measure: 1 } } });
+  });
+
+  it('near the round\'s end no gate refuses (the build goes through, recorded as bypassed); nor after half the calls without a build', async () => {
+    const t = setup([[BUILD()]], SC3);
+    // The classifier and the agent's call bring the round to 29 of MODERATE's 32: three calls left.
+    t.store.roundCalls = 27;
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    expect(t.work()).toMatchObject({ builds: 1, gates: { bypassed: { coverage: 1, measure: 1 } } });
+    expect(t.work().gates!.refusals).toEqual({});
+    const half = setup([[BUILD()]], SC3);
+    half.store.roundCalls = 14;
+    await drive(half, [], () => half.store.step === 'AGENT_BUILD');
+    expect(half.work()).toMatchObject({ builds: 1, gates: { bypassed: { coverage: 1, measure: 1 } } });
+  });
+
+  it('C10: the reviewer never spends the finish reserve plus its first call: "review unavailable" without a reviewer call; the round still finishes', async () => {
+    const t = setup([...measured(), [toolUse('check')], [toolUse('finish', FINISH3)]], SC3);
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    expect(await t.build()).toBe(true);
+    // 0.25 of MODERATE's 1.20 USD left: above the 0.12 reserve, below reserve + a first Opus medium call (0.27).
+    t.store.roundSpentMicroUsd = 950_000n;
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    expect(t.ai.converseCalls.filter((call) => call.feature === 'capture-review')).toHaveLength(0);
+    expect(resultText(t.ai.converseCalls[3]!)).toBe(TEXT.reviewUnavailable);
+  });
+
+  it('C10: a later reviewer call needs the reserve plus one call (0.20 USD): the review stops after its first call', async () => {
+    const t = setup([
+      ...measured(), [toolUse('check')],
+      duringConverse(() => { t.store.roundSpentMicroUsd = 1_050_000n; }, [zoomOf(0), zoomOf(1)]),
+      [toolUse('finish', FINISH3)],
+    ], SC3);
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    expect(await t.build()).toBe(true);
+    t.store.roundSpentMicroUsd = 900_000n;
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    expect(t.ai.converseCalls.filter((call) => call.feature === 'capture-review')).toHaveLength(1);
+    expect(resultText(t.ai.converseCalls[4]!)).toBe(TEXT.reviewUnavailable);
+  });
+
+  it('C11, C2, C9 at finish: an unstable model, evidence not zoomed for its part and a wood with no swatch are refused once, then finish goes through', async () => {
+    const twoLegs: TestBox = { parts: [{ name: 'top', material: 'walnut', bboxMin: [-400, -150, 450], bboxMax: [400, 150, 500] }, { name: 'legs', material: 'steel', bboxMin: [-400, -150, 0], bboxMax: [400, -110, 450] }] };
+    const onlyTop = [zoomOf(0, 'top'), zoomOf(1, 'top'), zoomOf(2, 'top'), zoomOf(0), zoomOf(1), zoomOf(2), zoomOf(0), zoomOf(1), zoomOf(2), zoomOf(0)];
+    const tries = [toolUse('finish', FINISH), toolUse('finish', FINISH)];
+    const built = BUILD();
+    const t = setup([[...onlyTop], [toolUse('measure', TABLE), built], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [tries[0]!], [tries[1]!]], SC3);
+    await drive(t, [twoLegs]);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const calls = t.ai.converseCalls;
+    expect(resultText(calls[2]!, built.id)).toContain('Stability: the centre of the model (x 0, y 0 mm) is outside what stands on the floor (legs); it would tip over');
+    const firstNo = resultText(calls[6]!, tries[0]!.id);
+    expect(firstNo).toContain('it would tip over');
+    expect(firstNo).toContain('say so in the summary and finish again');
+    expect(firstNo).toContain('none of the evidence photos was zoomed for that part: legs');
+    expect(firstNo).toContain('no swatch for walnut, which looks patterned');
+    expect(calls).toHaveLength(7);
+    expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { stability: 1, evidence: 1, noSwatch: 1 }, bypassed: { evidence: 1, noSwatch: 1, stability: 1 } } });
+  });
+
+  it('C10: two builds failing the same way in a COMPLEX round (no escalation) add the split-solids line once', async () => {
+    const second = BUILD();
+    const t = setup([...measured(), [second], [toolUse('check')]], { ...SC3, classifier: [{ tier: 'COMPLEX', features: ['upholstery', 'curved_profile'], reason: 'an armchair' }] });
+    const failed = { failed: 'STRICT_FAILED' as const, message: 'line 9: cut produced a non-manifold result; extend cutter/overlap by +1.000' };
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    expect(await t.build(failed)).toBe(true);
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD' && t.work().builds === 2);
+    expect(await t.build(failed)).toBe(true);
+    await drive(t, [], () => t.ai.converseScript.length === 0);
+    const calls = t.ai.converseCalls;
+    expect(resultText(calls[2]!)).not.toContain(GATE_TEXT.splitSolids);
+    expect(resultText(calls[3]!, second.id)).toContain(GATE_TEXT.splitSolids);
+    expect(t.work()).toMatchObject({ gates: { splitHinted: true }, buildLog: [{ errorClass: 'NON_MANIFOLD' }, { errorClass: 'NON_MANIFOLD' }] });
+    expect(calls[0]).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+  });
+
+  it('an sc-3 revision round: no measure tool or first-round lines, a build without zooms and a finish without a check are taken', async () => {
+    const t = setup([...gatedRound(), [BUILD()], [toolUse('finish', { ...FINISH, changed: [] })]], SC3);
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const v1 = t.store.versions[0]!;
+    const at = t.ai.converseCalls.length;
+    t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: v1.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    expect(t.store.versions).toHaveLength(2);
+    const first = t.ai.converseCalls[at]!;
+    expect(first.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
+    expect(first.systemPrefix).not.toContain('call measure');
+    expect(first.systemPrefix).not.toContain('check is required');
+    expect(first.systemPrefix).toContain('Never scale one axis to fit.');
+    expect(first.systemPrefix).toContain('the next build is refused until you have zoomed to verify them');
+    expect(t.ai.converseCalls).toHaveLength(at + 2);
+    expect(t.store.versions[1]!.input.buildReport).toMatchObject({ gates: { bypassed: {} }, measurements: null });
+    expect((t.store.versions[1]!.input.buildReport.gates as { refusals: unknown }).refusals).toEqual({});
+  });
+
+  it('C9: a material whose swatch the guards refused may then finish without one (the advice said so); the no-swatch line is not given', async () => {
+    const dark = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const t = setup([...gatedRound().slice(0, 5), [toolUse('finish', { ...FINISH, swatches: [dark] })], [toolUse('finish', FINISH)]], SC3);
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    expect(resultText(t.ai.converseCalls[6]!)).toContain('swatch of walnut: the patch is much darker');
+    expect((t.store.versions[0]!.input.buildReport.gates as { refusals: unknown }).refusals).toEqual({});
+  });
+
+  it('caps still bound the round: a passing build with no check and the budget spent ends in a forced finish that no gate holds up', async () => {
+    const t = setup(measured(), SC3);
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    expect(await t.build()).toBe(true);
+    t.store.roundSpentMicroUsd = 1_200_000n;
+    await drive(t);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    expect(t.ai.converseCalls).toHaveLength(2);
+    expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET', checksUsed: 0 });
+  });
+
+  it('sc-2 is unchanged beside sc-3: no measure tool, the build and the finish need nothing, the reviewer runs on Sonnet high, no gates in work or the report', async () => {
+    const script = (): ConverseStep[] => [[BUILD()], [toolUse('check')], [say('{"differences":[]}')], [toolUse('finish', FINISH)]];
+    const old = setup(script(), { promptVersion: 'sc-2' });
+    await drive(old);
+    expect(old.store).toMatchObject({ status: 'READY' });
+    expect(old.ai.converseCalls[0]!.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
+    expect(old.ai.converseCalls[0]!.systemPrefix).not.toContain('call measure');
+    expect(old.ai.converseCalls.find((call) => call.feature === 'capture-review')).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high' });
+    expect(blocks(old.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).not.toContain('PART BY PART');
+    expect(resultText(old.ai.converseCalls[3]!)).toContain('{"differences":[]}');
+    const report = old.store.versions[0]!.input.buildReport;
+    expect(report).not.toHaveProperty('gates');
+    expect(report).not.toHaveProperty('measurements');
+    expect(old.store.versions[0]!.input.draft).toMatchObject({ summary: 'A low table.' });
+    // The same first answer on sc-3 is refused.
+    const now = setup(script(), SC3);
+    await drive(now, [], () => now.ai.converseCalls.length >= 2);
+    expect(now.work().builds).toBe(0);
+    expect(resultText(now.ai.converseCalls[1]!)).toContain('Measure before the first build');
   });
 });

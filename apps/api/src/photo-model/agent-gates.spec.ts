@@ -1,0 +1,232 @@
+import { describe, expect, it } from 'vitest';
+import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
+import {
+  AGENT_GATE_MAX_REFUSALS, AGENT_GATE_TOTAL_REFUSALS, agentReviewCopy, sameFloorParts, coverageGap, dropOverallSizeDifferences, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, isOverallSizePart, measureDeltas,
+  parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf, reviewCount, reviewerAnswerGaps, sameLoosely, stabilityCheck, withZooms, zoomLabelOf, type GateState,
+} from './agent-gates';
+import { AGENT_ESCALATED_TIER, AGENT_TIERS, reviewerTierOf } from './agent-tier';
+
+/** OC-20 (OC-18 §4, prompt version `sc-3`): the mandatory steps' pure rules. */
+const ctx = { photos: [{ width: 1536, height: 2048 }, { width: 1536, height: 2048 }, { width: 1080, height: 1920 }], size: { W: 640, D: 640, H: 630 } };
+const table = (over: Record<string, unknown> = {}) => ({
+  scales: [{ photo: 0, known: 'W', px: 800, mm_per_px: 0.8 }, { photo: 1, known: 'H', px: 900, mm_per_px: 0.7 }],
+  parts: [
+    { part: 'top', top_width_mm: 640, bottom_width_mm: 620, height_mm: 30, z0_mm: 600, photos: [0, 1] },
+    { part: 'pedestal', top_width_mm: 172, bottom_width_mm: 195, height_mm: 520, z0_mm: 80, photos: [0, 1] },
+    { part: 'plinth', top_width_mm: 212, bottom_width_mm: 260, height_mm: 80, z0_mm: 0, photos: [1], single: true },
+  ],
+  profiles: [{ edge: 'apron', length_mm: 640, photos: [0], points: Array.from({ length: 10 }, (_v, i) => [i * 64, 10 + (i % 3)]) }],
+  ...over,
+});
+const part = (name: string, min: [number, number, number], max: [number, number, number], material = 'walnut') =>
+  ({ name, material, tris: 12, watertight: true, nonManifoldEdges: 0, boundaryEdges: 0, components: 1, volume: 1, bboxMin: min, bboxMax: max }) as PhotoModelSculptReport['parts'][number];
+
+describe('OC-20 C3: the measurement table', () => {
+  it('accepts a table whose scales add up, whose parts reach 0..H and whose profile covers its edge', () => {
+    const read = parseMeasureInput(table(), ctx);
+    expect(read.table).not.toBeNull();
+    expect(read.text).toBe('Measurements accepted: 3 parts, 2 scales, 1 profiles (single-photo: plinth). Build to them; every build is compared with this table.');
+    expect(read.table!.parts[2]).toEqual({ part: 'plinth', topMm: 212, bottomMm: 260, heightMm: 80, z0Mm: 0, photos: [1], single: true });
+    expect(read.table!.profiles).toEqual([{ edge: 'apron', points: 10, photos: [0] }]);
+  });
+
+  it('refuses each rule with a line that names it', () => {
+    const lines = (input: unknown) => parseMeasureInput(input, ctx).text;
+    expect(lines(table({ scales: [{ photo: 0, known: 'W', px: 800, mm_per_px: 0.5 }, { photo: 1, known: 'H', px: 900, mm_per_px: 0.7 }] }))).toContain('scale of photo 0: W 640 mm over 800 px is 0.800 mm per px, not 0.5');
+    expect(lines(table({ scales: [{ photo: 0, known: 'W', px: 800, mm_per_px: 0.8 }] }))).toContain('give a scale for every photo you measured in: 1');
+    expect(lines(table({ scales: [{ photo: 0, known: 'W', px: 9000, mm_per_px: 640 / 9000 }, { photo: 1, known: 'H', px: 900, mm_per_px: 0.7 }] }))).toContain('more than the photo\'s diagonal');
+    // Sonnet's "stretch": the parts do not reach the declared height.
+    const short = table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 420, photos: [0, 1] }, { part: 'base', top_width_mm: 200, bottom_width_mm: 200, height_mm: 420, z0_mm: 0, photos: [0, 1] }] });
+    expect(lines(short)).toContain('the parts reach z 0..450 mm, the declared height is 0..630 mm. The declared size is correct');
+    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 0, height_mm: 630, z0_mm: 0, photos: [0, 1] }] }))).toContain('top: top_width_mm, bottom_width_mm and height_mm must be above 0');
+    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 630, z0_mm: 0, photos: [0] }] }))).toContain('top: measure it in at least two photos, or say single: true');
+    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 1000, bottom_width_mm: 640, height_mm: 630, z0_mm: 0, photos: [0, 1] }] }))).toContain('a width of 1000 mm is more than the product\'s diagonal of 905.1 mm');
+    // A diagonal brace up to the footprint's diagonal passes.
+    expect(parseMeasureInput(table({ parts: [{ part: 'brace', top_width_mm: 900, bottom_width_mm: 900, height_mm: 630, z0_mm: 0, photos: [0, 1] }] }), ctx).table).not.toBeNull();
+    expect(lines(table({ profiles: [{ edge: 'apron', length_mm: 640, photos: [0], points: [[0, 1], [10, 2]] }] }))).toContain('profile apron: 2 points; trace it with 8 to 200');
+    expect(lines(table({ profiles: [{ edge: 'apron', length_mm: 640, photos: [0], points: Array.from({ length: 8 }, (_v, i) => [i * 10, 1]) }] }))).toContain('profile apron: the points cover 70 of its 640 mm');
+    expect(lines({ parts: [] })).toBe('Measurements not accepted:\n- measure needs scales and parts (and profiles, which may be empty).');
+    expect(lines(table({ parts: [{ part: 'top', photos: [0] }] }))).toContain('each part needs part');
+  });
+
+  it('parts side by side pass: only the highest top and the lowest bottom are held to 0..H', () => {
+    const side = table({ parts: [
+      { part: 'left_leg', top_width_mm: 40, bottom_width_mm: 40, height_mm: 600, z0_mm: 0, photos: [0, 1] },
+      { part: 'right_leg', top_width_mm: 40, bottom_width_mm: 40, height_mm: 600, z0_mm: 0, photos: [0, 1] },
+      { part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 600, photos: [0, 1] },
+    ] });
+    expect(parseMeasureInput(side, ctx).table).not.toBeNull();
+  });
+
+  it('the build is compared on z only; a row without its part is named', () => {
+    const accepted = parseMeasureInput(table(), ctx).table!;
+    const lines = measureDeltas(accepted, { parts: [part('top', [-320, -320, 600], [320, 320, 630]), part('pedestal', [-90, -90, 80], [90, 90, 400])], merged: [] });
+    expect(lines).toEqual(['pedestal is 320 high, measured 520 mm', 'plinth: no part of the build has this name']);
+  });
+});
+
+describe('OC-20 C2: zoom coverage and labelled evidence', () => {
+  it('the first build needs N zooms in three photos; the line says what is missing', () => {
+    expect(coverageGap({ n: 10, photos: [0, 1, 2] }, 10, 11)).toBeNull();
+    expect(coverageGap({ n: 4, photos: [0, 1] }, 10, 11)).toContain('zoom at least 10 regions in at least 3 different photos (so far 4 zooms, photos 0, 1)');
+    expect(coverageGap({ n: 10, photos: [0, 1] }, 10, 11)).not.toBeNull();
+    // A set of two photos needs both, not three.
+    expect(coverageGap({ n: 6, photos: [0, 1] }, 6, 2)).toBeNull();
+  });
+
+  it('the zoom log keeps counts, photos and labels (bounded) and the newest check tag', () => {
+    let zooms = emptyGates().zooms;
+    zooms = withZooms(zooms, [{ photo: 0, part: 'top' }, { photo: 1, part: 'top' }, { photo: 1, part: null }], 0);
+    zooms = withZooms(zooms, [{ photo: 2, part: 'legs' }], 1);
+    expect(zooms).toEqual({ n: 4, photos: [0, 1, 2], parts: [{ part: 'top', photos: [0, 1] }, { part: 'legs', photos: [2] }], after: 1 });
+    expect(zoomLabelOf({ part: '  apron front ' })).toBe('apron front');
+    expect(zoomLabelOf({ part: 'x\u0007' })).toBeNull();
+    expect(zoomLabelOf({})).toBeNull();
+  });
+
+  it('evidence photos must include one zoomed for that part (loose names, merged members count)', () => {
+    const report = { parts: [part('top', [0, 0, 0], [1, 1, 1]), part('legs', [0, 0, 0], [1, 1, 1]), part('apron', [0, 0, 0], [1, 1, 1])], merged: [{ keep: 'apron', members: ['apron', 'apron_front'] }] };
+    const evidence = [{ part: 'top', photos: [0, 1] }, { part: 'legs', photos: [1, 2] }, { part: 'apron_front', photos: [3, 4] }];
+    expect(evidenceZoomGaps(evidence, report, [{ part: 'Top slab', photos: [1] }, { part: 'leg', photos: [5] }, { part: 'front apron', photos: [4] }])).toEqual(['legs']);
+    expect(evidenceZoomGaps(evidence, report, [{ part: 'Top slab', photos: [1] }, { part: 'leg', photos: [2] }, { part: 'shelf', photos: [3, 4] }])).toEqual(['apron']);
+    expect(evidenceZoomGaps(evidence, report, [{ part: 'top', photos: [0] }, { part: 'legs', photos: [2] }, { part: 'apron_front', photos: [3] }])).toEqual([]);
+    expect(sameLoosely('Legs', 'leg_2')).toBe(true);
+    expect(sameLoosely('door_l', 'left door')).toBe(true);
+    expect(sameLoosely('leg_fl', 'front left leg')).toBe(true);
+    expect(sameLoosely('door_l', 'right door')).toBe(false);
+    expect(evidenceZoomGaps([{ part: 'door_l', photos: [2] }], { parts: [part('door_l', [0, 0, 0], [1, 1, 1])], merged: [] }, [{ part: 'left door', photos: [2] }])).toEqual([]);
+    expect(sameLoosely('top', 'pedestal')).toBe(false);
+  });
+});
+
+describe('OC-20 gates: bounded, never near the end, state read back', () => {
+  it('a gate refuses up to its bound, then lets the use through and records the bypass', () => {
+    let state = emptyGates();
+    for (let i = 0; i < AGENT_GATE_MAX_REFUSALS.coverage; i++) {
+      const decided = gateRefuses(state, 'coverage', false);
+      expect(decided.refuse).toBe(true);
+      state = decided.state;
+    }
+    const last = gateRefuses(state, 'coverage', false);
+    expect(last.refuse).toBe(false);
+    expect(last.state).toMatchObject({ refusals: { coverage: 2 }, bypassed: { coverage: 1 } });
+    expect(gateRefuses(last.state, 'coverage', false).state.bypassed).toEqual({ coverage: 2 });
+    const near = gateRefuses(emptyGates(), 'measure', true);
+    expect(near).toMatchObject({ refuse: false, state: { refusals: {}, bypassed: { measure: 1 } } });
+    expect(AGENT_GATE_MAX_REFUSALS.stability).toBe(1);
+  });
+
+  it('all gates together refuse at most six times in a round', () => {
+    let state: GateState = { ...emptyGates(), refusals: { coverage: 2, measure: 3 } };
+    const sixth = gateRefuses(state, 'units', false);
+    expect(sixth.refuse).toBe(true);
+    state = sixth.state;
+    expect(gateRefuses(state, 'checkFirst', false)).toMatchObject({ refuse: false, state: { bypassed: { checkFirst: 1 } } });
+    expect(AGENT_GATE_TOTAL_REFUSALS).toBe(6);
+  });
+
+  it('gateStateOf reads its own shape back and drops what does not read', () => {
+    const accepted = parseMeasureInput(table(), ctx).table!;
+    const state = { ...emptyGates(), zooms: { n: 3, photos: [0, 2], parts: [{ part: 'top', photos: [0] }], after: 1 }, table: accepted, checkedBuild: 2, claims: { j: 1, count: 2 }, refusals: { coverage: 1 }, bypassed: { measure: 2 }, splitHinted: true };
+    expect(gateStateOf(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    expect(gateStateOf({ zooms: { n: -1, photos: ['x', 99, 1], parts: [{ part: 7 }] }, refusals: { coverage: 'a', nope: 1 }, bypassed: { coverage: 1, other: 2, measure: -1 }, claims: { j: 0 } })).toEqual({
+      ...emptyGates(), zooms: { n: 0, photos: [1], parts: [], after: 0 }, bypassed: { coverage: 1 },
+    });
+    expect(gateStateOf('garbage')).toEqual(emptyGates());
+  });
+});
+
+describe('OC-20 C4 and C7: the reviewer', () => {
+  it('drops overall-size differences (the declared size is correct) and re-serialises only then', () => {
+    const answer = 'Here: {"differences":[{"part":"Overall height","fix":"shorten"},{"part":"legs","fix":"4 not 2"}],"parts":[{"part":"overall size","verdict":"differs"},{"part":"legs","verdict":"differs"}]}';
+    const dropped = dropOverallSizeDifferences(answer);
+    expect(dropped.dropped).toBe(2);
+    expect(JSON.parse(dropped.answer)).toEqual({ differences: [{ part: 'legs', fix: '4 not 2' }], parts: [{ part: 'legs', verdict: 'differs' }] });
+    expect(dropOverallSizeDifferences('{"differences":[]}')).toEqual({ answer: '{"differences":[]}', dropped: 0 });
+    expect(dropOverallSizeDifferences('not json')).toEqual({ answer: 'not json', dropped: 0 });
+    for (const name of ['height', 'Overall size', 'the overall dimensions', 'proportions', 'whole product', 'bounding box', 'table height', 'total height of the product', 'Height (overall)']) {
+      expect(isOverallSizePart(name)).toBe(true);
+    }
+    for (const name of ['leg height', 'top', 'apron depth', 'table', 'top thickness']) expect(isOverallSizePart(name)).toBe(false);
+  });
+
+  it('counts differences plus differs verdicts, missing and invented parts not already listed', () => {
+    const answer = JSON.stringify({
+      parts: [{ part: 'top', verdict: 'ok' }, { part: 'legs', verdict: 'differs' }, { part: 'apron', verdict: 'differs' }],
+      missing: ['back legs'], invented: ['shelf'], differences: [{ part: 'legs', fix: 'taper' }],
+    });
+    // legs, apron, back legs (the same part as legs, loosely), shelf: three distinct; more than the one difference.
+    expect(reviewCount(answer)).toBe(3);
+    expect(reviewCount(answer, ['apron', 'shelf'])).toBe(1);
+    // The architect's probe: a part named in differences and again as a differs verdict is counted once.
+    const probe = JSON.stringify({ parts: [{ part: 'leg_fl', verdict: 'differs' }, { part: 'top', verdict: 'differs' }], differences: [{ part: 'leg_fl' }, { part: 'top' }] });
+    expect(reviewCount(probe)).toBe(2);
+    expect(reviewCount('{"differences":[]}')).toBe(0);
+    expect(reviewCount('no')).toBeNull();
+    // No differences list: the verdicts still count.
+    expect(reviewCount(JSON.stringify({ parts: [{ part: 'legs', verdict: 'differs' }], missing: ['shelf'] }))).toBe(2);
+  });
+
+  it('asks again when a part has no verdict or the reviewer zoomed fewer regions than parts (at most 8)', () => {
+    const answer = JSON.stringify({ parts: [{ part: 'Top', verdict: 'ok' }], differences: [] });
+    expect(reviewerAnswerGaps(answer, ['top', 'legs'], 2)).toBe('Not complete: your answer has no verdict for these parts: legs. Zoom into the original photos to verify, then answer again with the JSON only, a verdict for every part.');
+    expect(reviewerAnswerGaps(JSON.stringify({ parts: [{ part: 'top' }, { part: 'legs' }], differences: [] }), ['top', 'legs'], 1)).toContain('you zoomed 1 regions for 2 parts; zoom at least 2');
+    expect(reviewerAnswerGaps(JSON.stringify({ parts: Array.from({ length: 12 }, (_v, i) => ({ part: `p${i}x` })) }), Array.from({ length: 12 }, (_v, i) => `p${i}x`), 8)).toBeNull();
+  });
+
+  it('the reviewer row: Opus medium when Sonnet builds, Opus high when Opus builds', () => {
+    expect(reviewerTierOf(AGENT_TIERS.SIMPLE)).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', callCap: 24, budgetMicroUsd: 800_000n });
+    expect(reviewerTierOf(AGENT_TIERS.MODERATE)).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
+    expect(reviewerTierOf(AGENT_TIERS.COMPLEX)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    expect(reviewerTierOf(AGENT_ESCALATED_TIER)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    // The reserve is about two agent calls at the builder's price, and below every budget.
+    for (const tier of [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]) expect(tier.finishReserveMicroUsd * 4n).toBeLessThan(tier.budgetMicroUsd);
+    expect([AGENT_TIERS.SIMPLE.minZooms, AGENT_TIERS.MODERATE.minZooms, AGENT_TIERS.COMPLEX.minZooms]).toEqual([6, 10, 8]);
+  });
+});
+
+describe('OC-20 C7.2: the agent\'s copy of the review', () => {
+  it('differences first, then missing and invented, then only the differs verdicts', () => {
+    const answer = JSON.stringify({ parts: [{ part: 'top', verdict: 'ok' }, { part: 'legs', verdict: 'differs' }], invented: [], differences: [{ part: 'legs' }], missing: ['shelf'] });
+    expect(agentReviewCopy(answer)).toBe('{"differences":[{"part":"legs"}],"missing":["shelf"],"invented":[],"parts":[{"part":"legs","verdict":"differs"}]}');
+    expect(agentReviewCopy('plain words')).toBe('plain words');
+  });
+});
+
+describe('OC-20 C8, C9, C10, C11', () => {
+  it('a build\'s responses are counted, never kept as text', () => {
+    expect(responsesOf({ responses: [{ difference: 'a', action: 'apply' }, { difference: 'b', action: 'reject' }, { action: 'apply' }, 'x'] })).toEqual({ apply: 2, reject: 1 });
+    expect(responsesOf({})).toBeNull();
+  });
+
+  it('a patterned material without a swatch, unless plain', () => {
+    expect(patternedWithoutSwatch(['walnut', 'steel', 'cream_boucle', 'glass'], [{ material: 'walnut' }], [])).toEqual(['cream_boucle']);
+    expect(patternedWithoutSwatch(['oak_top', 'champagne'], [], ['oak_top'])).toEqual([]);
+    expect(patternedWithoutSwatch(['brass', 'cashmere_grey'], [], [])).toEqual([]);
+    expect(plainOf({ plain: ['oak', 3, 'x\u0000'] })).toEqual(['oak']);
+  });
+
+  it('forma errors as closed classes', () => {
+    expect(formaErrorClass('line 2: mat(): expected mesh')).toBe('EXPECTED_MESH');
+    expect(formaErrorClass('cut produced non-manifold result; extend cutter/overlap by +1.000')).toBe('NON_MANIFOLD');
+    expect(formaErrorClass('empty scene')).toBe('EMPTY');
+    expect(formaErrorClass(undefined)).toBe('OTHER');
+  });
+
+  it('stability: four legs stand, two front legs do not, a pedestal stands', () => {
+    const top = part('top', [-900, -225, 760], [900, 225, 800]);
+    const leg = (x: number, y: number, name: string) => part(name, [x - 20, y - 20, 0], [x + 20, y + 20, 760]);
+    expect(stabilityCheck({ parts: [top, leg(-850, -200, 'leg_fl'), leg(850, -200, 'leg_fr'), leg(-850, 200, 'leg_bl'), leg(850, 200, 'leg_br')] })).toBeNull();
+    expect(stabilityCheck({ parts: [top, leg(-850, -200, 'leg_fl'), leg(850, -200, 'leg_fr')] })).toContain('it would tip over');
+    expect(stabilityCheck({ parts: [part('top', [-320, -320, 600], [320, 320, 630]), part('plinth', [-130, -130, 0], [130, 130, 80])] })).toBeNull();
+    expect(stabilityCheck({ parts: [part('shelf', [-300, -100, 100], [300, 100, 400])] })).toContain('no part stands on the floor');
+    // An arc floor lamp: a weighted base to one side, the shade far over the floor. Flagged, with the way out.
+    const lamp = [part('base', [-400, -150, 0], [-100, 150, 30]), part('arc', [-260, -20, 30], [380, 20, 1900]), part('shade', [200, -200, 1500], [600, 200, 1800])];
+    const said = stabilityCheck({ parts: lamp });
+    expect(said).toContain('it would tip over');
+    expect(said).toContain('If the photos show the product like this (a weighted base, wall-mounted, hanging), say so in the summary and finish again.');
+    // A revision that left the base where it was skips the check.
+    expect(sameFloorParts([{ name: 'base', min: [-400, -150, 0], max: [-100, 150, 30] }], { parts: lamp })).toBe(true);
+    expect(sameFloorParts([{ name: 'base', min: [-300, -150, 0], max: [-100, 150, 30] }], { parts: lamp })).toBe(false);
+  });
+});

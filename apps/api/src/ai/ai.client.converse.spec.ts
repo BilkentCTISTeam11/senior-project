@@ -255,6 +255,15 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       expect(aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 })).toBe(127n);
     });
 
+    it('OC-20 (owner 2026-12-14): the reviewer may be named Opus at effort medium while Sonnet builds; it is sent, counted and booked as Opus', async () => {
+      aiCapture.buildModel = 'claude-sonnet-5-5';
+      await expect(client.converse(converse({ feature: 'capture-review', model: 'claude-opus-5-5', effort: 'medium' }))).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+      expect(mock.count.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', output_config: { effort: 'medium' } });
+      expect(sent()).toMatchObject({ model: 'claude-opus-5-5', output_config: { effort: 'medium' } });
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-5', outcome: 'success' });
+      aiCapture.buildModel = 'claude-opus-5-5';
+    });
+
     it('Sonnet stays out of every other path: the build SETTING cannot be Sonnet, here or in generate; Haiku and unknown names cannot be named', async () => {
       aiCapture.buildModel = 'claude-sonnet-5-5';
       // Even a setting of Sonnet is taken by converse only because the feature is approved for it; `generate` still refuses it.

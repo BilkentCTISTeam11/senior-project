@@ -52,14 +52,18 @@ import {
   scaleParts, sizeOfParts, type DriftBase, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
 import {
-  AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
+  agentReviewCopy, coverageGap, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
+  reviewCount, reviewerAnswerGaps, stabilityCheck, tableText, withZooms, zoomLabelOf, type AgentGateName, type FormaErrorClass, type GateState,
+} from './agent-gates';
+import {
+  AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, isAgentTierName, nearlyUsedBudget, reviewDifferences, tierFromClassifier,
   type AgentClassification, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport } from './agent-finish';
 import { SWATCH_MAX_DELTA_L } from './swatch-tile';
 import {
-  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
+  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
@@ -73,7 +77,7 @@ import type { PhotoModelProduct } from './photo-model.service';
 import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
-import { PHOTO_MODEL_PROMPT_VERSION_DETAILED, PHOTO_MODEL_TICK_MS } from './runner-rules';
+import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_TICK_MS } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
   PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_MAX_CHECK, PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_MAX_BUILD,
@@ -135,6 +139,10 @@ interface BuildEntry {
   /** The loop's own checks on this build (`geometryCheck`). */
   passed: boolean;
   deltas: { widthMm: number; depthMm: number; heightMm: number } | null;
+  /** OC-20 C10 (`sc-3`): a failed build's forma error, as a closed class. */
+  errorClass?: FormaErrorClass;
+  /** OC-20 C8 (`sc-3`): how many of the reviewer's points the build said it applied or rejected (counts only). */
+  responses?: { apply: number; reject: number };
 }
 interface CheckState {
   j: number;
@@ -146,6 +154,9 @@ interface CheckState {
   calls: number;
   /** Part A5 review (2): in a revision, the parts the checked build changed against the base on purpose; differences named for them do not escalate. */
   onPurpose?: string[];
+  /** OC-20 C7.2 (`sc-3`): the checked build's part names (the reviewer answers for each), and whether it was asked once more. */
+  parts?: string[];
+  asked?: boolean;
 }
 interface FinishState {
   build: PhotoModelSculptAttempt;
@@ -198,7 +209,7 @@ export interface DetailedWork {
   builds: number;
   /** Written by the store with the wait itself (`waitForWorker`, `enqueueAgain`). */
   lastBuild?: { build: number; tries: number; waitMs: number };
-  pendingBuild?: { toolUseId: string; language: PhotoModelSculptLanguage };
+  pendingBuild?: { toolUseId: string; language: PhotoModelSculptLanguage; responses?: { apply: number; reject: number } };
   /** The newest build that gave a model, and the newest that also passed the loop's checks. */
   lastBuilt: (PhotoModelSculptAttempt & { language: PhotoModelSculptLanguage }) | null;
   lastPassing: (PhotoModelSculptAttempt & { language: PhotoModelSculptLanguage }) | null;
@@ -212,6 +223,8 @@ export interface DetailedWork {
    * `SWATCH_MAX_REFUSALS` per material; after that they go to FINISH, which leaves the flat colour if they fail.
    */
   swatchWarned?: string[];
+  /** OC-20 (`sc-3`): the mandatory steps' state (`agent-gates.ts`): the zoom log, the measurement table, the checked build, the counts. */
+  gates?: GateState;
   noToolTurns: number;
   cutOffs: number;
   transients: number;
@@ -274,6 +287,8 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   }
   if (isRecord(value.pendingBuild) && typeof value.pendingBuild.toolUseId === 'string' && TOOL_USE_ID.test(value.pendingBuild.toolUseId) && isLanguage(value.pendingBuild.language)) {
     work.pendingBuild = { toolUseId: value.pendingBuild.toolUseId, language: value.pendingBuild.language };
+    const responses = value.pendingBuild.responses;
+    if (isRecord(responses) && int(responses.apply, 0, 64) && int(responses.reject, 0, 64)) work.pendingBuild.responses = { apply: responses.apply, reject: responses.reject };
   }
   if (isRecord(value.check)) {
     const checkAfter = afterOf(value.check.after);
@@ -281,6 +296,8 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
       || !checkAfter || typeof value.check.toolUseId !== 'string' || !TOOL_USE_ID.test(value.check.toolUseId)) return null;
     work.check = { j: value.check.j, seq: value.check.seq, transcriptSha: value.check.transcriptSha, after: checkAfter, toolUseId: value.check.toolUseId, calls: int(value.check.calls, 0, 64) ? value.check.calls : 0 };
     if (Array.isArray(value.check.onPurpose)) work.check.onPurpose = value.check.onPurpose.filter((name): name is string => typeof name === 'string').slice(0, 128);
+    if (Array.isArray(value.check.parts)) work.check.parts = value.check.parts.filter((name): name is string => typeof name === 'string' && name.length <= 64).slice(0, AGENT_MAX_PARTS);
+    if (value.check.asked === true) work.check.asked = true;
   }
   if (isRecord(value.finish)) {
     const build = attemptOf({ ...(isRecord(value.finish.build) ? value.finish.build : {}), language: 'forma' });
@@ -300,6 +317,8 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   if (classification) work.classification = classification;
   if (escalation) work.escalation = escalation;
   if (value.budgetWarned === true) work.budgetWarned = true;
+  // OC-20: a `gates` that does not read starts over (the gates are bounded; an empty state only lets them refuse again within their bounds).
+  if (value.gates !== undefined && value.gates !== null) work.gates = gateStateOf(value.gates);
   if (value.revision !== undefined && value.revision !== null) {
     // A revision round whose base does not read is not guessed at: run as a first round, it would drop the drift check.
     const revision = revisionWorkOf(value.revision);
@@ -414,8 +433,39 @@ function evidenceOf(value: unknown): FinishEvidence[] {
   return value.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && raw.part.length <= 64 && Array.isArray(raw.photos)
     ? [{ part: raw.part, photos: raw.photos.filter((photo): photo is number => int(photo, 0, 63)).slice(0, 64) }] : [])).slice(0, AGENT_MAX_PARTS);
 }
-/** Prompt version `sc-2` (spec §17 items 93–100): rulers, frame hints, the finish-time swatch check; an `sc-1` run keeps `sc-1`. */
-const sc2 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED;
+/**
+ * Prompt version `sc-2` (spec §17 items 93–100): rulers, frame hints, the finish-time swatch check; an `sc-1` run keeps `sc-1`.
+ * `sc-3` (OC-20) keeps all of `sc-2` and adds the mandatory steps (`sc3`); an `sc-2` run keeps `sc-2`.
+ */
+const sc2 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 || run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3;
+const sc3 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3;
+/** OC-20 (architect review): the share of the call cap after which a round with no build gets no more gate refusals. */
+const AGENT_GATE_NO_BUILD_SHARE = 0.5;
+/** OC-20 C5: a forma script's unit line. */
+const UNITS_MM = /\bunits\s*\(\s*["']mm["']\s*\)/;
+/** OC-20: what a turn's answered zooms were (the photo of each crop, and the agent's label), read from the results and the uses. */
+function zoomsMade(uses: readonly ToolUse[], results: readonly StoredUserBlock[]): { photo: number; part: string | null }[] {
+  const byId = new Map(uses.map((use) => [use.id, use]));
+  return results.flatMap((block) => {
+    if (block.type !== 'tool_result' || block.is_error) return [];
+    const image = block.content.find((part) => part.type === 'image');
+    const use = byId.get(block.tool_use_id);
+    if (!image || image.type !== 'image' || image.ref.kind !== 'zoom' || use?.name !== 'zoom') return [];
+    return [{ photo: image.ref.photo, part: zoomLabelOf(use.input) }];
+  });
+}
+/** OC-20: a reviewer's last final answer (an assistant message without a tool use), or null. */
+function lastAnswer(transcript: Transcript): string | null {
+  for (const message of [...transcript.messages].reverse()) {
+    if (message.role !== 'assistant' || message.content.some((block) => block.type === 'tool_use')) continue;
+    const text = textOf(message.content).trim();
+    if (text !== '') return text;
+  }
+  return null;
+}
+/** OC-20 C7.2: the zooms a reviewer's conversation holds (its answered zoom results). */
+const reviewerZooms = (transcript: Transcript): number => transcript.messages.reduce((sum, message) => sum + (message.role !== 'user' ? 0
+  : message.content.filter((block) => block.type === 'tool_result' && !block.is_error && block.content.some((part) => part.type === 'image' && part.ref.kind === 'zoom')).length), 0);
 /** The texture fixes (§17): how often a material's swatches may be refused at the finish call in a round, and the record's cap. */
 const SWATCH_MAX_REFUSALS = 2;
 const SWATCH_WARNED_MAX = 64;
@@ -796,7 +846,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run)), agentTools(toolChecks(work), work.revision !== undefined, sc2(run)), resolved.messages);
+      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined), agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run)), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -828,17 +878,56 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const major = (['build', 'check', 'finish'] as const).map((name) => uses.find((use) => use.name === name)).find((use) => use !== undefined) ?? null;
     const answered = new Map<string, StoredUserBlock>();
     let change: Partial<DetailedWork> = { noToolTurns: 0 };
+    // OC-20 (`sc-3`): the mandatory steps. A measure of this turn is read first (a build in the same turn sees it); the gates
+    // refuse within their bounds and never near the round's end (as the finish-time swatch refusals, spec §17 item 94).
+    const gated = sc3(run);
+    const firstRound = !work.revision;
+    const nearEnd = toldToFinish(transcript) || work.budgetWarned === true || tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS;
+    // Architect review: a round that has used half its calls without a build is near its end for the gates too.
+    const gateNearEnd = nearEnd || (work.builds === 0 && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE);
+    let gates: GateState = work.gates ?? emptyGates();
+    const refuse = (gate: AgentGateName): boolean => {
+      const decided = gateRefuses(gates, gate, gateNearEnd);
+      gates = decided.state;
+      return decided.refuse;
+    };
+    const measureUse = gated && firstRound ? uses.find((use) => use.name === 'measure') : undefined;
+    if (measureUse) {
+      const table = parseMeasureInput(measureUse.input, this.measureContext(claim, work)).table;
+      // A rejected table counts against the measure gate's bound (its answer is the refusal).
+      if (table) gates = { ...gates, table };
+      else refuse('measure');
+    }
     if (major?.name === 'build') {
       const language = major.input.language;
       const code = major.input.code;
+      let refusal: string | null = null;
       if (!isLanguage(language) || typeof code !== 'string' || code.trim() === '') answered.set(major.id, errorResult(major.id, 'build needs language ("python" or "forma") and code (a string).'));
       else if (Buffer.byteLength(code, 'utf8') > BUILD_CODE_MAX_BYTES[language]) answered.set(major.id, errorResult(major.id, `The ${language} code is longer than ${BUILD_CODE_MAX_BYTES[language] / 1024} KiB; make it shorter.`));
       else if (work.builds >= PHOTO_MODEL_SCULPT_MAX_BUILD) answered.set(major.id, errorResult(major.id, TEXT.noBuildsLeft));
-      else return this.startBuild(run, claim, work, major.id, language, code);
+      else {
+        if (gated) {
+          // C5: a forma script without millimetres is refused before the worker's round trip. C2 and C3: the first build of a
+          // first round. C8: a review listed differences; a zoom in a later turn before the build that applies them. Only zooms
+          // of earlier turns count: the agent has not seen this turn's crops when it writes the build.
+          const gap = firstRound && work.builds === 0 ? coverageGap(gates.zooms, tier.minZooms, work.photoPlan.photos.length) : null;
+          if (language === 'forma' && !UNITS_MM.test(code) && refuse('units')) refusal = GATE_TEXT.unitsMm;
+          else if (gap && refuse('coverage')) refusal = gap;
+          else if (firstRound && work.builds === 0 && !gates.table && refuse('measure')) refusal = GATE_TEXT.measureFirst;
+          else if (gates.claims && gates.zooms.after < gates.claims.j && refuse('verify')) refusal = GATE_TEXT.verifyFirst(gates.claims.j, gates.claims.count);
+        }
+        if (refusal) {
+          answered.set(major.id, errorResult(major.id, refusal));
+        } else {
+          const responses = gated ? responsesOf(major.input) : null;
+          const next: DetailedWork = gated ? { ...work, gates: { ...gates, claims: null } } : work;
+          return this.startBuild(run, claim, next, major.id, language, code, responses);
+        }
+      }
     } else if (major?.name === 'check') {
       if (!work.lastBuilt) answered.set(major.id, textResult(major.id, TEXT.buildFirst));
       else if (work.checksUsed >= Math.min(tier.checks, PHOTO_MODEL_MAX_CHECK)) answered.set(major.id, textResult(major.id, TEXT.noChecksLeft));
-      else return this.startCheck(run, claim, work, size, major.id, work.lastBuilt);
+      else return this.startCheck(run, claim, gated ? { ...work, gates } : work, size, major.id, work.lastBuilt);
     } else if (major?.name === 'finish') {
       if (!work.lastBuilt) answered.set(major.id, textResult(major.id, TEXT.buildFirst));
       else {
@@ -855,7 +944,23 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // Never near the round's end (told to finish, the budget line, or the E4 calls left): a refusal there could cost
           // the agent's own finish (its summary, evidence and swatches) to a forced one; FINISH keeps the flat colour instead.
           let refused: { text: string[]; keys: string[] } = { text: [], keys: [] };
-          const nearEnd = toldToFinish(transcript) || work.budgetWarned === true || tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS;
+          // OC-20 (`sc-3`): C7 a check on the last (or second-last) passing build while checks are left; C11 the model stands;
+          // C2 evidence photos that were zoomed for their part; C9 a patterned material with no swatch (unless plain).
+          if (failures.length === 0 && gated && !('missing' in build)) {
+            const lines: string[] = [];
+            if (firstRound && this.needsCheck(work, tier) && refuse('checkFirst')) lines.push(GATE_TEXT.checkFirst);
+            // C11: skipped in a revision that left what stands on the floor as the base had it.
+            const baseParts = work.revision?.drift.parts ?? null;
+            const unstable = baseParts && sameFloorParts(baseParts, build.report) ? null : stabilityCheck(build.report);
+            if (unstable && refuse('stability')) lines.push(unstable);
+            const thin = firstRound ? evidenceZoomGaps(parsed.finish.evidence, build.report, gates.zooms.parts) : [];
+            if (thin.length > 0 && refuse('evidence')) lines.push(GATE_TEXT.evidence(thin));
+            // A material whose swatches the guards already refused was told it may keep its flat colour: it counts as plain.
+            const warnedPlain = (work.swatchWarned ?? []).map((key) => key.replace(/^frame:/, ''));
+            const bare = firstRound ? patternedWithoutSwatch(build.report.materials, parsed.finish.swatches, [...plainOf(major.input), ...warnedPlain]) : [];
+            if (bare.length > 0 && refuse('noSwatch')) lines.push(GATE_TEXT.noSwatch(bare));
+            failures.push(...lines);
+          }
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
             const tried = await this.swatchRefusals(run, claim, work, build.glb, parsed.finish.swatches);
             if ('outcome' in tried) return tried.outcome;
@@ -863,7 +968,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           }
           if (failures.length === 0 && refused.text.length === 0) {
             const { build: number, wait, tries } = work.lastBuilt;
-            return this.advance(run, 'FINISH', { ...work, finish: { build: { build: number, wait, tries }, ...parsed.finish, forced: null } }, guardOf(work));
+            return this.advance(run, 'FINISH', { ...work, ...(gated ? { gates } : {}), finish: { build: { build: number, wait, tries }, ...parsed.finish, forced: null } }, guardOf(work));
           }
           if (refused.keys.length > 0) change = { ...change, swatchWarned: [...(work.swatchWarned ?? []), ...refused.keys].slice(-SWATCH_WARNED_MAX) };
           answered.set(major.id, errorResult(major.id, failures.length > 0
@@ -872,9 +977,26 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         }
       }
     }
+    if (gated) change = { ...change, gates };
     const results = await this.turnResults(run, claim, work, uses, answered);
     if (!Array.isArray(results)) return results;
     return this.commitTurn(run, claim, work, transcript, results, uses[0]!.id, change, 'AGENT', tier);
+  }
+
+  /**
+   * OC-20 C7.1: whether `finish` still needs a check: no check yet, or more than one passing build after the build the last
+   * check reviewed. Never once the round's checks are used up (a SIMPLE round that checked build 1 and rebuilt can finish).
+   */
+  private needsCheck(work: DetailedWork, tier: AgentTier): boolean {
+    if (work.checksUsed >= Math.min(tier.checks, PHOTO_MODEL_MAX_CHECK)) return false;
+    if (work.checksUsed === 0) return true;
+    const checked = work.gates?.checkedBuild ?? 0;
+    return work.buildLog.filter((entry) => entry.passed && entry.build > checked).length > 1;
+  }
+
+  /** OC-20 C3: what `measure` is checked against: the photos' sizes and the declared size in millimetres. */
+  private measureContext(claim: C, work: DetailedWork): Parameters<typeof parseMeasureInput>[1] {
+    return { photos: this.photoSizes(claim, work), size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 } };
   }
 
   /**
@@ -884,10 +1006,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   private async turnResults(run: ClaimedRun, claim: C, work: DetailedWork, uses: readonly ToolUse[], answered: ReadonlyMap<string, StoredUserBlock>): Promise<StoredUserBlock[] | PhotoModelRowOutcome> {
     const results: StoredUserBlock[] = [];
     let zooms = 0;
+    // OC-20 C3 (`sc-3`, first rounds): the turn's first measure is answered from its own input (the same text on every path).
+    const measuring = sc3(run) && !work.revision;
+    let measured = false;
     for (const use of uses) {
       const known = answered.get(use.id);
       if (known) results.push(known);
-      else if (use.name === 'zoom') {
+      else if (measuring && use.name === 'measure') {
+        if (measured) results.push(errorResult(use.id, TEXT.oneMeasurePerTurn));
+        else {
+          measured = true;
+          const read = parseMeasureInput(use.input, this.measureContext(claim, work));
+          results.push(read.table ? textResult(use.id, read.text) : errorResult(use.id, read.text));
+        }
+      } else if (use.name === 'zoom') {
         zooms += 1;
         if (zooms > AGENT_MAX_ZOOMS_PER_TURN) {
           results.push(errorResult(use.id, `At most ${AGENT_MAX_ZOOMS_PER_TURN} zooms in one turn.`));
@@ -928,11 +1060,18 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   /** The turn's results as the next user message, committed with the step (`AGENT`, or back to it from a build or a check). */
   private async commitTurn(
-    run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, results: StoredUserBlock[], word: string, change: Partial<DetailedWork>, to: PhotoModelStep, tier: AgentTier,
+    run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, results: StoredUserBlock[], word: string, changeIn: Partial<DetailedWork>, to: PhotoModelStep, tier: AgentTier,
     checked: { j: number; differences: number | null } | null = null,
   ): Promise<AgentStepResult> {
+    let change = changeIn;
     // Part A3 (spec §5.5): the escalation is decided here, when the turn's results are all in and before the E4 line, so the
     // agent is never told to finish and then given a larger cap. At most once per round (`escalationTrigger`).
+    // OC-20 C2/C8 (`sc-3`): the turn's answered zooms go into the log, tagged with the checks answered before they were asked for.
+    if (sc3(run)) {
+      const made = zoomsMade(pendingToolUses(transcript) ?? [], results);
+      const base = change.gates ?? work.gates ?? emptyGates();
+      change = { ...change, gates: { ...base, zooms: withZooms(base.zooms, made, work.checksUsed) } };
+    }
     const merged: DetailedWork = { ...work, ...change };
     let current = tier;
     const extra: StoredUserBlock[] = [];
@@ -975,14 +1114,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   // -------------------------------------------------------------------------------------------------------- AGENT_BUILD
 
   /** The `build` tool: the source under `b<k>/`, the wait at AGENT_BUILD (the store writes `work.lastBuild` with it), the job. */
-  private async startBuild(run: ClaimedRun, claim: C, work: DetailedWork, toolUseId: string, language: PhotoModelSculptLanguage, code: string): Promise<AgentStepResult> {
+  private async startBuild(run: ClaimedRun, claim: C, work: DetailedWork, toolUseId: string, language: PhotoModelSculptLanguage, code: string, responses: { apply: number; reject: number } | null = null): Promise<AgentStepResult> {
     const build = work.builds + 1;
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
     if (!(await this.host.store.renew(run))) return 'lost';
     const key = photoModelSculptSourceKey(run.id, run.round.id, build, language === 'python' ? 'source.py' : 'script.forma');
     if (!(await this.put(run, key, Buffer.from(code, 'utf8')))) return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
-    const waiting: DetailedWork = { ...work, builds: build, pendingBuild: { toolUseId, language }, noToolTurns: 0 };
+    const waiting: DetailedWork = { ...work, builds: build, pendingBuild: { toolUseId, language, ...(responses ? { responses } : {}) }, noToolTurns: 0 };
     const wait = await this.host.store.waitForWorker(run, 'AGENT_BUILD', PHOTO_MODEL_SCULPT_DEADLINE_SECONDS, { build, work: { ...waiting }, expect: guardOf(work) });
     if (!wait) return 'lost';
     await this.enqueueSculpt(run, build, wait, 1, language);
@@ -1010,6 +1149,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (!work || !tier || !size || !last || !pending || last.build !== work.builds) return this.host.fail(run, 'INTERNAL');
     const { worker } = run;
     const attempt = { build: last.build, wait: waitNonce(last.waitMs), tries: last.tries, language: pending.language };
+    let gates: GateState = work.gates ?? emptyGates();
     let block: StoredUserBlock;
     let entry: BuildEntry = { build: last.build, tries: last.tries, language: pending.language, status: 'NO_RESULT', parts: 0, tris: 0, union: 'NONE', ms: 0, passed: false, deltas: null };
     let built = false;
@@ -1037,7 +1177,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         const drift = built ? this.driftOf(work, report) : null;
         passed = built && geometry.ok && (drift === null || driftWithinLimit(drift));
         entry = { ...entry, status: report.status, parts: report.parts.length, tris: report.tris, union: report.union, ms: report.ms, passed, deltas: geometry.deltas };
-        block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+        if (sc3(run)) {
+          // OC-20 C3/C11: the table's rows the build does not follow, and whether it stands (lines only: never part of `passed`).
+          const extra: string[] = [];
+          if (built) {
+            const rows = gates.table ? measureDeltas(gates.table, report) : [];
+            if (rows.length > 0) extra.push(GATE_TEXT.measureRows(rows));
+            const unstable = stabilityCheck(report);
+            if (unstable) extra.push(unstable);
+          }
+          if (!built) entry = { ...entry, errorClass: formaErrorClass(report.message) };
+          block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+        } else {
+          block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+        }
         this.host.log.log(`Photo model: run ${run.id} build ${last.build} try ${last.tries}: ${report.status}, ${report.parts.length} parts, ${report.tris} triangles, union ${report.union}, ${report.ms} ms, passed ${passed}.`);
       }
     } else {
@@ -1057,15 +1210,27 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if ('outcome' in loaded) return loaded.outcome;
     const uses = pendingToolUses(loaded.transcript);
     if (!uses || !uses.some((use) => use.id === pending.toolUseId)) return this.host.fail(run, 'INTERNAL');
+    if (sc3(run)) {
+      if (pending.responses) entry = { ...entry, responses: pending.responses };
+      // OC-20 C10: two builds in a row failed the same way in a round that cannot escalate: one line, once per round.
+      const before = work.buildLog.at(-1);
+      if (entry.errorClass && before?.errorClass === entry.errorClass && (!mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation) && !gates.splitHinted && block.type === 'tool_result') {
+        block = { ...block, content: [...block.content, { type: 'text', text: GATE_TEXT.splitSolids }] };
+        gates = { ...gates, splitHinted: true };
+      }
+    }
     const results = await this.turnResults(run, claim, work, uses, new Map([[pending.toolUseId, block]]));
     if (!Array.isArray(results)) return results;
-    const change: Partial<DetailedWork> = { buildLog: [...work.buildLog, entry].slice(-64), ...(built ? { lastBuilt: attempt } : {}), ...(passed ? { lastPassing: attempt } : {}) };
+    const change: Partial<DetailedWork> = {
+      buildLog: [...work.buildLog, entry].slice(-64), ...(built ? { lastBuilt: attempt } : {}), ...(passed ? { lastPassing: attempt } : {}), ...(sc3(run) ? { gates } : {}),
+    };
     return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, change, 'AGENT', tier);
   }
 
   /** A built model as the agent reads it: the three previews, the report, the size against the declared one, the union. */
   private builtResult(
     id: string, attempt: PhotoModelSculptAttempt, report: PhotoModelSculptReport, geometry: GeometryCheck, size: { width: number; depth: number; height: number }, drift: RevisionDrift | null = null,
+    extra: readonly string[] = [],
   ): StoredUserBlock {
     const content: StoredResultPart[] = report.previews.map((preview) => ({ type: 'image', ref: { kind: 'preview', build: attempt.build, wait: attempt.wait, tries: attempt.tries, view: preview.view } }));
     const box = (part: PhotoModelSculptReport['parts'][number]): string =>
@@ -1083,6 +1248,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...(geometry.failures.length > 0 ? [`Must be fixed before finish:\n- ${geometry.failures.join('\n- ')}`] : []),
       ...(drift ? [driftText(drift), ...(driftWithinLimit(drift) ? [] : [`Must be fixed before finish:\n- ${driftFailures(drift, null).join('\n- ')}`])] : []),
       `Declared size W ${mm(size.width * 1000)} D ${mm(size.depth * 1000)} H ${mm(size.height * 1000)} mm. Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.`,
+      ...extra,
     ];
     content.push({ type: 'text', text: cut(lines.join('\n'), RESULT_TEXT_MAX) });
     return { type: 'tool_result', tool_use_id: id, content };
@@ -1119,12 +1285,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // Part A5 review (2): in a revision the reviewer gets a neutral line naming the parts this build changed against the base
     // on purpose (the drift's names, never the vendor's sentence); differences it names for them do not escalate.
     let onPurpose: string[] | undefined;
-    if (work.revision) {
+    // OC-20 C7.2 (`sc-3`): the reviewer answers part by part, for the checked build's parts (and sees the agent's table).
+    const gated = sc3(run);
+    let report: PhotoModelSculptReport | null = null;
+    if (work.revision || gated) {
       const read = await this.readBuild(run, build, size);
       if ('outcome' in read) return read.outcome;
-      const drift = 'missing' in read ? null : this.driftOf(work, read.report);
-      onPurpose = drift ? [...drift.changed, ...drift.added, ...drift.removed] : [];
+      report = 'missing' in read ? null : read.report;
+      if (work.revision) {
+        const drift = report ? this.driftOf(work, report) : null;
+        onPurpose = drift ? [...drift.changed, ...drift.added, ...drift.removed] : [];
+      }
     }
+    const gates = work.gates ?? emptyGates();
+    const parts = gated && report ? report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
     const content: StoredUserBlock[] = [];
     for (const [position, index] of work.photoPlan.photos.entries()) {
       content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === work.photoPlan.photos.length - 1 ? { fixed: true as const } : {}) });
@@ -1132,11 +1306,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
       content.push({ type: 'text', text: `Model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: build.build, wait: build.wait, tries: build.tries, view } });
     }
-    content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run)) });
+    content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? { parts, table: gates.table ? tableText(gates.table) : null } : null) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;
-    const next: DetailedWork = { ...work, noToolTurns: 0, check: { j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0, ...(onPurpose ? { onPurpose } : {}) } };
+    const next: DetailedWork = {
+      ...work, noToolTurns: 0, ...(gated ? { gates: { ...gates, checkedBuild: build.build } } : {}),
+      check: { j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0, ...(onPurpose ? { onPurpose } : {}), ...(parts ? { parts: parts.map((part) => part.name).slice(0, AGENT_MAX_PARTS) } : {}) },
+    };
     return this.advance(run, 'AGENT_CHECK', next, guardOf(work));
   }
 
@@ -1159,6 +1336,19 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (uses.length === 0) {
         const last = transcript.messages.at(-1)!;
         const answer = last.role === 'assistant' ? textOf(last.content).trim() : '';
+        if (sc3(run) && answer !== '') {
+          // OC-20 C7.2: an answer that skips a part, or too few zooms, is asked once more (within the reviewer's calls and the reserve).
+          const gaps = !state.asked && state.parts && state.parts.length > 0 && state.calls < AGENT_REVIEW_MAX_CALLS ? reviewerAnswerGaps(answer, state.parts, reviewerZooms(transcript)) : null;
+          if (gaps && (await this.reserveHolds(run, work, tier, tier.reviewCallMicroUsd))) {
+            const next = nextTranscript(transcript, { role: 'user', content: [{ type: 'text', text: gaps }] });
+            const written = await this.writeTranscript(run, claim, next, TRANSCRIPT_WORDS.continue, null, state.j);
+            if ('outcome' in written) return written.outcome;
+            const saved: DetailedWork = { ...work, check: { ...state, seq: next.seq, transcriptSha: written.sha256, after: written.after, asked: true } };
+            if (!(await this.host.store.saveWork(run, { ...saved }, { expect: guardOf(work) }))) return 'lost';
+            return { next: { ...run, work: { ...saved } } };
+          }
+          return this.endReview(run, claim, work, tier, state, answer);
+        }
         return this.endCheck(run, claim, work, tier, state, answer === '' ? TEXT.reviewUnavailable : reviewResultText(state.j, cut(answer, REVIEW_TEXT_MAX)), answer === '' ? null : reviewDifferences(answer, state.onPurpose));
       }
       const results: StoredUserBlock[] = [];
@@ -1182,8 +1372,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
 
     // A reviewer failure never fails the round: the check's result says so, and the check still counts (spec §5.4).
-    const unavailable = (): Promise<AgentStepResult> => this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable);
+    // OC-20: a reviewer asked once more that cannot answer again keeps its first answer.
+    const earlier = sc3(run) && state.asked ? lastAnswer(transcript) : null;
+    const unavailable = (): Promise<AgentStepResult> => (earlier ? this.endReview(run, claim, work, tier, state, earlier) : this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable));
     if (state.calls >= AGENT_REVIEW_MAX_CALLS) return unavailable();
+    // OC-20 C10 (`sc-3`): the reviewer never spends the round's finish reserve.
+    if (sc3(run) && !(await this.reserveHolds(run, work, tier, state.calls === 0 ? tier.reviewStartMicroUsd : tier.reviewCallMicroUsd))) return unavailable();
     const waiting = await this.lookAhead(run, 'capture-review', tier.maxTokens);
     if (waiting) return waiting;
     const ended = await this.host.setStillHolds(run, claim);
@@ -1193,6 +1387,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (!toolResultsComplete(transcript.messages) || !withinConverseLimits(resolved.messages, resolved.images) || resolved.imageDataChars > AGENT_PRUNE_ABOVE_IMAGE_CHARS) return unavailable();
     const noted = await this.note(run, claim, work, tier);
     if ('outcome' in noted) return noted.outcome;
+    // OC-20 C7.3 (`sc-3`, the owner's tier change): the reviewer's own model and effort (Opus medium when Sonnet builds).
+    const reviewTier = sc3(run) ? reviewerTierOf(tier) : tier;
     // The round's budget, the product's cap or the call cap: no review; AGENT then decides what the round does.
     if ('stop' in noted) return unavailable();
     run = noted.run;
@@ -1200,7 +1396,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-review', tier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages);
+      result = await this.converse(run, 'capture-review', reviewTier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages);
     } catch (error) {
       if (!(error instanceof AiError)) {
         this.host.log.error(`Photo model: a review call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
@@ -1214,7 +1410,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       return unavailable();
     }
     if (result.content.length === 0) return unavailable();
-    const entry = this.callEntry('reviewer', tier, result, result.content.flatMap((block) => (block.type === 'tool_use' ? [String(block.name)] : [])));
+    const entry = this.callEntry('reviewer', reviewTier, result, result.content.flatMap((block) => (block.type === 'tool_use' ? [String(block.name)] : [])));
     this.logCall(run, entry, state.seq + 1);
     const answered = nextTranscript(transcript, { role: 'assistant', content: result.content });
     const written = await this.writeTranscript(run, claim, answered, null, result.callId, state.j);
@@ -1232,7 +1428,28 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (!uses || !uses.some((use) => use.id === state.toolUseId)) return this.host.fail(run, 'INTERNAL');
     const results = await this.turnResults(run, claim, work, uses, new Map([[state.toolUseId, textResult(state.toolUseId, text)]]));
     if (!Array.isArray(results)) return results;
-    return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, { checksUsed: state.j }, 'AGENT', tier, { j: state.j, differences });
+    // OC-20 C8 (`sc-3`): a review that lists differences: the next build needs a zoom after it.
+    const claims = differences !== null && differences > 0 ? { j: state.j, count: differences } : null;
+    const change: Partial<DetailedWork> = { checksUsed: state.j, ...(sc3(run) ? { gates: { ...(work.gates ?? emptyGates()), claims } } : {}) };
+    return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, change, 'AGENT', tier, { j: state.j, differences });
+  }
+
+  /**
+   * OC-20 (`sc-3`): the reviewer's answer as the agent reads it: its overall-size differences dropped (C4: the declared size is
+   * correct), counted part by part for escalation (C7.2, `reviewCount`).
+   */
+  private endReview(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, answer: string): Promise<AgentStepResult> {
+    const cleaned = dropOverallSizeDifferences(answer).answer;
+    return this.endCheck(run, claim, work, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), reviewCount(cleaned, state.onPurpose));
+  }
+
+  /**
+   * OC-20 C10: whether the round's budget still holds the finish reserve plus the reviewer call about to be made (`call`: the
+   * first call of a check, or a later one) after its spend. A failed read does not stop the review.
+   */
+  private async reserveHolds(run: ClaimedRun, work: DetailedWork, tier: AgentTier, call: bigint): Promise<boolean> {
+    const spent = await this.host.store.roundSpend(run, new Date(work.roundStartedAt)).catch(() => null);
+    return spent === null || tier.budgetMicroUsd - spent >= tier.finishReserveMicroUsd + call;
   }
 
   // ------------------------------------------------------------------------------------------------------------- FINISH
@@ -1315,6 +1532,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
         classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,
         notes: report.notes, photoPlan: work.photoPlan, finish: finishReport, partBoxes: partBoxesOf(report), declaredSize: { ...size },
+        // OC-20 (`sc-3` only): the gates' refusals and bypasses, and the accepted measurement table (closed shapes).
+        ...(sc3(run) ? {
+          gates: { refusals: { ...(work.gates?.refusals ?? {}) }, bypassed: { ...(work.gates?.bypassed ?? {}) }, zooms: work.gates?.zooms.n ?? 0, zoomedPhotos: work.gates?.zooms.photos.length ?? 0 },
+          measurements: work.gates?.table ? { scales: work.gates.table.scales.length, profiles: work.gates.table.profiles.length, parts: work.gates.table.parts.map((row) => ({ ...row, photos: [...row.photos] })) } : null,
+        } : {}),
         revision: work.revision && drift ? {
           baseVersionId: work.revision.baseVersionId, baseN: work.revision.baseN, changed: chosen.forced ? null : chosen.changed ?? [],
           drift: { changed: drift.changed, added: drift.added, removed: drift.removed, differing: drift.differing, limit: drift.limit, countOnly: drift.countOnly, scaled: drift.scaled },

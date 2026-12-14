@@ -327,7 +327,7 @@ describe('OC-10a photo-model routes', () => {
           expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
           expect((await http().get(base)).body.engines).toEqual(['DETAILED', 'FAST']);
           expect((await http().post(base)).status).toBe(201);
-          expect((runs.enrol.mock.calls[0] as unknown[])[0]).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-2' });
+          expect((runs.enrol.mock.calls[0] as unknown[])[0]).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
           // Read once: every call of every round carries the same bytes, whatever happens to the file afterwards.
           writeFileSync(spec, 'x'.repeat(300));
           expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
@@ -393,12 +393,12 @@ describe('OC-10a photo-model routes', () => {
         for (const call of runs.enrol.mock.calls) expect((call as unknown[])[0]).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
       });
 
-      it('the same three starts are DETAILED (prompt sc-2) for a vendor DETAILED is open for: the phone needs no change', async () => {
+      it('the same three starts are DETAILED (prompt sc-3) for a vendor DETAILED is open for: the phone needs no change', async () => {
         open();
         for (const start of [() => http().post(base), () => http().post(base).set('Content-Type', 'application/json').send(''), () => http().post(base).send({})]) {
           const res = await start();
           expect(res.status).toBe(201);
-          expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-2' });
+          expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
           expect(res.body.engines).toEqual(['DETAILED', 'FAST']);
           expect(res.body.run).toMatchObject({ engine: 'DETAILED', status: 'WORKING', step: 'PREPARING' });
         }
@@ -409,7 +409,7 @@ describe('OC-10a photo-model routes', () => {
         expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
         expect(started()).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
         expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
-        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-2' });
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
         Object.assign(state, { detailed: false });
         expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
         expect(started().engine).toBe('FAST');

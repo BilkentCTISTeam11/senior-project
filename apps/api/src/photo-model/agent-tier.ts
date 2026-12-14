@@ -6,6 +6,7 @@
  *  - The tiers: model, effort, call cap, checks, round budget, `maxTokens` and timeout of the agent's and the reviewer's
  *    calls. SIMPLE and MODERATE run on Sonnet, COMPLEX on Opus, all at effort high (measured on three products: Sonnet about
  *    0.2 USD a product, Opus high 0.8-1.5 USD; the armchair at Opus high needed more than 1.4 USD).
+ *  - OC-20 (`sc-3`): the reviewer runs on Opus medium when Sonnet builds, on Opus high when Opus builds (`reviewerTierOf`).
  *  - Escalation: a MODERATE round goes once, and only once, to Opus high (`AGENT_ESCALATED_TIER`) when the reviewer still lists
  *    differences, the builds keep failing, or the budget or the call cap is nearly used without a passing build.
  *
@@ -28,6 +29,22 @@ export interface AgentTier {
   budgetMicroUsd: bigint;
   maxTokens: number;
   timeoutMs: number;
+  /**
+   * OC-20 (prompt version `sc-3` only; OC-18 §4 C2, C7, C10). `minZooms`: the agent's zooms before its first build (in at least
+   * three photos). `reviewerModel` / `reviewerEffort`: the reviewer's call (the owner's tier change of 2026-12-14: Opus medium
+   * when Sonnet builds). `finishReserveMicroUsd`: what the reviewer may not spend of the round's budget (about two agent calls).
+   * An `sc-1` or `sc-2` run reads none of them: its reviewer runs on `model` and `effort`, as before.
+   */
+  minZooms: number;
+  reviewerModel: AiConverseModel;
+  reviewerEffort: 'medium' | 'high';
+  finishReserveMicroUsd: bigint;
+  /**
+   * OC-20 (architect review): what one reviewer call is taken to cost on top of the reserve: the first call of a check
+   * (`reviewStartMicroUsd`, its cold cache write) and each later one. Opus medium 0.15 / 0.08 USD, Opus high 0.20 / 0.12.
+   */
+  reviewStartMicroUsd: bigint;
+  reviewCallMicroUsd: bigint;
 }
 
 export const AGENT_TIER_NAMES = ['SIMPLE', 'MODERATE', 'COMPLEX'] as const;
@@ -39,11 +56,20 @@ export type AgentTierName = (typeof AGENT_TIER_NAMES)[number];
  */
 export const AGENT_TIERS: Readonly<Record<AgentTierName, AgentTier>> = {
   // A box (cabinet, sideboard, straight parts).
-  SIMPLE: { model: 'claude-sonnet-5-5', effort: 'high', callCap: 24, checks: 1, budgetMicroUsd: 800_000n, maxTokens: 16_000, timeoutMs: 240_000 },
+  SIMPLE: {
+    model: 'claude-sonnet-5-5', effort: 'high', callCap: 24, checks: 1, budgetMicroUsd: 800_000n, maxTokens: 16_000, timeoutMs: 240_000,
+    minZooms: 6, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'medium', finishReserveMicroUsd: 120_000n, reviewStartMicroUsd: 150_000n, reviewCallMicroUsd: 80_000n,
+  },
   // A table (profiles, turned or tapered legs, scallops): Sonnet first, Opus once if it struggles.
-  MODERATE: { model: 'claude-sonnet-5-5', effort: 'high', callCap: 32, checks: 2, budgetMicroUsd: 1_200_000n, maxTokens: 16_000, timeoutMs: 240_000 },
+  MODERATE: {
+    model: 'claude-sonnet-5-5', effort: 'high', callCap: 32, checks: 2, budgetMicroUsd: 1_200_000n, maxTokens: 16_000, timeoutMs: 240_000,
+    minZooms: 10, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'medium', finishReserveMicroUsd: 120_000n, reviewStartMicroUsd: 150_000n, reviewCallMicroUsd: 80_000n,
+  },
   // Curves with upholstery, carving, many curved parts: Opus from the start.
-  COMPLEX: { model: 'claude-opus-5-5', effort: 'high', callCap: 40, checks: 2, budgetMicroUsd: 3_000_000n, maxTokens: 16_000, timeoutMs: 240_000 },
+  COMPLEX: {
+    model: 'claude-opus-5-5', effort: 'high', callCap: 40, checks: 2, budgetMicroUsd: 3_000_000n, maxTokens: 16_000, timeoutMs: 240_000,
+    minZooms: 8, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'high', finishReserveMicroUsd: 300_000n, reviewStartMicroUsd: 200_000n, reviewCallMicroUsd: 120_000n,
+  },
 };
 
 /**
@@ -53,7 +79,14 @@ export const AGENT_TIERS: Readonly<Record<AgentTierName, AgentTier>> = {
  */
 export const AGENT_ESCALATED_TIER: AgentTier = {
   model: 'claude-opus-5-5', effort: 'high', callCap: 44, checks: 3, budgetMicroUsd: 3_200_000n, maxTokens: 16_000, timeoutMs: 240_000,
+  minZooms: 8, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'high', finishReserveMicroUsd: 300_000n, reviewStartMicroUsd: 200_000n, reviewCallMicroUsd: 120_000n,
 };
+
+/**
+ * OC-20 (`sc-3` only): the row the reviewer's calls run at: the tier's reviewer model and effort, its other limits. An `sc-1`
+ * or `sc-2` run keeps the tier's own row (its reviewer on the builder's model).
+ */
+export const reviewerTierOf = (tier: AgentTier): AgentTier => ({ ...tier, model: tier.reviewerModel, effort: tier.reviewerEffort });
 
 /** Which tiers escalate (the owner's table: only MODERATE, to Opus). */
 export const mayEscalate = (tier: AgentTierName): boolean => tier === 'MODERATE';
