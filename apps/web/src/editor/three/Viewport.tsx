@@ -34,7 +34,9 @@ import { FixtureHalos } from './FixtureHalos';
 import { Lights } from './Lights';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
-import { DISPLAY_GL, DISPLAY_SHADOWS } from './displayRig';
+import { DISPLAY_SHADOWS } from './displayRig';
+import { liveCameraGl, liveFrameloop, useLiveCameraStore } from './liveCamera';
+import { BakedCamera } from './BakedCamera';
 import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 import { useAreaEdit } from '../areaEdit.store';
@@ -210,6 +212,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <CaptureView />
       <Lights room={room} scene={scene} />
       <BakeLightmapLayer />
+      {/* S7-07a: Render's camera (ACES, baked exposure) while a v2 bake is applied in a perspective mode. */}
+      <BakedCamera />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={walkRoom!} />
       ) : (
@@ -341,6 +345,15 @@ export function Viewport() {
   const rendererOverlay = rendererOverlayEnabled(window.location.search);
   // LV-8i: a render pauses the live frame loop through this (false, i.e. R3F's default 'always', unless a render runs).
   const loopPaused = useRenderUi((s) => s.liveLoopPaused);
+  // S7-07a §9 items 1 and 9: the `gl` prop mirrors the live tone mapping (R3F re-applies it on every Canvas render, so a
+  // constant DISPLAY_GL would put Neutral back under the baked camera), and the baked camera's compile hold stops the loop.
+  const liveToneMapping = useLiveCameraStore((s) => s.toneMapping);
+  const liveExposure = useLiveCameraStore((s) => s.exposure);
+  const cameraHold = useLiveCameraStore((s) => s.hold);
+  const glProps = useMemo(
+    () => liveCameraGl({ toneMapping: liveToneMapping, exposure: liveExposure }),
+    [liveToneMapping, liveExposure],
+  );
 
   const revealCanvas = () => {
     if (reducedMotion) return;
@@ -349,10 +362,11 @@ export function Viewport() {
   return (
     <div className="relative size-full bg-ink-100">
       <Canvas
-        frameloop={loopPaused ? 'never' : 'always'}
-        // S1-03a: PCF (r186 dropped PCFSoft) and neutral tone mapping at exposure 1 (`displayRig.ts`).
+        frameloop={liveFrameloop(loopPaused, cameraHold)}
+        // S1-03a: PCF (r186 dropped PCFSoft) and neutral tone mapping at exposure 1 (`displayRig.ts`); S7-07a: ACES at the
+        // baked exposure while `BakedCamera` is active (`useLiveCameraStore`).
         shadows={DISPLAY_SHADOWS}
-        gl={DISPLAY_GL}
+        gl={glProps}
         dpr={[1, 1.75]}
         orthographic={ortho}
         camera={

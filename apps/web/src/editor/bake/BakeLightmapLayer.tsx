@@ -50,6 +50,19 @@ function disposeTextures(textures: LoadedBakeTextures | null): void {
 }
 
 /**
+ * The time of day the baked view shows: the walkthrough's local Day/Night override, else the scene's exterior (MOON = night).
+ * S7-07a §9 item 11: the one selector, shared by the lightmap binding and `BakedCamera`.
+ */
+export function useBakeViewMode(): BakeTimeOfDay {
+  const viewMode = useBakeStore((s) => s.viewMode);
+  const exteriorMode = useEditorStore((s) => {
+    const doc = s.aiPreview ?? s.scene;
+    return doc ? resolveExterior(doc.lighting).mode : 'SUN';
+  });
+  return viewMode ?? (exteriorMode === 'MOON' ? 'night' : 'day');
+}
+
+/**
  * S7-05 (Işık-5): Mounted inside the R3F `<Canvas>`. Loads Day + Night WebP lightmap textures for
  * `useBakeStore.activeBake`, binds them non-destructively to live scene meshes (including async GLBs
  * via `onLampShadowRefresh`), swaps Day <-> Night instantaneously, and restores cleanly when stale.
@@ -57,13 +70,7 @@ function disposeTextures(textures: LoadedBakeTextures | null): void {
 export function BakeLightmapLayer() {
   const { scene, invalidate } = useThree();
   const activeBake = useBakeStore((s) => s.activeBake);
-  const viewMode = useBakeStore((s) => s.viewMode);
-  const exteriorMode = useEditorStore((s) => {
-    const doc = s.aiPreview ?? s.scene;
-    return doc ? resolveExterior(doc.lighting).mode : 'SUN';
-  });
-
-  const mode: BakeTimeOfDay = viewMode ?? (exteriorMode === 'MOON' ? 'night' : 'day');
+  const mode = useBakeViewMode();
   const modeRef = useRef<BakeTimeOfDay>(mode);
   useEffect(() => {
     modeRef.current = mode;

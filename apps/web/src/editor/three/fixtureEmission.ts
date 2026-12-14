@@ -98,6 +98,47 @@ export function syncEmissiveTint(parts: readonly FixturePart[], emission: Pick<F
 }
 
 /**
+ * S7-07a §9 item 6: a lit fixture's glow under the baked camera. ACES at the baked exposure dims a lamp's emissive part
+ * while the `toneMapped = false` halos and discs keep their brightness, so `BakedCamera` scales the glow by a gain while it
+ * is active. The intensity `applyFixtureEmission` decides is the base; the material shows `base · gain`. Both live here per
+ * material, so a gain is never applied twice and a fixture toggle under the baked camera keeps the gain.
+ */
+const glowState = new WeakMap<EmissiveMaterial, { base: number; gain: number }>();
+
+function writeGlow(material: EmissiveMaterial, base: number): void {
+  const state = glowState.get(material);
+  const gain = state?.gain ?? 1;
+  glowState.set(material, { base, gain });
+  material.emissiveIntensity = base * gain;
+}
+
+/** The emissive intensity `applyFixtureEmission` set on a fixture glow material, without the baked-camera gain; undefined for other materials. */
+export function fixtureGlowBase(material: unknown): number | undefined {
+  return glowState.get(material as EmissiveMaterial)?.base;
+}
+
+/** Sets the baked-camera gain of one fixture glow material (`emissiveIntensity = base · gain`). False when it is not one. */
+export function setFixtureGlowGain(material: unknown, gain: number): boolean {
+  const state = glowState.get(material as EmissiveMaterial);
+  if (!state) return false;
+  const g = Number.isFinite(gain) && gain > 0 ? gain : 1;
+  state.gain = g;
+  (material as EmissiveMaterial).emissiveIntensity = state.base * g;
+  return true;
+}
+
+/** Applies `setFixtureGlowGain` to every fixture glow material under `root`; returns how many were set. */
+export function applyFixtureGlowGain(root: Object3D, gain: number): number {
+  let count = 0;
+  root.traverse((object) => {
+    const material = (object as { material?: unknown }).material;
+    if (!material) return;
+    for (const m of Array.isArray(material) ? material : [material]) if (setFixtureGlowGain(m, gain)) count++;
+  });
+  return count;
+}
+
+/**
  * Applies one fixture state to its clone: an `on` fixture casts no shadow (lit, or glow only: measured, 15 lamps with 9 glow-only
  * shadow casters cost +45 % frame time, see CV2-14-validation.md), emission follows `on`. Returns whether any shadow flag changed, so the caller refreshes static lamp
  * shadow maps only then.
@@ -116,11 +157,11 @@ export function applyFixtureEmission(
     const material = part.material;
     if (!material) continue;
     if (part.isGlow) {
-      material.emissiveIntensity = emission.on ? 1 : 0;
+      writeGlow(material, emission.on ? 1 : 0);
     } else if (part.authored) {
-      material.emissiveIntensity = emission.on ? part.authoredIntensity : 0;
+      writeGlow(material, emission.on ? part.authoredIntensity : 0);
     } else if (!part.inert) {
-      material.emissiveIntensity = emission.on ? emission.strength : 0;
+      writeGlow(material, emission.on ? emission.strength : 0);
     }
   }
   syncEmissiveTint(parts, emission);

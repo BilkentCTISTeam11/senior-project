@@ -292,6 +292,46 @@ export interface BakeExposure {
   k: number;
   /** Area-weighted log-average luminance (lux) of the weighted texels; 0 for a black scene. */
   keyIrradiance: number;
+  /**
+   * S7-07a (§9 item 2): the displayed key over `BAKE_DISPLAY_TARGET`, before k is clamped: 1 by day, the night factor
+   * (`NIGHT_MIN_SHARE`..1) at night, 0 for a black scene. The baked camera reads it instead of rebuilding it from k.
+   */
+  adaptation: number;
+}
+
+/**
+ * The texels the exposure key reads, each with its weight: valid, `weight > 0` (room-facing shell), and not occluded
+ * (irradiance luminance at least `BAKE_OCCLUDED_SHARE` of the weighted mean). Shared by `computeBakeExposure` and
+ * `displayLogLuminance` so both average over the same texels (S7-07a §9 item 4).
+ */
+function forEachKeyTexel(
+  recovered: Pick<RecoveredIrradiance, 'irr' | 'valid'>,
+  weight: Float32Array | undefined,
+  visit: (index: number, weight: number, irradianceLuminance: number) => void,
+): void {
+  const { irr, valid } = recovered;
+  const lum = (i: number): number => {
+    const y = luminance(irr[i * 3]!, irr[i * 3 + 1]!, irr[i * 3 + 2]!);
+    return Number.isFinite(y) && y > 0 ? y : 0;
+  };
+  let msum = 0;
+  let mw = 0;
+  for (let i = 0; i < valid.length; i++) {
+    if (!valid[i]) continue;
+    const w = weight ? weight[i]! : 1;
+    if (!(w > 0)) continue;
+    msum += w * lum(i);
+    mw += w;
+  }
+  const floor = mw > 0 ? (BAKE_OCCLUDED_SHARE * msum) / mw : 0;
+  for (let i = 0; i < valid.length; i++) {
+    if (!valid[i]) continue;
+    const w = weight ? weight[i]! : 1;
+    if (!(w > 0)) continue;
+    const y = lum(i);
+    if (y < floor) continue;
+    visit(i, w, y);
+  }
 }
 
 /**
@@ -309,41 +349,83 @@ export function computeBakeExposure(
   mode: BakeTimeOfDayMode,
   weight?: Float32Array,
 ): BakeExposure {
-  const { irr, valid } = recovered;
-  const lum = (i: number): number => {
-    const y = luminance(irr[i * 3]!, irr[i * 3 + 1]!, irr[i * 3 + 2]!);
-    return Number.isFinite(y) && y > 0 ? y : 0;
-  };
-  let msum = 0;
-  let mw = 0;
-  for (let i = 0; i < valid.length; i++) {
-    if (!valid[i]) continue;
-    const w = weight ? weight[i]! : 1;
-    if (!(w > 0)) continue;
-    msum += w * lum(i);
-    mw += w;
-  }
-  const floor = mw > 0 ? (BAKE_OCCLUDED_SHARE * msum) / mw : 0;
   let sum = 0;
   let wsum = 0;
-  for (let i = 0; i < valid.length; i++) {
-    if (!valid[i]) continue;
-    const w = weight ? weight[i]! : 1;
-    if (!(w > 0)) continue;
-    const y = lum(i);
-    if (y < floor) continue;
+  forEachKeyTexel(recovered, weight, (_i, w, y) => {
     sum += w * Math.log(BAKE_LOG_DELTA + y);
     wsum += w;
-  }
+  });
   const key = wsum > 0 ? Math.max(0, Math.exp(sum / wsum) - BAKE_LOG_DELTA) : 0;
-  if (!(key > BAKE_BLACK_LEVEL)) return { k: 1, keyIrradiance: 0 };
+  if (!(key > BAKE_BLACK_LEVEL)) return { k: 1, keyIrradiance: 0, adaptation: 0 };
   const displayed =
     mode === 'day'
       ? BAKE_DISPLAY_TARGET
       : BAKE_DISPLAY_TARGET *
         Math.min(1, Math.max(NIGHT_MIN_SHARE, Math.pow(key / NIGHT_REF_LUX, 1 - NIGHT_ADAPTATION)));
   const k = Math.min(BAKE_K_MAX, Math.max(BAKE_K_MIN, displayed / key));
-  return { k, keyIrradiance: key };
+  return { k, keyIrradiance: key, adaptation: displayed / BAKE_DISPLAY_TARGET };
+}
+
+/** Per-channel white-balance gains (linear sRGB); `[1, 1, 1]` is no balance. */
+export type WhiteBalanceGains = readonly [number, number, number];
+export const NEUTRAL_WHITE_BALANCE: WhiteBalanceGains = [1, 1, 1];
+
+const finiteGain = (g: number | undefined): number => (g !== undefined && Number.isFinite(g) && g > 0 ? g : 1);
+
+/**
+ * The display irradiance a texel stores, before the 8-bit sRGB encode (S7-07a §9 item 12): `x = gains ⊙ (k · E)`, then the
+ * highlight shoulder on luminance (colour kept), then each channel clamped to `LIGHTMAP_HEADROOM`. Writes into `out`.
+ */
+export function storedDisplayIrradiance(
+  r: number,
+  g: number,
+  b: number,
+  k: number,
+  gains: WhiteBalanceGains,
+  out: [number, number, number],
+): [number, number, number] {
+  const scale = Number.isFinite(k) && k > 0 ? k : 0;
+  let x = r * scale * finiteGain(gains[0]);
+  let y = g * scale * finiteGain(gains[1]);
+  let z = b * scale * finiteGain(gains[2]);
+  const lum = luminance(x, y, z);
+  if (lum > HIGHLIGHT_KNEE && Number.isFinite(lum)) {
+    const f = highlightShoulder(lum) / lum;
+    x *= f;
+    y *= f;
+    z *= f;
+  }
+  out[0] = Math.min(LIGHTMAP_HEADROOM, x);
+  out[1] = Math.min(LIGHTMAP_HEADROOM, y);
+  out[2] = Math.min(LIGHTMAP_HEADROOM, z);
+  return out;
+}
+
+/**
+ * S7-07a §5 / §9 item 4: area-weighted log-average luminance of the displayed radiance `albedo · stored / π` (three's
+ * Lambert, `stored` = `storedDisplayIrradiance`, white balance included). Same texels and weights as the exposure key:
+ * room-facing shell texels, occlusion tested on the irradiance. 8-bit quantisation is not modelled. At most
+ * `BAKE_BLACK_LEVEL` for a black field.
+ */
+export function displayLogLuminance(
+  recovered: Pick<RecoveredIrradiance, 'irr' | 'valid'>,
+  albedoRgba: Float32Array,
+  k: number,
+  gains: WhiteBalanceGains = NEUTRAL_WHITE_BALANCE,
+  weight?: Float32Array,
+): number {
+  const { irr } = recovered;
+  const stored: [number, number, number] = [0, 0, 0];
+  let sum = 0;
+  let wsum = 0;
+  forEachKeyTexel(recovered, weight, (i, w) => {
+    storedDisplayIrradiance(irr[i * 3]!, irr[i * 3 + 1]!, irr[i * 3 + 2]!, k, gains, stored);
+    const a = i * 4;
+    const y = luminance(albedoRgba[a]! * stored[0], albedoRgba[a + 1]! * stored[1], albedoRgba[a + 2]! * stored[2]) / Math.PI;
+    sum += w * Math.log(BAKE_LOG_DELTA + (Number.isFinite(y) && y > 0 ? y : 0));
+    wsum += w;
+  });
+  return wsum > 0 ? Math.max(0, Math.exp(sum / wsum) - BAKE_LOG_DELTA) : 0;
 }
 
 /**
@@ -366,28 +448,24 @@ export interface EncodedLightmap {
 
 /**
  * S7-06a: encodes recovered irradiance as display irradiance `x = k · E`, compressed above the knee on luminance (colour
- * kept), stored as `linearToSrgb(T / H)`. The binder sets `lightMapIntensity = H`.
+ * kept), stored as `linearToSrgb(T / H)`. The binder sets `lightMapIntensity = H`. S7-07a: white-balance `gains` are applied
+ * to `k · E` before the shoulder (`storedDisplayIrradiance`); omitted = no balance.
  */
-export function encodeLightmap(recovered: Pick<RecoveredIrradiance, 'irr' | 'width' | 'height'>, k: number): EncodedLightmap {
+export function encodeLightmap(
+  recovered: Pick<RecoveredIrradiance, 'irr' | 'width' | 'height'>,
+  k: number,
+  gains: WhiteBalanceGains = NEUTRAL_WHITE_BALANCE,
+): EncodedLightmap {
   const { irr, width, height } = recovered;
   const count = width * height;
   const srgbRgba = new Uint8ClampedArray(count * 4);
   const invH = 1 / LIGHTMAP_HEADROOM;
-  const scale = Number.isFinite(k) && k > 0 ? k : 0;
+  const stored: [number, number, number] = [0, 0, 0];
   for (let i = 0; i < count; i++) {
-    let r = irr[i * 3]! * scale;
-    let g = irr[i * 3 + 1]! * scale;
-    let b = irr[i * 3 + 2]! * scale;
-    const y = luminance(r, g, b);
-    if (y > HIGHLIGHT_KNEE && Number.isFinite(y)) {
-      const f = highlightShoulder(y) / y;
-      r *= f;
-      g *= f;
-      b *= f;
-    }
-    srgbRgba[i * 4] = linearToSrgbByte(Math.min(LIGHTMAP_HEADROOM, r) * invH);
-    srgbRgba[i * 4 + 1] = linearToSrgbByte(Math.min(LIGHTMAP_HEADROOM, g) * invH);
-    srgbRgba[i * 4 + 2] = linearToSrgbByte(Math.min(LIGHTMAP_HEADROOM, b) * invH);
+    storedDisplayIrradiance(irr[i * 3]!, irr[i * 3 + 1]!, irr[i * 3 + 2]!, k, gains, stored);
+    srgbRgba[i * 4] = linearToSrgbByte(stored[0] * invH);
+    srgbRgba[i * 4 + 1] = linearToSrgbByte(stored[1] * invH);
+    srgbRgba[i * 4 + 2] = linearToSrgbByte(stored[2] * invH);
     srgbRgba[i * 4 + 3] = 255;
   }
   return { srgbRgba, width, height };

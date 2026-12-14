@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { kelvinToLinearRgb } from '@keyif/scene-engine';
+import { luminanceOf, whiteBalanceGains } from '../render/exposure';
 import {
+  BAKE_BLACK_LEVEL,
   BAKE_DISPLAY_TARGET,
+  BAKE_K_MAX,
   HIGHLIGHT_KNEE,
   LIGHTMAP_HEADROOM,
+  NIGHT_MIN_SHARE,
   NIGHT_REF_LUX,
   computeBakeExposure,
+  displayLogLuminance,
   encodeLightmap,
   highlightShoulder,
   rasterizeAtlasGBuffer,
   recoverIrradiance,
+  storedDisplayIrradiance,
 } from './atlasRasterizer';
 
 function srgbByteToLinear(b: number): number {
@@ -104,7 +111,7 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
     alb[2] = 0.8;
     const recovered = recoverIrradiance(rad, alb, pos, 8, 8, 2);
     const exposure = computeBakeExposure(recovered, 'night');
-    expect(exposure).toEqual({ k: 1, keyIrradiance: 0 });
+    expect(exposure).toEqual({ k: 1, keyIrradiance: 0, adaptation: 0 });
     const encoded = encodeLightmap(recovered, exposure.k);
     expect(encoded.srgbRgba[0]).toBe(0);
     expect(encoded.srgbRgba[3]).toBe(255);
@@ -184,5 +191,98 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
       sum += screen;
     }
     expect(sum / 2000).toBeGreaterThan(160);
+  });
+});
+
+describe('S7-07a baked camera inputs: adaptation, displayed log-average, white balance', () => {
+  const field = (lux: number, n = 1) => ({ irr: new Float32Array(n * 3).fill(lux), valid: new Uint8Array(n).fill(1) });
+  const albedo = (n: number, rho: number) => {
+    const a = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) a.set([rho, rho, rho, 1], i * 4);
+    return a;
+  };
+
+  it('records the adaptation share: 1 by day, the night factor at night, independent of the k clamp', () => {
+    expect(computeBakeExposure(field(30), 'day').adaptation).toBe(1);
+    const night = computeBakeExposure(field(30), 'night');
+    expect(night.adaptation).toBeCloseTo(Math.pow(30 / NIGHT_REF_LUX, 0.3), 9);
+    expect(night.adaptation).toBeLessThan(1);
+    expect(computeBakeExposure(field(1), 'night').adaptation).toBe(NIGHT_MIN_SHARE);
+    // A very dim day: k is clamped at BAKE_K_MAX, so k · E_key no longer equals the target; the adaptation stays 1.
+    const dim = computeBakeExposure(field(0.01), 'day');
+    expect(dim.k).toBe(BAKE_K_MAX);
+    expect(dim.k * dim.keyIrradiance).toBeLessThan(BAKE_DISPLAY_TARGET);
+    expect(dim.adaptation).toBe(1);
+  });
+
+  it('a uniform field gives the analytic displayed log-average albedo · k · E / π', () => {
+    const n = 16;
+    const lux = 50;
+    const { k } = computeBakeExposure(field(lux, n), 'day');
+    const value = displayLogLuminance(field(lux, n), albedo(n, 0.7), k);
+    expect(value).toBeCloseTo((0.7 * BAKE_DISPLAY_TARGET) / Math.PI, 4);
+  });
+
+  it('applies the shoulder like the encoder (a texel above the knee reads the stored, compressed value)', () => {
+    const value = displayLogLuminance(field(10), albedo(1, 1), 1);
+    expect(value).toBeCloseTo(highlightShoulder(10) / Math.PI, 4);
+  });
+
+  it('averages over the key texels only: weight 0 and occluded texels are left out', () => {
+    const n = 100;
+    const irr = new Float32Array(n * 3);
+    // 90 lit texels, 5 occluded (0 lux), 5 bright texels with weight 0 (an item, a hidden face).
+    for (let i = 0; i < n; i++) irr.fill(i < 90 ? 40 : i < 95 ? 0 : 4000, i * 3, i * 3 + 3);
+    const weight = new Float32Array(n).fill(1);
+    for (let i = 95; i < n; i++) weight[i] = 0;
+    const recovered = { irr, valid: new Uint8Array(n).fill(1) };
+    const k = 0.05;
+    const value = displayLogLuminance(recovered, albedo(n, 0.5), k, [1, 1, 1], weight);
+    expect(value).toBeCloseTo((0.5 * 40 * k) / Math.PI, 4);
+  });
+
+  it('is at the black level for a black field (exp(log δ) − δ leaves ~1e-20)', () => {
+    expect(displayLogLuminance(field(0, 4), albedo(4, 0.8), 1)).toBeLessThanOrEqual(BAKE_BLACK_LEVEL);
+  });
+
+  it('white balance: gains of 1 for a neutral illuminant; a 3000 K wall keeps its luminance', () => {
+    expect(whiteBalanceGains([1, 1, 1], 0)).toEqual([1, 1, 1]);
+    const warm = kelvinToLinearRgb(3000);
+    const y = luminanceOf(warm[0], warm[1], warm[2]);
+    const illuminant: [number, number, number] = [warm[0] / y, warm[1] / y, warm[2] / y];
+    const gains = whiteBalanceGains(illuminant, 0);
+    expect(gains[2]).toBeGreaterThan(gains[0]);
+    // A white wall lit by 3000 K light at display irradiance 2 (below the knee): balanced, same luminance.
+    const out: [number, number, number] = [0, 0, 0];
+    storedDisplayIrradiance(illuminant[0] * 2, illuminant[1] * 2, illuminant[2] * 2, 1, gains, out);
+    expect(luminanceOf(out[0], out[1], out[2])).toBeCloseTo(2, 6);
+    // Less orange than unbalanced: the blue/red ratio moves towards 1.
+    expect(out[2] / out[0]).toBeGreaterThan(illuminant[2] / illuminant[0]);
+    expect(out[2] / out[0]).toBeLessThan(1);
+  });
+
+  it('white balance order: gains on k · E, then the shoulder on luminance, then the per-channel clamp to H', () => {
+    const gains: [number, number, number] = [0.8, 1, 1.6];
+    const out: [number, number, number] = [0, 0, 0];
+    storedDisplayIrradiance(6, 6, 6, 1, gains, out);
+    const x = [4.8, 6, 9.6];
+    const lum = luminanceOf(x[0]!, x[1]!, x[2]!);
+    const f = highlightShoulder(lum) / lum;
+    expect(out[0]).toBeCloseTo(x[0]! * f, 6);
+    expect(out[1]).toBeCloseTo(x[1]! * f, 6);
+    expect(out[2]).toBeCloseTo(Math.min(LIGHTMAP_HEADROOM, x[2]! * f), 6);
+    // A saturated channel clips at H after the shoulder.
+    storedDisplayIrradiance(1, 1, 40, 1, [1, 1, 1], out);
+    expect(out[2]).toBe(LIGHTMAP_HEADROOM);
+  });
+
+  it('the encoder stores the balanced value, and gains of 1 keep the S7-06 bytes', () => {
+    const recovered = { irr: new Float32Array([30, 30, 30]), width: 1, height: 1 };
+    const plain = encodeLightmap(recovered, 0.05);
+    expect([...encodeLightmap(recovered, 0.05, [1, 1, 1]).srgbRgba]).toEqual([...plain.srgbRgba]);
+    const balanced = encodeLightmap(recovered, 0.05, [0.9, 1, 1.3]);
+    expect(balanced.srgbRgba[0]).toBeLessThan(plain.srgbRgba[0]!);
+    expect(balanced.srgbRgba[1]).toBe(plain.srgbRgba[1]);
+    expect(balanced.srgbRgba[2]).toBeGreaterThan(plain.srgbRgba[2]!);
   });
 });

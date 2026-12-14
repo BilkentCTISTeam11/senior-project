@@ -223,6 +223,17 @@ describe('runClientBake', () => {
       expect(manifest.shellCharts.find((c) => c.key.startsWith('shell:wall-0'))?.uv).toBe('charts');
       expect(manifest.itemCharts.length).toBeGreaterThan(0);
       expect(manifest.itemCharts.every((c) => c.uv === 'charts')).toBe(true);
+      // S7-07a: per time of day the adaptation share, the displayed log-average and the baked white balance.
+      expect(manifest.day.adaptation).toBe(1);
+      expect(manifest.day.displayLogLuminance).toBeGreaterThan(0);
+      expect(manifest.day.whiteBalance).toHaveLength(3);
+      expect(manifest.night.adaptation).toBeGreaterThan(0);
+      expect(manifest.night.adaptation).toBeLessThanOrEqual(1);
+      expect(manifest.night.displayLogLuminance).toBeGreaterThan(0);
+      // The lamp's warm white point: blue is boosted over red, and the gains keep a white wall's luminance.
+      const [r, g, b] = manifest.night.whiteBalance!;
+      expect(b).toBeGreaterThan(r);
+      expect(0.2126 * r + 0.7152 * g + 0.0722 * b).toBeGreaterThan(0.5);
     }
     expect(phases).toContain('baking-day');
     expect(phases).toContain('baking-night');
@@ -274,6 +285,10 @@ describe('runClientBake', () => {
     if (manifest.version === 2) {
       expect(manifest.night.displayExposure).toBe(1);
       expect(manifest.night.keyIrradiance).toBe(0);
+      // S7-07a: a black night records no adaptation and a neutral balance; the baked camera then uses the day's exposure.
+      expect(manifest.night.adaptation).toBe(0);
+      expect(manifest.night.displayLogLuminance).toBe(0);
+      expect(manifest.night.whiteBalance).toEqual([1, 1, 1]);
     }
     // Night GPU pass skipped when no interior lamps are lit
     expect(fake.updateLights).not.toHaveBeenCalled();

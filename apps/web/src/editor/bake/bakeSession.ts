@@ -19,6 +19,7 @@ import {
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type RenderCapability } from '../render/gpuCapability';
+import { whiteBalanceGains } from '../render/exposure';
 import { buildRenderScene } from '../render/buildRenderScene';
 import { parseIesToTexture, type ParsedIesProfile } from '../render/iesTexture';
 import { type BakeTracerApi, type OpenBakeTracerResult } from '../render/renderTracerTypes';
@@ -27,10 +28,12 @@ import { fetchLightProfiles } from '../lightProfiles.api';
 import { fixtureDimsOf } from '../three/fixtureLights';
 import {
   computeBakeExposure,
+  displayLogLuminance,
   encodeLightmap,
   encodeLightmapToWebp,
   HIGHLIGHT_KNEE,
   LIGHTMAP_HEADROOM,
+  NEUTRAL_WHITE_BALANCE,
   rasterizeAtlasGBuffer,
   recoverIrradiance,
   type AtlasGBuffer,
@@ -38,11 +41,13 @@ import {
   type EncodedLightmap,
   type RasterizeMeshInput,
   type RecoveredIrradiance,
+  type WhiteBalanceGains,
 } from './atlasRasterizer';
 import {
   computeSceneBakeSignature,
   uploadDesignBake,
   type BakeManifestV2,
+  type BakeTimeOfDayV2,
   type DesignBakeRecord,
   type LightmapChart,
 } from './bake.api';
@@ -203,6 +208,17 @@ function exposureWeights(gbuf: AtlasGBuffer, placed: readonly PlacedReceiver[]):
     any = true;
   }
   return any ? weights : undefined;
+}
+
+/** S7-07a: one time of day of the manifest: k, the key, the adaptation, the displayed log-average and the baked gains. */
+function timeOfDayRecord(exposure: BakeExposure, logLuminance: number, gains: WhiteBalanceGains): BakeTimeOfDayV2 {
+  return {
+    displayExposure: exposure.k,
+    keyIrradiance: exposure.keyIrradiance,
+    adaptation: exposure.adaptation,
+    displayLogLuminance: logLuminance,
+    whiteBalance: [gains[0], gains[1], gains[2]],
+  };
 }
 
 /** Thrown before tracing when the browser cannot write WebP lightmaps (the API accepts WebP only). */
@@ -513,7 +529,10 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     );
     // One k per time of day, shared by the shell and the items (furniture exposed with the walls).
     const dayExposure = computeBakeExposure(dayShellRec, 'day', shellWeights);
-    const dayShellEncoded = encodeLightmap(dayShellRec, dayExposure.k);
+    // S7-07a §6 (owner 3d): Render's default white balance is baked into the texels, from the day scene's white point.
+    const dayGains = whiteBalanceGains(dayBuilt.report.illuminantRgb, 0);
+    const dayShellEncoded = encodeLightmap(dayShellRec, dayExposure.k, dayGains);
+    const dayLogLuminance = displayLogLuminance(dayShellRec, shellGBuf.albedoData, dayExposure.k, dayGains, shellWeights);
 
     let dayItemsEncoded: EncodedLightmap | null = null;
     if (itemsGBuf) {
@@ -527,14 +546,16 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         signal,
         (f) => onProgress('baking-day', 37 + f * 13),
       );
-      dayItemsEncoded = encodeLightmap(recover(dayItemsHdr, itemsGBuf), dayExposure.k);
+      dayItemsEncoded = encodeLightmap(recover(dayItemsHdr, itemsGBuf), dayExposure.k, dayGains);
     }
 
     // 2. Switch to Night lights on the SAME BVH (re-using buildRenderScene's night lights)
     onProgress('baking-night', 52);
     let nightShellEncoded: EncodedLightmap;
     let nightItemsEncoded: EncodedLightmap | null = null;
-    let nightExposure: BakeExposure = { k: 1, keyIrradiance: 0 };
+    let nightExposure: BakeExposure = { k: 1, keyIrradiance: 0, adaptation: 0 };
+    let nightGains: WhiteBalanceGains = NEUTRAL_WHITE_BALANCE;
+    let nightLogLuminance = 0;
 
     if (!nightHasLitFixtures || !nightBuilt || !nightBuilt.ok) {
       // Valid black night lightmap (no NaN) when all lamps are switched off
@@ -574,7 +595,10 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         shellGBuf,
       );
       nightExposure = computeBakeExposure(nightShellRec, 'night', shellWeights);
-      nightShellEncoded = encodeLightmap(nightShellRec, nightExposure.k);
+      // LED-only nights report a neutral white point, as in Render (S7-07a §9 item 12).
+      nightGains = whiteBalanceGains(nightBuilt.report.illuminantRgb, 0);
+      nightShellEncoded = encodeLightmap(nightShellRec, nightExposure.k, nightGains);
+      nightLogLuminance = displayLogLuminance(nightShellRec, shellGBuf.albedoData, nightExposure.k, nightGains, shellWeights);
 
       if (itemsGBuf) {
         tracer.setAtlas(itemsGBuf);
@@ -587,7 +611,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
           signal,
           (f) => onProgress('baking-night', 76 + f * 12),
         );
-        nightItemsEncoded = encodeLightmap(recover(nightItemsHdr, itemsGBuf), nightExposure.k);
+        nightItemsEncoded = encodeLightmap(recover(nightItemsHdr, itemsGBuf), nightExposure.k, nightGains);
       }
     }
 
@@ -607,8 +631,8 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       version: 2,
       uvAlgo: LIGHTMAP_UV_ALGO,
       encoding: { headroom: LIGHTMAP_HEADROOM, knee: HIGHLIGHT_KNEE },
-      day: { displayExposure: dayExposure.k, keyIrradiance: dayExposure.keyIrradiance },
-      night: { displayExposure: nightExposure.k, keyIrradiance: nightExposure.keyIrradiance },
+      day: timeOfDayRecord(dayExposure, dayLogLuminance, dayGains),
+      night: timeOfDayRecord(nightExposure, nightLogLuminance, nightGains),
       shellCharts: shellBound.charts,
       itemCharts: itemsGBuf && itemBound ? itemBound.charts : [],
       samplesPerTexel,

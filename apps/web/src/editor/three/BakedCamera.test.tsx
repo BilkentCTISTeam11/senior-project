@@ -1,0 +1,357 @@
+// @vitest-environment jsdom
+import { _roots, act, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { ACESFilmicToneMapping, BoxGeometry, Mesh, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, Texture } from 'three';
+import { type BakeManifestV1, type BakeManifestV2, type DesignBakeRecord } from '../bake/bake.api';
+import { useBakeStore } from '../bake/bake.store';
+import { bakedExposure } from '../bake/bakedExposure';
+import { useEditorStore } from '../editor.store';
+import { useRenderUi } from '../render/renderUi.store';
+import { BakedCamera } from './BakedCamera';
+import { ACES_MATCH_EXPOSURE, liveCameraGl, resetLiveCamera, useLiveCameraStore } from './liveCamera';
+import { DISPLAY_GL } from './displayRig';
+import { applyFixtureEmission, fixtureGlowBase, prepareFixturePart, type FixturePart } from './fixtureEmission';
+import { requestLampShadowRefresh } from './lampShadows';
+
+// S7-07a §7 / §9 items 1, 3, 6, 9, 13: the baked camera's switching, hold, stale compiles, day/night and the fixture glow,
+// in a real R3F tree with a stubbed renderer (no WebGL in jsdom).
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+extend(THREE as never);
+
+const SIZE = { width: 400, height: 300, top: 0, left: 0 };
+
+interface Deferred {
+  resolve: () => void;
+  reject: (err: unknown) => void;
+}
+
+/** A renderer stand-in with the fields R3F and the baked camera touch; `compileAsync` resolves when the test says so. */
+function stubRenderer(target: HTMLCanvasElement) {
+  const compiles: Deferred[] = [];
+  return {
+    compiles,
+    gl: {
+      domElement: target,
+      toneMapping: NeutralToneMapping as THREE.ToneMapping,
+      toneMappingExposure: 1,
+      xr: { enabled: false, isPresenting: false, setAnimationLoop: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
+      shadowMap: { enabled: false, type: 0, needsUpdate: false },
+      render: () => {},
+      setSize: () => {},
+      setPixelRatio: () => {},
+      getPixelRatio: () => 1,
+      dispose: () => {},
+      compileAsync: vi.fn(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            compiles.push({ resolve, reject });
+          }),
+      ),
+    },
+  };
+}
+
+const v2Manifest = (dayL = 0.45, nightL = 0.3, nightAdaptation = 0.7): BakeManifestV2 => ({
+  version: 2,
+  encoding: { headroom: 8, knee: 4 },
+  uvAlgo: 1,
+  day: { displayExposure: 0.03, keyIrradiance: 66, adaptation: 1, displayLogLuminance: dayL, whiteBalance: [1, 1, 1] },
+  night: { displayExposure: 0.02, keyIrradiance: 40, adaptation: nightAdaptation, displayLogLuminance: nightL, whiteBalance: [0.9, 1, 1.3] },
+  shellCharts: [],
+  itemCharts: [],
+  samplesPerTexel: 32,
+  durationMs: 1,
+  nightHasLitFixtures: true,
+});
+
+const v1Manifest: BakeManifestV1 = {
+  version: 1,
+  day: { shellExposure: 1, itemsExposure: 1 },
+  night: { shellExposure: 1, itemsExposure: 1 },
+  shellCharts: [],
+  itemCharts: [],
+  samplesPerTexel: 32,
+  durationMs: 1,
+  nightHasLitFixtures: true,
+};
+
+const record = (manifest: DesignBakeRecord['manifest']): DesignBakeRecord => ({
+  id: 'b1',
+  designId: 'd1',
+  designVersion: 1,
+  sceneSignature: 'sig',
+  resolution: 1024,
+  itemResolution: 0,
+  manifest,
+  dayShellUrl: 'day.webp',
+  dayItemsUrl: null,
+  nightShellUrl: 'night.webp',
+  nightItemsUrl: null,
+  totalBytes: 1,
+  createdAt: '2026-12-14T00:00:00.000Z',
+});
+
+/** A lit fixture body (map glow, strength 0.8), prepared like `PlacedItemMesh` does. */
+function fixtureMesh(strength = 0.8): { mesh: Mesh; material: MeshStandardMaterial; parts: FixturePart[] } {
+  const material = new MeshStandardMaterial({ color: '#ffffff', map: new Texture() });
+  const mesh = new Mesh(new BoxGeometry(0.2, 0.2, 0.2), material);
+  const parts = [prepareFixturePart(mesh, material, { isGlow: false, modelHasGlow: false })];
+  applyFixtureEmission(parts, { on: true, color: '#ffffff', strength, brightness: 1 });
+  return { mesh, material, parts };
+}
+
+let root: ReconcilerRoot<HTMLCanvasElement> | undefined;
+let canvas: HTMLCanvasElement;
+let renderer: ReturnType<typeof stubRenderer>;
+let lamp: ReturnType<typeof fixtureMesh>;
+
+const state = () => _roots.get(canvas)!.store.getState();
+const flush = () => act(async () => {});
+const resolveCompile = async (index: number) => {
+  await act(async () => {
+    renderer.compiles[index]!.resolve();
+  });
+};
+const configure = (gl: unknown) =>
+  root!.configure({
+    gl: gl as never,
+    camera: new PerspectiveCamera(50, 4 / 3, 0.05, 200),
+    size: SIZE,
+    frameloop: 'never',
+    events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
+  });
+
+async function mount() {
+  renderer = stubRenderer(canvas);
+  lamp = fixtureMesh();
+  root = createRoot(canvas);
+  await configure(renderer.gl);
+  await act(async () =>
+    root!.render(
+      <>
+        <primitive object={lamp.mesh} />
+        <BakedCamera />
+      </>,
+    ),
+  );
+}
+
+async function applyBake(manifest: DesignBakeRecord['manifest'] = v2Manifest()) {
+  await act(async () => useBakeStore.setState({ activeBake: record(manifest), lightmapApplied: true }));
+}
+
+const dayE = bakedExposure(v2Manifest(), 'day')!;
+const nightE = bakedExposure(v2Manifest(), 'night')!;
+
+beforeEach(async () => {
+  canvas = document.createElement('canvas');
+  resetLiveCamera(null);
+  useRenderUi.setState({ liveLoopPaused: false });
+  useBakeStore.setState({ activeBake: null, lightmapApplied: false, viewMode: null });
+  useEditorStore.setState({ cameraMode: 'ORBIT' });
+  await mount();
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = undefined;
+  useBakeStore.setState({ activeBake: null, lightmapApplied: false, viewMode: null });
+  useEditorStore.setState({ cameraMode: 'ORBIT' });
+  resetLiveCamera(null);
+});
+
+describe('BakedCamera (S7-07a)', () => {
+  it('stays on the legibility rig without a bake', () => {
+    expect(renderer.gl.toneMapping).toBe(NeutralToneMapping);
+    expect(renderer.gl.toneMappingExposure).toBe(1);
+    expect(renderer.gl.compileAsync).not.toHaveBeenCalled();
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+  });
+
+  it('entering: holds the loop, switches renderer and store to ACES at 1.21·e, compiles, then releases and resumes', async () => {
+    await applyBake();
+    expect(useLiveCameraStore.getState()).toMatchObject({ toneMapping: ACESFilmicToneMapping, exposure: ACES_MATCH_EXPOSURE * dayE, hold: true });
+    expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+    expect(renderer.gl.toneMappingExposure).toBeCloseTo(ACES_MATCH_EXPOSURE * dayE, 12);
+    expect(state().frameloop).toBe('never');
+    expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(1);
+    expect(renderer.gl.compileAsync).toHaveBeenCalledWith(state().scene, state().camera);
+    await resolveCompile(0);
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+    expect(state().frameloop).toBe('always');
+    expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+  });
+
+  it('a render pause is respected: releasing the hold does not restart a paused loop', async () => {
+    useRenderUi.setState({ liveLoopPaused: true });
+    await applyBake();
+    await resolveCompile(0);
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+    expect(state().frameloop).toBe('never');
+  });
+
+  it('restores DISPLAY_GL when the lightmap, the v2 fields or the perspective mode go away; v1 stays on Neutral', async () => {
+    await applyBake();
+    await resolveCompile(0);
+    await act(async () => useEditorStore.setState({ cameraMode: 'TOP_DOWN' }));
+    expect(renderer.gl).toMatchObject(DISPLAY_GL);
+    expect(liveCameraGl(useLiveCameraStore.getState())).toEqual(DISPLAY_GL);
+
+    await act(async () => useEditorStore.setState({ cameraMode: 'WALKTHROUGH' }));
+    expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+    await resolveCompile(1);
+    await act(async () => useBakeStore.setState({ lightmapApplied: false }));
+    expect(renderer.gl).toMatchObject(DISPLAY_GL);
+
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await resolveCompile(2);
+    await applyBake(v1Manifest);
+    expect(renderer.gl).toMatchObject(DISPLAY_GL);
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+    expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(3);
+  });
+
+  it('moving between perspective modes neither recompiles nor holds', async () => {
+    await applyBake();
+    await resolveCompile(0);
+    for (const mode of ['WALKTHROUGH', 'DOLLHOUSE', 'TOP_3D', 'ELEVATION', 'ORBIT'] as const) {
+      await act(async () => useEditorStore.setState({ cameraMode: mode }));
+      expect(useLiveCameraStore.getState().hold).toBe(false);
+      expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+    }
+    expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('the day/night toggle changes only the exposure (no hold, no compile)', async () => {
+    await applyBake();
+    await resolveCompile(0);
+    await act(async () => useBakeStore.setState({ viewMode: 'night' }));
+    expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+    expect(renderer.gl.toneMappingExposure).toBeCloseTo(ACES_MATCH_EXPOSURE * nightE, 12);
+    expect(useLiveCameraStore.getState()).toMatchObject({ exposure: ACES_MATCH_EXPOSURE * nightE, hold: false });
+    expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('a black night keeps ACES with the day exposure (§9 item 3)', async () => {
+    await applyBake(v2Manifest(0.45, 0, 0));
+    await resolveCompile(0);
+    await act(async () => useBakeStore.setState({ viewMode: 'night' }));
+    expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+    expect(renderer.gl.toneMappingExposure).toBeCloseTo(ACES_MATCH_EXPOSURE * dayE, 12);
+    expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stale compile does not overwrite a newer state', async () => {
+    await applyBake();
+    // Leave before the first compile finishes: no hold, Neutral; the late result changes nothing.
+    await act(async () => useEditorStore.setState({ cameraMode: 'TOP_DOWN' }));
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+    expect(renderer.gl).toMatchObject(DISPLAY_GL);
+    await resolveCompile(0);
+    expect(renderer.gl).toMatchObject(DISPLAY_GL);
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+
+    // Re-enter twice: only the newest compile releases the hold.
+    await act(async () => useEditorStore.setState({ cameraMode: 'ORBIT' }));
+    await act(async () => useBakeStore.setState({ lightmapApplied: false }));
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(3);
+    await resolveCompile(1);
+    expect(useLiveCameraStore.getState().hold).toBe(true);
+    expect(state().frameloop).toBe('never');
+    await resolveCompile(2);
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+    expect(state().frameloop).toBe('always');
+  });
+
+  it('the loop resumes after a compile error', async () => {
+    await applyBake();
+    await act(async () => {
+      renderer.compiles[0]!.reject(new Error('context lost'));
+    });
+    await flush();
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+    expect(state().frameloop).toBe('always');
+    expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+  });
+
+  it('the loop resumes after the 3 s guard when compileAsync never settles', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await applyBake();
+      expect(useLiveCameraStore.getState().hold).toBe(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(useLiveCameraStore.getState().hold).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fixture glow: scaled by min(4, 1/e) while active, restored on exit, never scaled twice', async () => {
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.8, 12);
+    await applyBake();
+    await resolveCompile(0);
+    const gain = Math.min(4, 1 / dayE);
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.8 * gain, 12);
+    // A toggle under the baked camera keeps the gain on the new base.
+    applyFixtureEmission(lamp.parts, { on: true, color: '#ffffff', strength: 0.5, brightness: 1 });
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * gain, 12);
+    expect(fixtureGlowBase(lamp.material)).toBe(0.5);
+    // Night: the gain follows the exposure, from the base (not from the scaled value).
+    await act(async () => useBakeStore.setState({ viewMode: 'night' }));
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * Math.min(4, 1 / nightE), 12);
+    await act(async () => useBakeStore.setState({ viewMode: null }));
+    await act(async () => useEditorStore.setState({ cameraMode: 'TOP_DOWN' }));
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5, 12);
+    // Re-entry: the same gain again, not gain².
+    await act(async () => useEditorStore.setState({ cameraMode: 'ORBIT' }));
+    await resolveCompile(1);
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * gain, 12);
+  });
+
+  it('a fixture that loads while active gets the gain on its lamp-shadow refresh', async () => {
+    await applyBake();
+    await resolveCompile(0);
+    const late = fixtureMesh(0.6);
+    state().scene.add(late.mesh);
+    expect(late.material.emissiveIntensity).toBeCloseTo(0.6, 12);
+    await act(async () => {
+      requestLampShadowRefresh();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(late.material.emissiveIntensity).toBeCloseTo(0.6 * Math.min(4, 1 / dayE), 12);
+  });
+
+  it('configure-reset regression: a Canvas re-render with the store-built gl prop keeps ACES (§9 item 1)', async () => {
+    await applyBake();
+    await resolveCompile(0);
+    // What Viewport hands to the Canvas on every render (a resize, a mode change, the hold flag): built from the store.
+    await act(async () => {
+      await configure(liveCameraGl(useLiveCameraStore.getState()));
+    });
+    expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
+    expect(renderer.gl.toneMappingExposure).toBeCloseTo(ACES_MATCH_EXPOSURE * dayE, 12);
+    // Control: the old constant prop would have put Neutral back silently (R3F applies a differing `gl` prop).
+    await act(async () => {
+      await configure(DISPLAY_GL);
+    });
+    expect(renderer.gl.toneMapping).toBe(NeutralToneMapping);
+  });
+
+  it('unmounting while active gives the renderer and the store back, and drops the hold', async () => {
+    await applyBake();
+    expect(useLiveCameraStore.getState().hold).toBe(true);
+    await act(async () => root!.render(<primitive object={lamp.mesh} />));
+    expect(liveCameraGl(useLiveCameraStore.getState())).toEqual(DISPLAY_GL);
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+    expect(renderer.gl).toMatchObject(DISPLAY_GL);
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.8, 12);
+    // The late compile of the unmounted instance is ignored.
+    await resolveCompile(0);
+    expect(useLiveCameraStore.getState().hold).toBe(false);
+  });
+});

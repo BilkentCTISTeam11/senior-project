@@ -1966,6 +1966,7 @@ function ArcMesh({ openingId, points }: { openingId: string; points: [number, nu
         opacity={0.18}
         side={DoubleSide}
         depthWrite={false}
+        toneMapped={false}
         userData={{ base: 0.18 }}
       />
     </mesh>
@@ -2041,6 +2042,7 @@ function WallOutline({ wall, height, index }: { wall: WallSegment; height: numbe
       color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
       lineWidth={selected ? 2.5 : 2}
       depthTest={false}
+      toneMapped={false}
       transparent
       renderOrder={20}
       raycast={() => null}
@@ -2090,6 +2092,7 @@ function CeilingOutline({ polygon, height }: { polygon: [number, number][]; heig
         color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
         lineWidth={selected ? 2.5 : 2}
         depthTest={false}
+        toneMapped={false}
         transparent
         renderOrder={20}
         raycast={() => null}
@@ -2113,6 +2116,7 @@ function FloorOutline({ polygon }: { polygon: [number, number][] }) {
       color={selected ? SELECTED_OUTLINE_COLOR : HOVERED_OUTLINE_COLOR}
       lineWidth={selected ? 2.5 : 2}
       depthTest={false}
+      toneMapped={false}
       transparent
       renderOrder={20}
       raycast={() => null}

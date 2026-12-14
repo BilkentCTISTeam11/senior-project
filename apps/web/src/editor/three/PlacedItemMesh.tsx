@@ -1207,7 +1207,8 @@ function SelectionRing({
       <meshBasicMaterial visible={false} />
       <mesh>
         <planeGeometry args={[size.width + pad * 2, size.depth + pad * 2]} />
-        <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
+        {/* S7-07a §9 item 8: a UI overlay keeps its colour under the baked camera's ACES. */}
+        <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} toneMapped={false} />
       </mesh>
     </mesh>
   );
@@ -1222,11 +1223,11 @@ function FloorTargetMarker({ itemY }: { itemY: number }) {
     <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]} {...renderExclude('helper')}>
       <mesh raycast={() => null}>
         <ringGeometry args={[0.1, 0.13, 40]} />
-        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
       </mesh>
       <mesh raycast={() => null}>
         <circleGeometry args={[0.025, 20]} />
-        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );
@@ -1463,7 +1464,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
       <mesh renderOrder={10} {...handlers}>
         <cylinderGeometry args={[HANDLE_RADIUS, HANDLE_RADIUS, HANDLE_LENGTH, 12]} />
         {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
-        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
+        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} toneMapped={false} />
       </mesh>
       {coarse && <TouchHandleProxy {...handlers} />}
       {hanging && active && room && <DropReadout cm={dropCm(dropOf(room, item, size))} />}

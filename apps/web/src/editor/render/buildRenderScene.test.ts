@@ -41,6 +41,7 @@ import {
   type RenderLight,
   type RenderLighting,
 } from '@keyif/scene-engine';
+import { applyFixtureEmission, prepareFixturePart, setFixtureGlowGain } from '../three/fixtureEmission';
 import { RECESS_PROGRAM_KEY } from '../three/recessMaterials';
 import { applyAlpha } from '../three/RoomShell';
 import { buildRenderScene, COPLANAR_LIFT_PER_STEP_M, RENDER_REFUSALS } from './buildRenderScene';
@@ -782,6 +783,23 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     const off = out.scene.getObjectByName('placed-item-s2')!;
     expect(material(named(off, 'Glow')).emissive.r).toBeLessThanOrEqual(1);
     expect(out.report.glowSurfaces).toBe(2);
+  });
+});
+
+describe('S7-07a §9 item 6: the baked camera\'s fixture glow gain stays out of the render', () => {
+  it('a fixture body scaled live by the gain is handed over at its unscaled intensity', () => {
+    const live = new Scene();
+    const body = new Mesh(new BoxGeometry(0.2, 0.2, 0.2), new MeshStandardMaterial({ color: '#ffffff', map: new DataTexture() }));
+    body.name = 'Body';
+    live.add(body);
+    const parts = [prepareFixturePart(body, body.material, { isGlow: false, modelHasGlow: false })];
+    applyFixtureEmission(parts, { on: true, color: '#ffffff', strength: 0.8, brightness: 1 });
+    setFixtureGlowGain(body.material, 2.5);
+    expect(body.material.emissiveIntensity).toBeCloseTo(2, 12);
+    const out = build(live);
+    expect(material(named(out.scene, 'Body')).emissiveIntensity).toBeCloseTo(0.8, 12);
+    // live material keeps its gain
+    expect(body.material.emissiveIntensity).toBeCloseTo(2, 12);
   });
 });
 

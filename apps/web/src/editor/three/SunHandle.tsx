@@ -133,7 +133,7 @@ export function SunHandle({ room, scene }: { room: RoomDocument; scene: SceneDoc
           }}
         >
           <sphereGeometry args={[hovered || dragging ? size * 1.3 : size, 20, 16]} />
-          <meshBasicMaterial color={isMoon ? '#cbd5e1' : '#fbbf24'} depthTest={false} />
+          <meshBasicMaterial color={isMoon ? '#cbd5e1' : '#fbbf24'} depthTest={false} toneMapped={false} />
         </mesh>
       </group>
     </group>

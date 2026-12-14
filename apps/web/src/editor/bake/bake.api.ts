@@ -44,17 +44,35 @@ export interface BakeManifestV1 {
   nightHasLitFixtures: boolean;
 }
 
+/** One time of day of a v2 bake. */
+export interface BakeTimeOfDayV2 {
+  /** k: lux to display irradiance. */
+  displayExposure: number;
+  /** Area-weighted log-average room-facing shell irradiance (lux); 0 for a black scene. */
+  keyIrradiance: number;
+  /**
+   * S7-07a: the bake's adaptation share (displayed key / `BAKE_DISPLAY_TARGET`): 1 by day, the night factor at night, 0
+   * when black. Optional: the baked camera falls back to the legibility rig when it is missing.
+   */
+  adaptation?: number;
+  /** S7-07a: log-average luminance of the displayed radiance `albedo · stored / π` over room-facing shell texels. */
+  displayLogLuminance?: number;
+  /** S7-07a: the white-balance gains baked into the texels (`whiteBalanceGains(illuminant, 0)`). */
+  whiteBalance?: [number, number, number];
+}
+
 /**
  * S7-06 manifest: texels hold display irradiance `T(k · E) / headroom` (sRGB), so every bound material gets
- * `lightMapIntensity = encoding.headroom`; `displayExposure` (k) and `keyIrradiance` (lux) are recorded per time of day.
+ * `lightMapIntensity = encoding.headroom`; `displayExposure` (k) and `keyIrradiance` (lux) are recorded per time of day,
+ * and (S7-07a) the adaptation, the displayed log-average luminance and the white balance the baked camera works from.
  */
 export interface BakeManifestV2 {
   version: 2;
   encoding: { headroom: number; knee: number };
   /** `LIGHTMAP_UV_ALGO` of the unwrapper that made the bake; `charts` / `mesh` receivers bind only when it matches. */
   uvAlgo: number;
-  day: { displayExposure: number; keyIrradiance: number };
-  night: { displayExposure: number; keyIrradiance: number };
+  day: BakeTimeOfDayV2;
+  night: BakeTimeOfDayV2;
   shellCharts: LightmapChart[];
   itemCharts: LightmapChart[];
   samplesPerTexel: number;
