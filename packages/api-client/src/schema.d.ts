@@ -5251,6 +5251,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/quote-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project's quote requests, newest first, with each vendor's sent / answered status */
+        get: operations["QuoteRequestsController_list_v1"];
+        put?: never;
+        /** Send one quote request (inquiry thread) to every vendor of the design set */
+        post: operations["QuoteRequestsController_send_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/quote-requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which vendors a quote request for this design set would reach (changes nothing) */
+        get: operations["QuoteRequestsController_preview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/shares": {
         parameters: {
             query?: never;
@@ -10788,10 +10823,11 @@ export interface components {
             createdAt: string;
             id: string;
             number: number;
+            professionalRequest: boolean;
             /** Format: date-time */
             routedAt: string | null;
             /** @enum {string} */
-            source: "DESIGN" | "PRODUCT" | "STORE";
+            source: "DESIGN" | "PRODUCT" | "STORE" | "QUOTE";
             /** @enum {string} */
             status: "OPEN" | "CLOSED";
             vendorNote: string | null;
@@ -10836,10 +10872,12 @@ export interface components {
             number: number;
             priority: boolean;
             product: components["schemas"]["InboxProductResponse"] | null;
+            /** @description PRO-V1-6: professional request label, frozen at opening */
+            professionalRequest: boolean;
             /** Format: date-time */
             routedAt: string | null;
             /** @enum {string} */
-            source: "DESIGN" | "PRODUCT" | "STORE";
+            source: "DESIGN" | "PRODUCT" | "STORE" | "QUOTE";
             /** @enum {string} */
             status: "OPEN" | "CLOSED";
             unreadCount: number;
@@ -10854,6 +10892,12 @@ export interface components {
             awaiting: number;
             closed: number;
             priority: number;
+            requestsLastMonth: number;
+            /** @description PRO-V1-6: new inquiry threads this calendar month (Europe/Istanbul) */
+            requestsThisMonth: number;
+            /** @description PRO-V1-6: of those, with the professional label */
+            requestsThisMonthProfessional: number;
+            requestsTotal: number;
             routed: number;
             today: number;
             total: number;
@@ -11256,6 +11300,8 @@ export interface components {
             body: string;
             id: string;
             mine: boolean;
+            /** @description PRO-V1-6: a project quote request item list */
+            quote: components["schemas"]["QuoteSnapshotResponse"] | null;
             /** Format: date-time */
             readAt: string | null;
             senderId: string;
@@ -12886,6 +12932,88 @@ export interface components {
             limit: number | null;
             used: number;
         };
+        QuoteItemResponse: {
+            /** @enum {string} */
+            kind: "product" | "surface";
+            name: string;
+            productId: string;
+            quantity: number;
+            total: number;
+            /** @enum {string} */
+            unit: "PIECE" | "M2" | "LITRE";
+            unitPrice: number;
+            variantName: string | null;
+        };
+        QuotePreviewResponse: {
+            currency: string;
+            /** @description The requests would carry the professional label */
+            professional: boolean;
+            skipped: components["schemas"]["SkippedVendorResponse"][];
+            /** @description One request each */
+            vendors: components["schemas"]["QuotePreviewVendorResponse"][];
+        };
+        QuotePreviewVendorResponse: {
+            itemCount: number;
+            rooms: components["schemas"]["QuoteRoomResponse"][];
+            total: number;
+            vendorName: string;
+        };
+        QuoteRequestResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            note: string | null;
+            skipped: components["schemas"]["SkippedVendorResponse"][];
+            threads: components["schemas"]["QuoteThreadResponse"][];
+        };
+        QuoteRoomResponse: {
+            items: components["schemas"]["QuoteItemResponse"][];
+            name: string;
+        };
+        QuoteSnapshotItemResponse: {
+            /** @enum {string} */
+            kind: "product" | "surface";
+            name: string;
+            productId: string;
+            quantity: number;
+            total: number;
+            /** @enum {string} */
+            unit: "PIECE" | "M2" | "LITRE";
+            unitPrice: number;
+            variantName: string | null;
+        };
+        QuoteSnapshotResponse: {
+            /** Format: date-time */
+            capturedAt: string;
+            currency: string;
+            designName: string;
+            itemCount: number;
+            /** @enum {string} */
+            kind: "projectQuote";
+            note: string | null;
+            professional: boolean;
+            rooms: components["schemas"]["QuoteSnapshotRoomResponse"][];
+            total: number;
+            v: number;
+        };
+        QuoteSnapshotRoomResponse: {
+            items: components["schemas"]["QuoteSnapshotItemResponse"][];
+            name: string;
+        };
+        QuoteThreadResponse: {
+            /** Format: date-time */
+            answeredAt: string | null;
+            currency: string;
+            itemCount: number;
+            number: number;
+            professional: boolean;
+            /** @enum {string} */
+            status: "SENT" | "ANSWERED";
+            threadId: string;
+            total: number;
+            vendorName: string;
+            vendorSlug: string;
+        };
         RecordClaimInspectionDto: {
             outcome: components["schemas"]["CommerceClaimInspectionOutcome"];
             /** @enum {boolean} */
@@ -13294,6 +13422,15 @@ export interface components {
             /** @description Rooms on a home level with no building level */
             unmapped: components["schemas"]["ScheduleAreaPairResponse"];
         };
+        SendQuoteRequestDto: {
+            /**
+             * Format: uuid
+             * @description A design set of a home linked to the project
+             */
+            homeDesignId: string;
+            /** @description Added to every vendor message */
+            note?: Record<string, never> | null;
+        };
         SessionListResponse: {
             sessions: components["schemas"]["SessionViewResponse"][];
         };
@@ -13363,6 +13500,12 @@ export interface components {
             /** Format: date-time */
             shippedAt: string;
             trackingNumber: string;
+        };
+        SkippedVendorResponse: {
+            itemCount: number;
+            /** @enum {string} */
+            reason: "INQUIRY_DISABLED" | "VENDOR_UNAVAILABLE" | "DISPLAY_ONLY" | "NO_QUOTABLE_ITEMS" | "RECENTLY_REQUESTED" | "TOO_MANY_VENDORS";
+            vendorName: string;
         };
         /** @enum {string} */
         SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
@@ -13582,6 +13725,10 @@ export interface components {
             /** Format: date-time */
             lastMessageAt: string;
             product: components["schemas"]["InquiryProductResponse"] | null;
+            /** @description PRO-V1-6: sent by a verified professional (frozen at opening) */
+            professionalRequest: boolean;
+            /** @description PRO-V1-6: opened by a project quote request */
+            quoteRequest: boolean;
             /** @description A28: the team restricted the conversation; it stays readable, nobody can write. */
             restricted: boolean;
             /** @enum {string} */
@@ -24467,6 +24614,132 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    QuoteRequestsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteRequestResponse"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    QuoteRequestsController_send_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendQuoteRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteRequestResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOTHING_TO_REQUEST or QUOTE_REQUEST_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    QuoteRequestsController_preview_v1: {
+        parameters: {
+            query: {
+                homeDesignId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotePreviewResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
             default: {
                 headers: {
