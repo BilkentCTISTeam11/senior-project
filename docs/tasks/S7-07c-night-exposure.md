@@ -383,3 +383,39 @@ docs and e2e 0.5 day. **About 2.5 days**, plus review rounds.
 - **D10. Signature.** No bump (recommended, §9), or bump to 4 to stale old dev bakes.
 - **D11. Residual rig under layout T only.** If layout T is chosen, scale the lightmap-mode residual (0.08 base, 0.15 key) by
   `min(1, share)` at night, or accept the lift at deep nights.
+
+## 11. Architect review (2026-12-14): approve with changes. These decisions override §1–§10
+
+Blockers, adopted:
+- **B1 / D13. Overlays under the share.** The night sky card (`WindowNightSky.tsx`) and the LED wash (`ledLook.ts`) are
+  drawn with `toneMapped = false` and ignore the camera exposure. While `BakedCamera` is active they are multiplied by
+  `min(1, share)`: they stand for scene light. Halos and lamp glow stay constant (they are glow). §6 "not affected" is wrong
+  and is replaced by this. The LED wash drawn on top of a lightmap that already holds the LED light (double count) is a
+  pre-existing bug, filed separately.
+- **B2 / D12. Render night normalisation by shell samples.** At night Render uses
+  `exposure = 0.18 · share / L̄_shell · 2^EV`, with L̄_shell the weighted log-average radiance of the shell samples (the bake
+  camera's own `displayLogLuminance` definition). This keeps a dark night window from cancelling the law. Fallback when
+  samples are too few: see S4. Day is unchanged.
+
+Should-fix, adopted:
+- **S1.** The key samples are cast inside the tracer chunk after `build`, on the path tracer's per-geometry `MeshBVH`
+  (first hit over all meshes: exact occlusion, glass drops the sample, hidden shell meshes occlude). Pure-three casting
+  in `render/renderKeySamples.ts`; optional `TracerApi.keySamples?(grid)` returns typed arrays (session stays three-free).
+- **S2.** Albedo at the hit UV from a downsampled map (~128², texture transform honoured); otherwise report the checker bias
+  as a measured limit.
+- **S3.** Drop samples with metalness > 0.5, roughness < 0.25 or clearcoat > 0.5 (unless too few remain).
+- **S4 / D4.** Minimum 32 shell samples. Fallback chain: all opaque diffuse hits → the image estimate (`auto × share`).
+  Never silently share 1. `exposureInfo()` reports the source, sample count and L̄_shell.
+- **S5 / D6.** World-area weights, incidence floor 0.2, per-sample weight capped at 8× the median.
+- **S6.** `NIGHT_REF_LUX` has one definition (shared `nightShare` in `render/exposure.ts`).
+- **S7.** Render's night comes from the scene's daylight mode, not the bake toggle; documented and tested. The baked snapshot
+  follows the bake toggle (existing mismatch, documented).
+- **S8.** §9 corrected: `apps/mobile` has no bake code; the signature is web-only. No bump (D10).
+
+Other decisions: D1 layout C; D2 TOP_DOWN at day level (legibility view, owner informed); D3 Render's own key always;
+D5 Render applies the law literally on moon-only nights (dim), the walkthrough stays black (owner question); D7 glow
+constant; D8 moot (tracer BVH; Render is refused on phones, `gpuCapability.ts:158`); D9 keep `adaptation`; D11 moot.
+
+**Split:** Part A (bake/walkthrough: shared `nightShare`, layout C, `bakedExposure` clamp to 1.6, share-aware glow,
+overlays, tests, docs; ~1–1.5 days). Part B (Render: key samples, tracer hook, `shellKeyLux`, shell-normalised night,
+`exposureInfo`, tests; ~2–2.5 days). Reviewed separately, deployed together. Estimate revised to 3.5–4.5 days.
