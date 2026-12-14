@@ -11186,7 +11186,7 @@
       "client": "Client",
       "quoteOnly": "Priced by quote: {{items}}",
       "total": "Total: {{total}}",
-      "publicMeta": "Version {{version}} · {{set}} · {{home}} · {{date}}",
+      "publicMeta": "Version {{version}} · {{place}} · {{date}}",
       "publicHint": "You can approve each product, ask for a change or write a comment. Your designer gets your answers.",
       "yourName": "Your name (optional)",
       "approve": "Approve",

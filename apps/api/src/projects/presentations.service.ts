@@ -108,7 +108,16 @@ export class PresentationsService {
         deletedAt: null,
         home: { deletedAt: null, userId, spaces: { some: LIVE_SPACE }, projectLink: { projectId } },
       },
-      select: { id: true, name: true, home: { select: { name: true } } },
+      select: {
+        id: true,
+        name: true,
+        home: {
+          select: {
+            name: true,
+            spaces: { where: LIVE_SPACE, select: { createdAt: true, level: { select: { sortOrder: true } }, room: { select: { name: true } } } },
+          },
+        },
+      },
     });
     if (!set) throw notFound('Design set');
     if ((await this.prisma.projectPresentation.count({ where: { projectId } })) >= MAX_PRESENTATIONS) throw this.limit();
@@ -142,7 +151,7 @@ export class PresentationsService {
         v: 1,
         currency: cost.currency,
         total: cost.total,
-        homeName: set.home.name ?? '',
+        homeName: homeLabel(set.home),
         setName: set.name,
         renders: renderUrls,
         plans: planUrls,
@@ -351,4 +360,12 @@ export class PresentationsService {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM projects WHERE id = ${id} AND user_id = ${userId} FOR NO KEY UPDATE`;
     if (rows.length === 0) throw notFound('Project');
   }
+}
+
+/** The home's name as the project page shows it: its own name, else the first live room's (captured homes have no name). */
+function homeLabel(home: { name: string | null; spaces: { createdAt: Date; level: { sortOrder: number }; room: { name: string } }[] }): string {
+  const primary = [...home.spaces].sort(
+    (a, b) => a.level.sortOrder - b.level.sortOrder || a.createdAt.getTime() - b.createdAt.getTime(),
+  )[0];
+  return home.name ?? primary?.room.name ?? '';
 }

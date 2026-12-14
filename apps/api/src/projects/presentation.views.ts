@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -22,9 +23,16 @@ import type {
  * publish side (PresentationsModule) imports: that way projects never depend on the design-set cost and no module cycle forms.
  */
 
-/** Stored files: `presentations/<userId>/<projectId>/<folder>/…`, so a project or a whole account can be cleared by prefix. */
+/**
+ * Stored files: `presentations/<user tag>/<project tag>/<folder>/…`, so a project or a whole account can be cleared by prefix.
+ * The tags are one-way hashes of the ids: the file URLs are public (the client's link), and they must not reveal the account's
+ * or the project's id.
+ */
+export const presentationTag = (id: string) => createHash('sha256').update(`presentation:${id}`).digest('base64url').slice(0, 22);
 export const presentationPrefix = (userId: string, projectId?: string) =>
-  projectId ? `presentations/${userId}/${projectId}/` : `presentations/${userId}/`;
+  projectId
+    ? `presentations/${presentationTag(userId)}/${presentationTag(projectId)}/`
+    : `presentations/${presentationTag(userId)}/`;
 
 export const RESPONSE_SELECT = { itemKey: true, kind: true, body: true, authorName: true, createdAt: true } as const;
 

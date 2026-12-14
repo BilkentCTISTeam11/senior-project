@@ -305,3 +305,29 @@ it('public link: the presentation lets the client approve an item and write a co
   expect(calls('POST', /responses$/)[1]!.body).toEqual({ version: 1, itemKey: 'k-sofa', kind: 'COMMENT', body: 'Daha koyu olsun', authorName: 'Ayşe' });
   done();
 });
+
+it('public link: the client\'s name is kept after a reload, and an empty home name leaves no gap in the version line', async () => {
+  const token = 'u'.repeat(43);
+  window.localStorage.removeItem('keyif.presentation.authorName');
+  state.handler = (path, method) => {
+    if (path === `/public/project-shares/${token}` && method === 'GET')
+      return {
+        name: 'Çankaya daire', status: 'ACTIVE', designerName: 'Tasarımcı', updatedAt: at, homes: [],
+        presentation: { version: 1, title: 'İlk sunum', note: null, homeName: '', setName: 'Konsept 1', publishedAt: at, currency: 'TRY', total: 58000, renders: [], plans: [], rooms: [room] },
+      };
+    return apiError(404, 'NOT_FOUND');
+  };
+  const first = await mount(routes, `/share/project/${token}`);
+  await flush();
+  const view = first.element.querySelector('[data-testid="public-presentation"]')!;
+  expect(view.textContent).toContain('Version 1 · Konsept 1 · ');
+  expect(view.textContent).not.toContain('·  ·');
+  await type(byLabel(view, 'Your name (optional)'), 'Ayşe');
+  first.done();
+  const second = await mount(routes, `/share/project/${token}`);
+  await flush();
+  const again = second.element.querySelector('[data-testid="public-presentation"]')!;
+  expect((byLabel(again, 'Your name (optional)') as HTMLInputElement).value).toBe('Ayşe');
+  second.done();
+  window.localStorage.removeItem('keyif.presentation.authorName');
+});

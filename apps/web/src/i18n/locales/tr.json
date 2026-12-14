@@ -11178,7 +11178,7 @@
       "client": "Müşteri",
       "quoteOnly": "Teklifle fiyatlanacak: {{items}}",
       "total": "Toplam: {{total}}",
-      "publicMeta": "{{version}}. sürüm · {{set}} · {{home}} · {{date}}",
+      "publicMeta": "{{version}}. sürüm · {{place}} · {{date}}",
       "publicHint": "Her ürün için onay verebilir, değişiklik isteyebilir ya da yorum yazabilirsin. Yanıtların tasarımcına iletilir.",
       "yourName": "Adın (isteğe bağlı)",
       "approve": "Onayla",

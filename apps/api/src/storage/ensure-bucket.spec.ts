@@ -17,6 +17,7 @@ it('allows only public asset prefixes, including proxies', async () => {
     'arn:aws:s3:::test/light-profiles/*',
     'arn:aws:s3:::test/bakes/*',
     'arn:aws:s3:::test/gen/*',
+    'arn:aws:s3:::test/presentations/*',
   ]);
 });
 it('import uses HeadBucket only in production, even with --ensure-bucket, and in dev by default', async () => {

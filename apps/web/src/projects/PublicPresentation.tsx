@@ -14,9 +14,31 @@ import { useRespondToPresentation, type PresentationItem, type PresentationRespo
  * PRO-V1-5 (D6, D7): the latest presentation on the client's link. The client approves an item, asks for a change, or writes a
  * comment; every answer is kept, and the latest approval or change request is the item's status.
  */
+/** D7: the client's display name is kept in this browser, so a reload or the next version does not ask for it again. */
+export const AUTHOR_NAME_KEY = 'keyif.presentation.authorName';
+function readAuthorName(): string {
+  try {
+    return window.localStorage.getItem(AUTHOR_NAME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+function writeAuthorName(value: string) {
+  try {
+    if (value.trim()) window.localStorage.setItem(AUTHOR_NAME_KEY, value);
+    else window.localStorage.removeItem(AUTHOR_NAME_KEY);
+  } catch {
+    // Private mode or storage disabled: the name simply is not remembered.
+  }
+}
+
 export function PublicPresentation({ token, presentation }: { token: string; presentation: Presentation }) {
   const { t, i18n } = useTranslation();
-  const [authorName, setAuthorName] = useState('');
+  const [authorName, setAuthorName] = useState(readAuthorName);
+  const changeName = (value: string) => {
+    setAuthorName(value);
+    writeAuthorName(value);
+  };
   return (
     <Card className="p-4" data-testid="public-presentation">
       <SectionLabel>{t('projects.presentation.title')}</SectionLabel>
@@ -24,14 +46,13 @@ export function PublicPresentation({ token, presentation }: { token: string; pre
       <p className="text-xs text-ink-500">
         {t('projects.presentation.publicMeta', {
           version: presentation.version,
-          set: presentation.setName,
-          home: presentation.homeName,
+          place: [presentation.setName, presentation.homeName].filter(Boolean).join(' · '),
           date: new Date(presentation.publishedAt).toLocaleDateString(i18n.language),
         })}
       </p>
       <p className="mt-3 text-sm text-ink-500">{t('projects.presentation.publicHint')}</p>
       <div className="mt-3 max-w-xs">
-        <Field label={t('projects.presentation.yourName')} value={authorName} maxLength={80} onChange={(e) => setAuthorName(e.target.value)} />
+        <Field label={t('projects.presentation.yourName')} value={authorName} maxLength={80} onChange={(e) => changeName(e.target.value)} />
       </div>
       <PresentationBody
         presentation={presentation}
