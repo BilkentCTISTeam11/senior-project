@@ -158,7 +158,13 @@ export function BakeLightmapLayer() {
         exteriorMode: currentExteriorMode,
         onMaterialDisposed: scheduleSync,
       });
-      handle.sync(scene);
+      // Review: a throw in the first sync must not leave half-bound materials behind.
+      try {
+        handle.sync(scene);
+      } catch (error) {
+        handle.restore();
+        throw error;
+      }
       bindingRef.current = handle;
       useBakeStore.getState().setLightmapApplied(true);
       invalidate();

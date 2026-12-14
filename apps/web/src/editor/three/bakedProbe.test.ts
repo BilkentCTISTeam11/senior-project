@@ -72,10 +72,11 @@ describe('S7-07b baked probe shader: three r186 anchors', () => {
     expect(out).not.toContain(`#define ${BAKED_PROBE_SPECULAR_DEFINE}`);
     // S1: weighted by metalness only under the lightmap.
     expect(BAKED_PROBE_DIFFUSE_GLSL).toMatch(/#elif defined\( USE_LIGHTMAP \) && defined\( STANDARD \)\n\tiblIrradiance \*= material\.metalness;/);
-    // S3/S4: the uniforms, the world position from vViewPosition, the guards and the 5 cm epsilon.
+    // S3/S4: the uniforms, the world position from vViewPosition, the guards and the clamp into the box.
     for (const name of ['bakedProbePos', 'bakedProbeBoxCenter', 'bakedProbeBoxHalf', 'bakedProbeYaw']) expect(out).toContain(`uniform ${name === 'bakedProbeYaw' ? 'float' : 'vec3'} ${name};`);
     expect(BAKED_PROBE_PARS_GLSL).toContain('cameraPosition + ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz');
-    expect(BAKED_PROBE_PARS_GLSL).toContain('bakedProbeBoxHalf + 0.050');
+    expect(BAKED_PROBE_PARS_GLSL).toContain('clamp( bakedProbeToBox( worldPos - bakedProbeBoxCenter, c, s ), - bakedProbeBoxHalf, bakedProbeBoxHalf )');
+    expect(BAKED_PROBE_PARS_GLSL).not.toContain('return dirWorld;\n\tvec3 r');
     expect(BAKED_PROBE_PARS_GLSL).toContain('abs( r.x ) > 1.0e-5');
     // Applied twice it stays one patch.
     expect(patchBakedProbeShader(shader, { specularOnly: false })).toBe(true);
@@ -233,6 +234,45 @@ describe('S7-07b baked probe hook: gate, cache key, composition (§8 B2)', () =>
     unbindBakedProbe(material);
     expect(material.customProgramCacheKey()).toBe(`${new MeshStandardMaterial().customProgramCacheKey()}|${RECESS_PROGRAM_KEY}`);
     expect(compile(material).fragmentShader).not.toContain(BAKED_PROBE_PROJECT_LINE);
+  });
+
+  it('adds the probe uniforms to every compile, bound or not (three keeps the latest compile\'s map on a cached rebind)', () => {
+    const material = new MeshStandardMaterial();
+    installBakedProbeHook(material);
+    const unbound = compile(material);
+    expect(unbound.fragmentShader).not.toContain(BAKED_PROBE_PROJECT_LINE);
+    expect(unbound.uniforms.bakedProbePos).toBe(bakedProbeUniforms(material).bakedProbePos);
+    expect(unbound.uniforms.bakedProbeYaw).toBe(bakedProbeUniforms(material).bakedProbeYaw);
+    // The map three keeps after an unbind recompile still carries the objects a later bind writes into.
+    bindBakedProbe(material, gate({ volume: { ...gate().volume, yaw: 0.75 } }));
+    expect((unbound.uniforms.bakedProbeYaw as { value: number }).value).toBe(0.75);
+  });
+
+  it('a later hook that wraps or replaces the probe hook gets the probe again on the next bind, with one key suffix and one patch', () => {
+    const wrapped = new MeshStandardMaterial();
+    bindBakedProbe(wrapped, gate());
+    installRecessMasks(new Mesh(new BoxGeometry(1, 1, 1), wrapped), createRecessState());
+    expect(hasBakedProbeHook(wrapped)).toBe(false);
+    const wrappedKey = wrapped.customProgramCacheKey();
+    const version = wrapped.version;
+    bindBakedProbe(wrapped, gate());
+    expect(hasBakedProbeHook(wrapped)).toBe(true);
+    expect(wrapped.version).toBeGreaterThan(version);
+    expect(wrapped.customProgramCacheKey()).toBe(wrappedKey);
+    expect(wrapped.customProgramCacheKey().split(`|${BAKED_PROBE_PROGRAM_KEY}`)).toHaveLength(2);
+    const out = compile(wrapped).fragmentShader;
+    expect(out.split(BAKED_PROBE_PROJECT_LINE)).toHaveLength(2);
+    expect(out).toContain(RECESS_DISCARD_GLSL);
+
+    const replaced = new MeshStandardMaterial({ transparent: true, opacity: 0.3 });
+    bindBakedProbe(replaced, gate({ specularOnly: true }));
+    applyGlassFresnel(replaced, 0.3);
+    expect(compile(replaced).fragmentShader).not.toContain(BAKED_PROBE_PROJECT_LINE);
+    bindBakedProbe(replaced, gate({ specularOnly: true }));
+    expect(replaced.customProgramCacheKey()).toBe(`${GLASS_FRESNEL_PROGRAM_KEY}|${BAKED_PROBE_PROGRAM_KEY}|${BAKED_PROBE_SPECULAR_KEY}`);
+    const glass = compile(replaced).fragmentShader;
+    expect(glass).toContain(BAKED_PROBE_PROJECT_LINE);
+    expect(glass).toContain(GLASS_FRESNEL_GLSL);
   });
 
   it('works on a physical (transmissive) material too, and never touches userData', () => {

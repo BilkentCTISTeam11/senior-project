@@ -13,7 +13,7 @@ import { type BakeReceiverEntry, collectBakeReceivers, isEmissiveGlowMesh } from
 import { type ExteriorMode, LIGHTMAP_UV_ALGO } from '@keyif/scene-engine';
 import { computeReceiverUv1, createReceiverUvCache } from './receiverUv';
 import type { LoadedBakeProbe } from './probeDecode';
-import { type BakedProbeVolume, bindBakedProbe, isBakedProbeBound, unbindBakedProbe } from '../three/bakedProbe';
+import { type BakedProbeVolume, bakedProbeGate, bindBakedProbe, hasBakedProbeHook, isBakedProbeBound, unbindBakedProbe } from '../three/bakedProbe';
 import { editorEnvironment, peekEditorEnvironment } from '../three/editorEnvironment';
 import { editorEnvIntensityOf } from '../three/editorMaterial';
 import { isGlassName } from '../three/glassMaterial';
@@ -83,8 +83,19 @@ function isMeshStandard(m: unknown): m is MeshStandardMaterial {
 
 const materialsOfMesh = (mesh: Mesh): Material[] => (Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : []);
 
+/**
+ * Review: a material that writes no depth or no colour is an editor preview or overlay (KitchenGhost, the captured-object
+ * depth mask), not part of the room: the probe leaves it alone, glass rule or not.
+ */
+export function isProbePreviewMaterial(material: Material): boolean {
+  return material.depthWrite === false || material.colorWrite === false;
+}
+
 /** S7-07b §8 S2: glass for the probe (specular only): named glass, transmission, or see-through at its resting opacity. */
 export function isProbeGlass(mesh: Mesh, material: Material): boolean {
+  if (isProbePreviewMaterial(material)) return false;
+  // `renderShade` exists only on Render clones (`toTranslucentShade`); a live lamp shade is an opaque standard material and
+  // is treated as ordinary furniture (review: accepted, the S11 shade exclusion applies to Render-side graphs only).
   if (mesh.userData.renderShade === true || material.userData?.renderShade === true) return false;
   // As in the Render hand-over: a cut-out (alpha map / alpha test) is not glass.
   const cutout = material as Material & { alphaMap?: Texture | null };
@@ -109,7 +120,7 @@ export function collectProbeTargets(
   const receiverMeshes = new Set<Mesh>();
   for (const { mesh } of receivers) {
     receiverMeshes.add(mesh);
-    for (const m of materialsOfMesh(mesh)) if (isMeshStandard(m)) targets.set(m, false);
+    for (const m of materialsOfMesh(mesh)) if (isMeshStandard(m) && !isProbePreviewMaterial(m)) targets.set(m, false);
   }
   const visit = (obj: Object3D) => {
     if (renderTagOf(obj) === 'exclude' || obj.userData.ledWash === true) return;
@@ -119,7 +130,7 @@ export function collectProbeTargets(
       const mesh = obj as Mesh;
       if (!isEmissiveGlowMesh(mesh)) {
         for (const m of materialsOfMesh(mesh)) {
-          if (!isMeshStandard(m) || targets.has(m)) continue;
+          if (!isMeshStandard(m) || targets.has(m) || isProbePreviewMaterial(m)) continue;
           if (m.userData?.renderShade === true || mesh.userData.renderShade === true) continue;
           if (isProbeGlass(mesh, m)) targets.set(m, true);
           else if (editorEnv && m.envMap === editorEnv) targets.set(m, false);
@@ -295,6 +306,12 @@ export function createBakeBinding(
         if (chart && bindMesh(mesh, 'item', chart)) newlyBound++;
       }
       if (probe) {
+        // Review: a hook installed after the bind (wrapping or replacing ours) would drop the patch while the gate stays
+        // open; rebinding with the same gate puts the probe hook back on top (idempotent) and recompiles.
+        for (const { mat } of probeStates.values()) {
+          const gate = bakedProbeGate(mat);
+          if (gate && !hasBakedProbeHook(mat)) bindBakedProbe(mat, gate);
+        }
         const editorEnv = options.gl ? peekEditorEnvironment(options.gl) : undefined;
         for (const [mat, specularOnly] of collectProbeTargets(sceneRoot, [...shellMeshes, ...itemMeshes], editorEnv))
           if (bindProbeMaterial(mat, specularOnly, editorEnv)) newlyBound++;

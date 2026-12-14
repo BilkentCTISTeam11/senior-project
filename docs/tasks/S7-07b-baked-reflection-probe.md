@@ -211,3 +211,24 @@ Nits, adopted:
 **Implementation order:** live shader module and its tests → `envMapIntensity` arbitration → binder integration with a
 synthetic probe → scene-engine (position, OBB, reservation, manifest type) → bake side (tracer view, probe pass, log encoder,
 orientation test) → owner checks after deploy.
+
+## 9. Part 1 review (live side, ece68e77): decisions
+
+Verdict: approve with changes, no blockers. Changes made:
+- **Uniforms on every compile.** three r186 replaces a material's uniform map with the map of its latest new program and
+  keeps it when it switches back to a cached program. A rebind after an unbind recompile would have found no probe
+  uniforms. The hook now adds the probe uniforms to every compile, bound or not.
+- **Hook replaced or wrapped later.** A later `onBeforeCompile` (Fresnel replace, recess/LED/storage wraps) drops the brand.
+  `bindBakedProbe` installs the hook again on top. The patch is idempotent (marker) and the key suffix is added once.
+  Every `sync` rebinds bound materials whose current hook is not the probe hook.
+- **Box projection clamps.** A fragment outside the box is clamped onto it instead of keeping the unprojected vector
+  (replaces the 5 cm epsilon of S3/S4; no seam at reveals and skirting faces).
+- **Editor previews are not targets.** Materials with `depthWrite = false` or `colorWrite = false` (KitchenGhost, the
+  captured-object depth mask) are skipped, receivers included; before, the ghost counted as glass.
+- **Shades (S11), accepted.** `renderShade` exists only on Render clones. A live lamp shade is an opaque standard material
+  and is treated as ordinary furniture. The exclusion stays for Render-side graphs.
+- **Failure paths.** A throw in the first `sync` restores the binding. A night decode failure after the day cube exists
+  disposes the day cube. `readImageRegion` falls back to a DOM canvas when `OffscreenCanvas` has no 2D context.
+
+Notes for part 2: the yaw sign (`-ringsViewAngle`, and its snapping) must be checked against the shader's rotation in a
+test. The shell stays lossless, so chroma subsampling cannot bleed into the probe block.

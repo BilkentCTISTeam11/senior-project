@@ -13,7 +13,8 @@ import { type Material, ShaderChunk, Vector3, type WebGLProgramParametersWithUni
  * - §8 S2: glass and transmissive materials get a specular-only define (own key suffix): no diffuse IBL at all.
  * - §8 S3/S4: the reflection vector is box-projected on an oriented box (yaw about +Y), inserted after the unique anchor in
  *   `envmap_physical_pars_fragment`. World position comes from `vViewPosition`; no varying is added. Near-zero ray
- *   components are guarded and fragments more than 5 cm outside the box keep the unprojected vector.
+ *   components are guarded. A fragment outside the box is clamped onto it (review: no seam at the boundary; the spec's
+ *   5 cm fallback to the unprojected vector is replaced).
  */
 
 /** Part of the program cache key: bump when the GLSL below changes. */
@@ -22,8 +23,6 @@ export const BAKED_PROBE_PROGRAM_KEY = 'baked-probe-v1';
 export const BAKED_PROBE_SPECULAR_KEY = 'specular-only';
 /** S2: the define that turns the diffuse IBL off entirely. */
 export const BAKED_PROBE_SPECULAR_DEFINE = 'BAKED_PROBE_SPECULAR_ONLY';
-/** S3: the inside test's tolerance, metres. */
-export const BAKED_PROBE_INSIDE_EPSILON = 0.05;
 
 /** The anchors the patch splices at, in three r186's sources. A test pins them so an upgrade fails loudly. */
 export const BAKED_PROBE_ANCHORS = {
@@ -43,8 +42,6 @@ export const BAKED_PROBE_DIFFUSE_GLSL = `${MARKER}: diffuse IBL
 #endif
 `;
 
-const eps = BAKED_PROBE_INSIDE_EPSILON.toFixed(3);
-
 /** S3/S4: uniforms and the projection, placed before the (inlined) `envmap_physical_pars_fragment` chunk. */
 export const BAKED_PROBE_PARS_GLSL = `${MARKER}: box projection
 uniform vec3 bakedProbePos;
@@ -58,8 +55,9 @@ vec3 bakedProbeProject( const in vec3 dirWorld ) {
 	vec3 worldPos = cameraPosition + ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz;
 	float c = cos( bakedProbeYaw );
 	float s = sin( bakedProbeYaw );
-	vec3 p = bakedProbeToBox( worldPos - bakedProbeBoxCenter, c, s );
-	if ( any( greaterThan( abs( p ), bakedProbeBoxHalf + ${eps} ) ) ) return dirWorld;
+	// Clamped into the box (review): a fragment just outside it (a reveal, a skirting face) projects from the box face
+	// instead of switching to the unprojected direction, so there is no seam at the box boundary.
+	vec3 p = clamp( bakedProbeToBox( worldPos - bakedProbeBoxCenter, c, s ), - bakedProbeBoxHalf, bakedProbeBoxHalf );
 	vec3 r = bakedProbeToBox( dirWorld, c, s );
 	vec3 bound = mix( - bakedProbeBoxHalf, bakedProbeBoxHalf, step( 0.0, r ) );
 	vec3 tAxis = vec3( 1.0e6 );
@@ -134,8 +132,9 @@ type CacheKey = (this: Material) => string;
 
 const gates = new WeakMap<Material, BakedProbeGate>();
 /**
- * Per-material uniform objects, created once and kept: three keeps a material's uniform map from its first compile of a
- * key, so a later bind must update these same objects instead of handing out new ones.
+ * Per-material uniform objects, created once and kept. three r186 replaces a material's uniform map with the one of its
+ * LATEST new program compile and keeps it when it switches back to a cached program, so the hook adds these objects to
+ * every compile (bound or not): a rebind that reuses the cached probe program then still finds them in the map.
  */
 const uniformsByMaterial = new WeakMap<Material, BakedProbeUniforms>();
 const HOOK = Symbol('bakedProbeHook');
@@ -166,24 +165,29 @@ export function isBakedProbeBound(material: object | null | undefined): boolean 
   return material ? gates.has(material as Material) : false;
 }
 
-/** Whether the material carries the (permanent) probe hook. */
+/** Whether the material's current `onBeforeCompile` is the (permanent) probe hook. */
 export function hasBakedProbeHook(material: Material): boolean {
   return (material.onBeforeCompile as Branded<Material['onBeforeCompile']>)[HOOK] === true;
 }
 
 /**
- * B2: installs the composed hook once. Uses `this`, so a hook copied onto a clone (PlacedItemMesh carries own hooks over)
- * gates on the clone; a copied hook counts as installed, so it is never wrapped twice.
+ * B2: installs the composed hook. Uses `this`, so a hook copied onto a clone (PlacedItemMesh carries own hooks over) gates
+ * on the clone; a copied hook counts as installed. Returns true when it installed a hook now.
+ *
+ * When a later hook replaced or wrapped ours, the current hook carries no brand and the probe hook is installed again on
+ * top. Both halves are idempotent, so a second copy in the chain is harmless: the patch is skipped when the marker is
+ * already in the source, and the key suffix is added once.
  */
-export function installBakedProbeHook(material: Material): void {
-  if (hasBakedProbeHook(material)) return;
+export function installBakedProbeHook(material: Material): boolean {
+  if (hasBakedProbeHook(material)) return false;
   const previousCompile = material.onBeforeCompile as Compile;
   const previousKey = material.customProgramCacheKey as CacheKey;
   const compile: Branded<Compile> = function (this: Material, parameters, renderer) {
     previousCompile.call(this, parameters, renderer);
+    // Always (review): see `uniformsByMaterial`. Uniforms a program does not declare are ignored by three.
+    Object.assign(parameters.uniforms, bakedProbeUniforms(this));
     const gate = gates.get(this);
-    if (!gate) return;
-    if (patchBakedProbeShader(parameters, { specularOnly: gate.specularOnly })) Object.assign(parameters.uniforms, bakedProbeUniforms(this));
+    if (gate) patchBakedProbeShader(parameters, { specularOnly: gate.specularOnly });
   };
   compile[HOOK] = true;
   const key: CacheKey = function (this: Material) {
@@ -197,11 +201,12 @@ export function installBakedProbeHook(material: Material): void {
       this.onBeforeCompile = current;
     }
     const gate = gates.get(this);
-    if (!gate) return previous;
+    if (!gate || previous.includes(`|${BAKED_PROBE_PROGRAM_KEY}`)) return previous;
     return gate.specularOnly ? `${previous}|${BAKED_PROBE_PROGRAM_KEY}|${BAKED_PROBE_SPECULAR_KEY}` : `${previous}|${BAKED_PROBE_PROGRAM_KEY}`;
   };
   material.onBeforeCompile = compile as Material['onBeforeCompile'];
   material.customProgramCacheKey = key as Material['customProgramCacheKey'];
+  return true;
 }
 
 /** Copies a volume into a material's uniforms (a uniform update only; no recompile). */
@@ -215,11 +220,11 @@ export function writeBakedProbeVolume(material: Material, volume: BakedProbeVolu
 
 /** B2: opens the gate (installing the hook on first use). `envMap` / `envMapIntensity` are the binder's to set. */
 export function bindBakedProbe(material: Material, gate: BakedProbeGate): void {
-  installBakedProbeHook(material);
+  const installed = installBakedProbeHook(material);
   const before = gates.get(material);
   gates.set(material, gate);
   writeBakedProbeVolume(material, gate.volume);
-  if (!before || before.specularOnly !== gate.specularOnly) material.needsUpdate = true;
+  if (installed || !before || before.specularOnly !== gate.specularOnly) material.needsUpdate = true;
 }
 
 /** B2: closes the gate; the next compile goes back to the previous key (three keeps that program, so no recompile). */

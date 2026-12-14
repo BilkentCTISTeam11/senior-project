@@ -299,6 +299,38 @@ describe('S7-07b baked probe binding (§8 B1, B6, S7, S11)', () => {
     expect(onMaterialDisposed).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves editor previews alone (no depth or no colour write: KitchenGhost, a depth mask), even when they look like glass', () => {
+    const f = makeScene();
+    const env = f.env;
+    const ghostMat = new MeshStandardMaterial({ color: '#10b981', transparent: true, opacity: 0.35, depthWrite: false });
+    ghostMat.envMap = env;
+    f.scene.add(new Mesh(new BoxGeometry(0.6, 0.9, 0.6), ghostMat));
+    const maskMat = new MeshStandardMaterial({ colorWrite: false, depthWrite: false });
+    maskMat.envMap = env;
+    f.scene.add(new Mesh(new BoxGeometry(1, 1, 1), maskMat));
+    const handle = createBakeBinding(makeBake(), textures(makeProbe()), 'day', { gl });
+    handle.sync(f.scene);
+    expect(isBakedProbeBound(ghostMat)).toBe(false);
+    expect(isBakedProbeBound(maskMat)).toBe(false);
+    expect(ghostMat.envMap).toBe(env);
+    expect(isBakedProbeBound(f.paneMat)).toBe(true);
+    handle.restore();
+  });
+
+  it('a hook installed on a bound material after the bind (here a Fresnel replace) gets the probe back on the next sync', () => {
+    const f = makeScene();
+    const handle = createBakeBinding(makeBake(), textures(makeProbe()), 'day', { gl });
+    handle.sync(f.scene);
+    f.paneMat.onBeforeCompile = () => undefined;
+    expect(hasBakedProbeHook(f.paneMat)).toBe(false);
+    const version = f.paneMat.version;
+    expect(handle.sync(f.scene)).toBe(0);
+    expect(hasBakedProbeHook(f.paneMat)).toBe(true);
+    expect(f.paneMat.version).toBeGreaterThan(version);
+    expect(f.paneMat.customProgramCacheKey()).toContain(`|${BAKED_PROBE_PROGRAM_KEY}|${BAKED_PROBE_SPECULAR_KEY}`);
+    handle.restore();
+  });
+
   it('Render clones strip the probe environment', () => {
     const f = makeScene();
     const handle = createBakeBinding(makeBake(), textures(makeProbe()), 'day', { gl });

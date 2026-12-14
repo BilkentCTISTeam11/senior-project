@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CubeReflectionMapping, type DataTexture, DataUtils, HalfFloatType, LinearSRGBColorSpace, RGBAFormat } from 'three';
+import { CubeReflectionMapping, CubeTexture, type DataTexture, DataUtils, HalfFloatType, LinearSRGBColorSpace, RGBAFormat } from 'three';
 import type { BakeProbeRecord } from './bake.api';
 import { DEFAULT_PROBE_ENCODING, decodeProbeChannel, encodeProbeByte, probeBlockSize, probeFaceOrigin } from './probeCodec';
 import { buildProbeCube, decodeBakeProbe, decodeProbeFaces, disposeBakeProbe, isUsableProbeRecord, probeBlockFits } from './probeDecode';
@@ -139,5 +139,12 @@ describe('S7-07b probe decode', () => {
     expect(await decodeBakeProbe(record(), image, image, true, failing)).toBeNull();
     const short = vi.fn(async () => new Uint8ClampedArray(4));
     expect(await decodeBakeProbe(record(), image, image, true, short)).toBeNull();
+    // A night that fails after the day cube exists (read or decode) gives the day cube back.
+    let calls = 0;
+    const nightShort = vi.fn(async () => (++calls === 1 ? syntheticBlock() : new Uint8ClampedArray(4)));
+    const dispose = vi.spyOn(CubeTexture.prototype, 'dispose');
+    expect(await decodeBakeProbe(record(), image, image, true, nightShort)).toBeNull();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    dispose.mockRestore();
   });
 });

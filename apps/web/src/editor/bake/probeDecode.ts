@@ -112,12 +112,17 @@ export const readImageRegion: ProbeRegionReader = async (image, x, y, w, h) => {
     premultiplyAlpha: 'none',
   });
   try {
-    const canvas: OffscreenCanvas | HTMLCanvasElement =
-      typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as
-      | OffscreenCanvasRenderingContext2D
-      | CanvasRenderingContext2D
-      | null;
+    type Ctx2d = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+    const domContext = (): Ctx2d | null =>
+      typeof document === 'undefined'
+        ? null
+        : Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
+    // Review: an OffscreenCanvas without a 2D context (older Safari) falls back to a DOM canvas.
+    const offscreen =
+      typeof OffscreenCanvas !== 'undefined'
+        ? (new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | null)
+        : null;
+    const ctx: Ctx2d | null = offscreen ?? domContext();
     if (!ctx) throw new Error('2d context unavailable');
     ctx.drawImage(bitmap, 0, 0);
     return ctx.getImageData(0, 0, w, h).data;
@@ -145,15 +150,15 @@ export async function decodeBakeProbe(
     const dayBlock = await read(dayImage, record.x, record.y, width, height);
     const day = buildProbeCube(decodeProbeFaces(dayBlock, record.face, record.encoding), record.face);
     if (!nightHasLitFixtures) return { record, day, night: day, dayIntensity: 1, nightIntensity: 0 };
-    let nightBlock: Uint8ClampedArray;
+    // Review: any later failure (read, decode or cube build) gives the day cube back.
     try {
-      nightBlock = await read(nightImage, record.x, record.y, width, height);
+      const nightBlock = await read(nightImage, record.x, record.y, width, height);
+      const night = buildProbeCube(decodeProbeFaces(nightBlock, record.face, record.encoding), record.face);
+      return { record, day, night, dayIntensity: 1, nightIntensity: 1 };
     } catch (error) {
       day.dispose();
       throw error;
     }
-    const night = buildProbeCube(decodeProbeFaces(nightBlock, record.face, record.encoding), record.face);
-    return { record, day, night, dayIntensity: 1, nightIntensity: 1 };
   } catch {
     return null;
   }
