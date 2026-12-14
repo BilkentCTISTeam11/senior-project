@@ -605,6 +605,8 @@ function GuidedCaptureFlow() {
     if (!ownerKey || consent.state !== 'granted') return undefined;
     void readFailedRuns(finishedRef.current);
     return undefined;
+    // `startedKey` and `failedReads` are the re-read triggers named above, not values the callback reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerKey, consent.state, startedKey, failedReads, readFailedRuns]));
 
   if (!enabled) return <Redirect href="/" />;
