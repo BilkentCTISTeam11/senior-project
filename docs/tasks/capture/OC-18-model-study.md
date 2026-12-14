@@ -1,7 +1,10 @@
 # OC-18: model study for the photo-to-3D engines
 
-Date 2026-12-14. Branch `feature/object-capture`, HEAD `0b0bbb27f`. Status: study report, not committed. No application
-code was changed. Scope: (A) what Opus high did that Sonnet and Haiku did not, (B) Fable 5.2 and "Astra 6.3",
+Date 2026-12-14. Branch `feature/object-capture`. Line numbers are at `0b0bbb27f`; `apps/api` and `packages` are
+unchanged in `0ae9d62ca`, the HEAD when this was finished. Status: study report. I made no commit. An early draft of
+this file (with unfilled placeholders) and two interim sheets were swept into `0ae9d62ca` (OC-17 A6) by the session
+that made that commit; the final text and the three final sheets are uncommitted changes. No application code was
+changed. Scope: (A) what Opus high did that Sonnet and Haiku did not, (B) Fable 5.2 and "Astra 6.3",
 (C) process steps the agent loop must enforce, (D) what the FAST engine needs for a wide catalogue, (E) tiering.
 
 Contact sheets (final renders only, one product photo crop each, no people): `oc18-study/sehpa-models.jpg`,
@@ -19,15 +22,15 @@ Contact sheets (final renders only, one product photo crop each, no people): `oc
    design (`agent-prompts.ts:132`), and the first production run shows the same error (3 of 7 agent zooms, 2 of 4
    reviewer zooms).
 2. **Opus high measures before it builds; the others build from a glance.** On the coffee table Opus high made 14
-   on-target zooms across 4 photos before its first build (apron edge in 3 photos, pedestal in 4 zooms, plinth
-   close-up). Sonnet had 4 useful zooms, Opus medium 3, and on the armchair Sonnet built without ever seeing the
-   armchair at full resolution.
+   on-target zooms across at least 4 photos before its first build (apron edge in 3 photos, pedestal in 4 zooms, plinth
+   close-up). Sonnet had 4 useful zooms, Opus medium 3, and on the armchair Sonnet built after seeing only the top
+   rim of the armchair at full resolution.
 3. **Sonnet never asked for the independent check in F0 (0 of 3 products)** and stopped at about 40 % of its budget.
    In production it did ask, and a Sonnet reviewer passed a 2-part model with `{"differences":[]}` after 4 zooms, 2 of
    them off the product. The escalation rule that depends on review differences therefore never fires for the tier that
    needs it most.
 4. **Sonnet does not trust the declared size.** In F0 and again in production it decided the 630 mm height was "too
-   tall" and stretched vertical dimensions to fit, and its pedestal is 20–30 % narrower than what Opus, Fable and
+   tall" and stretched vertical dimensions to fit, and its pedestal is 10–30 % narrower than what Opus, Fable and
    Haiku measured.
 5. **One forma mistake costs a paid call in most runs:** `mat(...)` written as a statement fails with
    `line 2: mat(): expected mesh`. It cost a build in 8 of the 12 older runs and in the production run. Fable
@@ -40,7 +43,8 @@ Contact sheets (final renders only, one product photo crop each, no people): `oc
 7. **Fable 5.2 high** works the way Opus high does and adds two things Opus missed: it measured the apron's outward
    flare on the table (the defect F0 recorded for Opus) and it reconciled a dimension across three photos before
    settling it. It never failed a build on the table or the console. It costs twice Opus per token, so under a 2 USD
-   cap it could not complete the full loop on any product (§3). "Astra 6.3" does not exist on the Anthropic API.
+   cap it completed the full loop on no product: the table was cut during review, the console finished on its first
+   build without a review, and the armchair got no build at all (§3). "Astra 6.3" does not exist on the Anthropic API.
 
 ## 1. Evidence and its limits
 
@@ -96,7 +100,7 @@ Caps in F0: Opus high 2.0 (1.4 on the armchair), Opus medium 0.8, Sonnet 0.5, Ha
   the column again, the top slab, a plinth close-up, an oblique pedestal view.
 - Sonnet and Haiku: the first two zooms of the table run show the sofa cushion behind the table; on the console the
   wall and the mirror; on the armchair the blue sofa and a white sofa with a price tag. Sonnet's two armchair zooms
-  and five of Haiku's six never show the armchair.
+  show at most the top rim of the armchair, and five of Haiku's six do not show it.
 - Cause, verified on the swatches: the same numbers multiplied by the overview scale (2.0 for the 1536×2048 table
   photos, 1.875 for the 1080×1920 showroom frames) land on the product. Sonnet table swatch `photo 9, 300..700 ×
   300..700` shows the rug edge and a reflection; `600..1400` is clean walnut. Sonnet console swatch `photo 10,
@@ -109,7 +113,7 @@ Caps in F0: Opus high 2.0 (1.4 on the armchair), Opus medium 0.8, Sonnet 0.5, Ha
   in the overview frame again (`photo 9, 300..700 × 250..650`); the production glare guard refused the first one
   (`SWATCH_GLARE`, reflection 0.178), so the lacquer top stayed flat-coloured. The Sonnet reviewer's first two zooms
   were also in the wrong frame.
-- Fable 5.2 as builder: 16 + 12 pre-build zooms on two products, none off target. Fable as reviewer on the table: its
+- Fable 5.2 as builder: 43 zooms before a build on three products (16, 12, 15), none off target. Fable as reviewer on the table: its
   first 6 zooms were in the overview frame (`photo 2, 140..620 × 380..780` and five like it), then it repeated them
   correctly with 8 more. A fresh conversation makes the mistake even on the strongest model.
 
@@ -144,8 +148,9 @@ Caps in F0: Opus high 2.0 (1.4 on the armchair), Opus medium 0.8, Sonnet 0.5, Ha
 | Sonnet production | 134 straight | 170 → 140 |
 
 There is no tape measurement of this table, so none of these is ground truth. Sonnet is consistently the outlier.
-Only Fable modelled the apron's flare (top 620 mm, bottom 640 mm: `oc18/sehpa/fable/b18.py:3`, measured as "roughly
-10 mm over 70 mm" in four photos); F0 recorded that flare as missed by Opus.
+Fable modelled the apron's flare (top 620 mm, bottom 640 mm: `oc18/sehpa/fable/b18.py:3`, measured as "roughly
+10 mm over 70 mm" in four photos). The production Sonnet run also has one (608 → 640 mm). Opus high, Opus medium,
+Sonnet in F0 and Haiku have none; F0 recorded the flare as missed by Opus.
 
 **Step 4: tracing shaped edges.**
 
@@ -261,10 +266,14 @@ enough but does not turn what it sees into a correct model.
   - the price row, absolute paths, and the Blender image tag (`renoda-staging/blender:staging-22f6b4ed1ae5`; the
     original tag is gone; a re-render of the Opus table GLB is pixel-identical);
   - a hard budget gate before every request, reviewer calls included (the original only checked between agent turns);
+    it lowers `max_tokens` below 20 000 when less budget than that is left (this happened once: the armchair's fifth
+    call had 14 494);
   - one harness note near the budget ("call finish now with your last build"), and in version 2 a reserve of 0.30 USD
     that the reviewer may not spend, with "review unavailable; continue" when it would (production's own text);
   - transcripts, tool inputs and summarised thinking saved; a refusal or a served-by-another-model answer stops the run.
 - No fallback model was enabled, so every answer is Fable's.
+- The table ran on harness version 1 (no reviewer reserve, a too-high token estimate per zoom image); the console and
+  the armchair on version 2.
 
 ### 3.3 Fable 5.2: results
 
@@ -272,7 +281,7 @@ enough but does not turn what it sees into a correct model.
 |---|---|---|---|---|---|---|
 | Table | 7 + 2 | 1.577 | 16 (16 / 0) | 2 (0) | started, cut by the budget gate after 14 reviewer zooms | budget, no finish, no texture |
 | Console | 6 + 0 (second attempt) | 1.174 (+0.274 known and 0.35 booked for the stopped first attempt) | 15 (12 / 0) | 1 (0) | none (no budget) | finish after the harness note |
-| Armchair | FABLE_KOLTUK_CALLS | FABLE_KOLTUK_USD | FABLE_KOLTUK_ZOOMS | FABLE_KOLTUK_BUILDS | FABLE_KOLTUK_CHECK | FABLE_KOLTUK_END |
+| Armchair | 5 + 0 | 1.897 | 15 (15 / 0), across 10 of the 11 photos | 0 | none | budget: the fifth call spent its whole output allowance (14 494 tokens) on reasoning and never sent the build. No model |
 
 What it did:
 
@@ -297,11 +306,14 @@ Quality against Opus high, from the renders (`oc18-study/*.jpg`; the owner's eye
 - Table: same class as Opus high. Flare present, no black strip, clean scallops; column modelled straight where Opus
   tapers it. No wood texture because the run was cut.
 - Console: same class as Opus high from one build and no review.
-- Armchair: FABLE_KOLTUK_QUALITY
+- Armchair: no model. Fable spent four calls and 1.23 USD working out the chair's layout from showroom video frames
+  taken from above (which way the chair faces, whether the arm really slopes or the camera makes it look so), then
+  planned a shell of superellipse sections with evenly spaced channels, and ran out of budget while still planning.
+  Opus high built an owner-passed armchair for 1.50 USD from three zooms.
 
 Cost: about 1.4× Opus high for the same stage of work, not 2×, because Fable used fewer calls and about 30 % fewer
 output tokens on the table (18.7 k against 27.2 k for the agent's part). A full Fable loop with one review needs an
-estimated 2.2–2.6 USD on the table, about 1.7 on the console and FABLE_KOLTUK_FULL on the armchair.
+estimated 2.0–2.4 USD on the table, about 1.9 on the console and more than 3 on the armchair (not measured).
 
 Caveat on the prompt: Anthropic's guidance for Fable is that prompts written for earlier models are often too
 prescriptive. The F0 prompt was kept unchanged for comparability, so this is a lower bound for Fable.
@@ -399,7 +411,8 @@ and where. Line numbers are at HEAD `0b0bbb27f`. "Cost" is the estimated change 
      `reviewerTaskText`, `agent-prompts.ts:231`).
   3. Let the reviewer's model differ from the builder's: add `reviewerModel` and `reviewerEffort` to `AgentTier`
      (`agent-tier.ts:21-47`) and use them in `converse(run, 'capture-review', …)` (`agent-loop.ts:1162`). Proposed:
-     Sonnet builder with an Opus medium reviewer.
+     Sonnet builder with an Opus medium reviewer. This changes the owner's tier table of 2026-12-13 ("agent and
+     reviewer run on the tier's model", OC-17 spec §17 item 55) and needs the owner's go.
 - **Cost:** Sonnet reviewer about 0.09 USD (production measured 0.089). Opus medium reviewer about 0.10–0.20
   (measured 0.095 for two calls on the armchair). Opus high reviewer 0.22–0.38.
 
@@ -419,7 +432,9 @@ and where. Line numbers are at HEAD `0b0bbb27f`. "Cost" is the estimated change 
   Haiku gave no swatch at all for wood.
 - **How:** run the same two guards in `agentTools` when `finish` arrives (`agent-loop.ts:819-835`, in the builder's
   thread as `finishGlb` does at `agent-loop.ts:1429`), and return the refusals as finish failures with the measured
-  values, at most twice; then accept the flat colour. Also refuse, once, a finish with no swatch when a material's
+  values, at most twice; then accept the flat colour. This extends the owner-approved rule "a refused swatch keeps
+  the flat colour" (OC-17 spec §17 item 64): the flat colour stays the fallback, but the agent gets to choose again
+  first. It needs the owner's go. Also refuse, once, a finish with no swatch when a material's
   name or the vendor hint says wood, veneer, fabric, leather or stone, unless the agent passes `plain: true` for it.
 - **Cost:** one extra call when a swatch is refused: about 0.02 USD on Sonnet.
 
@@ -430,10 +445,10 @@ and where. Line numbers are at HEAD `0b0bbb27f`. "Cost" is the estimated change 
   already used (`noted.stop` → `unavailable()`, `agent-loop.ts:1156`); the next agent call then ends in
   `finishOrFail` with `swatches: []` (`agent-loop.ts:1210`): a version without textures and without evidence.
 - **How:** before each reviewer call require `budget − spent ≥ reserve` (about two agent calls at the tier's price),
-  else end the review with `TEXT.reviewUnavailable`. Evaluate the `budgetNearlyUsed` line after a check as well as
-  after agent turns (`commitTurn`, `agent-loop.ts:889-921`). After two builds in a row that fail with the same forma
-  error class on a COMPLEX round (which cannot escalate, `agent-tier.ts:59`), add one line that says to build the
-  failing part as separate overlapping solids.
+  else end the review with `TEXT.reviewUnavailable`. The "budget nearly used" line (`agent-loop.ts:918`) is only
+  added at the end of a turn, so it cannot stop a review of up to 8 calls that starts just under the threshold.
+  After two builds in a row that fail with the same forma error class on a COMPLEX round (which cannot escalate,
+  `agent-tier.ts:59`), add one line that says to build the failing part as separate overlapping solids.
 - **Minimum builds before finish:** evaluated and not recommended. Opus high finished the table correctly on one
   passing build. The check gate (C7) is the meaningful floor.
 - **Cost:** none.
@@ -458,10 +473,10 @@ and where. Line numbers are at HEAD `0b0bbb27f`. "Cost" is the estimated change 
 
 | Tier | Today (measured) | With C1–C12 | Notes |
 |---|---|---|---|
-| Haiku builder | 0.014–0.07 | 0.05–0.10 | Process gates cost almost nothing here. Modelling skill stays the limit. Needs a price row and `AI_CONVERSE_MODELS` (`ai.types.ts:238`) to run in production. |
+| Haiku builder | 0.014–0.07 | 0.05–0.10 | Process gates cost almost nothing here. Modelling skill stays the limit. Priced already (`ai-pricing.ts:15`); to run in production it needs `AI_CONVERSE_MODELS` (`ai.types.ts:238`) and an entry in `AI_MODEL_APPROVED_FEATURES` (`ai-pricing.ts:53`). |
 | Sonnet high (SIMPLE, MODERATE) | 0.19–0.35 | 0.35–0.45 with a Sonnet reviewer; 0.45–0.60 with an Opus medium reviewer | +zooms 0.04, +table 0.03, +check 0.09–0.20, +verification 0.02, −`mat` 0.02 |
 | Opus high (COMPLEX, escalation) | 0.82–1.50 | about the same | already does most of it; C6 and C12 save what C3 adds |
-| Fable 5.2 high | 1.2–1.6 at a 2 USD cap, unfinished | 2.0–2.6 for a full loop | not a tier today |
+| Fable 5.2 high | 1.2–1.9 at a 2 USD cap, unfinished | 2.0–2.4 for a table or a console; over 3 for an armchair | not a tier today |
 
 ## 5. D. FAST engine: what it needs for "a thousand different products"
 
@@ -539,11 +554,14 @@ About 4 days.
 
 ### 5.6 Routing between FAST and DETAILED
 
-Use the classifier's features (`AGENT_CLASSIFIER_FEATURES`, `agent-tier.ts:88-90`) and add `category`.
+Today the engine is the vendor's choice, with DETAILED as the default for allowed vendors (OC-17 spec §17 item 11);
+the classifier only sets the DETAILED tier. The proposal is to let the classifier also propose the engine: use its
+features (`AGENT_CLASSIFIER_FEATURES`, `agent-tier.ts:88-90`) and add `category`. Changing the default is the
+owner's decision.
 
-| Classifier result | Today | After V1–V4 and FAST+ | After V5 |
+| Classifier result | Today, when DETAILED runs | After V1–V4 and FAST+ | After V5 |
 |---|---|---|---|
-| Straight case goods, no shaped part | FAST | FAST | FAST |
+| Straight case goods, no shaped part | DETAILED SIMPLE | FAST | FAST |
 | Arched or framed fronts, glass | DETAILED SIMPLE | FAST+ | FAST+ |
 | Profiled apron, turned or tapered legs, pedestal | DETAILED MODERATE | FAST+ with review; DETAILED when the review still lists differences | same |
 | Metal frame, sled or hairpin base | DETAILED MODERATE | FAST+ | FAST+ |
@@ -595,19 +613,24 @@ benchmark.
 
 ### 6.1 Tiering now
 
+This table changes the owner's tier table of 2026-12-13 in one place (the reviewer's model) and proposes engine
+routing by category; both need the owner's go.
+
 | Category | Engine and model | Expected cost | Why |
 |---|---|---|---|
-| Straight case goods | FAST (Opus, one call) | about 0.23 USD | works today |
+| Straight case goods | FAST (Opus, one call) | about 0.23 USD | what FAST was built for (OC-10a); not re-tested in this study |
 | Case goods with arches, glass, frames (SIMPLE) | DETAILED, Sonnet high with C1–C9, reviewer Opus medium | 0.45–0.60 | Sonnet's shapes are good once it zooms in the right frame and is checked |
 | Tables with profiles, pedestals, turned legs (MODERATE) | DETAILED, Sonnet high with C1–C9, reviewer Opus medium, one escalation to Opus high | 0.45–0.60, or 1.0–1.6 when escalated | the reviewer on a stronger model makes the escalation rule work |
 | Upholstered and curved (COMPLEX) | DETAILED, Opus high, budget 3 USD as today | 1.5–2.5 | the armchair needed more than 1.5 at Opus high |
 | Haiku as builder | not recommended | — | cheap, but its models are wrong in ways the gates do not fix; keep it as classifier |
 | Opus medium as builder | not recommended | — | it skips measurement and review; Sonnet with gates is cheaper and Opus high is better |
-| Fable 5.2 | not a tier now | 2.0–2.6 per product | see 6.2 |
+| Fable 5.2 | not a tier now | 2.0–2.4, more on upholstery | see 6.2 |
 
 ### 6.2 Fable 5.2
 
-- It is at least as careful as Opus high and caught the flare Opus missed. FABLE_KOLTUK_VERDICT
+- It is at least as careful as Opus high and caught the flare Opus missed. On the armchair it produced nothing inside
+  2 USD, where Opus high produced a model the owner passed for 1.50 (also without a finish). This is a budget result,
+  not a verdict on what Fable can model: its fifth call was limited to 14 494 output tokens by the budget gate.
 - At twice the token price a complete loop costs more than the 2 USD this study allowed. It is not in
   `AI_CONVERSE_MODELS` or `AI_PRICES`, and it needs 30-day data retention on the organisation.
 - Use to consider: a second escalation step for COMPLEX products that Opus high could not finish, or as reviewer only.
@@ -632,20 +655,23 @@ Haiku call was made. Listing models and the three 404 probes are free.
 | Item | Calls | Input | Cache write | Cache read | Output | USD |
 |---|---|---|---|---|---|---|
 | Smoke call | 1 | 18 | 0 | 0 | 18 | 0.0009 |
-| Table | 9 | FABLE_SEHPA_TOKENS | 1.5774 |
+| Table | 9 | 9 394 | 63 445 | 187 604 | 20 756 | 1.5774 |
 | Console, first attempt (stopped by me to fix the budget estimator) | 2 | 88 | 19 682 | 13 002 | 1 842 | 0.2738 |
 | Console, one call in flight when stopped: usage unknown, booked at | 1 | — | — | — | — | 0.35 |
-| Console, second attempt | 6 | FABLE_KONSOL_TOKENS | 1.1735 |
-| Armchair | FABLE_KOLTUK_ROW |
-| **Total** | | | | | | **FABLE_TOTAL** |
+| Console, second attempt | 6 | 98 | 38 455 | 151 076 | 18 950 | 1.1735 |
+| Armchair (no build) | 5 | 80 | 48 002 | 112 427 | 34 857 | 1.8974 |
+| **Total** | | | | | | **5.273** |
 
-Per product against the 2.0 USD cap: table 1.58, console 1.80 (0.27 + 0.35 + 1.17), armchair FABLE_KOLTUK_USD.
-Total against the 6.0 USD cap: FABLE_TOTAL. The 0.35 USD is an upper estimate for a request that was running when I
+Per product against the 2.0 USD cap: table 1.58, console 1.80 (0.27 + 0.35 + 1.17), armchair 1.90.
+Total against the 6.0 USD cap: 5.273, of which 4.923 is metered and 0.35 is the booked estimate. The 0.35 USD is an upper estimate for a request that was running when I
 killed the first console attempt; the Anthropic console shows the true figure.
 
 ## 8. Files
 
 - Report: `docs/tasks/capture/OC-18-model-study.md`. Sheets: `docs/tasks/capture/oc18-study/`.
+- Each sheet holds one tight product crop and renders. The console and armchair crops are renoda-veri frames (no
+  people). F0 kept such frames out of git, so the owner decides whether these two crops may stay in a commit; the
+  console sheet's first version is already in `0ae9d62ca`.
 - Scratch (session scratchpad, not in git): `…/scratchpad/oc18/` holds `f0v3_fable.py` (harness), `patch.py`,
   `run_fable.sh`, `run_fable2.sh`, `ledger.txt`, `m-fable-*.log`, `<product>/fable/` (transcripts, tool log, scripts,
   renders), `prod808/` (production transcripts, read-only copy), `sheets/` (zoom and swatch montages; these contain
