@@ -19,7 +19,8 @@ export interface TestBox {
   height?: number;
   /** Lifts the model off the floor (metres). */
   lift?: number;
-  parts?: { name: string; material: string }[];
+  /** Part A5: a part's own box in the report (mm, script axes); default the whole box. The GLB is always the whole box. */
+  parts?: { name: string; material: string; bboxMin?: [number, number, number]; bboxMax?: [number, number, number] }[];
   triangles?: number;
 }
 
@@ -72,7 +73,10 @@ export function testReport(job: Pick<PhotoModelSculptJob, 'build' | 'wait' | 'tr
   const parts = box.parts ?? [{ name: 'top', material: 'walnut' }, { name: 'legs', material: 'steel' }];
   return photoModelSculptReportSchema.parse({
     ...base, status: 'BUILT', message: null,
-    parts: parts.map((part) => ({ ...part, tris: 12, watertight: true, nonManifoldEdges: 0, boundaryEdges: 0, components: 1, volume: w * d * h, bboxMin: [-w / 2, -d / 2, 0], bboxMax: [w / 2, d / 2, h] })),
+    parts: parts.map((part) => ({
+      name: part.name, material: part.material, tris: 12, watertight: true, nonManifoldEdges: 0, boundaryEdges: 0, components: 1, volume: w * d * h,
+      bboxMin: part.bboxMin ?? [-w / 2, -d / 2, 0], bboxMax: part.bboxMax ?? [w / 2, d / 2, h],
+    })),
     materials: [...new Set(parts.map((part) => part.material))], tris: 12 * parts.length, bounds: { min: [-w / 2, -d / 2, 0], max: [w / 2, d / 2, h] },
     union: 'NONE', merged: [], findings: [], notes: [],
     previews: [{ view: 'front', bytes: 100 }, { view: 'left', bytes: 100 }, { view: 'iso', bytes: 100 }], scriptBytes: 40, glbBytes: outcome.glbBytes ?? 600,

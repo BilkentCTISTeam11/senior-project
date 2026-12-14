@@ -55,10 +55,10 @@ describe('OC-17 B4: what a round costs', () => {
     for (const prior of [1, 2, 5]) expect(photoModelRoundCost({ origin: 'CORRECTION', engine, priorRevisions: prior })).toEqual({ kind: 'photo_model_revision', credits: 5 });
   });
 
-  it('an ANSWER or PHOTOS_ADDED round costs nothing (B4 decision), however many revisions came before', () => {
-    for (const origin of ['ANSWER', 'PHOTOS_ADDED'] as const) {
-      expect(photoModelRoundCost({ origin, engine: 'FAST', priorRevisions: 3 })).toBeNull();
-    }
+  it('owner 2026-12-14: an ANSWER round is a revision (first free, later 5); a PHOTOS_ADDED round costs nothing, however many revisions came before', () => {
+    expect(photoModelRoundCost({ origin: 'ANSWER', engine: 'FAST', priorRevisions: 0 })).toBeNull();
+    expect(photoModelRoundCost({ origin: 'ANSWER', engine: 'FAST', priorRevisions: 1 })).toEqual({ kind: 'photo_model_revision', credits: 5 });
+    expect(photoModelRoundCost({ origin: 'PHOTOS_ADDED', engine: 'FAST', priorRevisions: 3 })).toBeNull();
   });
 
   it('the idempotency key is pm-<runId>-<roundId>, within main\'s 200 characters', () => {
@@ -172,7 +172,7 @@ describe('OC-17 B4: a round is charged by its kind and the run\'s revisions', ()
     expect((await first.rounds.queueRound(input(correction))).kind).toBe('QUEUED');
     // The revision count is the run's READY versions made by a CORRECTION round: a refunded round made none.
     expect(first.calls.find((call) => call.text.startsWith('SELECT count(*)::int AS n FROM photo_model_versions'))).toMatchObject({
-      text: "SELECT count(*)::int AS n FROM photo_model_versions WHERE run_id = $1 AND origin = 'CORRECTION' AND status = 'READY'", values: [RUN],
+      text: "SELECT count(*)::int AS n FROM photo_model_versions WHERE run_id = $1 AND origin IN ('CORRECTION', 'ANSWER') AND status = 'READY'", values: [RUN],
     });
     expect(memory.calls).toEqual([]);
 
@@ -186,12 +186,21 @@ describe('OC-17 B4: a round is charged by its kind and the run\'s revisions', ()
     expect(later.calls.findIndex((call) => call.kind === 'execute')).toBeGreaterThan(charged);
   });
 
-  it('an ANSWER and a PHOTOS_ADDED round are never charged, so the seam\'s own transaction is never refused', async () => {
-    const memory = new MemoryCharge({});
-    const { rounds } = fake(memory, answers({ priorRevisions: 3 }));
-    expect((await rounds.queueRound(input({ origin: 'ANSWER', baseVersionId: VERSION, answers: [{ questionId: 'q1', answer: { yes: true } }] }))).kind).toBe('QUEUED');
-    expect((await rounds.queueRound(input({ origin: 'PHOTOS_ADDED', baseVersionId: VERSION }))).kind).toBe('QUEUED');
-    expect(memory.calls).toEqual([]);
+  it('owner 2026-12-14: an ANSWER round is charged as a revision on the shared counter; a PHOTOS_ADDED round never is, so the seam\'s own transaction is never refused', async () => {
+    const answer = input({ origin: 'ANSWER', baseVersionId: VERSION, answers: [{ questionId: 'q1', answer: { yes: true } }] });
+    const free = new MemoryCharge({});
+    // No earlier CORRECTION or ANSWER version: the ANSWER round is the run's first revision, free.
+    expect((await fake(free, answers({ priorRevisions: 0 })).rounds.queueRound(answer)).kind).toBe('QUEUED');
+    expect(free.calls).toEqual([]);
+    const memory = new MemoryCharge({ v1: 7 });
+    const { rounds, calls } = fake(memory, answers({ priorRevisions: 1 }));
+    const queued = await rounds.queueRound(answer);
+    expect(memory.calls).toEqual([{ op: 'charge', vendorId: 'v1', key: `pm-${RUN}-${queued.kind === 'QUEUED' ? queued.roundId : ''}`, kind: 'photo_model_revision', credits: 5, answer: 'OK' }]);
+    expect(calls.find((call) => call.text.startsWith('SELECT count(*)::int AS n FROM photo_model_versions'))!.text).toContain("origin IN ('CORRECTION', 'ANSWER')");
+    expect(await rounds.queueRound(answer)).toEqual({ kind: 'CREDITS_EXHAUSTED', credits: 5 });
+    const none = new MemoryCharge({});
+    expect((await fake(none, answers({ priorRevisions: 3 })).rounds.queueRound(input({ origin: 'PHOTOS_ADDED', baseVersionId: VERSION }))).kind).toBe('QUEUED');
+    expect(none.calls).toEqual([]);
   });
 
   it('insufficient credits for a paid revision: CREDITS_EXHAUSTED and nothing is written', async () => {
@@ -200,6 +209,32 @@ describe('OC-17 B4: a round is charged by its kind and the run\'s revisions', ()
     expect(await rounds.queueRound(input(correction))).toEqual({ kind: 'CREDITS_EXHAUSTED', credits: 5 });
     expect(calls.some((call) => call.kind === 'execute')).toBe(false);
     expect(memory.balance.get('v1')).toBe(4);
+  });
+});
+
+describe('OC-17 part A5: a DETAILED revision under B4\'s charge and the revision reserve', () => {
+  const point = { text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null };
+  const correction: RoundRequest = { origin: 'CORRECTION', layer: 'PARTS', baseVersionId: VERSION, points: [point] };
+  const answers = (over: { spent: bigint; priorRevisions: number }): Respond => (call) => {
+    if (call.text.startsWith('SELECT r.product_id, r.status')) return [{ product_id: 'p1', status: 'READY', due: false, engine: 'DETAILED' }];
+    if (call.text.includes('AS spent')) return [{ rounds: 0, spent: over.spent.toString() }];
+    if (call.text.startsWith('SELECT count(*)::int AS n FROM photo_model_versions')) return [{ n: over.priorRevisions }];
+    if (call.text.startsWith('SELECT id FROM photo_model_versions')) return [{ id: VERSION }];
+    return undefined;
+  };
+  const input = { vendorId: 'v1', runId: RUN, createdById: 'u1', caps, round: correction };
+
+  it('the first revision is free, the next 5; after a costly first round (2.90 USD) a revision still starts up to 4.40 USD spent, and over it is CAPPED before any charge', async () => {
+    const memory = new MemoryCharge({ v1: 100 });
+    expect((await fake(memory, answers({ spent: 2_900_000n, priorRevisions: 0 })).rounds.queueRound(input)).kind).toBe('QUEUED');
+    expect(memory.calls).toEqual([]);
+    const second = await fake(memory, answers({ spent: 4_400_000n, priorRevisions: 1 })).rounds.queueRound(input);
+    expect(second.kind).toBe('QUEUED');
+    expect(memory.calls).toEqual([{ op: 'charge', vendorId: 'v1', key: `pm-${RUN}-${second.kind === 'QUEUED' ? second.roundId : ''}`, kind: 'photo_model_revision', credits: 5, answer: 'OK' }]);
+    const capped = fake(memory, answers({ spent: 4_400_001n, priorRevisions: 1 }));
+    expect(await capped.rounds.queueRound(input)).toEqual({ kind: 'CAPPED', reason: 'SPEND' });
+    expect(memory.calls).toHaveLength(1);
+    expect(capped.calls.some((call) => call.kind === 'execute')).toBe(false);
   });
 });
 
@@ -236,9 +271,24 @@ describe('OC-17 B4: a round that ends without a version is refunded, once', () =
     expect(memory.calls.map((call) => [call.op, call.key])).toEqual([['refund', `pm-${RUN}-round-1`], ['refund', `pm-${RUN}-round-1`], ['refund', `pm-${RUN}-round-1`]]);
     // The refund is decided in the statement: the round made no READY version.
     const cancel = store.calls[0]!.text;
-    expect(cancel).toContain('WITH prior AS ( SELECT r.id, r.vendor_id, r.round_id FROM photo_model_runs r WHERE r.id = $1');
-    expect(cancel).toContain("(cancelled.round_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = cancelled.id AND fv.round_id = cancelled.round_id AND fv.status = 'READY')) AS refund");
+    expect(cancel).toContain('WITH prior AS ( SELECT r.id, r.vendor_id, r.round_id, (jsonb_array_length(r.round_tasks) = 0 AND r.round_calls = 0) AS unstarted FROM photo_model_runs r WHERE r.id = $1');
+    // A cancel by the system refunds whether or not the round started a paid call (owner 2026-12-14: only the vendor's own is held to it).
+    expect(cancel).toContain("((cancelled.round_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = cancelled.id AND fv.round_id = cancelled.round_id AND fv.status = 'READY'))) AS refund");
     expect(store.calls[1]!.text).toContain('SELECT r.id, r.vendor_id, r.round_id, CASE');
     expect(store.calls[1]!.text).toContain("(ended.round_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = ended.id AND fv.round_id = ended.round_id AND fv.status = 'READY')) AS refund");
+  });
+
+  it('owner 2026-12-14: the vendor\'s own cancel refunds only a round that started no paid call (no FAST task, no DETAILED agent call)', async () => {
+    const memory = new MemoryCharge();
+    const store = fake(memory, (call) => (call.text.startsWith('WITH prior AS') ? [{ id: RUN, vendor_id: 'v1', round_id: 'round-1', refund: false }] : undefined));
+    expect(await store.runs.cancelForVendor('v1', RUN)).toBe(true);
+    const cancel = store.calls.find((call) => call.text.startsWith('WITH prior AS'))!.text;
+    expect(cancel).toContain('RETURNING r.id, prior.vendor_id, prior.round_id, prior.unstarted');
+    expect(cancel).toContain("AND fv.status = 'READY')) AND cancelled.unstarted) AS refund");
+    // The statement said "started": nothing is given back.
+    expect(memory.calls).toEqual([]);
+    const unstarted = fake(memory, (call) => (call.text.startsWith('WITH prior AS') ? [{ id: RUN, vendor_id: 'v1', round_id: 'round-2', refund: true }] : undefined));
+    await unstarted.runs.cancelForVendor('v1', RUN);
+    expect(memory.calls).toEqual([{ op: 'refund', vendorId: 'v1', key: `pm-${RUN}-round-2` }]);
   });
 });

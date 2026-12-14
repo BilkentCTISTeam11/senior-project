@@ -60,10 +60,27 @@ export const mayEscalate = (tier: AgentTierName): boolean => tier === 'MODERATE'
 
 export const isAgentTierName = (value: unknown): value is AgentTierName => typeof value === 'string' && (AGENT_TIER_NAMES as readonly string[]).includes(value);
 
-/** The tier a round's calls run at now: the classified one, or the escalated one after its escalation. */
-export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null }): AgentTier | null {
+/**
+ * Part A5 (spec §5.5's REVISE row, §5.6): what a revision round may spend. Model, effort, `maxTokens` and timeout are the base
+ * version's tier's (`draft.tier`); these are the caps. A revision edits a script that already passed, so it is short.
+ */
+export const AGENT_REVISE_CAPS: Readonly<Pick<AgentTier, 'callCap' | 'checks' | 'budgetMicroUsd'>> = { callCap: 16, checks: 1, budgetMicroUsd: 1_000_000n };
+/**
+ * Part A5 (to confirm with the owner): a MODERATE revision after its one escalation (the same rules as a first round's) runs
+ * on Opus high with four more calls, one more check (so a revision that escalates at its one check can still check once),
+ * and 0.60 USD more, which absorbs one cold cache write at Opus rates (caches are per model).
+ */
+export const AGENT_REVISE_ESCALATED_CAPS: Readonly<Pick<AgentTier, 'callCap' | 'checks' | 'budgetMicroUsd'>> = { callCap: 20, checks: 2, budgetMicroUsd: 1_600_000n };
+
+/**
+ * The tier a round's calls run at now: the classified one, or the escalated one after its escalation. A revision round
+ * (`revision` set, part A5) keeps that row's model and effort with the REVISE caps.
+ */
+export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown }): AgentTier | null {
   if (!work.tier) return null;
-  return work.escalation ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
+  const row = work.escalation ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
+  if (!work.revision) return row;
+  return { ...row, ...(work.escalation ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS) };
 }
 
 // -------------------------------------------------------------------------------------------------------- the classifier
@@ -215,14 +232,18 @@ const FAILED_BUILD = (status: string): boolean => status !== 'BUILT' && status !
  * The number of differences in a reviewer's answer (`{"differences":[...]}`, F0's shape), read leniently: the first JSON
  * object in the text. Null when it does not read (an unreadable review never escalates).
  */
-export function reviewDifferences(answer: string): number | null {
+export function reviewDifferences(answer: string, onPurpose: readonly string[] = []): number | null {
   const start = answer.indexOf('{');
   const end = answer.lastIndexOf('}');
   if (start < 0 || end <= start) return null;
+  // Part A5 review (2): a difference named for a part a revision changed on purpose does not count (names compared loosely).
+  const norm = (name: string): string => name.trim().toLowerCase();
+  const skip = new Set(onPurpose.map(norm));
   try {
     const value: unknown = JSON.parse(answer.slice(start, end + 1));
     const list = typeof value === 'object' && value !== null ? (value as { differences?: unknown }).differences : undefined;
-    return Array.isArray(list) ? list.length : null;
+    if (!Array.isArray(list)) return null;
+    return list.filter((item) => !(typeof item === 'object' && item !== null && typeof (item as { part?: unknown }).part === 'string' && skip.has(norm((item as { part: string }).part)))).length;
   } catch {
     return null;
   }

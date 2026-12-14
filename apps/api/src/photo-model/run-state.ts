@@ -8,7 +8,7 @@
  * "best", no score and no function that compares two versions.
  */
 import type { AiErrorCode } from '../ai/ai.errors';
-import { AGENT_ESCALATED_TIER, AGENT_TIERS } from './agent-tier';
+import { AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, AGENT_TIERS } from './agent-tier';
 import type { PhotoModelTask } from './call-limits';
 
 // --------------------------------------------------------------------------------------------------------------- statuses
@@ -552,9 +552,20 @@ export const PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD = 820_000n;
  */
 export const PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD: bigint = [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]
   .reduce((most, tier) => (tier.budgetMicroUsd > most ? tier.budgetMicroUsd : most), PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
-/** The reserve of a round by its run's engine. */
-export function roundReserveMicroUsd(engine: PhotoModelEngine = 'FAST'): bigint {
-  return engine === 'DETAILED' ? PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD : PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
+/**
+ * OC-17 part A5: what must still fit under the product cap when a DETAILED REVISION round starts: the larger of the two
+ * REVISE budgets (1.60 USD, an escalated MODERATE revision), never less than one call's worst case. A revision after a
+ * costly first round is not refused for the first round's 3.20 USD reserve.
+ */
+export const PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD: bigint = [AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS]
+  .reduce((most, caps) => (caps.budgetMicroUsd > most ? caps.budgetMicroUsd : most), PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
+/**
+ * The reserve of a round by its run's engine; on DETAILED, a revision (any round after the first, part A5) holds back the
+ * REVISE reserve and a start the largest tier budget. FAST holds back one revise call either way.
+ */
+export function roundReserveMicroUsd(engine: PhotoModelEngine = 'FAST', revision = false): bigint {
+  if (engine !== 'DETAILED') return PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
+  return revision ? PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD : PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD;
 }
 /** One call at its worst case (spec part 0: 80 000 prompt tokens written to cache and 32 000 output tokens on Opus). */
 export const PHOTO_MODEL_CALL_WORST_MICRO_USD = 1_040_000n;
@@ -588,11 +599,14 @@ export type RoundStart = { ok: true } | { ok: false; reason: 'ROUNDS' | 'SPEND' 
  *    what the ledger holds, failed and timed-out calls included. A product can so end up to one round over its cap; the
  *    hard ceilings (vendor, capture, app) stay worst-case guarded by `AiClient`.
  *  - Rounds: corrections, answers and added photos count; the first model counts in USD only.
- *  - OC-17: the reserve is the engine's (`roundReserveMicroUsd`): for a DETAILED round the largest tier budget (3.20 USD,
- *    part A3). Left out, FAST.
+ *  - OC-17: the reserve is the engine's (`roundReserveMicroUsd`): for a DETAILED first round the largest tier budget (3.20
+ *    USD, part A3), for a DETAILED revision the larger REVISE budget (1.60 USD, part A5; `revision` defaults to "a round
+ *    after the first"). Left out, FAST.
  */
-export function mayStartRound(origin: PhotoModelRoundOrigin, usage: PhotoModelProductUsage, caps: PhotoModelCaps, engine: PhotoModelEngine = 'FAST'): RoundStart {
-  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - roundReserveMicroUsd(engine)) return { ok: false, reason: 'SPEND' };
+export function mayStartRound(
+  origin: PhotoModelRoundOrigin, usage: PhotoModelProductUsage, caps: PhotoModelCaps, engine: PhotoModelEngine = 'FAST', revision: boolean = origin !== 'FIRST',
+): RoundStart {
+  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - roundReserveMicroUsd(engine, revision)) return { ok: false, reason: 'SPEND' };
   if (origin !== 'FIRST' && usage.roundsUsed >= caps.maxRounds) return { ok: false, reason: 'ROUNDS' };
   return { ok: true };
 }
@@ -609,8 +623,8 @@ export function mayRetryUnderCap(usage: PhotoModelProductUsage, caps: PhotoModel
 }
 
 /** Rounds the vendor may still start, never below zero (shown by `GET photo-model`; an amount is never shown). */
-export function roundsLeft(usage: PhotoModelProductUsage, caps: PhotoModelCaps, engine: PhotoModelEngine = 'FAST'): number {
-  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - roundReserveMicroUsd(engine)) return 0;
+export function roundsLeft(usage: PhotoModelProductUsage, caps: PhotoModelCaps, engine: PhotoModelEngine = 'FAST', revision = false): number {
+  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - roundReserveMicroUsd(engine, revision)) return 0;
   return Math.max(0, caps.maxRounds - usage.roundsUsed);
 }
 

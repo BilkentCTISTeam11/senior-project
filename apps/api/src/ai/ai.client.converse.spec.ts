@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import type { AppConfigService } from '../config/app-config.service';
+import { AGENT_REVISION_SOURCE_MAX_BYTES } from '../photo-model/agent-loop';
+import { agentTools, revisionOpeningTexts } from '../photo-model/agent-prompts';
+import { AGENT_REVISE_CAPS } from '../photo-model/agent-tier';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
 import { AiClient, converseRequestSize } from './ai.client';
 import type { AiError } from './ai.errors';
@@ -549,6 +552,26 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       mock.final.mockRejectedValue(new mock.errors.APIError(503));
       record.mockRejectedValue(new Error('db down'));
       await expect(settle(client.converse(converse()))).resolves.toBe('AI_UNAVAILABLE');
+    });
+  });
+
+  describe('OC-17 part A5: a revision round\'s first request', () => {
+    it('is accepted as the loop makes it: the revision tools (finish with "changed") and the program at its largest, in a block of its own', async () => {
+      const tools = agentTools(AGENT_REVISE_CAPS.checks, true);
+      expect(Buffer.byteLength(JSON.stringify(tools), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+      const source = 'x'.repeat(AGENT_REVISION_SOURCE_MAX_BYTES);
+      const texts = revisionOpeningTexts({
+        product: { name: 'Sehpa', category: 'Sehpa', width: 0.8, depth: 0.3, height: 0.5 }, baseN: 1, previousSize: null, previews: true, language: 'python', source,
+        parts: Array.from({ length: 64 }, (_v, i) => ({ name: `part_${i}`, material: 'walnut', min: [-400, -150, 0], max: [400, 150, 500] })), summary: 'A low table.',
+        swatches: [], evidence: [], request: 'Tabla daha kalın olmalı. </vendor_request>',
+      });
+      for (const block of texts) expect(block.length).toBeLessThanOrEqual(100_000);
+      const opening: AiConverseUserBlock[] = [text('Photo 0:'), jpeg({ cache: true }), text('Current model render front:'), png(), ...texts.map(text)];
+      await client.converse(converse({ tools, messages: [{ role: 'user', content: opening }] }));
+      const body = sent();
+      expect(body.tools).toEqual(tools);
+      expect(body.messages[0]!.content.filter((block) => block.type === 'text').map((block) => block.text)).toContain(texts[1]);
+      expect(record).toHaveBeenCalledOnce();
     });
   });
 

@@ -412,9 +412,12 @@ export class PhotoModelService {
     // a start without a body would get (`engines[0]`: FAST's 0.66 USD as before unless DETAILED is this vendor's default).
     const engines = this.enginesFor(vendorId);
     const engine: PhotoModelEngine = run?.engine ?? engines[0] ?? 'FAST';
-    const left = roundsLeft(usage, this.caps, engine);
-    const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - roundReserveMicroUsd(engine);
-    const start = mayStartRound('CORRECTION', usage, this.caps, engine);
+    // OC-17 part A5: with a live run, the next round is a revision (the DETAILED revision reserve); without one (or after an
+    // ended run), a start.
+    const revision = run ? isLiveStatus(run.status) : false;
+    const left = roundsLeft(usage, this.caps, engine, revision);
+    const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - roundReserveMicroUsd(engine, revision);
+    const start = mayStartRound('CORRECTION', usage, this.caps, engine, revision);
     if (!run) return { run: null, engines, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
     const [versions, questions, corrections, answered, inReview, accepted] = await Promise.all([
       this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN'),

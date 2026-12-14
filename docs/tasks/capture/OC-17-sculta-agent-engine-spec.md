@@ -2,6 +2,7 @@
 
 Date 2026-12-13. Status: **revision 3.1** (the architect's rev-3 review, APPROVE WITH CHANGES, applied; §17 items 19–30).
 Part A1 as built is recorded in §17 "Revision 3.2" (items 31–39, 2026-12-14); where it differs from §3–§5, it is what the code does.
+Part A5 (revision rounds) as built, with its review and the owner's decisions of 2026-12-14: §17 items 78–92.
 Revision 3 was written after F0 passed (owner verdict 2026-12-13, `OC-17-F0-results.md`) and the owner's
 decisions of the same day. Revision 3 changes are listed in §17; revision 2's (architect review, APPROVE WITH CHANGES
 conditional on F0) in §16. §2–§15 are rewritten for revision 3; where a rev-2 item is withdrawn, §17 says so. This spec
@@ -1851,6 +1852,121 @@ What B4 built where §4's credits port was open, or differs from it. Where they 
       - a FAST ANSWER round is never charged, even with no credits left.
     - Results: the full db-check passed 65 of 65. `tsc` is clean. `vitest src/photo-model src/ai`: 2280 passed and 12
       failed, the same 12 known failures as the baseline.
+
+### Revision 3.2 (part A5 as built, 2026-12-14)
+
+What A5 built where §5.6 was open, or differs from it. Where they differ, this list is what the code does.
+
+78. **Route.** Unchanged from A1: `POST …/corrections` with `{layer: 'PARTS', points: [{text}], baseVersionId?}`. The sentence
+    cap is the existing `cleanSentence` 300 characters (`CORRECTION_TEXT_MAX`); no other cap. Marks, counts, other layers
+    and two points stay 400 `CORRECTION_DETAILED_TEXT_ONLY`; answers 409 `PHOTO_MODEL_ENGINE_NO_ANSWERS`; photos added 409
+    `PHOTO_MODEL_ENGINE_NO_APPEND` (A1 tests kept). The base is the given READY version, or the newest; an older version may be
+    named (going back), and the new version's parent is that base.
+79. **PREPARE of a revision** (`agent-loop.ts`, `prepareRevision`). Only `CORRECTION` with layer `PARTS` enters; any other
+    later round fails `ROUND_NOT_SUPPORTED` before anything is read (the route never queues one). The base (the runner's guard
+    reads it and holds it to the set's frames) must be DETAILED with a script, a `draft.tier` and a report, else `INTERNAL`.
+    The round must hold exactly the one sentence row, else `INTERNAL`; its author must hold the OBJECT_CAPTURE consent, else
+    `CONSENT_WITHDRAWN`. Then PREPARE → AGENT, no classifier. `work.revision = {baseVersionId, baseN, authorId, drift,
+    swatches}` (ids and closed shapes; the sentence is only in the transcript).
+80. **First message (§5.6).** The overviews as in a first round; the base build's three forma previews (refs to the base
+    round's `b<k>/w<wait>-<try>/` files under the same run: the preview ref gained an optional `round`); then three text
+    blocks (`revisionOpeningTexts`; a converse text block holds at most 100 000 characters): the size, hint and the base's
+    parts with their boxes; the base's program in a block of its own (its `source.py` when the version kept one, else the
+    version's forma script; over 64 KiB, the build tool's Python cap, → `BUILD_TOO_LARGE` before any call, since every
+    rebuild echoes an edited copy and the counted prompt is at most 100 000 tokens); then the agent's own `draft.summary` of the base
+    quoted as data (the only "transcript summary" there is; nothing else of the base round's conversation is carried), the
+    base's swatches and evidence to give again, then the sentence in a `<vendor_request>` block escaped with FAST's
+    `escapeData`, and the instructions after it: change only that, edit the program, do not re-measure, the request
+    outweighs the photos and the reviewer, build, check once if useful, finish with `changed`. Model-written texts in the
+    message cannot spell the marker (`vendor_request` becomes `vendor-request`).
+81. **Tier and caps (coordinator: keep; owner approved 2026-12-14).** The base's tier (`draft.tier`: its model, effort, `maxTokens`,
+    timeout) with §5.5's REVISE row: **16 calls, 1 check, 1.00 USD** (`AGENT_REVISE_CAPS`). Escalation rules are A3's
+    (MODERATE only, once): with one check, a check that lists 2 or more differences is the last check's and escalates. The
+    escalated revision runs on Opus high with **20 calls, 2 checks, 1.60 USD** (`AGENT_REVISE_ESCALATED_CAPS`, new; owner
+    decision pending). A base round that escalated does not start its revision on Opus (the revision starts at `draft.tier`).
+    `effectiveTier` returns the REVISE row from the first call, so the tools (finish's `changed`, check's count) are fixed for
+    the round.
+82. **Start reserve (coordinator: keep; owner approved 2026-12-14).** A DETAILED revision holds back `PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD` = 1.60
+    USD (the larger REVISE budget), not the first round's 3.20: at the 6 USD test-stack budget a revision starts up to 4.40
+    USD spent. `mayStartRound(…, revision = origin !== 'FIRST')`; the vendor view uses the revision reserve when the product
+    has a **live** run (`roundsLeft`, `spendUsedUp`); after an ended run the next round is a start, held to 3.20 USD.
+83. **Drift check** (`agent-checks.ts`: `revisionDrift`, `driftFailures`, pure). The baseline is frozen at PREPARE from the
+    base's `buildReport.partBoxes` (name, material, box in mm on the script's axes; recorded by every FINISH from A5 on). A part
+    differs when any face of its box moved by more than max(2 mm, 1 % of the product's side on that axis), or its material
+    changed; parts that appear or disappear are named. Overall size is still `geometryCheck`'s.
+    - The bound: at most max(4, ⌈base parts / 2⌉) parts may differ. A build over it is **never a passing build** (so a forced
+      finish never falls back to it); its result says so.
+    - `finish` of a revision needs `changed` (a required field of the revision's own `finish` tool); every differing part
+      must be named there, else finish is refused with the names. FINISH checks both again on the chosen build
+      (`DRAFT_UNUSABLE` if not).
+    - **Count-only baseline:** a base without `partBoxes` (made before A5: `BASE_UNRECORDED`) compares only the number of
+      parts against the bound.
+    - **Size edited since the base (A5 review 1, 4):** FINISH records the round's declared size (`buildReport.declaredSize`,
+      metres); PREPARE compares it with the product's declared size as a declared size (to 0.1 mm, `sameDeclaredSize`), not
+      with the size check's tolerance, so an 8 mm edit on a 500 mm side is found. A base without it falls back to its parts'
+      box with the size check's tolerance. On a change the agent is told the old size and the base's boxes are scaled per
+      axis by new over old (`scaleParts`: x, y about the centre, z from the floor), so `changed` stays enforced
+      (`drift.scaled: true`).
+    - Every build's result says what differs ("Against the current model (1 of at most 4 parts differ): …").
+84. **Forced finish** (budget, call cap, …) keeps the base's swatches (a refused one keeps the flat colour, as at any
+    finish), no evidence, `changed: null`. It never uses the base itself: without a passing build of the round, the round
+    fails as before (and B4 refunds it). **Recorded risk:** a forced finish has no `changed` list, so it is held to the bound
+    only: up to max(4, ⌈parts / 2⌉) parts may differ without being named (the asked change itself is one of them, so zero
+    undeclared drift would refuse nearly every forced revision). `buildReport.revision.drift` lists them, and **A5 review (3)**:
+    when a forced finish has more than one differing part, `buildReport.revision.unnamedDrift` is true, read by the version
+    statements as one closed value (`unnamed_drift`) and shown to the admin only (`AdminPhotoModelVersionView.unnamedDrift`;
+    never in a vendor projection, no check row, no vendor sentence).
+85. **Consent.** `note()` asks the sentence author's consent before every paid call of a revision (agent and reviewer);
+    withdrawn → `CONSENT_WITHDRAWN`, nothing more is sent. The set and the uploader's consent are `setStillHolds` as before.
+86. **FINISH.** Origin, layer and parent come from the round (`recordVersion`, unchanged): origin `CORRECTION`, n+1.
+    `buildReport` gains `wait`, `partBoxes` and `declaredSize` (every DETAILED version) and `revision: {baseVersionId, baseN,
+    changed, unnamedDrift, drift: {changed, added, removed, differing, limit, countOnly, scaled}}` (null on a first round). No new check row; the draft's
+    keys are unchanged (`tier` is the base's).
+87. **Credits.** `queueRound` charges a CORRECTION round of a DETAILED run as for FAST: free while the run has no READY
+    CORRECTION or ANSWER version (item 91), then 5. A revision refused by the reserve is CAPPED before any charge.
+88. **Reviewer and prompt version.**
+    - **A5 review (2):** the reviewer never sees the vendor's sentence. In a revision its task ends with one neutral line
+      naming the parts the checked build changes against the base on purpose (the drift's names: changed, added, removed),
+      and `REVIEW_DIFFERENCES` counts only differences whose `part` is not one of them (`reviewDifferences(answer,
+      onPurpose)`, kept in `work.check.onPurpose`), so the asked change alone does not escalate a MODERATE revision to Opus.
+      A first round's reviewer text is unchanged.
+    - Prompt version: a first round's texts and tools are byte-identical to A4's (a test pins that its tools carry no
+      `changed`); the revision texts are new under `sc-1`, so `promptVersion` is not raised.
+89. **Files.** `agent-loop.ts`, `agent-prompts.ts` (`revisionOpeningTexts`, `agentTools(checks, revision)`), `agent-checks.ts`,
+    `agent-tier.ts`, `agent-transcript.ts`, `run-state.ts`, `photo-model.service.ts` (view only), `photo-model.runner.ts`
+    (host: `roundCorrections`, `authorConsentHolds`), `run-store.ts` and `admin-projection.ts` (the admin flag, item 84),
+    `charge.ts`, `round-store.ts`, `run-store.ts` (items 91–92). No migration, no worker change; no vendor sentence (A6).
+    Nits (A5 review 5): `</program` in the program block is written `<\/program`; the base's evidence is read as `{part,
+    photos: int[]}`; the 64-part slice of `partBoxesOf` is commented (a build with more is never passing).
+90. **Tests** (scripted `converse`, no paid call, no database): `photo-model.runner.detailed.spec.ts` "part A5" (a whole
+    revision from a real first round to version 2 with origin CORRECTION; going back to version 1 for version 3; drift
+    refused for an unnamed part and over the bound; `changed` required; the author's consent before every call; escalation
+    to the escalated REVISE caps; the REVISE call cap and a forced finish; a pre-A5 base; a size edited since the base; later
+    rounds that are not a PARTS sentence), `agent-units.spec.ts` (drift tolerances, bound, closed shapes, tools, the fenced
+    sentence), `run-state.spec.ts` and `stores.spec.ts` (the revision reserve; A3's expectation for a later round moved from
+    2.80 to 4.40 USD on purpose), `charge.spec.ts` "part A5" (free, then 5, CAPPED before any charge),
+    `photo-model.controller.spec.ts` (the view's reserve for a live and an ended run), and `ai.client.converse.spec.ts` "part
+    A5" (the revision's first request, with the real revision tools and a 64 KiB program, accepted by the real client
+    against a mocked SDK). The marks, counts, answers and append refusals are A1's tests, unchanged and passing. The real
+    `versionForRunner` returns `engine`, `script`, `draft`, `build_report` and `round_id` (read, not run on a database).
+    A5 review tests: an 8 mm edit on a 500 mm side found and an unnamed part refused against the scaled base; the reviewer's
+    on-purpose line (no sentence) and a difference on the changed part not escalating; a forced finish with two unnamed
+    parts flagged (`unnamedDrift`) and shown to the admin only (`photo-model-admin.spec.ts`); scaling, declared-size
+    comparison and the filtered count (`agent-units.spec.ts`); `</program` escaped.
+
+91. **Owner decision 2026-12-14: ANSWER rounds are charged (supersedes B4 item 71's decision for ANSWER).** A FAST ANSWER
+    round is a revision: `photoModelRoundCost` treats ANSWER as CORRECTION, and the two share one counter
+    (`queueRound` counts READY versions with `origin IN ('CORRECTION', 'ANSWER')`), so "the first revision free" is the
+    first CORRECTION or ANSWER round of a run; later ones cost 5 (`photo_model_revision`). PHOTOS_ADDED stays free, so the
+    seam's own transaction is never refused for credits.
+92. **Owner decision 2026-12-14: the vendor's cancel refunds only an unstarted round (narrows B4 item 74).**
+    `cancelForVendor` refunds the round in progress only while it has started no paid call: `round_tasks` empty (FAST) and
+    `round_calls = 0` (DETAILED), read in the cancel's own locked `prior` row. A cancel by the system or an admin
+    (`cancelUnscoped`: a replaced set, a withdrawn consent), failures, `failInterrupted`, expiry and the approve's end refund
+    as before. Tests: `charge.spec.ts` (costs, the shared counter, an ANSWER charged and refused for credits, the vendor
+    cancel's statement and both outcomes) and a new db-check case in `test/photo-model-runs.db-check.ts` (FAST with a task,
+    DETAILED with a call: not refunded; a system cancel of a started round: refunded). The full db-check passed 66 of 66 on a
+    throwaway database (created, migrated to head, dropped).
 
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 

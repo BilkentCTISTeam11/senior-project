@@ -13,7 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { AiConverseMessage, AiConverseUserBlock, AiProviderBlock } from '../ai/ai.types';
-import { PHOTO_MODEL_PREVIEW_VIEWS, type PhotoModelPreviewView } from './storage-keys';
+import { PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, type PhotoModelPreviewView } from './storage-keys';
 
 export const TRANSCRIPT_VERSION = 1;
 /** The word a transcript object takes in place of a tool-use id when it follows none (spec §3: "A2 chooses it"). */
@@ -22,7 +22,8 @@ export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 
 export type ImageRef =
   | { kind: 'photo'; i: number }
   | { kind: 'zoom'; photo: number; x0: number; y0: number; x1: number; y1: number; sha: string }
-  | { kind: 'preview'; build: number; wait: string; tries: number; view: PhotoModelPreviewView };
+  /** `round`: part A5, a preview of the base version's build, made in an earlier round of the run (absent: this round's). */
+  | { kind: 'preview'; build: number; wait: string; tries: number; view: PhotoModelPreviewView; round?: string };
 
 export type StoredResultPart = { type: 'text'; text: string } | { type: 'image'; ref: ImageRef };
 export type StoredUserBlock =
@@ -57,7 +58,7 @@ function isImageRef(value: unknown): value is ImageRef {
   }
   if (value.kind === 'preview') {
     return int(value.build, 1, 64) && typeof value.wait === 'string' && /^[0-9a-z]{1,16}$/.test(value.wait) && int(value.tries, 1, 2)
-      && (PHOTO_MODEL_PREVIEW_VIEWS as readonly unknown[]).includes(value.view);
+      && (PHOTO_MODEL_PREVIEW_VIEWS as readonly unknown[]).includes(value.view) && (value.round === undefined || (typeof value.round === 'string' && PHOTO_MODEL_RUN_ID.test(value.round)));
   }
   return false;
 }

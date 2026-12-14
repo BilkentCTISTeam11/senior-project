@@ -80,6 +80,8 @@ export interface AdminPhotoModelVersionView {
   band: VendorBand | null;
   /** Only on a version of layer FRAME, of any status: the vendor's `ranAs` (`versionRanAsOf`). */
   ranAs?: VendorVersionView['ranAs'];
+  /** OC-17 part A5 review (3): a forced revision whose unnamed parts differ from its base (`PhotoModelVersionRow.unnamedDrift`). */
+  unnamedDrift?: true;
 }
 
 export interface AdminQuestionView {
@@ -174,6 +176,7 @@ function versionView(version: PhotoModelVersionRow, openQuestions: number): Admi
     acceptedAt: version.acceptedAt?.toISOString() ?? null, assetId: version.assetId,
     band: version.status === 'READY' ? vendorBandOf(vendorChecksOf(version.checks), openQuestions) : null,
     ...(version.layer === 'FRAME' ? { ranAs: versionRanAsOf(version) } : {}),
+    ...(version.unnamedDrift ? { unnamedDrift: true as const } : {}),
   };
 }
 

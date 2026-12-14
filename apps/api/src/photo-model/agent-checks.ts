@@ -128,6 +128,11 @@ export interface FinishInput {
   swatches: FinishSwatch[];
   evidence: FinishEvidence[];
   summary: string;
+  /**
+   * Part A5: in a revision round, the parts the agent says it changed, added or removed for the vendor's request (the drift
+   * check holds the build to it). Absent in a first round, and when the agent did not give one.
+   */
+  changed?: string[];
 }
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
@@ -160,7 +165,11 @@ export function parseFinishInput(input: unknown): { finish: FinishInput } | { er
   }
   // eslint-disable-next-line no-control-regex
   const summary = typeof input.summary === 'string' ? input.summary.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, AGENT_SUMMARY_MAX) : '';
-  return { finish: { swatches, evidence, summary } };
+  if (input.changed === undefined) return { finish: { swatches, evidence, summary } };
+  if (!Array.isArray(input.changed) || input.changed.length > AGENT_MAX_PARTS * 2 || !input.changed.every((name) => typeof name === 'string' && NAME.test(name))) {
+    return { error: 'changed is a list of the part names you changed, added or removed.' };
+  }
+  return { finish: { swatches, evidence, summary, changed: [...new Set(input.changed as string[])] } };
 }
 
 // ------------------------------------------------------------------------------------------------------------- checks
@@ -286,4 +295,147 @@ export function detailedCheckRows(facts: GlbFacts, deltas: SizeDeltas): CheckRow
     row('TRIANGLE_BUDGET', 'structure', 'OK', 'yes', { triangles: facts.triangles, max: AGENT_MAX_TRIANGLES }),
     row('GLB_VALIDATION', 'file', 'NOT_CHECKED', 'yes', { reason: 'NOT_RUN' }),
   ];
+}
+
+// ---------------------------------------------------------------------------------------------------- revision drift
+
+/**
+ * Part A5: one part of a build as the drift check compares it: its name, its material and its box on the script's axes in
+ * millimetres (X width, Y depth, Z up), as the worker's report gives them (`parts[].bboxMin/bboxMax`), rounded to 0.1 mm.
+ * FINISH records the version's parts in this shape (`buildReport.partBoxes`), so the next revision has its baseline.
+ */
+export interface PartBox { name: string; material: string | null; min: Vec3; max: Vec3 }
+
+const tenth = (value: number): number => Math.round(value * 10) / 10;
+const vecOf = (value: unknown): Vec3 | null => {
+  const vec = vec3(value);
+  return vec && vec.every((item) => Math.abs(item) <= 100_000) ? (vec.map(tenth) as Vec3) : null;
+};
+
+/** At most 64 parts (spec §6.2's bound, `AGENT_MAX_PARTS`): a build with more is never a passing build, so nothing is lost. */
+export function partBoxesOf(report: Pick<PhotoModelSculptReport, 'parts'>): PartBox[] {
+  return report.parts.slice(0, AGENT_MAX_PARTS).map((part) => ({ name: part.name, material: part.material ?? null, min: part.bboxMin.map(tenth) as Vec3, max: part.bboxMax.map(tenth) as Vec3 }));
+}
+
+/** A stored `partBoxes` list read back into closed shapes; null when it is not one (a version made before part A5). */
+export function partBoxesFrom(value: unknown): PartBox[] | null {
+  if (!Array.isArray(value) || value.length < 1 || value.length > AGENT_MAX_PARTS) return null;
+  const parts: PartBox[] = [];
+  for (const raw of value) {
+    if (!isRecord(raw) || typeof raw.name !== 'string' || !NAME.test(raw.name) || !(raw.material === null || (typeof raw.material === 'string' && NAME.test(raw.material)))) return null;
+    const min = vecOf(raw.min);
+    const max = vecOf(raw.max);
+    if (!min || !max) return null;
+    parts.push({ name: raw.name, material: raw.material, min, max });
+  }
+  return new Set(parts.map((part) => part.name)).size === parts.length ? parts : null;
+}
+
+/** The whole of a part list's box, as a size in metres (X width, Y depth, Z height). */
+export function sizeOfParts(parts: readonly PartBox[]): SizeM {
+  const low = (axis: 0 | 1 | 2) => Math.min(...parts.map((part) => part.min[axis]));
+  const high = (axis: 0 | 1 | 2) => Math.max(...parts.map((part) => part.max[axis]));
+  return { width: (high(0) - low(0)) / 1000, depth: (high(1) - low(1)) / 1000, height: (high(2) - low(2)) / 1000 };
+}
+
+/** Whether two sizes are the same within the size check's tolerance (`geometryCheck`'s max(10 mm, 2 %)). */
+export function sameSize(a: SizeM, b: SizeM): boolean {
+  return (['width', 'depth', 'height'] as const).every((side) => Math.abs(a[side] - b[side]) <= Math.max(AGENT_SIZE_TOLERANCE_M, AGENT_SIZE_TOLERANCE_RATIO * b[side]));
+}
+
+/** A part counts as moved or resized when any face of its box moved by more than max(2 mm, 1 % of the product's side on that axis). */
+export const AGENT_DRIFT_TOLERANCE_MM = 2;
+export const AGENT_DRIFT_TOLERANCE_RATIO = 0.01;
+/** At most this many parts may differ from the base in one revision: max(4, half the base's parts). Four legs change together. */
+export const driftLimit = (baseParts: number): number => Math.max(4, Math.ceil(baseParts / 2));
+
+/**
+ * The revision's baseline, frozen at PREPARE: the base version's parts, or only their number when the version did not
+ * record its parts (made before part A5). When the declared size changed since the base, the base's boxes are scaled per
+ * axis by the new size over the old one (`scaleParts`), so `changed` stays enforced.
+ */
+export interface DriftBase {
+  parts: PartBox[] | null;
+  count: number;
+  /** Why only the number is compared: `BASE_UNRECORDED`; null with parts. */
+  countOnly: 'BASE_UNRECORDED' | null;
+  /** The parts were scaled from the base's declared size to the round's. */
+  scaled?: boolean;
+}
+
+/**
+ * Part A5 review (4): the base's boxes on a product whose declared size changed, scaled per axis by new over old (x and y
+ * about the footprint's centre, z from the floor: the script's origin), rounded to 0.1 mm.
+ */
+export function scaleParts(parts: readonly PartBox[], from: SizeM, to: SizeM): PartBox[] {
+  const factor = [to.width / from.width, to.depth / from.depth, to.height / from.height] as const;
+  const scale = (vec: Vec3): Vec3 => vec.map((value, axis) => tenth(value * factor[axis]!)) as Vec3;
+  return parts.map((part) => ({ ...part, min: scale(part.min), max: scale(part.max) }));
+}
+
+/** Part A5 review (1): whether two declared sizes are the same declared size (to a tenth of a millimetre), not the size check's tolerance. */
+export const sameDeclaredSize = (a: SizeM, b: SizeM): boolean => (['width', 'depth', 'height'] as const).every((side) => Math.abs(a[side] - b[side]) < 0.0001);
+
+export interface RevisionDrift {
+  /** Parts of both whose box or material differ. */
+  changed: string[];
+  added: string[];
+  removed: string[];
+  /** How many parts differ (with a count-only base: the difference in number). */
+  differing: number;
+  limit: number;
+  countOnly: DriftBase['countOnly'];
+  scaled: boolean;
+}
+
+/** Part A5: what a build changed against the base version (pure). `declared` is the size the round holds the model to (metres). */
+export function revisionDrift(base: DriftBase, next: readonly PartBox[], declared: SizeM): RevisionDrift {
+  const limit = driftLimit(base.count);
+  if (!base.parts) return { changed: [], added: [], removed: [], differing: Math.abs(next.length - base.count), limit, countOnly: 'BASE_UNRECORDED', scaled: false };
+  const sides = [declared.width, declared.depth, declared.height].map((side) => Math.max(AGENT_DRIFT_TOLERANCE_MM, AGENT_DRIFT_TOLERANCE_RATIO * side * 1000));
+  const before = new Map(base.parts.map((part) => [part.name, part]));
+  const after = new Map(next.map((part) => [part.name, part]));
+  const changed: string[] = [];
+  for (const part of next) {
+    const old = before.get(part.name);
+    if (!old) continue;
+    const moved = ([0, 1, 2] as const).some((axis) => Math.abs(part.min[axis] - old.min[axis]) > sides[axis]! || Math.abs(part.max[axis] - old.max[axis]) > sides[axis]!);
+    if (moved || (part.material ?? null) !== (old.material ?? null)) changed.push(part.name);
+  }
+  const added = next.filter((part) => !before.has(part.name)).map((part) => part.name);
+  const removed = base.parts.filter((part) => !after.has(part.name)).map((part) => part.name);
+  return { changed, added, removed, differing: changed.length + added.length + removed.length, limit, countOnly: null, scaled: base.scaled === true };
+}
+
+/** Whether a build is within the revision's bound (a passing build of a revision round must be). */
+export const driftWithinLimit = (drift: RevisionDrift): boolean => drift.differing <= drift.limit;
+
+/**
+ * Part A5: what the drift check refuses, as the agent reads it. Over the bound: too much changed for one request. With
+ * `declared` (finish's `changed`): every part that differs must be named there.
+ */
+export function driftFailures(drift: RevisionDrift, declared: readonly string[] | null): string[] {
+  const failures: string[] = [];
+  if (!driftWithinLimit(drift)) {
+    failures.push(drift.countOnly
+      ? `the number of parts differs from the current model's by ${drift.differing}; at most ${drift.limit} parts may change for one request: keep the other parts of the current model`
+      : `${drift.differing} parts differ from the current model, at most ${drift.limit} may change for one request: keep the parts the request does not touch as they were`);
+  }
+  if (declared && !drift.countOnly) {
+    const named = new Set(declared);
+    const unnamed = [...drift.changed, ...drift.added, ...drift.removed].filter((name) => !named.has(name));
+    if (unnamed.length > 0) {
+      failures.push(`these parts differ from the current model but are not in "changed": ${unnamed.slice(0, 16).join(', ')}. Put them back as they were, or name them in "changed" if the request needs them changed`);
+    }
+  }
+  return failures;
+}
+
+/** The drift as one line under a build's result. */
+export function driftText(drift: RevisionDrift): string {
+  if (drift.countOnly) return `Against the current model: ${drift.differing === 0 ? 'the same number of parts' : `the part count differs by ${drift.differing}`} (only the count is compared).`;
+  const scaled = drift.scaled ? ' (its parts scaled to the new declared size)' : '';
+  if (drift.differing === 0) return `Against the current model${scaled}: no part moved, changed size or material, appeared or disappeared.`;
+  const list = (label: string, names: string[]) => (names.length > 0 ? [`${label}: ${names.slice(0, 16).join(', ')}`] : []);
+  return `Against the current model${scaled} (${drift.differing} of at most ${drift.limit} parts differ): ${[...list('moved, resized or re-coloured', drift.changed), ...list('new', drift.added), ...list('gone', drift.removed)].join('; ')}.`;
 }

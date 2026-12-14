@@ -1865,7 +1865,30 @@ describe('OC-17 B4: charges and refunds in the queueing and ending transactions'
     expect((await charges(g.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_detailed', true]]);
   });
 
-  it('a FAST ANSWER round is never charged, even with no credits left', async () => {
+  it('owner 2026-12-14: the vendor\'s own cancel gives back only a round that started no paid call; a system cancel still does', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 100);
+    const fast = ((await enrolCharged(f)) as { id: string }).id;
+    await setRun(fast, { round_tasks: JSON.stringify(['draft']) });
+    expect(await charged.cancelForVendor(f.vendorId, fast)).toBe(true);
+    expect((await charges(f.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_fast', false]]);
+
+    const g = await fixture();
+    allowance.set(g.vendorId, 100);
+    const detailed = ((await enrolCharged(g, 'DETAILED')) as { id: string }).id;
+    await setRun(detailed, { round_calls: 1 });
+    expect(await charged.cancelForVendor(g.vendorId, detailed)).toBe(true);
+    expect((await charges(g.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_detailed', false]]);
+
+    const h = await fixture();
+    allowance.set(h.vendorId, 100);
+    const system = ((await enrolCharged(h, 'DETAILED')) as { id: string }).id;
+    await setRun(system, { round_calls: 2 });
+    expect(await charged.cancelUnscoped({ runId: system }, 'CONSENT_WITHDRAWN')).toEqual([system]);
+    expect((await charges(h.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_detailed', true]]);
+  });
+
+  it('a FAST ANSWER round that is the run\'s first revision is free, even with no credits left (owner 2026-12-14: later ones cost 5)', async () => {
     const f = await fixture();
     allowance.set(f.vendorId, 10);
     const id = ((await enrolCharged(f)) as { id: string }).id;

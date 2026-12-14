@@ -14,7 +14,7 @@ import { PhotoModelAdminReview } from './photo-model-admin-review';
 import type { CorrectionRow, PhotoModelRoundStore, QuestionRow } from './round-store';
 import { PHOTO_MODEL_PURGE_GRACE_SECONDS, type PhotoModelRunRow, type PhotoModelRunStore, type PhotoModelVersionRow } from './run-store';
 import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
-import { turnedDownReasonOf, VENDOR_RUN_REASONS, vendorChecksOf, vendorLimitsOf, vendorRunOf } from './vendor-projection';
+import { turnedDownReasonOf, VENDOR_RUN_REASONS, vendorChecksOf, vendorLimitsOf, vendorRunOf, vendorVersionOf } from './vendor-projection';
 import { DEFAULT_CONSENT_POLICY } from '../users/consent';
 
 /**
@@ -161,6 +161,16 @@ describe('OC-10a part 10: the admin\'s photo-model block', () => {
     expect(block()!.acceptedVersion).not.toHaveProperty('ranAs');
     // The rounds are the vendor's, so a FRAME round says how it ran there too.
     expect(view.rounds.find((round) => round.id === 'round-3')).toMatchObject({ state: 'FAILED', ranAs: 'PARTS' });
+  });
+});
+
+describe('OC-17 part A5 review (3): the admin sees a forced revision\'s unnamed drift', () => {
+  it('a version row flagged unnamedDrift shows the flag in the admin\'s version view; others carry no such key; the vendor view never does', () => {
+    const flagged = versionRow(3, { id: '0198a7c2-2225-7222-8333-444455556666', roundId: 'round-3', origin: 'CORRECTION', layer: 'PARTS', unnamedDrift: true });
+    const view = block({ versions: [versionRow(1), accepted(), flagged] })!;
+    expect(view.versions.find((version) => version.n === 3)).toMatchObject({ unnamedDrift: true });
+    expect(view.versions.find((version) => version.n === 1)).not.toHaveProperty('unnamedDrift');
+    expect(JSON.stringify(vendorVersionOf('p1', flagged, true, 0))).not.toContain('unnamedDrift');
   });
 });
 

@@ -4,7 +4,9 @@
  * loss of their process:
  *
  *   PREPARE       the live set, the slots and the size as a FAST round; the overview photos; the round's first message
- *                 (transcript seq 0); `work.roundStartedAt` is the claim's database time
+ *                 (transcript seq 0); `work.roundStartedAt` is the claim's database time. Part A5: a revision round (the
+ *                 vendor's one sentence) opens on the base version's program instead and goes straight to AGENT with the
+ *                 base's tier and the REVISE caps; every build is compared with the base part by part (`revisionDrift`)
  *   CLASSIFY      the tier (part A3): one Haiku call (`capture-precheck`) on the overviews, the name, the category and the size;
  *                 a failure means MODERATE. The tier sets model, effort, caps and budget (`agent-tier.ts`)
  *   AGENT         one turn of the loop. When the conversation ends with a user message: ONE paid call
@@ -46,15 +48,20 @@ import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature,
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
-  detailedCheckRows, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts,
+  AGENT_MAX_PARTS, detailedCheckRows, driftFailures, driftText, driftWithinLimit, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize,
+  scaleParts, sizeOfParts, type DriftBase, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
 import {
-  AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_ESCALATED_TIER, mayEscalate, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
+  AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, isAgentTierName, nearlyUsedBudget, reviewDifferences, tierFromClassifier,
   type AgentClassification, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport } from './agent-finish';
-import { AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, mm, REVIEWER_SYSTEM, REVIEWER_TOOLS, reviewerTaskText, reviewResultText, TEXT } from './agent-prompts';
+import {
+  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, mm, REVIEWER_SYSTEM, REVIEWER_TOOLS, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
+} from './agent-prompts';
+import { cleanSentence } from './correction';
+import type { CorrectionRow } from './round-store';
 import { AGENT_OVERVIEW_EDGE, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
 import {
   decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
@@ -66,7 +73,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import { PHOTO_MODEL_TICK_MS } from './runner-rules';
-import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type WorkGuard } from './run-store';
+import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
   PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_MAX_CHECK, PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_MAX_BUILD,
   PHOTO_MODEL_TRANSCRIPT_MAX_SEQ, photoModelCheckTranscriptKey, photoModelPreviewFile, photoModelSculptOutputKey, photoModelSculptSourceKey, photoModelTranscriptKey,
@@ -136,6 +143,8 @@ interface CheckState {
   /** The agent's `check` tool use this conversation answers. */
   toolUseId: string;
   calls: number;
+  /** Part A5 review (2): in a revision, the parts the checked build changed against the base on purpose; differences named for them do not escalate. */
+  onPurpose?: string[];
 }
 interface FinishState {
   build: PhotoModelSculptAttempt;
@@ -144,6 +153,23 @@ interface FinishState {
   summary: string;
   /** Why the loop was ended for the agent (a budget, the call cap, a failure), null when the agent finished itself. */
   forced: string | null;
+  /** Part A5: the parts the agent named as changed (a revision's own finish only). */
+  changed?: string[];
+}
+
+/**
+ * Part A5: what a revision round keeps of its base, frozen at PREPARE. Ids, numbers and closed shapes only: the vendor's
+ * sentence is in the transcript (it is sent), never in `work`.
+ */
+interface RevisionWork {
+  baseVersionId: string;
+  baseN: number;
+  /** The sentence's author, whose consent is asked before every call (the sentence rides in every agent call). */
+  authorId: string;
+  /** The drift check's baseline (`revisionDrift`). */
+  drift: DriftBase;
+  /** The base version's swatches: a forced finish keeps them (a refused one keeps the flat colour, as at any finish). */
+  swatches: FinishSwatch[];
 }
 
 /** `work` of a DETAILED round. Never leaves the runner. */
@@ -187,6 +213,8 @@ export interface DetailedWork {
   promptTokens: number;
   calls: CallEntry[];
   buildLog: BuildEntry[];
+  /** Part A5: set in a revision round (origin CORRECTION): the round edits the base version's program. */
+  revision?: RevisionWork;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -246,6 +274,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     if (!int(value.check.j, 1, PHOTO_MODEL_MAX_CHECK) || !int(value.check.seq, 0, PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) || typeof value.check.transcriptSha !== 'string' || !SHA.test(value.check.transcriptSha)
       || !checkAfter || typeof value.check.toolUseId !== 'string' || !TOOL_USE_ID.test(value.check.toolUseId)) return null;
     work.check = { j: value.check.j, seq: value.check.seq, transcriptSha: value.check.transcriptSha, after: checkAfter, toolUseId: value.check.toolUseId, calls: int(value.check.calls, 0, 64) ? value.check.calls : 0 };
+    if (Array.isArray(value.check.onPurpose)) work.check.onPurpose = value.check.onPurpose.filter((name): name is string => typeof name === 'string').slice(0, 128);
   }
   if (isRecord(value.finish)) {
     const build = attemptOf({ ...(isRecord(value.finish.build) ? value.finish.build : {}), language: 'forma' });
@@ -256,6 +285,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
       evidence: Array.isArray(value.finish.evidence) ? (value.finish.evidence.filter(isRecord) as unknown as FinishEvidence[]) : [],
       summary: typeof value.finish.summary === 'string' ? value.finish.summary : '',
       forced: typeof value.finish.forced === 'string' ? value.finish.forced : null,
+      ...(Array.isArray(value.finish.changed) ? { changed: value.finish.changed.filter((name): name is string => typeof name === 'string').slice(0, 128) } : {}),
     };
   }
   if (typeof value.forceFinish === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value.forceFinish)) work.forceFinish = value.forceFinish;
@@ -263,7 +293,25 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   if (classification) work.classification = classification;
   if (escalation) work.escalation = escalation;
   if (value.budgetWarned === true) work.budgetWarned = true;
+  if (value.revision !== undefined && value.revision !== null) {
+    // A revision round whose base does not read is not guessed at: run as a first round, it would drop the drift check.
+    const revision = revisionWorkOf(value.revision);
+    if (!revision) return null;
+    work.revision = revision;
+  }
   return work;
+}
+
+function revisionWorkOf(value: unknown): RevisionWork | null {
+  if (!isRecord(value) || typeof value.baseVersionId !== 'string' || !PHOTO_MODEL_RUN_ID.test(value.baseVersionId) || !int(value.baseN, 1, 10_000)
+    || typeof value.authorId !== 'string' || value.authorId.length < 1 || value.authorId.length > 64 || !isRecord(value.drift)) return null;
+  const { drift } = value;
+  const countOnly = drift.countOnly === null || drift.countOnly === undefined ? null : drift.countOnly === 'BASE_UNRECORDED' ? drift.countOnly : undefined;
+  if (countOnly === undefined || !int(drift.count, 0, AGENT_MAX_PARTS)) return null;
+  const parts = drift.parts === null ? null : partBoxesFrom(drift.parts);
+  if ((parts === null) !== (countOnly !== null)) return null;
+  const swatches = Array.isArray(value.swatches) ? (value.swatches.filter(isRecord) as unknown as FinishSwatch[]).slice(0, 8) : [];
+  return { baseVersionId: value.baseVersionId, baseN: value.baseN, authorId: value.authorId, drift: { parts, count: drift.count, countOnly, ...(drift.scaled === true ? { scaled: true } : {}) }, swatches };
 }
 
 // --------------------------------------------------------------------------------------------------- the runner's side
@@ -284,6 +332,8 @@ export interface AgentClaim {
   product: PhotoModelProduct;
   roundVersionId: string | null;
   agent?: AgentClaimState;
+  /** Part A5: the version a revision round starts from (`round.baseVersionId`), read by the runner's guard. */
+  base?: PhotoModelVersionFull;
 }
 
 /** The build job goes onto the sculpt queue (`PHOTO_MODEL_SCULPT_QUEUE`); a refused enqueue throws. */
@@ -319,6 +369,10 @@ export interface AgentHost<C extends AgentClaim> {
   aiLeaseTtlSeconds(): number;
   /** Part A4: the chosen build's GLB finished for its version (clearcoat, swatches, box UVs), in the builder's thread. */
   finishGlb(input: AgentFinishInput): Promise<AgentFinishOutput>;
+  /** Part A5: the round's correction rows (a DETAILED revision has exactly one: the vendor's sentence). */
+  roundCorrections(run: ClaimedRun): Promise<CorrectionRow[]>;
+  /** Part A5: whether a sentence's author still holds the OBJECT_CAPTURE consent (`PhotoModelService.authorConsentHolds`). */
+  authorConsentHolds(userId: string): Promise<boolean>;
 }
 
 /** A finish thread's error code as the report's closed code (`AgentFinishError`); kept here so the loop never loads gltf-transform. */
@@ -333,13 +387,32 @@ const NO_WORKER = { tries: 0, done: false, failureCode: null, deadlinePassed: fa
 /** Whether an earlier user message told the agent to finish now (E4 or the budget line): the cap is never raised after it. */
 const toldToFinish = (transcript: Transcript): boolean => transcript.messages.some((message) => message.role === 'user'
   && message.content.some((block) => block.type === 'text' && (block.text === TEXT.finishNow || block.text === TEXT.budgetNearlyUsed)));
-const toolChecks = (work: Pick<DetailedWork, 'tier'>): number => (work.tier ? AGENT_TIERS[work.tier].checks : AGENT_TIERS[AGENT_DEFAULT_TIER].checks);
+const toolChecks = (work: Pick<DetailedWork, 'tier' | 'revision'>): number => effectiveTier({ tier: work.tier ?? AGENT_DEFAULT_TIER, revision: work.revision })!.checks;
 const guardOf = (work: Pick<DetailedWork, 'seq' | 'transcriptSha' | 'check'>): WorkGuard =>
   ({ seq: work.seq, transcriptSha: work.transcriptSha, check: work.check ? { seq: work.check.seq, transcriptSha: work.check.transcriptSha } : null });
 function sizeOf(value: Pick<PhotoModelProduct, 'width' | 'depth' | 'height'> | Record<string, unknown>): { width: number; depth: number; height: number } | null {
   const { width, depth, height } = value;
   return typeof width === 'number' && typeof depth === 'number' && typeof height === 'number' && [width, depth, height].every((side) => Number.isFinite(side) && side > 0)
     ? { width, depth, height } : null;
+}
+/**
+ * Part A5: the most of a base version's program a revision round carries in its prompt: the build tool's own cap for Python
+ * (64 KiB, about 16 000 tokens). Every rebuild sends an edited copy again inside its `tool_use`, and the counted prompt is at
+ * most 100 000 tokens; a text block holds at most 100 000 characters.
+ */
+export const AGENT_REVISION_SOURCE_MAX_BYTES = 64 * 1024;
+/** A stored draft's evidence, read back into closed shapes (`{part, photos: int[]}`); at most 64, one per part of a build. */
+function evidenceOf(value: unknown): FinishEvidence[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && raw.part.length <= 64 && Array.isArray(raw.photos)
+    ? [{ part: raw.part, photos: raw.photos.filter((photo): photo is number => int(photo, 0, 63)).slice(0, 64) }] : [])).slice(0, AGENT_MAX_PARTS);
+}
+/** A stored draft's swatches (`widthMm`), read back into closed shapes. */
+function finishSwatchesOf(value: unknown): FinishSwatch[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => (isRecord(raw) && typeof raw.material === 'string' && [raw.photo, raw.x0, raw.y0, raw.x1, raw.y1].every((side) => int(side, 0, 100_000))
+    && typeof raw.widthMm === 'number' && Number.isFinite(raw.widthMm)
+    ? [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number, widthMm: raw.widthMm }] : [])).slice(0, 8);
 }
 /** Never an empty text block: the client refuses one (AI_REQUEST_INVALID), and a refused request ends the round with what it has. */
 const said = (text: string): string => (text.trim() === '' ? '(no text)' : text);
@@ -389,9 +462,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   // ------------------------------------------------------------------------------------------------------------ PREPARE
 
   private async prepare(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
-    // SEAM (part A5): a revision round re-opens the loop on the base version's source. Until then a later round fails here,
-    // before anything is read or sent (a round that started no paid call is given back to the vendor).
-    if (run.round.origin !== 'FIRST') return this.host.fail(run, 'ROUND_NOT_SUPPORTED');
+    // Part A5: a revision round re-opens the loop on the base version's program (spec §5.6).
+    if (run.round.origin !== 'FIRST') return this.prepareRevision(run, claim);
     const size = sizeOf(claim.product);
     if (missingPhotoSlots(claim.set.slots).length > 0 || !size) return this.host.fail(run, 'NOT_READY_TO_BUILD');
     // No language reference, no agent: the deployment's fault. DETAILED starts pause; the vendor reads "service unavailable".
@@ -399,8 +471,17 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       this.host.pauseDetailedStarts(PHOTO_MODEL_SCULPT_PAUSE_MS);
       return this.host.fail(run, 'SCULPT_UNAVAILABLE');
     }
+    const plan = await this.photoPlanOf(run, claim);
+    if (!('photos' in plan)) return plan.outcome;
+    const content = this.overviewBlocks(plan.photos);
+    content.push({ type: 'text', text: agentOpeningText({ name: claim.product.name, category: claim.product.category, ...size }) });
+    return this.open(run, claim, { photos: plan.photos, shas: plan.shas, size, content, tier: null });
+  }
+
+  /** The round's photos (all of the set, in set order) and their overviews' shas; the overviews must leave room for zooms and previews. */
+  private async photoPlanOf(run: ClaimedRun, claim: C): Promise<{ photos: number[]; shas: string[] } | { outcome: PhotoModelRowOutcome }> {
     const frames = await this.framesOf(run, claim);
-    if (!Array.isArray(frames)) return frames;
+    if (!Array.isArray(frames)) return { outcome: frames };
     const photos = frames.map((_frame, index) => index);
     const shas: string[] = [];
     let chars = 0;
@@ -411,27 +492,121 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         chars += Math.ceil(overview.length / 3) * 4;
       }
     } catch {
-      return this.host.retryOrFail(run, 'INPUTS_UNREADABLE');
+      return { outcome: await this.host.retryOrFail(run, 'INPUTS_UNREADABLE') };
     }
     // The overviews are in every call of the round; they must leave room for zooms and previews.
-    if (chars > AI_CAPTURE_IMAGE_DATA_CHARS / 2) return this.host.fail(run, 'INPUTS_UNREADABLE');
+    if (chars > AI_CAPTURE_IMAGE_DATA_CHARS / 2) return { outcome: await this.host.fail(run, 'INPUTS_UNREADABLE') };
+    return { photos, shas };
+  }
 
+  private overviewBlocks(photos: readonly number[]): StoredUserBlock[] {
     const content: StoredUserBlock[] = [];
     for (const [position, index] of photos.entries()) {
       content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === photos.length - 1 ? { fixed: true as const } : {}) });
     }
-    content.push({ type: 'text', text: agentOpeningText({ name: claim.product.name, category: claim.product.category, ...size }) });
-    const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
+    return content;
+  }
 
+  /** The round's first message as transcript seq 0, after the set and the consent once more; then the round's state and its next step. */
+  private async open(
+    run: ClaimedRun, claim: C, input: { photos: number[]; shas: string[]; size: DetailedWork['size']; content: StoredUserBlock[]; tier: AgentTierName | null; revision?: RevisionWork },
+  ): Promise<AgentStepResult> {
+    const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content: input.content }] };
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null);
     if ('outcome' in written) return written.outcome;
     const work: DetailedWork = {
-      engine: 'DETAILED', photoPlan: { photos, edge: AGENT_OVERVIEW_EDGE, shas }, roundStartedAt: run.claimedAt.toISOString(), size, tier: null, seq: 0, transcriptSha: written.sha256, after: written.after,
-      builds: 0, lastBuilt: null, lastPassing: null, checksUsed: 0, noToolTurns: 0, cutOffs: 0, transients: 0, promptTokens: 0, calls: [], buildLog: [],
+      engine: 'DETAILED', photoPlan: { photos: input.photos, edge: AGENT_OVERVIEW_EDGE, shas: input.shas }, roundStartedAt: run.claimedAt.toISOString(), size: input.size, tier: input.tier,
+      seq: 0, transcriptSha: written.sha256, after: written.after, builds: 0, lastBuilt: null, lastPassing: null, checksUsed: 0, noToolTurns: 0, cutOffs: 0, transients: 0, promptTokens: 0,
+      calls: [], buildLog: [], ...(input.revision ? { revision: input.revision } : {}),
     };
-    return this.advance(run, 'CLASSIFY', work);
+    // A first round is classified; a revision has its base's tier and goes to the agent at once (spec §5.6).
+    return this.advance(run, input.revision ? 'AGENT' : 'CLASSIFY', work);
+  }
+
+  /**
+   * Part A5 (spec §5.6): PREPARE of a revision round. The base version (the round's `baseVersionId`, which the runner's
+   * guard read and held to the set's frames) is a DETAILED version with its tier, script and report; the round has exactly
+   * the one sentence the route took, whose author still holds the consent. The first message carries the overviews, the
+   * base build's three forma previews (when its report names the build), the base's program (`source.py` when it kept one,
+   * else its forma script), its parts, swatches and evidence, and the sentence in a fenced data block. Nothing of the base
+   * round's conversation is carried. No classifier: the tier is the base's (`draft.tier`), with the REVISE caps.
+   */
+  private async prepareRevision(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
+    // The route takes only a PARTS sentence on a DETAILED run; ANSWER and PHOTOS_ADDED rounds are refused before they are queued.
+    if (run.round.origin !== 'CORRECTION' || run.round.layer !== 'PARTS') return this.host.fail(run, 'ROUND_NOT_SUPPORTED');
+    const { base } = claim;
+    const draft = base && isRecord(base.draft) ? base.draft : null;
+    const report = base && isRecord(base.buildReport) ? base.buildReport : null;
+    if (!base || base.id !== run.round.baseVersionId || base.engine !== 'DETAILED' || !base.script || !draft || !isAgentTierName(draft.tier) || !report) return this.host.fail(run, 'INTERNAL');
+    const size = sizeOf(claim.product);
+    if (missingPhotoSlots(claim.set.slots).length > 0 || !size) return this.host.fail(run, 'NOT_READY_TO_BUILD');
+    if (!this.host.formaSpec()) {
+      this.host.pauseDetailedStarts(PHOTO_MODEL_SCULPT_PAUSE_MS);
+      return this.host.fail(run, 'SCULPT_UNAVAILABLE');
+    }
+    const rows = await this.host.roundCorrections(run);
+    const row = rows.length === 1 ? rows[0]! : null;
+    const request = row && row.layer === 'PARTS' && row.photo === null && row.render === null && row.counts === null ? cleanSentence(row.text) : null;
+    if (!row || request === null) return this.host.fail(run, 'INTERNAL');
+    // The sentence is sent in every call of the round: its author's consent first (and again before every call, `note`).
+    if (!row.createdById || !(await this.host.authorConsentHolds(row.createdById))) return this.host.fail(run, 'CONSENT_WITHDRAWN');
+
+    // The program: the Python source when the version kept one (what the agent wrote), else the version's forma script.
+    let language: PhotoModelSculptLanguage = 'forma';
+    let source = base.script;
+    if (isRecord(report.files) && report.files.source === 'source.py') {
+      const bytes = await this.get(run, photoModelVersionScriptKey(run.id, base.n, 'source.py'));
+      if (bytes === 'UNAVAILABLE') return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
+      if (bytes !== 'MISSING') {
+        try {
+          source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          language = 'python';
+        } catch {
+          // Not text: the forma script stands in for it.
+        }
+      }
+    }
+    // The program rides in every call of the round: one too large for a prompt is not sent (nothing paid yet; the round is given back).
+    if (Buffer.byteLength(source, 'utf8') > AGENT_REVISION_SOURCE_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
+
+    // The drift check's baseline: the base's parts when FINISH recorded them. The size the base was made to is its recorded
+    // declared size (compared as a declared size, A5 review 1); a version without one falls back to its parts' box. When it
+    // differs from the round's, the base's boxes are scaled to the new size, so `changed` stays enforced (A5 review 4).
+    const recorded = partBoxesFrom(report.partBoxes);
+    const declaredBefore = isRecord(report.declaredSize) ? sizeOf(report.declaredSize) : null;
+    const before = declaredBefore ?? (recorded ? sizeOfParts(recorded) : null);
+    const sizeChanged = before !== null && (declaredBefore ? !sameDeclaredSize(declaredBefore, size) : !sameSize(before, size));
+    const count = recorded?.length ?? (int(report.parts, 1, AGENT_MAX_PARTS) ? report.parts : 0);
+    const drift: DriftBase = !recorded ? { parts: null, count, countOnly: 'BASE_UNRECORDED' }
+      : sizeChanged ? { parts: scaleParts(recorded, before!, size), count, countOnly: null, scaled: true } : { parts: recorded, count, countOnly: null };
+
+    const plan = await this.photoPlanOf(run, claim);
+    if (!('photos' in plan)) return plan.outcome;
+    const content = this.overviewBlocks(plan.photos);
+    // The base build's own previews (an earlier round's files under this run), when its report names the build.
+    const wait = typeof report.wait === 'string' && waitMsOf(report.wait) !== null ? report.wait : null;
+    const previews = wait !== null && int(report.build, 1, PHOTO_MODEL_SCULPT_MAX_BUILD) && int(report.tries, 1, 2);
+    if (previews) {
+      for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
+        content.push({ type: 'text', text: `Current model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: report.build as number, wait: wait!, tries: report.tries as number, view, round: base.roundId } });
+      }
+    }
+    const swatches = finishSwatchesOf(draft.swatches);
+    const evidence = evidenceOf(draft.evidence);
+    const texts = revisionOpeningTexts({
+      product: { name: claim.product.name, category: claim.product.category, ...size }, baseN: base.n, previousSize: sizeChanged ? before : null, previews, language, source,
+      parts: drift.parts, summary: typeof draft.summary === 'string' ? draft.summary : '',
+      swatches: swatches.map((swatch) => ({ material: swatch.material, photo: swatch.photo, x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1, width_mm: swatch.widthMm })),
+      evidence, request,
+    });
+    for (const text of texts) content.push({ type: 'text', text });
+    this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} revises version ${base.n} (tier ${draft.tier}, ${language}, baseline ${drift.countOnly ?? `${drift.count} parts`}).`);
+    return this.open(run, claim, {
+      photos: plan.photos, shas: plan.shas, size, content, tier: draft.tier,
+      revision: { baseVersionId: base.id, baseN: base.n, authorId: row.createdById, drift, swatches },
+    });
   }
 
   // ----------------------------------------------------------------------------------------------------------- CLASSIFY
@@ -599,7 +774,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes), agentTools(toolChecks(work)), resolved.messages);
+      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes), agentTools(toolChecks(work), work.revision !== undefined), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -650,7 +825,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const build = await this.readBuild(run, work.lastBuilt, size);
           if ('outcome' in build) return build.outcome;
           const failures = 'missing' in build ? ['the last build is gone; build again']
-            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, this.photoSizes(claim, work))];
+            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, this.photoSizes(claim, work)), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
           if (failures.length === 0) {
             const { build: number, wait, tries } = work.lastBuilt;
             return this.advance(run, 'FINISH', { ...work, finish: { build: { build: number, wait, tries }, ...parsed.finish, forced: null } }, guardOf(work));
@@ -732,7 +907,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       });
       if (trigger) {
         turn.escalation = { from: merged.tier, to: 'OPUS_HIGH', trigger, roundCalls: run.roundCalls };
-        current = AGENT_ESCALATED_TIER;
+        // The escalated row (with the REVISE caps in a revision round, part A5).
+        current = effectiveTier({ tier: merged.tier, escalation: turn.escalation, revision: merged.revision })!;
         // The tools stay as the round began (a changed tool text would invalidate every earlier thinking block): the extra
         // check is said in the conversation instead.
         if (current.checks > toolChecks(merged)) extra.push({ type: 'text', text: checksNowText(current.checks) });
@@ -816,9 +992,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       else {
         const { report, geometry } = read;
         built = report.status === 'BUILT';
-        passed = built && geometry.ok;
+        // Part A5: in a revision round a passing build is also within the drift bound (a forced finish falls back to it).
+        const drift = built ? this.driftOf(work, report) : null;
+        passed = built && geometry.ok && (drift === null || driftWithinLimit(drift));
         entry = { ...entry, status: report.status, parts: report.parts.length, tris: report.tris, union: report.union, ms: report.ms, passed, deltas: geometry.deltas };
-        block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+        block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
         this.host.log.log(`Photo model: run ${run.id} build ${last.build} try ${last.tries}: ${report.status}, ${report.parts.length} parts, ${report.tris} triangles, union ${report.union}, ${report.ms} ms, passed ${passed}.`);
       }
     } else {
@@ -846,7 +1024,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   /** A built model as the agent reads it: the three previews, the report, the size against the declared one, the union. */
   private builtResult(
-    id: string, attempt: PhotoModelSculptAttempt, report: PhotoModelSculptReport, geometry: GeometryCheck, size: { width: number; depth: number; height: number },
+    id: string, attempt: PhotoModelSculptAttempt, report: PhotoModelSculptReport, geometry: GeometryCheck, size: { width: number; depth: number; height: number }, drift: RevisionDrift | null = null,
   ): StoredUserBlock {
     const content: StoredResultPart[] = report.previews.map((preview) => ({ type: 'image', ref: { kind: 'preview', build: attempt.build, wait: attempt.wait, tries: attempt.tries, view: preview.view } }));
     const box = (part: PhotoModelSculptReport['parts'][number]): string =>
@@ -862,6 +1040,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...(report.notes.length > 0 ? [`Notes: ${report.notes.join(' | ')}`] : []),
       geometry.deltas ? `Model size minus declared size: W ${mm(geometry.deltas.widthMm)} mm, D ${mm(geometry.deltas.depthMm)} mm, H ${mm(geometry.deltas.heightMm)} mm.` : 'The model file could not be measured.',
       ...(geometry.failures.length > 0 ? [`Must be fixed before finish:\n- ${geometry.failures.join('\n- ')}`] : []),
+      ...(drift ? [driftText(drift), ...(driftWithinLimit(drift) ? [] : [`Must be fixed before finish:\n- ${driftFailures(drift, null).join('\n- ')}`])] : []),
       `Declared size W ${mm(size.width * 1000)} D ${mm(size.depth * 1000)} H ${mm(size.height * 1000)} mm. Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.`,
     ];
     content.push({ type: 'text', text: cut(lines.join('\n'), RESULT_TEXT_MAX) });
@@ -896,6 +1075,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** The `check` tool: the reviewer's first message (the overviews, the last build's previews, its task) as `c<j>-0`, then AGENT_CHECK. */
   private async startCheck(run: ClaimedRun, claim: C, work: DetailedWork, size: { width: number; depth: number; height: number }, toolUseId: string, build: PhotoModelSculptAttempt): Promise<AgentStepResult> {
     const j = work.checksUsed + 1;
+    // Part A5 review (2): in a revision the reviewer gets a neutral line naming the parts this build changed against the base
+    // on purpose (the drift's names, never the vendor's sentence); differences it names for them do not escalate.
+    let onPurpose: string[] | undefined;
+    if (work.revision) {
+      const read = await this.readBuild(run, build, size);
+      if ('outcome' in read) return read.outcome;
+      const drift = 'missing' in read ? null : this.driftOf(work, read.report);
+      onPurpose = drift ? [...drift.changed, ...drift.added, ...drift.removed] : [];
+    }
     const content: StoredUserBlock[] = [];
     for (const [position, index] of work.photoPlan.photos.entries()) {
       content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === work.photoPlan.photos.length - 1 ? { fixed: true as const } : {}) });
@@ -903,11 +1091,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
       content.push({ type: 'text', text: `Model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: build.build, wait: build.wait, tries: build.tries, view } });
     }
-    content.push({ type: 'text', text: reviewerTaskText(size) });
+    content.push({ type: 'text', text: reviewerTaskText(size, onPurpose) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;
-    const next: DetailedWork = { ...work, noToolTurns: 0, check: { j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0 } };
+    const next: DetailedWork = { ...work, noToolTurns: 0, check: { j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0, ...(onPurpose ? { onPurpose } : {}) } };
     return this.advance(run, 'AGENT_CHECK', next, guardOf(work));
   }
 
@@ -930,7 +1118,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (uses.length === 0) {
         const last = transcript.messages.at(-1)!;
         const answer = last.role === 'assistant' ? textOf(last.content).trim() : '';
-        return this.endCheck(run, claim, work, tier, state, answer === '' ? TEXT.reviewUnavailable : reviewResultText(state.j, cut(answer, REVIEW_TEXT_MAX)), answer === '' ? null : reviewDifferences(answer));
+        return this.endCheck(run, claim, work, tier, state, answer === '' ? TEXT.reviewUnavailable : reviewResultText(state.j, cut(answer, REVIEW_TEXT_MAX)), answer === '' ? null : reviewDifferences(answer, state.onPurpose));
       }
       const results: StoredUserBlock[] = [];
       // The cap counts zooms only: another tool's use is answered as unknown and takes no zoom's place.
@@ -1018,7 +1206,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const { check: _check, pendingBuild: _pending, forceFinish: _force, ...rest } = work;
     if (run.step !== 'AGENT') return this.advance(run, 'AGENT', { ...rest, forceFinish: /^[A-Z][A-Z0-9_]{1,63}$/.test(reason) ? reason : 'ENDED' }, guardOf(work));
     const { build, wait, tries } = work.lastPassing;
-    return this.advance(run, 'FINISH', { ...rest, finish: { build: { build, wait, tries }, swatches: [], evidence: [], summary: '', forced: reason } }, guardOf(work));
+    // Part A5: a forced finish of a revision keeps the base's swatches (one whose material is gone is refused and recorded, as at any finish).
+    return this.advance(run, 'FINISH', { ...rest, finish: { build: { build, wait, tries }, swatches: work.revision?.swatches ?? [], evidence: [], summary: '', forced: reason } }, guardOf(work));
   }
 
   /**
@@ -1040,6 +1229,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if ('missing' in read || !read.glb || !read.facts || !read.geometry.ok || !read.geometry.deltas) return this.host.fail(run, 'DRAFT_UNUSABLE');
     const { report, facts, geometry } = read;
     if (!chosen.forced && finishInputFailures(chosen, report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
+    // Part A5: the drift check once more on the chosen build: its bound always, and with the agent's own finish its "changed" list.
+    const drift = this.driftOf(work, report);
+    if (drift && driftFailures(drift, chosen.forced ? null : chosen.changed ?? []).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
 
     const scriptBytes = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, chosen.build, 'script.forma'));
     const sourceBytes = language === 'python' ? await this.get(run, photoModelSculptSourceKey(run.id, run.round.id, chosen.build.build, 'source.py')) : null;
@@ -1075,12 +1267,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       },
       frame: null,
       buildReport: {
-        ok: true, engine: 'DETAILED', tier: work.tier, forced: chosen.forced, build: chosen.build.build, tries: chosen.build.tries, language,
+        // Part A5: `wait` and `partBoxes` let a later revision find this build's previews and hold its parts (closed shapes).
+        ok: true, engine: 'DETAILED', tier: work.tier, forced: chosen.forced, build: chosen.build.build, wait: chosen.build.wait, tries: chosen.build.tries, language,
         files: { script: 'script.forma', source: language === 'python' && sourceBytes !== 'MISSING' ? 'source.py' : null },
         triangles: facts.triangles, parts: facts.parts.length, bytes: glb.byteLength, sizeDeltasMm: geometry.deltas,
         calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
         classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,
-        notes: report.notes, photoPlan: work.photoPlan, finish: finishReport,
+        notes: report.notes, photoPlan: work.photoPlan, finish: finishReport, partBoxes: partBoxesOf(report), declaredSize: { ...size },
+        revision: work.revision && drift ? {
+          baseVersionId: work.revision.baseVersionId, baseN: work.revision.baseN, changed: chosen.forced ? null : chosen.changed ?? [],
+          drift: { changed: drift.changed, added: drift.added, removed: drift.removed, differing: drift.differing, limit: drift.limit, countOnly: drift.countOnly, scaled: drift.scaled },
+          // A5 review (3): a forced finish has no "changed" list; more than one differing part is then flagged for the admin
+          // (`unnamed_drift` on the version row, `AdminPhotoModelVersionView.unnamedDrift`).
+          unnamedDrift: chosen.forced !== null && drift.differing > 1,
+        } : null,
       },
       checks: detailedCheckRows(facts, geometry.deltas!),
       frameShas: claim.set.frameShas,
@@ -1092,6 +1292,21 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (version.n !== n) this.host.log.error(`Photo model: version ${version.id} got number ${version.n}, its build was written for ${n}; the render job will find no file.`);
     await this.host.enqueueRender(version.id);
     return 'waiting-worker';
+  }
+
+  // ------------------------------------------------------------------------------------------------ revision drift
+
+  /** Part A5: what a built report changed against the revision's base; null outside a revision round. */
+  private driftOf(work: DetailedWork, report: PhotoModelSculptReport): RevisionDrift | null {
+    return work.revision ? revisionDrift(work.revision.drift, partBoxesOf(report), work.size) : null;
+  }
+
+  /** Part A5: what `finish` of a revision round is refused for: no `changed` list, or a drift the list does not cover or the bound refuses. */
+  private revisionFailures(work: DetailedWork, report: PhotoModelSculptReport, changed: readonly string[] | undefined): string[] {
+    const drift = this.driftOf(work, report);
+    if (!drift) return [];
+    if (changed === undefined) return ['finish of a revision needs "changed": the parts you changed, added or removed for the request'];
+    return driftFailures(drift, changed);
   }
 
   // --------------------------------------------------------------------------------------------------------- paid calls
@@ -1135,6 +1350,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return { outcome: ended };
+    // Part A5: a revision's sentence is in every call of the round; its author withdrawn, the round ends and nothing is sent (as FAST's own author).
+    if (work.revision && !(await this.host.authorConsentHolds(work.revision.authorId))) return { outcome: await this.host.fail(run, 'CONSENT_WITHDRAWN') };
     if (!mayAgentCall(run.roundCalls, tier.callCap)) return { stop: 'CALL_CAP' };
     const noted = await this.host.store.noteAgentCall(run, { cap: tier.callCap, roundBudgetMicroUsd: tier.budgetMicroUsd, roundStartedAt: new Date(work.roundStartedAt), caps: this.host.caps() });
     if (noted.kind === 'ROUND_BUDGET' || noted.kind === 'PRODUCT_CAPPED') return { stop: noted.kind };
@@ -1281,7 +1498,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             return null;
           }
         } else {
-          const file = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, { build: ref.build, wait: ref.wait, tries: ref.tries }, photoModelPreviewFile(ref.view)));
+          // Part A5: a preview of the base version's build is an earlier round's file under this run.
+          const file = await this.get(run, photoModelSculptOutputKey(run.id, ref.round ?? run.round.id, { build: ref.build, wait: ref.wait, tries: ref.tries }, photoModelPreviewFile(ref.view)));
           if (file === 'UNAVAILABLE') throw new Unavailable();
           if (file === 'MISSING' || file.length < 8 || file.toString('latin1', 1, 4) !== 'PNG') return null;
           image = { mediaType: 'image/png', data: file.toString('base64') };

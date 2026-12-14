@@ -474,6 +474,19 @@ describe('OC-10a photo-model routes', () => {
         state.versions = [versionRow()];
         expect((await http().get(base)).body).toMatchObject({ roundsLeft: 6, limits: { allowance: 'AVAILABLE', reached: null, canCorrect: true } });
       });
+
+      it('part A5: a live DETAILED run\'s revisions hold back 1.60 USD (they start up to 4.40 USD spent); after an ended run the next round is a start (3.20 USD)', async () => {
+        state.run = runRow({ engine: 'DETAILED' });
+        state.versions = [versionRow({ engine: 'DETAILED' })];
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 4_400_000n }));
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 6, limits: { allowance: 'AVAILABLE', reached: null, canCorrect: true } });
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 4_400_001n }));
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 0, limits: { allowance: 'USED_UP', reached: 'SPEND' } });
+        // The run ended: what the vendor can do next is a new start, held to the first round's reserve.
+        state.run = runRow({ engine: 'DETAILED', status: 'CANCELLED' });
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 2_900_000n }));
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 0, limits: { allowance: 'USED_UP', reached: 'SPEND' } });
+      });
     });
 
     it('the whole gate: a ceiling at 0 or a missing bucket answers 503 without a reason; the unreleased consent text has its own code', async () => {

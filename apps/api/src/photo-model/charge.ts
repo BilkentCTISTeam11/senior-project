@@ -7,10 +7,10 @@ import type { PhotoModelEngine, PhotoModelRoundOrigin } from './run-state';
  *
  * Launch costs (owner, 2026-12-13/14), in main's scan-credit unit where a product scan costs 10: a first round (the "build
  * my model" start) costs 10 on FAST and 20 on DETAILED; the first revision of a run is free and every later revision costs 5,
- * on both engines. A revision is a CORRECTION round. ANSWER and PHOTOS_ADDED rounds (FAST only: a DETAILED run takes
- * neither) cost nothing (B4 decision, spec §17): the model asked the questions, and photos added to a set are not a new
- * model. A revision is free while the run has no READY version made by a CORRECTION round, so a revision that ended without
- * a version (refunded) never used the free one.
+ * on both engines. A revision is a CORRECTION round or (owner, 2026-12-14, part A5) an ANSWER round (FAST only: a DETAILED
+ * run asks no questions); the two share one counter, so "the first revision free" is the first CORRECTION or ANSWER round.
+ * PHOTOS_ADDED rounds cost nothing: photos added to a set are not a new model. A revision is free while the run has no READY
+ * version made by a CORRECTION or ANSWER round, so a revision that ended without a version (refunded) never used the free one.
  *
  * On this branch the port is `NoCharge`: it allows every charge and only logs what would have been charged. The real
  * adapter (`ScanCreditsCharge`, part P0b, after the merge with main) wraps main's `VendorScanCreditsService.spend/refund`
@@ -47,7 +47,7 @@ export const PHOTO_MODEL_CHARGE = Symbol('PHOTO_MODEL_CHARGE');
 export const photoModelChargeKey = (runId: string, roundId: string): string => `pm-${runId}-${roundId}`;
 
 /**
- * What a round costs. `priorRevisions` counts the run's earlier CORRECTION rounds that made a READY version (for a
+ * What a round costs. `priorRevisions` counts the run's earlier CORRECTION and ANSWER rounds that made a READY version (for a
  * CORRECTION round only). Null: the round is free and nothing is charged.
  */
 export function photoModelRoundCost(
@@ -58,7 +58,8 @@ export function photoModelRoundCost(
       ? { kind: 'photo_model_detailed', credits: PHOTO_MODEL_CREDIT_COST.DETAILED }
       : { kind: 'photo_model_fast', credits: PHOTO_MODEL_CREDIT_COST.FAST };
   }
-  if (round.origin !== 'CORRECTION') return null;
+  // Owner 2026-12-14: an ANSWER round is a revision too (one shared counter); PHOTOS_ADDED stays free.
+  if (round.origin !== 'CORRECTION' && round.origin !== 'ANSWER') return null;
   const credits = (round.priorRevisions ?? 0) > 0 ? PHOTO_MODEL_CREDIT_COST.REVISION : PHOTO_MODEL_CREDIT_COST.FIRST_REVISION;
   return credits > 0 ? { kind: 'photo_model_revision', credits } : null;
 }

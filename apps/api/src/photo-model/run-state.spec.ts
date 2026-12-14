@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AiErrorCode } from '../ai/ai.errors';
-import { AGENT_ESCALATED_TIER, AGENT_TIERS } from './agent-tier';
+import { AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, AGENT_TIERS } from './agent-tier';
 import { PHOTO_MODEL_CALL_LIMITS, type PhotoModelTask } from './call-limits';
 import { CHECK_QUESTION_CODES, QUESTION_KINDS, QUESTION_SOURCES, QUESTION_STATUSES } from './correction';
 import {
@@ -13,7 +13,7 @@ import {
   PHOTO_MODEL_VERSION_STATUSES, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_WORKER_STEPS, PHOTO_MODEL_WORKING_STATUSES, questionHoldsRun, roundFailureTarget,
   roundKindOf, roundsLeft, underDailyRunCaps, waitingStatusOf, workerDeadlineEffect, workerFailureEffect, workerFailureEndsVersion,
   isPhotoModelEngine, mayAgentCall, PHOTO_MODEL_AGENT_CALL_STEPS, PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD, PHOTO_MODEL_DETAILED_STEP_NEXT, PHOTO_MODEL_DETAILED_STEPS,
-  PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD, PHOTO_MODEL_ENGINES, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_SCULPT_PAUSE_MS, roundReserveMicroUsd,
+  PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD, PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD, PHOTO_MODEL_ENGINES, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_SCULPT_PAUSE_MS, roundReserveMicroUsd,
   type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
 } from './run-state';
 
@@ -233,15 +233,32 @@ describe('OC-17: the two engines', () => {
     for (const tier of Object.values(AGENT_TIERS)) expect(tier.budgetMicroUsd).toBeLessThanOrEqual(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD);
     expect([roundReserveMicroUsd(), roundReserveMicroUsd('FAST'), roundReserveMicroUsd('DETAILED')]).toEqual([PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, 3_200_000n]);
     const at = (spentMicroUsd: bigint) => ({ roundsUsed: 0, spentMicroUsd });
-    // 2.80 is the last spend a DETAILED round starts at; between 2.80 and 5.34 only a FAST round does.
+    // 2.80 is the last spend a DETAILED first round starts at; between 2.80 and 5.34 only a FAST round (or a revision, part A5) does.
     for (const origin of PHOTO_MODEL_ROUND_ORIGINS) {
-      expect(mayStartRound(origin, at(2_800_000n), caps, 'DETAILED')).toEqual({ ok: true });
-      expect(mayStartRound(origin, at(2_800_001n), caps, 'DETAILED')).toEqual({ ok: false, reason: 'SPEND' });
+      expect(mayStartRound(origin, at(2_800_000n), caps, 'DETAILED', false)).toEqual({ ok: true });
+      expect(mayStartRound(origin, at(2_800_001n), caps, 'DETAILED', false)).toEqual({ ok: false, reason: 'SPEND' });
       expect(mayStartRound(origin, at(2_800_001n), caps, 'FAST')).toEqual({ ok: true });
       expect(mayStartRound(origin, at(5_340_000n), caps)).toEqual({ ok: true });
       expect(mayStartRound(origin, at(5_340_001n), caps)).toEqual({ ok: false, reason: 'SPEND' });
     }
+    expect(mayStartRound('FIRST', at(2_800_001n), caps, 'DETAILED')).toEqual({ ok: false, reason: 'SPEND' });
     expect([roundsLeft(at(2_800_000n), caps, 'DETAILED'), roundsLeft(at(2_800_001n), caps, 'DETAILED'), roundsLeft(at(2_800_001n), caps)]).toEqual([6, 0, 6]);
+  });
+
+  it('part A5: a DETAILED revision holds back the larger REVISE budget (1.60 USD), not the first round\'s 3.20; FAST is unchanged', () => {
+    const caps = { maxRounds: 6, productBudgetMicroUsd: 6_000_000n };
+    const at = (spentMicroUsd: bigint) => ({ roundsUsed: 0, spentMicroUsd });
+    expect(AGENT_REVISE_CAPS).toEqual({ callCap: 16, checks: 1, budgetMicroUsd: 1_000_000n });
+    expect(PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD).toBe(AGENT_REVISE_ESCALATED_CAPS.budgetMicroUsd);
+    expect(PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD).toBe(1_600_000n);
+    expect([roundReserveMicroUsd('DETAILED', true), roundReserveMicroUsd('FAST', true)]).toEqual([1_600_000n, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD]);
+    // After a COMPLEX first round that spent 2.90 USD, a revision still starts (up to 4.40 USD spent); a new first round does not.
+    for (const origin of ['CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] as const) {
+      expect(mayStartRound(origin, at(4_400_000n), caps, 'DETAILED')).toEqual({ ok: true });
+      expect(mayStartRound(origin, at(4_400_001n), caps, 'DETAILED')).toEqual({ ok: false, reason: 'SPEND' });
+    }
+    expect(mayStartRound('FIRST', at(2_900_000n), caps, 'DETAILED')).toEqual({ ok: false, reason: 'SPEND' });
+    expect([roundsLeft(at(4_400_000n), caps, 'DETAILED', true), roundsLeft(at(4_400_001n), caps, 'DETAILED', true), roundsLeft(at(4_400_000n), caps, 'DETAILED')]).toEqual([6, 0, 0]);
   });
 
   it('the migration: old rows read FAST, the engine and script CHECKs, and the write-once trigger names both new columns', () => {

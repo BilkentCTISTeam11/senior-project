@@ -450,8 +450,9 @@ describe('PhotoModelRunStore: versions', () => {
     expect(calls[1]!.text).toContain('WHERE v.run_id = $1 AND r.vendor_id = $2 ORDER BY v.n DESC');
     expect(calls[2]!.text).toContain('WHERE r.product_id = $1 AND r.vendor_id = $2 ORDER BY r.created_at DESC, r.id DESC, v.n DESC');
     for (const call of calls) {
-      // Review of part 8: of the frame record exactly one closed value is read (`ranAs`), never the record.
-      expect(call.text.replace("(v.frame ->> 'ranAs') AS frame_ran_as", '')).not.toMatch(/v\.draft|v\.frame\b|v\.build_report/);
+      // Review of part 8: of the frame record exactly one closed value is read (`ranAs`), never the record; OC-17 A5 review (3):
+      // of the build report only the revision's one closed flag.
+      expect(call.text.replace("(v.frame ->> 'ranAs') AS frame_ran_as", '').replace("(v.build_report -> 'revision' ->> 'unnamedDrift') AS unnamed_drift", '')).not.toMatch(/v\.draft|v\.frame\b|v\.build_report/);
       expect(call.text).toContain("(v.frame ->> 'ranAs') AS frame_ran_as");
       expect(call.text).toContain('(r.purged_at IS NOT NULL) AS files_purged');
     }
@@ -943,10 +944,11 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
       if (call.text.startsWith('SELECT id FROM photo_model_versions')) return [{ id: VERSION }];
       return undefined;
     }).rounds.queueRound({ vendorId: 'v1', runId: RUN, createdById: 'u1', caps, round: { origin: 'PHOTOS_ADDED', baseVersionId: VERSION } });
-    // Part A3: a DETAILED round holds back the largest tier budget (3.20 USD), so at 6 USD it starts up to 2.80 USD spent.
-    expect(await at('DETAILED', '2800000')).toMatchObject({ kind: 'QUEUED' });
-    expect(await at('DETAILED', '2800001')).toEqual({ kind: 'CAPPED', reason: 'SPEND' });
-    expect(await at('FAST', '2800001')).toMatchObject({ kind: 'QUEUED' });
+    // Part A5: a later round of a DETAILED run holds back the larger REVISE budget (1.60 USD; a first round A3's 3.20), so at
+    // 6 USD it starts up to 4.40 USD spent.
+    expect(await at('DETAILED', '4400000')).toMatchObject({ kind: 'QUEUED' });
+    expect(await at('DETAILED', '4400001')).toEqual({ kind: 'CAPPED', reason: 'SPEND' });
+    expect(await at('FAST', '4400001')).toMatchObject({ kind: 'QUEUED' });
     expect(await at(undefined, '5340000')).toMatchObject({ kind: 'QUEUED' });
   });
 
@@ -1153,7 +1155,7 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
     const [listed] = await runs.versionsForVendor('v1', RUN);
     expect(listed!.engine).toBe('DETAILED');
     expect(listed).not.toHaveProperty('script');
-    expect(calls[1]!.text).toContain("(v.frame ->> 'ranAs') AS frame_ran_as, v.engine FROM");
+    expect(calls[1]!.text).toContain("(v.frame ->> 'ranAs') AS frame_ran_as, v.engine, (v.build_report -> 'revision' ->> 'unnamedDrift') AS unnamed_drift FROM");
     expect(calls[1]!.text).not.toContain('v.script');
     expect(await runs.versionForRunner(RUN, VERSION)).toMatchObject({ engine: 'DETAILED', script: 'part a = box(1, 1, 1)' });
     // A row read without the column (or a fake's) is FAST with no script.

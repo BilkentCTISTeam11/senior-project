@@ -135,6 +135,11 @@ export interface PhotoModelVersionRow {
    * ran as a parts correction (`frame.ranAs`), else null. The record itself never leaves the runner.
    */
   frameRanAs?: 'PARTS' | null;
+  /**
+   * OC-17 part A5 review (3): a DETAILED revision ended by a forced finish (no "changed" list) with more than one part that
+   * differs from its base (`build_report.revision.unnamedDrift`). Admin only; never in a vendor projection.
+   */
+  unnamedDrift?: true;
 }
 
 /** A whole version, for the runner only (the next round's base). */
@@ -229,7 +234,7 @@ interface VersionDbRow {
   id: string; run_id: string; n: number; round_id: string; parent_version_id: string | null; origin: PhotoModelRoundOrigin; layer: PhotoModelLayer | null;
   status: PhotoModelVersionStatus; failure_code: string | null; checks: unknown; frame_count: number; glb_key: string | null; renders: unknown;
   asset_id: string | null; accepted_at: Date | null; accepted_by_id: string | null; acceptance: unknown; created_at: Date; rendered_at: Date | null; files_purged: boolean;
-  frame_ran_as: string | null; engine?: string | null;
+  frame_ran_as: string | null; engine?: string | null; unnamed_drift?: string | null;
 }
 interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown; script?: string | null }
 
@@ -238,7 +243,8 @@ const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r
 /** No draft, frame or build report: they never leave the runner (D10). Expects `photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id`. */
 const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
   jsonb_array_length(v.frame_shas) AS frame_count, v.glb_key, v.renders, v.asset_id, v.accepted_at, v.accepted_by_id, v.acceptance, v.created_at, v.rendered_at,
-  (r.purged_at IS NOT NULL) AS files_purged, (v.frame ->> 'ranAs') AS frame_ran_as, v.engine`;
+  (r.purged_at IS NOT NULL) AS files_purged, (v.frame ->> 'ranAs') AS frame_ran_as, v.engine,
+  (v.build_report -> 'revision' ->> 'unnamedDrift') AS unnamed_drift`;
 /** OC-17: the engine of a row; anything but DETAILED (a row read without the column, a fake) is FAST. */
 const engineOf = (value: unknown): PhotoModelEngine => (value === 'DETAILED' ? 'DETAILED' : 'FAST');
 
@@ -252,6 +258,7 @@ const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({
   status: row.status, failureCode: row.failure_code, checks: row.checks, frameCount: row.frame_count, glbKey: row.glb_key, renders: row.renders,
   assetId: row.asset_id, acceptedAt: row.accepted_at, acceptedById: row.accepted_by_id ?? null, acceptance: row.acceptance, createdAt: row.created_at, renderedAt: row.rendered_at,
   filesPurged: row.files_purged === true, frameRanAs: row.frame_ran_as === 'PARTS' ? 'PARTS' : null, engine: engineOf(row.engine),
+  ...(row.unnamed_drift === 'true' ? { unnamedDrift: true as const } : {}),
 });
 
 /** The start of the current UTC day and of the next UTC month, as timestamptz (rows' times are written with `now()`). */
@@ -1074,7 +1081,8 @@ export class PhotoModelRunStore {
     // (`cancelUnscoped`: a replaced set, a withdrawn consent) must end the run whatever its asset does.
     const free = Prisma.sql`NOT EXISTS (SELECT 1 FROM photo_model_versions gv JOIN assets_3d ga ON ga.id = gv.asset_id
       WHERE gv.run_id = r.id AND (ga.status IN ${ASSET_ON_ITS_WAY} OR ga.status = 'VALIDATED'))`;
-    return (await this.cancelRuns(Prisma.sql`r.id = ${runId} AND r.vendor_id = ${vendorId} AND ${free}`, endCode, undefined)).length === 1;
+    // Owner 2026-12-14: the vendor's own cancel gives the round's charge back only while the round has started no paid call.
+    return (await this.cancelRuns(Prisma.sql`r.id = ${runId} AND r.vendor_id = ${vendorId} AND ${free}`, endCode, undefined, true)).length === 1;
   }
 
   /**
@@ -1105,18 +1113,23 @@ export class PhotoModelRunStore {
   /**
    * OC-17 B4: the round a cancelled run was working on (`prior`, locked first) is refunded unless it already made a READY
    * version. `db` is the caller's transaction; left out, the statement and its refunds run in a transaction of their own.
+   * Owner 2026-12-14 (`byVendor`): the vendor's own cancel refunds only a round that has started no paid call (no task of a
+   * FAST round, no agent call of a DETAILED one: `round_tasks` empty and `round_calls` 0); a cancel by the system (a
+   * replaced set, a withdrawn consent, an admin) refunds as before.
    */
-  private cancelRuns(which: Prisma.Sql, endCode: string, db: PhotoModelDb | undefined): Promise<string[]> {
+  private cancelRuns(which: Prisma.Sql, endCode: string, db: PhotoModelDb | undefined, byVendor = false): Promise<string[]> {
+    const started = byVendor ? Prisma.sql` AND cancelled.unstarted` : Prisma.empty;
     return this.inTransaction(db, async (tx) => {
       const rows = await tx.$queryRaw<EndedRound[]>`
         WITH prior AS (
-          SELECT r.id, r.vendor_id, r.round_id FROM photo_model_runs r WHERE ${which} AND r.status IN ${LIVE_RUN} FOR UPDATE OF r),
+          SELECT r.id, r.vendor_id, r.round_id, (jsonb_array_length(r.round_tasks) = 0 AND r.round_calls = 0) AS unstarted
+          FROM photo_model_runs r WHERE ${which} AND r.status IN ${LIVE_RUN} FOR UPDATE OF r),
         cancelled AS (
           UPDATE photo_model_runs r SET status = 'CANCELLED', failure_code = ${code(endCode)}, finished_at = now(), purge_due_at = LEAST(r.purge_due_at, ${NOW_MS}),
             ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
           FROM prior
           WHERE r.id = prior.id AND r.status IN ${LIVE_RUN}
-          RETURNING r.id, prior.vendor_id, prior.round_id),
+          RETURNING r.id, prior.vendor_id, prior.round_id, prior.unstarted),
         versions AS (
           UPDATE photo_model_versions v SET status = 'FAILED', failure_code = 'RUN_ENDED', rendered_at = now()
           FROM cancelled WHERE v.run_id = cancelled.id AND v.status = 'RENDERING'
@@ -1124,7 +1137,7 @@ export class PhotoModelRunStore {
         questions AS (
           UPDATE photo_model_questions q SET status = 'CLOSED' FROM cancelled WHERE q.run_id = cancelled.id AND q.status = 'OPEN'
           RETURNING q.id)
-        SELECT id, vendor_id, round_id, ${UNFINISHED_ROUND('cancelled')} AS refund FROM cancelled`;
+        SELECT id, vendor_id, round_id, (${UNFINISHED_ROUND('cancelled')}${started}) AS refund FROM cancelled`;
       await refundEnded(this.charge, tx, rows);
       return rows.map((row) => row.id);
     });

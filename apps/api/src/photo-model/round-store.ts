@@ -98,8 +98,9 @@ export class PhotoModelRoundStore {
    *  4. a CORRECTION's render marks must name rendered versions of this run; an ANSWER's answers must name open questions
    *     of the base version and fit their kind (`parseAnswer`);
    *  4b. OC-17 B4: the round is charged (`photoModelRoundCost`) under `pm-<runId>-<roundId>`, after every check and before
-   *     the first write: a CORRECTION is free while the run has no READY version of an earlier CORRECTION, else 5 credits;
-   *     ANSWER and PHOTOS_ADDED are free (never charged, so the seam's own transaction is never refused). EXHAUSTED is
+   *     the first write: a CORRECTION is free while the run has no READY version of an earlier CORRECTION or ANSWER, else 5 credits;
+   *     an ANSWER round is charged the same way, on the same counter (owner, 2026-12-14); PHOTOS_ADDED is free (never
+   *     charged, so the seam's own transaction is never refused). EXHAUSTED is
    *     CREDITS_EXHAUSTED with nothing written;
    *  5. the run becomes PENDING at PREPARE with the round in its slot and `rounds_used + 1`; the points are inserted, or
    *     the questions are marked ANSWERED with this round's id.
@@ -163,9 +164,9 @@ export class PhotoModelRoundStore {
 
       const engine = run.engine === 'DETAILED' ? 'DETAILED' : 'FAST';
       let priorRevisions = 0;
-      if (round.origin === 'CORRECTION') {
+      if (round.origin === 'CORRECTION' || round.origin === 'ANSWER') {
         const [prior] = await tx.$queryRaw<{ n: number }[]>`
-          SELECT count(*)::int AS n FROM photo_model_versions WHERE run_id = ${input.runId} AND origin = 'CORRECTION' AND status = 'READY'`;
+          SELECT count(*)::int AS n FROM photo_model_versions WHERE run_id = ${input.runId} AND origin IN ('CORRECTION', 'ANSWER') AND status = 'READY'`;
         priorRevisions = Number(prior?.n ?? 0);
       }
       const cost = photoModelRoundCost({ origin: round.origin, engine, priorRevisions });
