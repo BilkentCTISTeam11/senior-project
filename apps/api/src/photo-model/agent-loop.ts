@@ -57,6 +57,7 @@ import {
   type FormaErrorClass, type GateState,
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
+import { partWidths, taperDeltas } from './agent-taper';
 import { colourDemandOf, colourDemandsOf, colourDemandsText, colourFailures, colourPins, glbMaterialColours, mergeDemands, textureRequestMaterials, type ColourDemand, type ColourPin } from './agent-colour';
 import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
 import {
@@ -161,7 +162,7 @@ interface CheckState {
   /** OC-20 C7.2 (`sc-3`): the checked build's part names (the reviewer answers for each), and whether it was asked once more. */
   parts?: string[];
   asked?: boolean;
-  /** OC-21 A3 (`sc-3`): the thickness differences the code found on the checked build; they join the reviewer's differences. */
+  /** OC-21 A3 (`sc-3`): the thickness differences the code found on the checked build; they join the reviewer's differences. OC-23: and its taper differences. */
   code?: ThicknessDifference[];
 }
 interface FinishState {
@@ -1049,6 +1050,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (declared.length > 0) gates = { ...gates, symmetric: declared };
             const mirrored = symmetryDeltas(this.symmetricNames(work, gates), build.glb, build.report);
             if (mirrored && mirrored.lines.length > 0 && refuse('symmetry')) lines.push(GATE_TEXT.symmetry(mirrored.lines));
+            // OC-23: the parts whose build lacks, reverses or misses the taper the table declares (first rounds: the table's).
+            const tapered = firstRound && gates.table ? taperDeltas(gates.table.parts, build.glb, build.report) : null;
+            if (tapered && tapered.lines.length > 0 && refuse('taper')) lines.push(GATE_TEXT.taper(tapered.lines));
             failures.push(...lines);
           }
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
@@ -1289,6 +1293,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // OC-22: the parts built from one mirrored half, checked for mirror symmetry.
             const mirrored = symmetryDeltas(this.symmetricNames(work, gates), glb, report);
             if (mirrored && mirrored.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.symmetry(mirrored.lines)}`);
+            // OC-23: each tapered part's top and bottom width, measured through the model, against the table.
+            const tapered = gates.table && !work.revision ? taperDeltas(gates.table.parts, glb, report) : null;
+            if (tapered && tapered.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.taper(tapered.lines)}`);
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
           }
@@ -1396,11 +1403,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let report: PhotoModelSculptReport | null = null;
     // OC-21 A3: the checked build's thickness, measured through the model; its differences go to the reviewer and join its answer.
     let measured: PartThickness[] | null = null;
+    // OC-23: the checked build's top and bottom widths (the reviewer's), and its taper differences against the table.
+    let glb: Uint8Array | null = null;
     if (work.revision || gated) {
       const read = await this.readBuild(run, build, size);
       if ('outcome' in read) return read.outcome;
       report = 'missing' in read ? null : read.report;
-      if (gated && !('missing' in read)) measured = partThicknesses(read.glb);
+      if (gated && !('missing' in read)) {
+        measured = partThicknesses(read.glb);
+        glb = read.glb;
+      }
       if (work.revision) {
         const drift = report ? this.driftOf(work, report) : null;
         onPurpose = drift ? [...drift.changed, ...drift.added, ...drift.removed] : [];
@@ -1408,7 +1420,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     const gates = work.gates ?? emptyGates();
     const parts = gated && report ? report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
-    const code = measured && report ? thicknessDeltas(gates.table?.thickness ?? [], measured, report).differences.filter((entry) => !onPurpose || onPurpose.includes(entry.part)).slice(0, 8) : [];
+    const thick = measured && report ? thicknessDeltas(gates.table?.thickness ?? [], measured, report).differences : [];
+    const tapers = gated && report && gates.table && !work.revision ? taperDeltas(gates.table.parts, glb, report)?.differences ?? [] : [];
+    // Taper differences first (at most four), then thickness: eight in all, as `CheckState.code` keeps them.
+    const code = [...tapers.slice(0, 4), ...thick].filter((entry) => !onPurpose || onPurpose.includes(entry.part)).slice(0, 8);
+    const widths = gated && report ? partWidths(glb, report) ?? undefined : undefined;
     const thickness = measured ? measured.filter((part) => part.plate).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis })) : undefined;
     const content: StoredUserBlock[] = [];
     for (const [position, index] of work.photoPlan.photos.entries()) {
@@ -1418,7 +1434,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       content.push({ type: 'text', text: `Model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: build.build, wait: build.wait, tries: build.tries, view } });
     }
     content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
-      parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
+      parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
     } : null) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
@@ -1660,7 +1676,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         ...(sc3(run) ? {
           gates: { refusals: { ...(work.gates?.refusals ?? {}) }, bypassed: { ...(work.gates?.bypassed ?? {}) }, zooms: work.gates?.zooms.n ?? 0, zoomedPhotos: work.gates?.zooms.photos.length ?? 0 },
           measurements: work.gates?.table ? {
-            scales: work.gates.table.scales.length, profiles: work.gates.table.profiles.length, parts: work.gates.table.parts.map((row) => ({ ...row, photos: [...row.photos] })),
+            scales: work.gates.table.scales.length, profiles: work.gates.table.profiles.length, parts: work.gates.table.parts.map((row) => ({ ...row, photos: [...row.photos], ...(row.widths ? { widths: row.widths.map((reading) => ({ ...reading })) } : {}) })),
             thickness: work.gates.table.thickness.map((row) => ({ ...row })),
           } : null,
           // OC-21: the chosen build's plate-like parts as measured through the model, and the vendor's exact colours with what FINISH set.
@@ -1673,6 +1689,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           symmetric: mirroredParts,
           symmetry: (symmetryDeltas(mirroredParts, read.glb, report)?.results ?? [])
             .map((result) => ({ part: result.part, axis: result.axis, worstMm: result.worstMm, toleranceMm: result.toleranceMm, ok: result.ok })),
+          // OC-23: the table's tapered parts as measured on the chosen build (a first round's table only).
+          tapers: work.gates?.table && !work.revision ? (taperDeltas(work.gates.table.parts, read.glb, report)?.results ?? [])
+            .map((result) => ({ part: result.part, built: result.built, view: result.view, table: [...result.table], build: [...result.build], toleranceMm: result.toleranceMm, ok: result.ok })) : [],
           tierOverride: isPrecisionRevision(work.revision)
             ? { reason: 'GEOMETRY_PRECISION', model: AGENT_ESCALATED_TIER.model, effort: AGENT_ESCALATED_TIER.effort, words: [...(work.revision?.precision ?? [])] } : null,
         } : {}),

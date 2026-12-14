@@ -162,3 +162,101 @@ passed that build. The prompt rule and Opus high target the lobes; the gate catc
 **Not done**
 - The gate checks mirror symmetry, not that alike lobes are equal. Lobe equality is left to the prompt and to Opus high.
 - A product rendered before this change keeps its renders until it is rendered again.
+
+## OC-23: tapers and flares (owner-approved 2026-12-14, `sc-3` in place)
+
+Evidence: the coffee table's apron widens downwards (about 600 → 640 mm; `OC-17-F0-results.md` item 3, `OC-18-model-study.md`
+step 3). Every engine except Fable once built it with vertical sides.
+
+**Why it was lost.**
+- `measure` already required `top_width_mm` and `bottom_width_mm` (`agent-gates.ts`, `parseMeasureInput`). Three things
+  were missing:
+  - `measureDeltas` compared only z0 and height, so widths never met a build.
+  - A row held one top/bottom pair, and `photos` was only counted, never read photo by photo.
+  - Nothing said which way a part tapers, so 640/640 passed for the flared apron.
+- The reviewer got part bounding boxes, which are the same for a flared part and a vertical one.
+
+**1. Table (`measure`, first rounds).**
+- Each part row now requires:
+  - `taper`: outward (wider at its bottom than its top: a flared apron, a plinth), inward (narrower at its bottom: a
+    tapered leg, a tulip pedestal) or none;
+  - `widths`: `{photo, view: front|side, top_mm, bottom_mm}` per photo. At least two photos, one for `single`, at
+    most 8 readings.
+- Checked in code (`agent-taper.ts`, `taperRowErrors`):
+  - `taper` must match the row's top/bottom. Over max(4 mm, 1 % of the wider end) is a taper.
+  - No reading may go the other way. Readings are held loosely, at max(10 mm, 3 %), because photo noise far exceeds 4 mm.
+  - A declared taper must show in at least one reading.
+  - Readings from the same view must agree within max(10 mm, 5 %).
+  - The row's widths must lie within its readings.
+- Each line says how to fix it.
+- A table stored earlier, with no `taper` or `widths`, reads as not declared and is never flagged.
+- Tool JSON stays at or under 8 192 bytes (tested).
+
+**2. Build comparison (`taperDeltas`).**
+- Only rows that declare a taper are compared, so a vertical part is never flagged.
+- For each view whose readings show the taper:
+  - front reads the part's x extent, side reads its y extent;
+  - widths come from horizontal cuts of the build GLB at 20, 35, 50, 65 and 80 % of the part's z band;
+  - a line is fitted per axis and extrapolated to the band's ends. The ends themselves are not cut, because bevels,
+    round-overs and scallops sit there;
+  - an axis whose cuts are off one line by more than max(2 mm, 0.5 %) (a curved or stepped part, a rail with rising
+    scalloped ends) gives no line and no reviewer widths.
+- Which z band:
+  - a part found by its own name uses its own band;
+  - a member of a joined group (the real table's apron inside `top_board`) uses the row's band, clipped to the group.
+- Skipped (no line):
+  - parts of several solids (`components > 1`, e.g. four legs in one part);
+  - builds whose mid width is far from the view's width;
+  - unreadable GLBs.
+- A part is flagged when (bottom − top) differs from the table's by more than max(4 mm, 1 %), whether the taper is
+  missing, reversed or too small. It gives one line and one difference per part.
+- When it is reported:
+  - after each build, as "Must be fixed before finish";
+  - at `check`, joined to the reviewer's answer like OC-21's thickness differences (taper first, at most 4, 8 in all).
+    It then counts for escalation and the verify gate.
+
+**3. Reviewer.**
+- The `sc-3` part-by-part task now says "Judge TAPERS AND FLARES PART BY PART".
+- Each part of one solid lists its built width, top → bottom, along x and y.
+- The code-differences heading now covers tapers too.
+
+**4. Bounds.**
+- New finish gate `taper`, at most 2 refusals.
+- The total stays 8, as for OC-22's symmetry gate.
+- First rounds only: a revision has no table.
+- FINISH records `tapers` (per part and view: table, build, tolerance, ok) and the rows' `taper` and `widths`.
+- `sc-1` and `sc-2` texts are byte-identical. The shared reviewer sentence about tapers is unchanged.
+
+**Tests.**
+- `agent-taper.spec.ts`:
+  - coffee table 600 → 640: vertical build flagged once; flared build passes; half flare flagged;
+  - apron joined into `top_board`;
+  - vertical cabinet not compared;
+  - multi-solid legs skipped;
+  - a plinth with a bevelled foot not flagged; a scalloped rail with rising ends silent;
+  - stored table not flagged;
+  - tulip pedestal (inward): passes; straight or reversed flagged;
+  - every table rule; the texts; the tool-size limit.
+- `photo-model.runner.detailed.spec.ts` (OC-23):
+  - straight build: told after the build, joins the review, refused twice at finish, then bypassed;
+  - flared build passes.
+
+**Real builds (no paid call).**
+- `taperDeltas` and `partWidths` were run on two GLBs from earlier runs, saved in the scratchpad.
+- v2's build (OC-22): `top_board` reads 640 → 640 mm. Under a declared 600 → 640 flare it is flagged.
+- An older sculpt: its `top` reads 600 → 640 and passes.
+
+**Not done, and risks.**
+- Unmeasured flares get no code check: only rows that declare a taper are compared. A table that says `none` and
+  640/640, as most past runs did, is covered only by:
+  - the prompt rule;
+  - the reading rule: a photo's readings may not show a taper that the row denies;
+  - the reviewer's built widths.
+- The stricter table probably means more `measure` refusals. After three, the gate lets the build through with no
+  table, and no table check runs. This is untested without paid runs.
+- Cross-view consistency of a non-square part is not checked, because a front and a side reading measure different axes.
+- A bevel at a part's end changes the fitted slope over the full band. A 5 mm bevel on the 80 mm plinth passes (tested).
+  A deep one may be flagged, because the table's bottom width is then ambiguous.
+- Test baseline: `vitest src/photo-model src/ai` has 12 failures in this environment, not 11. They are the same 12
+  names before and after (`ai.client.stream`, `layout-capture-observer`, `photo-model-admin`, `photo-model-builder`,
+  `runner.frame` ×5, `runner` ×1).

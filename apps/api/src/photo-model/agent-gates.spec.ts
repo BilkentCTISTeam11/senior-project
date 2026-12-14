@@ -11,9 +11,9 @@ const ctx = { photos: [{ width: 1536, height: 2048 }, { width: 1536, height: 204
 const table = (over: Record<string, unknown> = {}) => ({
   scales: [{ photo: 0, known: 'W', px: 800, mm_per_px: 0.8 }, { photo: 1, known: 'H', px: 900, mm_per_px: 0.7 }],
   parts: [
-    { part: 'top', top_width_mm: 640, bottom_width_mm: 620, height_mm: 30, z0_mm: 600, photos: [0, 1] },
-    { part: 'pedestal', top_width_mm: 172, bottom_width_mm: 195, height_mm: 520, z0_mm: 80, photos: [0, 1] },
-    { part: 'plinth', top_width_mm: 212, bottom_width_mm: 260, height_mm: 80, z0_mm: 0, photos: [1], single: true },
+    { part: 'top', top_width_mm: 640, bottom_width_mm: 620, height_mm: 30, z0_mm: 600, photos: [0, 1], taper: 'inward', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 620 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 620 }] },
+    { part: 'pedestal', top_width_mm: 172, bottom_width_mm: 195, height_mm: 520, z0_mm: 80, photos: [0, 1], taper: 'outward', widths: [{ photo: 0, view: 'front', top_mm: 172, bottom_mm: 195 }, { photo: 1, view: 'side', top_mm: 172, bottom_mm: 195 }] },
+    { part: 'plinth', top_width_mm: 212, bottom_width_mm: 260, height_mm: 80, z0_mm: 0, photos: [1], single: true, taper: 'outward', widths: [{ photo: 1, view: 'front', top_mm: 212, bottom_mm: 260 }] },
   ],
   profiles: [{ edge: 'apron', length_mm: 640, photos: [0], points: Array.from({ length: 10 }, (_v, i) => [i * 64, 10 + (i % 3)]) }],
   thickness: [{ part: 'top', kind: 'top', thickness_mm: 25, photo: 0, method: 'edge_on' }],
@@ -26,8 +26,9 @@ describe('OC-20 C3: the measurement table', () => {
   it('accepts a table whose scales add up, whose parts reach 0..H and whose profile covers its edge', () => {
     const read = parseMeasureInput(table(), ctx);
     expect(read.table).not.toBeNull();
-    expect(read.text).toBe('Measurements accepted: 3 parts, 2 scales, 1 profiles, 1 thicknesses (single-photo: plinth). Build to them; every build is compared with this table.');
-    expect(read.table!.parts[2]).toEqual({ part: 'plinth', topMm: 212, bottomMm: 260, heightMm: 80, z0Mm: 0, photos: [1], single: true });
+    expect(read.text).toBe('Measurements accepted: 3 parts, 2 scales, 1 profiles, 1 thicknesses (single-photo: plinth). Build to them; every build is compared with this table. '
+      + 'Tapered (build its sides sloped from its top to its bottom width; every build is checked): top inward, pedestal outward, plinth outward.');
+    expect(read.table!.parts[2]).toEqual({ part: 'plinth', topMm: 212, bottomMm: 260, heightMm: 80, z0Mm: 0, photos: [1], single: true, taper: 'outward', widths: [{ photo: 1, view: 'front', topMm: 212, bottomMm: 260 }] });
     expect(read.table!.profiles).toEqual([{ edge: 'apron', points: 10, photos: [0] }]);
   });
 
@@ -37,13 +38,13 @@ describe('OC-20 C3: the measurement table', () => {
     expect(lines(table({ scales: [{ photo: 0, known: 'W', px: 800, mm_per_px: 0.8 }] }))).toContain('give a scale for every photo you measured in: 1');
     expect(lines(table({ scales: [{ photo: 0, known: 'W', px: 9000, mm_per_px: 640 / 9000 }, { photo: 1, known: 'H', px: 900, mm_per_px: 0.7 }] }))).toContain('more than the photo\'s diagonal');
     // Sonnet's "stretch": the parts do not reach the declared height.
-    const short = table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 420, photos: [0, 1] }, { part: 'base', top_width_mm: 200, bottom_width_mm: 200, height_mm: 420, z0_mm: 0, photos: [0, 1] }] });
+    const short = table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 420, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] }, { part: 'base', top_width_mm: 200, bottom_width_mm: 200, height_mm: 420, z0_mm: 0, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 200, bottom_mm: 200 }, { photo: 1, view: 'side', top_mm: 200, bottom_mm: 200 }] }] });
     expect(lines(short)).toContain('the parts reach z 0..450 mm, the declared height is 0..630 mm. The declared size is correct');
-    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 0, height_mm: 630, z0_mm: 0, photos: [0, 1] }] }))).toContain('top: top_width_mm, bottom_width_mm and height_mm must be above 0');
-    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 630, z0_mm: 0, photos: [0] }] }))).toContain('top: measure it in at least two photos, or say single: true');
-    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 1000, bottom_width_mm: 640, height_mm: 630, z0_mm: 0, photos: [0, 1] }] }))).toContain('a width of 1000 mm is more than the product\'s diagonal of 905.1 mm');
+    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 0, height_mm: 630, z0_mm: 0, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] }] }))).toContain('top: top_width_mm, bottom_width_mm and height_mm must be above 0');
+    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 630, z0_mm: 0, photos: [0], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }] }] }))).toContain('top: measure it in at least two photos, or say single: true');
+    expect(lines(table({ parts: [{ part: 'top', top_width_mm: 1000, bottom_width_mm: 640, height_mm: 630, z0_mm: 0, photos: [0, 1], taper: 'inward', widths: [{ photo: 0, view: 'front', top_mm: 1000, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 1000, bottom_mm: 640 }] }] }))).toContain('a width of 1000 mm is more than the product\'s diagonal of 905.1 mm');
     // A diagonal brace up to the footprint's diagonal passes.
-    expect(parseMeasureInput(table({ parts: [{ part: 'brace', top_width_mm: 900, bottom_width_mm: 900, height_mm: 630, z0_mm: 0, photos: [0, 1] }] }), ctx).table).not.toBeNull();
+    expect(parseMeasureInput(table({ parts: [{ part: 'brace', top_width_mm: 900, bottom_width_mm: 900, height_mm: 630, z0_mm: 0, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 900, bottom_mm: 900 }, { photo: 1, view: 'side', top_mm: 900, bottom_mm: 900 }] }] }), ctx).table).not.toBeNull();
     expect(lines(table({ profiles: [{ edge: 'apron', length_mm: 640, photos: [0], points: [[0, 1], [10, 2]] }] }))).toContain('profile apron: 2 points; trace it with 8 to 200');
     expect(lines(table({ profiles: [{ edge: 'apron', length_mm: 640, photos: [0], points: Array.from({ length: 8 }, (_v, i) => [i * 10, 1]) }] }))).toContain('profile apron: the points cover 70 of its 640 mm');
     expect(lines({ parts: [] })).toBe('Measurements not accepted:\n- measure needs scales and parts (and profiles, which may be empty).');
@@ -52,9 +53,9 @@ describe('OC-20 C3: the measurement table', () => {
 
   it('parts side by side pass: only the highest top and the lowest bottom are held to 0..H', () => {
     const side = table({ parts: [
-      { part: 'left_leg', top_width_mm: 40, bottom_width_mm: 40, height_mm: 600, z0_mm: 0, photos: [0, 1] },
-      { part: 'right_leg', top_width_mm: 40, bottom_width_mm: 40, height_mm: 600, z0_mm: 0, photos: [0, 1] },
-      { part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 600, photos: [0, 1] },
+      { part: 'left_leg', top_width_mm: 40, bottom_width_mm: 40, height_mm: 600, z0_mm: 0, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 40, bottom_mm: 40 }, { photo: 1, view: 'side', top_mm: 40, bottom_mm: 40 }] },
+      { part: 'right_leg', top_width_mm: 40, bottom_width_mm: 40, height_mm: 600, z0_mm: 0, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 40, bottom_mm: 40 }, { photo: 1, view: 'side', top_mm: 40, bottom_mm: 40 }] },
+      { part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 600, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] },
     ] });
     expect(parseMeasureInput(side, ctx).table).not.toBeNull();
   });

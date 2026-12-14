@@ -5,7 +5,8 @@
  * No test framework is imported here.
  */
 type Vec3 = [number, number, number];
-export interface GlbBox { min: Vec3; max: Vec3 }
+/** OC-23: `top` gives the box's top face its own x and y range (a frustum: a flared or tapered part); left out, a box. */
+export interface GlbBox { min: Vec3; max: Vec3; top?: { min: [number, number]; max: [number, number] } }
 export interface GlbPart {
   name: string;
   material: string;
@@ -30,7 +31,8 @@ export function boxesGlb(parts: readonly GlbPart[], materials: readonly GlbMater
     for (const box of part.boxes) {
       const base = positions.length / 3;
       const [x0, y0, z0] = box.min, [x1, y1, z1] = box.max;
-      const corners: Vec3[] = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+      const [u0, v0] = box.top?.min ?? [x0, y0], [u1, v1] = box.top?.max ?? [x1, y1];
+      const corners: Vec3[] = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [u0, v0, z1], [u1, v0, z1], [u1, v1, z1], [u0, v1, z1]];
       // Script mm to glTF metres: x, z up as y, -y as z.
       for (const [x, y, z] of corners) positions.push(x / 1000, z / 1000, -y / 1000);
       for (const face of FACES) indices.push(base + face);

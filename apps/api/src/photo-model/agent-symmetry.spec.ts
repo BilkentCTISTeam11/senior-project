@@ -66,9 +66,9 @@ describe('OC-22: a symmetric profile in the measurement table', () => {
   const base = {
     scales: [{ photo: 0, known: 'W', px: 640, mm_per_px: 1 }, { photo: 1, known: 'W', px: 640, mm_per_px: 1 }],
     parts: [
-      { part: 'top_board', top_width_mm: 640, bottom_width_mm: 640, height_mm: 25, z0_mm: 607, photos: [0, 1] },
-      { part: 'apron', top_width_mm: 640, bottom_width_mm: 640, height_mm: 72, z0_mm: 560, photos: [0, 1] },
-      { part: 'pedestal', top_width_mm: 160, bottom_width_mm: 200, height_mm: 560, z0_mm: 0, photos: [0, 1] },
+      { part: 'top_board', top_width_mm: 640, bottom_width_mm: 640, height_mm: 25, z0_mm: 607, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] },
+      { part: 'apron', top_width_mm: 640, bottom_width_mm: 640, height_mm: 72, z0_mm: 560, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] },
+      { part: 'pedestal', top_width_mm: 160, bottom_width_mm: 200, height_mm: 560, z0_mm: 0, photos: [0, 1], taper: 'outward', widths: [{ photo: 0, view: 'front', top_mm: 160, bottom_mm: 200 }, { photo: 1, view: 'side', top_mm: 160, bottom_mm: 200 }] },
     ],
     thickness: [{ part: 'top_board', kind: 'top', thickness_mm: 25, photo: 0, method: 'hidden' }, { part: 'apron', kind: 'apron', thickness_mm: 47, photo: 0, method: 'hidden' }],
   };

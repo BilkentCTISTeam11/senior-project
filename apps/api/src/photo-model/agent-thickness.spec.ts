@@ -116,8 +116,8 @@ describe('OC-21 A2: thickness rows in the measurement table', () => {
   const table = (thickness: unknown, parts?: unknown[]) => ({
     scales: [{ photo: 0, known: 'W', px: 800, mm_per_px: 0.8 }, { photo: 1, known: 'H', px: 900, mm_per_px: 0.7 }],
     parts: parts ?? [
-      { part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 80, z0_mm: 550, photos: [0, 1] },
-      { part: 'pedestal', top_width_mm: 172, bottom_width_mm: 195, height_mm: 550, z0_mm: 0, photos: [0, 1] },
+      { part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 80, z0_mm: 550, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] },
+      { part: 'pedestal', top_width_mm: 172, bottom_width_mm: 195, height_mm: 550, z0_mm: 0, photos: [0, 1], taper: 'outward', widths: [{ photo: 0, view: 'front', top_mm: 172, bottom_mm: 195 }, { photo: 1, view: 'side', top_mm: 172, bottom_mm: 195 }] },
     ],
     profiles: [],
     thickness,
@@ -139,9 +139,9 @@ describe('OC-21 A2: thickness rows in the measurement table', () => {
     // A hidden edge needs no zoom of it; a row for `top` does not cover a part named `top_apron`.
     expect(parseMeasureInput(table([{ part: 'top', kind: 'top', thickness_mm: 25, photo: 2, method: 'hidden' }]), ctx).table).not.toBeNull();
     const withApron = [
-      { part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 600, photos: [0, 1] },
-      { part: 'top_apron', top_width_mm: 640, bottom_width_mm: 640, height_mm: 60, z0_mm: 540, photos: [0, 1] },
-      { part: 'pedestal', top_width_mm: 172, bottom_width_mm: 195, height_mm: 540, z0_mm: 0, photos: [0, 1] },
+      { part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 30, z0_mm: 600, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] },
+      { part: 'top_apron', top_width_mm: 640, bottom_width_mm: 640, height_mm: 60, z0_mm: 540, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] },
+      { part: 'pedestal', top_width_mm: 172, bottom_width_mm: 195, height_mm: 540, z0_mm: 0, photos: [0, 1], taper: 'outward', widths: [{ photo: 0, view: 'front', top_mm: 172, bottom_mm: 195 }, { photo: 1, view: 'side', top_mm: 172, bottom_mm: 195 }] },
     ];
     expect(parseMeasureInput(table([{ part: 'top', kind: 'top', thickness_mm: 25, photo: 0, method: 'edge_on' }], withApron), ctx).text).toContain('every flat part (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel): top_apron');
     const ok = parseMeasureInput(table([{ part: 'top', kind: 'top', thickness_mm: 25, photo: 0, method: 'edge_on' }, { part: 'apron', kind: 'apron', thickness_mm: 55, photo: 1, method: 'side_view' }].map((row) => ({ ...row, part: row.part === 'apron' ? 'top apron' : row.part }))), ctx);

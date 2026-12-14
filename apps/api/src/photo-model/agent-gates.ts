@@ -11,12 +11,14 @@
  *    stretch guard and the exact-colour check (`agent-thickness.ts`, `agent-colour.ts`);
  *  - OC-21c: the swatch size rule (a region large enough, a texture edge large enough) and the round's close-up photos;
  *  - OC-22: a symmetric profile of `measure` (one half traced, its part named) and the parts a finish names as mirrored;
- *    the mirror check itself is `agent-symmetry.ts`.
+ *    the mirror check itself is `agent-symmetry.ts`;
+ *  - OC-23: each part's taper and its widths read photo by photo (`agent-taper.ts`, which also holds the build to them).
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
+import { isTaper, isWidthView, MAX_WIDTH_READINGS, taperRowErrors, widthReadingsOf, type Taper, type WidthReading } from './agent-taper';
 import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
@@ -28,14 +30,14 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 /** How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed. */
-export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2 };
+export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2, taper: 2 };
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
  * stretch and colour gates (two each), so they do not crowd out the OC-20 gates. Owner-approved 2026-12-14. OC-22's symmetry
- * gate (two) shares the same total: it is not raised.
+ * gate (two) shares the same total: it is not raised; so does OC-23's taper gate (two).
  */
 export const AGENT_GATE_TOTAL_REFUSALS = 8;
 
@@ -50,7 +52,12 @@ export interface GateZooms {
   after: number;
 }
 export interface MeasureScale { photo: number; known: 'W' | 'D' | 'H'; px: number; mmPerPx: number }
-export interface MeasureRow { part: string; topMm: number; bottomMm: number; heightMm: number; z0Mm: number; photos: number[]; single: boolean }
+export interface MeasureRow {
+  part: string; topMm: number; bottomMm: number; heightMm: number; z0Mm: number; photos: number[]; single: boolean;
+  /** OC-23: which way the part goes from its top to its bottom, and its widths read photo by photo (a table stored before OC-23 has neither). */
+  taper?: Taper;
+  widths?: WidthReading[];
+}
 /**
  * A shaped edge of the table. OC-22: `symmetric` (with its `part`): the edge is mirror-symmetric, its points trace one half
  * (from the edge's end, along 0, to its centre, along length/2), and every build's `part` is checked for mirror symmetry.
@@ -114,11 +121,19 @@ export function gateStateOf(value: unknown): GateState {
   return state;
 }
 
+function rowOf(raw: Record<string, unknown>): MeasureRow {
+  const widths = widthReadingsOf(raw.widths);
+  return {
+    part: raw.part as string, topMm: raw.topMm as number, bottomMm: raw.bottomMm as number, heightMm: raw.heightMm as number, z0Mm: raw.z0Mm as number, photos: photoList(raw.photos, MAX_PHOTOS), single: raw.single === true,
+    ...(isTaper(raw.taper) ? { taper: raw.taper } : {}), ...(widths ? { widths } : {}),
+  };
+}
+
 function tableOf(value: Record<string, unknown>): MeasureTable | null {
   const scales = Array.isArray(value.scales) ? value.scales.flatMap((raw) => (isRecord(raw) && int(raw.photo, 0, 63) && (raw.known === 'W' || raw.known === 'D' || raw.known === 'H') && finite(raw.px) && finite(raw.mmPerPx)
     ? [{ photo: raw.photo, known: raw.known, px: raw.px, mmPerPx: raw.mmPerPx } as MeasureScale] : [])).slice(0, 64) : [];
   const parts = Array.isArray(value.parts) ? value.parts.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && [raw.topMm, raw.bottomMm, raw.heightMm, raw.z0Mm].every(finite)
-    ? [{ part: raw.part, topMm: raw.topMm as number, bottomMm: raw.bottomMm as number, heightMm: raw.heightMm as number, z0Mm: raw.z0Mm as number, photos: photoList(raw.photos, MAX_PHOTOS), single: raw.single === true }] : [])).slice(0, 64) : [];
+    ? [rowOf(raw)] : [])).slice(0, 64) : [];
   const profiles = Array.isArray(value.profiles) ? value.profiles.flatMap((raw): MeasureProfile[] => (isRecord(raw) && typeof raw.edge === 'string' && NAME.test(raw.edge) && int(raw.points, 0, 200)
     ? [{ edge: raw.edge, points: raw.points, photos: photoList(raw.photos, MAX_PHOTOS), ...(raw.symmetric === true && typeof raw.part === 'string' && NAME.test(raw.part) ? { symmetric: true as const, part: raw.part } : {}) }] : [])).slice(0, 16) : [];
   const thickness = Array.isArray(value.thickness) ? value.thickness.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && isThicknessKind(raw.kind)
@@ -266,9 +281,21 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || ![raw.top_width_mm, raw.bottom_width_mm, raw.height_mm, raw.z0_mm].every(finite) || !Array.isArray(raw.photos)) {
       return no('each part needs part (its name), top_width_mm, bottom_width_mm, height_mm, z0_mm (numbers) and photos (photo numbers).');
     }
+    // OC-23: which way it tapers, and its top and bottom width read in each photo.
+    if (!isTaper(raw.taper)) return no(`${raw.part}: taper is "outward" (wider at its bottom than at its top), "inward" (narrower at its bottom) or "none".`);
+    if (!Array.isArray(raw.widths) || raw.widths.length > MAX_WIDTH_READINGS) {
+      return no(`${raw.part}: widths is a list of at most ${MAX_WIDTH_READINGS} readings, one per photo: [{photo, view ("front" or "side"), top_mm, bottom_mm}].`);
+    }
+    const widths: WidthReading[] = [];
+    for (const reading of raw.widths) {
+      if (!isRecord(reading) || !int(reading.photo, 0, count - 1) || !isWidthView(reading.view) || !finite(reading.top_mm) || !finite(reading.bottom_mm) || reading.top_mm <= 0 || reading.bottom_mm <= 0) {
+        return no(`${raw.part}: each widths reading needs photo (0 to ${count - 1}), view ("front": the width along W, or "side": along D), top_mm and bottom_mm (numbers above 0).`);
+      }
+      widths.push({ photo: reading.photo, view: reading.view, topMm: reading.top_mm, bottomMm: reading.bottom_mm });
+    }
     parts.push({
       part: raw.part, topMm: raw.top_width_mm as number, bottomMm: raw.bottom_width_mm as number, heightMm: raw.height_mm as number, z0Mm: raw.z0_mm as number,
-      photos: photoList(raw.photos, count), single: raw.single === true,
+      photos: photoList(raw.photos, count), single: raw.single === true, taper: raw.taper, widths,
     });
   }
   const profiles: MeasureProfile[] = [];
@@ -338,7 +365,7 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     }
   }
   const scaled = new Set(scales.map((scale) => scale.photo));
-  const used = [...new Set([...parts.flatMap((part) => part.photos), ...profiles.flatMap((profile) => profile.photos)])].sort((a, b) => a - b);
+  const used = [...new Set([...parts.flatMap((part) => [...part.photos, ...(part.widths ?? []).map((reading) => reading.photo)]), ...profiles.flatMap((profile) => profile.photos)])].sort((a, b) => a - b);
   const unscaled = used.filter((photo) => !scaled.has(photo));
   if (unscaled.length > 0) errors.push(`give a scale for every photo you measured in: ${unscaled.join(', ')}`);
 
@@ -349,6 +376,7 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     if (part.photos.length < 2 && !part.single) errors.push(`${part.part}: measure it in at least two photos, or say single: true if only one photo shows it`);
     if (Math.max(part.topMm, part.bottomMm) > widest + tolerance(widest, 0.02)) errors.push(`${part.part}: a width of ${mm(Math.max(part.topMm, part.bottomMm))} mm is more than the product's diagonal of ${mm(widest)} mm`);
     if (part.z0Mm < -10 || part.z0Mm + part.heightMm > ctx.size.H + tolerance(ctx.size.H, 0.02)) errors.push(`${part.part}: z ${mm(part.z0Mm)}..${mm(part.z0Mm + part.heightMm)} mm is outside 0..${mm(ctx.size.H)} mm`);
+    if (part.topMm > 0 && part.bottomMm > 0 && part.taper && part.widths) errors.push(...taperRowErrors({ ...part, taper: part.taper, widths: part.widths }));
   }
   if (parts.length > 0) {
     const top = Math.max(...parts.map((part) => part.z0Mm + part.heightMm));
@@ -361,12 +389,14 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   }
   if (errors.length > 0) return { table: null, text: `Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}` };
   const single = parts.filter((part) => part.single).map((part) => part.part);
+  const tapered = parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
   const mirrored = [...new Set(profiles.flatMap((profile) => (profile.part ? [profile.part] : [])))];
   return {
     table: { scales, parts, profiles, thickness },
     text: `Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
-      + (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : ''),
+      + (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
+      + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : ''),
   };
 }
 
@@ -394,7 +424,9 @@ export function measureDeltas(table: MeasureTable, report: Pick<PhotoModelSculpt
 /** The table as the reviewer reads it (C7.2). */
 export function tableText(table: MeasureTable): string {
   return [
-    ...table.parts.map((row) => `- ${row.part}: top width ${mm(row.topMm)}, bottom width ${mm(row.bottomMm)}, height ${mm(row.heightMm)}, from z ${mm(row.z0Mm)} mm; photos ${row.photos.join(', ') || 'none'}${row.single ? ' (one photo only)' : ''}`),
+    ...table.parts.map((row) => `- ${row.part}: top width ${mm(row.topMm)}, bottom width ${mm(row.bottomMm)}, height ${mm(row.heightMm)}, from z ${mm(row.z0Mm)} mm; photos ${row.photos.join(', ') || 'none'}${row.single ? ' (one photo only)' : ''}`
+      + (row.taper ? `; taper ${row.taper}` : '')
+      + (row.widths && row.widths.length > 0 ? ` (read: ${row.widths.map((reading) => `photo ${reading.photo} ${reading.view} ${mm(reading.topMm)} -> ${mm(reading.bottomMm)}`).join(', ')})` : '')),
     ...(table.thickness ?? []).map((row) => `- ${row.part} (${row.kind}): ${row.kind === 'apron' ? 'height' : 'thickness'} ${mm(row.thicknessMm)} mm, photo ${row.photo}, ${row.method === 'hidden' ? 'not visible in any photo (a typical value)' : row.method}`),
   ].join('\n');
 }

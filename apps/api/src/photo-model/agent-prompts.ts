@@ -1,7 +1,8 @@
 /**
  * OC-17 part A2 (spec §5.3): the texts of the DETAILED engine's conversation, prompt version `sc-3` (OC-20: the mandatory steps;
  * OC-21 extended `sc-3` in place before any `sc-3` run was enrolled: thickness rows, the perspective and stretch rules, the
- * part-by-part thickness review, exact colours;
+ * part-by-part thickness review, exact colours; OC-22 and OC-23 (owner-approved, in place) the symmetry rules and each part's
+ * taper with its widths read photo by photo, the part-by-part taper review;
  * `sc-2` before them, `sc-1` before the texture fixes; each older version's texts are kept byte for byte)
  * (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`). They are the texts the feasibility run passed with
  * (`docs/tasks/capture/oc17-f0/f0v3.py`: `system_prompt`, `TOOLS`, the reviewer's task), changed only where production
@@ -58,7 +59,10 @@ const MEASURE_TOOL: AiToolDefinition = {
   description: 'Write down your measurements before the first build (the first build is refused without an accepted table; a later table replaces it). '
     + 'scales: for every photo you measured in, a known overall dimension (W, D or H), its length in px in that photo and mm_per_px. '
     + 'parts: every visible part with its top and bottom width (measured separately), height and z0 (its lowest point) in mm, and the photos '
-    + '(at least two, or single: true when only one photo shows it). The parts must reach from z 0 to the declared H. profiles: each shaped edge, '
+    + '(at least two, or single: true when only one photo shows it). Each part\'s taper: outward (wider at its bottom than its top: a flared apron, '
+    + 'a plinth), inward (narrower at its bottom: a tapered leg) or none, and its widths: top_mm and bottom_mm read in each photo (two or more, '
+    + 'straight-on; view front = width along W, side = along D); checked against top/bottom width (over max(4 mm, 1 %) is a taper) and every build. '
+    + 'The parts must reach from z 0 to the declared H. profiles: each shaped edge, '
     + 'its length in mm and 8 to 200 points [along_mm, depth_mm] over its whole length. thickness: every flat part (top board, seat, backrest, shelf, '
     + 'panel, cushion) with its kind, its thickness in mm read edge-on at its own edge, the photo (zoomed for that part) and the method (edge_on, '
     + 'side_view, or hidden when no photo shows that edge); an apron or skirt is its own row of kind apron whose value is its height under the board. '
@@ -79,9 +83,13 @@ const MEASURE_TOOL: AiToolDefinition = {
           type: 'object',
           properties: {
             part: { type: 'string' }, top_width_mm: { type: 'number' }, bottom_width_mm: { type: 'number' }, height_mm: { type: 'number' }, z0_mm: { type: 'number' },
-            photos: { type: 'array', items: { type: 'integer' } }, single: { type: 'boolean' },
+            photos: { type: 'array', items: { type: 'integer' } }, single: { type: 'boolean' }, taper: { type: 'string', enum: ['outward', 'inward', 'none'] },
+            widths: {
+              type: 'array',
+              items: { type: 'object', properties: { photo: { type: 'integer' }, view: { type: 'string', enum: ['front', 'side'] }, top_mm: { type: 'number' }, bottom_mm: { type: 'number' } }, required: ['photo', 'view', 'top_mm', 'bottom_mm'] },
+            },
           },
-          required: ['part', 'top_width_mm', 'bottom_width_mm', 'height_mm', 'z0_mm', 'photos'],
+          required: ['part', 'top_width_mm', 'bottom_width_mm', 'height_mm', 'z0_mm', 'photos', 'taper', 'widths'],
         },
       },
       profiles: {
@@ -237,7 +245,7 @@ Work like a careful draughtsman:
    Write down the measurements (part sizes, profile points as distance-from-corner and height pairs, tapers, flares).${sc3 ? `
    Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).` : ''}${first ? ` Then call measure with the
    table (a scale per photo, every part's top and bottom width, height and z0 in two photos, each shaped edge's profile,
-   each flat part's thickness read edge-on).
+   each flat part's thickness read edge-on, and each part's taper with its top and bottom width read in each photo).
    The first build is refused until the table is accepted and you have zoomed enough regions in at least three photos
    (zooms of earlier turns: you must have seen them).` : ''}
 2. Build with the build tool. Use language "python" to compute outlines from your measured points (if/min/max, loops,
@@ -279,7 +287,12 @@ Modelling rules
   depth; scallops the photos show alike are made from one function with the same width and depth. ${first ? `In measure,
   mark such a profile symmetric with its part and give the half's points.` : `In finish, name such parts in symmetric.`} The
   part of every build is checked for mirror symmetry.` : ''}
-- Curves: 40-200 points. Under about 40 000 triangles.
+${first ? `- Tapers and flares: read every part's width at its top and at its bottom in two straight-on photos (front and side),
+  each against a scale at that part's own depth. A part that widens downwards (an apron flaring out to its bottom edge, a
+  plinth) is taper outward; one that narrows downwards (a tapered leg, a tulip pedestal) inward. Build its sides sloped
+  from the measured top width to the measured bottom width, never vertical at one of them: every build is measured at
+  the top and the bottom of each part.
+` : ''}- Curves: 40-200 points. Under about 40 000 triangles.
 - One build, check or finish per turn${first ? ' (and at most one measure, which may come with a build)' : ''}; any number of zooms.
 ${frame}
 
@@ -414,8 +427,10 @@ export interface ReviewerParts {
   table: string | null;
   /** OC-21 A3: each plate-like part's material thickness measured through the build (mm, the axis); absent when not measured. */
   thickness?: { part: string; mm: number; axis: string }[];
-  /** OC-21 A3: the thickness differences the code found (`thicknessDeltas`), as lines. */
+  /** OC-21 A3: the thickness differences the code found (`thicknessDeltas`), as lines; OC-23: and the taper differences (`taperDeltas`). */
   code?: string[];
+  /** OC-23: each part's width at its top and at its bottom along x and y, measured through the build (parts of one solid). */
+  widths?: { part: string; x: readonly [number, number]; y: readonly [number, number] }[];
 }
 
 export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null): string {
@@ -445,13 +460,20 @@ function reviewerPartsText(input: ReviewerParts): string {
     const found = input.thickness?.find((entry) => entry.part === name);
     return found ? `, material thickness ${mm(found.mm)} (along ${found.axis})` : '';
   };
+  const wide = (name: string) => {
+    const found = input.widths?.find((entry) => entry.part === name);
+    return found ? `, width top -> bottom x ${mm(found.x[0])} -> ${mm(found.x[1])}, y ${mm(found.y[0])} -> ${mm(found.y[1])}` : '';
+  };
   const box = (part: ReviewerParts['parts'][number]) =>
-    `- ${unmark(part.name)} [${part.material === null ? 'no material' : unmark(part.material)}]: x ${mm(part.min[0]!)}..${mm(part.max[0]!)}, y ${mm(part.min[1]!)}..${mm(part.max[1]!)}, z ${mm(part.min[2]!)}..${mm(part.max[2]!)}${thick(part.name)}`;
+    `- ${unmark(part.name)} [${part.material === null ? 'no material' : unmark(part.material)}]: x ${mm(part.min[0]!)}..${mm(part.max[0]!)}, y ${mm(part.min[1]!)}..${mm(part.max[1]!)}, z ${mm(part.min[2]!)}..${mm(part.max[2]!)}${thick(part.name)}${wide(part.name)}`;
   return 'Judge the model PART BY PART: zoom at least one region per part (up to 8) and give a verdict for every part below. '
+    + 'Judge TAPERS AND FLARES PART BY PART: for every part (an apron, a plinth, a pedestal, legs, sides) compare its width at its top and at its '
+    + 'bottom in a straight-on photo with the model\'s (the widths top -> bottom below, measured through the model); a part that widens or narrows '
+    + 'downwards in the photos but has vertical sides in the model, or slopes the other way, differs (say both widths in fix). '
     + 'Also list parts the photos show that the model lacks (missing) and parts the model has that the photos do not show (invented). '
     + `\nThe model's parts, mm (x width, y depth, z up; the front faces -y):\n${input.parts.map(box).join('\n')}`
     + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
-    + (input.code && input.code.length > 0 ? `\nThickness differences measured in code through the model against the builder's table and plausible ranges (they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
+    + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
     + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
     + 'empty lists if it matches.';
@@ -494,6 +516,8 @@ export const GATE_TEXT = {
     `swatch of ${material}: the texture made from it is too small to show the grain: take a larger flat region of the material${closeUpHint(closeUps)}`,
   /** OC-22: parts named as mirrored whose build is not mirror-symmetric (`symmetryDeltas`'s lines). */
   symmetry: (lines: readonly string[]): string => `mirror symmetry:\n  - ${lines.slice(0, 8).join('\n  - ')}`,
+  /** OC-23: parts whose build lacks, reverses or misses the taper the table declares (`taperDeltas`'s lines). */
+  taper: (lines: readonly string[]): string => `tapers and flares:\n  - ${lines.slice(0, 8).join('\n  - ')}`,
   /** OC-21 B: the vendor's exact colours at finish. */
   colour: (lines: readonly string[]): string => `exact colours the vendor gave:\n  - ${lines.slice(0, 4).join('\n  - ')}`,
 } as const;
