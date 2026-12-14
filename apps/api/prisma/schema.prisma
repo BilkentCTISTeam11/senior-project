@@ -81,6 +81,7 @@ model User {
   matchThresholdConfigsApproved RoomMatchThresholdConfig[]  @relation("ThresholdApprover")
   designs                       Design[]
   inquiries                     InquiryThread[]
+  quoteRequests                 ProjectQuoteRequest[]       @relation("ProjectQuoteRequestCreatedBy")
   messages                      Message[]
   interactions                  InteractionEvent[]
   favorites                     Favorite[]
@@ -118,6 +119,8 @@ model User {
   clients               Client[]
   projects              Project[]
   projectShares         ProjectShare[]
+  /// PRO-V1-5: the presentations this user published.
+  projectPresentations  ProjectPresentation[]
 
   @@map("users")
 }
@@ -770,6 +773,7 @@ model VendorProfile {
   locations     StoreLocation[]
   products      Product[]
   inquiries     InquiryThread[]
+  requestEvents VendorRequestEvent[]
   members       VendorMember[]
   imports       VendorImport[]
   modelRequests ModelRequest[]
@@ -2824,8 +2828,10 @@ model Project {
   user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// NO ACTION (checked at the end of the statement): a client in use cannot be deleted, while the account cascade deletes both.
   client Client?        @relation(fields: [clientId, userId], references: [id, userId], onDelete: NoAction)
-  homes  ProjectHome[]
-  shares ProjectShare[]
+  homes         ProjectHome[]
+  shares        ProjectShare[]
+  presentations ProjectPresentation[]
+  quoteRequests ProjectQuoteRequest[]
 
   @@index([userId, updatedAt])
   @@index([clientId])
@@ -2857,12 +2863,68 @@ model ProjectShare {
   expiresAt   DateTime? @map("expires_at")
   revokedAt   DateTime? @map("revoked_at")
 
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User                   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  responses PresentationResponse[]
 
   @@index([projectId])
   @@index([createdById])
   @@map("project_shares")
+}
+
+/// PRO-V1-5: the kind of a client's answer on one presentation item.
+enum PresentationResponseKind {
+  APPROVED
+  CHANGES_REQUESTED
+  COMMENT
+}
+
+/// PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): an immutable published presentation of a project (D1). The snapshot
+/// (`PresentationSnapshotV1`) holds the rooms, items and prices at publish time and the stored render and plan files; it never changes.
+model ProjectPresentation {
+  id             String    @id @default(uuid(7))
+  projectId      String    @map("project_id")
+  /// 1, 2, … per project (unique with the project).
+  version        Int
+  /// The design set it was built from; no foreign key: the snapshot is self-contained and the set may be deleted later.
+  homeDesignId   String    @map("home_design_id")
+  title          String
+  note           String?
+  snapshot       Json
+  createdById    String    @map("created_by_id")
+  publishedAt    DateTime  @default(now()) @map("published_at")
+  /// D8: the newest client response, the designer's last look, and the last e-mail sent about this version.
+  lastResponseAt DateTime? @map("last_response_at")
+  designerSeenAt DateTime? @map("designer_seen_at")
+  notifiedAt     DateTime? @map("notified_at")
+
+  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User                   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  responses PresentationResponse[]
+
+  @@unique([projectId, version])
+  @@index([createdById])
+  @@map("project_presentations")
+}
+
+/// PRO-V1-5 (D7): one append-only answer of the client on one item of one presentation version.
+model PresentationResponse {
+  id             String                   @id @default(uuid(7))
+  presentationId String                   @map("presentation_id")
+  /// The link it came through; null once that link row is gone.
+  shareId        String?                  @map("share_id")
+  itemKey        String                   @map("item_key")
+  kind           PresentationResponseKind
+  body           String?
+  authorName     String?                  @map("author_name")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+
+  presentation ProjectPresentation @relation(fields: [presentationId], references: [id], onDelete: Cascade)
+  share        ProjectShare?       @relation(fields: [shareId], references: [id], onDelete: SetNull)
+
+  @@index([presentationId, itemKey, createdAt])
+  @@index([shareId])
+  @@map("presentation_responses")
 }
 
 // ───────────────────────────── Buildings (P3-8a) ─────────────────────────────
@@ -3109,16 +3171,69 @@ model InquiryThread {
   vendorNote    String?       @map("vendor_note")
   /// A28 "Thread'i kısıtla": nobody can write any more; both sides still read it.
   restrictedAt  DateTime?     @map("restricted_at")
+  /// PRO-V1-6: the sender was a verified professional when the thread was opened (frozen: the label a vendor is billed by
+  /// must not change when the badge later does).
+  professional   Boolean       @default(false)
+  /// PRO-V1-6: the project quote request (one per vendor) this thread was opened by.
+  quoteRequestId String?       @map("quote_request_id")
 
-  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vendor   VendorProfile   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  product  Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
-  messages Message[]
-  reports  MessageReport[]
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor       VendorProfile         @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  product      Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
+  quoteRequest ProjectQuoteRequest?  @relation(fields: [quoteRequestId], references: [id], onDelete: SetNull)
+  messages     Message[]
+  reports      MessageReport[]
+  requestEvents VendorRequestEvent[]
 
   @@index([userId, lastMessageAt])
   @@index([vendorId, lastMessageAt])
+  @@index([quoteRequestId])
   @@map("inquiry_threads")
+}
+
+/// PRO-V1-6: one "teklif iste" click on a project: the design set it was built from, the designer's note and the vendors that
+/// were left out (with why). Each addressed vendor gets its own inquiry thread pointing here.
+model ProjectQuoteRequest {
+  id           String   @id @default(uuid(7))
+  projectId    String   @map("project_id")
+  /// No FK: the set may be deleted later; each thread's message holds its own snapshot.
+  homeDesignId String   @map("home_design_id")
+  createdById  String   @map("created_by_id")
+  note         String?
+  /// [{ vendorName, itemCount, reason }] for the vendors that got no request.
+  skipped      Json     @default("[]")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User            @relation("ProjectQuoteRequestCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  threads   InquiryThread[]
+
+  @@index([projectId, createdAt])
+  @@index([createdById])
+  @@map("project_quote_requests")
+}
+
+enum VendorRequestSource {
+  INQUIRY
+  PROJECT_QUOTE
+}
+
+/// PRO-V1-6: append-only meter of the requests a vendor received (later billing). It keeps no customer id and outlives the
+/// thread (a deleted account removes its threads, not the vendor's count).
+model VendorRequestEvent {
+  id           String              @id @default(uuid(7))
+  vendorId     String              @map("vendor_id")
+  threadId     String?             @map("thread_id")
+  source       VendorRequestSource
+  professional Boolean
+  createdAt    DateTime            @default(now()) @map("created_at")
+
+  vendor VendorProfile  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  thread InquiryThread? @relation(fields: [threadId], references: [id], onDelete: SetNull)
+
+  @@index([vendorId, createdAt])
+  @@index([threadId])
+  @@map("vendor_request_events")
 }
 
 model Message {

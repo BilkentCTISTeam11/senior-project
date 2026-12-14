@@ -5,6 +5,9 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { DesignsService } from '../rooms/designs.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { MessagingService } from './messaging.service';
+import type { ProfessionalService } from '../professional/professional.service';
+
+const professional = { isVerified: vi.fn().mockResolvedValue(false) };
 
 /** S5: a display product (Açık Katalog / ABO) never opens an inquiry or a question, whatever the vendor's editable prefs say. */
 const user = { id: 'user', email: 'unit@example.test', role: 'END_USER' } as AuthUser;
@@ -22,7 +25,7 @@ const messaging = (prisma: object) => {
   const designs = { catalogFor: vi.fn() };
   return {
     mail,
-    service: new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService),
+    service: new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService, professional as unknown as ProfessionalService),
   };
 };
 

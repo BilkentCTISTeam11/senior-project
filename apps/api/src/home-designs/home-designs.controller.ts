@@ -24,7 +24,7 @@ import { ContentsQuery } from '../homes/dto/home.dto';
 import { HomeContentsResponse } from '../homes/dto/home.response';
 import { BadRequestException } from '@nestjs/common';
 import { ApplyHomeDesignDto, CreateHomeDesignDto, HomeDesignCostQuery, RenameHomeDesignDto } from './dto/home-design.dto';
-import { HomeDesignApplyResponse, HomeDesignCostResponse, HomeDesignMemberResponse, HomeDesignResponse } from './dto/home-design.response';
+import { HomeDesignApplyResponse, HomeDesignCostResponse, HomeDesignFurnitureResponse, HomeDesignMemberResponse, HomeDesignResponse } from './dto/home-design.response';
 import { HomeDesignsService } from './home-designs.service';
 
 /**
@@ -155,6 +155,20 @@ export class HomeDesignsController {
     @Headers(SCENE_CAPABILITIES_HEADER.toLowerCase()) capabilities?: string,
   ) {
     return this.sets.apply(user.id, id, dto, parseSceneCapabilities(capabilities));
+  }
+
+  @Get('home-designs/:id/furniture')
+  @ApiOperation({
+    summary: 'The placed products of the set’s member designs, for the furniture layout plan (PRO-V1-3)',
+    description:
+      'Every placed live room of the set’s home that has a member design, all levels: its items with room-frame position, yaw and product size, plus product name, variant and vendor from the same catalogue as the cost sheet. ' +
+      'Position, yaw and skips are those of the contents boxes (door/window products, ceiling items, footprints under 10 cm and items outside the room are left out); surface guests are left out; the size is not clamped to the ceiling. ' +
+      'Items whose product is no longer in the catalogue are counted in `skipped.unknownProduct`. Owner only; a foreign set is 404.',
+  })
+  @ApiOkResponse({ type: HomeDesignFurnitureResponse })
+  @ApiNotFoundResponse({ type: ErrorResponse })
+  furniture(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.sets.furniture(user.id, id);
   }
 
   @Get('home-designs/:id/cost')

@@ -19,6 +19,10 @@ describe('CV2-17 trFold / slugBase', () => {
     ['i\u0307stanbul', 'istanbul'], // decomposed dotted i
     ['I\u0307', 'i'], // decomposed İ
     ['İnci Yapı', 'inci-yapi'],
+    ['Çalışma Odası', 'calisma-odasi'],
+    ['Işıklı Şömine', 'isikli-somine'],
+    ['ÇĞIİÖŞÜ', 'cgiiosu'],
+    ['çğıiöşü', 'cgiiosu'],
   ])('%s → %s', (input, out) => {
     expect(slugBase(input, 80)).toBe(out);
   });

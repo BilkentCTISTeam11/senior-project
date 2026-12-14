@@ -24,6 +24,7 @@ import {
   type SetContentsSpaceRow,
 } from './home-designs.rules';
 import type { AdoptMode, ApplyHomeDesignDto } from './dto/home-design.dto';
+import { buildFurniture, type FurnitureResult } from './home-designs.furniture';
 
 type Tx = Prisma.TransactionClient;
 interface ParsedApply {
@@ -514,6 +515,30 @@ export class HomeDesignsService {
       memberVersion: r.member_version === null ? null : Number(r.member_version),
       memberUpdatedAt: r.member_updated_at,
     }));
+  }
+
+  // ───────────────────────── furniture (PRO-V1-3) ─────────────────────────
+
+  /**
+   * GET /home-designs/:id/furniture: the member designs' placed items of every placed live room of the set's home, for the furniture layout plan.
+   * Rooms are filtered like `cost()` (owner's, live, not a template); the member must be the owner's live design of THIS set. One catalogue load.
+   */
+  async furniture(userId: string, setId: string): Promise<{ homeDesignId: string } & FurnitureResult> {
+    const set = await this.liveSet(this.prisma, userId, setId);
+    const rows = await this.prisma.$queryRaw<{ space_id: string; floor_polygon: unknown; ceiling_height: number; items: unknown }[]>`
+      SELECT s.id AS space_id, r.floor_polygon, r.ceiling_height,
+             CASE WHEN jsonb_typeof(d.scene->'items') = 'array' THEN d.scene->'items' ELSE '[]'::jsonb END AS items
+        FROM home_spaces s
+        JOIN rooms r ON r.id = s.room_id AND r.deleted_at IS NULL AND r.user_id = ${userId} AND NOT r.is_template
+        JOIN designs d ON d.room_id = r.id AND d.home_design_id = ${set.id} AND d.deleted_at IS NULL AND d.user_id = ${userId}
+       WHERE s.home_id = ${set.homeId} AND s.placed
+       ORDER BY s.created_at ASC, s.id ASC`;
+    const productIds = new Set<string>();
+    for (const r of rows) for (const it of Array.isArray(r.items) ? r.items : []) if (typeof (it as { productId?: unknown })?.productId === 'string') productIds.add((it as { productId: string }).productId);
+    // `fixtures` carries each OBJECT product's listed (catalogue) width/depth/height: the plan draws those, not the measured model bounds.
+    const { dims, priced, fixtures } = await this.designs.catalogForProductIds(productIds);
+    const result = buildFurniture(rows.map((r) => ({ spaceId: r.space_id, floorPolygon: r.floor_polygon, ceilingHeight: Number(r.ceiling_height), items: r.items })), dims, priced, fixtures);
+    return { homeDesignId: setId, ...result };
   }
 
   // ───────────────────────── cost (S4) ─────────────────────────

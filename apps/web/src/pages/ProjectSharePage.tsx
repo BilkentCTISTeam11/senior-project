@@ -5,11 +5,12 @@ import { isApiError } from '../api/client';
 import { Alert } from '../components/ui/Alert';
 import { Card, SectionLabel } from '../components/ui/Card';
 import { useReferrerPolicy } from '../lib/useReferrerPolicy';
+import { PublicPresentation } from '../projects/PublicPresentation';
 import { usePublicProject } from '../projects/projects.api';
 
 /**
  * PRO-V1-2 (A9): the client's read-only view of a project, without a session. Names, status and design thumbnails only;
- * never the client's contact data. The full presentation (renders, plan, item list, approvals) is v1-5.
+ * never the client's contact data. PRO-V1-5: the latest presentation (renders, plan, item list, approvals) comes first when there is one.
  */
 export function ProjectSharePage() {
   useReferrerPolicy();
@@ -48,6 +49,7 @@ export function ProjectSharePage() {
               })}
             </p>
           </header>
+          {token && project.data.presentation && <PublicPresentation token={token} presentation={project.data.presentation} />}
           {project.data.homes.length === 0 && <p className="text-sm text-ink-500">{t('projects.public.empty')}</p>}
           {project.data.homes.map((h, i) => (
             <Card key={i} className="p-4">

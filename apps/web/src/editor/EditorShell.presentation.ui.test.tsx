@@ -224,6 +224,32 @@ describe('S1-02: the shell in presentation mode', () => {
     expect(state().presenting).toBe(true);
   });
 
+  it('Ctrl/Cmd+Y redoes in presentation mode, never while typing in an input or in read-only mode', async () => {
+    await render();
+    act(() => void state().enterPresentation());
+    const redo = vi.fn();
+    act(() => useEditorStore.setState({ redo }));
+    expect(key({ key: 'y', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(key({ key: 'y', metaKey: true }).defaultPrevented).toBe(true);
+    expect(redo).toHaveBeenCalledTimes(2);
+    expect(key({ key: 'y' }).defaultPrevented).toBe(false);
+    expect(key({ key: 'y', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(key({ key: 'y', ctrlKey: true, altKey: true }).defaultPrevented).toBe(false);
+    expect(redo).toHaveBeenCalledTimes(2);
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    try {
+      expect(key({ key: 'y', ctrlKey: true }, field).defaultPrevented).toBe(false);
+      expect(key({ key: 'y', metaKey: true }, field).defaultPrevented).toBe(false);
+      expect(redo).toHaveBeenCalledTimes(2);
+    } finally {
+      field.remove();
+    }
+    act(() => useEditorStore.setState({ readOnly: true }));
+    expect(key({ key: 'y', ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(redo).toHaveBeenCalledTimes(2);
+  });
+
   it('the exit button fades after 2 s, stays hit-testable: the first tap reveals, the second leaves', async () => {
     vi.useFakeTimers();
     await render();

@@ -8408,6 +8408,11 @@
     "designRequest": "Design attached #{{number}}",
     "designSubject": "“{{name}}” design",
     "storeSubject": "Store question",
+    "quoteRequest": "Quote request #{{number}}",
+    "professional": "Professional request",
+    "meter": "Requests this month: {{count}}",
+    "meterPro": "{{count}} professional",
+    "meterHint": "Last month {{last}} · total {{total}}",
     "close": "Close",
     "reopen": "Reopen",
     "closedNote": "This conversation is closed; reopen it to reply.",
@@ -8479,7 +8484,8 @@
     "source": {
       "DESIGN": "Design attached",
       "PRODUCT": "Product page",
-      "STORE": "Store page"
+      "STORE": "Store page",
+      "QUOTE": "Quote request"
     },
     "badge": {
       "NEW": "New",
@@ -9662,7 +9668,28 @@
       "dxf": "Download DXF",
       "areaTable": "Area table",
       "csv": "Download CSV",
-      "subtotal": "subtotal"
+      "subtotal": "subtotal",
+      "format": "Format",
+      "formatDxf": "DXF (CAD drawing, one file per level)",
+      "formatPdf": "PDF sheet (to scale, one page per level)",
+      "sheetKind": "Sheet",
+      "sheetFurniture": "Furniture plan",
+      "sheetSurvey": "Survey plan",
+      "paper": "Paper",
+      "scale": "Scale",
+      "project": "Project",
+      "client": "Client",
+      "drawnBy": "Drawn by",
+      "revision": "Revision",
+      "titleHint": "Written in the title block, not saved.",
+      "printHint": "The scale is only right when printed at 100 % / actual size; turn off \"fit to page\" when printing.",
+      "pdf": "Download PDF",
+      "doesNotFit": "{{level}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available).",
+      "doesNotFitBlocks": "{{level}}: the plan fits, but the legend and notes do not fit on this paper.",
+      "fitTryBoth": "Choose 1/100 or A3.",
+      "fitTryA3": "Choose A3.",
+      "fitTry100": "Choose 1/100.",
+      "fitTryDxf": "It does not fit the largest choice either; use DXF."
     },
     "areaNet": "{{area}} m² · net area from scan",
     "renameHome": "Rename home",
@@ -11828,6 +11855,11 @@
         "kept": "Keeps its own finish ({{parts}})",
         "blocked": "Blocked: {{reason}}"
       }
+    },
+    "furniturePlan": {
+      "button": "Furniture plan",
+      "title": "Export the furniture plan",
+      "hint": "The products of this design are drawn from above as their outer box, numbered, with a legend (DXF or PDF sheet)."
     }
   },
   "assistant": {
@@ -12291,6 +12323,119 @@
       "rooms_other": "{{count}} rooms",
       "readOnly": "This page is read-only.",
       "gone": "This link is invalid, expired or revoked."
+    },
+    "quote": {
+      "title": "Request quotes",
+      "hint": "The products in the chosen design set are grouped by seller, and each seller gets one request with the rooms, products, variants and quantities attached.",
+      "noSets": "To request quotes, a home linked to this project needs a design set.",
+      "set": "Design set",
+      "willSend_one": "A request will go to {{count}} seller:",
+      "willSend_other": "Requests will go to {{count}} sellers:",
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} items",
+      "nobody": "No seller can be asked from this set right now.",
+      "professionalNote": "You're a verified professional, so the requests carry the \"Professional request\" label.",
+      "privacy": "Sellers see your name, the room names, their own products, quantities and your note. They don't see the project, client or home name.",
+      "note": "Note to sellers (optional)",
+      "send_one": "Request a quote from {{count}} seller",
+      "send_other": "Request quotes from {{count}} sellers",
+      "sent_one": "Quote request sent to {{count}} seller.",
+      "sent_other": "Quote requests sent to {{count}} sellers.",
+      "sentAt": "Sent {{date}}",
+      "openThread": "Open conversation",
+      "skippedTitle": "Not sent",
+      "status": {
+        "SENT": "Sent",
+        "ANSWERED": "Answered"
+      },
+      "skip": {
+        "INQUIRY_DISABLED": "the seller isn't taking messages",
+        "VENDOR_UNAVAILABLE": "the seller isn't live",
+        "DISPLAY_ONLY": "these products are display only",
+        "NO_QUOTABLE_ITEMS": "no products to quote",
+        "RECENTLY_REQUESTED": "asked from this project in the last 24 hours",
+        "TOO_MANY_VENDORS": "at most 30 sellers at once"
+      },
+      "errors": {
+        "QUOTE_REQUEST_LIMIT": "At most 50 bulk quote requests per project.",
+        "NOTHING_TO_REQUEST": "No seller can be asked from this set right now."
+      },
+      "fields": {
+        "note": "Note"
+      },
+      "card": {
+        "title": "Quote request",
+        "professional": "Professional request",
+        "meta": "{{count}} items · {{designName}}",
+        "qty": "{{quantity}} {{unit}}",
+        "unit": {
+          "PIECE": "pcs",
+          "M2": "m²",
+          "LITRE": "L"
+        },
+        "noteLabel": "Note"
+      }
+    },
+    "presentation": {
+      "title": "Presentation",
+      "hint": "Publish a frozen version of a design set on the client's link: renders, the furniture plan, and the product and cost list room by room. The client can approve each product, ask for a change or comment.",
+      "noSets": "A presentation needs a design set in a home linked to this project.",
+      "set": "Design set",
+      "titleLabel": "Presentation title",
+      "note": "Note to the client (optional)",
+      "renders": "Renders (JPEG, PNG or WebP; up to 12 files of 10 MB)",
+      "rendersHint_one": "{{count}} file chosen",
+      "rendersHint_other": "{{count}} files chosen",
+      "withPlan": "Add the furniture plan (an A3 sheet per level)",
+      "planSkipped": "These levels fit neither A3 at 1/50 nor 1/100, so their plan was left out: {{levels}}",
+      "badRender": "{{name}} can't be added: it must be JPEG, PNG or WebP and at most 10 MB.",
+      "tooManyRenders": "You can add up to {{count}} renders.",
+      "titleRequired": "Give the presentation a title.",
+      "publish": "Publish presentation",
+      "published": "Version {{version}} is published. The client's link now shows it.",
+      "versionTitle": "Version {{version}} · {{title}}",
+      "newAnswers": "New answers",
+      "counts": "{{approved}} approved · {{changes}} change requests · {{comments}} comments",
+      "open": "Open",
+      "close": "Close",
+      "renderAlt": "Render {{n}}",
+      "planAlt": "Furniture plan of {{level}}",
+      "planCaption": "Furniture plan · {{level}}",
+      "openPlan": "Open full size",
+      "itemMeta": "{{vendor}} · {{quantity}} {{unit}} × {{price}}",
+      "unit": {
+        "PIECE": "pcs",
+        "M2": "m²",
+        "LITRE": "litres"
+      },
+      "status": {
+        "APPROVED": "Approved",
+        "CHANGES_REQUESTED": "Change requested"
+      },
+      "client": "Client",
+      "quoteOnly": "Priced by quote: {{items}}",
+      "total": "Total: {{total}}",
+      "publicMeta": "Version {{version}} · {{place}} · {{date}}",
+      "publicHint": "You can approve each product, ask for a change or write a comment. Your designer gets your answers.",
+      "yourName": "Your name (optional)",
+      "approve": "Approve",
+      "requestChange": "Ask for a change",
+      "comment": "Comment",
+      "approveItem": "Approve {{name}}",
+      "requestChangeItem": "Ask for a change to {{name}}",
+      "commentItem": "Comment on {{name}}",
+      "commentLabel": "Your comment",
+      "changeLabel": "What should change? (optional)",
+      "send": "Send",
+      "superseded": "Your designer published a new version. The page now shows it; you can answer there.",
+      "errors": {
+        "PRESENTATION_LIMIT": "A project can have up to 20 published versions.",
+        "INVALID_IMAGE": "A render couldn't be read. Choose a JPEG, PNG or WebP file.",
+        "INVALID_PLAN": "The furniture plan file wasn't accepted.",
+        "PRESENTATION_SUPERSEDED": "Your designer published a new version.",
+        "RESPONSE_LIMIT": "This version can't take more answers.",
+        "FEATURE_NOT_IN_PLAN": "Client presentations are part of Pro."
+      }
     }
   }
 }

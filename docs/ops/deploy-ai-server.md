@@ -215,6 +215,10 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
 
+**Release record (R-001)**: after every deploy run `infra/release-inventory.sh --reviewed <last reviewed commit>` and
+keep its output with the release: running revision of each service, migration state, settings (secrets only as set or
+empty) and the gap from the reviewed commit. See [release-record.md](release-record.md).
+
 **Capture budgets (OC-10a part 5, from the release that carries commit `4dfe6906` on)**:
 
 - The default of `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` moved from 5 to 20 (owner decision, 2026-11-14). Check

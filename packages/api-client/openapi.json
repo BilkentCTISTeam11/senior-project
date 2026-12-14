@@ -11728,6 +11728,126 @@
         ],
         "type": "object"
       },
+      "HomeDesignFurnitureItemResponse": {
+        "properties": {
+          "d": {
+            "description": "Depth (local z), metres",
+            "type": "number"
+          },
+          "h": {
+            "description": "Height, metres",
+            "type": "number"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Product name as the cost sheet names it",
+            "type": "string"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "r": {
+            "description": "Yaw about +Y, radians (a WALL item faces into the room); the model’s front is +Z",
+            "type": "number"
+          },
+          "spaceId": {
+            "description": "The item’s home space (room)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "variantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "variantName": {
+            "description": "null without a variant or when the variant is no longer in the catalogue",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendorName": {
+            "description": "Vendor company name; null for a configurable template",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "w": {
+            "description": "Width (local x), metres, the product size (not clamped to the ceiling)",
+            "type": "number"
+          },
+          "x": {
+            "description": "Footprint centre x, room frame, metres",
+            "type": "number"
+          },
+          "y": {
+            "description": "Bottom, metres above the room floor",
+            "type": "number"
+          },
+          "z": {
+            "description": "Footprint centre z, room frame, metres",
+            "type": "number"
+          }
+        },
+        "required": [
+          "spaceId",
+          "itemId",
+          "productId",
+          "variantId",
+          "name",
+          "variantName",
+          "vendorName",
+          "x",
+          "y",
+          "z",
+          "w",
+          "d",
+          "h",
+          "r"
+        ],
+        "type": "object"
+      },
+      "HomeDesignFurnitureResponse": {
+        "properties": {
+          "homeDesignId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HomeDesignFurnitureItemResponse"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "$ref": "#/components/schemas/HomeDesignFurnitureSkippedResponse"
+          }
+        },
+        "required": [
+          "homeDesignId",
+          "items",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "HomeDesignFurnitureSkippedResponse": {
+        "properties": {
+          "unknownProduct": {
+            "description": "Items whose product is no longer in the catalogue (not drawn)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "unknownProduct"
+        ],
+        "type": "object"
+      },
       "HomeDesignKeptResponse": {
         "properties": {
           "baseboardOverrides": {
@@ -12870,6 +12990,9 @@
           "number": {
             "type": "number"
           },
+          "professionalRequest": {
+            "type": "boolean"
+          },
           "routedAt": {
             "format": "date-time",
             "type": [
@@ -12881,7 +13004,8 @@
             "enum": [
               "DESIGN",
               "PRODUCT",
-              "STORE"
+              "STORE",
+              "QUOTE"
             ],
             "type": "string"
           },
@@ -13083,6 +13207,10 @@
               }
             ]
           },
+          "professionalRequest": {
+            "description": "PRO-V1-6: professional request label, frozen at opening",
+            "type": "boolean"
+          },
           "routedAt": {
             "format": "date-time",
             "type": [
@@ -13094,7 +13222,8 @@
             "enum": [
               "DESIGN",
               "PRODUCT",
-              "STORE"
+              "STORE",
+              "QUOTE"
             ],
             "type": "string"
           },
@@ -13155,6 +13284,20 @@
             "type": "number"
           },
           "priority": {
+            "type": "number"
+          },
+          "requestsLastMonth": {
+            "type": "number"
+          },
+          "requestsThisMonth": {
+            "description": "PRO-V1-6: new inquiry threads this calendar month (Europe/Istanbul)",
+            "type": "number"
+          },
+          "requestsThisMonthProfessional": {
+            "description": "PRO-V1-6: of those, with the professional label",
+            "type": "number"
+          },
+          "requestsTotal": {
             "type": "number"
           },
           "routed": {
@@ -14570,6 +14713,17 @@
           },
           "mine": {
             "type": "boolean"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteSnapshotResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PRO-V1-6: a project quote request item list"
           },
           "readAt": {
             "format": "date-time",
@@ -18981,6 +19135,431 @@
         ],
         "type": "object"
       },
+      "PresentationCommentResponse": {
+        "properties": {
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "APPROVED",
+              "CHANGES_REQUESTED",
+              "COMMENT"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "body",
+          "authorName",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "PresentationCountsResponse": {
+        "properties": {
+          "approved": {
+            "description": "Items whose latest status is APPROVED",
+            "type": "number"
+          },
+          "changesRequested": {
+            "description": "Items whose latest status is CHANGES_REQUESTED",
+            "type": "number"
+          },
+          "comments": {
+            "description": "Answers with text",
+            "type": "number"
+          }
+        },
+        "required": [
+          "approved",
+          "changesRequested",
+          "comments"
+        ],
+        "type": "object"
+      },
+      "PresentationDetailResponse": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PresentationCountsResponse"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "homeName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "lastResponseAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationPlanResponse"
+            },
+            "type": "array"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "renders": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationRenderResponse"
+            },
+            "type": "array"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationRoomResponse"
+            },
+            "type": "array"
+          },
+          "setName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unseen": {
+            "description": "An answer came after the designer last opened this version",
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "title",
+          "note",
+          "homeName",
+          "setName",
+          "itemCount",
+          "publishedAt",
+          "lastResponseAt",
+          "unseen",
+          "counts",
+          "currency",
+          "total",
+          "renders",
+          "plans",
+          "rooms"
+        ],
+        "type": "object"
+      },
+      "PresentationItemFeedbackResponse": {
+        "properties": {
+          "comments": {
+            "description": "Answers with text, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/PresentationCommentResponse"
+            },
+            "type": "array"
+          },
+          "itemKey": {
+            "type": "string"
+          },
+          "status": {
+            "description": "The latest approval or change request",
+            "enum": [
+              "APPROVED",
+              "CHANGES_REQUESTED",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "itemKey",
+          "status",
+          "statusAt",
+          "comments"
+        ],
+        "type": "object"
+      },
+      "PresentationItemResponse": {
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationCommentResponse"
+            },
+            "type": "array"
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "Stable within the version; the client answers with it",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "product",
+              "surface"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "APPROVED",
+              "CHANGES_REQUESTED",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statusAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "PIECE",
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendorName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "name",
+          "variantName",
+          "vendorName",
+          "imageUrl",
+          "quantity",
+          "unit",
+          "unitPrice",
+          "total",
+          "status",
+          "statusAt",
+          "comments"
+        ],
+        "type": "object"
+      },
+      "PresentationPlanResponse": {
+        "properties": {
+          "level": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "url"
+        ],
+        "type": "object"
+      },
+      "PresentationRenderResponse": {
+        "properties": {
+          "height": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "url",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "PresentationRespondDto": {
+        "properties": {
+          "authorName": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "body": {
+            "description": "Required for COMMENT",
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "itemKey": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "APPROVED",
+              "CHANGES_REQUESTED",
+              "COMMENT"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "itemKey",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "PresentationRoomResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationItemResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quoteOnly": {
+            "description": "Configured modules and run lines: priced by quote only",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "total",
+          "items",
+          "quoteOnly"
+        ],
+        "type": "object"
+      },
+      "PresentationSummaryResponse": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PresentationCountsResponse"
+          },
+          "homeName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "lastResponseAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "setName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unseen": {
+            "description": "An answer came after the designer last opened this version",
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "title",
+          "note",
+          "homeName",
+          "setName",
+          "itemCount",
+          "publishedAt",
+          "lastResponseAt",
+          "unseen",
+          "counts"
+        ],
+        "type": "object"
+      },
       "PreviewDto": {
         "properties": {
           "limits": {
@@ -20828,6 +21407,10 @@
               "null"
             ]
           },
+          "presentationUnseen": {
+            "description": "PRO-V1-5: a client answered a presentation after the designer last opened it",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "ACTIVE",
@@ -20849,6 +21432,7 @@
           "note",
           "client",
           "homeCount",
+          "presentationUnseen",
           "createdAt",
           "updatedAt",
           "homes"
@@ -21019,6 +21603,10 @@
               "null"
             ]
           },
+          "presentationUnseen": {
+            "description": "PRO-V1-5: a client answered a presentation after the designer last opened it",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "ACTIVE",
@@ -21040,6 +21628,7 @@
           "note",
           "client",
           "homeCount",
+          "presentationUnseen",
           "createdAt",
           "updatedAt"
         ],
@@ -21206,6 +21795,70 @@
         ],
         "type": "object"
       },
+      "PublicPresentationResponse": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "homeName": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationPlanResponse"
+            },
+            "type": "array"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "renders": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationRenderResponse"
+            },
+            "type": "array"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/PresentationRoomResponse"
+            },
+            "type": "array"
+          },
+          "setName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "title",
+          "note",
+          "homeName",
+          "setName",
+          "publishedAt",
+          "currency",
+          "total",
+          "renders",
+          "plans",
+          "rooms"
+        ],
+        "type": "object"
+      },
       "PublicProjectDesignResponse": {
         "properties": {
           "name": {
@@ -21294,6 +21947,17 @@
           "name": {
             "type": "string"
           },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicPresentationResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PRO-V1-5: the latest presentation, or null"
+          },
           "status": {
             "enum": [
               "ACTIVE",
@@ -21313,7 +21977,8 @@
           "status",
           "designerName",
           "updatedAt",
-          "homes"
+          "homes",
+          "presentation"
         ],
         "type": "object"
       },
@@ -21447,6 +22112,34 @@
         ],
         "type": "object"
       },
+      "PublishPresentationBodyDoc": {
+        "properties": {
+          "meta": {
+            "description": "JSON of PublishPresentationMetaDoc",
+            "type": "string"
+          },
+          "plans": {
+            "description": "SVG plan sheets, at most 8 files of 2 MB",
+            "items": {
+              "format": "binary",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "renders": {
+            "description": "JPEG, PNG or WebP, at most 12 files of 10 MB",
+            "items": {
+              "format": "binary",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "type": "object"
+      },
       "PutLabelsDto": {
         "properties": {
           "capturedId": {
@@ -21529,6 +22222,350 @@
         "required": [
           "used",
           "limit"
+        ],
+        "type": "object"
+      },
+      "QuoteItemResponse": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "product",
+              "surface"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "PIECE",
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "kind",
+          "name",
+          "variantName",
+          "quantity",
+          "unit",
+          "unitPrice",
+          "total"
+        ],
+        "type": "object"
+      },
+      "QuotePreviewResponse": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "professional": {
+            "description": "The requests would carry the professional label",
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedVendorResponse"
+            },
+            "type": "array"
+          },
+          "vendors": {
+            "description": "One request each",
+            "items": {
+              "$ref": "#/components/schemas/QuotePreviewVendorResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "professional",
+          "currency",
+          "vendors",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "QuotePreviewVendorResponse": {
+        "properties": {
+          "itemCount": {
+            "type": "number"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteRoomResponse"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "vendorName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorName",
+          "itemCount",
+          "total",
+          "rooms"
+        ],
+        "type": "object"
+      },
+      "QuoteRequestResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedVendorResponse"
+            },
+            "type": "array"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteThreadResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "note",
+          "threads",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "QuoteRoomResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteItemResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ],
+        "type": "object"
+      },
+      "QuoteSnapshotItemResponse": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "product",
+              "surface"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "PIECE",
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "kind",
+          "name",
+          "variantName",
+          "quantity",
+          "unit",
+          "unitPrice",
+          "total"
+        ],
+        "type": "object"
+      },
+      "QuoteSnapshotResponse": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "designName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "projectQuote"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "professional": {
+            "type": "boolean"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteSnapshotRoomResponse"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "v": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "v",
+          "designName",
+          "capturedAt",
+          "currency",
+          "professional",
+          "itemCount",
+          "total",
+          "rooms",
+          "note"
+        ],
+        "type": "object"
+      },
+      "QuoteSnapshotRoomResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteSnapshotItemResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ],
+        "type": "object"
+      },
+      "QuoteThreadResponse": {
+        "properties": {
+          "answeredAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "number": {
+            "type": "number"
+          },
+          "professional": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "SENT",
+              "ANSWERED"
+            ],
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "vendorName": {
+            "type": "string"
+          },
+          "vendorSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "number",
+          "vendorName",
+          "vendorSlug",
+          "itemCount",
+          "total",
+          "currency",
+          "professional",
+          "status",
+          "answeredAt"
         ],
         "type": "object"
       },
@@ -23094,6 +24131,27 @@
         ],
         "type": "object"
       },
+      "SendQuoteRequestDto": {
+        "properties": {
+          "homeDesignId": {
+            "description": "A design set of a home linked to the project",
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "description": "Added to every vendor message",
+            "maxLength": 1000,
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "homeDesignId"
+        ],
+        "type": "object"
+      },
       "SessionListResponse": {
         "properties": {
           "sessions": {
@@ -23333,6 +24391,33 @@
           "trackingNumber",
           "shippedAt",
           "photos"
+        ],
+        "type": "object"
+      },
+      "SkippedVendorResponse": {
+        "properties": {
+          "itemCount": {
+            "type": "number"
+          },
+          "reason": {
+            "enum": [
+              "INQUIRY_DISABLED",
+              "VENDOR_UNAVAILABLE",
+              "DISPLAY_ONLY",
+              "NO_QUOTABLE_ITEMS",
+              "RECENTLY_REQUESTED",
+              "TOO_MANY_VENDORS"
+            ],
+            "type": "string"
+          },
+          "vendorName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorName",
+          "itemCount",
+          "reason"
         ],
         "type": "object"
       },
@@ -24125,6 +25210,14 @@
                 "type": "null"
               }
             ]
+          },
+          "professionalRequest": {
+            "description": "PRO-V1-6: sent by a verified professional (frozen at opening)",
+            "type": "boolean"
+          },
+          "quoteRequest": {
+            "description": "PRO-V1-6: opened by a project quote request",
+            "type": "boolean"
           },
           "restricted": {
             "description": "A28: the team restricted the conversation; it stays readable, nobody can write.",
@@ -41029,6 +42122,53 @@
         ]
       }
     },
+    "/api/v1/home-designs/{id}/furniture": {
+      "get": {
+        "description": "Every placed live room of the set’s home that has a member design, all levels: its items with room-frame position, yaw and product size, plus product name, variant and vendor from the same catalogue as the cost sheet. Position, yaw and skips are those of the contents boxes (door/window products, ceiling items, footprints under 10 cm and items outside the room are left out); surface guests are left out; the size is not clamped to the ceiling. Items whose product is no longer in the catalogue are counted in `skipped.unknownProduct`. Owner only; a foreign set is 404.",
+        "operationId": "HomeDesignsController_furniture_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeDesignFurnitureResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The placed products of the set’s member designs, for the furniture layout plan (PRO-V1-3)",
+        "tags": [
+          "home-designs"
+        ]
+      }
+    },
     "/api/v1/home-designs/{id}/members/{roomId}": {
       "put": {
         "description": "Answers the room’s live member design of the set, creating an empty one when there is none (what \"Tasarla\" calls before opening `/editor/<designId>`). Adds no quota unit. The room must be a live room of the set’s home, else 404. Two racing calls give one member.",
@@ -44094,6 +45234,428 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/presentations": {
+      "get": {
+        "operationId": "PresentationsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PresentationSummaryResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Published versions, newest first, with the client’s answer counts and the unseen mark",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "PresentationsController_publish_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishPresentationBodyDoc"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresentationDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "FEATURE_NOT_IN_PLAN (action presentation.publish)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "Unknown project, or a set that is not a live set of a home linked to it"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Publish a frozen presentation of one design set of a linked home: renders, plan sheets, rooms and items (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 20: 409 PRESENTATION_LIMIT)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/presentations/{version}": {
+      "get": {
+        "operationId": "PresentationsController_get_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresentationDetailResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One version with every item’s status and comments",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/presentations/{version}/seen": {
+      "post": {
+        "operationId": "PresentationsController_seen_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark the client’s answers on this version as seen",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/quote-requests": {
+      "get": {
+        "operationId": "QuoteRequestsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuoteRequestResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The project's quote requests, newest first, with each vendor's sent / answered status",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "QuoteRequestsController_send_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendQuoteRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteRequestResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOTHING_TO_REQUEST or QUOTE_REQUEST_LIMIT"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send one quote request (inquiry thread) to every vendor of the design set",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/quote-requests/preview": {
+      "get": {
+        "operationId": "QuoteRequestsController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "homeDesignId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotePreviewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Which vendors a quote request for this design set would reach (changes nothing)",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/projects/{id}/shares": {
       "get": {
         "operationId": "ProjectsController_listShares_v1",
@@ -44258,6 +45820,67 @@
           }
         },
         "summary": "The client’s read-only project view without a session; invalid, revoked or expired links return 404",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/public/project-shares/{token}/responses": {
+      "post": {
+        "operationId": "PresentationsController_respond_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresentationRespondDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresentationItemFeedbackResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "PRESENTATION_SUPERSEDED, RESPONSE_LIMIT"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "The client approves, asks for a change or comments on one item of the latest presentation (no session; 404 for a dead link)",
         "tags": [
           "projects"
         ]
