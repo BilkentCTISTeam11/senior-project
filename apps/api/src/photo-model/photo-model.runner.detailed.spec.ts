@@ -5,8 +5,9 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
 import { parsePhotoModelAgentKey, photoModelSculptOutputKey } from '@keyif/jobs/photo-model';
 import sharp from 'sharp';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { AiError } from '../ai/ai.errors';
+import { Logger } from '@nestjs/common';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { AiError, AiRequestInvalidError } from '../ai/ai.errors';
 import type { AiConverseMessage, AiConverseRequest, AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
 import { boxesGlb } from './__fixtures__/oc21-glb';
@@ -621,6 +622,20 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
     expect(await passing.tick()).toEqual(['waiting-worker']);
     expect(passing.store.versions[0]!.input.buildReport).toMatchObject({ forced: code });
     expect(passing.pause.claimsPausedUntil).toBe(0);
+  });
+
+  it('OC-21b: a request the client refused before sending it is logged with its reason (field and code, no content)', async () => {
+    const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const t = setup([new AiRequestInvalidError('tools:too_big')]);
+      expect(await t.tick()).toEqual(['failed']);
+      expect(t.store.failureCode).toBe('AI_REQUEST_INVALID');
+      expect(errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('refused the agent request'))).toEqual([
+        expect.stringMatching(/refused the agent request of run .+ before sending it: tools:too_big\.$/),
+      ]);
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it('a refused request of the reviewer: the check says "review unavailable; continue", no pause', async () => {

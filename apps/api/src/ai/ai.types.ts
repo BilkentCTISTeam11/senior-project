@@ -252,7 +252,8 @@ export const AI_CONVERSE_LIMITS = {
   maxImages: 64,
   /** Cache breakpoints on message blocks. With the automatic one on the system prompt: three in a request. */
   maxMessageBreakpoints: 2,
-  maxTools: 4,
+  /** OC-21b: five since `sc-3` (zoom, build, check, finish and, in a first round, measure). */
+  maxTools: 5,
   /** The tool definitions as JSON, in bytes. */
   maxToolsJsonBytes: 8192,
   /** The request as JSON with every image's `data` emptied, in bytes: scripts travel inside `tool_use` inputs. */
@@ -308,7 +309,7 @@ export interface AiConverseRequest {
   vendorId: string;
   operationId: string;
   systemPrefix: string;
-  /** 1 to 4 tools; with the system prompt they are the cached head of every call of the conversation. */
+  /** 1 to 5 tools (`AI_CONVERSE_LIMITS.maxTools`); with the system prompt they are the cached head of every call of the conversation. */
   tools: readonly AiToolDefinition[];
   /** Starts and ends with a user message. */
   messages: readonly AiConverseMessage[];

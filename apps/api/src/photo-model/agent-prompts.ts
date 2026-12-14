@@ -108,7 +108,7 @@ const MEASURE_TOOL: AiToolDefinition = {
 };
 
 /**
- * The agent's four tools. `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
+ * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  */
 export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false): AiToolDefinition[] {

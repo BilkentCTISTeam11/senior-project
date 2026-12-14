@@ -6,7 +6,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { NO_JSON_OBJECT_ISSUE, parseFailureIssues } from './ai-parse-diagnostics';
 import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced } from './ai-pricing';
-import { AiError, AiInvalidOutputError, AiRefusalError, AiTruncatedError } from './ai.errors';
+import { AiError, AiInvalidOutputError, AiRefusalError, AiRequestInvalidError, AiTruncatedError } from './ai.errors';
 import {
   AI_CAPTURE_BUILD_FEATURES, AI_CAPTURE_FEATURES, AI_CAPTURE_IMAGE_DATA_CHARS, AI_LEASE_SCOPES, AI_TOKEN_CAPS, isCaptureBuildFeature, isCaptureFeature,
   leaseTtlSecondsOf, modelForFeature,
@@ -678,13 +678,14 @@ export class AiClient {
    * no `thinking`, no `tool_choice`, no fallback model.
    */
   async converse(request: AiConverseRequest): Promise<AiConverseResult> {
-    const input = parseConverseRequest(request);
-    if (!input) throw new AiError('AI_REQUEST_INVALID');
+    const parsed = parseConverseRequest(request);
+    if ('reason' in parsed) throw new AiRequestInvalidError(parsed.reason);
+    const input = parsed.input;
     // The one-hour cache TTL is part of the request's shape but has no price yet: refused before anything is reserved.
-    if (!AI_CONVERSE_PRICED_CACHE_TTLS.includes(input.cacheTtl)) throw new AiError('AI_REQUEST_INVALID');
+    if (!AI_CONVERSE_PRICED_CACHE_TTLS.includes(input.cacheTtl)) throw new AiRequestInvalidError('cacheTtl:unpriced');
     const scopeTtlSeconds = leaseTtlSecondsOf('build', this.config.ai.leaseTtlSeconds);
     const leaseTtlMs = request.lease?.ttlMs ?? scopeTtlSeconds * 1000;
-    if (!(input.timeoutMs <= leaseTtlMs - LEASE_MARGIN_MS)) throw new AiError('AI_REQUEST_INVALID');
+    if (!(input.timeoutMs <= leaseTtlMs - LEASE_MARGIN_MS)) throw new AiRequestInvalidError('timeoutMs:past_lease');
     const size = converseRequestSize(input);
     if (size.jsonBytes > AI_CONVERSE_LIMITS.maxRequestJsonBytes || size.imageDataChars > MAX_IMAGE_DATA_CHARS) throw new AiError('AI_INPUT_TOO_LARGE');
     // As `generate`: off while a capture ceiling or the build ceiling is 0, before the key, the lease or any SDK request.
@@ -700,7 +701,7 @@ export class AiClient {
     const endAt = Date.now() + input.timeoutMs;
 
     const subject = `vendor:${input.vendorId}:build`;
-    if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
+    if (request.lease && request.lease.subject !== subject) throw new AiRequestInvalidError('lease:subject');
     const ownLease = request.lease ? undefined : await this.leases.acquire(subject, { ttlSeconds: AI_LEASE_SCOPES.build.ttlSeconds });
     const reserve = { amount: 0n, build: true };
     try {
@@ -894,40 +895,53 @@ type ConverseInput = Omit<z.infer<typeof converseEnvelopeSchema>, 'cacheTtl'> & 
   feature: AiConverseFeature; cacheTtl: AiConverseCacheTtl; messages: readonly AiConverseMessage[];
 };
 
+/** One path segment of a refusal reason: an index, or a key of the request's own shape; anything else (a caller's key) is `?`. */
+const reasonSegment = (segment: PropertyKey): string => (typeof segment === 'number' ? String(segment) : typeof segment === 'string' && /^[A-Za-z_]{1,32}$/.test(segment) ? segment : '?');
+/** `field.path:code` of a zod failure's first issue: the path and zod's issue code only, never a value or a message. */
+function zodReason(prefix: string, error: z.ZodError): string {
+  const issue = error.issues[0];
+  const path = [prefix, ...(issue?.path ?? []).map(reasonSegment)].filter((part) => part !== '').join('.');
+  return `${path || 'request'}:${issue?.code ?? 'invalid'}`;
+}
+
 /**
- * Reads a `converse` request, or `undefined` when it is not one. The envelope and every user block go through zod (strict:
- * an unknown key refuses the request). Assistant blocks are only LOOKED at (`isProviderBlock`), and the request's own
- * objects are kept, so they reach the provider exactly as the caller stored them. Also here: the conversation starts and
- * ends with a user message, at most 64 images (those inside tool results included) and at most two cache marks. A user id
- * is refused: a converse call is a vendor's.
+ * Reads a `converse` request: its input, or the reason it is not one (`field.path:code`, no value, no text, no image: what a
+ * log may carry, OC-21b). The envelope and every user block go through zod (strict: an unknown key refuses the request).
+ * Assistant blocks are only LOOKED at (`isProviderBlock`), and the request's own objects are kept, so they reach the
+ * provider exactly as the caller stored them. Also here: the conversation starts and ends with a user message, at most 64
+ * images (those inside tool results included) and at most two cache marks. A user id is refused: a converse call is a vendor's.
  */
-function parseConverseRequest(request: AiConverseRequest | null | undefined): ConverseInput | undefined {
-  if (!isPlainObject(request) || 'userId' in request || 'schema' in request || 'parse' in request) return undefined;
+function parseConverseRequest(request: AiConverseRequest | null | undefined): { input: ConverseInput } | { reason: string } {
+  if (!isPlainObject(request)) return { reason: 'request:not_object' };
+  for (const name of ['userId', 'schema', 'parse'] as const) if (name in request) return { reason: `${name}:not_converse` };
   const { messages, lease: _lease, signal: _signal, ...rest } = request as unknown as Record<string, unknown>;
   const envelope = converseEnvelopeSchema.strict().safeParse(rest);
-  if (!envelope.success) return undefined;
-  if (!Array.isArray(messages) || messages.length < 1 || messages.length > AI_CONVERSE_LIMITS.maxMessages) return undefined;
+  if (!envelope.success) return { reason: zodReason('', envelope.error) };
+  if (!Array.isArray(messages) || messages.length < 1 || messages.length > AI_CONVERSE_LIMITS.maxMessages) return { reason: 'messages:count' };
   let images = 0;
   let breakpoints = 0;
-  for (const message of messages as unknown[]) {
-    if (!isPlainObject(message) || Object.keys(message).some((name) => name !== 'role' && name !== 'content')) return undefined;
+  for (const [index, message] of (messages as unknown[]).entries()) {
+    if (!isPlainObject(message) || Object.keys(message).some((name) => name !== 'role' && name !== 'content')) return { reason: `messages.${index}:shape` };
     if (message.role === 'assistant') {
       const blocks = message.content;
-      if (!Array.isArray(blocks) || blocks.length < 1 || blocks.length > AI_CONVERSE_LIMITS.maxBlocks || !blocks.every(isProviderBlock)) return undefined;
+      if (!Array.isArray(blocks) || blocks.length < 1 || blocks.length > AI_CONVERSE_LIMITS.maxBlocks) return { reason: `messages.${index}.content:count` };
+      const bad = blocks.findIndex((block) => !isProviderBlock(block));
+      if (bad >= 0) return { reason: `messages.${index}.content.${bad}:provider_block` };
     } else if (message.role === 'user') {
       const blocks = converseUserBlocksSchema.safeParse(message.content);
-      if (!blocks.success) return undefined;
+      if (!blocks.success) return { reason: zodReason(`messages.${index}.content`, blocks.error) };
       for (const block of blocks.data) {
         if (block.cache) breakpoints += 1;
         if (block.type === 'image') images += 1;
         else if (block.type === 'tool_result') images += block.content.filter((inner) => inner.type === 'image').length;
       }
-    } else return undefined;
+    } else return { reason: `messages.${index}.role:invalid` };
   }
   const typed = messages as AiConverseMessage[];
-  if (typed.at(0)?.role !== 'user' || typed.at(-1)?.role !== 'user') return undefined;
-  if (images > AI_CONVERSE_LIMITS.maxImages || breakpoints > AI_CONVERSE_LIMITS.maxMessageBreakpoints) return undefined;
-  return { ...envelope.data, cacheTtl: envelope.data.cacheTtl ?? '5m', messages: typed };
+  if (typed.at(0)?.role !== 'user' || typed.at(-1)?.role !== 'user') return { reason: 'messages:ends' };
+  if (images > AI_CONVERSE_LIMITS.maxImages) return { reason: 'messages.images:too_big' };
+  if (breakpoints > AI_CONVERSE_LIMITS.maxMessageBreakpoints) return { reason: 'messages.breakpoints:too_big' };
+  return { input: { ...envelope.data, cacheTtl: envelope.data.cacheTtl ?? '5m', messages: typed } };
 }
 
 /**

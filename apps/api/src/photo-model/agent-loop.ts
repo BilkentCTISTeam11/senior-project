@@ -43,7 +43,7 @@ import {
 import { missingPhotoSlots } from '@keyif/scene-schema';
 import type { AiClient, CaptureCeilingsCrossed } from '../ai/ai.client';
 import type { AiLease } from '../ai/ai-lease.service';
-import { AiError } from '../ai/ai.errors';
+import { AiError, AiRequestInvalidError } from '../ai/ai.errors';
 import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature, type AiConverseFeature, type AiConverseMessage, type AiConverseResult, type AiToolDefinition } from '../ai/ai.types';
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
@@ -1453,6 +1453,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         this.host.log.error(`Photo model: a review call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
         return this.host.retryOrFail(run, 'INTERNAL');
       }
+      this.logRefusal(run, 'reviewer', error);
       if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
       if (effect.kind === 'WAIT_BUDGET') return this.waitForBudget(run, 'capture-review', tier.maxTokens);
@@ -1701,6 +1702,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       this.host.log.error(`Photo model: a call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
       return this.host.retryOrFail(run, 'INTERNAL');
     }
+    this.logRefusal(run, 'agent', error);
     // An abort this process caused by stopping never fails a round; the client booked the call at its worst case.
     if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
     const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
@@ -1730,6 +1732,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       case 'FAIL_ROUND':
         return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
     }
+  }
+
+  /** OC-21b: a request the client refused before sending it is logged with the reason (a field path and a code, no content). */
+  private logRefusal(run: ClaimedRun, role: CallEntry['role'], error: AiError): void {
+    if (error instanceof AiRequestInvalidError) this.host.log.error(`Photo model: the client refused the ${role} request of run ${run.id} before sending it: ${error.reason}.`);
   }
 
   private callEntry(role: CallEntry['role'], tier: AgentTier, result: AiConverseResult, tools: string[]): CallEntry {

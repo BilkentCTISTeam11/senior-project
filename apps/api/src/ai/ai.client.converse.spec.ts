@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import type { AppConfigService } from '../config/app-config.service';
 import { AGENT_REVISION_SOURCE_MAX_BYTES } from '../photo-model/agent-loop';
-import { agentTools, revisionOpeningTexts } from '../photo-model/agent-prompts';
-import { AGENT_REVISE_CAPS } from '../photo-model/agent-tier';
+import { colourDemandsOf, colourDemandsText } from '../photo-model/agent-colour';
+import { agentOpeningText, agentSystemPrompt, agentTools, REVIEWER_SYSTEM, reviewerTools, revisionOpeningTexts } from '../photo-model/agent-prompts';
+import { AGENT_REVISE_CAPS, AGENT_TIERS, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
+import { resolveMessages, type StoredMessage, type StoredUserBlock } from '../photo-model/agent-transcript';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
 import { AiClient, converseRequestSize } from './ai.client';
-import type { AiError } from './ai.errors';
+import { AiRequestInvalidError, type AiError } from './ai.errors';
 import { aiCostMicroUsd } from './ai-pricing';
 import {
   AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
@@ -301,7 +303,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       ['effort above high', { effort: 'xhigh' }],
       ['more than 16 000 output tokens', { maxTokens: AI_CONVERSE_LIMITS.maxTokens + 1 }],
       ['no tools', { tools: [] }],
-      ['five tools', { tools: [...TOOLS, { ...TOOLS[0]!, name: 'extra' }] }],
+      ['six tools', { tools: [...TOOLS, { ...TOOLS[0]!, name: 'extra' }, { ...TOOLS[0]!, name: 'more' }] }],
       ['a tool name outside ^[a-z_]{1,32}$', { tools: [{ ...TOOLS[0]!, name: 'Zoom-1' }] }],
       ['two tools of one name', { tools: [TOOLS[0]!, TOOLS[0]!] }],
       ['a tool schema that is not an object schema', { tools: [{ ...TOOLS[0]!, input_schema: { type: 'string' } }] }],
@@ -338,7 +340,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       nothingSent();
     });
 
-    it('at the limits it is taken: 120 messages, 64 images (tool results included), two message breakpoints, four tools, 16 000 tokens, 395 s', async () => {
+    it('at the limits it is taken: 120 messages, 64 images (tool results included), two message breakpoints, five tools, 16 000 tokens, 395 s', async () => {
       const messages: AiConverseMessage[] = [{ role: 'user', content: [...Array.from({ length: 59 }, () => jpeg()), jpeg({ cache: true })] }];
       while (messages.length < 119) {
         messages.push({ role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${messages.length}`, name: 'zoom', input: { photo: 0 } }] });
@@ -346,7 +348,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       }
       messages.push({ role: 'user', content: [result('toolu_last', { content: [png(), png(), png(), png()], cache: true })] });
       expect(messages).toHaveLength(120);
-      await expect(client.converse(converse({ messages, maxTokens: AI_CONVERSE_LIMITS.maxTokens, timeoutMs: 395_000 }))).resolves.toMatchObject({ stopReason: 'tool_use' });
+      await expect(client.converse(converse({ tools: [...TOOLS, { ...TOOLS[0]!, name: 'extra' }], messages, maxTokens: AI_CONVERSE_LIMITS.maxTokens, timeoutMs: 395_000 }))).resolves.toMatchObject({ stopReason: 'tool_use' });
       expect(JSON.stringify(sent().messages).match(/"type":"image"/g)).toHaveLength(64);
     });
 
@@ -561,6 +563,78 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       mock.final.mockRejectedValue(new mock.errors.APIError(503));
       record.mockRejectedValue(new Error('db down'));
       await expect(settle(client.converse(converse()))).resolves.toBe('AI_UNAVAILABLE');
+    });
+  });
+
+  describe('OC-21b: sc-3 requests as the loop makes them (run c33a603e: five tools were refused before sending)', () => {
+    // The run's product (oc-test sehpa, 640 x 640 x 630 mm), its hint and a set of six photos.
+    const product = { name: 'oc-test sehpa', category: 'Sehpa', width: 0.64, depth: 0.64, height: 0.63 };
+    const hint = 'Tabla parlak ceviz kaplama; orta ayak ve kaide şampanya altını #CDB696';
+    const sizes = Array.from({ length: 6 }, () => ({ width: 1536, height: 2048 }));
+    const colours = colourDemandsOf([{ text: product.name, source: 'product' }, { text: product.category, source: 'product' }, { text: hint, source: 'hint' }]);
+    const overviews = (): StoredUserBlock[] => sizes.flatMap((_size, i): StoredUserBlock[] => [{ type: 'text', text: `Photo ${i}:` }, { type: 'image', ref: { kind: 'photo', i }, ...(i === sizes.length - 1 ? { fixed: true as const } : {}) }]);
+    const resolve = (stored: StoredMessage[]) => resolveMessages(stored, async (ref) => (ref.kind === 'preview' ? png() : jpeg()));
+    // What `PhotoModelAgentLoop.converse` passes: the tier's model, effort, maxTokens and timeout; the loop's own tools and system prompt.
+    const request = (tier: AgentTier, revision: boolean, messages: AiConverseMessage[], checks: number): AiConverseRequest => ({
+      feature: 'capture-build', vendorId: V1, leaseScope: 'build', operationId: 'pm-c33a603e', systemPrefix: agentSystemPrompt('S'.repeat(2000), sizes, 1024, true, true, revision),
+      tools: agentTools(checks, revision, true, true), messages, effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, model: tier.model,
+    });
+    const firstOpening = (): StoredMessage => ({ role: 'user', content: [...overviews(), { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }] });
+
+    it.each<AgentTierName>(['MODERATE', 'COMPLEX'])('a first round of %s: the opening, then the call after a measure and a build, are sent with the five tools', async (name) => {
+      const tier = effectiveTier({ tier: name })!;
+      const tools = agentTools(tier.checks, false, true, true);
+      expect(tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish', 'measure']);
+      expect(colours.length).toBeGreaterThan(0);
+      const opening = await resolve([firstOpening()]);
+      await client.converse(request(tier, false, opening.messages, tier.checks));
+      expect(sent()).toMatchObject({ model: tier.model, max_tokens: tier.maxTokens, tools });
+      expect(sent().messages[0]!.content.at(-1)!.text).toContain(hint);
+      // The second call: the agent's measure and build answered, the moving breakpoint on the newest block.
+      const stored: StoredMessage[] = [
+        firstOpening(),
+        { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 'c2ln' }, { type: 'tool_use', id: 'toolu_m1', name: 'measure', input: { scales: [], parts: [], profiles: [], thickness: [] } },
+          { type: 'tool_use', id: 'toolu_b1', name: 'build', input: { language: 'forma', code: 'units("mm")\n' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_m1', content: [{ type: 'text', text: 'Table accepted.' }] },
+          { type: 'tool_result', tool_use_id: 'toolu_b1', content: [{ type: 'text', text: 'forma: ok' }, { type: 'image', ref: { kind: 'preview', build: 1, wait: 'w', tries: 1, view: 'front' } }] }] },
+      ];
+      vi.clearAllMocks();
+      await client.converse(request(tier, false, (await resolve(stored)).messages, tier.checks));
+      expect(mock.stream).toHaveBeenCalledOnce();
+    });
+
+    it.each<AgentTierName>(['MODERATE', 'COMPLEX'])('a revision round of %s (no measure: four tools) is sent, and its reviewer (the reviewer tier) too', async (name) => {
+      const tier = effectiveTier({ tier: name, revision: {} })!;
+      expect(tier.checks).toBe(AGENT_REVISE_CAPS.checks);
+      const texts = revisionOpeningTexts({
+        product, baseN: 1, previousSize: null, previews: true, language: 'python', source: 'print("units(\\"mm\\")")', parts: [{ name: 'top', material: 'walnut', min: [-320, -320, 600], max: [320, 320, 630] }],
+        summary: 'A round table.', swatches: [], evidence: [], request: 'Tabla daha ince olmalı.', sc2: true, hint, colours: colourDemandsText(colours),
+      });
+      const opening = await resolve([{ role: 'user', content: [...overviews(), { type: 'text', text: 'Current model render front:' }, { type: 'image', ref: { kind: 'preview', build: 1, wait: 'w', tries: 1, view: 'front', round: 'r0' } }, ...texts.map((text) => ({ type: 'text' as const, text }))] }]);
+      const sendRequest = request(tier, true, opening.messages, tier.checks);
+      expect(sendRequest.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
+      await client.converse(sendRequest);
+      expect(mock.stream).toHaveBeenCalledOnce();
+      vi.clearAllMocks();
+      const reviewer = reviewerTierOf(AGENT_TIERS[name]);
+      mock.final.mockResolvedValue(toolAnswer({ content: [{ type: 'tool_use', id: 'toolu_z1', name: 'zoom', input: { photo: 0, x0: 0, y0: 0, x1: 10, y1: 10 } }] }));
+      await client.converse({ ...converse({ feature: 'capture-review', systemPrefix: REVIEWER_SYSTEM, tools: reviewerTools(true), messages: opening.messages }),
+        effort: reviewer.effort, maxTokens: reviewer.maxTokens, timeoutMs: reviewer.timeoutMs, model: reviewer.model });
+      expect(sent()).toMatchObject({ model: reviewer.model, output_config: { effort: reviewer.effort } });
+    });
+
+    it('a refused request says why (a field path and a code), never a value, a text or an image', async () => {
+      const refused = async (over: Partial<AiConverseRequest>) => {
+        const error = await client.converse(converse(over)).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(AiRequestInvalidError);
+        return (error as AiRequestInvalidError).reason;
+      };
+      const tools = [...TOOLS, { ...TOOLS[0]!, name: 'extra' }, { ...TOOLS[0]!, name: 'secret_tool' }];
+      expect(await refused({ tools })).toBe('tools:too_big');
+      expect(await refused({ messages: [{ role: 'user', content: [{ type: 'text', text: '' }] }] })).toBe('messages.0.content.0.text:too_small');
+      expect(await refused({ timeoutMs: 395_001 })).toBe('timeoutMs:past_lease');
+      expect(await refused({ messages: [{ role: 'user', content: [{ ...text('IMAGE-SECRET-BYTES'), extra: 'SECRET' } as never] }] })).not.toMatch(/SECRET|IMAGE/);
+      nothingSent();
     });
   });
 
