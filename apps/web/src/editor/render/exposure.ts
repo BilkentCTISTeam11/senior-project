@@ -281,24 +281,23 @@ export function keyGridPixel(grid: KeySampleGrid, col: number, row: number): { x
 }
 
 export type KeySource = 'shell' | 'hits';
+/** The sample sets the night key tries, in order (S3 / S4): shell without glossy, shell with glossy, every diffuse hit. */
+export type KeySampleSet = 'shell' | 'shell-glossy' | 'hits';
+export const KEY_SAMPLE_SETS: readonly KeySampleSet[] = ['shell', 'shell-glossy', 'hits'];
 
 /**
- * The samples a key source reads (S3 / S4): `shell` = room-facing shell samples without the glossy ones, or with them when too
- * few remain; `hits` = every opaque diffuse hit (shell and furniture). Fewer than `MIN_KEY_SAMPLES`: empty.
+ * The samples of one set: `shell` = room-facing shell samples without the glossy ones; `shell-glossy` = every shell sample;
+ * `hits` = every diffuse hit (shell and furniture). Fewer than `MIN_KEY_SAMPLES`: empty. Whether glossy shell samples are
+ * needed is decided after the occlusion drop (`pictureExposure` tries `shell-glossy` when `shell` keeps too few in
+ * `shellKeyLux`).
  */
-export function keySampleIndices(samples: KeySamples, source: KeySource): Uint32Array {
-  const pick = (test: (flags: number) => boolean): Uint32Array => {
-    const out: number[] = [];
-    for (let i = 0; i < samples.count; i++) if (test(samples.flags[i]!)) out.push(i);
-    return Uint32Array.from(out);
-  };
+export function keySampleIndices(samples: KeySamples, set: KeySampleSet): Uint32Array {
   const diffuse = (f: number) => (f & KEY_SAMPLE_GLOSSY) === 0;
   const shell = (f: number) => (f & KEY_SAMPLE_SHELL) !== 0;
-  const chosen =
-    source === 'shell'
-      ? ((s) => (s.length >= MIN_KEY_SAMPLES ? s : pick(shell)))(pick((f) => shell(f) && diffuse(f)))
-      : pick(diffuse);
-  return chosen.length >= MIN_KEY_SAMPLES ? chosen : new Uint32Array(0);
+  const test = set === 'shell' ? (f: number) => shell(f) && diffuse(f) : set === 'shell-glossy' ? shell : diffuse;
+  const out: number[] = [];
+  for (let i = 0; i < samples.count; i++) if (test(samples.flags[i]!)) out.push(i);
+  return out.length >= MIN_KEY_SAMPLES ? Uint32Array.from(out) : new Uint32Array(0);
 }
 
 /** The weights of the chosen samples, each capped at `KEY_WEIGHT_CAP` × their median (S5); non-finite or negative → 0. */
@@ -428,8 +427,8 @@ export interface ExposureInfo {
 }
 
 /**
- * The base exposure of one picture (S7-07c B2 / S4). Day: `autoExposure` (unchanged). Night: the first source that measures a key —
- * shell samples, then every diffuse hit — gives `min(MAX_AUTO_GAIN, 0.18 · nightShare(E_key) / L̄)`; otherwise the picture
+ * The base exposure of one picture (S7-07c B2 / S4). Day: `autoExposure` (unchanged). Night: the first sample set that measures a
+ * key after the occlusion drop — shell without glossy, shell with glossy, every diffuse hit (`KEY_SAMPLE_SETS`) — gives `min(MAX_AUTO_GAIN, 0.18 · nightShare(E_key) / L̄)`; otherwise the picture
  * estimate `auto · nightShare(π · L̄_image / KEY_IMAGE_ALBEDO)`; a black picture keeps `auto` (1) with share 1 and says so.
  * `image` is the stored (sanitised, firefly-clamped) picture `autoExposure` reads; `samples` null = none were cast.
  */
@@ -437,9 +436,13 @@ export function pictureExposure(image: HdrImage, night: boolean, samples: KeySam
   const auto = autoExposure(image);
   if (!night) return { mode: 'day', source: 'image', exposure: auto, share: 1, samples: 0, keyLux: null, shellLuminance: null };
   if (samples) {
-    for (const source of ['shell', 'hits'] as const) {
-      const index = keySampleIndices(samples, source);
-      if (index.length === 0) continue;
+    let previous = -1;
+    for (const set of KEY_SAMPLE_SETS) {
+      const index = keySampleIndices(samples, set);
+      // `shell-glossy` without any glossy shell sample is the same set as `shell`: not measured twice.
+      if (index.length === 0 || (set === 'shell-glossy' && index.length === previous)) continue;
+      if (set !== 'hits') previous = index.length;
+      const source: KeySource = set === 'hits' ? 'hits' : 'shell';
       const key = shellKeyLux(image, samples, index);
       const share = key ? nightShare(key.keyLux) : null;
       if (!key || share === null) continue;

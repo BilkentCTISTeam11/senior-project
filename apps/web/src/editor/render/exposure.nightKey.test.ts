@@ -180,12 +180,27 @@ describe('S7-07c key sources (S3 / S4)', () => {
     ];
     return { count: f.length, rays: f.length, pixel: new Uint32Array(f.length), albedo: new Float32Array(f.length * 3), weight: new Float32Array(f.length).fill(1), flags: Uint8Array.from(f) };
   };
-  it('shell drops the glossy samples, unless fewer than 32 would remain; hits are every diffuse sample', () => {
+  it('the sets: shell without glossy, shell with glossy, every diffuse hit; empty under 32', () => {
     expect(keySampleIndices(flagged(40, 10, 5), 'shell')).toHaveLength(40);
-    expect(keySampleIndices(flagged(20, 20, 5), 'shell')).toHaveLength(40);
-    expect(keySampleIndices(flagged(10, 10, 5), 'shell')).toHaveLength(0);
+    expect(keySampleIndices(flagged(20, 20, 5), 'shell')).toHaveLength(0);
+    expect(keySampleIndices(flagged(20, 20, 5), 'shell-glossy')).toHaveLength(40);
+    expect(keySampleIndices(flagged(10, 10, 5), 'shell-glossy')).toHaveLength(0);
     expect(keySampleIndices(flagged(10, 10, 30, 9), 'hits')).toHaveLength(40);
     expect(keySampleIndices(flagged(5, 0, 10, 50), 'hits')).toHaveLength(0);
+  });
+
+  it('the glossy relaxation is decided after the occlusion drop: 40 diffuse shell samples of which 10 occluded use the glossy ones too, not the furniture', () => {
+    const specs: Spec[] = [
+      ...uniform(30, { L: radiance(40) }),
+      ...uniform(10, { L: radiance(0.01) }), // occluded: dropped by the 1 % floor
+      ...uniform(20, { L: radiance(60), flags: KEY_SAMPLE_SHELL | KEY_SAMPLE_GLOSSY }),
+      ...uniform(40, { L: radiance(400), flags: 0 }), // furniture, much brighter: must not be used
+    ];
+    const { image, samples } = field(specs);
+    const info = pictureExposure(image, true, samples);
+    expect(info.source).toBe('shell');
+    expect(info.samples).toBe(50);
+    expect(info.keyLux).toBeCloseTo(Math.exp((30 * Math.log(40) + 20 * Math.log(60)) / 50), 2);
   });
 });
 

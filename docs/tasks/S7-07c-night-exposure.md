@@ -280,12 +280,15 @@ already at 1 above about 16, so the visible highlight behaviour stays as S7-07a 
 | No lit fixture (moon only) | Black lightmap, `adaptation = 0` (unchanged) | Day's e on black texels: black (unchanged) | Moonlit room, `E_key` ≈ 0.01–0.05 lx > black level → share 0.15: dim, not black (D5) |
 | Nothing emits at all | Same | Same | Black image; auto 1, share 1: black (unchanged) |
 | `E_key` NaN / ∞ / ≤ 1e-6 | `nightShare` → null → black path (`k = 1`, `adaptation = 0`) | Falls back to day e | Share 1 |
-| Too few shell samples (< 32) | — | — | Share 1, dev warning (D4) |
+| Too few shell samples (< 32) | — | — | ~~Share 1, dev warning (D4)~~ Superseded by §11 S4: all diffuse hits, then the picture estimate `auto × share` (§13) |
 | Non-finite sample L or albedo | — | — | Sample dropped (L) / albedo treated as 0.75, then `max(ρ, 0.08)` |
 | Manifest night `adaptation` > 1.6 or garbage | — | Clamped to 1.6 / null → day e | — |
 | Old v2 bake (made before this change) | Night texels at `2·share_old` | Shows the old law (no break) | — |
 
 ## 8. Question 6 — tests
+
+Superseded in part by §11: the Render items below (share 1 on few samples, image-normalised night) follow S4 / B2. The tests
+actually written are listed in §12 and §13.
 
 Unit (vitest, GPU-free):
 - `exposure.test.ts`:
@@ -321,8 +324,10 @@ Manual (owner, after deploy; WebGPU cannot run in this container):
 2. Night walkthrough vs night Render at EV 0, same view. Walls' mean sRGB within ±20. The dim room clearly darker than
    day; the bright room brighter than day.
 3. Turn lamps off one by one, re-render: the picture darkens step by step (it did not before).
-4. Record `exposureInfo()` (dev console) and `manifest.night.keyIrradiance` for both rooms. The two keys should agree within
-   about ±30 %.
+4. Record the Render night exposure and `manifest.night.keyIrradiance` for both rooms. The two keys should agree within
+   about ±30 %. On the deployed site, open the browser console while the Render view is open and run
+   `__renodaRender.exposureInfo()`. Each final picture also logs one line starting with
+   `[renoda render] exposure (dev aid)`, giving mode, source, share, keyLux (E_key), shellLuminance (L̄_shell) and samples.
 5. `tools/lightmap-stats` on the night shell: clipped share about the same as the day shell's (layout C).
 6. Lamp shades still read near white at night in both views.
 
@@ -448,7 +453,7 @@ overlays, tests, docs; ~1–1.5 days). Part B (Render: key samples, tracer hook,
 **Owner answer (2026-12-14), D5:** with every lamp off at night the baked walkthrough stays black (no moon-only night bake);
 Render applies the law literally (dim moonlit room at share 0.15). The two views differ only in this case, by decision.
 
-## 13. Part B implementation notes (2026-12-14, working tree, not yet reviewed)
+## 13. Part B implementation notes (2026-12-14; committed 980cddb8, review fixes follow in the working tree)
 
 - `render/exposure.ts` (pure, GPU-free):
   - Key grid: `KEY_GRID_LONG` / `KEY_GRID_SHORT` give 64 × 36, swapped for a portrait picture. `keySampleGrid` and
@@ -456,9 +461,12 @@ Render applies the law literally (dim moonlit room at share 0.15). The two views
   - Shared guards with the bake: `MIN_KEY_SAMPLES` = 32, `KEY_ALBEDO_FLOOR` = 0.08, `KEY_OCCLUDED_SHARE` = 0.01,
     `KEY_FALLBACK_ALBEDO` = 0.75. A test asserts they and `LOG_DELTA` / `BLACK_LEVEL` equal the bake's constants.
   - `KEY_WEIGHT_CAP` = 8 and `cappedKeyWeights`: each weight is capped at 8 × the median of the samples in use (S5).
-  - `keySampleIndices` (S3 / S4):
-    - `shell` = shell samples without the glossy ones, or with them when fewer than 32 remain;
+  - `keySampleIndices` and `KEY_SAMPLE_SETS` (S3 / S4), tried in this order:
+    - `shell` = shell samples without the glossy ones;
+    - `shell-glossy` = every shell sample;
     - `hits` = every diffuse hit.
+    The glossy relaxation is decided after the occlusion drop (review): `shell-glossy` is used when `shell` keeps fewer
+    than 32.
   - `shellKeyLux` returns E_key and L̄_shell:
     - L is a 3 × 3 box mean of the stored picture (sanitised, firefly-clamped for previews);
     - `E = π·L/max(ρ, 0.08)` per channel, then luminance;
@@ -466,12 +474,16 @@ Render applies the law literally (dim moonlit room at share 0.15). The two views
     - null below 32 kept samples or for a black key.
   - `pictureExposure`:
     - day = `autoExposure`, unchanged;
-    - night = `min(MAX_AUTO_GAIN, 0.18 · nightShare(E_key) / L̄)` from `shell`, else from `hits`;
+    - night = `min(MAX_AUTO_GAIN, 0.18 · nightShare(E_key) / L̄)` from the first set that measures a key;
     - else the picture estimate `auto · nightShare(π · L̄_image / KEY_IMAGE_ALBEDO)`, with `KEY_IMAGE_ALBEDO` = 0.5;
     - a black picture keeps share 1 with source `black`.
   - `ExposureInfo` reports mode, source, base exposure, share, sample count, E_key and L̄_shell.
 - `render/renderKeySamples.ts` (`castKeySamples`) is pure three:
-  - First hit over every visible mesh, with a box pre-test per mesh.
+  - First hit over every visible mesh, with a box pre-test per mesh. The bounds are recomputed each time, because a copied box
+    may be stale.
+  - Instanced meshes (storage fills): bounded over their instances and cast with three's own `InstancedMesh.raycast`, per
+    instance. Skinned meshes: no box pre-test, three's own raycast. Neither goes through the injected BVH raycast (review:
+    it ignored instance matrices, so books in front of a wall gave wall samples).
   - A transmissive or emitting first hit drops the sample. A hidden shell surface or any non-receiver occludes and gives no
     sample.
   - Kept: room shell receivers, flagged `KEY_SAMPLE_SHELL`, and item receivers. `KEY_SAMPLE_GLOSSY` marks metalness > 0.5,
@@ -495,9 +507,18 @@ Render applies the law literally (dim moonlit room at share 0.15). The two views
   toggle plays no part (S7). `RenderView` passes it to `startRender`.
 - Measured: jsdom, plain three raycast, the live-kit room at 1280 × 720 → 2 304 rays, 2 174 samples, about 66 ms. The tracer's
   BVH path should be faster; it is not measured, because WebGPU cannot run here.
+- Console readout (owner-approved dev aid, review): `renderDevReadout.ts`.
+  - While the Render view is open, in any build including production, `__renodaRender.exposureInfo()` in the browser console
+    returns the current picture's `ExposureInfo`. It returns null before the first picture.
+  - The global is removed when the view closes.
+  - Each final picture logs one `console.info` line, `[renoda render] exposure (dev aid)`, with mode, source, share, keyLux,
+    shellLuminance, samples and exposure. Previews log nothing. Nothing changes on screen.
 - Limits:
   - The canvas downscale of an image map averages in sRGB, a small bias on strongly patterned maps.
-  - `exposureInfo()` is not exposed on `window`, so the owner check (§8 manual step 4) needs a dev hook or a debugger
-    breakpoint.
+  - Known differences from the tracer:
+    - alpha cutouts (`alphaTest`, mapped alpha) and opacity-0 surfaces still occlude;
+    - vertex colours and `instanceColor` are not in the albedo;
+    - metalness 0.1–0.5 counts as diffuse (only > 0.5 is glossy);
+    - `BatchedMesh` is not handled separately.
   - A real WebGPU render (BVH raycast inside the chunk, bake/Render agreement within ±20 sRGB) is unverified until the
     owner's manual check.

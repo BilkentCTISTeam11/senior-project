@@ -4,7 +4,9 @@ import {
   Color,
   DataTexture,
   Group,
+  InstancedMesh,
   type Material,
+  Matrix4,
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
@@ -16,6 +18,7 @@ import {
   RGBAFormat,
   Scene,
   SRGBColorSpace,
+  Vector3,
 } from 'three';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { KEY_SAMPLE_GLOSSY, KEY_SAMPLE_SHELL, keyGridPixel, keySampleGrid, type KeySamples } from './exposure';
@@ -237,5 +240,68 @@ describe('S7-07c key rays (renderKeySamples)', () => {
     expect(Array.from(c.flags)).toEqual(Array.from(a.flags));
     expect(Array.from(c.albedo)).toEqual(Array.from(a.albedo));
     c.weight.forEach((w, i) => expect(w).toBeCloseTo(a.weight[i]!, 3));
+  });
+
+  it('an instanced fill (books on an open shelf) occludes per instance, on the plain and on the BVH path; no phantom hit at its origin', () => {
+    const build = () => {
+      const scene = room();
+      const shelf = new Group();
+      shelf.name = 'placed-item-shelf-1';
+      // The instanced mesh sits at x = 0.5 (left part of the view); its instances stand around x = 2.5..3.1, in front of the back wall.
+      const books = new InstancedMesh(new BoxGeometry(0.15, 0.5, 0.3), std(0x772211), 5);
+      books.position.set(0.5, 1.3, 0.6);
+      for (let i = 0; i < 5; i++) books.setMatrixAt(i, new Matrix4().makeTranslation(2 + i * 0.15, 0, 0));
+      books.instanceMatrix.needsUpdate = true;
+      shelf.add(books);
+      scene.add(shelf);
+      return scene;
+    };
+    const bookPixel = (() => {
+      // The ray through the middle of the third book: world (3.0, 1.3, 0.75) seen from the eye.
+      const p = new Vector3(3.0, 1.3, 0.75).project(eye());
+      const col = Math.min(GRID.cols - 1, Math.floor(((p.x + 1) / 2) * GRID.cols));
+      const row = Math.min(GRID.rows - 1, Math.floor(((1 - p.y) / 2) * GRID.rows));
+      return keyGridPixel(GRID, col, row);
+    })();
+    const originPixel = (() => {
+      const p = new Vector3(0.5, 1.3, 0.6).project(eye());
+      const col = Math.min(GRID.cols - 1, Math.floor(((p.x + 1) / 2) * GRID.cols));
+      const row = Math.min(GRID.rows - 1, Math.floor(((1 - p.y) / 2) * GRID.rows));
+      return keyGridPixel(GRID, col, row);
+    })();
+    const plain = build();
+    const bvh = build();
+    bvh.traverse((o: Object3D) => {
+      const mesh = o as Mesh;
+      if (mesh.isMesh) (mesh.geometry as unknown as { boundsTree?: unknown }).boundsTree = new MeshBVH(mesh.geometry);
+    });
+    const bvhRaycast: MeshRaycast = (mesh, raycaster, out) => acceleratedRaycast.call(mesh, raycaster, out);
+    for (const s of [castKeySamples(plain, eye(), GRID), castKeySamples(bvh, eye(), GRID, { raycast: bvhRaycast })]) {
+      const book = byPixel(s).get(bookPixel.y * GRID.width + bookPixel.x);
+      expect(book).toBeDefined();
+      expect(s.flags[book!]).toBe(0); // a furniture sample, not the wall behind
+      expect(isColour(s, book!, 0x772211)).toBe(true);
+      const origin = byPixel(s).get(originPixel.y * GRID.width + originPixel.x)!;
+      expect(isColour(s, origin, 0x772211)).toBe(false); // nothing stands at the instanced mesh's own origin
+      expect(s.flags[origin]! & KEY_SAMPLE_SHELL).toBe(KEY_SAMPLE_SHELL);
+      const books = Array.from({ length: s.count }, (_, i) => i).filter((i) => isColour(s, i, 0x772211));
+      expect(books.length).toBeGreaterThan(5);
+      expect(books.every((i) => s.flags[i] === 0)).toBe(true);
+    }
+  });
+
+  it('a stale copied bounding box cannot hide a mesh: the bounds are recomputed', () => {
+    const scene = room();
+    const box = new Mesh(new BoxGeometry(1, 1, 0.2), std(0x113355));
+    box.name = 'placed-item-panel-1';
+    box.position.set(2, 1.3, 1);
+    box.geometry.computeBoundingBox();
+    box.geometry.boundingBox!.set(new Vector3(50, 50, 50), new Vector3(51, 51, 51)); // stale, far away
+    box.geometry.computeBoundingSphere();
+    box.geometry.boundingSphere!.center.set(50, 50, 50);
+    scene.add(box);
+    const s = castKeySamples(scene, eye(), GRID);
+    const centre = keyGridPixel(GRID, 32, 18);
+    expect(isColour(s, byPixel(s).get(centre.y * GRID.width + centre.x)!, 0x113355)).toBe(true);
   });
 });

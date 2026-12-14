@@ -521,6 +521,27 @@ describe('S7-07c night exposure in the session', () => {
     expect(info.exposure).toBeLessThan(autoExposure(final(2)));
   });
 
+  it('night exposure against an independently computed number: walls at 2 nits, albedo 0.5 → E = 4π lx, 0.18 · (4π/150)^0.7 / 2', async () => {
+    // Samples only where the 3 × 3 box is all wall (x ≤ 10): L = 2 exactly. The dark window stays in the picture, so the
+    // picture-wide `auto · share` would give a different (larger) number.
+    const inner = (): KeySamples => {
+      const pixels: number[] = [];
+      for (let y = 0; y < NH; y++) for (let x = 0; x <= 10; x++) pixels.push(y * NW + x);
+      const n = pixels.length;
+      return { count: n, rays: NW * NH, pixel: Uint32Array.from(pixels), albedo: new Float32Array(n * 3).fill(0.5), weight: new Float32Array(n).fill(1), flags: new Uint8Array(n).fill(KEY_SAMPLE_SHELL) };
+    };
+    const rig = nightRig({ raw: 2, denoised: 2 }, () => inner());
+    const handle = run(rig);
+    await handle.done;
+    const share = Math.pow((4 * Math.PI) / 150, 0.7);
+    const info = handle.exposureInfo()!;
+    expect(info.keyLux).toBeCloseTo(4 * Math.PI, 5);
+    expect(info.shellLuminance).toBeCloseTo(2, 6);
+    expect(info.share).toBeCloseTo(share, 6);
+    expect(info.exposure).toBeCloseTo((0.18 * share) / 2, 7);
+    expect(Math.abs(info.exposure - autoExposure(final(2)) * share)).toBeGreaterThan(0.01);
+  });
+
   it('day (no night option): no key rays, exposure exactly as before', async () => {
     const rig = nightRig({ raw: 2, denoised: 2 }, () => wallSamples(), {});
     const handle = run(rig);

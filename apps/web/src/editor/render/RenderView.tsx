@@ -9,6 +9,7 @@ import { captureImage, deliverImage } from '../share/image';
 import { EV_RANGE, WB_RANGE } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import { defaultCapability, defaultRenderDeps } from './renderDefaults';
+import { installRenderDevReadout, logFinalExposure } from './renderDevReadout';
 import { renderNotes, type RenderNote } from './renderNotes';
 import { renderableCameras, restoreForRender, type RestoreForRenderResult, type RestoreOptions } from './renderCamera';
 import {
@@ -244,7 +245,10 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
         setStage({ kind: 'session' });
         handle.current = started;
         void started.done.then((result) => {
-          if (generation.current === run) setOutcome(result);
+          if (generation.current !== run) return;
+          setOutcome(result);
+          // S7-07c dev aid (owner-approved): one console line per final picture, never per preview.
+          if (result.status === 'done') logFinalExposure(started.exposureInfo());
         });
       } catch {
         // A hand-over or start that throws is a plain, closable failure, never a spinner that stays.
@@ -267,6 +271,9 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
       handle.current = null;
     };
   }, [begin]);
+
+  // S7-07c dev aid (owner-approved): `window.__renodaRender.exposureInfo()` in the console while the view is open, any build.
+  useEffect(() => installRenderDevReadout(() => handle.current?.exposureInfo() ?? null), []);
 
   const close = useCallback(async () => {
     generation.current++;

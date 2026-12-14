@@ -262,6 +262,8 @@ export async function openTracer(options: { width: number; height: number }): Pr
       if (!builtScene || !builtCamera) throw new Error('keySamples before build');
       // S7-07c (architect S1): first hits on the per-geometry MeshBVH `setScene` just built (`geometry.boundsTree`), called per
       // mesh; no prototype is patched, and a mesh without a tree falls back to three's own raycast inside `acceleratedRaycast`.
+      // Instanced and skinned meshes never reach it: `castKeySamples` casts them with three's own raycast (review: the BVH
+      // raycast ignores instance matrices).
       const raycast: MeshRaycast = (mesh, raycaster, out) => acceleratedRaycast.call(mesh, raycaster, out);
       return castKeySamples(builtScene, builtCamera, grid, { raycast });
     },
