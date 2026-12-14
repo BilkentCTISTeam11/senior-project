@@ -2,7 +2,7 @@ import { client } from '../api/client';
 import {
   getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
   photoModelStateOf, pollPhotoModel, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
-  startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
+  PHOTO_MODEL_HINT_MAX, startHintOf, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
 } from '../objectCapture/photoModel.api';
 
 // OC-15 P2 §6 with §14 B2 and items 1, 5, 6, 11: upload, start, reads, poll, render link and the pending row.
@@ -188,6 +188,31 @@ describe('startPhotoModel', () => {
     expect(jest.mocked(client.POST).mock.calls.at(-1)?.[1]).not.toHaveProperty('body');
     jest.mocked(client.POST).mockReturnValueOnce(refused(409, 'PHOTO_MODEL_ENGINE_UNAVAILABLE') as never);
     expect(await startPhotoModel(productId, 'DETAILED')).toEqual({ kind: 'failed', status: 409, code: 'PHOTO_MODEL_ENGINE_UNAVAILABLE' });
+  });
+
+  it('OC-24: the material hint is sent as hint (with or without an engine) only when something is left of it', async () => {
+    const path = '/api/v1/vendor/products/{productId}/photo-model';
+    const init = { params: { path: { productId } } };
+    jest.mocked(client.POST).mockClear().mockReturnValue(ok(runBody('WORKING'), 201) as never);
+    await startPhotoModel(productId, undefined, '  kahve kumaş,\n ahşap ayak ');
+    expect(client.POST).toHaveBeenLastCalledWith(path, { ...init, body: { hint: 'kahve kumaş, ahşap ayak' } });
+    await startPhotoModel(productId, 'DETAILED', 'ayaklar şampanya altını #CDB696');
+    expect(client.POST).toHaveBeenLastCalledWith(path, { ...init, body: { engine: 'DETAILED', hint: 'ayaklar şampanya altını #CDB696' } });
+    await startPhotoModel(productId, 'FAST', ' \u200b ');
+    expect(client.POST).toHaveBeenLastCalledWith(path, { ...init, body: { engine: 'FAST' } });
+    await startPhotoModel(productId, undefined, '');
+    expect(jest.mocked(client.POST).mock.calls.at(-1)?.[1]).not.toHaveProperty('body');
+    await startPhotoModel(productId, undefined, null);
+    expect(jest.mocked(client.POST).mock.calls.at(-1)?.[1]).not.toHaveProperty('body');
+  });
+
+  it('OC-24: startHintOf: one line, control and invisible characters out, at most 200 code points', () => {
+    expect(startHintOf('a\u202eb\u0000c\u2028d')).toBe('a b c d');
+    expect(startHintOf('x'.repeat(250))).toBe('x'.repeat(200));
+    expect([...startHintOf('ş'.repeat(199) + '🙂🙂')!].length).toBe(200);
+    expect(startHintOf('   ')).toBeNull();
+    expect(startHintOf(undefined)).toBeNull();
+    expect(PHOTO_MODEL_HINT_MAX).toBe(200);
   });
 
   it.each([

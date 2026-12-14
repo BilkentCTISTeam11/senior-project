@@ -225,6 +225,8 @@ export interface PhotoModelRun {
   status: PhotoModelStatus;
   /** OC-17: the run's engine, chosen at its start; FAST when not sent. */
   engine: PhotoModelEngine;
+  /** OC-24 (OC-21's `run.hint`): the material hint given at the start, as untrusted plain text; null without one. */
+  hint: string | null;
   step: PhotoModelStep | null;
   /** A word of the API's closed list, or null. A word this build has no sentence for gets the neutral sentence. */
   reason: string | null;
@@ -532,7 +534,7 @@ function runOf(value: unknown): PhotoModelRun | null {
   const status = member(PHOTO_MODEL_STATUSES, run?.status);
   if (!run || !id || !status) return null;
   return {
-    id, status, engine: engineOf(run.engine), step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason),
+    id, status, engine: engineOf(run.engine), hint: plainModelText(run.hint, PHOTO_MODEL_HINT_MAX), step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason),
     resumeAt: date(run.resumeAt), createdAt: date(run.createdAt), finishedAt: date(run.finishedAt), expiresAt: date(run.expiresAt),
     filesPurged: run.filesPurged === true, canCancel: run.canCancel === true, inReview: run.inReview === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),
@@ -618,14 +620,40 @@ export function usePhotoModel(productId: string | undefined, { watch = true, ena
 
 /**
  * OC-17 (spec §4): the start's body. An engine is named only when the vendor was offered a choice (`engines` holds more than
- * one); otherwise the body stays `{}` as before, and the server starts its default (`engines[0]`).
+ * one); otherwise the body stays `{}` as before, and the server starts its default (`engines[0]`). OC-24: the vendor's
+ * material hint (`startHintOf`) is added as `hint` only when something is left of it, with either engine.
  */
-export const startBodyOf = (engine?: PhotoModelEngine | null): { engine?: PhotoModelEngine } => (engine ? { engine } : {});
+export const startBodyOf = (engine?: PhotoModelEngine | null, hint?: string | null): { engine?: PhotoModelEngine; hint?: string } => {
+  const line = startHintOf(hint);
+  return { ...(engine ? { engine } : {}), ...(line ? { hint: line } : {}) };
+};
+
+/** OC-21 (the API's `PHOTO_MODEL_HINT_MAX`): the vendor's material hint is one line of at most 200 characters. */
+export const PHOTO_MODEL_HINT_MAX = 200;
+/**
+ * OC-24: the material hint as the start sends it: control and invisible characters out, one line, trimmed, at most
+ * `PHOTO_MODEL_HINT_MAX` characters (code points, as the API counts); null when nothing is left (then no `hint` is sent,
+ * so a blank field never reaches the API's 400).
+ */
+export function startHintOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return clean === '' ? null : [...clean].slice(0, PHOTO_MODEL_HINT_MAX).join('').trim();
+}
+
+/** What a start sends: the engine when a choice was shown (else null), and the vendor's material hint when given. */
+export interface StartPhotoModelInput {
+  engine?: PhotoModelEngine | null;
+  hint?: string | null;
+}
 
 export function useStartPhotoModel(productId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (engine?: PhotoModelEngine | null) => api<unknown>(`/vendor/products/${productId}/photo-model`, { method: 'POST', body: startBodyOf(engine) }),
+    mutationFn: (input?: PhotoModelEngine | null | StartPhotoModelInput) => {
+      const { engine, hint } = input !== null && typeof input === 'object' ? input : { engine: input, hint: null };
+      return api<unknown>(`/vendor/products/${productId}/photo-model`, { method: 'POST', body: startBodyOf(engine, hint) });
+    },
     onError: (error) => refreshConsentOn(queryClient, error),
     // Whatever the answer: the run on the page is the server's (a refused start may mean another member started one).
     onSettled: () => void queryClient.invalidateQueries({ queryKey: photoModelKey(productId ?? '') }),

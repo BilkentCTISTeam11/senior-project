@@ -8744,6 +8744,10 @@
       "detailed": "Detailed",
       "detailedHint": "Takes a little longer; also draws carvings, curves and profiles."
     },
+    "hint": {
+      "label": "Material and colour (optional)",
+      "placeholder": "Example: walnut top, champagne-gold legs #CDB696"
+    },
     "revise": {
       "label": "What should we change?",
       "placeholder": "Example: The top's edges should be rounder.",

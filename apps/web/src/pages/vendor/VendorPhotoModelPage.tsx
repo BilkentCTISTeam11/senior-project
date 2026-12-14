@@ -317,7 +317,7 @@ export function VendorPhotoModelPage() {
           startWaiting={startWaiting}
           cancelWaiting={cancelWaiting}
           startError={start.isError && !consentTextUnreleased(start.error) ? photoModelErrorText(text, i18n.language, start.error) : null}
-          onStart={(engine) => start.mutate(engine, { onError: failed })}
+          onStart={(engine, hint) => start.mutate(hint ? { engine, hint } : engine, { onError: failed })}
           cancelling={cancel.isPending}
           // A cancel's refusals have their own sentences (the API's cancel answers 409 PHOTO_MODEL_RUN_ENDING and IN_REVIEW).
           cancelError={cancel.isError ? photoModelErrorText(text, i18n.language, cancel.error, 'cancel') : null}

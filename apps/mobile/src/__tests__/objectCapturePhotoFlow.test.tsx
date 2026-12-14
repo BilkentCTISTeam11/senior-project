@@ -12,7 +12,7 @@ import i18n from '../i18n';
 import { client } from '../api/client';
 import { captureProductKey, getCaptureProduct } from '../objectCapture/captureProduct';
 import { parseProductCaptureManifest, resetPreparedUploads, type ProductCaptureStill } from '../objectCapture/depthCapture';
-import { GuidedCaptureScreen, mergedChoices, reviewStills, sizeChanged } from '../objectCapture/GuidedCaptureScreen';
+import { GuidedCaptureScreen, materialHintOf, mergedChoices, reviewStills, sizeChanged } from '../objectCapture/GuidedCaptureScreen';
 import {
   getPhotoModelRun, getPhotoSet, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult, type UploadResult,
 } from '../objectCapture/photoModel.api';
@@ -324,6 +324,23 @@ describe('C5 §5 the review grid', () => {
 });
 
 describe('C7 §6 upload, start, poll, result', () => {
+  it('OC-24: the capture manifest\'s material hint goes to the start as hint (general first, then parts)', async () => {
+    pollWith([state(READY)]);
+    const manifest = JSON.stringify({ ...JSON.parse(FIXTURE), materialHints: { product: 'kahve kumaş', seat: 'black leather', runner_left: 'chrome tube' } });
+    const { screen } = await toGrid(nativeModule({ readProductDepthCaptureManifest: jest.fn(async () => manifest) }));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
+    expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, undefined, 'kahve kumaş; seat: black leather; runner left: chrome tube');
+  });
+
+  it('OC-24: materialHintOf', () => {
+    expect(materialHintOf(null)).toBeNull();
+    expect(materialHintOf({})).toBeNull();
+    expect(materialHintOf({ product: '  brown fabric ' })).toBe('brown fabric');
+    expect(materialHintOf({ legs: 'krom' })).toBe('legs: krom');
+    expect([...materialHintOf({ product: 'x'.repeat(150), top: 'y'.repeat(150) })!].length).toBe(200);
+  });
+
   it('upload → clear → set mark → start → started mark → poll → READY: the render with the token and the hand-off', async () => {
     pollWith([state(run({ step: 'BUILDING' })), state(READY)]);
     const { screen, mod } = await toGrid();

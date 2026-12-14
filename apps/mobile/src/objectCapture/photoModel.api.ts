@@ -313,17 +313,32 @@ export function startFailureOf(failure: Failure): Exclude<StartResult, { kind: '
   return { kind: 'failed', status, code };
 }
 
+/** OC-21 (the API's `PHOTO_MODEL_HINT_MAX`): the vendor's material hint is one line of at most 200 characters. */
+export const PHOTO_MODEL_HINT_MAX = 200;
+/**
+ * OC-24: the material hint as the start sends it: control and invisible characters out, one line, trimmed, at most
+ * `PHOTO_MODEL_HINT_MAX` characters (code points, as the API counts); null when nothing is left (then no `hint` is sent).
+ */
+export function startHintOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return clean === '' ? null : [...clean].slice(0, PHOTO_MODEL_HINT_MAX).join('').trim();
+}
+
 /**
  * "Build my model": `POST vendor/products/:id/photo-model` (typed client). The caller marks `startedAt` on `started`.
- * OC-17 (spec §9): with `engine` the body is exactly `{engine}`; without it there is no body (the server's default,
- * `engines[0]`), as before. A refused engine (409 PHOTO_MODEL_ENGINE_UNAVAILABLE) reads as `failed` (the generic line).
+ * OC-17 (spec §9): with `engine` the body carries `{engine}`; without engine and hint there is no body (the server's
+ * default, `engines[0]`), as before. OC-24: the capture's material hint is sent as `hint` (`startHintOf`) only when
+ * something is left of it. A refused engine (409 PHOTO_MODEL_ENGINE_UNAVAILABLE) reads as `failed` (the generic line).
  */
-export async function startPhotoModel(productId: string, engine?: PhotoModelEngine): Promise<StartResult> {
+export async function startPhotoModel(productId: string, engine?: PhotoModelEngine, hint?: string | null): Promise<StartResult> {
   try {
     // The generated client predates OC-17's optional body (`requestBody?: never` in schema.d.ts, not regenerated since
-    // OC-12), so the one body it may carry is typed here; the API accepts no body or exactly `{engine}`.
+    // OC-12), so the one body it may carry is typed here; the API accepts no body or `{engine?, hint?}` and nothing else.
     const init = { params: { path: { productId } } };
-    const data = await unwrap<unknown>(client.POST('/api/v1/vendor/products/{productId}/photo-model', engine ? { ...init, body: { engine } } as typeof init : init));
+    const line = startHintOf(hint);
+    const body = { ...(engine ? { engine } : {}), ...(line ? { hint: line } : {}) };
+    const data = await unwrap<unknown>(client.POST('/api/v1/vendor/products/{productId}/photo-model', engine || line ? { ...init, body } as typeof init : init));
     return { kind: 'started', state: photoModelStateOf(data) };
   } catch (error) { return startFailureOf(failureOf(error)); }
 }

@@ -30,7 +30,7 @@ import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
 import { isScanId, listedSizeCm, type ScanProduct } from './model';
 import {
   failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine,
-  startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
+  startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
 } from './photoModel.api';
 import { DETAILED_ENGINE_SENTENCES_RELEASED } from './unreadSentences';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
@@ -122,6 +122,23 @@ export function guidedFormOf(input: GuidedFormInput): GuidedCaptureForm | null {
   const hint = input.hint.trim().slice(0, 200);
   return { templateId: PROVISIONAL_TEMPLATE_ID, declared, againstWall: false, bottomVisible: false,
     materialHints: hint ? { [GENERAL_HINT_KEY]: hint } : {}, declaredUnseen: [] };
+}
+
+/**
+ * OC-24: the material hint a photo-model start sends for a capture: the form's general hint first, then any part's hint
+ * as "part: hint" (a capture made with a template), one line (`startHintOf` caps it); null without one.
+ */
+export function materialHintOf(hints: Readonly<Record<string, string>> | null | undefined): string | null {
+  if (!hints) return null;
+  const general = hints[GENERAL_HINT_KEY];
+  const parts = Object.entries(hints).filter(([part]) => part !== GENERAL_HINT_KEY).map(([part, hint]) => `${part.replace(/_/g, ' ')}: ${hint}`);
+  return startHintOf([...(general ? [general] : []), ...parts].join('; '));
+}
+
+/** OC-24: the capture's material hint from its saved manifest; null when the manifest cannot be read. */
+async function captureHintOf(ownerKey: string, captureId: string): Promise<string | null> {
+  const manifest = await readProductDepthManifest(ownerKey, captureId).catch(() => null);
+  return materialHintOf(manifest?.materialHints);
 }
 
 /**
@@ -888,7 +905,11 @@ function GuidedCaptureFlow() {
     failedGen.current += 1;
     setRetryStart(null); setSizeFix(null); setPrepareRetry(null);
     try {
-      const answer: StartResult = engine ? await startPhotoModel(productId, engine) : await startPhotoModel(productId);
+      // OC-24: the capture's own material hint (from its manifest, so a start after a restart or from the pending row
+      // sends it too); an unreadable manifest is no hint. Never logged: the hint is the vendor's own words.
+      const hint = await captureHintOf(ownerKey, captureId);
+      const answer: StartResult = hint ? await startPhotoModel(productId, engine, hint)
+        : engine ? await startPhotoModel(productId, engine) : await startPhotoModel(productId);
       if (answer.kind === 'started') {
         noteEngines(productId, answer.state);
         await markCaptureStarted(ownerKey, captureId, answer.state.run?.id ?? null).catch(() => undefined);

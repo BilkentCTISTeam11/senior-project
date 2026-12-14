@@ -59,6 +59,10 @@ export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
  * engine choice is shown (a start sends no engine, so the server starts its default), a DETAILED run that works reads the
  * ordinary working line, and a DETAILED version offers no revision box (accepting it stays possible). The GLB-first order
  * and the hidden FAST-only controls do not wait for this.
+ * OC-24 adds two sentences behind this flag that the owner has NOT yet read: `vendorPhotoModel.hint.label` and
+ * `.placeholder` (the material-hint field on the start; the label also heads the run's hint, read-only). Since the flag is
+ * already true they show as soon as this ships: they need the owner's approval before release. While it is false no hint
+ * field and no hint line is shown, and a start sends no `hint`.
  */
 export const DETAILED_ENGINE_SENTENCES_RELEASED = true;
 

@@ -13,7 +13,7 @@ import { captureTestI18n } from '../../components/capture/captureTestI18n';
 import en from '../../i18n/locales/en.json';
 import tr from '../../i18n/locales/tr.json';
 import { DETAILED_ENGINE_SENTENCES_RELEASED } from '../../lib/unreadSentences';
-import { photoModelOf, startBodyOf } from '../../vendor/photoModel.api';
+import { photoModelOf, startBodyOf, startHintOf } from '../../vendor/photoModel.api';
 import { engineChoiceOf, PhotoModelRunCard } from './photoModel/PhotoModelRunCard';
 import { photoModelErrorText, photoModelText } from './photoModel/photoModelText';
 import { revisionInput } from './photoModel/PhotoModelReviseForm';
@@ -453,5 +453,81 @@ describe('photoModelErrorText: the DETAILED codes (spec §9: no new sentence)', 
       const sentence = photoModelErrorText((key, options) => photoModelText(i18n, key, options), lang, error(status, code), 'round');
       expect(sentence).toBe(expected(tree as unknown as typeof EN));
     }
+  });
+});
+
+describe('OC-24: the material hint on the start (both engines) and on the run', () => {
+  const field = () => q('[data-testid="photo-model-hint-field"] input') as HTMLInputElement;
+  const typeInput = (element: Element | null, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(element, value);
+      element!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+  it('the proposed sentences (awaiting the owner) are in tr and en', () => {
+    expect(TR.hint).toEqual({ label: 'Malzeme ve renk (isteğe bağlı)', placeholder: 'Örnek: Tabla ceviz, ayaklar şampanya altını #CDB696' });
+    expect(EN.hint).toEqual({ label: 'Material and colour (optional)', placeholder: 'Example: walnut top, champagne-gold legs #CDB696' });
+  });
+
+  it('one optional line with its label, placeholder and a 200 counter; written, it is sent as hint with the engine', async () => {
+    answers[`POST ${MODEL}`] = {};
+    await mount();
+    const input = field();
+    expect(input.type).toBe('text');
+    expect(input.maxLength).toBe(200);
+    expect(input.placeholder).toBe(EN.hint.placeholder);
+    expect(q(`label[for="${input.id}"]`)!.textContent).toBe(EN.hint.label);
+    expect(q('[data-testid="photo-model-hint-count"]')!.textContent).toBe('0/200');
+    await typeInput(input, '  walnut top,\n champagne-gold legs #CDB696  ');
+    expect(q('[data-testid="photo-model-hint-count"]')!.textContent).toBe(`${[...field().value].length}/200`);
+    await click(button(EN.start.button));
+    expect(posts).toEqual([{ path: MODEL, body: { engine: 'DETAILED', hint: 'walnut top, champagne-gold legs #CDB696' } }]);
+  });
+
+  it('empty or blank: no hint key at all', async () => {
+    answers[`POST ${MODEL}`] = {};
+    await mount();
+    await typeInput(field(), ' ​  ');
+    await click(button(EN.start.button));
+    expect(posts).toEqual([{ path: MODEL, body: { engine: 'DETAILED' } }]);
+  });
+
+  it('with one engine (no choice shown) the field is still there and the body is {hint} alone', async () => {
+    answers[MODEL] = { run: null, engines: ['FAST'], roundsLeft: 6, canStart: true };
+    answers[`POST ${MODEL}`] = {};
+    await mount();
+    expect(q('[data-testid="photo-model-engine"]')).toBeNull();
+    await typeInput(field(), 'brown fabric');
+    await click(button(EN.start.button));
+    expect(posts).toEqual([{ path: MODEL, body: { hint: 'brown fabric' } }]);
+  });
+
+  it('startBodyOf / startHintOf: one line, control and invisible characters out, capped at 200 code points', () => {
+    expect(startBodyOf(null, '')).toEqual({});
+    expect(startBodyOf(null, '   ')).toEqual({});
+    expect(startBodyOf('FAST', null)).toEqual({ engine: 'FAST' });
+    expect(startBodyOf('FAST', ' krom\tayak ')).toEqual({ engine: 'FAST', hint: 'krom ayak' });
+    expect(startHintOf('a‮b\u0000c d')).toBe('a b c d');
+    expect(startHintOf('x'.repeat(250))).toBe('x'.repeat(200));
+    expect([...startHintOf('ş'.repeat(199) + '🙂🙂')!].length).toBe(200);
+    expect(startHintOf(42)).toBeNull();
+  });
+
+  it('the run shows its hint read-only, as plain text; a run without one shows no line', async () => {
+    answers[MODEL] = view('DETAILED', { hint: 'ayaklar şampanya altını #CDB696 <b>x</b>' });
+    await mount();
+    const line = q('[data-testid="photo-model-hint"]')!;
+    expect(line.textContent).toBe(`${EN.hint.label}: ayaklar şampanya altını #CDB696 <b>x</b>`);
+    expect(line.querySelector('b')).toBeNull();
+    expect(line.querySelector('input, textarea')).toBeNull();
+    expect(photoModelOf({ run: run('FAST', { hint: 'a\nb' }) }).run!.hint).toBe('a b');
+    expect(photoModelOf({ run: run('FAST', { hint: 7 }) }).run!.hint).toBeNull();
+    expect(photoModelOf({ run: run('FAST') }).run!.hint).toBeNull();
+  });
+
+  it('a FAST run without a hint: no hint line', async () => {
+    answers[MODEL] = view('FAST');
+    await mount();
+    expect(q('[data-testid="photo-model-hint"]')).toBeNull();
   });
 });

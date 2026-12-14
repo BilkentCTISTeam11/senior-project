@@ -8737,6 +8737,10 @@
       "detailed": "Detaylı",
       "detailedHint": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer."
     },
+    "hint": {
+      "label": "Malzeme ve renk (isteğe bağlı)",
+      "placeholder": "Örnek: Tabla ceviz, ayaklar şampanya altını #CDB696"
+    },
     "revise": {
       "label": "Neyi değiştirelim?",
       "placeholder": "Örnek: Tabla kenarları daha yuvarlak olmalı.",
