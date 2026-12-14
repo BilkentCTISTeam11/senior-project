@@ -1,10 +1,9 @@
 import { useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ACESFilmicToneMapping } from 'three';
 import { useBakeViewMode } from '../bake/BakeLightmapLayer';
 import { useBakeStore } from '../bake/bake.store';
 import { bakedExposure } from '../bake/bakedExposure';
-import { useEditorStore } from '../editor.store';
 import { useRenderUi } from '../render/renderUi.store';
 import {
   ACES_MATCH_EXPOSURE,
@@ -36,7 +35,9 @@ export function BakedCamera() {
   const applied = useBakeStore((s) => s.lightmapApplied);
   const manifest = useBakeStore((s) => s.activeBake?.manifest ?? null);
   const mode = useBakeViewMode();
-  const perspective = useEditorStore((s) => s.cameraMode !== 'TOP_DOWN');
+  // Review finding 1: this canvas's own camera, not the global camera mode, so the outgoing orthographic canvas never switches
+  // itself on while TOP_DOWN is being left (and the incoming one never waits for the store).
+  const perspective = useThree((s) => !(s.camera as { isOrthographicCamera?: boolean }).isOrthographicCamera);
   const e = useMemo(() => bakedExposure(manifest, mode), [manifest, mode]);
   const active = applied && e !== null && perspective;
 
@@ -47,6 +48,7 @@ export function BakedCamera() {
   }, [e]);
   const token = useRef(0);
   const owns = useRef(false);
+  const [owner] = useState<object>(() => ({}));
 
   useEffect(() => {
     const current = ++token.current;
@@ -57,7 +59,7 @@ export function BakedCamera() {
     };
     if (!active) {
       const held = useLiveCameraStore.getState().hold;
-      resetLiveCamera(gl);
+      resetLiveCamera(gl, owner);
       if (owns.current) applyFixtureGlowGain(scene, 1);
       owns.current = false;
       if (held) release();
@@ -67,19 +69,19 @@ export function BakedCamera() {
     owns.current = true;
     useLiveCameraStore.setState({ hold: true });
     get().setFrameloop('never');
-    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * (exposure.current ?? 1));
+    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * (exposure.current ?? 1), owner);
     void compileWithin(gl, scene, get().camera).then(() => {
       if (token.current === current) release();
     });
-  }, [active, gl, scene, get, invalidate]);
+  }, [active, gl, scene, get, invalidate, owner]);
 
   // Exposure only: day/night, a new bake with the same activity, the first entry. The glow follows the exposure.
   useEffect(() => {
     if (!active || e === null) return;
-    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * e);
+    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * e, owner);
     applyFixtureGlowGain(scene, fixtureGlowGain(e));
     invalidate();
-  }, [active, e, gl, scene, invalidate]);
+  }, [active, e, gl, scene, invalidate, owner]);
 
   // A model that loads while active (a GLB, a re-clone) gets the glow gain too; its materials start unscaled.
   useEffect(() => {
@@ -106,9 +108,9 @@ export function BakedCamera() {
       if (!owns.current) return;
       owns.current = false;
       applyFixtureGlowGain(scene, 1);
-      resetLiveCamera(gl);
+      resetLiveCamera(gl, owner);
     },
-    [gl, scene],
+    [gl, scene, owner],
   );
 
   return null;

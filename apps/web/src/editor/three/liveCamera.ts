@@ -55,20 +55,32 @@ export interface ToneMappedRenderer {
   toneMappingExposure: number;
 }
 
-/** Writes the tone mapping to the renderer and the store together (§9 item 1). */
-export function setLiveCamera(gl: ToneMappedRenderer, toneMapping: ToneMapping, exposure: number): void {
+/**
+ * The `BakedCamera` instance (one per Canvas) that last switched the store, so a canvas that is being replaced (TOP_DOWN ⇄
+ * perspective remount) never resets the store that the other canvas owns (review finding 1).
+ */
+let currentOwner: object | null = null;
+
+/** Writes the tone mapping to the renderer and the store together (§9 item 1); `owner` becomes the store's owner. */
+export function setLiveCamera(gl: ToneMappedRenderer, toneMapping: ToneMapping, exposure: number, owner: object | null = null): void {
+  currentOwner = owner;
   gl.toneMapping = toneMapping;
   gl.toneMappingExposure = exposure;
   const current = useLiveCameraStore.getState();
   if (current.toneMapping !== toneMapping || current.exposure !== exposure) useLiveCameraStore.setState({ toneMapping, exposure });
 }
 
-/** Back to the legibility rig, renderer and store, with no hold. */
-export function resetLiveCamera(gl: ToneMappedRenderer | null): void {
+/**
+ * Back to the legibility rig with no hold. `gl` (this canvas's renderer) is always reset; the shared store only when no owner
+ * is given, nobody owns it, or `owner` is the one that switched it.
+ */
+export function resetLiveCamera(gl: ToneMappedRenderer | null, owner?: object): void {
   if (gl) {
     gl.toneMapping = DISPLAY_GL.toneMapping;
     gl.toneMappingExposure = DISPLAY_GL.toneMappingExposure;
   }
+  if (owner !== undefined && currentOwner !== null && currentOwner !== owner) return;
+  currentOwner = null;
   useLiveCameraStore.setState({ toneMapping: DISPLAY_GL.toneMapping, exposure: DISPLAY_GL.toneMappingExposure, hold: false });
 }
 

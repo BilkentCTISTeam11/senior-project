@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { PerspectiveCamera } from 'three';
 import { RenderBridge } from './RenderBridge';
 import { currentRenderSource } from './renderSource';
+import { useLiveCameraStore } from '../three/liveCamera';
 import { useRenderUi } from './renderUi.store';
 
 /**
@@ -71,5 +72,18 @@ describe('RenderBridge', () => {
     expect(state().frameloop).toBe('never');
     frameLoop.resume();
     expect(state().frameloop).toBe('demand');
+  });
+
+  it('resume keeps the loop stopped while the baked camera holds it for a compile (S7-07a review finding 4)', () => {
+    const { frameLoop } = currentRenderSource()!;
+    frameLoop.pause();
+    useLiveCameraStore.setState({ hold: true });
+    try {
+      frameLoop.resume();
+      expect(state().frameloop).toBe('never');
+      expect(useRenderUi.getState().liveLoopPaused).toBe(false);
+    } finally {
+      useLiveCameraStore.setState({ hold: false });
+    }
   });
 });

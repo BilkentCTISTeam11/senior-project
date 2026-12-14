@@ -2,7 +2,7 @@
 import { _roots, act, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { ACESFilmicToneMapping, BoxGeometry, Mesh, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, Texture } from 'three';
+import { ACESFilmicToneMapping, BoxGeometry, Mesh, MeshStandardMaterial, NeutralToneMapping, OrthographicCamera, PerspectiveCamera, Texture } from 'three';
 import { type BakeManifestV1, type BakeManifestV2, type DesignBakeRecord } from '../bake/bake.api';
 import { useBakeStore } from '../bake/bake.store';
 import { bakedExposure } from '../bake/bakedExposure';
@@ -108,6 +108,9 @@ let renderer: ReturnType<typeof stubRenderer>;
 let lamp: ReturnType<typeof fixtureMesh>;
 
 const state = () => _roots.get(canvas)!.store.getState();
+/** Review finding 1: the baked camera follows its own canvas's camera (the TOP_DOWN canvas is orthographic). */
+const setOrtho = (ortho: boolean) =>
+  state().set({ camera: ortho ? new OrthographicCamera(-1, 1, 1, -1, 0.1, 100) : new PerspectiveCamera(50, 4 / 3, 0.05, 200) });
 const flush = () => act(async () => {});
 const resolveCompile = async (index: number) => {
   await act(async () => {
@@ -195,11 +198,11 @@ describe('BakedCamera (S7-07a)', () => {
   it('restores DISPLAY_GL when the lightmap, the v2 fields or the perspective mode go away; v1 stays on Neutral', async () => {
     await applyBake();
     await resolveCompile(0);
-    await act(async () => useEditorStore.setState({ cameraMode: 'TOP_DOWN' }));
+    await act(async () => setOrtho(true));
     expect(renderer.gl).toMatchObject(DISPLAY_GL);
     expect(liveCameraGl(useLiveCameraStore.getState())).toEqual(DISPLAY_GL);
 
-    await act(async () => useEditorStore.setState({ cameraMode: 'WALKTHROUGH' }));
+    await act(async () => setOrtho(false));
     expect(renderer.gl.toneMapping).toBe(ACESFilmicToneMapping);
     await resolveCompile(1);
     await act(async () => useBakeStore.setState({ lightmapApplied: false }));
@@ -246,7 +249,7 @@ describe('BakedCamera (S7-07a)', () => {
   it('a stale compile does not overwrite a newer state', async () => {
     await applyBake();
     // Leave before the first compile finishes: no hold, Neutral; the late result changes nothing.
-    await act(async () => useEditorStore.setState({ cameraMode: 'TOP_DOWN' }));
+    await act(async () => setOrtho(true));
     expect(useLiveCameraStore.getState().hold).toBe(false);
     expect(renderer.gl).toMatchObject(DISPLAY_GL);
     await resolveCompile(0);
@@ -254,7 +257,7 @@ describe('BakedCamera (S7-07a)', () => {
     expect(useLiveCameraStore.getState().hold).toBe(false);
 
     // Re-enter twice: only the newest compile releases the hold.
-    await act(async () => useEditorStore.setState({ cameraMode: 'ORBIT' }));
+    await act(async () => setOrtho(false));
     await act(async () => useBakeStore.setState({ lightmapApplied: false }));
     await act(async () => useBakeStore.setState({ lightmapApplied: true }));
     expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(3);
@@ -305,10 +308,10 @@ describe('BakedCamera (S7-07a)', () => {
     await act(async () => useBakeStore.setState({ viewMode: 'night' }));
     expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * Math.min(4, 1 / nightE), 12);
     await act(async () => useBakeStore.setState({ viewMode: null }));
-    await act(async () => useEditorStore.setState({ cameraMode: 'TOP_DOWN' }));
+    await act(async () => setOrtho(true));
     expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5, 12);
     // Re-entry: the same gain again, not gain².
-    await act(async () => useEditorStore.setState({ cameraMode: 'ORBIT' }));
+    await act(async () => setOrtho(false));
     await resolveCompile(1);
     expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * gain, 12);
   });

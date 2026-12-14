@@ -1,4 +1,5 @@
 import type { Material, Mesh, MeshStandardMaterial, Object3D } from 'three';
+import { fixtureGlowBase } from '../three/fixtureEmission';
 import { isGlassName } from '../three/glassMaterial';
 import { SELECTION_EMISSIVE_HEX } from '../render/renderMaterials';
 import { capturedIdOf, placedItemIdOf, renderTagOf, restOpacityOf } from '../render/renderTags';
@@ -31,7 +32,9 @@ export function isEmissiveGlowMesh(mesh: Mesh): boolean {
   const mats = materialsOf(mesh);
   return mats.some((m) => {
     const std = m as MeshStandardMaterial | undefined;
-    if (!std || typeof std.emissiveIntensity !== 'number' || std.emissiveIntensity <= 0.01) return false;
+    // S7-07a review finding 5: classify by the unscaled glow (the baked camera multiplies fixture glow while active).
+    const intensity = fixtureGlowBase(std) ?? std?.emissiveIntensity;
+    if (!std || typeof intensity !== 'number' || intensity <= 0.01) return false;
     // Reviewer fix #3: editor selection highlight is a UI cue stripped by buildRenderScene, never real light.
     if (std.emissive && std.emissive.getHex() === SELECTION_EMISSIVE_HEX && !std.emissiveMap) return false;
     return Boolean(std.emissive && (std.emissive.r + std.emissive.g + std.emissive.b > 0.01 || std.emissiveMap));

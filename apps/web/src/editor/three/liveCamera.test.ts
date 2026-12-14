@@ -125,6 +125,18 @@ describe('live camera store (S7-07a §9 items 1 and 9)', () => {
     expect(useLiveCameraStore.getState()).toMatchObject({ toneMapping: NeutralToneMapping, exposure: 1, hold: false });
   });
 
+  it('only the owner that switched the store resets it; any canvas resets its own renderer (review finding 1)', () => {
+    const live = { toneMapping: DISPLAY_GL.toneMapping as number, toneMappingExposure: 1 };
+    const outgoing = { toneMapping: ACESFilmicToneMapping as number, toneMappingExposure: 0.6 };
+    const owner = {};
+    setLiveCamera(live as never, ACESFilmicToneMapping, 0.6, owner);
+    resetLiveCamera(outgoing as never, {});
+    expect(outgoing).toEqual(DISPLAY_GL);
+    expect(useLiveCameraStore.getState()).toMatchObject({ toneMapping: ACESFilmicToneMapping, exposure: 0.6 });
+    resetLiveCamera(live as never, owner);
+    expect(useLiveCameraStore.getState()).toMatchObject({ toneMapping: NeutralToneMapping, exposure: 1 });
+  });
+
   it('the frame loop stops while a render pauses it or the baked camera holds it', () => {
     expect(liveFrameloop(false, false)).toBe('always');
     expect(liveFrameloop(true, false)).toBe('never');
