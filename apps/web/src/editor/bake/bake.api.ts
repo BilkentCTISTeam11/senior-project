@@ -62,6 +62,28 @@ export interface BakeTimeOfDayV2 {
 }
 
 /**
+ * S7-07b: the baked reflection probe. One record per manifest: the day block sits in the day shell atlas and the night block
+ * in the night shell atlas, at the same place. Layout and orientation: `probeCodec.ts`.
+ */
+export interface BakeProbeRecord {
+  /** Top-left pixel of the `3·face × 2·face` block in the shell atlas image (rows as stored, top row 0). */
+  x: number;
+  y: number;
+  /** Face size P in pixels. */
+  face: number;
+  /** Capture point, world metres. */
+  position: [number, number, number];
+  /**
+   * The projection box (world metres): centre, half-extents along its own axes, and `yaw`, the angle in radians of the
+   * box's local +X axis in the world XZ plane measured as `atan2(z, x)` (local +X = (cos yaw, 0, sin yaw), local +Z =
+   * (−sin yaw, 0, cos yaw), local +Y = world +Y).
+   */
+  box: { center: [number, number, number]; halfExtents: [number, number, number]; yaw: number };
+  /** B5: per-channel log encoding of the display radiance. */
+  encoding: { kind: 'log2'; c: number; hp: number };
+}
+
+/**
  * S7-06 manifest: texels hold display irradiance `T(k · E) / headroom` (sRGB), so every bound material gets
  * `lightMapIntensity = encoding.headroom`; `displayExposure` (k) and `keyIrradiance` (lux) are recorded per time of day,
  * and (S7-07a) the adaptation, the displayed log-average luminance and the white balance the baked camera works from.
@@ -78,6 +100,8 @@ export interface BakeManifestV2 {
   samplesPerTexel: number;
   durationMs: number;
   nightHasLitFixtures: boolean;
+  /** S7-07b: the reflection probe packed into both shell atlases; absent when it did not fit (the view falls back). */
+  probe?: BakeProbeRecord;
 }
 
 export type BakeManifest = BakeManifestV1 | BakeManifestV2;

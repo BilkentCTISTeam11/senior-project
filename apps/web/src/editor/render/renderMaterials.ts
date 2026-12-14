@@ -7,6 +7,7 @@ import {
   MeshStandardMaterial,
   type Texture,
 } from 'three';
+import { bakedProbeGate } from '../three/bakedProbe';
 import { fixtureGlowBase } from '../three/fixtureEmission';
 import { isGlassMaterial } from '../three/glassMaterial';
 import { RECESS_PROGRAM_KEY } from '../three/recessMaterials';
@@ -118,6 +119,12 @@ function standardClone(source: MeshStandardMaterial, ctx: MaterialContext): Mesh
   const saved = safeUserData(source.userData);
   m.userData = saved;
   if (restoreFade(m, source)) ctx.stats.restored++;
+  // S7-07b nit: the baked probe is a live-view stand-in; the clone copied its cube, the tracer must not see it.
+  const probe = bakedProbeGate(source);
+  if (probe) {
+    m.envMap = null;
+    m.envMapIntensity = probe.previousEnvMapIntensity;
+  }
   const original = source.userData.renderOriginal as { metalness?: number; envMapIntensity?: number } | undefined;
   if (original) {
     if (typeof original.metalness === 'number') m.metalness = original.metalness;

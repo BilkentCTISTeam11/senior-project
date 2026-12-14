@@ -16,6 +16,7 @@ import {
   createBakeBinding,
   type LoadedBakeTextures,
 } from './applyBakedLightmaps';
+import { decodeBakeProbe, disposeBakeProbe } from './probeDecode';
 
 function configureLightmapTexture(tex: Texture): Texture {
   tex.colorSpace = SRGBColorSpace;
@@ -47,6 +48,13 @@ function disposeTextures(textures: LoadedBakeTextures | null): void {
   textures.nightShell.dispose();
   textures.dayItems?.dispose();
   textures.nightItems?.dispose();
+  disposeBakeProbe(textures.probe);
+}
+
+/** S7-07b §8 B1: the SUN/MOON the env-map owners (PlacedItemMesh, cabinet materials) follow, read at restore time. */
+function currentExteriorMode() {
+  const scene = useEditorStore.getState().scene;
+  return scene ? resolveExterior(scene.lighting).mode : 'SUN';
 }
 
 /**
@@ -68,7 +76,7 @@ export function useBakeViewMode(): BakeTimeOfDay {
  * via `onLampShadowRefresh`), swaps Day <-> Night instantaneously, and restores cleanly when stale.
  */
 export function BakeLightmapLayer() {
-  const { scene, invalidate } = useThree();
+  const { scene, invalidate, gl } = useThree();
   const activeBake = useBakeStore((s) => s.activeBake);
   const mode = useBakeViewMode();
   const modeRef = useRef<BakeTimeOfDay>(mode);
@@ -120,14 +128,22 @@ export function BakeLightmapLayer() {
         nightItems: (results[3] as PromiseFulfilledResult<Texture | null>).value,
       };
       loadedTextures = bundle;
-      const handle = createBakeBinding(activeBake, bundle, modeRef.current);
-      handle.sync(scene);
-      bindingRef.current = handle;
-      useBakeStore.getState().setLightmapApplied(true);
-      invalidate();
+      // S7-07b §8 B6: the probe is decoded from the loaded shell images before anything binds, so the one S7-07a hold
+      // (set off by `setLightmapApplied(true)`) compiles the probe programs and builds the PMREM too.
+      const manifest = activeBake.manifest;
+      if (manifest.version === 2 && manifest.probe) {
+        const probe = await decodeBakeProbe(manifest.probe, bundle.dayShell.image, bundle.nightShell.image, manifest.nightHasLitFixtures);
+        // The cleanup already disposed the bundle when cancelled: the late probe is this closure's to dispose.
+        if (cancelled) {
+          disposeBakeProbe(probe);
+          return;
+        }
+        bundle.probe = probe;
+      }
 
-      // Architect B2: idempotently bind newly-loaded async GLB meshes when PlacedItemMesh notifies refresh
-      unsubRefresh = onLampShadowRefresh(() => {
+      // Architect B2: idempotently bind newly-loaded async GLB meshes (PlacedItemMesh's refresh) and, S7-07b, meshes whose
+      // material object was replaced (a bound material's dispose event).
+      const scheduleSync = () => {
         if (cancelled || rafId !== null) return;
         rafId = window.requestAnimationFrame(() => {
           rafId = null;
@@ -136,7 +152,18 @@ export function BakeLightmapLayer() {
             if (added > 0) invalidate();
           }
         });
+      };
+      const handle = createBakeBinding(activeBake, bundle, modeRef.current, {
+        gl,
+        exteriorMode: currentExteriorMode,
+        onMaterialDisposed: scheduleSync,
       });
+      handle.sync(scene);
+      bindingRef.current = handle;
+      useBakeStore.getState().setLightmapApplied(true);
+      invalidate();
+
+      unsubRefresh = onLampShadowRefresh(scheduleSync);
     };
 
     void loadAll().catch(() => {
@@ -156,7 +183,7 @@ export function BakeLightmapLayer() {
       useBakeStore.getState().setLightmapApplied(false);
       invalidate();
     };
-  }, [activeBake, scene, invalidate]);
+  }, [activeBake, scene, invalidate, gl]);
 
   // 2. Synchronous Day <-> Night swap without re-downloading or re-cloning
   useEffect(() => {
