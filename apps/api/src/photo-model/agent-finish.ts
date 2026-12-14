@@ -16,6 +16,7 @@
 import { Accessor, Document, NodeIO, Primitive, TextureInfo, type Material, type mat4 } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
 import sharp from 'sharp';
+import type { ColourPin } from './agent-colour';
 import { linearToSrgb255, swatchTextureOf, SWATCH_MAX_EDGE, type SwatchRegion } from './swatch-tile';
 
 /** The F0 rule. */
@@ -39,8 +40,13 @@ export interface AgentFinishInput {
   glb: Uint8Array;
   swatches: AgentFinishSwatchInput[];
   maxBytes: number;
+  /**
+   * OC-21 B: the vendor's exact colours, set on their materials before anything else (`colourPins`). A swatch of a pinned
+   * material is held to the pinned colour; a pinned metal takes no swatch (`SWATCH_PINNED_METAL`) and no clearcoat.
+   */
+  pins?: ColourPin[];
 }
-export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE';
+export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL';
 /**
  * Closed keys; numbers only, nothing of the photo itself. One per material (its candidates together), plus one
  * `SWATCH_NO_MATERIAL` per swatch of a material the GLB lacks and one `SWATCH_DUPLICATE` per candidate past the third.
@@ -73,6 +79,10 @@ export interface AgentFinishReport {
   changed: boolean;
   /** Set when the GLB could not be finished at all (it is then the build's own bytes). A closed code. */
   error: AgentFinishError | null;
+  /** OC-21 B: the materials whose colour (and metal preset) was set to the vendor's exact colour. Absent without pins. */
+  pinned?: string[];
+  /** OC-21 B: the copies made where a pinned material was shared with parts the vendor did not name (`<material>_<hex>`). */
+  split?: string[];
 }
 /**
  * Why a finish kept the build's own bytes: `GLB_UNREADABLE` (gltf-transform could not read or write it), `GLB_TOO_LARGE`
@@ -100,11 +110,17 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
   });
   try {
     const probe = await io().readBinary(input.glb);
+    // OC-21 B: the vendor's colours first (a shared material split off for the named parts), so the swatch guards and the
+    // clearcoat rule see the pinned colour and roughness.
+    const pins = input.pins ?? [];
+    const pinOutcome = applyPins(probe, pins);
     const materials = probe.getRoot().listMaterials();
     // Two materials of one name: the first is the one a swatch names (as `applySwatch` and `applyClearcoat` take it).
     const byName = new Map<string, Material>();
     materials.forEach((material, index) => { if (!byName.has(nameOf(material, index))) byName.set(nameOf(material, index), material); });
-    const glossy = [...byName].filter(([, material]) => material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
+    const metals = new Set(pinOutcome.metals);
+    const glossy = [...byName].filter(([name, material]) => !metals.has(name) && material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
+    const pinned = pinOutcome.applied.length > 0 ? { pinned: pinOutcome.applied, ...(pinOutcome.split.length > 0 ? { split: pinOutcome.split } : {}) } : {};
 
     // The swatches, by material in the order of their first swatch: up to three candidates each, the colour held to the
     // material's declared one.
@@ -115,6 +131,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     const groups = new Map<string, AgentFinishSwatchInput[]>();
     for (const swatch of input.swatches) {
       if (!byName.has(swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_NO_MATERIAL')); continue; }
+      if (metals.has(swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_PINNED_METAL')); continue; }
       const group = groups.get(swatch.material) ?? [];
       if (group.length >= AGENT_FINISH_MAX_CANDIDATES) { reports.push(blank(swatch.material, 'SWATCH_DUPLICATE')); continue; }
       group.push(swatch);
@@ -130,7 +147,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       reports.push(report);
       if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report });
     }
-    if (glossy.length === 0 && accepted.length === 0) return unchanged({ swatches: reports });
+    if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0) return unchanged({ swatches: reports });
 
     for (const edge of [...TEXTURE_EDGES, null]) {
       const used = edge === null ? [] : accepted;
@@ -138,6 +155,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
         ? { ...swatch, edge: Math.max(swatch.width, swatch.height) }
         : { ...swatch, jpeg: await sharp(swatch.jpeg).resize({ width: edge!, height: edge!, fit: 'inside' }).jpeg({ quality: 85 }).toBuffer(), edge: edge! })));
       const doc = await io().readBinary(input.glb);
+      applyPins(doc, pins);
       applyClearcoat(doc, new Set(glossy));
       for (const swatch of textures) {
         swatch.report.primitives = applySwatch(doc, swatch.material, swatch.jpeg, swatch.repeatMm);
@@ -153,14 +171,47 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       }
       if (glb.byteLength <= input.maxBytes || edge === null) {
         if (edge === null) for (const swatch of accepted) Object.assign(swatch.report, { code: 'SWATCH_TOO_LARGE', edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
-        if (edge === null && glossy.length === 0) return unchanged({ swatches: reports });
-        return { glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null } };
+        if (edge === null && glossy.length === 0 && pinOutcome.applied.length === 0) return unchanged({ swatches: reports });
+        return { glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null, ...pinned } };
       }
     }
     return unchanged({ swatches: reports, error: 'FAILED' });
   } catch {
     return unchanged({ error: 'GLB_UNREADABLE' });
   }
+}
+
+/**
+ * OC-21 B: each pin's colour (linear, alpha kept) and, for a metal, its metallic and roughness. Only the pin's parts take
+ * it: when other parts use the material too, the named parts get a copy (`<material>_<hex>`) and only the copy is pinned.
+ * Returns the pins applied (by their material), the material names now pinned metallic, and the copies made. Deterministic,
+ * so each read of the same GLB gets the same names.
+ */
+export function applyPins(doc: Document, pins: readonly ColourPin[]): { applied: string[]; metals: string[]; split: string[] } {
+  const out = { applied: [] as string[], metals: [] as string[], split: [] as string[] };
+  const root = doc.getRoot();
+  for (const pin of pins) {
+    const material = root.listMaterials().find((entry, index) => nameOf(entry, index) === pin.material);
+    if (!material) continue;
+    const users: { node: string; primitive: Primitive }[] = [];
+    for (const node of root.listNodes()) {
+      for (const primitive of node.getMesh()?.listPrimitives() ?? []) if (primitive.getMaterial() === material) users.push({ node: node.getName(), primitive });
+    }
+    const named = users.filter((user) => pin.parts.includes(user.node));
+    if (named.length === 0) continue;
+    let target = material;
+    if (named.length < users.length) {
+      target = material.clone().setName(`${pin.material}_${pin.hex.slice(1)}`);
+      for (const user of named) user.primitive.setMaterial(target);
+      out.split.push(target.getName());
+    }
+    target.setBaseColorFactor([pin.linear[0], pin.linear[1], pin.linear[2], material.getBaseColorFactor()[3] ?? 1]);
+    if (pin.metallic !== null) target.setMetallicFactor(pin.metallic);
+    if (pin.roughness !== null) target.setRoughnessFactor(pin.roughness);
+    out.applied.push(pin.material);
+    if (pin.metallic !== null) out.metals.push(target.getName());
+  }
+  return out;
 }
 
 /** The F0 clearcoat on the named materials. */

@@ -16,6 +16,7 @@ const table = (over: Record<string, unknown> = {}) => ({
     { part: 'plinth', top_width_mm: 212, bottom_width_mm: 260, height_mm: 80, z0_mm: 0, photos: [1], single: true },
   ],
   profiles: [{ edge: 'apron', length_mm: 640, photos: [0], points: Array.from({ length: 10 }, (_v, i) => [i * 64, 10 + (i % 3)]) }],
+  thickness: [{ part: 'top', kind: 'top', thickness_mm: 25, photo: 0, method: 'edge_on' }],
   ...over,
 });
 const part = (name: string, min: [number, number, number], max: [number, number, number], material = 'walnut') =>
@@ -25,7 +26,7 @@ describe('OC-20 C3: the measurement table', () => {
   it('accepts a table whose scales add up, whose parts reach 0..H and whose profile covers its edge', () => {
     const read = parseMeasureInput(table(), ctx);
     expect(read.table).not.toBeNull();
-    expect(read.text).toBe('Measurements accepted: 3 parts, 2 scales, 1 profiles (single-photo: plinth). Build to them; every build is compared with this table.');
+    expect(read.text).toBe('Measurements accepted: 3 parts, 2 scales, 1 profiles, 1 thicknesses (single-photo: plinth). Build to them; every build is compared with this table.');
     expect(read.table!.parts[2]).toEqual({ part: 'plinth', topMm: 212, bottomMm: 260, heightMm: 80, z0Mm: 0, photos: [1], single: true });
     expect(read.table!.profiles).toEqual([{ edge: 'apron', points: 10, photos: [0] }]);
   });
@@ -116,13 +117,13 @@ describe('OC-20 gates: bounded, never near the end, state read back', () => {
     expect(AGENT_GATE_MAX_REFUSALS.stability).toBe(1);
   });
 
-  it('all gates together refuse at most six times in a round', () => {
-    let state: GateState = { ...emptyGates(), refusals: { coverage: 2, measure: 3 } };
-    const sixth = gateRefuses(state, 'units', false);
-    expect(sixth.refuse).toBe(true);
-    state = sixth.state;
-    expect(gateRefuses(state, 'checkFirst', false)).toMatchObject({ refuse: false, state: { bypassed: { checkFirst: 1 } } });
-    expect(AGENT_GATE_TOTAL_REFUSALS).toBe(6);
+  it('all gates together refuse at most eight times in a round (OC-21: six before the stretch and colour gates)', () => {
+    let state: GateState = { ...emptyGates(), refusals: { coverage: 2, measure: 3, stretch: 2 } };
+    const eighth = gateRefuses(state, 'units', false);
+    expect(eighth.refuse).toBe(true);
+    state = eighth.state;
+    expect(gateRefuses(state, 'colour', false)).toMatchObject({ refuse: false, state: { bypassed: { colour: 1 } } });
+    expect(AGENT_GATE_TOTAL_REFUSALS).toBe(8);
   });
 
   it('gateStateOf reads its own shape back and drops what does not read', () => {

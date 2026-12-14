@@ -302,8 +302,8 @@ describe('OC-10a photo-model routes', () => {
       expect(runs.enrol).toHaveBeenCalledTimes(1);
       expect((runs.enrol.mock.calls[0] as unknown[])[0]).toEqual({
         productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: null, promptVersion: 'pm-4', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
-        // OC-17: DETAILED is off here, so the run is FAST, as every run before it.
-        engine: 'FAST',
+        // OC-17: DETAILED is off here, so the run is FAST, as every run before it. OC-21: no hint was given.
+        engine: 'FAST', materialHint: null,
       });
       expect(res.body).toEqual({
         run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', engine: 'FAST', versions: [], questions: [], canCancel: true, rounds: [] }), engines: ['FAST'], roundsLeft: 4, canStart: false,
@@ -451,6 +451,23 @@ describe('OC-10a photo-model routes', () => {
           expect([JSON.stringify(body), res.status, res.body.code, res.body.details?.field]).toEqual([JSON.stringify(body), 400, 'PHOTO_MODEL_START_INVALID', 'engine']);
         }
         expect(runs.enrol).not.toHaveBeenCalled();
+      });
+
+      it('OC-21: an optional hint (one line, at most 200 characters) is stored with the run and shown back; anything else is 400 (details.field hint)', async () => {
+        open();
+        for (const hint of [42, 'x'.repeat(201), ['a']]) {
+          const res = await http().post(base).send({ hint });
+          expect([JSON.stringify(hint).slice(0, 20), res.status, res.body.code, res.body.details?.field]).toEqual([JSON.stringify(hint).slice(0, 20), 400, 'PHOTO_MODEL_START_INVALID', 'hint']);
+        }
+        expect(runs.enrol).not.toHaveBeenCalled();
+        runs.enrol.mockImplementationOnce(async () => { state.run = runRow({ status: 'PENDING', step: 'PREPARE', materialHint: 'ayak şampanya altını #CDB696' }); return state.enrol; });
+        const res = await http().post(base).send({ hint: '  ayak şampanya\naltını  #CDB696 ' });
+        expect(res.status).toBe(201);
+        expect(((runs.enrol.mock.calls.at(-1) as unknown[])[0] as { materialHint: unknown }).materialHint).toBe('ayak şampanya altını #CDB696');
+        expect(res.body.run.hint).toBe('ayak şampanya altını #CDB696');
+        // Blank is no hint.
+        await http().post(base).send({ hint: '   ' });
+        expect(((runs.enrol.mock.calls.at(-1) as unknown[])[0] as { materialHint: unknown }).materialHint).toBeNull();
       });
 
       it('the GET says which engines the vendor may start, the default first, and each run and version says its own', async () => {

@@ -106,6 +106,8 @@ class PhotoModelQuestionResponse implements VendorQuestionView {
 class PhotoModelRunResponse implements VendorRunView {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ enum: [...PHOTO_MODEL_ENGINES], description: 'OC-17: the run\'s engine, chosen at its start' }) engine!: PhotoModelEngine;
+  @ApiProperty({ type: 'string', nullable: true, maxLength: 200, description: 'OC-21: the material hint given at the start (e.g. "ayaklar şampanya altını #CDB696"); null without one. Untrusted text: show it as plain text' })
+  hint!: string | null;
   @ApiProperty({ enum: [...VENDOR_RUN_STATUSES] }) status!: VendorRunView['status'];
   @ApiProperty({ type: 'string', enum: [...VENDOR_RUN_STEPS], nullable: true, description: 'Where a working or waiting run is' }) step!: VendorRunView['step'];
   @ApiProperty({ type: 'string', enum: [...VENDOR_RUN_REASONS], nullable: true, description: 'Why the run ended, or why its last round failed while earlier versions stand' })
@@ -217,6 +219,7 @@ class PhotoModelCorrectionPointBody {
 /** OC-17 (spec §4): the optional body of "build my model". */
 export class PhotoModelStartBody {
   @ApiPropertyOptional({ enum: [...PHOTO_MODEL_ENGINES], description: 'Left out (or no body at all): DETAILED when `engines` of the GET lists it, else FAST' }) engine?: PhotoModelEngine;
+  @ApiPropertyOptional({ maxLength: 200, description: 'OC-21: an optional material hint, one line of at most 200 characters (a hex colour such as #CDB696 for a named part is used exactly by the DETAILED engine)' }) hint?: string;
 }
 export class PhotoModelCorrectionBody {
   @ApiProperty({ enum: ['PARTS', 'SURFACE', 'FRAME'], description: 'One layer per round. FRAME runs as a PARTS round restricted to the frame\'s parts (plan rule 32(f): no scan measures the frame)' }) layer!: string;
@@ -343,7 +346,7 @@ export class VendorPhotoModelController {
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); ` +
       '409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, ' +
       'PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product\'s cap over all of its runs), ' +
-      'PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt). OC-17: the body is optional, { engine?: FAST | DETAILED } and nothing else (400 PHOTO_MODEL_START_INVALID); ' +
+      'PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt). OC-17: the body is optional, { engine?: FAST | DETAILED, hint?: string (OC-21, one line, at most 200 characters) } and nothing else (400 PHOTO_MODEL_START_INVALID, details.field engine or hint); ' +
       'a named DETAILED that may not start is 409 PHOTO_MODEL_ENGINE_UNAVAILABLE, or 503 PHOTO_MODEL_PAUSED while it is paused',
   })
   @ApiBody({ type: PhotoModelStartBody, required: false })
@@ -353,9 +356,9 @@ export class VendorPhotoModelController {
   ): Promise<PhotoModelResponse> {
     this.photoModel.assertOpen(vendorId, 'start');
     // OC-17 (rev 3.1): no body (the phone), an empty body and {} all mean "no engine named".
-    const { engine } = parseStartPhotoModelBody(body ?? {});
+    const { engine, hint } = parseStartPhotoModelBody(body ?? {});
     const product = await this.ownedObjectProduct(vendorId, productId, user, req);
-    return this.photoModel.start({ vendorId, productId: product.id, userId: user.id, engine });
+    return this.photoModel.start({ vendorId, productId: product.id, userId: user.id, engine, ...(hint ? { hint } : {}) });
   }
 
   @Post('cancel')

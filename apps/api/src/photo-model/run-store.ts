@@ -72,6 +72,8 @@ export interface ClaimedRun {
   operationId: string;
   purgeDueAt: Date;
   createdAt: Date;
+  /** OC-21 B: the vendor's material hint given at the start (at most 200 characters); null without one. A hand-built row may leave it out. */
+  materialHint?: string | null;
   /**
    * OC-17 (spec §5.4): the moment of this claim on the DATABASE's clock (`now()` of the claim's statement, cut to the
    * millisecond). The DETAILED runner stores the PREPARE claim's as `work.roundStartedAt`, so that the round's ledger sum
@@ -91,6 +93,8 @@ export interface PhotoModelRunRow {
   step: PhotoModelStep;
   /** OC-17: the run's engine. The store always sets it; a row built by hand without it reads FAST. */
   engine?: PhotoModelEngine;
+  /** OC-21 B: the vendor's material hint given at the start; null without one (a row built by hand may leave it out). */
+  materialHint?: string | null;
   failureCode: string | null;
   roundOrigin: PhotoModelRoundOrigin | null;
   roundLayer: PhotoModelLayer | null;
@@ -226,7 +230,7 @@ export type EnrolRunOutcome =
 
 interface RunDbRow {
   id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null;
-  status: PhotoModelRunStatus; step: PhotoModelStep; engine?: string | null; failure_code: string | null; round_origin: PhotoModelRoundOrigin | null;
+  status: PhotoModelRunStatus; step: PhotoModelStep; engine?: string | null; material_hint?: string | null; failure_code: string | null; round_origin: PhotoModelRoundOrigin | null;
   round_layer: PhotoModelLayer | null; round_id: string | null; rounds_used: number; resume_at: Date | null; purge_due_at: Date; purged_at: Date | null;
   created_at: Date; finished_at: Date | null;
 }
@@ -238,7 +242,7 @@ interface VersionDbRow {
 }
 interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown; script?: string | null }
 
-const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r.scan_asset_id, r.status, r.step, r.engine, r.failure_code, r.round_origin, r.round_layer,
+const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r.scan_asset_id, r.status, r.step, r.engine, r.material_hint, r.failure_code, r.round_origin, r.round_layer,
   r.round_id, r.rounds_used, r.resume_at, r.purge_due_at, r.purged_at, r.created_at, r.finished_at`;
 /** No draft, frame or build report: they never leave the runner (D10). Expects `photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id`. */
 const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
@@ -250,7 +254,7 @@ const engineOf = (value: unknown): PhotoModelEngine => (value === 'DETAILED' ? '
 
 const runOf = (row: RunDbRow): PhotoModelRunRow => ({
   id: row.id, productId: row.product_id, vendorId: row.vendor_id, evidenceId: row.evidence_id, scanAssetId: row.scan_asset_id, status: row.status,
-  step: row.step, engine: engineOf(row.engine), failureCode: row.failure_code, roundOrigin: row.round_origin, roundLayer: row.round_layer, roundId: row.round_id ?? null, roundsUsed: row.rounds_used,
+  step: row.step, engine: engineOf(row.engine), materialHint: row.material_hint ?? null, failureCode: row.failure_code, roundOrigin: row.round_origin, roundLayer: row.round_layer, roundId: row.round_id ?? null, roundsUsed: row.rounds_used,
   resumeAt: row.resume_at, purgeDueAt: row.purge_due_at, purgedAt: row.purged_at, createdAt: row.created_at, finishedAt: row.finished_at,
 });
 const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({
@@ -431,6 +435,8 @@ export class PhotoModelRunStore {
       productId: string; vendorId: string; evidenceId: string; startedById: string; scanAssetId: string | null; promptVersion: string; caps: PhotoModelCaps;
       /** OC-17: the run's engine; left out, FAST. The spend cap holds back the engine's own reserve (`mayStartRound`). */
       engine?: PhotoModelEngine;
+      /** OC-21 B: the vendor's material hint (`parseStartPhotoModelBody`: at most 200 characters); left out, none. */
+      materialHint?: string | null;
     },
     db?: PhotoModelDb,
   ): Promise<EnrolRunOutcome> {
@@ -466,9 +472,9 @@ export class PhotoModelRunStore {
     const roundId = randomUUID();
     const inserted = await tx.$queryRaw<{ id: string }[]>`
       INSERT INTO photo_model_runs (id, product_id, vendor_id, evidence_id, started_by_id, scan_asset_id, status, step, engine, prompt_version, operation_id,
-        round_id, round_origin, purge_due_at, created_at)
+        round_id, round_origin, purge_due_at, created_at, material_hint)
       SELECT ${id}, e.product_id, e.vendor_id, e.id, ${input.startedById}, ${input.scanAssetId}, 'PENDING', ${PHOTO_MODEL_FIRST_STEP}, ${engine}, ${input.promptVersion},
-        ${photoModelOperationId(id)}, ${roundId}, 'FIRST', e.expires_at, now()
+        ${photoModelOperationId(id)}, ${roundId}, 'FIRST', e.expires_at, now(), ${input.materialHint ?? null}
       FROM capture_evidence e
       WHERE e.id = ${input.evidenceId} AND e.product_id = ${input.productId} AND e.vendor_id = ${input.vendorId} AND e.purpose = 'PRODUCT_PHOTOS'
         AND e.purged_at IS NULL AND e.expires_at > now()
@@ -508,7 +514,7 @@ export class PhotoModelRunStore {
       id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null; step: PhotoModelStep;
       engine?: string | null; round_calls?: number | null; attempts: number; round_id: string; round_origin: PhotoModelRoundOrigin; round_layer: PhotoModelLayer | null; round_base_version_id: string | null;
       round_tasks: unknown; work: unknown; scan_measure: unknown; worker_tries: number; worker_done: boolean; worker_failure_code: string | null;
-      deadline_passed: boolean | null; prompt_version: string; operation_id: string; purge_due_at: Date; created_at: Date; claimed_at?: Date | null;
+      deadline_passed: boolean | null; prompt_version: string; operation_id: string; purge_due_at: Date; created_at: Date; claimed_at?: Date | null; material_hint?: string | null;
     }[]>`
       WITH due AS MATERIALIZED (
         SELECT id FROM photo_model_runs
@@ -527,7 +533,7 @@ export class PhotoModelRunStore {
       WHERE r.id = due.id AND (r.lease_until IS NULL OR r.lease_until < now())
       RETURNING r.id, product_id, vendor_id, evidence_id, scan_asset_id, step, engine, round_calls, attempts, round_id, round_origin, round_layer, round_base_version_id,
         round_tasks, work, scan_measure, worker_tries, (worker_result_at IS NOT NULL) AS worker_done, worker_failure_code,
-        (worker_deadline_at <= now()) AS deadline_passed, prompt_version, operation_id, purge_due_at, created_at, ${NOW_MS} AS claimed_at`;
+        (worker_deadline_at <= now()) AS deadline_passed, prompt_version, operation_id, purge_due_at, created_at, ${NOW_MS} AS claimed_at, material_hint`;
     if (!row) return null;
     return {
       id: row.id, productId: row.product_id, vendorId: row.vendor_id, evidenceId: row.evidence_id, scanAssetId: row.scan_asset_id, step: row.step,
@@ -536,7 +542,7 @@ export class PhotoModelRunStore {
       roundTasks: tasksOf(row.round_tasks), work: plain(row.work), scanMeasure: plain(row.scan_measure),
       worker: { tries: row.worker_tries, done: row.worker_done === true, failureCode: row.worker_failure_code, deadlinePassed: row.deadline_passed === true },
       promptVersion: row.prompt_version, operationId: row.operation_id, purgeDueAt: row.purge_due_at, createdAt: row.created_at,
-      claimedAt: row.claimed_at instanceof Date ? row.claimed_at : new Date(),
+      claimedAt: row.claimed_at instanceof Date ? row.claimed_at : new Date(), materialHint: row.material_hint ?? null,
     };
   }
 

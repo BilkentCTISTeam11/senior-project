@@ -1,0 +1,63 @@
+# OC-21 fixes: thickness, stretch, exact colour (DETAILED, prompt `sc-3`)
+
+2026-12-14. Implements `OC-21-thickness-investigation.md` §6 DETAILED items 1, 2, 4, 5 and 6 (as the owner's A1–A5), plus an exact-colour feature. `sc-3` is
+extended in place: no `sc-3` run had been enrolled yet. `sc-1`/`sc-2` are byte-identical (`agent-prompts.versions.spec.ts`
+passes). FAST and WP0 (§6 FAST/WP0) are not touched. Paths are under `apps/api/src/photo-model/`.
+
+## Decisions
+
+| # | Decision | Where |
+| --- | --- | --- |
+| A1 | Prompt: a pixel scale holds only at its own depth (step 1). New modelling rules: thickness measured edge-on at the part's own edge; a top over an apron is a board plus an open ring; `hidden` when no photo shows the edge; never multiply coordinates. | `agent-prompts.ts:197-245` |
+| A2 | `measure` takes a required `thickness` list `{part, kind, thickness_mm, photo, method}`. Every flat row needs one: flat means a flat name (top, seat, back, shelf, panel, apron…) or a slab with height ≤ ¼ width and ≤ 150 mm; legs, rails and posts never count. The photo must have been zoomed for that part. The value must lie in its kind's range. A table stored before OC-21 reads back with no rows. | `agent-gates.ts:272-297`, `agent-thickness.ts:35-90` |
+| A2 ranges | top 15–60, glass 4–19, apron 20–250 (its height under the board, a row of its own), seat 8–100 (bent plywood), upholstered_seat 40–200, backrest 8–120, shelf 12–40, panel 3–50 (hardboard back), plate 3–20 (steel/base plate), cushion 30–200, other 3–300 mm. `back_panel` → panel, `base_plate` → plate (the most specific word wins). Justified in the code comment. | `agent-thickness.ts:19-46` |
+| A2 kind | The kind is held to the part's name (`kindsForName`): a part named top is `top` or `glass`, never `other` or `apron`. An apron/skirt name is an apron. | `agent-thickness.ts` `kindsForName`, `agent-gates.ts` |
+| A2 method | `edge_on`, `side_view` or `hidden`. DETAILED cannot ask the vendor, so `hidden` means a typical value. The reviewer sees it labelled as such. | `agent-thickness.ts:52`, `agent-gates.ts` `tableText` |
+| A3 | Post-build check on the GLB (BIN chunk read by hand, no gltf-transform in the loop). For each part, rays run along its thinnest axis at 5 off-centre inner points; the median of the longest inside interval is taken; with no hit, it falls back to the bbox. An open 25 mm board over an apron ring reads 25; a solid block reads its height. **Only plate-like parts are compared** (review blocker): a union-joined group that is not plate-like (a chair's seat with legs and back, a console's carcass) has no thickness axis of its own and is skipped, so it is never flagged; nodes with transforms are skipped and logged. An apron row is compared with its own part's z-height; an apron joined into the top by the union is not compared (the board still is), so the prompt's board-plus-apron shape is clean. The tolerance is max(3 mm, 10 %), plus the kind's range. A plate-like part with a flat name and no row is held to its name's range. | `agent-thickness.ts:111-325` |
+| A3 out | The lines go into the build result (`Thickness (measured through the model)`). The reviewer task lists each part's material thickness and the code differences. The differences also join the reviewer's answer (`withCodeDifferences`), so they count for escalation and the verify gate; always appended, even when the reviewer named the part for another reason. In a revision, only the parts the build changed are held. `buildReport.thickness` records each plate's thickness; `measurements.thickness` records the table's rows. | `agent-loop.ts:1215-1222, 1326-1350, 1487-1490, 1591` |
+| A3 real | On the real 8e4d `out.glb`, `top` reads 74 mm through its inner points: a solid scalloped block whose corner height is 114.4. That is outside 15–60 mm and 3× the measured board, so it is flagged. | (manual run on scratchpad `thick/r8e4d/out.glb`) |
+| A4 | `stretchInSource` refuses a first-round build before it runs. It catches a scale-named variable (`k`, `sz`, `SY`, `DS`, `scale_z`…) set to 0.6–1.7 (more than 5 % from 1) or to a ratio of the declared size, when that variable is used as a multiplier. It also catches two or more one-axis forma `scale()` stages. New gate `stretch`, at most 2 refusals. | `agent-thickness.ts:334-368`, `agent-loop.ts:934-938` |
+| A4 heuristics | Review: the factor must feed heights or coordinates (two or more lines, or a line of z, heights, points, vertices, a profile or the declared size). A factor on a radius or width (a taper, a golden ratio) or on pixels (a px scale) is shaping. A ratio needs the declared size in its numerator and no count in its denominator (`(n - 1)`, `count`: a spacing). Bypasses the source check does not see (`z *= 1.43`, an inline `630/440`, a renamed factor) are left to the table check (tested). | `agent-thickness.ts` `stretchInSource` |
+| A4 table | `stretchAgainstTable` flags a build whose rows are all the table's heights × one k (60 % of rows within 4 % of the median, \|k−1\| ≥ 8 %). It is a "must be fixed" line in the build result and a bounded `stretch` refusal at finish. It does not affect `passed`, so a forced finish still has a fallback. Revisions are exempt: their program is inherited. | `agent-thickness.ts:375-392`, `agent-loop.ts:985-990` |
+| A4 fixtures | Real scripts: 8e4d turn 7 (`k=1.43`) and F0 Sonnet (`sz=1.25`) are caught; F0 Opus-medium and Haiku (camera model) are not. | `__fixtures__/oc21/*.py` |
+| A5 | sc-3 reviewer: "never question the overall W, D or H. Judge THICKNESS PART BY PART …". The old sentence is unchanged for sc-1/sc-2. | `agent-prompts.ts:391-397` |
+| Gates | Total refusals 6 → 8 (stretch 2, colour 2). Cost: at most two more paid agent calls per round. **Owner approval pending**; kept at 8 until decided. | `agent-gates.ts:28-36` |
+| B source | No hint field existed: the agent saw only the product name and category. `Product.materials`/`colours` exist but were never sent, and stay unsent. Added optional `hint` (≤ 200 chars, `cleanSentence`) to the start body. It is stored in a new nullable column `photo_model_runs.material_hint` (migration `20261214180000_photo_model_material_hint`, CHECK ≤ 200, no newline, unapplied). It is read by the claim and `RUN_COLUMNS` and shown as `run.hint` in the vendor view. API only. | `photo-model.service.ts:56-90`, `run-store.ts`, `vendor-projection.ts:262`, `photo-model.controller.ts:109,222` |
+| B words | Whole words with Turkish endings only (`altını`, `ayakları`, `legs`; not `altında`, `toplam`). A clause naming a part with no colour hands its part to the next clause ("ayak, şampanya altını #CDB696"). | `agent-colour.ts` `isWord`, `colourDemandsOf` |
+| B parse | A bare hex in the product name or category (no part and no finish word) is ignored: it may be a code. `colourDemandsOf` reads the product name, category, hint and revision sentence, in that order; a later demand for a part replaces an earlier one. For each hex `#RRGGBB` it takes the nearest part word in its clause (Turkish or English, folded to ASCII with Turkish-safe lowercasing: "ayak" is legs, "tabla" is top…) and a metal word (şampanya/champagne, altın/gold, pirinç/brass, bronz, krom/chrome). | `agent-colour.ts:84-110` |
+| B revision | A revision starts from the base's `buildReport.colours` (FINISH may have set a colour the program never writes), then the vendor's words, with the sentence last (`mergeDemands`). For "ayak" on a pedestal table, a legs demand falls back to base/pedestal/column names. | `agent-colour.ts` `mergeDemands`/`partsFor`, `agent-loop.ts` `prepareRevision` |
+| B agent | The opening text gives each demand with the exact `mat(..., color=(r,g,b), metallic=1, roughness=x)`, in both first and revision rounds. | `agent-colour.ts` `colourDemandsText`, `agent-loop.ts:563-568, 687-697` |
+| B gate | At the finish call, every material of the named part must lie within CIEDE2000 ≤ 3 of the hex and have metallic ≥ 0.9 for a metal. With no part named, one material must. With no part of that name, the finish is refused. Gate `colour`, at most 2 refusals. | `agent-colour.ts:178-205`, `agent-loop.ts:988-989` |
+| B FINISH | The FINISH step sets the colour whatever the agent did (after a gate bypass or a forced finish). A demand with no part pins nothing (the gate still holds it). A pin carries its parts: a material shared with parts the vendor did not name is split, the named parts get `<material>_<hex>` and only the copy is pinned (`finish.split`, `buildReport.pinSplit`). `colourPins` passes to `finishAgentGlb`, which applies the colour plus the metal preset: champagne 1/0.35, gold 1/0.25, brass 1/0.35, bronze 1/0.4, chrome 1/0.08. Pinned metals get no clearcoat and no swatch (`SWATCH_PINNED_METAL`). A non-metal's swatch is checked against the pinned colour by the existing swatch guard, so a mismatch keeps the flat colour. `buildReport.colours`/`pinned` record it. | `agent-finish.ts:44-49,115-121,181-196`, `agent-loop.ts:1548-1550` |
+
+## Tests (scripted, no paid calls)
+
+- `agent-thickness.spec.ts`: rays (open 25 mm vs solid 114.4 mm), the ring fallback, the backrest along y, no-BIN files, the table and range lines, apron and merged parts, the kinds, the thickness rows, the stretch guard on real fixtures, the stretch against the table, and `withCodeDifferences`.
+- `agent-colour.spec.ts`: "ayak şampanya altını #CDB696 olsun" parses to legs/champagne/metallic; then English, no part, an override, read-back, the gate, the pins, the FINISH GLB (colour, 1/0.35, no clearcoat, metal swatch refused) and a non-metal swatch against the pin.
+- `photo-model.runner.detailed.spec.ts` (OC-21):
+  - the coffee-table k=1.43 build refused;
+  - the 50 mm top vs 30 mm measured, seen in the build result, the reviewer task and the answer;
+  - the revision "ayak şampanya altını #CDB696 olsun": refused twice, then FINISH pins `steel`;
+  - the start hint reaching the agent and the pin.
+- Controller, stores and gates specs updated: hint parse and storage, the claim and INSERT columns, the 8-refusal bound.
+- Run: `tsc` clean, `eslint src/photo-model src/ai` clean, `vitest src/photo-model src/ai` 2382 pass / 11 fail (the 11 known baseline failures, same names as before the change).
+
+## Not done (§6 items left out)
+
+- Item 3's scale `plane` field and the `edge_px`/`ref` cross-check: the photo is held to a zoom for that part instead.
+- Item 4's ratio test, and the tighter `measureDeltas` tolerance for thin parts.
+- Item 7: a revision's board/apron wording and a thickness-specific drift check.
+
+## Caveats
+
+- **Migration first.** `RUN_COLUMNS` and the claim select `material_hint`. Code applied before the migration breaks every photo-model run read. The SQL has not been run against Postgres.
+- **Hint consent.** The hint rides in every DETAILED call of the run. It is the starter's own words at the start, so there is no per-call consent check of its author (the revision sentence's author is checked per call).
+- **Unit coverage only.** The path where the agent writes the exact colour itself and finish passes first time has unit tests (`colourFailures`) but no runner test.
+
+## Follow-ups
+
+- UI: a hint field on the vendor's "build my model" (web/mobile); show `run.hint`.
+- `packages/api-client` (openapi.json/schema.d.ts) was already behind OC-17 on this branch. Regenerating it pulls OC-17's drift as well, so it was left out; regenerate it in its own commit.
+- Apply the migration before the code. The local DB was not touched.
+- A colour given as a code without a hex (e.g. RAL) is not read.
+- FAST §6 and WP0 are not part of this patch.

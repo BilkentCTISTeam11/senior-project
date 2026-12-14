@@ -6,12 +6,15 @@
  *  - C3 the measurement table (`measure`) and its comparison with a build's parts;
  *  - C4 the declared size as ground truth (the reviewer's overall-size differences are dropped);
  *  - C7 the reviewer's part-by-part answer and what escalation counts of it;
- *  - C9 a patterned material without a swatch; C10 the forma error class; C11 the stability check.
+ *  - C9 a patterned material without a swatch; C10 the forma error class; C11 the stability check;
+ *  - OC-21: the thickness rows of `measure` (every flat part, edge-on, within its kind's range), and the gates' names of the
+ *    stretch guard and the exact-colour check (`agent-thickness.ts`, `agent-colour.ts`).
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
+import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -22,12 +25,15 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 /** How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed. */
-export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1 };
-/** All gates together refuse at most this many times in a round (each refusal is a paid agent call). */
-export const AGENT_GATE_TOTAL_REFUSALS = 6;
+export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2 };
+/**
+ * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
+ * stretch and colour gates (two each), so they do not crowd out the OC-20 gates.
+ */
+export const AGENT_GATE_TOTAL_REFUSALS = 8;
 
 export interface GateZooms {
   /** The agent's zooms (the reviewer's are not counted). */
@@ -41,7 +47,13 @@ export interface GateZooms {
 }
 export interface MeasureScale { photo: number; known: 'W' | 'D' | 'H'; px: number; mmPerPx: number }
 export interface MeasureRow { part: string; topMm: number; bottomMm: number; heightMm: number; z0Mm: number; photos: number[]; single: boolean }
-export interface MeasureTable { scales: MeasureScale[]; parts: MeasureRow[]; profiles: { edge: string; points: number; photos: number[] }[] }
+export interface MeasureTable {
+  scales: MeasureScale[];
+  parts: MeasureRow[];
+  profiles: { edge: string; points: number; photos: number[] }[];
+  /** OC-21: the thickness of each flat part, measured edge-on (a table stored before OC-21 reads as none). */
+  thickness: ThicknessRow[];
+}
 
 export interface GateState {
   zooms: GateZooms;
@@ -96,7 +108,10 @@ function tableOf(value: Record<string, unknown>): MeasureTable | null {
     ? [{ part: raw.part, topMm: raw.topMm as number, bottomMm: raw.bottomMm as number, heightMm: raw.heightMm as number, z0Mm: raw.z0Mm as number, photos: photoList(raw.photos, MAX_PHOTOS), single: raw.single === true }] : [])).slice(0, 64) : [];
   const profiles = Array.isArray(value.profiles) ? value.profiles.flatMap((raw) => (isRecord(raw) && typeof raw.edge === 'string' && NAME.test(raw.edge) && int(raw.points, 0, 200)
     ? [{ edge: raw.edge, points: raw.points, photos: photoList(raw.photos, MAX_PHOTOS) }] : [])).slice(0, 16) : [];
-  return parts.length > 0 ? { scales, parts, profiles } : null;
+  const thickness = Array.isArray(value.thickness) ? value.thickness.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && isThicknessKind(raw.kind)
+    && finite(raw.thicknessMm) && int(raw.photo, 0, 63) && isThicknessMethod(raw.method)
+    ? [{ part: raw.part, kind: raw.kind, thicknessMm: raw.thicknessMm, photo: raw.photo, method: raw.method } as ThicknessRow] : [])).slice(0, MEASURE_MAX_PARTS) : [];
+  return parts.length > 0 ? { scales, parts, profiles, thickness } : null;
 }
 
 /**
@@ -149,6 +164,12 @@ export function nameTokens(name: string): Set<string> {
   const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 0);
   return new Set(words.flatMap((word) => ABBREVIATIONS[word] ?? [word.length > 3 ? word.replace(/s$/, '') : word]));
 }
+/** Whether two names are the same part's name: the same letters and digits, or the same words (`door_l`, "left door"). Tighter than `sameLoosely`. */
+export function sameName(a: string, b: string): boolean {
+  if (looseName(a) === looseName(b) && looseName(a).length > 0) return true;
+  const p = nameTokens(a), q = nameTokens(b);
+  return p.size > 0 && p.size === q.size && [...p].every((word) => q.has(word));
+}
 /** Whether two names mean the same part, loosely: either contained in the other, or one's words all among the other's (`door_l`, "left door"). */
 export function sameLoosely(a: string, b: string): boolean {
   const x = looseName(a), y = looseName(b);
@@ -194,6 +215,11 @@ export interface MeasureContext {
   photos: readonly { width: number; height: number }[];
   /** The declared size in millimetres. */
   size: { W: number; D: number; H: number };
+  /**
+   * OC-21: the agent's labelled zooms of earlier turns (`GateZooms.parts`, the same before and after the turn's tool uses
+   * are answered): a thickness row's photo must have been zoomed for its part. Left out, that is not checked.
+   */
+  zoomed?: readonly { part: string; photos: readonly number[] }[];
 }
 const MEASURE_SCALE_TOLERANCE = 0.05;
 const MEASURE_MAX_PARTS = 64;
@@ -249,6 +275,34 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   }
   if (parts.length === 0) errors.push('no parts: give a row for every visible part');
 
+  // OC-21 A2: the thickness of every flat part, read edge-on in a photo zoomed for that part, within its kind's range.
+  if (input.thickness !== undefined && (!Array.isArray(input.thickness) || input.thickness.length > MEASURE_MAX_PARTS)) return no(`thickness is a list of at most ${MEASURE_MAX_PARTS} rows.`);
+  const thickness: ThicknessRow[] = [];
+  for (const raw of Array.isArray(input.thickness) ? input.thickness : []) {
+    if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || !isThicknessKind(raw.kind) || !finite(raw.thickness_mm) || !int(raw.photo, 0, count - 1) || !isThicknessMethod(raw.method)) {
+      return no(`each thickness row needs part (its name), kind (${Object.keys(THICKNESS_KINDS).join(', ')}), thickness_mm (a number), photo (0 to ${count - 1}) and method (edge_on, side_view or hidden).`);
+    }
+    thickness.push({ part: raw.part, kind: raw.kind, thicknessMm: raw.thickness_mm, photo: raw.photo, method: raw.method });
+  }
+  for (const row of thickness) {
+    // The kind is held to the part's name: a part named top is a top (or glass), never "other" or an apron.
+    const allowed = kindsForName(row.part);
+    if (!allowed.includes(row.kind)) errors.push(`${row.part}: kind ${row.kind} does not fit its name; use ${allowed.join(' or ')}`);
+    const range = THICKNESS_KINDS[row.kind];
+    if (row.thicknessMm < range.min || row.thicknessMm > range.max) {
+      errors.push(`${row.part}: a thickness of ${mm(row.thicknessMm)} mm is outside ${range.min}–${range.max} mm for ${range.label}; measure it again edge-on, at the part's own edge, with a scale at the same depth`);
+    }
+    // A hidden edge cannot be zoomed: a typical value needs no zoom of it.
+    if (row.method !== 'hidden' && ctx.zoomed && !ctx.zoomed.some((entry) => sameLoosely(entry.part, row.part) && entry.photos.includes(row.photo))) {
+      errors.push(`${row.part}: thickness from photo ${row.photo}, which you have not zoomed for this part; zoom its edge there (give the zoom its part) and measure again`);
+    }
+  }
+  // Matched by the same name (a row for `top` does not cover `top_apron`).
+  const lacking = parts.filter((part) => isFlatRow(part) && !thickness.some((row) => sameName(row.part, part.part))).map((part) => part.part);
+  if (lacking.length > 0) {
+    errors.push(`thickness: give a row for every flat part (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel): ${lacking.slice(0, 16).join(', ')}`);
+  }
+
   // Every scale is the declared size over its pixels; and its pixels fit in the photo.
   for (const scale of scales) {
     const expected = ctx.size[scale.known] / scale.px;
@@ -283,8 +337,8 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   if (errors.length > 0) return { table: null, text: `Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}` };
   const single = parts.filter((part) => part.single).map((part) => part.part);
   return {
-    table: { scales, parts, profiles },
-    text: `Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
+    table: { scales, parts, profiles, thickness },
+    text: `Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.',
   };
 }
@@ -312,7 +366,10 @@ export function measureDeltas(table: MeasureTable, report: Pick<PhotoModelSculpt
 
 /** The table as the reviewer reads it (C7.2). */
 export function tableText(table: MeasureTable): string {
-  return table.parts.map((row) => `- ${row.part}: top width ${mm(row.topMm)}, bottom width ${mm(row.bottomMm)}, height ${mm(row.heightMm)}, from z ${mm(row.z0Mm)} mm; photos ${row.photos.join(', ') || 'none'}${row.single ? ' (one photo only)' : ''}`).join('\n');
+  return [
+    ...table.parts.map((row) => `- ${row.part}: top width ${mm(row.topMm)}, bottom width ${mm(row.bottomMm)}, height ${mm(row.heightMm)}, from z ${mm(row.z0Mm)} mm; photos ${row.photos.join(', ') || 'none'}${row.single ? ' (one photo only)' : ''}`),
+    ...(table.thickness ?? []).map((row) => `- ${row.part} (${row.kind}): ${row.kind === 'apron' ? 'height' : 'thickness'} ${mm(row.thicknessMm)} mm, photo ${row.photo}, ${row.method === 'hidden' ? 'not visible in any photo (a typical value)' : row.method}`),
+  ].join('\n');
 }
 
 // --------------------------------------------------------------------------------------------------- C4, C7 reviewer
@@ -357,6 +414,18 @@ export function dropOverallSizeDifferences(answer: string): { answer: string; dr
     out[key] = kept;
   }
   return dropped > 0 ? { answer: JSON.stringify(out), dropped } : { answer, dropped: 0 };
+}
+
+/**
+ * OC-21 A3: the code's thickness differences joined to the reviewer's answer, always (a reviewer's own difference for the
+ * same part may be about its shape, not its thickness). An answer that does not read gets them as a JSON line after it.
+ */
+export function withCodeDifferences(answer: string, code: readonly { part: string; model: string; fix: string }[]): string {
+  const entries = code.map((entry) => ({ part: entry.part, photos: '', evidence: 'measured in code through the model', model: entry.model, fix: entry.fix }));
+  const value = answerObject(answer);
+  if (!value) return `${answer}\n${JSON.stringify({ differences: entries })}`;
+  const listed = Array.isArray(value.differences) ? value.differences : [];
+  return JSON.stringify({ ...value, differences: [...listed, ...entries] });
 }
 
 const named = (item: unknown): string | null => (typeof item === 'string' ? item : isRecord(item) && typeof item.part === 'string' ? item.part : null);

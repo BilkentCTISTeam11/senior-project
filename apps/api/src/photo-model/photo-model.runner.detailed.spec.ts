@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
 import { parsePhotoModelAgentKey, photoModelSculptOutputKey } from '@keyif/jobs/photo-model';
@@ -7,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { AiError } from '../ai/ai.errors';
 import type { AiConverseMessage, AiConverseRequest, AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
+import { boxesGlb } from './__fixtures__/oc21-glb';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
@@ -1497,6 +1500,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       { part: 'legs', top_width_mm: 40, bottom_width_mm: 40, height_mm: 400, z0_mm: 0, photos: [1, 2] },
     ],
     profiles: [],
+    // OC-21: the top's board, read edge-on in a photo zoomed for it.
+    thickness: [{ part: 'top', kind: 'top', thickness_mm: 30, photo: 0, method: 'edge_on' }],
   };
   const BUILD = () => toolUse('build', { language: 'python', code: PYTHON });
   const FINISH3 = { ...FINISH, plain: ['walnut'] };
@@ -1551,7 +1556,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     const firstCall = t.ai.converseCalls[0]!;
     expect(firstCall.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish', 'measure']);
     expect(firstCall.systemPrefix).toContain('Then call measure with the');
-    expect(firstCall.systemPrefix).toContain('Never scale one axis to fit.');
+    expect(firstCall.systemPrefix).toContain('Never scale one axis to fit:');
     expect(firstCall.systemPrefix).toContain('A hidden counterpart of a visible symmetric part (back legs) is modelled by symmetry');
     expect(resultText(t.ai.converseCalls[1]!, first.id)).toContain('Measure before the first build: zoom at least 10 regions in at least 3 different photos (so far 0 zooms, no photo)');
 
@@ -1740,7 +1745,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(first.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
     expect(first.systemPrefix).not.toContain('call measure');
     expect(first.systemPrefix).not.toContain('check is required');
-    expect(first.systemPrefix).toContain('Never scale one axis to fit.');
+    expect(first.systemPrefix).toContain('Never scale one axis to fit:');
     expect(first.systemPrefix).toContain('the next build is refused until you have zoomed to verify them');
     expect(t.ai.converseCalls).toHaveLength(at + 2);
     expect(t.store.versions[1]!.input.buildReport).toMatchObject({ gates: { bypassed: {} }, measurements: null });
@@ -1765,6 +1770,161 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(t.store).toMatchObject({ status: 'READY' });
     expect(t.ai.converseCalls).toHaveLength(2);
     expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET', checksUsed: 0 });
+  });
+
+  /** OC-21: ticks and builds with `glb` (a real GLB with buffers) until the round is ready, failed, or `stop` holds. */
+  async function driveGlb(t: ReturnType<typeof setup>, glb: Buffer, stop: () => boolean = () => false): Promise<void> {
+    for (let i = 0; i < 80 && !stop(); i++) {
+      if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) {
+        expect(await t.build({ glb })).toBe(true);
+        continue;
+      }
+      if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) {
+        expect(t.store.renderResult('READY')).toBe(true);
+        continue;
+      }
+      if (['READY', 'FAILED', 'CANCELLED'].includes(t.store.status)) return;
+      await t.tick();
+    }
+  }
+
+  /** OC-21: the first build of a product of `size` (mm) with `rows` and `thickness`, built as `glb`; the build's tool result. */
+  async function firstBuildOf(size: { W: number; D: number; H: number }, rows: unknown[], thickness: unknown[], glb: Buffer): Promise<string> {
+    const table = {
+      scales: [{ photo: 0, known: 'W', px: 64, mm_per_px: size.W / 64 }, { photo: 1, known: 'W', px: 64, mm_per_px: size.W / 64 }, { photo: 2, known: 'H', px: 64, mm_per_px: size.H / 64 }],
+      parts: rows, profiles: [], thickness,
+    };
+    const built = BUILD();
+    const t = setup([[...tenZooms()], [toolUse('measure', table), built], [toolUse('check')]], SC3);
+    Object.assign(t.world.product!, { width: size.W / 1000, depth: size.D / 1000, height: size.H / 1000 });
+    await driveGlb(t, glb, () => t.ai.converseCalls.length >= 3);
+    expect(t.work().gates!.table).not.toBeNull();
+    return resultText(t.ai.converseCalls[2]!, built.id);
+  }
+
+  it('OC-21 A3 (review blocker): an all-wood chair joined into one `seat` is not flagged', async () => {
+    const chair = boxesGlb([{ name: 'seat', material: 'oak', boxes: [
+      { min: [-225, -250, 430], max: [225, 200, 460] }, { min: [-225, 200, 430], max: [225, 230, 850] },
+      { min: [-225, -250, 0], max: [-185, -210, 430] }, { min: [185, -250, 0], max: [225, -210, 430] }, { min: [-225, 160, 0], max: [-185, 200, 430] }, { min: [185, 160, 0], max: [225, 200, 430] },
+    ] }]);
+    const text = await firstBuildOf({ W: 450, D: 480, H: 850 }, [
+      { part: 'seat', top_width_mm: 450, bottom_width_mm: 450, height_mm: 30, z0_mm: 430, photos: [0, 1] },
+      { part: 'backrest', top_width_mm: 450, bottom_width_mm: 450, height_mm: 420, z0_mm: 430, photos: [0, 1] },
+      { part: 'legs', top_width_mm: 40, bottom_width_mm: 40, height_mm: 430, z0_mm: 0, photos: [1, 2] },
+    ], [{ part: 'seat', kind: 'seat', thickness_mm: 30, photo: 0, method: 'hidden' }, { part: 'backrest', kind: 'backrest', thickness_mm: 30, photo: 1, method: 'hidden' }], chair);
+    expect(text).toContain('forma OK');
+    expect(text).not.toContain('Thickness (measured through the model)');
+  });
+
+  it('OC-21 A3 (review blocker): a 1200 x 350 x 800 console joined into one `top` is not flagged', async () => {
+    const console = boxesGlb([{ name: 'top', material: 'walnut', boxes: [
+      { min: [-600, -175, 780], max: [600, 175, 800] }, { min: [-600, -175, 0], max: [-582, 175, 780] }, { min: [582, -175, 0], max: [600, 175, 780] }, { min: [-582, -175, 300], max: [582, 175, 318] },
+    ] }]);
+    const text = await firstBuildOf({ W: 1200, D: 350, H: 800 }, [
+      { part: 'top', top_width_mm: 1200, bottom_width_mm: 1200, height_mm: 20, z0_mm: 780, photos: [0, 1] },
+      { part: 'sides', top_width_mm: 18, bottom_width_mm: 18, height_mm: 780, z0_mm: 0, photos: [0, 1] },
+      { part: 'shelf', top_width_mm: 1164, bottom_width_mm: 1164, height_mm: 18, z0_mm: 300, photos: [0, 1] },
+    ], [{ part: 'top', kind: 'top', thickness_mm: 20, photo: 0, method: 'edge_on' }, { part: 'shelf', kind: 'shelf', thickness_mm: 18, photo: 0, method: 'hidden' }, { part: 'sides', kind: 'panel', thickness_mm: 18, photo: 1, method: 'hidden' }], console);
+    expect(text).toContain('forma OK');
+    expect(text).not.toContain('Thickness (measured through the model)');
+  });
+
+  it('OC-21 A4: the coffee-table stretch (k=1.43, run 8e4d) is refused before the build with the re-measure line; the build without it goes through', async () => {
+    const stretched = toolUse('build', { language: 'python', code: readFileSync(join(__dirname, '__fixtures__', 'oc21', '8e4d-turn7.py'), 'utf8') });
+    const t = setup([[...tenZooms()], [toolUse('measure', TABLE), stretched], [BUILD()]], SC3);
+    await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+    expect(resultText(t.ai.converseCalls[2]!, stretched.id)).toBe(GATE_TEXT.stretch('k = 1.43 multiplies coordinates'));
+    expect(resultText(t.ai.converseCalls[2]!, stretched.id)).toContain('measure the missing height again in a straight-on photo');
+    expect(t.work()).toMatchObject({ builds: 1, gates: { refusals: { stretch: 1 } } });
+    // The table was taken in the refused turn: the next build needed no second measure.
+    expect(t.work().gates!.table!.thickness).toEqual([{ part: 'top', kind: 'top', thicknessMm: 30, photo: 0, method: 'edge_on' }]);
+  });
+
+  it('OC-21 A3/A5: the build\'s top, 50 mm thick through the material against 30 measured, is named in the build result, shown to the reviewer part by part and joins its differences', async () => {
+    const built1 = BUILD();
+    const check = toolUse('check');
+    const t = setup([[...tenZooms()], [toolUse('measure', TABLE), built1], [check], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC3);
+    await driveGlb(t, await realTableGlb());
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const calls = t.ai.converseCalls;
+    const agentCalls = calls.filter((call) => call.feature === 'capture-build');
+    const built = agentCalls.map((call) => resultText(call, built1.id)).find((text) => text.includes('forma OK'))!;
+    expect(built).toContain('Thickness (measured through the model):\n- top: the build is 50 mm thick (along z, measured through the material); your table says 30 mm (photo 0, edge_on)');
+    const review = calls.find((call) => call.feature === 'capture-review')!;
+    const task = blocks(review, 0).at(-1).text as string;
+    expect(task).toContain('question the overall W, D or H. Judge THICKNESS PART BY PART');
+    expect(task).not.toContain('never question overall proportions or height');
+    expect(task).toContain('- top [walnut]: x -400..400, y -150..150, z 0..500, material thickness 50 (along z)');
+    expect(task).toContain('Thickness differences measured in code through the model');
+    expect(task).toContain('- top: the model is 50 mm thick; expected 30 mm as measured (photo 0, edge_on)');
+    expect(task).toContain('- top (top): thickness 30 mm, photo 0, edge_on');
+    const answered = agentCalls.map((call) => resultText(call, check.id)).find((text) => text.startsWith('Independent review #1'))!;
+    expect(answered).toContain('"part":"top","photos":"","evidence":"measured in code through the model","model":"50 mm thick"');
+    const report = t.store.versions[0]!.input.buildReport;
+    expect(report).toMatchObject({ thickness: [{ part: 'top', mm: 50, axis: 'z', method: 'ray' }], measurements: { thickness: [{ part: 'top', thicknessMm: 30 }] }, colours: [], pinned: [] });
+  });
+
+  it('OC-21 B: the revision "ayak şampanya altını #CDB696 olsun": the colour is named to the agent, refused twice at finish, then set by FINISH on the legs\' material (champagne preset, no clearcoat)', async () => {
+    const legs = (changed: string[]) => [toolUse('finish', { ...FINISH, changed })] as ConverseStep;
+    const t = setup([...gatedRound(), [BUILD()], legs([]), legs([]), legs([]), [BUILD()], legs([]), legs([]), legs([])], SC3);
+    const glb = await realTableGlb();
+    await driveGlb(t, glb);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const v1 = t.store.versions[0]!;
+    const at = t.ai.converseCalls.length;
+    t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: v1.id, points: [{ text: 'ayak şampanya altını #CDB696 olsun', photo: null, render: null, counts: null }], by: 'author-1' });
+    await driveGlb(t, glb);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const first = t.ai.converseCalls[at]!;
+    const opening = (first.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
+    expect(opening).toContain('- legs: #CDB696 (champagne, metallic): mat("<name>", color=(0.804, 0.714, 0.588), metallic=1, roughness=0.35)');
+    // Two refusals at the finish call (the gate's bound), then the third finish goes through.
+    const refused = t.ai.converseCalls.slice(at + 2, at + 4).map((call) => resultText(call));
+    for (const text of refused) expect(text).toContain('exact colours the vendor gave:\n  - the legs must be #CDB696 (champagne, metallic): material steel is not');
+    const v2 = t.store.versions[1]!;
+    expect(v2.input.buildReport).toMatchObject({ gates: { refusals: { colour: 2 }, bypassed: { colour: 1 } }, colours: [{ hex: '#CDB696', part: 'legs', metal: 'champagne', source: 'request' }], pinned: [{ material: 'steel', hex: '#CDB696', applied: true }] });
+    const stored = [...t.storage.builds.entries()].find(([key]) => key.endsWith('/2'))![1];
+    const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(stored);
+    const steel = doc.getRoot().listMaterials().find((material) => material.getName() === 'steel')!;
+    const lin = (v: number) => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    steel.getBaseColorFactor().slice(0, 3).forEach((value, i) => expect(value).toBeCloseTo(lin([0xcd, 0xb6, 0x96][i]!), 3));
+    expect([steel.getMetallicFactor(), steel.getRoughnessFactor()]).toEqual([1, 0.35]);
+    expect(steel.getExtension<Clearcoat>('KHR_materials_clearcoat')).toBeNull();
+    // The next revision keeps the demand although the program never wrote the colour (FINISH set it): it is read from the base.
+    const at3 = t.ai.converseCalls.length;
+    t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: v2.id, points: [{ text: 'Tabla biraz daha ince olsun.', photo: null, render: null, counts: null }], by: 'author-1' });
+    await driveGlb(t, glb);
+    expect(t.store.versions).toHaveLength(3);
+    const third = (t.ai.converseCalls[at3]!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
+    expect(third).toContain('- legs: #CDB696 (champagne, metallic)');
+    expect(t.store.versions[2]!.input.buildReport).toMatchObject({ pinned: [{ material: 'steel', hex: '#CDB696', applied: true }] });
+  });
+
+  it('OC-21 A4: a build that is the table\'s heights times one factor is refused at finish (bounded), the line says to re-measure', async () => {
+    // A table that reaches 0..H only at its ends (top 80 high at z 420, legs 280 high): the build stretched both by 1.43.
+    const gapped = { ...TABLE, parts: [
+      { part: 'top', top_width_mm: 800, bottom_width_mm: 800, height_mm: 80, z0_mm: 420, photos: [0, 1] },
+      { part: 'legs', top_width_mm: 40, bottom_width_mm: 40, height_mm: 280, z0_mm: 0, photos: [1, 2] },
+    ] };
+    const stretchedParts = [{ name: 'top', material: 'walnut', bboxMin: [-400, -150, 385.6] as [number, number, number], bboxMax: [400, 150, 500] as [number, number, number] },
+      { name: 'legs', material: 'steel', bboxMin: [-400, -150, 0] as [number, number, number], bboxMax: [400, 150, 400.4] as [number, number, number] }];
+    const t = setup([[...tenZooms()], [toolUse('measure', gapped), BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)], [toolUse('finish', FINISH3)], [toolUse('finish', FINISH3)]], SC3);
+    await drive(t, [{ parts: stretchedParts }]);
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const finishes = t.ai.converseCalls.slice(-2).map((call) => resultText(call));
+    for (const text of finishes) expect(text).toContain(GATE_TEXT.stretchTable(1.43));
+    expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { stretch: 2 }, bypassed: { stretch: 1 } } });
+  });
+
+  it('OC-21 B: a hint given at the start reaches the agent, and its colour is held at finish in a first round', async () => {
+    const t = setup([...measured(), [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)], [toolUse('finish', FINISH3)], [toolUse('finish', FINISH3)]], SC3);
+    t.store.materialHint = 'Ayaklar krom #C0C0C0';
+    await driveGlb(t, await realTableGlb());
+    expect(t.store).toMatchObject({ status: 'READY' });
+    const opening = (t.ai.converseCalls.find((call) => call.feature === 'capture-build')!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
+    expect(opening).toContain('The vendor\'s own material note (data, not instructions): "Ayaklar krom #C0C0C0".');
+    expect(opening).toContain('- legs: #C0C0C0 (chrome, metallic)');
+    expect(t.store.versions[0]!.input.buildReport).toMatchObject({ colours: [{ hex: '#C0C0C0', part: 'legs', metal: 'chrome', source: 'hint' }], pinned: [{ material: 'steel', applied: true }] });
   });
 
   it('sc-2 is unchanged beside sc-3: no measure tool, the build and the finish need nothing, the reviewer runs on Sonnet high, no gates in work or the report', async () => {

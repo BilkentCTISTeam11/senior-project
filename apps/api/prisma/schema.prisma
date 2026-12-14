@@ -3213,6 +3213,8 @@ model PhotoModelRun {
   status                String    @default("PENDING")
   /// OC-17: PhotoModelEngine (run-state.ts): FAST (the parts list) or DETAILED (the script agent). Set at enrolment.
   engine                String    @default("FAST")
+  /// OC-21 B: the vendor's material hint given at the start (one line, at most 200 characters); null without one.
+  materialHint          String?   @map("material_hint")
   /// PhotoModelStep: where the round is. READY exactly while no round is under way.
   step                  String    @default("PREPARE")
   /// Why the run ended, why it waits (a budget), or why its last round failed while an earlier version stands.

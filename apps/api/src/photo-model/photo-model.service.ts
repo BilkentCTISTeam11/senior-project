@@ -15,7 +15,7 @@ import { type PhotoModelObject, ReviewObjectError, StorageService } from '../sto
 import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased, objectCaptureRequiredVersion } from '../users/consent';
 import { PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
 import { PhotoModelCreditsExhausted, PhotoModelCreditsExhaustedException } from './charge';
-import { onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal } from './correction';
+import { cleanSentence, onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal } from './correction';
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause } from './photo-model.pause';
 import { PhotoModelRoundStore, type QueueRoundOutcome } from './round-store';
@@ -55,7 +55,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 /** OC-17 (spec §4): the body of "build my model". */
 export interface StartPhotoModelBody {
   engine?: PhotoModelEngine;
+  /** OC-21 B: the vendor's material hint, one line of at most `PHOTO_MODEL_HINT_MAX` characters (cleaned as a correction sentence). */
+  hint?: string;
 }
+export const PHOTO_MODEL_HINT_MAX = 200;
 
 /**
  * OC-17 (spec §4, rev 3.1): reads the start's body, strictly. The route had no body before, and the phone still sends
@@ -65,13 +68,24 @@ export interface StartPhotoModelBody {
  */
 export function parseStartPhotoModelBody(body: unknown): StartPhotoModelBody {
   const value = body ?? {};
-  const invalid = () => bad('PHOTO_MODEL_START_INVALID', 'engine', `Send no body, or { engine } with one of ${PHOTO_MODEL_ENGINES.join(', ')} and nothing else.`);
+  const invalid = () => bad('PHOTO_MODEL_START_INVALID', 'engine', `Send no body, or { engine?, hint? } with engine one of ${PHOTO_MODEL_ENGINES.join(', ')} and nothing else.`);
   if (!isRecord(value)) throw invalid();
   const keys = Object.keys(value);
-  if (keys.some((key) => key !== 'engine')) throw invalid();
-  if (!Object.hasOwn(value, 'engine')) return {};
-  if (!isPhotoModelEngine(value.engine)) throw invalid();
-  return { engine: value.engine };
+  if (keys.some((key) => key !== 'engine' && key !== 'hint')) throw invalid();
+  const out: StartPhotoModelBody = {};
+  if (Object.hasOwn(value, 'engine')) {
+    if (!isPhotoModelEngine(value.engine)) throw invalid();
+    out.engine = value.engine;
+  }
+  // OC-21 B: one line, control and invisible characters out; empty is no hint.
+  if (Object.hasOwn(value, 'hint') && value.hint !== null) {
+    const hint = typeof value.hint === 'string' ? cleanSentence(value.hint, PHOTO_MODEL_HINT_MAX) : null;
+    if (hint === null && !(typeof value.hint === 'string' && value.hint.trim() === '')) {
+      throw bad('PHOTO_MODEL_START_INVALID', 'hint', `hint is one line of at most ${PHOTO_MODEL_HINT_MAX} characters.`);
+    }
+    if (hint) out.hint = hint;
+  }
+  return out;
 }
 const ANSWER_ENTRY_KEYS = new Set(['questionId', 'answer']);
 
@@ -301,7 +315,7 @@ export class PhotoModelService {
    *     and, in the same transaction, no start while a call of the product's previous run may still be in flight (409
    *     PHOTO_MODEL_PREVIOUS_RUN_ENDING with `retryAt`: such a call is not in the ledger yet, so the caps would not see it).
    */
-  async start(input: { vendorId: string; productId: string; userId: string; engine?: PhotoModelEngine }): Promise<VendorPhotoModelView> {
+  async start(input: { vendorId: string; productId: string; userId: string; engine?: PhotoModelEngine; hint?: string }): Promise<VendorPhotoModelView> {
     this.assertOpen(input.vendorId, 'start');
     if (Date.now() < this.pause.startsPausedUntil) {
       throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
@@ -337,7 +351,7 @@ export class PhotoModelService {
           // Part 8b: `pm-8` while the frame layer is measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`), else `pm-4`.
           // OC-17: `sc-1` for a DETAILED run (the script agent's prompt).
           promptVersion: engine === 'DETAILED' ? PHOTO_MODEL_PROMPT_VERSION_DETAILED : photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true),
-          caps: this.caps, engine,
+          caps: this.caps, engine, materialHint: input.hint ?? null,
         }, tx);
         if (enrolled.kind !== 'INSERTED') return enrolled;
         const freeAt = await this.runs.callMayBeInFlightUntil(product.id, Math.ceil(PHOTO_MODEL_LEASE_TTL_MS / 1000), tx);

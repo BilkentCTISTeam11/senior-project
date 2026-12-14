@@ -899,6 +899,12 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
     expect((await agent.runs.enrol({ ...enrolInput, engine: 'DETAILED', promptVersion: 'sc-1' })).kind).toBe('INSERTED');
     expect(insertOf(agent.calls)!.values).toContain('DETAILED');
     expect(insertOf(agent.calls)!.values).not.toContain('FAST');
+    // OC-21 B: the material hint is written with the row (null without one).
+    expect(insertOf(agent.calls)!.text).toContain('created_at, material_hint)');
+    expect(insertOf(agent.calls)!.values).toContain(null);
+    const hinted = fake(answers('0'));
+    await hinted.runs.enrol({ ...enrolInput, engine: 'DETAILED', promptVersion: 'sc-3', materialHint: 'ayak şampanya altını #CDB696' });
+    expect(insertOf(hinted.calls)!.values).toContain('ayak şampanya altını #CDB696');
     // 5.18 USD is the last spend a DETAILED run starts at (the cap of 6 less 0.82); FAST still starts up to 5.34.
     for (const [spent, engine, kind] of [['2800000', 'DETAILED', 'INSERTED'], ['2800001', 'DETAILED', 'PRODUCT_CAPPED'], ['2800001', 'FAST', 'INSERTED'], ['5340001', 'FAST', 'PRODUCT_CAPPED']] as const) {
       expect([spent, engine, (await fake(answers(spent)).runs.enrol({ ...enrolInput, engine })).kind]).toEqual([spent, engine, kind]);
@@ -917,7 +923,10 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
     expect(await runs.claim()).toMatchObject({ engine: 'DETAILED', roundCalls: 7, step: 'AGENT', roundTasks: [], work: { phase: 'AGENT', seq: 3 }, claimedAt: dbNow });
     expect(calls[0]!.text).toContain("created_at, date_trunc('milliseconds', now()) AS claimed_at");
     expect(calls[0]!.text).toContain('RETURNING r.id, product_id, vendor_id, evidence_id, scan_asset_id, step, engine, round_calls, attempts');
-    expect(await fake(() => [row]).runs.claim()).toMatchObject({ engine: 'FAST', roundCalls: 0 });
+    expect(await fake(() => [row]).runs.claim()).toMatchObject({ engine: 'FAST', roundCalls: 0, materialHint: null });
+    // OC-21 B: the claim reads the run's material hint.
+    expect(calls[0]!.text).toContain('AS claimed_at, material_hint');
+    expect(await fake(() => [{ ...row, material_hint: '#CDB696' }]).runs.claim()).toMatchObject({ materialHint: '#CDB696' });
   });
 
   it('every way a round ends or starts sets the call count back to zero', async () => {
@@ -1149,9 +1158,12 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
   it('rows are read with their engine: the run\'s and each version\'s; the runner alone reads a version\'s script', async () => {
     const run = { id: RUN, status: 'READY', step: 'READY', rounds_used: 0, purge_due_at: new Date(0), created_at: new Date(0) };
     const row = { id: VERSION, run_id: RUN, n: 1, round_id: 'r', origin: 'FIRST', status: 'READY', frame_count: 3, created_at: new Date(0), files_purged: false };
-    const { runs, calls } = fake((call) => (call.text.includes('FROM photo_model_versions v') ? [{ ...row, engine: 'DETAILED', script: 'part a = box(1, 1, 1)' }] : [{ ...run, engine: 'DETAILED' }]));
-    expect((await runs.liveRunForVendor('v1', 'p1'))!.engine).toBe('DETAILED');
-    expect(calls[0]!.text).toContain('r.status, r.step, r.engine, r.failure_code');
+    const { runs, calls } = fake((call) => (call.text.includes('FROM photo_model_versions v') ? [{ ...row, engine: 'DETAILED', script: 'part a = box(1, 1, 1)' }] : [{ ...run, engine: 'DETAILED', material_hint: 'ayak #CDB696' }]));
+    const live = (await runs.liveRunForVendor('v1', 'p1'))!;
+    expect(live.engine).toBe('DETAILED');
+    // OC-21 B: the run's material hint is read with it.
+    expect(live.materialHint).toBe('ayak #CDB696');
+    expect(calls[0]!.text).toContain('r.status, r.step, r.engine, r.material_hint, r.failure_code');
     const [listed] = await runs.versionsForVendor('v1', RUN);
     expect(listed!.engine).toBe('DETAILED');
     expect(listed).not.toHaveProperty('script');
@@ -1160,7 +1172,7 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
     expect(await runs.versionForRunner(RUN, VERSION)).toMatchObject({ engine: 'DETAILED', script: 'part a = box(1, 1, 1)' });
     // A row read without the column (or a fake's) is FAST with no script.
     const old = fake((call) => (call.text.includes('FROM photo_model_versions v') ? [row] : [run]));
-    expect((await old.runs.liveRunForVendor('v1', 'p1'))!.engine).toBe('FAST');
+    expect((await old.runs.liveRunForVendor('v1', 'p1'))!).toMatchObject({ engine: 'FAST', materialHint: null });
     expect(await old.runs.versionForRunner(RUN, VERSION)).toMatchObject({ engine: 'FAST', script: null });
   });
 });

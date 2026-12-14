@@ -259,6 +259,8 @@ export interface VendorRunView {
   status: VendorRunStatus;
   /** OC-17: the run's engine, chosen at its start. */
   engine: PhotoModelEngine;
+  /** OC-21 B: the material hint the vendor gave at the start (at most 200 characters); null without one. The vendor's own words. */
+  hint: string | null;
   /** Where a working or waiting run is; null otherwise. */
   step: VendorRunStep | null;
   /** Why the run ended, or why its last round failed while earlier versions stand; null otherwise. */
@@ -574,7 +576,7 @@ export function vendorRunOf(
   const shown = openQuestions.filter((question) => (question.versionId === null ? run.status === 'WAITING_VENDOR' : question.versionId === newest));
   const working = status === 'WORKING' || status === 'WAITING_BUDGET' || status === 'WAITING_ANSWER';
   return {
-    id: run.id, status, engine: run.engine ?? 'FAST',
+    id: run.id, status, engine: run.engine ?? 'FAST', hint: run.materialHint ?? null,
     step: working ? STEP[run.step] : null,
     // A working run's code is the reason of its last wait (a busy lease, a transient fault): not the vendor's concern. A
     // stored code (a later round's failure, the run's end) comes before the turned-down model's.
