@@ -473,7 +473,7 @@ describe('home design sets', () => {
     let vendorEmail: string;
     let vendorProfileId: string;
     let categoryId: string;
-    const prod: Record<'sofa' | 'tiny' | 'radiator' | 'table' | 'floorFin', string> = { sofa: '', tiny: '', radiator: '', table: '', floorFin: '' };
+    const prod: Record<'sofa' | 'tiny' | 'radiator' | 'table' | 'floorFin' | 'ege', string> = { sofa: '', tiny: '', radiator: '', table: '', floorFin: '', ege: '' };
     const stamp = unique('hdbox');
 
     beforeAll(async () => {
@@ -492,6 +492,11 @@ describe('home design sets', () => {
       await make('sofa', [2, 0.9, 0.8]);
       await make('tiny', [0.2, 0.2, 0.2]);
       await make('table', [1.2, 0.7, 0.75]);
+      // PRO-V1-3: listed 228×98×85 cm, but its current model measures 2.40 × 1.05 × 0.90 m (the engine places by the model).
+      await make('ege', [2.28, 0.98, 0.85]);
+      await t.prisma.asset3D.create({
+        data: { productId: prod.ege, tier: 'TIER1_TEAM', sourceFormat: 'GLB', glbUrl: `http://localhost/${stamp}-ege.glb`, version: 1, status: 'VALIDATED', isCurrent: true, boundsWidth: 2.4, boundsDepth: 1.05, boundsHeight: 0.9 },
+      });
       await make('floorFin', [1, 1, 0.01], { kind: 'SURFACE', price: 40, surface: { create: { targets: ['FLOOR'], priceUnit: 'M2', repeatWidth: 0.6, repeatHeight: 0.6, colorMapUrl: 'https://example.invalid/c.jpg' } } });
       await make('radiator', [0.8, 0.1, 0.6], {
         paramSpec: { create: { axes: [{ axis: 'width', min: 0.4, max: 2, step: 0.1, default: 0.8, mode: 'SCALE' }], hostKinds: [], priceUnit: 'PIECE', basePrice: 0 } },
@@ -593,6 +598,61 @@ describe('home design sets', () => {
       await seed(standaloneDesign.id, { items: [item('loose', prod.sofa)] });
       const b = (await contents(u, other.id, c.levelId).expect(200)).body as Body;
       expect(b.rooms.flatMap((r) => r.objects.map((o) => o.i)).sort()).toEqual([...c.ids].sort());
+    });
+
+    // PRO-V1-3: the furniture layout plan's data.
+    describe('GET /home-designs/:id/furniture', () => {
+      type Furn = { spaceId: string; itemId: string; productId: string; variantId: string | null; name: string; variantName: string | null; vendorName: string | null; x: number; y: number; z: number; w: number; d: number; h: number; r: number };
+      type FurnBody = { homeDesignId: string; items: Furn[]; skipped: { unknownProduct: number } };
+      const furniture = (u: User, setId: string) => t.http().get(`${api}/home-designs/${setId}/furniture`).set(as(u));
+
+      it('acceptance: every drawable product with its room, position, yaw, product size, name and vendor; guests, ceiling items and doors left out, deleted products counted', async () => {
+        const u = await user();
+        const c = await scene2(u);
+        await seed(c.designId, {
+          items: [
+            item('plain', prod.sofa, { position: { x: 4, y: 0, z: 6 }, rotationY: 0.3 }),
+            item('wall', prod.table, { anchor: 'WALL', wallIndex: 0, position: { x: 4, y: 1.2, z: 0.05 }, rotationY: 2.2 }),
+            item('guest', prod.tiny, { anchor: 'SURFACE', parentItemId: 'plain', position: { x: 4, y: 0.8, z: 6 } }),
+            item('lamp', prod.tiny, { anchor: 'CEILING', position: { x: 4, y: 2.2, z: 4 } }),
+            item('ghost', randomUUID()),
+          ],
+        });
+        const b = (await furniture(u, c.set.id).expect(200)).body as FurnBody;
+        expect(b.homeDesignId).toBe(c.set.id);
+        expect(b.items.map((i) => i.itemId).sort()).toEqual(['plain', 'wall']);
+        expect(b.items.find((i) => i.itemId === 'plain')).toEqual({
+          spaceId: c.spaceId, itemId: 'plain', productId: prod.sofa, variantId: null, name: `sofa ${stamp}`, variantName: null, vendorName: `HdBox ${stamp}`,
+          x: 4, y: 0, z: 6, w: 2, d: 0.9, h: 0.8, r: 0.3,
+        });
+        expect(b.items.find((i) => i.itemId === 'wall')).toMatchObject({ y: 1.2, r: 0, w: 1.2, d: 0.7, h: 0.75 }); // faces into the room
+        expect(b.skipped).toEqual({ unknownProduct: 1 });
+      });
+
+      it('draws and lists the catalogue size (228×98×85), not the measured model size the 3D home view uses (240×105×90)', async () => {
+        const u = await user();
+        const c = await scene2(u);
+        await seed(c.designId, { items: [item('ege', prod.ege, { position: { x: 4, y: 0, z: 6 } })] });
+        const b = (await furniture(u, c.set.id).expect(200)).body as FurnBody;
+        expect(b.items.find((i) => i.itemId === 'ege')).toMatchObject({ w: 2.28, d: 0.98, h: 0.85, x: 4, z: 6 });
+        // The home view's box is the model: the plan differs from it in size only, on purpose.
+        const view = (await contents(u, c.set.id, c.levelId).expect(200)).body as Body;
+        expect(view.rooms.flatMap((r) => r.objects).find((o) => o.i === 'ege')).toMatchObject({ w: 2.4, d: 1.05, h: 0.9 });
+      });
+
+      it('another user, an unknown set and a missing token get 404 / 404 / 401; a room without a member contributes nothing', async () => {
+        const u = await user();
+        const stranger = await user();
+        const c = await scene2(u);
+        await seed(c.designId, { items: [item('plain', prod.sofa)] });
+        await furniture(stranger, c.set.id).expect(404);
+        await furniture(u, randomUUID()).expect(404);
+        await t.http().get(`${api}/home-designs/${c.set.id}/furniture`).expect(401);
+        const other = (await create(u, c.homeId, { name: 'Boş' }).expect(201)).body as SetView;
+        const loose = await standalone(u, c.room.id);
+        await seed(loose.id, { items: [item('loose', prod.sofa)] });
+        expect(((await furniture(u, other.id).expect(200)).body as FurnBody).items).toEqual([]);
+      });
     });
 
     describe('GET /home-designs/:id/cost', () => {

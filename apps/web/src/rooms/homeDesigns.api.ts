@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { HomeContents } from '@keyif/scene-engine';
+import type { HomeContents, PlanFurnitureInput, PlanFurnitureItem } from '@keyif/scene-engine';
 import { api, isApiError } from '../api/client';
 import { useServerCapability } from '../api/capabilities';
 import { meQueryKey } from '../auth/auth.api';
@@ -180,6 +180,22 @@ export const useHomeDesignCost = (setId: string | undefined, roomIds: string[] |
  */
 export const HOME_DESIGN_APPLY_CAPABILITY = 'home-design-apply@1';
 export const useHomeDesignApplySupported = (): { supported: boolean; pending: boolean } => useServerCapability(HOME_DESIGN_APPLY_CAPABILITY);
+
+/** PRO-V1-3: `GET /home-designs/:id/furniture` (the furniture layout plan), published by apps/api/src/health/capabilities.ts. */
+export const HOME_DESIGN_FURNITURE_CAPABILITY = 'home-design-furniture@1';
+export const useHomeDesignFurnitureSupported = (): { supported: boolean; pending: boolean } => useServerCapability(HOME_DESIGN_FURNITURE_CAPABILITY);
+
+export interface HomeDesignFurniture {
+  homeDesignId: string;
+  items: PlanFurnitureItem[];
+  skipped: { unknownProduct: number };
+}
+
+/** The set's placed products in the plan's input shape (always fresh: the plan is built from it at download time). */
+export const loadHomeDesignFurniture = async (setId: string): Promise<PlanFurnitureInput> => {
+  const body = await api<HomeDesignFurniture>(`/home-designs/${setId}/furniture`);
+  return { items: body.items, unknownProducts: body.skipped.unknownProduct };
+};
 
 export type HomeDesignApplyOp = 'SET_FLOOR' | 'SET_DEFAULT_WALL' | 'SET_CEILING' | 'SET_BASEBOARD';
 export interface BulkMaterialRef {

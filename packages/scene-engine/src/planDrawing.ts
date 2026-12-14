@@ -22,6 +22,17 @@ import {
 import { raisedOutline } from './raisedAreas';
 import { sharedWalls, type SharedWalls } from './sharedWalls';
 import type { PlanStair } from './homeStairs';
+import {
+  furnitureEntities,
+  furnitureKey,
+  furnitureLegendEntities,
+  furnitureNumbers,
+  furnitureShape,
+  PLAN_FURNITURE_LAYERS,
+  type PlanDrawingFurniture,
+  type PlanFurnitureInput,
+  type PlanFurnitureLegendRow,
+} from './planFurniture';
 
 /**
  * P3-8c §3: the drawing model of a home level (pure, renderer neutral). One `PlanDrawing` feeds the DXF writer
@@ -132,6 +143,8 @@ export interface PlanDrawingReport {
   unknownSwings: { spaceId: string; number: string; count: number }[];
   /** Doors of two rooms drawn once: kept room, left-out room. */
   unmatchedDoors: { keptSpaceId: string; keptNumber: string; droppedSpaceId: string; droppedNumber: string }[];
+  /** PRO-V1-3: furniture items whose room is not a drawn room of the home (unknown, unplaced or invalid). */
+  furnitureNotDrawn: number;
 }
 export interface PlanDrawing {
   units: 'mm';
@@ -148,6 +161,10 @@ export interface PlanDrawing {
   /** The note lines as written on the drawing. */
   notes: string[];
   rooms: PlanDrawingRoom[];
+  /** PRO-V1-3: the placed products drawn on this drawing (empty without `options.furniture`). */
+  furniture: PlanDrawingFurniture[];
+  /** PRO-V1-3: the legend rows of the drawn products, by number (numbers are over the whole home, see `furnitureNumbers`). */
+  furnitureLegend: PlanFurnitureLegendRow[];
   report: PlanDrawingReport;
 }
 
@@ -160,6 +177,8 @@ export interface PlanDrawingOptions {
   outerWallThickness?: number | null;
   /** P3-6q: `homeSpaceVoids(input)`, when the caller has them memoised; absent = derived here, `[]` draws none. */
   voids?: readonly SpaceVoid[];
+  /** PRO-V1-3: a home design's placed products (`GET /home-designs/:id/furniture`); each is drawn on its room's level. */
+  furniture?: PlanFurnitureInput;
 }
 
 // ----- blocks -----------------------------------------------------------------------------------------------------------
@@ -282,7 +301,11 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
 
   const entities: PlanEntity[] = [];
   const rooms: PlanDrawingRoom[] = [];
-  const report: PlanDrawingReport = { unplaced: [], overlapping: [], unknownSwings: [], unmatchedDoors: [] };
+  const report: PlanDrawingReport = { unplaced: [], overlapping: [], unknownSwings: [], unmatchedDoors: [], furnitureNotDrawn: 0 };
+  const furnitureItems = options.furniture?.items ?? [];
+  const numbers_ = furnitureNumbers(furnitureItems, PLAN_TEXT_HEIGHT);
+  const furniture: PlanDrawingFurniture[] = [];
+  const drawnSpaces = new Set<string>();
   const spaceById = new Map(input.spaces.map((s) => [s.id, s]));
   const drawnWallBodies = new Set<string>();
   // P3-6q: the gallery voids are derived once for every level's plan.
@@ -307,6 +330,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
       const number = numbers.get(s.id) ?? '';
       const polygon = pr.polygon.map(P);
       entities.push({ kind: 'polyline', layer: PLAN_LAYER.roomOutline, points: polygon, closed: true });
+      drawnSpaces.add(s.id);
       rooms.push({ spaceId: s.id, levelId: lvl.id, number, name: clipName(s.room.name), polygon, area: pr.area, netArea: pr.netArea, overlaps: pr.overlaps });
       if (pr.overlaps) report.overlapping.push({ spaceId: s.id, number, name: clipName(s.room.name) });
       const label: { text: string; height: number; layer: string }[] = [
@@ -440,6 +464,32 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
 
     // Gallery voids: the outline the stair opening has, on its layer, and the word "BOŞLUK" at the ring's label point.
     for (const v of plan.voids) drawVoid(v, P, entities);
+
+    // PRO-V1-3: the placed products of this level's drawn rooms, over everything else.
+    for (const it of furnitureItems) {
+      const s = spaceById.get(it.spaceId);
+      if (!s || s.levelId !== lvl.id || !drawnSpaces.has(s.id)) continue;
+      const shape = furnitureShape(it, s, P);
+      if (!shape) continue;
+      const f: PlanDrawingFurniture = { itemId: it.itemId, spaceId: s.id, levelId: lvl.id, number: numbers_.get(furnitureKey(it))!.number, ...shape };
+      furniture.push(f);
+      entities.push(...furnitureEntities(f, PLAN_TEXT_HEIGHT));
+    }
+  }
+
+  // Items whose room is not drawn on any level of the home (an item of another level is simply on that level's sheet).
+  const drawableSpace = (id: string) => { const s = spaceById.get(id); return Boolean(s && s.placed && hasPlanPolygon(s) && !s.room.invalid); };
+  report.furnitureNotDrawn = furnitureItems.filter((it) => !drawableSpace(it.spaceId)).length;
+  const furnitureLegend: PlanFurnitureLegendRow[] = [];
+  for (const f of furniture) {
+    const entry = [...numbers_.values()].find((n) => n.number === f.number)!;
+    const row = furnitureLegend.find((r) => r.number === f.number);
+    if (row) row.count++; else furnitureLegend.push({ number: f.number, ...entry.row, count: 1 });
+  }
+  furnitureLegend.sort((a, b) => a.number - b.number);
+  if (furnitureLegend.length > 0) {
+    const right = Math.max(0, ...rooms.flatMap((r) => r.polygon.map((p) => p[0])), ...furniture.flatMap((f) => f.polygon.map((p) => p[0])));
+    entities.push(...furnitureLegendEntities(furnitureLegend, [right + 1000, 0], PLAN_TEXT_HEIGHT, PLAN_NAME_TEXT_HEIGHT));
   }
 
   report.unplaced.sort((a, b) => a.name.localeCompare(b.name, 'tr') || byId(a.spaceId, b.spaceId));
@@ -447,7 +497,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
   report.unknownSwings.sort((a, b) => byId(a.number, b.number));
 
   // Level marks, title and notes above the plan.
-  const notes = buildNotes(report, options, spaceById);
+  const notes = buildNotes(report, options, spaceById, furniture.length > 0);
   const levelName = levelId === null ? null : levelInfo.get(levelId)?.name ?? null;
   const title = [clipName(options.homeName?.trim() ?? ''), levelName === null ? null : clipName(levelName)].filter(Boolean).join(' - ') || 'Rölöve taslağı';
   let y = -300;
@@ -465,10 +515,10 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
   const noteTop = y - PLAN_NAME_TEXT_HEIGHT - 300 - noteHeight;
   entities.push({ kind: 'mtext', layer: PLAN_LAYER.note, at: [0, noteTop], height: PLAN_TEXT_HEIGHT, lines: noteLines });
 
-  return { units: 'mm', title, levelId, angle, origin: [minX, minZ], layers: PLAN_LAYERS, blocks: PLAN_BLOCKS.map((b) => ({ ...b })), entities, notes: noteLines, rooms, report };
+  return { units: 'mm', title, levelId, angle, origin: [minX, minZ], layers: furniture.length > 0 ? [...PLAN_LAYERS, ...PLAN_FURNITURE_LAYERS] : PLAN_LAYERS, blocks: PLAN_BLOCKS.map((b) => ({ ...b })), entities, notes: noteLines, rooms, furniture, furnitureLegend, report };
 }
 
-function buildNotes(report: PlanDrawingReport, options: PlanDrawingOptions, spaces: ReadonlyMap<string, { room: { name: string } }>): string[] {
+function buildNotes(report: PlanDrawingReport, options: PlanDrawingOptions, spaces: ReadonlyMap<string, { room: { name: string } }>, hasFurniture: boolean): string[] {
   const notes = [PLAN_EXPORT_NOTICE, PLAN_EXPORT_TOLERANCE_NOTE];
   if (typeof options.outerWallThickness === 'number' && options.outerWallThickness > 0) notes.push(PLAN_EXPORT_OUTER_WALL_NOTE);
   if (report.unknownSwings.length > 0) {
@@ -481,6 +531,10 @@ function buildNotes(report: PlanDrawingReport, options: PlanDrawingOptions, spac
   if (report.unmatchedDoors.length > 0) {
     notes.push(`Eşlenmemiş kapı: ${report.unmatchedDoors.map((d) => `${d.keptNumber} / ${d.droppedNumber}`).join(', ')} (iki odanın kapısı tek çizildi).`);
   }
+  if (hasFurniture) notes.push('Mobilya: ürünün üstten dış ölçü kutusu (kontur değil); çizgi ön yüzü gösterir, kesikli çizilenler 1 m üstündedir. Numaralar lejanttadır.');
+  if (report.furnitureNotDrawn > 0) notes.push(`Planda çizilemeyen ürün: ${report.furnitureNotDrawn} (odası planda yok).`);
+  const unknownProducts = options.furniture?.unknownProducts ?? 0;
+  if (unknownProducts > 0) notes.push(`Katalogda artık bulunmayan ürün: ${unknownProducts} (çizilmedi).`);
   notes.push(PLAN_EXPORT_KOT_NOTE);
   notes.push('Ölçü yazıları: kapı genişlik/yükseklik, pencere genişlik/yükseklik/denizlik (cm).');
   return notes;

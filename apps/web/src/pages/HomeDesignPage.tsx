@@ -1,4 +1,4 @@
-import { ArrowLeft, DoorOpen } from 'lucide-react';
+import { ArrowLeft, DoorOpen, Download } from 'lucide-react';
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -9,13 +9,14 @@ import { Button } from '../components/ui/Button';
 import { Checkbox } from '../components/ui/Checkbox';
 import { toErrorText } from '../lib/errorText';
 import { DollhouseBoundary } from '../rooms/DollhouseBoundary';
-import { ensureHomeDesignMember, useHomeDesign, useHomeDesignApplySupported, useHomeDesignContents, useHomeDesignCost, useHomeDesignsSupported, type HomeDesignMember } from '../rooms/homeDesigns.api';
+import { ensureHomeDesignMember, loadHomeDesignFurniture, useHomeDesign, useHomeDesignApplySupported, useHomeDesignContents, useHomeDesignCost, useHomeDesignFurnitureSupported, useHomeDesignsSupported, type HomeDesignMember } from '../rooms/homeDesigns.api';
 import { BulkFinish } from '../rooms/BulkFinish';
 import type { BulkTarget } from '../rooms/bulkFinishOps';
 import { HomeDesignCostSheet } from '../rooms/HomeDesignCostSheet';
 import { useHome, type HomeDetail } from '../rooms/homes.api';
 import { pageOverviewHome } from '../rooms/overviewHome';
 import { areaCsvFileName } from '../rooms/planExport';
+import { PlanExportDialog } from '../rooms/PlanExportDialog';
 import { mergeStageParams, parseStageParams, type OverviewState } from '../rooms/overviewStage';
 import { leaveWalkParams, walkChangeParams, walkFromParams, type WalkRequest } from '../rooms/homeWalkUrl';
 
@@ -82,6 +83,10 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
   const [scope, setScope] = useState<Scope>({ kind: 'home' });
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState<unknown>();
+  // PRO-V1-3: the furniture layout plan (the P3-8c export dialog with this set's products).
+  const furnitureSupported = useHomeDesignFurnitureSupported().supported;
+  const [planOpen, setPlanOpen] = useState(false);
+  const [zeroLevelId, setZeroLevelId] = useState<string | null>(null);
 
   const levels = useMemo(() => [...home.levels].sort((a, b) => a.sortOrder - b.sortOrder), [home.levels]);
   const spaces = useMemo(() => home.spaces.filter((s) => !s.room.invalid), [home.spaces]);
@@ -150,10 +155,18 @@ function SetView({ home, setId, name, members }: { home: HomeDetail; setId: stri
   return (
     <section className="space-y-4" data-testid="home-design-page">
       <Link to={`/homes/${home.id}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{t('homeDesigns.back')}</Link>
-      <header>
-        <h1 data-testid="home-design-title" className="text-xl font-semibold">{name}</h1>
-        <p className="text-sm text-ink-500">{home.name}</p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 data-testid="home-design-title" className="text-xl font-semibold">{name}</h1>
+          <p className="text-sm text-ink-500">{home.name}</p>
+        </div>
+        {furnitureSupported && (
+          <Button size="sm" variant="secondary" data-testid="home-design-furniture-plan" onClick={() => setPlanOpen(true)}>
+            <Download className="size-4" aria-hidden />{t('homeDesigns.furniturePlan.button')}
+          </Button>
+        )}
       </header>
+      {planOpen && <PlanExportDialog home={home} zeroLevelId={zeroLevelId} onZeroLevelChange={setZeroLevelId} onClose={() => setPlanOpen(false)} loadFurniture={() => loadHomeDesignFurniture(setId)} />}
 
       {hasOverview && (
         <div data-testid="home-design-stage" aria-label={t('homeDesigns.stageTitle')}>

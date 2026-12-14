@@ -320,3 +320,36 @@ it('ticking the acknowledgement keeps focus on the (still mounted) checkbox', as
   expect(document.activeElement).toBe(box);
   done();
 });
+
+// PRO-V1-3: the same dialog opened from a home design with its furniture.
+const furnitureItem = { spaceId: 'a', itemId: 'it-1', productId: 'p1', variantId: null, name: 'Kanepe', variantName: null, vendorName: 'Ahşap Atölye', x: 2, y: 0, z: 1.5, w: 2, d: 0.9, h: 0.8, r: 0.3 };
+
+it('with furniture: loads it once per download, draws it on the I-FURN layers with the legend, and names the files "-mobilya"', async () => {
+  window.localStorage.setItem(PLAN_ACK_KEY, '1');
+  resetPlanExportAck();
+  const load = vi.fn().mockResolvedValue({ items: [furnitureItem], unknownProducts: 0 });
+  const { element, done } = await mount(() => <PlanExportDialog home={home()} zeroLevelId={null} onZeroLevelChange={vi.fn()} onClose={() => undefined} loadFurniture={load} />);
+  expect(element.textContent).toContain('homeDesigns.furniturePlan.title');
+  await click(button(element, 'homes.export.dxf'));
+  await vi.waitFor(() => expect(downloads).toHaveLength(2));
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(downloads.map((d) => d.name)).toEqual(['calisma-evi-zemin-kat-mobilya.dxf', 'calisma-evi-birinci-kat-mobilya.dxf']);
+  const ground = await readBlob(blobs[0]!);
+  expect(ground).toContain('I-FURN--E-');
+  expect(ground).toContain('Kanepe');
+  const upper = await readBlob(blobs[1]!);
+  expect(upper).not.toContain('\nKanepe\n'); // the sofa stands on the ground floor only
+  done();
+});
+
+it('with furniture: a failed load downloads nothing and shows the error', async () => {
+  window.localStorage.setItem(PLAN_ACK_KEY, '1');
+  resetPlanExportAck();
+  const load = vi.fn().mockRejectedValue(new Error('boom'));
+  const { element, done } = await mount(() => <PlanExportDialog home={home()} zeroLevelId={null} onZeroLevelChange={vi.fn()} onClose={() => undefined} loadFurniture={load} />);
+  await click(button(element, 'homes.export.dxf'));
+  await vi.waitFor(() => expect(element.querySelector('[role="alert"]')).not.toBeNull());
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(downloads).toHaveLength(0);
+  done();
+});

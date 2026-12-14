@@ -162,6 +162,7 @@ export * from './roomNetArea';
 export * from './planCommon';
 export * from './planDrawing';
 export * from './planDxf';
+export * from './planFurniture';
 export * from './homeAreaTable';
 export * from './materialColor';
 export * from './designZones';
