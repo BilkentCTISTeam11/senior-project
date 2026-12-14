@@ -26,6 +26,13 @@ main() {
     echo "$env_file: CONSENT_EVIDENCE_HMAC_KEY is missing or shorter than 32 characters (openssl rand -base64 48)" >&2
     exit 1
   fi
+  # OC-17 B2 (P0 merge review): the worker and the sculpt sidecar refuse to start without this secret (32 to 256 characters);
+  # check it here, like the key above, before migrating and replacing the running stack. The example's placeholder
+  # (`<openssl rand -hex 32>`) is refused too.
+  if ! grep -Eq '^SCULPT_RUNNER_TOKEN=[^<[:space:]]{32,256}$' "$env_file"; then
+    echo "$env_file: SCULPT_RUNNER_TOKEN is missing, still the example placeholder, or not 32 to 256 characters (openssl rand -hex 32)" >&2
+    exit 1
+  fi
   if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
     echo "the checkout has local changes; commit or discard them before deploying" >&2
     exit 1

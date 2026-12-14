@@ -221,6 +221,10 @@ empty) and the gap from the reviewed commit. See [release-record.md](release-rec
 
 **Capture budgets (OC-10a part 5, from the release that carries commit `4dfe6906` on)**:
 
+- **Set `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` explicitly** in `infra/.env.production` (P0 merge review): the owner's
+  value is 50 (as `infra/.env.production.example` has it). Do not rely on the code default, which has moved before
+  (5, 20, 50) and moves the judge's, the pre-check's, the refine layer's and the photo model's per-vendor ceiling with it.
+
 - The default of `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` moved from 5 to 20 (owner decision, 2026-11-14). Check
   `infra/.env.production` before the deploy:
   - a file that **omits** the key gets 20 with the deploy: the judge's and the pre-check's ceiling per vendor
@@ -413,8 +417,10 @@ Serving such a build on an Access-protected host is a later owner decision; this
 agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.Dockerfile`, `infra/docker/sculpt-runner.py`).
 
 0. Once, before the first deploy of that release: add `SCULPT_RUNNER_TOKEN=<value>` to `infra/.env.production`
-   (`openssl rand -hex 32`, not the Blender value). Without it `infra/deploy.sh`, `infra/catalog-import.sh` and every `c …`
-   command stop at once with `set SCULPT_RUNNER_TOKEN`.
+   (`openssl rand -hex 32`, not the Blender value). `infra/deploy.sh` checks it first, before it fetches, migrates or
+   replaces anything (P0 merge review): missing, still the example's placeholder `<openssl rand -hex 32>`, or not 32 to
+   256 characters without spaces stops the deploy with `SCULPT_RUNNER_TOKEN is missing, …`. Without it
+   `infra/catalog-import.sh` and every `c …` command stop at once with `set SCULPT_RUNNER_TOKEN`.
 1. `infra/deploy.sh <ref>` builds `renoda/sculpt:<commit>` (Debian base by digest, its `python3`, and the vendored forma
    0.4.6 from `infra/vendor/forma/`, checked by sha256; nothing of forma is downloaded).
 2. After the deploy: `c ps sculpt` up and not restarting; `c logs sculpt` shows `listening (forma 0.4.6, python 3.11.x)`;
@@ -459,8 +465,10 @@ agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
 6. **The GPU switch (P0 merge).** `infra/docker-compose.prod.yml` gives the `blender` service the host GPU through CDI
-   (`BLENDER_GPU_DEVICE`, default `nvidia.com/gpu=all`) and the worker `BLENDER_GPU` (compose default `auto`). Check
-   `infra/.env.production` before the deploy:
+   (`BLENDER_GPU_DEVICE`, default `nvidia.com/gpu=all`) and the worker `BLENDER_GPU` (compose default `auto`).
+   **First deploy of the P0 merge: `BLENDER_GPU=off`** (as `infra/.env.production.example` has it), so the first release
+   renders on the CPU exactly as before; check the host (`nvidia-smi`, the CDI spec under `/etc/cdi` or `/var/run/cdi`),
+   then switch to `auto` in a later deploy. Check `infra/.env.production` before the deploy:
    - host **with** the NVIDIA Container Toolkit (CDI): nothing to set; `c logs worker` shows `KEYIF_BLENDER_DEVICE …` lines.
    - host **without** it, or to switch the GPU off: `BLENDER_GPU=off` and `BLENDER_GPU_DEVICE=/dev/null` (an inert device).
      Without these two lines on such a host the `blender` service does not start, and with it scan conversion, repair
