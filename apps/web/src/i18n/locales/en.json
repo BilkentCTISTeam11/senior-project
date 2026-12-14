@@ -7924,6 +7924,11 @@
     "designRequest": "Design attached #{{number}}",
     "designSubject": "“{{name}}” design",
     "storeSubject": "Store question",
+    "quoteRequest": "Quote request #{{number}}",
+    "professional": "Professional request",
+    "meter": "Requests this month: {{count}}",
+    "meterPro": "{{count}} professional",
+    "meterHint": "Last month {{last}} · total {{total}}",
     "close": "Close",
     "reopen": "Reopen",
     "closedNote": "This conversation is closed; reopen it to reply.",
@@ -7995,7 +8000,8 @@
     "source": {
       "DESIGN": "Design attached",
       "PRODUCT": "Product page",
-      "STORE": "Store page"
+      "STORE": "Store page",
+      "QUOTE": "Quote request"
     },
     "badge": {
       "NEW": "New",
@@ -11146,6 +11152,58 @@
       "rooms_other": "{{count}} rooms",
       "readOnly": "This page is read-only.",
       "gone": "This link is invalid, expired or revoked."
+    },
+    "quote": {
+      "title": "Request quotes",
+      "hint": "The products in the chosen design set are grouped by seller, and each seller gets one request with the rooms, products, variants and quantities attached.",
+      "noSets": "To request quotes, a home linked to this project needs a design set.",
+      "set": "Design set",
+      "willSend_one": "A request will go to {{count}} seller:",
+      "willSend_other": "Requests will go to {{count}} sellers:",
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} items",
+      "nobody": "No seller can be asked from this set right now.",
+      "professionalNote": "You're a verified professional, so the requests carry the \"Professional request\" label.",
+      "privacy": "Sellers see your name, the room names, their own products, quantities and your note. They don't see the project, client or home name.",
+      "note": "Note to sellers (optional)",
+      "send_one": "Request a quote from {{count}} seller",
+      "send_other": "Request quotes from {{count}} sellers",
+      "sent_one": "Quote request sent to {{count}} seller.",
+      "sent_other": "Quote requests sent to {{count}} sellers.",
+      "sentAt": "Sent {{date}}",
+      "openThread": "Open conversation",
+      "skippedTitle": "Not sent",
+      "status": {
+        "SENT": "Sent",
+        "ANSWERED": "Answered"
+      },
+      "skip": {
+        "INQUIRY_DISABLED": "the seller isn't taking messages",
+        "VENDOR_UNAVAILABLE": "the seller isn't live",
+        "DISPLAY_ONLY": "these products are display only",
+        "NO_QUOTABLE_ITEMS": "no products to quote",
+        "RECENTLY_REQUESTED": "asked from this project in the last 24 hours",
+        "TOO_MANY_VENDORS": "at most 30 sellers at once"
+      },
+      "errors": {
+        "QUOTE_REQUEST_LIMIT": "At most 50 bulk quote requests per project.",
+        "NOTHING_TO_REQUEST": "No seller can be asked from this set right now."
+      },
+      "fields": {
+        "note": "Note"
+      },
+      "card": {
+        "title": "Quote request",
+        "professional": "Professional request",
+        "meta": "{{count}} items · {{designName}}",
+        "qty": "{{quantity}} {{unit}}",
+        "unit": {
+          "PIECE": "pcs",
+          "M2": "m²",
+          "LITRE": "L"
+        },
+        "noteLabel": "Note"
+      }
     },
     "presentation": {
       "title": "Presentation",

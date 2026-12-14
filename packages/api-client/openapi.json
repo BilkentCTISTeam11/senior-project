@@ -12295,6 +12295,9 @@
           "number": {
             "type": "number"
           },
+          "professionalRequest": {
+            "type": "boolean"
+          },
           "routedAt": {
             "format": "date-time",
             "type": [
@@ -12306,7 +12309,8 @@
             "enum": [
               "DESIGN",
               "PRODUCT",
-              "STORE"
+              "STORE",
+              "QUOTE"
             ],
             "type": "string"
           },
@@ -12508,6 +12512,10 @@
               }
             ]
           },
+          "professionalRequest": {
+            "description": "PRO-V1-6: professional request label, frozen at opening",
+            "type": "boolean"
+          },
           "routedAt": {
             "format": "date-time",
             "type": [
@@ -12519,7 +12527,8 @@
             "enum": [
               "DESIGN",
               "PRODUCT",
-              "STORE"
+              "STORE",
+              "QUOTE"
             ],
             "type": "string"
           },
@@ -12580,6 +12589,20 @@
             "type": "number"
           },
           "priority": {
+            "type": "number"
+          },
+          "requestsLastMonth": {
+            "type": "number"
+          },
+          "requestsThisMonth": {
+            "description": "PRO-V1-6: new inquiry threads this calendar month (Europe/Istanbul)",
+            "type": "number"
+          },
+          "requestsThisMonthProfessional": {
+            "description": "PRO-V1-6: of those, with the professional label",
+            "type": "number"
+          },
+          "requestsTotal": {
             "type": "number"
           },
           "routed": {
@@ -13995,6 +14018,17 @@
           },
           "mine": {
             "type": "boolean"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteSnapshotResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PRO-V1-6: a project quote request item list"
           },
           "readAt": {
             "format": "date-time",
@@ -20274,6 +20308,350 @@
         ],
         "type": "object"
       },
+      "QuoteItemResponse": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "product",
+              "surface"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "PIECE",
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "kind",
+          "name",
+          "variantName",
+          "quantity",
+          "unit",
+          "unitPrice",
+          "total"
+        ],
+        "type": "object"
+      },
+      "QuotePreviewResponse": {
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "professional": {
+            "description": "The requests would carry the professional label",
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedVendorResponse"
+            },
+            "type": "array"
+          },
+          "vendors": {
+            "description": "One request each",
+            "items": {
+              "$ref": "#/components/schemas/QuotePreviewVendorResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "professional",
+          "currency",
+          "vendors",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "QuotePreviewVendorResponse": {
+        "properties": {
+          "itemCount": {
+            "type": "number"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteRoomResponse"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "vendorName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorName",
+          "itemCount",
+          "total",
+          "rooms"
+        ],
+        "type": "object"
+      },
+      "QuoteRequestResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedVendorResponse"
+            },
+            "type": "array"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteThreadResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "note",
+          "threads",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "QuoteRoomResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteItemResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ],
+        "type": "object"
+      },
+      "QuoteSnapshotItemResponse": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "product",
+              "surface"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "PIECE",
+              "M2",
+              "LITRE"
+            ],
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "variantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "productId",
+          "kind",
+          "name",
+          "variantName",
+          "quantity",
+          "unit",
+          "unitPrice",
+          "total"
+        ],
+        "type": "object"
+      },
+      "QuoteSnapshotResponse": {
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "designName": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "projectQuote"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "professional": {
+            "type": "boolean"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteSnapshotRoomResponse"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          },
+          "v": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "v",
+          "designName",
+          "capturedAt",
+          "currency",
+          "professional",
+          "itemCount",
+          "total",
+          "rooms",
+          "note"
+        ],
+        "type": "object"
+      },
+      "QuoteSnapshotRoomResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuoteSnapshotItemResponse"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ],
+        "type": "object"
+      },
+      "QuoteThreadResponse": {
+        "properties": {
+          "answeredAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "number": {
+            "type": "number"
+          },
+          "professional": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "SENT",
+              "ANSWERED"
+            ],
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "vendorName": {
+            "type": "string"
+          },
+          "vendorSlug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "number",
+          "vendorName",
+          "vendorSlug",
+          "itemCount",
+          "total",
+          "currency",
+          "professional",
+          "status",
+          "answeredAt"
+        ],
+        "type": "object"
+      },
       "RecordClaimInspectionDto": {
         "properties": {
           "outcome": {
@@ -21836,6 +22214,27 @@
         ],
         "type": "object"
       },
+      "SendQuoteRequestDto": {
+        "properties": {
+          "homeDesignId": {
+            "description": "A design set of a home linked to the project",
+            "format": "uuid",
+            "type": "string"
+          },
+          "note": {
+            "description": "Added to every vendor message",
+            "maxLength": 1000,
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "homeDesignId"
+        ],
+        "type": "object"
+      },
       "SessionListResponse": {
         "properties": {
           "sessions": {
@@ -22075,6 +22474,33 @@
           "trackingNumber",
           "shippedAt",
           "photos"
+        ],
+        "type": "object"
+      },
+      "SkippedVendorResponse": {
+        "properties": {
+          "itemCount": {
+            "type": "number"
+          },
+          "reason": {
+            "enum": [
+              "INQUIRY_DISABLED",
+              "VENDOR_UNAVAILABLE",
+              "DISPLAY_ONLY",
+              "NO_QUOTABLE_ITEMS",
+              "RECENTLY_REQUESTED",
+              "TOO_MANY_VENDORS"
+            ],
+            "type": "string"
+          },
+          "vendorName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vendorName",
+          "itemCount",
+          "reason"
         ],
         "type": "object"
       },
@@ -22867,6 +23293,14 @@
                 "type": "null"
               }
             ]
+          },
+          "professionalRequest": {
+            "description": "PRO-V1-6: sent by a verified professional (frozen at opening)",
+            "type": "boolean"
+          },
+          "quoteRequest": {
+            "description": "PRO-V1-6: opened by a project quote request",
+            "type": "boolean"
           },
           "restricted": {
             "description": "A28: the team restricted the conversation; it stays readable, nobody can write.",
@@ -42711,6 +43145,204 @@
           }
         ],
         "summary": "Mark the client’s answers on this version as seen",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/quote-requests": {
+      "get": {
+        "operationId": "QuoteRequestsController_list_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuoteRequestResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The project's quote requests, newest first, with each vendor's sent / answered status",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "QuoteRequestsController_send_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendQuoteRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteRequestResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "NOTHING_TO_REQUEST or QUOTE_REQUEST_LIMIT"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send one quote request (inquiry thread) to every vendor of the design set",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/quote-requests/preview": {
+      "get": {
+        "operationId": "QuoteRequestsController_preview_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "homeDesignId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotePreviewResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Which vendors a quote request for this design set would reach (changes nothing)",
         "tags": [
           "projects"
         ]

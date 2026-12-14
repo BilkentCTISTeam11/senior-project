@@ -40,6 +40,7 @@ import { UsersModule } from './users/users.module';
 import { ProfessionalModule } from './professional/professional.module';
 import { ProjectsModule } from './projects/projects.module';
 import { PresentationsModule } from './projects/presentations.module';
+import { QuoteRequestsModule } from './projects/quote-requests.module';
 import { VendorModule } from './vendor/vendor.module';
 
 @Module({
@@ -83,6 +84,7 @@ import { VendorModule } from './vendor/vendor.module';
     ProfessionalModule,
     ProjectsModule,
     PresentationsModule,
+    QuoteRequestsModule,
     VendorModule,
     AdminModule,
     CatalogModule,
