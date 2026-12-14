@@ -6,9 +6,9 @@ import {
   type Object3D,
   type Texture,
 } from 'three';
-import { generateBoxUv1 } from '@keyif/scene-engine';
-import type { DesignBakeRecord } from './bake.api';
+import type { DesignBakeRecord, LightmapChart } from './bake.api';
 import { collectBakeReceivers } from './bakeReceivers';
+import { computeReceiverUv1, createReceiverUvCache } from './receiverUv';
 
 export type BakeTimeOfDay = 'day' | 'night';
 
@@ -35,7 +35,7 @@ interface BoundMeshRecord {
 export interface BakeBindingHandle {
   /** Idempotently binds any newly mounted receiver meshes without re-cloning already bound meshes. */
   sync(sceneRoot: Object3D): number;
-  /** Synchronously swaps Day <-> Night lightmap textures and exposureScale on all bound materials. */
+  /** Synchronously swaps Day <-> Night lightmap textures and lightMapIntensity on all bound materials. */
   setMode(mode: BakeTimeOfDay): void;
   /** Restores original geometries/materials and disposes all cloned geometries. */
   restore(): void;
@@ -63,25 +63,30 @@ export function createBakeBinding(
   // materials across multiple meshes never record a baked texture as their original state.
   const savedMaterials = new Map<MeshStandardMaterial, SavedMaterialState>();
   let currentMode: BakeTimeOfDay = initialMode;
+  // S7-06: v1 bakes (live data from before S7-06) keep their keys, box UVs and per-atlas scale; v2 bakes are sRGB(E·k/H),
+  // so the intensity is the headroom H for both atlases and every uv mode comes from the chart.
+  const manifest = bake.manifest;
+  const legacy = manifest.version !== 2;
+  const uvCache = createReceiverUvCache();
 
   const texAndIntensityFor = (kind: 'shell' | 'item', mode: BakeTimeOfDay): { tex: Texture | null; intensity: number } => {
-    const exposure = bake.manifest[mode];
-    if (kind === 'shell') {
-      return {
-        tex: mode === 'day' ? textures.dayShell : textures.nightShell,
-        intensity: exposure.shellExposure,
-      };
-    }
-    return {
-      tex: mode === 'day' ? textures.dayItems : textures.nightItems,
-      intensity: exposure.itemsExposure,
-    };
+    const tex =
+      kind === 'shell'
+        ? mode === 'day'
+          ? textures.dayShell
+          : textures.nightShell
+        : mode === 'day'
+          ? textures.dayItems
+          : textures.nightItems;
+    if (manifest.version === 2) return { tex, intensity: manifest.encoding.headroom };
+    const exposure = manifest[mode];
+    return { tex, intensity: kind === 'shell' ? exposure.shellExposure : exposure.itemsExposure };
   };
 
   const bindMesh = (
     mesh: Mesh,
     kind: 'shell' | 'item',
-    chart: { u0: number; v0: number; u1: number; v1: number },
+    chart: LightmapChart,
   ): boolean => {
     if (bound.has(mesh)) return false;
     const { tex, intensity } = texAndIntensityFor(kind, currentMode);
@@ -98,9 +103,17 @@ export function createBakeBinding(
       clonedGeometry.dispose();
       return false;
     }
-    if (!clonedGeometry.getAttribute('normal')) clonedGeometry.computeVertexNormals();
-    const normAttr = clonedGeometry.getAttribute('normal');
-    const uv1 = generateBoxUv1(posAttr.array, normAttr?.array, chart);
+    // The baker recorded the vertex count it unwrapped: a mesh whose geometry changed since (a product model update) would
+    // map onto someone else's texels, so it stays unbaked instead.
+    if (chart.vc !== undefined && posAttr.count !== chart.vc) {
+      clonedGeometry.dispose();
+      return false;
+    }
+    const uv1 = computeReceiverUv1(clonedGeometry, chart, uvCache, originalGeometry);
+    if (!uv1) {
+      clonedGeometry.dispose();
+      return false;
+    }
     clonedGeometry.setAttribute('uv1', new BufferAttribute(uv1, 2));
     mesh.geometry = clonedGeometry;
 
@@ -128,7 +141,7 @@ export function createBakeBinding(
 
   return {
     sync(sceneRoot: Object3D): number {
-      const { shellMeshes, itemMeshes } = collectBakeReceivers(sceneRoot);
+      const { shellMeshes, itemMeshes } = collectBakeReceivers(sceneRoot, { legacy });
       let newlyBound = 0;
       for (const { key, mesh } of shellMeshes) {
         const chart = shellCharts.get(key);

@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BoxGeometry, DataTexture, Group, Mesh, MeshStandardMaterial, OrthographicCamera, RGBAFormat, Scene, UnsignedByteType } from 'three';
+import { BoxGeometry, DataTexture, PlaneGeometry, Group, Mesh, MeshStandardMaterial, OrthographicCamera, RGBAFormat, Scene, UnsignedByteType } from 'three';
 import { renderLighting } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { buildRenderScene } from '../render/buildRenderScene';
 import type { BakeTracerApi } from '../render/renderTracerTypes';
 import type { BakeManifest, DesignBakeRecord } from './bake.api';
 import { runClientBake } from './bakeSession';
+
+/** A minimal RIFF/WEBP container header (the bake checks the encoder output before tracing). */
+const fakeWebp = () =>
+  new Blob([new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76])], { type: 'image/webp' });
 
 function makeRoom(): RoomDocument {
   return {
@@ -62,8 +66,13 @@ function makeLiveScene(): Scene {
   const wall = new Mesh(new BoxGeometry(4, 2.7, 0.2), new MeshStandardMaterial({ color: 0xdddddd }));
   wall.name = 'wall-0';
   scene.add(wall);
+  // A single-plane receiver (RoomShell's inner walls, floor and ceiling are planes like this one).
+  const floor = new Mesh(new PlaneGeometry(4, 3), new MeshStandardMaterial({ color: 0xbbbbbb }));
+  floor.name = 'floor-inner';
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
   const itemGroup = new Group();
-  itemGroup.userData.placedItemId = 'lamp-1';
+  itemGroup.name = 'placed-item-lamp-1';
   const body = new Mesh(new BoxGeometry(0.3, 0.2, 0.3), new MeshStandardMaterial({ color: 0xcccccc }));
   itemGroup.add(body);
   scene.add(itemGroup);
@@ -167,7 +176,7 @@ describe('runClientBake', () => {
       deps: {
         checkCapability: async () => ({ ok: true }),
         openBakeTracer: async () => ({ ok: true, tracer: fake.tracer }),
-        encodeWebp: async () => new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' }),
+        encodeWebp: async () => fakeWebp(),
         upload: async (input) => {
           uploaded.push({ manifest: input.manifest, resolution: input.resolution });
           return {
@@ -195,14 +204,33 @@ describe('runClientBake', () => {
     expect(fake.denoise).toHaveBeenCalled();
     expect(fake.dispose).toHaveBeenCalledTimes(1);
     expect(uploaded).toHaveLength(1);
-    expect(uploaded[0]!.manifest.nightHasLitFixtures).toBe(true);
+    const manifest = uploaded[0]!.manifest;
+    expect(manifest.nightHasLitFixtures).toBe(true);
+    // S7-06: manifest v2 with the shared headroom encoding and per-chart uv modes.
+    expect(manifest.version).toBe(2);
+    if (manifest.version === 2) {
+      expect(manifest.encoding.headroom).toBe(8);
+      expect(manifest.day.displayExposure).toBeGreaterThan(0);
+      expect(manifest.shellCharts.length).toBeGreaterThan(0);
+      for (const c of [...manifest.shellCharts, ...manifest.itemCharts]) {
+        expect(c.uv).toBeDefined();
+        expect(c.vc).toBeGreaterThan(0);
+        expect(c.u1).toBeGreaterThan(c.u0);
+        expect(c.v1).toBeGreaterThan(c.v0);
+      }
+      // The plane gets a planar chart; the box wall (six faces) is unwrapped so its faces never share texels.
+      expect(manifest.shellCharts.find((c) => c.key.startsWith('shell:floor-inner'))?.uv).toBe('planar');
+      expect(manifest.shellCharts.find((c) => c.key.startsWith('shell:wall-0'))?.uv).toBe('charts');
+      expect(manifest.itemCharts.length).toBeGreaterThan(0);
+      expect(manifest.itemCharts.every((c) => c.uv === 'charts')).toBe(true);
+    }
     expect(phases).toContain('baking-day');
     expect(phases).toContain('baking-night');
     expect(phases).toContain('uploading');
     expect(phases).toContain('done');
   });
 
-  it('produces a valid dark night lightmap with exposureScale=1 and nightDarkNotice when all lamps are off', async () => {
+  it('produces a black night lightmap (k = 1) and nightDarkNotice when all lamps are off', async () => {
     const fake = makeFakeTracer({ sppStep: 16 });
     const controller = new AbortController();
 
@@ -220,7 +248,7 @@ describe('runClientBake', () => {
       deps: {
         checkCapability: async () => ({ ok: true }),
         openBakeTracer: async () => ({ ok: true, tracer: fake.tracer }),
-        encodeWebp: async () => new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' }),
+        encodeWebp: async () => fakeWebp(),
         upload: async (input) => ({
           id: 'b2',
           designId: input.designId,
@@ -241,10 +269,45 @@ describe('runClientBake', () => {
 
     expect(result.nightDarkNotice).toBe(true);
     expect(result.bake.manifest.nightHasLitFixtures).toBe(false);
-    expect(result.bake.manifest.night.shellExposure).toBe(1);
+    const manifest = result.bake.manifest;
+    expect(manifest.version).toBe(2);
+    if (manifest.version === 2) {
+      expect(manifest.night.displayExposure).toBe(1);
+      expect(manifest.night.keyIrradiance).toBe(0);
+    }
     // Night GPU pass skipped when no interior lamps are lit
     expect(fake.updateLights).not.toHaveBeenCalled();
     expect(fake.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses before tracing when the browser cannot encode WebP (Safari writes PNG)', async () => {
+    const fake = makeFakeTracer({ sppStep: 16 });
+    const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82])], { type: 'image/png' });
+    await expect(
+      runClientBake({
+        designId: 'd1',
+        designVersion: 1,
+        room: makeRoom(),
+        scene: makeScene(false),
+        products: {},
+        liveScene: makeLiveScene(),
+        maxResolution: 256,
+        samplesPerTexel: 16,
+        signal: new AbortController().signal,
+        onProgress: () => undefined,
+        deps: {
+          checkCapability: async () => ({ ok: true }),
+          openBakeTracer: async () => ({ ok: true, tracer: fake.tracer }),
+          encodeWebp: async () => png,
+          upload: async () => {
+            throw new Error('must not upload');
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'BAKE_WEBP_UNSUPPORTED' });
+    // The encoder check runs before the tracer is even opened.
+    expect(fake.sample).not.toHaveBeenCalled();
+    expect(fake.build).not.toHaveBeenCalled();
   });
 
   it('aborts cleanly and disposes GPU resources when AbortSignal fires mid-bake', async () => {
@@ -267,6 +330,7 @@ describe('runClientBake', () => {
       deps: {
         checkCapability: async () => ({ ok: true }),
         openBakeTracer: async () => ({ ok: true, tracer: fake.tracer }),
+        encodeWebp: async () => fakeWebp(),
       },
     });
 
@@ -296,7 +360,7 @@ describe('runClientBake', () => {
       deps: {
         checkCapability: async () => ({ ok: true }),
         openBakeTracer: async () => ({ ok: true, tracer: fake.tracer }),
-        encodeWebp: async () => new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' }),
+        encodeWebp: async () => fakeWebp(),
         upload: async (input) => ({
           id: 'b3',
           designId: input.designId,
@@ -334,7 +398,7 @@ describe('runClientBake', () => {
       deps: {
         checkCapability: async () => ({ ok: true }),
         openBakeTracer: async () => ({ ok: true, tracer: emptyFake.tracer }),
-        encodeWebp: async () => new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' }),
+        encodeWebp: async () => fakeWebp(),
         upload: async (input) => ({
           id: 'b4',
           designId: input.designId,

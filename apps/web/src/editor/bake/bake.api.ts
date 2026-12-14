@@ -4,16 +4,63 @@ import { api, apiUpload } from '../../api/client';
 
 /** S7-03 (Işık-3): API client and deterministic scene signature for client-baked lightmaps. */
 
-export interface BakeManifest {
+/** S7-03 chart: the box-projected rectangle (v1 bakes). */
+export interface LightmapChartV1 {
+  key: string;
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+}
+
+/** S7-06b/c: how a v2 chart's uv1 is computed (recorded by the baker, never re-decided by the binder). */
+export type LightmapChartUv =
+  | { uv: 'box' }
+  | { uv: 'planar'; axisU: [number, number, number]; axisV: [number, number, number] }
+  | { uv: 'charts' }
+  | { uv: 'mesh' };
+
+/** A chart as either version stores it; v1 charts carry no `uv` (= box). */
+export interface LightmapChart extends LightmapChartV1 {
+  uv?: LightmapChartUv['uv'];
+  axisU?: [number, number, number];
+  axisV?: [number, number, number];
+  /** Chart size in atlas pixels (unwrapper gutters). */
+  pw?: number;
+  ph?: number;
+  /** Vertex count of the receiver's non-indexed geometry; the binder skips a mismatching mesh. */
+  vc?: number;
+}
+
+/** S7-03 manifest: `lightMapIntensity = exposureScale` per atlas, box UVs. Still read for bakes made before S7-06. */
+export interface BakeManifestV1 {
   version: 1;
   day: { shellExposure: number; itemsExposure: number };
   night: { shellExposure: number; itemsExposure: number };
-  shellCharts: { key: string; u0: number; v0: number; u1: number; v1: number }[];
-  itemCharts: { key: string; u0: number; v0: number; u1: number; v1: number }[];
+  shellCharts: LightmapChartV1[];
+  itemCharts: LightmapChartV1[];
   samplesPerTexel: number;
   durationMs: number;
   nightHasLitFixtures: boolean;
 }
+
+/**
+ * S7-06 manifest: texels hold display irradiance `T(k · E) / headroom` (sRGB), so every bound material gets
+ * `lightMapIntensity = encoding.headroom`; `displayExposure` (k) and `keyIrradiance` (lux) are recorded per time of day.
+ */
+export interface BakeManifestV2 {
+  version: 2;
+  encoding: { headroom: number; knee: number };
+  day: { displayExposure: number; keyIrradiance: number };
+  night: { displayExposure: number; keyIrradiance: number };
+  shellCharts: LightmapChart[];
+  itemCharts: LightmapChart[];
+  samplesPerTexel: number;
+  durationMs: number;
+  nightHasLitFixtures: boolean;
+}
+
+export type BakeManifest = BakeManifestV1 | BakeManifestV2;
 
 export interface DesignBakeRecord {
   id: string;

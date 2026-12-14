@@ -4065,6 +4065,7 @@
       "phoneNote": "Işık pişirme bilgisayarda yapılır — bilgisayarda pişirdiğiniz ışıklar telefonda otomatik görünür.",
       "noWebGpuNote": "Işık pişirme için WebGPU destekleyen bir masaüstü tarayıcı gerekir.",
       "sceneNotReady": "3B sahne henüz hazır değil. Lütfen birkaç saniye sonra tekrar deneyin.",
+      "webpUnsupported": "Bu tarayıcı ışık pişirmesini kaydedemiyor. Lütfen bilgisayarda Chrome ya da Edge kullanın.",
       "nightDarkNotice": "Gece ışığı karanlık pişirildi — oda içinde açık lamba yoktu.",
       "lastBaked": "Son ışık pişirme hazır ({{resolution}} px).",
       "staleLabel": "Işık güncel değil",

@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import {
   LinearFilter,
-  LinearMipmapLinearFilter,
   SRGBColorSpace,
   type Texture,
   TextureLoader,
@@ -22,8 +21,10 @@ function configureLightmapTexture(tex: Texture): Texture {
   tex.colorSpace = SRGBColorSpace;
   tex.flipY = false;
   tex.channel = 1;
-  tex.generateMipmaps = true;
-  tex.minFilter = LinearMipmapLinearFilter;
+  // S7-06 (architect S3): no mipmaps. Charts are packed 2 px apart, so coarser mip levels would average neighbouring charts
+  // (a dark cabinet side bleeding onto a lit wall) at grazing angles; bilinear on the base level is what the gutters cover.
+  tex.generateMipmaps = false;
+  tex.minFilter = LinearFilter;
   tex.magFilter = LinearFilter;
   tex.needsUpdate = true;
   return tex;

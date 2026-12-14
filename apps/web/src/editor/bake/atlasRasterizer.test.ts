@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { rasterizeAtlasGBuffer, recoverAndEncodeLightmap } from './atlasRasterizer';
+import {
+  BAKE_DISPLAY_TARGET,
+  HIGHLIGHT_KNEE,
+  LIGHTMAP_HEADROOM,
+  NIGHT_REF_LUX,
+  computeBakeExposure,
+  encodeLightmap,
+  highlightShoulder,
+  rasterizeAtlasGBuffer,
+  recoverIrradiance,
+} from './atlasRasterizer';
 
 function srgbByteToLinear(b: number): number {
   const s = b / 255;
@@ -64,18 +74,23 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
       }
     }
 
-    const encoded = recoverAndEncodeLightmap(denoised, gbuf.albedoData, gbuf.posData, 16, 16, 4);
-    expect(encoded.exposureScale).toBeCloseTo(4.0, 2);
+    const recovered = recoverIrradiance(denoised, gbuf.albedoData, gbuf.posData, 16, 16, 4);
+    const center = 8 * 16 + 8;
+    expect(recovered.valid[center]).toBe(1);
+    expect(recovered.irr[center * 3]).toBeCloseTo(trueE, 4);
 
-    // Reconstruct irradiance from encoded sRGB * exposureScale at interior pixel (8, 8)
-    const center = (8 * 16 + 8) * 4;
-    const recoveredE = srgbByteToLinear(encoded.srgbRgba[center]!) * encoded.exposureScale;
-    expect(recoveredE).toBeCloseTo(trueE, 1);
+    // Gutter pixel (3, 8) just outside [4..11] is dilated to the same irradiance but stays invalid for the exposure key.
+    const gutter = 8 * 16 + 3;
+    expect(recovered.valid[gutter]).toBe(0);
+    expect(recovered.irr[gutter * 3]).toBeCloseTo(trueE, 4);
 
-    // Gutter pixel (3, 8) just outside [4..11] should be dilated to the same irradiance
-    const gutter = (8 * 16 + 3) * 4;
-    const gutterE = srgbByteToLinear(encoded.srgbRgba[gutter]!) * encoded.exposureScale;
-    expect(gutterE).toBeCloseTo(trueE, 1);
+    // Day exposure maps the key to the display target; the encoded texel times the headroom decodes back to it.
+    const { k, keyIrradiance } = computeBakeExposure(recovered, 'day');
+    expect(keyIrradiance).toBeCloseTo(trueE, 3);
+    expect(k).toBeCloseTo(BAKE_DISPLAY_TARGET / trueE, 4);
+    const encoded = encodeLightmap(recovered, k);
+    expect(srgbByteToLinear(encoded.srgbRgba[center * 4]!) * LIGHTMAP_HEADROOM).toBeCloseTo(BAKE_DISPLAY_TARGET, 1);
+    expect(srgbByteToLinear(encoded.srgbRgba[gutter * 4]!) * LIGHTMAP_HEADROOM).toBeCloseTo(BAKE_DISPLAY_TARGET, 1);
   });
 
   it('handles completely dark night scenes with exposureScale = 1 and zero NaN', () => {
@@ -87,9 +102,71 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
     alb[0] = 0.8;
     alb[1] = 0.8;
     alb[2] = 0.8;
-    const encoded = recoverAndEncodeLightmap(rad, alb, pos, 8, 8, 2);
-    expect(encoded.exposureScale).toBe(1);
+    const recovered = recoverIrradiance(rad, alb, pos, 8, 8, 2);
+    const exposure = computeBakeExposure(recovered, 'night');
+    expect(exposure).toEqual({ k: 1, keyIrradiance: 0 });
+    const encoded = encodeLightmap(recovered, exposure.k);
     expect(encoded.srgbRgba[0]).toBe(0);
     expect(encoded.srgbRgba[3]).toBe(255);
+    expect([...encoded.srgbRgba].every(Number.isFinite)).toBe(true);
+  });
+
+  it('highlight shoulder is the identity below the knee, C1 at the knee and stays under the headroom', () => {
+    expect(highlightShoulder(1)).toBe(1);
+    expect(highlightShoulder(HIGHLIGHT_KNEE)).toBe(HIGHLIGHT_KNEE);
+    const eps = 1e-4;
+    const slope = (highlightShoulder(HIGHLIGHT_KNEE + eps) - highlightShoulder(HIGHLIGHT_KNEE)) / eps;
+    expect(slope).toBeCloseTo(1, 3);
+    expect(highlightShoulder(1e6)).toBeLessThanOrEqual(LIGHTMAP_HEADROOM);
+    expect(highlightShoulder(20)).toBeLessThan(LIGHTMAP_HEADROOM);
+    expect(highlightShoulder(-1)).toBe(0);
+    expect(highlightShoulder(Number.NaN)).toBe(0);
+  });
+
+  it('night exposure is partially adapted: darker than day, never below half the target, full at the reference', () => {
+    const field = (lux: number) => ({ irr: new Float32Array([lux, lux, lux]), valid: new Uint8Array([1]) });
+    const dim = 30;
+    const day = computeBakeExposure(field(dim), 'day');
+    const night = computeBakeExposure(field(dim), 'night');
+    expect(day.k * dim).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
+    expect(night.k * dim).toBeLessThan(BAKE_DISPLAY_TARGET);
+    expect(night.k * dim).toBeGreaterThanOrEqual(BAKE_DISPLAY_TARGET * 0.5 - 1e-9);
+    expect(computeBakeExposure(field(NIGHT_REF_LUX), 'night').k * NIGHT_REF_LUX).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
+    // A brightly lit night room (above the reference) is not over-exposed beyond the target.
+    expect(computeBakeExposure(field(600), 'night').k * 600).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
+  });
+
+  it('weights restrict the key to room-facing texels', () => {
+    const recovered = { irr: new Float32Array([100, 100, 100, 1, 1, 1]), valid: new Uint8Array([1, 1]) };
+    const roomOnly = computeBakeExposure(recovered, 'day', new Float32Array([1, 0]));
+    expect(roomOnly.keyIrradiance).toBeCloseTo(100, 3);
+  });
+
+  it('a lit-room distribution clips < 2 % of texels and puts walls at 150-210/255 on screen', () => {
+    // Room-like distribution (lux): floor scallops up to 10x the walls, walls 60, ceiling 15 (bounce only).
+    const texels: number[] = [];
+    for (let i = 0; i < 2000; i++) texels.push(60 * (0.85 + 0.3 * ((i * 7919) % 100) / 100)); // walls
+    for (let i = 0; i < 800; i++) texels.push(15 * (0.8 + 0.4 * ((i * 104729) % 100) / 100)); // ceiling
+    for (let i = 0; i < 1000; i++) texels.push(120 + 480 * Math.pow(((i * 31) % 100) / 100, 3)); // floor + scallops
+    const n = texels.length;
+    const irr = new Float32Array(n * 3);
+    texels.forEach((v, i) => irr.fill(v, i * 3, i * 3 + 3));
+    const recovered = { irr, valid: new Uint8Array(n).fill(1), width: n, height: 1 };
+    const { k } = computeBakeExposure(recovered, 'day');
+    const encoded = encodeLightmap(recovered, k);
+    let clipped = 0;
+    for (let i = 0; i < n; i++) if (encoded.srgbRgba[i * 4]! >= 254) clipped++;
+    expect(clipped / n).toBeLessThan(0.02);
+
+    // On screen (display rig model, displayRig.ts): wall paint #f3f0ea (linear 0.873), L = albedo · E_d / π, NeutralToneMapping
+    // subtracts its 0.04 toe and is the identity below 0.76, then sRGB.
+    const wallAlbedo = 0.873;
+    const wallTexel = encoded.srgbRgba[0]!;
+    const ed = srgbByteToLinear(wallTexel) * LIGHTMAP_HEADROOM;
+    const radiance = (wallAlbedo * ed) / Math.PI - 0.04;
+    const s = radiance <= 0.0031308 ? radiance * 12.92 : 1.055 * Math.pow(radiance, 1 / 2.4) - 0.055;
+    const screen = Math.round(s * 255);
+    expect(screen).toBeGreaterThanOrEqual(150);
+    expect(screen).toBeLessThanOrEqual(210);
   });
 });

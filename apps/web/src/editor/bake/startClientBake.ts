@@ -64,6 +64,11 @@ export async function triggerClientBake(t: TFunction, maxResolution?: number): P
     }
   } catch (err) {
     if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
+    // S7-06a: the bake refuses up front when the browser cannot write WebP (the only format the upload accepts).
+    if ((err as { code?: unknown } | null)?.code === 'BAKE_WEBP_UNSUPPORTED') {
+      useBakeStore.getState().fail(t('editor.bake.webpUnsupported'));
+      return;
+    }
     useBakeStore.getState().fail(err instanceof Error ? err.message : t('common.error'));
   }
 }

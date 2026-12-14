@@ -1,5 +1,4 @@
 import {
-  Box3,
   BufferAttribute,
   type BufferGeometry,
   Color,
@@ -10,11 +9,11 @@ import {
   Vector3,
 } from 'three';
 import {
-  generateBoxUv1,
-  planItemsAtlas,
-  planShellAtlas,
+  ITEMS_TEXELS_PER_METRE,
+  planLightmapAtlas,
   renderLighting,
-  type AtlasChartInput,
+  SHELL_ROOM_TEXELS_PER_METRE,
+  type PackedAtlasChart,
   type RenderLight,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
@@ -26,19 +25,29 @@ import { type EditorProduct } from '../editor.api';
 import { fetchLightProfiles } from '../lightProfiles.api';
 import { fixtureDimsOf } from '../three/fixtureLights';
 import {
+  computeBakeExposure,
+  encodeLightmap,
   encodeLightmapToWebp,
+  HIGHLIGHT_KNEE,
+  LIGHTMAP_HEADROOM,
   rasterizeAtlasGBuffer,
-  recoverAndEncodeLightmap,
+  recoverIrradiance,
+  type AtlasGBuffer,
+  type BakeExposure,
+  type EncodedLightmap,
   type RasterizeMeshInput,
+  type RecoveredIrradiance,
 } from './atlasRasterizer';
 import {
   computeSceneBakeSignature,
   uploadDesignBake,
-  type BakeManifest,
+  type BakeManifestV2,
   type DesignBakeRecord,
+  type LightmapChart,
 } from './bake.api';
 import { type BakeBlobs, type BakePhase } from './bake.store';
-import { collectBakeReceivers } from './bakeReceivers';
+import { collectBakeReceivers, type BakeLightmapClass, type BakeReceiverEntry } from './bakeReceivers';
+import { computeReceiverUv1, planReceiverChart, type PlannedReceiverChart, type ReceiverKind } from './receiverUv';
 import { detectClientBakeCapability } from './startClientBake';
 
 export const DEFAULT_BAKE_SPP = 32;
@@ -109,12 +118,122 @@ function collectWorldMeshData(mesh: Mesh, uv1: Float32Array): RasterizeMeshInput
   };
 }
 
-function meshSurfaceExtents(mesh: Mesh): { widthM: number; heightM: number } {
-  const box = new Box3().setFromObject(mesh);
-  const size = new Vector3();
-  box.getSize(size);
-  const dims = [size.x, size.y, size.z].sort((a, b) => b - a);
-  return { widthM: Math.max(0.1, dims[0]!), heightM: Math.max(0.1, dims[1]!) };
+interface PreparedReceiver {
+  key: string;
+  mesh: Mesh;
+  geom: BufferGeometry;
+  planned: PlannedReceiverChart;
+  lightmapClass: BakeLightmapClass;
+}
+
+interface PlacedReceiver {
+  packed: PackedAtlasChart;
+  receiver: PreparedReceiver;
+}
+
+/** Chart rectangles are stored to 1e-6 (≈ 0.001 px at 1024) to keep the manifest small; uv1 is computed from the stored value. */
+const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
+
+/**
+ * S7-06b/c: turns packed rectangles into manifest charts (rectangle + uv mode + pixel size + vertex count), writes each
+ * receiver's `uv1` through `computeReceiverUv1` (the binder's function) and collects the rasterizer inputs.
+ */
+function bindCharts(
+  prepared: readonly PreparedReceiver[],
+  packedCharts: readonly PackedAtlasChart[],
+): { charts: LightmapChart[]; rasterInputs: RasterizeMeshInput[]; placed: PlacedReceiver[] } {
+  const byKey = new Map(packedCharts.map((c) => [c.key, c]));
+  const charts: LightmapChart[] = [];
+  const rasterInputs: RasterizeMeshInput[] = [];
+  const placed: PlacedReceiver[] = [];
+  for (const receiver of prepared) {
+    const packed = byKey.get(receiver.key);
+    if (!packed) continue;
+    const { uv } = receiver.planned;
+    const chart: LightmapChart = {
+      key: receiver.key,
+      u0: round6(packed.u0),
+      v0: round6(packed.v0),
+      u1: round6(packed.u1),
+      v1: round6(packed.v1),
+      uv: uv.uv,
+      ...(uv.uv === 'planar' ? { axisU: uv.axisU, axisV: uv.axisV } : {}),
+      pw: packed.pw,
+      ph: packed.ph,
+      vc: receiver.planned.vc,
+    };
+    const uv1 = computeReceiverUv1(receiver.geom, chart);
+    if (!uv1) continue;
+    receiver.geom.setAttribute('uv1', new BufferAttribute(uv1, 2));
+    const data = collectWorldMeshData(receiver.mesh, uv1);
+    if (!data) continue;
+    charts.push(chart);
+    rasterInputs.push(data);
+    placed.push({ packed, receiver });
+  }
+  return { charts, rasterInputs, placed };
+}
+
+/**
+ * S7-06a (architect S6): exposure weight per texel = the chart's world area / its valid texels (exact for planar, box
+ * and unwrapped charts alike), room-facing shell charts only. Undefined when no room-facing texel exists (every valid
+ * texel then counts equally).
+ */
+function exposureWeights(gbuf: AtlasGBuffer, placed: readonly PlacedReceiver[]): Float32Array | undefined {
+  const weights = new Float32Array(gbuf.width * gbuf.height);
+  let any = false;
+  for (const { packed, receiver } of placed) {
+    if (receiver.lightmapClass !== 'room' || !(receiver.planned.worldArea > 0)) continue;
+    const x1 = Math.min(gbuf.width, packed.px + packed.pw);
+    const y1 = Math.min(gbuf.height, packed.py + packed.ph);
+    let n = 0;
+    for (let y = packed.py; y < y1; y++) {
+      for (let x = packed.px; x < x1; x++) if (gbuf.posData[(y * gbuf.width + x) * 4 + 3]! >= 0.5) n++;
+    }
+    if (n === 0) continue;
+    const w = receiver.planned.worldArea / n;
+    for (let y = packed.py; y < y1; y++) {
+      for (let x = packed.px; x < x1; x++) {
+        const i = y * gbuf.width + x;
+        if (gbuf.posData[i * 4 + 3]! >= 0.5) weights[i] = w;
+      }
+    }
+    any = true;
+  }
+  return any ? weights : undefined;
+}
+
+/** Thrown before tracing when the browser cannot write WebP lightmaps (the API accepts WebP only). */
+export const BAKE_WEBP_UNSUPPORTED = 'BAKE_WEBP_UNSUPPORTED';
+
+async function blobHead(blob: Blob, bytes: number): Promise<Uint8Array> {
+  const part = blob.slice(0, bytes);
+  if (typeof part.arrayBuffer === 'function') return new Uint8Array(await part.arrayBuffer());
+  return new Uint8Array(await new Response(part).arrayBuffer());
+}
+
+/** True for a RIFF/WEBP container (lossy `VP8 ` or lossless `VP8L`). */
+export async function isWebpBlob(blob: Blob): Promise<boolean> {
+  if (blob.size < 12) return false;
+  const h = await blobHead(blob, 12);
+  const ascii = (o: number, n: number) => String.fromCharCode(...h.slice(o, o + n));
+  return ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP';
+}
+
+async function assertWebpEncoder(encode: typeof encodeLightmapToWebp): Promise<void> {
+  const probe: EncodedLightmap = { srgbRgba: new Uint8ClampedArray(4 * 4 * 4).fill(128), width: 4, height: 4 };
+  const blob = await encode(probe);
+  if (!(await isWebpBlob(blob))) {
+    throw Object.assign(new Error('This browser cannot encode WebP lightmaps.'), { code: BAKE_WEBP_UNSUPPORTED });
+  }
+}
+
+/** The API refuses files above 4 MB: a lossless map that large (2048 plans, noisy scenes) is re-encoded lossy at 0.95. */
+export const LOSSLESS_UPLOAD_LIMIT_BYTES = 3.8 * 1024 * 1024;
+
+async function encodeWithinUploadCap(encode: typeof encodeLightmapToWebp, encoded: EncodedLightmap): Promise<Blob> {
+  const blob = await encode(encoded);
+  return blob.size > LOSSLESS_UPLOAD_LIMIT_BYTES ? encode(encoded, 0.95) : blob;
 }
 
 async function resolveIesMapsForLights(
@@ -301,66 +420,58 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
   let tracer: BakeTracerApi | null = null;
   const clonedGeometries: BufferGeometry[] = [];
   const cloneNonIndexed = (mesh: Mesh): BufferGeometry => {
-    // Never mutate shared live-scene BufferGeometry in place; un-index so per-face UV1 box tiles never smear.
+    // Never mutate shared live-scene BufferGeometry in place; un-index so per-face UV1 charts never smear.
     const geom = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
     mesh.geometry = geom;
     clonedGeometries.push(geom);
     return geom;
   };
   try {
+    // S7-06a (architect S5): the upload accepts WebP only; a browser whose canvas cannot write WebP (Safari returns PNG)
+    // fails here, before minutes of tracing, not at upload.
+    const encode = deps.encodeWebp ?? encodeLightmapToWebp;
+    await assertWebpEncoder(encode);
+    if (signal.aborted) throw abortErr();
+
     const { shellMeshes, itemMeshes } = collectBakeReceivers(dayBuilt.scene);
 
-    const shellInputs: AtlasChartInput[] = shellMeshes.map(({ key, mesh }) => ({
-      key,
-      ...meshSurfaceExtents(mesh),
-    }));
-    const shellPlan = planShellAtlas(shellInputs, maxResolution);
-    const shellChartByKey = new Map(shellPlan.charts.map((c) => [c.key, c]));
+    // S7-06b/c: one chart per receiver, planned and UV-mapped by the same functions the walkthrough binder uses.
+    const prepare = (entries: readonly BakeReceiverEntry[], kind: ReceiverKind): PreparedReceiver[] =>
+      entries.flatMap(({ key, mesh, lightmapClass }) => {
+        const authoredUv = mesh.userData?.lightmapUv === true && Boolean(mesh.geometry.getAttribute('uv1'));
+        const geom = cloneNonIndexed(mesh);
+        mesh.updateWorldMatrix(true, false);
+        const planned = planReceiverChart(key, kind, lightmapClass, geom, mesh.matrixWorld, authoredUv);
+        return planned ? [{ key, mesh, geom, planned, lightmapClass }] : [];
+      });
+    const shellPrepared = prepare(shellMeshes, 'shell');
+    const itemPrepared = prepare(itemMeshes, 'item');
 
-    const shellRasterInputs: RasterizeMeshInput[] = [];
-    for (const { key, mesh } of shellMeshes) {
-      const chart = shellChartByKey.get(key);
-      if (!chart) continue;
-      const geom = cloneNonIndexed(mesh);
-      const posAttr = geom.getAttribute('position');
-      if (!posAttr) continue;
-      if (!geom.getAttribute('normal')) geom.computeVertexNormals();
-      const normAttr = geom.getAttribute('normal');
-      const uv1 = generateBoxUv1(posAttr.array, normAttr?.array, chart);
-      geom.setAttribute('uv1', new BufferAttribute(uv1, 2));
-      const data = collectWorldMeshData(mesh, uv1);
-      if (data) shellRasterInputs.push(data);
-    }
+    const shellPlan = planLightmapAtlas(
+      shellPrepared.map((r) => r.planned.input),
+      { maxResolution, targetTexelsPerMetre: SHELL_ROOM_TEXELS_PER_METRE },
+    );
+    // S7-06c: items are capped by the plan alone (at most 1024), not by half of it; the API accepts the same.
+    const itemResCap = Math.min(1024, Math.max(256, maxResolution));
+    const itemsPlan =
+      itemPrepared.length > 0
+        ? planLightmapAtlas(
+            itemPrepared.map((r) => r.planned.input),
+            { maxResolution: itemResCap, targetTexelsPerMetre: ITEMS_TEXELS_PER_METRE },
+          )
+        : null;
 
-    const itemResCap = Math.min(1024, Math.max(256, Math.floor(maxResolution / 2)));
-    const itemInputs: AtlasChartInput[] = itemMeshes.map(({ key, mesh }) => ({
-      key,
-      ...meshSurfaceExtents(mesh),
-    }));
-    const itemsPlan = itemInputs.length > 0 ? planItemsAtlas(itemInputs, itemResCap) : null;
-    const itemChartByKey = new Map((itemsPlan?.charts ?? []).map((c) => [c.key, c]));
-
-    const itemRasterInputs: RasterizeMeshInput[] = [];
-    for (const { key, mesh } of itemMeshes) {
-      const chart = itemChartByKey.get(key);
-      if (!chart) continue;
-      const geom = cloneNonIndexed(mesh);
-      const posAttr = geom.getAttribute('position');
-      if (!posAttr) continue;
-      if (!geom.getAttribute('normal')) geom.computeVertexNormals();
-      const normAttr = geom.getAttribute('normal');
-      const uv1 = generateBoxUv1(posAttr.array, normAttr?.array, chart);
-      geom.setAttribute('uv1', new BufferAttribute(uv1, 2));
-      const data = collectWorldMeshData(mesh, uv1);
-      if (data) itemRasterInputs.push(data);
-    }
+    const shellBound = bindCharts(shellPrepared, shellPlan.charts);
+    const itemBound = itemsPlan ? bindCharts(itemPrepared, itemsPlan.charts) : null;
 
     onProgress('preparing', 8);
-    const shellGBuf = await rasterizeAtlasGBuffer(shellRasterInputs, shellPlan.width, shellPlan.height, { signal });
+    const shellGBuf = await rasterizeAtlasGBuffer(shellBound.rasterInputs, shellPlan.width, shellPlan.height, { signal });
     const itemsGBuf =
-      itemsPlan && itemRasterInputs.length > 0
-        ? await rasterizeAtlasGBuffer(itemRasterInputs, itemsPlan.width, itemsPlan.height, { signal })
+      itemsPlan && itemBound && itemBound.rasterInputs.length > 0
+        ? await rasterizeAtlasGBuffer(itemBound.rasterInputs, itemsPlan.width, itemsPlan.height, { signal })
         : null;
+    // S7-06a: the exposure key is the room-facing shell, each texel weighted by its chart's world area per texel.
+    const shellWeights = exposureWeights(shellGBuf, shellBound.placed);
 
     const openBake =
       deps.openBakeTracer ??
@@ -373,27 +484,35 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     if (!opened.ok) throw new Error(opened.detail ?? `WebGPU bake init failed: ${opened.reason}`);
     tracer = opened.tracer;
 
+    const recover = (hdr: Float32Array, gbuf: AtlasGBuffer) =>
+      recoverIrradiance(hdr, gbuf.albedoData, gbuf.posData, gbuf.width, gbuf.height);
+    const black = (gbuf: AtlasGBuffer): RecoveredIrradiance => ({
+      irr: new Float32Array(gbuf.width * gbuf.height * 3),
+      valid: new Uint8Array(gbuf.width * gbuf.height),
+      width: gbuf.width,
+      height: gbuf.height,
+    });
+
     // 1. Build BVH ONCE with Day lights + shell atlas
     onProgress('baking-day', 12);
     tracer.build(dayBuilt.scene, shellGBuf);
-    const dayShellHdr = await traceAndDenoiseAtlas(
-      tracer,
-      samplesPerTexel,
-      shellGBuf.validTexels,
-      shellGBuf.width,
-      shellGBuf.height,
-      signal,
-      (f) => onProgress('baking-day', 12 + f * (itemsGBuf ? 25 : 38)),
+    const dayShellRec = recover(
+      await traceAndDenoiseAtlas(
+        tracer,
+        samplesPerTexel,
+        shellGBuf.validTexels,
+        shellGBuf.width,
+        shellGBuf.height,
+        signal,
+        (f) => onProgress('baking-day', 12 + f * (itemsGBuf ? 25 : 38)),
+      ),
+      shellGBuf,
     );
-    const dayShellEncoded = recoverAndEncodeLightmap(
-      dayShellHdr,
-      shellGBuf.albedoData,
-      shellGBuf.posData,
-      shellGBuf.width,
-      shellGBuf.height,
-    );
+    // One k per time of day, shared by the shell and the items (furniture exposed with the walls).
+    const dayExposure = computeBakeExposure(dayShellRec, 'day', shellWeights);
+    const dayShellEncoded = encodeLightmap(dayShellRec, dayExposure.k);
 
-    let dayItemsEncoded = null;
+    let dayItemsEncoded: EncodedLightmap | null = null;
     if (itemsGBuf) {
       tracer.setAtlas(itemsGBuf);
       const dayItemsHdr = await traceAndDenoiseAtlas(
@@ -405,38 +524,19 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         signal,
         (f) => onProgress('baking-day', 37 + f * 13),
       );
-      dayItemsEncoded = recoverAndEncodeLightmap(
-        dayItemsHdr,
-        itemsGBuf.albedoData,
-        itemsGBuf.posData,
-        itemsGBuf.width,
-        itemsGBuf.height,
-      );
+      dayItemsEncoded = encodeLightmap(recover(dayItemsHdr, itemsGBuf), dayExposure.k);
     }
 
     // 2. Switch to Night lights on the SAME BVH (re-using buildRenderScene's night lights)
     onProgress('baking-night', 52);
-    let nightShellEncoded;
-    let nightItemsEncoded = null;
+    let nightShellEncoded: EncodedLightmap;
+    let nightItemsEncoded: EncodedLightmap | null = null;
+    let nightExposure: BakeExposure = { k: 1, keyIrradiance: 0 };
 
     if (!nightHasLitFixtures || !nightBuilt || !nightBuilt.ok) {
-      // Valid black night lightmap (exposureScale = 1, no NaN) when all lamps are switched off
-      nightShellEncoded = recoverAndEncodeLightmap(
-        new Float32Array(shellGBuf.width * shellGBuf.height * 4),
-        shellGBuf.albedoData,
-        shellGBuf.posData,
-        shellGBuf.width,
-        shellGBuf.height,
-      );
-      if (itemsGBuf) {
-        nightItemsEncoded = recoverAndEncodeLightmap(
-          new Float32Array(itemsGBuf.width * itemsGBuf.height * 4),
-          itemsGBuf.albedoData,
-          itemsGBuf.posData,
-          itemsGBuf.width,
-          itemsGBuf.height,
-        );
-      }
+      // Valid black night lightmap (no NaN) when all lamps are switched off
+      nightShellEncoded = encodeLightmap(black(shellGBuf), 1);
+      if (itemsGBuf) nightItemsEncoded = encodeLightmap(black(itemsGBuf), 1);
       onProgress('baking-night', 88);
     } else {
       // Swap lights in dayBuilt.scene from the start-snapshot `nightBuilt` so BVH geometry stays intact
@@ -458,22 +558,20 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
 
       tracer.setAtlas(shellGBuf);
       tracer.updateLights();
-      const nightShellHdr = await traceAndDenoiseAtlas(
-        tracer,
-        samplesPerTexel,
-        shellGBuf.validTexels,
-        shellGBuf.width,
-        shellGBuf.height,
-        signal,
-        (f) => onProgress('baking-night', 52 + f * (itemsGBuf ? 24 : 36)),
+      const nightShellRec = recover(
+        await traceAndDenoiseAtlas(
+          tracer,
+          samplesPerTexel,
+          shellGBuf.validTexels,
+          shellGBuf.width,
+          shellGBuf.height,
+          signal,
+          (f) => onProgress('baking-night', 52 + f * (itemsGBuf ? 24 : 36)),
+        ),
+        shellGBuf,
       );
-      nightShellEncoded = recoverAndEncodeLightmap(
-        nightShellHdr,
-        shellGBuf.albedoData,
-        shellGBuf.posData,
-        shellGBuf.width,
-        shellGBuf.height,
-      );
+      nightExposure = computeBakeExposure(nightShellRec, 'night', shellWeights);
+      nightShellEncoded = encodeLightmap(nightShellRec, nightExposure.k);
 
       if (itemsGBuf) {
         tracer.setAtlas(itemsGBuf);
@@ -486,40 +584,29 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
           signal,
           (f) => onProgress('baking-night', 76 + f * 12),
         );
-        nightItemsEncoded = recoverAndEncodeLightmap(
-          nightItemsHdr,
-          itemsGBuf.albedoData,
-          itemsGBuf.posData,
-          itemsGBuf.width,
-          itemsGBuf.height,
-        );
+        nightItemsEncoded = encodeLightmap(recover(nightItemsHdr, itemsGBuf), nightExposure.k);
       }
     }
 
     if (signal.aborted) throw abortErr();
     onProgress('uploading', 90);
 
-    const encode = deps.encodeWebp ?? encodeLightmapToWebp;
+    const encodeForUpload = (e: EncodedLightmap) => encodeWithinUploadCap(encode, e);
     const [dayShellBlob, nightShellBlob, dayItemsBlob, nightItemsBlob, sceneSignature] = await Promise.all([
-      encode(dayShellEncoded),
-      encode(nightShellEncoded),
-      dayItemsEncoded ? encode(dayItemsEncoded) : Promise.resolve(null),
-      nightItemsEncoded ? encode(nightItemsEncoded) : Promise.resolve(null),
+      encodeForUpload(dayShellEncoded),
+      encodeForUpload(nightShellEncoded),
+      dayItemsEncoded ? encodeForUpload(dayItemsEncoded) : Promise.resolve(null),
+      nightItemsEncoded ? encodeForUpload(nightItemsEncoded) : Promise.resolve(null),
       startSignaturePromise,
     ]);
 
-    const manifest: BakeManifest = {
-      version: 1,
-      day: {
-        shellExposure: dayShellEncoded.exposureScale,
-        itemsExposure: dayItemsEncoded?.exposureScale ?? 1,
-      },
-      night: {
-        shellExposure: nightShellEncoded.exposureScale,
-        itemsExposure: nightItemsEncoded?.exposureScale ?? 1,
-      },
-      shellCharts: shellPlan.charts.map(({ key, u0, v0, u1, v1 }) => ({ key, u0, v0, u1, v1 })),
-      itemCharts: (itemsPlan?.charts ?? []).map(({ key, u0, v0, u1, v1 }) => ({ key, u0, v0, u1, v1 })),
+    const manifest: BakeManifestV2 = {
+      version: 2,
+      encoding: { headroom: LIGHTMAP_HEADROOM, knee: HIGHLIGHT_KNEE },
+      day: { displayExposure: dayExposure.k, keyIrradiance: dayExposure.keyIrradiance },
+      night: { displayExposure: nightExposure.k, keyIrradiance: nightExposure.keyIrradiance },
+      shellCharts: shellBound.charts,
+      itemCharts: itemsGBuf && itemBound ? itemBound.charts : [],
       samplesPerTexel,
       durationMs: Math.round(performance.now() - t0),
       nightHasLitFixtures,
@@ -531,7 +618,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       designVersion,
       sceneSignature,
       resolution: shellPlan.width,
-      itemResolution: itemsPlan && dayItemsBlob ? itemsPlan.width : 0,
+      itemResolution: itemsPlan && itemsGBuf && dayItemsBlob ? itemsPlan.width : 0,
       manifest,
       dayShell: dayShellBlob,
       nightShell: nightShellBlob,

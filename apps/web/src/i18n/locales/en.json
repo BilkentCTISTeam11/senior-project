@@ -4066,6 +4066,7 @@
       "phoneNote": "Light baking runs on desktop — lighting you bake on desktop appears automatically on your phone.",
       "noWebGpuNote": "Light baking requires a desktop browser with WebGPU support.",
       "sceneNotReady": "3D scene is not ready yet. Please try again in a moment.",
+      "webpUnsupported": "This browser cannot save light bakes. Please use Chrome or Edge on a computer.",
       "nightDarkNotice": "Night lighting was baked dark — no interior lamps were turned on.",
       "lastBaked": "Latest lightmap ready ({{resolution}} px).",
       "staleLabel": "Lighting is out of date",
