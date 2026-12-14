@@ -373,8 +373,8 @@ export function QuoteCard({ quote, mine }: { quote: QuoteSnapshot; mine: boolean
       )}
       data-testid="quote-card"
     >
-      <p className="flex items-center justify-between gap-2 text-[13px] font-semibold">
-        <span>{t('projects.quote.card.title')}</span>
+      <p className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[13px] font-semibold">
+        <span className="whitespace-nowrap">{t('projects.quote.card.title')}</span>
         {quote.professional && !mine && <ProfessionalBadge />}
       </p>
       <p className={cn('mb-1', muted)}>{t('projects.quote.items', { count: quote.itemCount })}</p>

@@ -157,21 +157,25 @@ function SendForm({ project }: { project: ProjectDetail }) {
           <p className="text-xs text-ink-500">{t('projects.quote.privacy')}</p>
         </div>
       )}
-      <TextArea
-        label={t('projects.quote.note')}
-        value={note}
-        maxLength={NOTE_MAX}
-        onChange={(e) => setNote(e.target.value)}
-      />
+      {vendors.length > 0 && (
+        <TextArea
+          label={t('projects.quote.note')}
+          value={note}
+          maxLength={NOTE_MAX}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      )}
       {error && <Alert tone="danger">{error}</Alert>}
-      <Button
-        onClick={() => void submit()}
-        loading={send.isPending}
-        disabled={send.isPending || vendors.length === 0}
-        data-testid="quote-send"
-      >
-        {t('projects.quote.send', { count: vendors.length })}
-      </Button>
+      {vendors.length > 0 && (
+        <Button
+          onClick={() => void submit()}
+          loading={send.isPending}
+          disabled={send.isPending}
+          data-testid="quote-send"
+        >
+          {t('projects.quote.send', { count: vendors.length })}
+        </Button>
+      )}
     </div>
   );
 }
