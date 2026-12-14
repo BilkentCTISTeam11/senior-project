@@ -8,6 +8,7 @@ import { cn } from '../../lib/cn';
 import { SurfaceLink } from '../../surface/crossSurface';
 import {
   type DesignSnapshot,
+  type QuoteSnapshot,
   REPORT_REASONS,
   type ReportReason,
   useMarkRead,
@@ -85,7 +86,10 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
           {counterpart.slice(0, 1).toUpperCase()}
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold">{counterpart}</h2>
+          <h2 className="flex items-center gap-2 truncate text-sm font-semibold">
+            <span className="truncate">{counterpart}</span>
+            {th.professionalRequest && <ProfessionalBadge />}
+          </h2>
           {th.product && (
             // In the vendor inbox on the partner host, the product page is on the consumer host (P5).
             <SurfaceLink
@@ -130,6 +134,7 @@ export function ThreadPage({ scope }: { scope: 'user' | 'vendor' }) {
               {m.attachedDesign && (
                 <DesignCard design={m.attachedDesign} mine={m.mine} scope={scope} />
               )}
+              {m.quote && <QuoteCard quote={m.quote} mine={m.mine} />}
               <p className={cn('mt-1 text-[10px]', m.mine ? 'text-white/70' : 'text-ink-500')}>
                 {fmtTime(m.sentAt)}
                 {m.mine && m.readAt && ` · ${t('messages.read')}`}
@@ -339,6 +344,71 @@ export function DesignCard({
           {t('messages.openDesign')}
         </Link>
       )}
+    </div>
+  );
+}
+
+/** PRO-V1-6: "Profesyonel talep" — the sender was a verified professional when the conversation started. */
+export function ProfessionalBadge() {
+  const { t } = useTranslation();
+  return (
+    <span
+      className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+      data-testid="professional-badge"
+    >
+      {t('projects.quote.card.professional')}
+    </span>
+  );
+}
+
+/** PRO-V1-6: the item list of a bulk quote request — rooms, products, variants and quantities of this vendor only. */
+export function QuoteCard({ quote, mine }: { quote: QuoteSnapshot; mine: boolean }) {
+  const { t } = useTranslation();
+  const muted = mine ? 'text-white/70' : 'text-ink-500';
+  return (
+    <div
+      className={cn(
+        'mt-2 rounded-xl p-3 text-xs',
+        mine ? 'bg-emerald-600 text-white' : 'bg-white text-ink-950 ring-1 ring-ink-200',
+      )}
+      data-testid="quote-card"
+    >
+      <p className="flex items-center justify-between gap-2 text-[13px] font-semibold">
+        <span>{t('projects.quote.card.title')}</span>
+        {quote.professional && !mine && <ProfessionalBadge />}
+      </p>
+      <p className={cn('mb-1', muted)}>{t('projects.quote.items', { count: quote.itemCount })}</p>
+      {quote.rooms.map((r, ri) => (
+        <div key={ri} className="mt-1.5">
+          <p className="font-semibold">{r.name}</p>
+          <ul className="space-y-0.5">
+            {r.items.map((l, i) => (
+              <li key={i} className={cn('flex justify-between gap-3', muted)}>
+                <span className="truncate">
+                  {l.name}
+                  {l.variantName && ` · ${l.variantName}`}
+                </span>
+                <span className="shrink-0">
+                  {t('projects.quote.card.qty', {
+                    quantity: l.quantity,
+                    unit: t(`projects.quote.card.unit.${l.unit}`),
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {quote.note && (
+        <p className="mt-2 whitespace-pre-wrap">
+          <span className="font-semibold">{t('projects.quote.card.noteLabel')}: </span>
+          {quote.note}
+        </p>
+      )}
+      <p className="mt-2 flex justify-between font-semibold">
+        <span>{t('messages.total')}</span>
+        <span>{formatPrice(quote.total, quote.currency)}</span>
+      </p>
     </div>
   );
 }

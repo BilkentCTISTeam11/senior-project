@@ -7916,6 +7916,11 @@
     "designRequest": "Tasarım eki #{{number}}",
     "designSubject": "“{{name}}” tasarımı",
     "storeSubject": "Mağaza sorusu",
+    "quoteRequest": "Teklif talebi #{{number}}",
+    "professional": "Profesyonel talep",
+    "meter": "Bu ay {{count}} talep",
+    "meterPro": "{{count}} profesyonel",
+    "meterHint": "Geçen ay {{last}} · toplam {{total}}",
     "close": "Kapat",
     "reopen": "Yeniden aç",
     "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
@@ -7987,7 +7992,8 @@
     "source": {
       "DESIGN": "Tasarım eki",
       "PRODUCT": "Ürün sayfası",
-      "STORE": "Mağaza sayfası"
+      "STORE": "Mağaza sayfası",
+      "QUOTE": "Teklif talebi"
     },
     "badge": {
       "NEW": "Yeni",
@@ -11138,6 +11144,58 @@
       "rooms_other": "{{count}} oda",
       "readOnly": "Bu sayfa salt okunurdur.",
       "gone": "Bu link geçersiz, süresi dolmuş ya da iptal edilmiş."
+    },
+    "quote": {
+      "title": "Teklif iste",
+      "hint": "Seçtiğin tasarım setindeki ürünler satıcıya göre gruplanır ve her satıcıya tek bir talep gider: oda, ürün, varyant ve miktar ekli.",
+      "noSets": "Teklif istemek için bu projeye bağlı bir evde tasarım seti olmalı.",
+      "set": "Tasarım seti",
+      "willSend_one": "{{count}} satıcıya talep gidecek:",
+      "willSend_other": "{{count}} satıcıya talep gidecek:",
+      "items_one": "{{count}} kalem",
+      "items_other": "{{count}} kalem",
+      "nobody": "Bu setten şu an talep gönderilebilecek satıcı yok.",
+      "professionalNote": "Doğrulanmış profesyonel olduğun için talepler \"Profesyonel talep\" etiketiyle gider.",
+      "privacy": "Satıcı adını, oda adlarını, kendi ürünlerini, miktarları ve notunu görür. Proje, müşteri ve ev adını görmez.",
+      "note": "Satıcılara not (isteğe bağlı)",
+      "send_one": "{{count}} satıcıdan teklif iste",
+      "send_other": "{{count}} satıcıdan teklif iste",
+      "sent_one": "{{count}} satıcıya teklif talebi gönderildi.",
+      "sent_other": "{{count}} satıcıya teklif talebi gönderildi.",
+      "sentAt": "{{date}} tarihinde gönderildi",
+      "openThread": "Konuşmayı aç",
+      "skippedTitle": "Gönderilmeyenler",
+      "status": {
+        "SENT": "Gönderildi",
+        "ANSWERED": "Cevaplandı"
+      },
+      "skip": {
+        "INQUIRY_DISABLED": "satıcı şu an mesaj almıyor",
+        "VENDOR_UNAVAILABLE": "satıcı şu an yayında değil",
+        "DISPLAY_ONLY": "bu ürünler yalnızca vitrin için",
+        "NO_QUOTABLE_ITEMS": "teklif istenebilecek ürün yok",
+        "RECENTLY_REQUESTED": "bu projeden son 24 saatte talep gitti",
+        "TOO_MANY_VENDORS": "tek seferde en çok 30 satıcı"
+      },
+      "errors": {
+        "QUOTE_REQUEST_LIMIT": "Bu projeden en çok 50 kez toplu teklif istenebilir.",
+        "NOTHING_TO_REQUEST": "Bu setten şu an talep gönderilebilecek satıcı yok."
+      },
+      "fields": {
+        "note": "Not"
+      },
+      "card": {
+        "title": "Teklif talebi",
+        "professional": "Profesyonel talep",
+        "meta": "{{count}} kalem · {{designName}}",
+        "qty": "{{quantity}} {{unit}}",
+        "unit": {
+          "PIECE": "adet",
+          "M2": "m²",
+          "LITRE": "lt"
+        },
+        "noteLabel": "Not"
+      }
     },
     "presentation": {
       "title": "Sunum",

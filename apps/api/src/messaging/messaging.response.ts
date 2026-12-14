@@ -39,7 +39,14 @@ export class ThreadSummaryResponse implements ThreadSummary {
   @ApiProperty() unreadCount!: number;
   @ApiProperty({ format: 'date-time' }) lastMessageAt!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
-  @ApiProperty({ description: 'A28: the team restricted the conversation; it stays readable, nobody can write.' }) restricted!: boolean;
+  @ApiProperty({
+    description: 'A28: the team restricted the conversation; it stays readable, nobody can write.',
+  })
+  restricted!: boolean;
+  @ApiProperty({ description: 'PRO-V1-6: sent by a verified professional (frozen at opening)' })
+  professionalRequest!: boolean;
+  @ApiProperty({ description: 'PRO-V1-6: opened by a project quote request' })
+  quoteRequest!: boolean;
 }
 
 class DesignSnapshotVendorResponse {
@@ -85,6 +92,35 @@ class AttachedDesignResponse {
   summary!: DesignSnapshotResponse | null;
 }
 
+class QuoteSnapshotItemResponse {
+  @ApiProperty() productId!: string;
+  @ApiProperty({ enum: ['product', 'surface'] }) kind!: 'product' | 'surface';
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: String, nullable: true }) variantName!: string | null;
+  @ApiProperty() quantity!: number;
+  @ApiProperty({ enum: ['PIECE', 'M2', 'LITRE'] }) unit!: 'PIECE' | 'M2' | 'LITRE';
+  @ApiProperty() unitPrice!: number;
+  @ApiProperty() total!: number;
+}
+
+class QuoteSnapshotRoomResponse {
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: [QuoteSnapshotItemResponse] }) items!: QuoteSnapshotItemResponse[];
+}
+
+class QuoteSnapshotResponse {
+  @ApiProperty({ enum: ['projectQuote'] }) kind!: 'projectQuote';
+  @ApiProperty() v!: number;
+  @ApiProperty() designName!: string;
+  @ApiProperty({ format: 'date-time' }) capturedAt!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty() professional!: boolean;
+  @ApiProperty() itemCount!: number;
+  @ApiProperty() total!: number;
+  @ApiProperty({ type: [QuoteSnapshotRoomResponse] }) rooms!: QuoteSnapshotRoomResponse[];
+  @ApiProperty({ type: String, nullable: true }) note!: string | null;
+}
+
 export class MessageResponse implements MessageView {
   @ApiProperty() id!: string;
   @ApiProperty() body!: string;
@@ -95,6 +131,12 @@ export class MessageResponse implements MessageView {
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) readAt!: string | null;
   @ApiProperty({ type: AttachedDesignResponse, nullable: true })
   attachedDesign!: MessageView['attachedDesign'];
+  @ApiProperty({
+    type: QuoteSnapshotResponse,
+    nullable: true,
+    description: 'PRO-V1-6: a project quote request item list',
+  })
+  quote!: MessageView['quote'];
 }
 
 type ThreadDetail = Awaited<ReturnType<MessagingService['threadDetail']>>;

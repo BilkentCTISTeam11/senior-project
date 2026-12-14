@@ -6,6 +6,9 @@ import type { AuthUser } from '../auth/auth.types';
 import type { DesignsService } from '../rooms/designs.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { MessagingService } from './messaging.service';
+import type { ProfessionalService } from '../professional/professional.service';
+
+const professional = { isVerified: vi.fn().mockResolvedValue(false) };
 
 const roomDocument = RoomDocumentSchema.parse({
   schemaVersion: 1,
@@ -38,13 +41,13 @@ describe('direct legacy product interactions', () => {
       vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', slug: 'vendor', user: { email: 'vendor@example.test' } }) },
       design: { findFirst: vi.fn().mockResolvedValue({ id: 'design', name: 'Design', version: 2, scene, room: { name: 'Room', document: roomDocument } }) },
       inquiryThread: { create: vi.fn().mockResolvedValue({ id: 'thread' }) }, message,
-      interactionEvent: { create: vi.fn() }, user: { findUnique: vi.fn().mockResolvedValue({ name: 'User' }) },
+      interactionEvent: { create: vi.fn() }, vendorRequestEvent: { create: vi.fn() }, user: { findUnique: vi.fn().mockResolvedValue({ name: 'User' }) },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
     const mail = { sendInquiryNotification: vi.fn() };
     const priced = new Map(['product', 'other-product'].map((id, index) => [id, { productId: id, name: id, price: index ? 40 : 12, currency: 'TRY', variants: [], vendor: { id: index ? 'other-vendor' : 'vendor', slug: id, companyName: id } }]));
     const designs = { catalogFor: vi.fn().mockResolvedValue({ priced }) };
-    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService);
+    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService, professional as unknown as ProfessionalService);
     vi.spyOn(service, 'threadDetail').mockResolvedValue({ thread: {} as never, messages: [] });
     await service.openThread(user, { productId: 'product', body: 'Ask', designId: 'design' });
     expect(message.create).toHaveBeenCalledWith({ data: expect.objectContaining({ attachedSummary: expect.objectContaining({ total: 12, otherVendorCount: 1,
@@ -62,7 +65,7 @@ describe('direct legacy product interactions', () => {
       };
       const mail = { sendInquiryNotification: vi.fn() };
       const designs = { catalogFor: vi.fn() };
-      const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService);
+      const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService, professional as unknown as ProfessionalService);
       await expect(service.openThread(user, { productId: 'product', body: 'Ask' })).rejects.toMatchObject({
         status: 409,
         response: { code: 'INQUIRY_DISABLED' },
@@ -77,11 +80,11 @@ describe('direct legacy product interactions', () => {
       product: { findFirst: vi.fn().mockResolvedValue({ id: 'product', kind: 'OBJECT', vendorId: 'vendor', vendor: { slug: 'vendor' }, catalogSourceProduct: null, catalogSourceModel: null }) },
       vendorProfile: { findFirst: vi.fn().mockResolvedValue({ id: 'vendor', slug: 'vendor', contactPrefs, user: { email: 'v@example.test' } }) },
       inquiryThread: { create: vi.fn().mockResolvedValue({ id: 'thread' }) }, message: { create: vi.fn().mockResolvedValue({}) },
-      interactionEvent: { create: vi.fn() }, user: { findUnique: vi.fn().mockResolvedValue({ name: 'User' }) },
+      interactionEvent: { create: vi.fn() }, vendorRequestEvent: { create: vi.fn() }, user: { findUnique: vi.fn().mockResolvedValue({ name: 'User' }) },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
     const mail = { sendInquiryNotification: vi.fn() };
-    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, { catalogFor: vi.fn() } as unknown as DesignsService);
+    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, { catalogFor: vi.fn() } as unknown as DesignsService, professional as unknown as ProfessionalService);
     vi.spyOn(service, 'threadDetail').mockResolvedValue({ thread: {} as never, messages: [] });
     await service.openThread(user, { productId: 'product', body: 'Ask' });
     expect(prisma.inquiryThread.create).toHaveBeenCalled();
@@ -94,7 +97,7 @@ describe('direct legacy product interactions', () => {
     };
     const mail = { sendInquiryNotification: vi.fn() };
     const designs = { catalogFor: vi.fn() };
-    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService);
+    const service = new MessagingService(prisma as unknown as PrismaService, mail as unknown as MailService, designs as unknown as DesignsService, professional as unknown as ProfessionalService);
     await expect(service.openThread(user, { vendorId: 'vendor', body: 'Ask', designId: 'design' })).rejects.toMatchObject({ status: 409, response: { code: 'INQUIRY_DISABLED' } });
     expect(designs.catalogFor).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
