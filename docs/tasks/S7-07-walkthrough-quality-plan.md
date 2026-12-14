@@ -1,0 +1,63 @@
+# S7-07 — Walkthrough quality towards Render (plan)
+
+Status: plan. Step 1 is specified in `S7-07a-walkthrough-render-camera.md`. Later steps get their own specs after the owner's
+decisions below.
+
+Source: plan prepared in another session (2026-12-14), handed over by the owner. **Every product decision in it belongs to
+Ulaş**; this document records the plan, what the code shows today, and the open decisions.
+
+## Ceiling
+
+While moving, the walkthrough should look like a good baked arch-viz scene. When the camera stops, it refines towards Render
+quality (step 5). Reflections stay approximate while moving.
+
+## What is missing today (verified in the code, 2026-12-14)
+
+- **No room reflection.** The environment map is RoomEnvironment (`editor/three/editorEnvironment.ts`) and only metals get it.
+  Parquet, lacquer and glass read as plastic.
+- **Baked mode flattens the key light.** With a lightmap applied, the key light drops to 0.15× and stops casting shadows
+  (`editor/three/Lights.tsx:191–193`). Items without a good lightmap look as if they float.
+- **No post-processing** (no AO, no bloom).
+- **Different camera.** Walkthrough uses `NeutralToneMapping` at exposure 1 (`displayRig.ts`, `DISPLAY_GL`). Render uses
+  automatic log-average exposure (key 0.18), the Narkowicz ACES fit and partial white balance (`render/exposure.ts`).
+  - Correction to the handed-over plan: the Canvas is **not** rebuilt on every camera-mode change. It is keyed on
+    `ortho ? 'ortho' : 'persp'` (`Viewport.tsx:363`), so entering WALKTHROUGH from ORBIT keeps the same renderer. A
+    walkthrough-only tone mapping therefore means changing `gl.toneMapping` at runtime, which recompiles the scene's programs
+    (three keys programs on tone mapping). See S7-07a §4.
+
+## Steps, in order of impact
+
+0. **Fix the bake** — exposure/HDR, shell UVs, item uv2. Done on `claude/relaxed-fermi-ykmoll` (S7-06, 06f). Not yet
+   measured on a real bake: the owner measures after deploy (`tools/lightmap-stats`).
+1. **Render's camera in the walkthrough** — Render's tone curve and an exposure computed at bake time. Spec: S7-07a.
+2. **Baked reflection probe** (largest visual jump) — at bake time, the same path tracer renders a cube map from the room
+   centre (day and night); PMREM; applied to every material in the walkthrough. Box projection for flat walls needs a small
+   `onBeforeCompile` shader patch. Planar reflection for a mirror or glossy floor can be added on desktop.
+3. **Contact shadows** — three's `GTAOPass` (MIT, ships with three, no new dependency); a spherical-harmonics light probe from
+   the tracer for products without uv2.
+4. **Polish** — light bloom for lamps and windows, sky through the window, anti-aliasing after post-processing (MSAA target or
+   SMAA).
+5. **"Sharpen when still"** — when the camera has been still for ~0.5 s, run the existing Render tracer from that view and
+   blend the result in progressively; moving returns to the raster image. The BVH is built once when the walkthrough starts.
+   Desktop with WebGPU only.
+6. **Device tiers** — phones get steps 0–2, desktop gets all of them.
+
+## Known limits
+
+- One probe shows reflections of nearby objects in the wrong place.
+- A lightmap does not interact with normal maps.
+- The frame-rate cost of steps 3–5 has not been measured, especially on integrated GPUs.
+- Step 5: WebGL and WebGPU both holding scene memory at the same time is a risk.
+
+## Owner decisions (open)
+
+1. **Relax S7-03's "zero custom shader" rule for the walkthrough.** Step 2 (box-projected probe) needs it. S7-07a does not:
+   three's built-in ACES matches Render's curve for greys without a shader (S7-07a §3).
+2. **Scope of step 5.** It is the most impressive for presentations, but also the riskiest and most expensive.
+3. Raised by S7-07a (defaults proposed there; the owner may change them):
+   - a. Render's camera only when a bake is applied, or also in an unbaked walkthrough (which uses the legibility display rig)?
+   - b. Night: keep the bake's partial adaptation (a night room stays darker than day) in the walkthrough. Should Render's
+     automatic exposure also adapt only partly at night, so the two match?
+   - c. Walkthrough only, or also ORBIT/DOLLHOUSE while a bake is applied?
+
+Suggested order (from the plan): 0 → 1 → 2 → 3, then measure and decide on 5. Specs for 0 and 1 can start now.
