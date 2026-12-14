@@ -1730,6 +1730,129 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { stability: 1, evidence: 1, noSwatch: 1 }, bypassed: { evidence: 1, noSwatch: 1, stability: 1 } } });
   });
 
+  describe('OC-21c: the swatch size rule at the finish call', () => {
+    /** A fourth photo of the CLOSEUP slot, 2048 x 1536 (the stored maximum), light (the guards pass it for the test GLB's white walnut). */
+    const withCloseUp = async (t: ReturnType<typeof setup>) => {
+      t.world.frames = [...t.world.frames, await sharp({ create: { width: 2048, height: 1536, channels: 3, background: '#e9e4da' } }).jpeg().toBuffer()];
+      t.world.slots = [...t.world.slots, 'CLOSEUP'];
+      t.world.sizes = [{ width: 64, height: 64 }, { width: 64, height: 64 }, { width: 64, height: 64 }, { width: 2048, height: 1536 }];
+    };
+    // Every region reaches past x 1024, so none lies wholly inside photo 3's 1024 x 768 overview (the frame check, OC-18 C1).
+    const swatchOf = (x0: number, y0: number, w: number, h: number) => ({ material: 'walnut', photo: 3, x0, y0, x1: x0 + w, y1: y0 + h, width_mm: 300 });
+    /** Run 57f62c09's region: 400 x 250 px. */
+    const small = () => swatchOf(1100, 800, 400, 250);
+    const ZOOM_TURNS = 22;
+    const reviewed = (): ConverseStep[] => [...measured(), [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)]];
+
+    it('rules 1 and 2: a region under its photo\'s minimum is refused with the close-up photo named (counted per material, not as a gate); a 700 px close-up region is applied', async () => {
+      const tries = [toolUse('finish', { ...FINISH, swatches: [small()] }), toolUse('finish', { ...FINISH, swatches: [swatchOf(1100, 400, 700, 700)] })];
+      const t = setup([...reviewed(), [tries[0]!], [tries[1]!]], SC3);
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const calls = t.ai.converseCalls;
+      expect(calls).toHaveLength(7);
+      expect(calls[0]!.systemPrefix).toContain('3: 2048x1536 (overview x2.1, close-up)');
+      const told = resultText(calls[6]!, tries[0]!.id);
+      expect(told).toContain('swatch of walnut: the region x 1100..1500, y 800..1050 of photo 3 is under 600 px on its shorter side (ORIGINAL pixels), too small to show the grain: '
+        + 'take a region at least 640 x 640 px, from the close-up photo 3 if it shows the material');
+      expect(told).toContain('A swatch refused for its size: give a larger region of the material, from a close-up photo when one shows it. If no photo '
+        + 'shows a larger flat region, give the largest one you can find again rather than leaving the material out.');
+      const report = t.store.versions[0]!.input.buildReport as { finish: { swatches: Record<string, unknown>[] }; gates: { refusals: Record<string, number> } };
+      expect(report.finish.swatches).toMatchObject([{ material: 'walnut', code: 'APPLIED', edge: 560, region: { x0: 1100, y0: 400, x1: 1800, y1: 1100 } }]);
+      expect(report.finish.swatches[0]).not.toHaveProperty('lowResolution');
+      expect(report.gates.refusals).toEqual({});
+    });
+
+    it('rule 3 and the bound: a texture under 512 px (a 620 px region makes 496) is refused twice, then FINISH applies it and records lowResolution', async () => {
+      const tries = [0, 1, 2].map(() => toolUse('finish', { ...FINISH, swatches: [swatchOf(1200, 500, 620, 620)] }));
+      const t = setup([...reviewed(), ...tries.map((use) => [use] as ConverseStep)], SC3);
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const calls = t.ai.converseCalls;
+      expect(calls).toHaveLength(8);
+      for (const [k, at] of [[0, 6], [1, 7]] as const) {
+        expect(resultText(calls[at]!, tries[k]!.id)).toContain('swatch of walnut: the texture made from it is too small to show the grain: take a larger flat region of the material, '
+          + 'from the close-up photo 3 if it shows the material');
+        expect(resultText(calls[at]!, tries[k]!.id)).toContain('A swatch refused for its size');
+      }
+      const report = t.store.versions[0]!.input.buildReport as { finish: { swatches: Record<string, unknown>[] } };
+      expect(report.finish.swatches).toMatchObject([{ material: 'walnut', code: 'APPLIED', edge: 496, lowResolution: { edge: 496, min: 512 } }]);
+    });
+
+    it('near the round\'s end the rule does not refuse: the agent\'s own finish is kept with its small swatch, and FINISH records lowResolution', async () => {
+      const finish = toolUse('finish', { ...FINISH, swatches: [small()], summary: 'Kept.' });
+      // MODERATE: 32 calls. The classifier, five calls to the review's answer, then 22 zoom turns: the finish is the 29th call, three left.
+      const zooms = Array.from({ length: ZOOM_TURNS }, () => [zoomOf(0)] as ConverseStep);
+      const t = setup([...reviewed(), ...zooms, [finish]], SC3);
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(5 + ZOOM_TURNS + 1);
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ summary: 'Kept.', swatches: [{ material: 'walnut', photo: 3 }] });
+      expect((t.store.versions[0]!.input.buildReport as { finish: { swatches: unknown[] } }).finish.swatches).toMatchObject([{ code: 'APPLIED', edge: 320, lowResolution: { edge: 320, min: 512 } }]);
+    });
+
+    it('a revision round is not held to the rule (its swatches are the base\'s): the small swatch goes to FINISH, which records lowResolution', async () => {
+      const t = setup([...gatedRound(), [BUILD()], [toolUse('finish', { ...FINISH, swatches: [small()], changed: [] })]], SC3);
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const at = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(at + 2);
+      expect((t.store.versions[1]!.input.buildReport as { finish: { swatches: unknown[] } }).finish.swatches).toMatchObject([{ code: 'APPLIED', lowResolution: { edge: 320, min: 512 } }]);
+    });
+
+    const revise = (t: ReturnType<typeof setup>, text: string) => t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text, photo: null, render: null, counts: null }], by: 'author-1' });
+
+    it('trigger (a): a revision sentence about the top\'s grain holds walnut to the rule: the small swatch is refused, a 700 px one applied', async () => {
+      const again = [toolUse('finish', { ...FINISH, swatches: [small()], changed: [] }), toolUse('finish', { ...FINISH, swatches: [swatchOf(1100, 400, 700, 700)], changed: [] })];
+      const t = setup([...gatedRound(), [BUILD()], [again[0]!], [again[1]!]], SC3);
+      await withCloseUp(t);
+      await drive(t);
+      const at = t.ai.converseCalls.length;
+      revise(t, 'Tablanın damarları daha belirgin olsun.');
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(at + 3);
+      expect(resultText(t.ai.converseCalls[at + 2]!, again[0]!.id)).toContain('swatch of walnut: the region x 1100..1500, y 800..1050 of photo 3 is under 600 px');
+      expect((t.store.versions[1]!.input.buildReport as { finish: { swatches: unknown[] } }).finish.swatches).toMatchObject([{ code: 'APPLIED', edge: 560 }]);
+    });
+
+    it('trigger (b): a base whose walnut texture was low resolution holds walnut in a revision whose sentence is not about texture', async () => {
+      const coarse = () => toolUse('finish', { ...FINISH, swatches: [swatchOf(1200, 500, 620, 620)] });
+      const later = [toolUse('finish', { ...FINISH, swatches: [swatchOf(1200, 500, 620, 620)], changed: [] }), toolUse('finish', { ...FINISH, swatches: [swatchOf(1100, 400, 700, 700)], changed: [] })];
+      const t = setup([...reviewed(), [coarse()], [coarse()], [coarse()], [BUILD()], [later[0]!], [later[1]!]], SC3);
+      await withCloseUp(t);
+      await drive(t, [], () => t.store.versions.length === 1 && t.store.status === 'READY');
+      expect((t.store.versions[0]!.input.buildReport as { finish: { swatches: unknown[] } }).finish.swatches).toMatchObject([{ lowResolution: { edge: 496, min: 512 } }]);
+      const at = t.ai.converseCalls.length;
+      revise(t, 'Tabla daha kalın olmalı.');
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(at + 3);
+      expect(resultText(t.ai.converseCalls[at + 2]!, later[0]!.id)).toContain('swatch of walnut: the texture made from it is too small to show the grain');
+      expect((t.store.versions[1]!.input.buildReport as { finish: { swatches: unknown[] } }).finish.swatches).toMatchObject([{ code: 'APPLIED', edge: 560 }]);
+    });
+
+    it('an sc-2 run is not held to the rule: the same small region goes straight to FINISH and is applied, with no lowResolution', async () => {
+      const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [small()] })]]);
+      await withCloseUp(t);
+      await t.tick();
+      await t.build();
+      for (let i = 0; i < 6 && t.store.versions.length === 0; i++) await t.tick();
+      expect(t.ai.converseCalls).toHaveLength(2);
+      expect(t.ai.converseCalls[0]!.systemPrefix).not.toContain('close-up)');
+      const report = t.store.versions[0]!.input.buildReport as { finish: { swatches: Record<string, unknown>[] } };
+      expect(report.finish.swatches).toMatchObject([{ material: 'walnut', code: 'APPLIED', edge: 320 }]);
+      expect(report.finish.swatches[0]).not.toHaveProperty('lowResolution');
+    });
+  });
+
   it('C10: two builds failing the same way in a COMPLEX round (no escalation) add the split-solids line once', async () => {
     const second = BUILD();
     const t = setup([...measured(), [second], [toolUse('check')]], { ...SC3, classifier: [{ tier: 'COMPLEX', features: ['upholstery', 'curved_profile'], reason: 'an armchair' }] });

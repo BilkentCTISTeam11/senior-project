@@ -21,7 +21,7 @@ passes). FAST and WP0 (§6 FAST/WP0) are not touched. Paths are under `apps/api/
 | A4 table | `stretchAgainstTable` flags a build whose rows are all the table's heights × one k (60 % of rows within 4 % of the median, \|k−1\| ≥ 8 %). It is a "must be fixed" line in the build result and a bounded `stretch` refusal at finish. It does not affect `passed`, so a forced finish still has a fallback. Revisions are exempt: their program is inherited. | `agent-thickness.ts:375-392`, `agent-loop.ts:985-990` |
 | A4 fixtures | Real scripts: 8e4d turn 7 (`k=1.43`) and F0 Sonnet (`sz=1.25`) are caught; F0 Opus-medium and Haiku (camera model) are not. | `__fixtures__/oc21/*.py` |
 | A5 | sc-3 reviewer: "never question the overall W, D or H. Judge THICKNESS PART BY PART …". The old sentence is unchanged for sc-1/sc-2. | `agent-prompts.ts:391-397` |
-| Gates | Total refusals 6 → 8 (stretch 2, colour 2). Cost: at most two more paid agent calls per round. **Owner approval pending**; kept at 8 until decided. | `agent-gates.ts:28-36` |
+| Gates | Total refusals 6 → 8 (stretch 2, colour 2). Cost: at most two more paid agent calls per round. **Owner-approved 2026-12-14** (8 per round). | `agent-gates.ts:28-36` |
 | B source | No hint field existed: the agent saw only the product name and category. `Product.materials`/`colours` exist but were never sent, and stay unsent. Added optional `hint` (≤ 200 chars, `cleanSentence`) to the start body. It is stored in a new nullable column `photo_model_runs.material_hint` (migration `20261214180000_photo_model_material_hint`, CHECK ≤ 200, no newline, unapplied). It is read by the claim and `RUN_COLUMNS` and shown as `run.hint` in the vendor view. API only. | `photo-model.service.ts:56-90`, `run-store.ts`, `vendor-projection.ts:262`, `photo-model.controller.ts:109,222` |
 | B words | Whole words with Turkish endings only (`altını`, `ayakları`, `legs`; not `altında`, `toplam`). A clause naming a part with no colour hands its part to the next clause ("ayak, şampanya altını #CDB696"). | `agent-colour.ts` `isWord`, `colourDemandsOf` |
 | B parse | A bare hex in the product name or category (no part and no finish word) is ignored: it may be a code. `colourDemandsOf` reads the product name, category, hint and revision sentence, in that order; a later demand for a part replaces an earlier one. For each hex `#RRGGBB` it takes the nearest part word in its clause (Turkish or English, folded to ASCII with Turkish-safe lowercasing: "ayak" is legs, "tabla" is top…) and a metal word (şampanya/champagne, altın/gold, pirinç/brass, bronz, krom/chrome). | `agent-colour.ts:84-110` |
@@ -41,6 +41,34 @@ passes). FAST and WP0 (§6 FAST/WP0) are not touched. Paths are under `apps/api/
   - the start hint reaching the agent and the pin.
 - Controller, stores and gates specs updated: hint parse and storage, the claim and INSERT columns, the 8-refusal bound.
 - Run: `tsc` clean, `eslint src/photo-model src/ai` clean, `vitest src/photo-model src/ai` 2382 pass / 11 fail (the 11 known baseline failures, same names as before the change).
+
+## OC-21c: swatch size and close-up photos (`sc-3` only)
+
+Evidence: run `57f62c09-aa84-410e-85a9-5bf9c8f73ecb` (`build_report->'finish'`) took walnut from a 400 × 250 px region of a
+general photo: a 320 px, 3.5 KB texture with faint grain. The owner preferred F0's result, a 700 × 700 px region of the
+close-up photo (index 9, slot CLOSEUP) made into a 1024 px texture. Our tile is 0.8 of the region (`SWATCH_BAND`), never enlarged.
+
+| # | Decision | Where |
+| --- | --- | --- |
+| C1 size | At the finish call, a material is refused when any of its candidate regions, clamped to its photo, is under 600 px on its shorter side in original pixels (`SWATCH_MIN_REGION_PX`). Every candidate is held to it, because FINISH uses the first that passes the guards, which may be the small one. A photo under 1536 px on its short side scales the minimum by short / 1536 (a 768 px photo needs 300). A photo of unknown size is not held to it. | `agent-gates.ts` `swatchMinimums`, `smallSwatchRegions`; `agent-loop.ts` `swatchRefusals` |
+| C1 counting | Counted with the existing swatch refusals: the same `swatchWarned` key `<material>`, the same 2 per material per round, skipped near the round's end, not a gate (so `AGENT_GATE_TOTAL_REFUSALS` is unaffected). It runs after the overview-frame check and before the guards; a material it names is not sent to the guards that turn. The feedback is words plus the agent's own region and the rule's sizes (no measured value). An answer with a size refusal ends with an extra sc-3 line (`SWATCH_SIZE_ADVICE`): give a larger region, or the largest there is again, rather than leaving the material out, because a flat colour loses the grain altogether. In revision rounds C1 and C3 apply at the finish call only to the materials in `revision.held`, computed at PREPARE by `revisionHeldMaterials`. A material is held when (a) the vendor's sentence has a texture word (`doku`, `damar`, `desen`, `kaplama`, `texture`, `grain`, `pattern`, with endings) and names that material's part, or any material when it names no part (`textureRequestMaterials`); or (b) the base's finish report has `lowResolution` for it, or a base swatch of it lies under its photo's C1 minimum. Every other material stays exempt, because its swatch is the base's. FINISH records `lowResolution` in every sc-3 round. | `agent-loop.ts` `swatchRefusals`, `agent-prompts.ts` `GATE_TEXT.swatchSmall` |
+| C2 close-up | The slots reach the agent only in `sc-3`: the system prompt's photo list marks a CLOSEUP photo `close-up` (`claim.set.slots`, in the round's plan order). Step 4 and the finish tool say to take a swatch from a close-up photo when one shows the material, at least 640 × 640 px. Each refusal names the round's close-up photo indices when there are any. | `agent-prompts.ts` `agentSystemPrompt` (`slots`), `SWATCH_SIZE_RULE`, `closeUpHint`; `agent-loop.ts` `photoSlots` |
+| C3 quality | With `sc-3`, each swatch passed to the finish carries `minEdge` (512 px, `SWATCH_MIN_TEXTURE_EDGE`, scaled as C1 by its photo). When the candidate used makes a tile whose longer edge, before the size cap, is under that minimum, it is still applied and the report entry gets `lowResolution: {edge, min}`. At the finish call this counts as a refusal under the same bound as C1. On FINISH (bound used up, or near the end) it is applied and recorded. sc-1/sc-2 never pass `minEdge`, so their reports are unchanged. | `agent-finish.ts` (`minEdge`, `lowResolution`), `agent-loop.ts` `finishGlb`, `swatchRefusals`, FINISH |
+| C1/C3 gap | A square region of 600 px makes a 480 px tile, so C3 refuses it. A square region needs 640 px (0.8 × 640 = 512) to pass both. The prompt and the refusals ask for 640 × 640; 600 is the hard floor on the shorter side. | `agent-gates.ts` `SWATCH_ADVISED_REGION_PX` |
+| Cap | The gate refusal cap of 8 per round (`AGENT_GATE_TOTAL_REFUSALS`, above) was approved by the owner on 2026-12-14. | `agent-gates.ts:33-37` |
+
+Tests: `agent-gates.spec.ts` covers the minimums, scaling, clamping and close-up indices. `agent-finish.spec.ts` covers
+`lowResolution` with and without `minEdge`, and the used candidate's minimum. `agent-prompts.versions.spec.ts` checks that
+sc-1/sc-2 are byte-identical even when slots are passed, the sc-3 texts and the refusal lines.
+`photo-model.runner.detailed.spec.ts` covers:
+- the 400 × 250 region refused with the close-up named, then a 700 px close-up region applied (edge 560);
+- a 620 px region (tile 496) refused twice, then applied with `lowResolution`;
+- the near-end skip;
+- a revision round that is exempt;
+- revision trigger (a), "Tablanın damarları daha belirgin olsun.", which refuses the small swatch;
+- revision trigger (b), a base with `lowResolution` and a neutral sentence, which refuses the coarse swatch;
+- unit tests: `textureRequestMaterials` in `agent-colour.spec.ts`, `revisionHeldMaterials` in `agent-gates.spec.ts`;
+- an sc-2 run that is not held to the rule.
 
 ## Not done (§6 items left out)
 

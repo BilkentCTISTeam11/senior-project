@@ -91,6 +91,22 @@ beforeAll(async () => {
 const walnutSwatch = (photo: Uint8Array | null = woodPhoto) => ({ material: 'walnut', photo, region: { x0: 50, y0: 50, x1: 850, y1: 550 }, widthMm: 400 });
 
 describe('OC-17 A4: finishAgentGlb', () => {
+  it('OC-21c: a used candidate whose tile is under its minEdge is applied and marked lowResolution; at or over it, or without minEdge (sc-1/sc-2), no mark', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    // The 800 x 500 region makes a 640 x 400 tile (0.8 of it).
+    const low = await finishAgentGlb({ glb, swatches: [{ ...walnutSwatch(), minEdge: 700 }], maxBytes: 6 << 20 });
+    expect(low.report.swatches[0]).toMatchObject({ code: 'APPLIED', primitives: 1, lowResolution: { edge: 640, min: 700 } });
+    const fine = await finishAgentGlb({ glb, swatches: [{ ...walnutSwatch(), minEdge: 640 }], maxBytes: 6 << 20 });
+    expect(fine.report.swatches[0]).toMatchObject({ code: 'APPLIED' });
+    expect(fine.report.swatches[0]).not.toHaveProperty('lowResolution');
+    const old = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    expect(old.report.swatches[0]).not.toHaveProperty('lowResolution');
+    // The minimum of the candidate used: a refused first candidate's does not count.
+    const second = await finishAgentGlb({ glb, swatches: [{ ...walnutSwatch(bluePhoto), region: { x0: 0, y0: 0, x1: 400, y1: 400 }, minEdge: 2000 }, { ...walnutSwatch(), minEdge: 600 }], maxBytes: 6 << 20 });
+    expect(second.report.swatches[0]).toMatchObject({ code: 'APPLIED', candidate: 1 });
+    expect(second.report.swatches[0]).not.toHaveProperty('lowResolution');
+  });
+
   it('a GLB with nothing to do comes back as the same bytes', async () => {
     const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
     const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20 });

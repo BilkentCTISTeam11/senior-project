@@ -108,6 +108,14 @@ const MEASURE_TOOL: AiToolDefinition = {
 };
 
 /**
+ * OC-21c (`sc-3`): where a swatch comes from and how large it is (`agent-gates.ts`, `SWATCH_MIN_REGION_PX` and the rest;
+ * written out here, as `agent-gates.ts` imports this file).
+ */
+const SWATCH_SIZE_RULE = 'Take a swatch from a close-up photo (marked close-up in the photo list) when one shows the material. A swatch region is '
+  + 'at least 640 x 640 ORIGINAL pixels (in a photo under 1536 px on its short side, that times its short side / 1536); a region under 600 px on '
+  + 'its shorter side, or one whose texture would be too small to show the grain, is refused.';
+
+/**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  */
@@ -125,7 +133,8 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
     description: swatch + 'For every named part, give evidence: '
       + 'at least two different photos that show it.'
       + (sc3 && !revision ? ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. A material that looks like wood, '
-        + 'fabric, leather or stone needs a swatch, or its name in plain to keep the flat colour on purpose. Evidence photos are photos you zoomed for that part.' : '')
+        + 'fabric, leather or stone needs a swatch, or its name in plain to keep the flat colour on purpose. Evidence photos are photos you zoomed for that part. '
+        + SWATCH_SIZE_RULE : '')
       + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.' : ''),
     input_schema: {
       type: 'object',
@@ -192,10 +201,12 @@ export const mm = (value: number): string => String(Math.round(value * 10) / 10)
  * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
  * photos in set order (what `zoom` crops).
  */
-export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false): string {
+export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = []): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
-  const list = sizes.map((size, index) => `${index}: ${size.width}x${size.height}${sc2 ? ` (overview x${factorText(overviewScale(size, overviewEdge))})` : ''}`).join(', ');
+  // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
+  const closeUp = (index: number): string => (sc3 && slots[index] === 'CLOSEUP' ? ', close-up' : '');
+  const list = sizes.map((size, index) => `${index}: ${size.width}x${size.height}${sc2 ? ` (overview x${factorText(overviewScale(size, overviewEdge))}${closeUp(index)})` : ''}`).join(', ');
   const forma = sc2 ? `
 - mat() is only a pipe stage: top = box(...) | mat("walnut", ...). Never write it on a line of its own.
 - A cutter passes through the body by at least 1 mm on every side; never leave coplanar faces.` : '';
@@ -230,7 +241,8 @@ Work like a careful draughtsman:
    check is required: finish is refused until the reviewer has seen your last (or second-last) passing build, while checks
    are left.` : ''}${sc3 ? `
    After a review that lists differences, the next build is refused until you have zoomed to verify them.` : ''}
-4. finish, with swatches for patterned materials and, for every part, the photos that show it.
+4. finish, with swatches for patterned materials and, for every part, the photos that show it.${sc3 ? `
+   ${SWATCH_SIZE_RULE}` : ''}
 
 Modelling rules
 - units("mm"); Z up; X = width (left-right seen from the front), Y = depth, the front faces -Y; origin = footprint centre on the
@@ -424,6 +436,10 @@ function reviewerPartsText(input: ReviewerParts): string {
 
 // ------------------------------------------------------------------------------------------------ tool result texts
 
+/** OC-21c: the close-up photos named in a swatch refusal, or nothing when the round has none. */
+const closeUpHint = (photos: readonly number[]): string => (photos.length === 0 ? ''
+  : `, from the close-up photo${photos.length === 1 ? '' : 's'} ${photos.slice(0, 8).join(', ')} if ${photos.length === 1 ? 'it shows' : 'one shows'} the material`);
+
 /** OC-20 (`sc-3`): the gates' refusals and lines. */
 export const GATE_TEXT = {
   measureFirst: 'Measure before the first build: call measure with your table (scales, parts, profiles); the first build is refused until it is accepted.',
@@ -444,6 +460,15 @@ export const GATE_TEXT = {
     + 'reference at the same depth, fix that part\'s numbers and build again without the factor.',
   stretchTable: (k: number): string => `the parts of your build are your table's heights times ${k}: that is a stretch to the declared size. Build every part at its `
     + 'measured height; if they do not add up to H, measure the missing height again (usually the perspective) and correct that part and the table',
+  /**
+   * OC-21c: a swatch region too small, and a texture too small, at the finish call (words and the rule's sizes only;
+   * `closeUps` are the round's close-up photos, for the hint).
+   */
+  swatchSmall: (material: string, swatch: { photo: number; x0: number; y0: number; x1: number; y1: number }, min: { region: number; advised: number }, closeUps: readonly number[]): string =>
+    `swatch of ${material}: the region x ${swatch.x0}..${swatch.x1}, y ${swatch.y0}..${swatch.y1} of photo ${swatch.photo} is under ${min.region} px on its shorter side `
+    + `(ORIGINAL pixels), too small to show the grain: take a region at least ${min.advised} x ${min.advised} px${closeUpHint(closeUps)}`,
+  swatchCoarse: (material: string, closeUps: readonly number[]): string =>
+    `swatch of ${material}: the texture made from it is too small to show the grain: take a larger flat region of the material${closeUpHint(closeUps)}`,
   /** OC-21 B: the vendor's exact colours at finish. */
   colour: (lines: readonly string[]): string => `exact colours the vendor gave:\n  - ${lines.slice(0, 4).join('\n  - ')}`,
 } as const;

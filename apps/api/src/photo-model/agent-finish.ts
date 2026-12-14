@@ -8,6 +8,7 @@
  *     accepted swatch the material's base colour texture is the seamless tile (JPEG), the colour factor white, and every
  *     primitive of the material gets box-projected UVs in world millimetres, one repeat per the tile's real size. A refused
  *     swatch leaves the flat colour; the report says why.
+ *     OC-21c (`sc-3`): a used candidate whose tile is under its `minEdge` is applied all the same and marked `lowResolution`.
  *  3. The size cap: over `maxBytes` the textures are made again at half their edge, then dropped (clearcoat stays).
  *
  * Pure (no storage, no database), deterministic, and run in its own thread (`finish-thread.ts`, D1). Neither extension is
@@ -35,6 +36,11 @@ export interface AgentFinishSwatchInput {
   photo: Uint8Array | null;
   region: SwatchRegion;
   widthMm: number;
+  /**
+   * OC-21c (`sc-3` only): the least longer edge the texture of this candidate should have (`swatchMinimums`, by its
+   * photo). A used candidate whose tile is smaller is still applied, and the report says so (`lowResolution`).
+   */
+  minEdge?: number;
 }
 export interface AgentFinishInput {
   glb: Uint8Array;
@@ -69,6 +75,8 @@ export interface AgentFinishSwatchReport {
   repeatMm: [number, number] | null;
   textureBytes: number | null;
   primitives: number;
+  /** OC-21c (`sc-3`): set when the used candidate's tile (before the size cap) is under its `minEdge`: the tile's longer edge and the minimum. */
+  lowResolution?: { edge: number; min: number };
 }
 export interface AgentFinishReport {
   clearcoat: string[];
@@ -144,6 +152,8 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
         glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null, candidates: group.length,
         ...(texture.ok ? { candidate: texture.candidate, window: texture.window, region: { ...texture.region } } : {}),
       };
+      const minEdge = texture.ok ? group[texture.candidate]?.minEdge : undefined;
+      if (texture.ok && minEdge !== undefined && Math.max(texture.width, texture.height) < minEdge) report.lowResolution = { edge: Math.max(texture.width, texture.height), min: minEdge };
       reports.push(report);
       if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report });
     }

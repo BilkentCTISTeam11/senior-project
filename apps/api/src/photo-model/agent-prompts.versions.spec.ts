@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { agentSystemPrompt, agentTools, reviewerTaskText, reviewerTools, revisionOpeningTexts, TEXT } from './agent-prompts';
+import { agentSystemPrompt, agentTools, GATE_TEXT, reviewerTaskText, reviewerTools, revisionOpeningTexts, TEXT } from './agent-prompts';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -31,6 +31,8 @@ describe('OC-20: the sc-1 and sc-2 texts are unchanged', () => {
     it(`${version}: system prompt, tools, reviewer tools and task, revision texts`, () => {
       // With and without the new trailing arguments (sc3 false; a revision round).
       for (const revision of [false, true]) expect(sha(agentSystemPrompt('FORMA SPEC', sizes, 1024, sc2, false, revision))).toBe(AT_7BE932578[`${version} system`]);
+      // OC-21c: the slots are read only by sc-3.
+      expect(sha(agentSystemPrompt('FORMA SPEC', sizes, 1024, sc2, false, false, ['FRONT', 'SIDE', 'CLOSEUP']))).toBe(AT_7BE932578[`${version} system`]);
       expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, sc2, false))))).toBe(AT_7BE932578[`${version} tools`]);
       expect(sha(reviewerTools(sc2))).toBe(AT_7BE932578[`${version} reviewer tools`]);
       expect(sha([undefined, [], ['top']].map((onPurpose) => reviewerTaskText(product, onPurpose, sc2, null)))).toBe(AT_7BE932578[`${version} reviewer task`]);
@@ -42,5 +44,25 @@ describe('OC-20: the sc-1 and sc-2 texts are unchanged', () => {
   it('the tool result lines of 7be932578 (sc-3 only adds its own)', () => {
     const old = Object.fromEntries(Object.entries(TEXT).filter(([key]) => key !== 'oneMeasurePerTurn'));
     expect(sha(old)).toBe(AT_7BE932578.text);
+  });
+});
+
+describe('OC-21c (sc-3): the close-up photos and the swatch size rule in the texts', () => {
+  it('the system prompt marks a CLOSEUP photo close-up and states the rule; the finish tool states it', () => {
+    const system = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, false, ['FRONT', 'CLOSEUP', 'SIDE']);
+    expect(system).toContain('0: 1536x2048 (overview x2), 1: 1080x1920 (overview x1.9, close-up), 2: 64x64 (overview x1)');
+    expect(system).toContain('Take a swatch from a close-up photo (marked close-up in the photo list) when one shows the material.');
+    expect(system).toContain('at least 640 x 640 ORIGINAL pixels');
+    expect(agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, false)).not.toContain('close-up)');
+    const finish = agentTools(2, false, true, true).find((tool) => tool.name === 'finish')!;
+    expect(finish.description).toContain('a region under 600 px on its shorter side, or one whose texture would be too small to show the grain, is refused');
+  });
+
+  it('the refusal lines name the region, the minimum and the close-up photos (none when the round has none)', () => {
+    const region = { photo: 0, x0: 0, y0: 0, x1: 400, y1: 250 };
+    expect(GATE_TEXT.swatchSmall('walnut', region, { region: 600, advised: 640 }, [9])).toBe('swatch of walnut: the region x 0..400, y 0..250 of photo 0 is under 600 px on its shorter side '
+      + '(ORIGINAL pixels), too small to show the grain: take a region at least 640 x 640 px, from the close-up photo 9 if it shows the material');
+    expect(GATE_TEXT.swatchSmall('walnut', region, { region: 600, advised: 640 }, [])).toMatch(/at least 640 x 640 px$/);
+    expect(GATE_TEXT.swatchCoarse('oak', [8, 9])).toBe('swatch of oak: the texture made from it is too small to show the grain: take a larger flat region of the material, from the close-up photos 8, 9 if one shows the material');
   });
 });

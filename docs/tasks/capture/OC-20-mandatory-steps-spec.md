@@ -39,7 +39,8 @@ feedback in words).
 - **Bounded per gate:** each gate refuses at most `AGENT_GATE_MAX_REFUSALS` times in a round: coverage 2, measure 3
   (a rejected `measure` table counts as one), units 2, check-first 2, verify 2, evidence 1, no-swatch 1, stability 1.
 - **Bounded in all:** all gates together refuse at most `AGENT_GATE_TOTAL_REFUSALS` = 6 times in a round. Every
-  refusal is one paid agent call, so this caps what the gates can cost.
+  refusal is one paid agent call, so this caps what the gates can cost. (OC-21 raised it to 8; the owner approved 8 per
+  round on 2026-12-14, see `OC-21-fixes-spec.md`.)
 - After a bound is reached, the tool use is let through, and `bypassed[gate]` counts each such let-through.
 - **Never near the end of a round:** no gate refuses once the agent has been told to finish (the E4 line or the budget
   line), once `budgetWarned` is set, or when `callCap − roundCalls ≤ AGENT_FINISH_NOW_CALLS`. This is the same

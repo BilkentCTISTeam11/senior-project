@@ -8,7 +8,8 @@
  *  - C7 the reviewer's part-by-part answer and what escalation counts of it;
  *  - C9 a patterned material without a swatch; C10 the forma error class; C11 the stability check;
  *  - OC-21: the thickness rows of `measure` (every flat part, edge-on, within its kind's range), and the gates' names of the
- *    stretch guard and the exact-colour check (`agent-thickness.ts`, `agent-colour.ts`).
+ *    stretch guard and the exact-colour check (`agent-thickness.ts`, `agent-colour.ts`);
+ *  - OC-21c: the swatch size rule (a region large enough, a texture edge large enough) and the round's close-up photos.
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
@@ -31,7 +32,7 @@ export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2 };
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
- * stretch and colour gates (two each), so they do not crowd out the OC-20 gates.
+ * stretch and colour gates (two each), so they do not crowd out the OC-20 gates. Owner-approved 2026-12-14.
  */
 export const AGENT_GATE_TOTAL_REFUSALS = 8;
 
@@ -491,6 +492,44 @@ const PATTERNED = /wood|walnut|oak|(^|[^a-z])ash([^a-z]|$)|beech|teak|pine|maple
 export function patternedWithoutSwatch(materials: readonly string[], swatches: readonly { material: string }[], plain: readonly string[]): string[] {
   return materials.filter((material) => PATTERNED.test(material) && !swatches.some((swatch) => swatch.material === material) && !plain.includes(material));
 }
+
+/**
+ * OC-21c (`sc-3`): the swatch size rule. A swatch region must be at least `SWATCH_MIN_REGION_PX` on its shorter side in
+ * original pixels, and the texture made of it at least `SWATCH_MIN_TEXTURE_EDGE` on its longer edge (the tile is 0.8 of
+ * the region, `SWATCH_BAND`, and never enlarged). Both are for a photo of at least `SWATCH_FULL_PHOTO_SHORT` on its short
+ * side; a smaller photo scales both by its short side over that (a 768 px photo: 300 and 256). A square region needs
+ * `SWATCH_ADVISED_REGION_PX` (0.8 × 640 = 512) to pass both, so the texts advise that size.
+ */
+export const SWATCH_MIN_REGION_PX = 600;
+export const SWATCH_MIN_TEXTURE_EDGE = 512;
+export const SWATCH_ADVISED_REGION_PX = 640;
+export const SWATCH_FULL_PHOTO_SHORT = 1536;
+/** The photo's factor for the swatch size rule (at most 1); null for a photo of unknown size (no rule then). */
+export function swatchSizeFactor(photo: { width: number; height: number } | undefined): number | null {
+  const short = photo ? Math.min(photo.width, photo.height) : 0;
+  return short > 0 ? Math.min(1, short / SWATCH_FULL_PHOTO_SHORT) : null;
+}
+/** The rule's three sizes for a photo, rounded to whole pixels; null for a photo of unknown size. */
+export function swatchMinimums(photo: { width: number; height: number } | undefined): { region: number; advised: number; edge: number } | null {
+  const f = swatchSizeFactor(photo);
+  return f === null ? null : { region: Math.round(SWATCH_MIN_REGION_PX * f), advised: Math.ceil(SWATCH_ADVISED_REGION_PX * f), edge: Math.round(SWATCH_MIN_TEXTURE_EDGE * f) };
+}
+/**
+ * The swatches whose region, clamped to its photo, is under the photo's minimum on its shorter side (`sizes` by photo
+ * index). Every candidate is held to it: FINISH uses the first that passes the guards, which may be a small one.
+ */
+export function smallSwatchRegions<T extends { photo: number; x0: number; y0: number; x1: number; y1: number }>(swatches: readonly T[], sizes: readonly { width: number; height: number }[]): T[] {
+  return swatches.filter((swatch) => {
+    const size = sizes[swatch.photo];
+    const min = swatchMinimums(size);
+    if (!size || !min) return false;
+    const w = Math.min(swatch.x1, size.width) - Math.max(swatch.x0, 0);
+    const h = Math.min(swatch.y1, size.height) - Math.max(swatch.y0, 0);
+    return Math.min(w, h) < min.region;
+  });
+}
+/** The photos of the round (by index) whose slot is CLOSEUP. */
+export const closeUpPhotos = (slots: readonly (string | null | undefined)[]): number[] => slots.flatMap((slot, index) => (slot === 'CLOSEUP' ? [index] : []));
 
 /** C9: `finish`'s optional `plain` list (`sc-3`), read loosely: names only. */
 export function plainOf(input: unknown): string[] {

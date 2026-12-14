@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import {
   AGENT_GATE_MAX_REFUSALS, AGENT_GATE_TOTAL_REFUSALS, agentReviewCopy, sameFloorParts, coverageGap, dropOverallSizeDifferences, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, isOverallSizePart, measureDeltas,
-  parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf, reviewCount, reviewerAnswerGaps, sameLoosely, stabilityCheck, withZooms, zoomLabelOf, type GateState,
+  closeUpPhotos, parseMeasureInput, patternedWithoutSwatch, smallSwatchRegions, swatchMinimums, swatchSizeFactor, SWATCH_MIN_REGION_PX, SWATCH_MIN_TEXTURE_EDGE, plainOf, responsesOf, reviewCount, reviewerAnswerGaps, sameLoosely, stabilityCheck, withZooms, zoomLabelOf, type GateState,
 } from './agent-gates';
 import { AGENT_ESCALATED_TIER, AGENT_TIERS, reviewerTierOf } from './agent-tier';
 
@@ -229,5 +229,49 @@ describe('OC-20 C8, C9, C10, C11', () => {
     // A revision that left the base where it was skips the check.
     expect(sameFloorParts([{ name: 'base', min: [-400, -150, 0], max: [-100, 150, 30] }], { parts: lamp })).toBe(true);
     expect(sameFloorParts([{ name: 'base', min: [-300, -150, 0], max: [-100, 150, 30] }], { parts: lamp })).toBe(false);
+  });
+});
+
+describe('OC-21c (sc-3): the swatch size rule and the close-up photos', () => {
+  it('the minimums: 600 px region, 512 px texture edge, 640 advised, for a photo of 1536 px or more on its short side; scaled down below it', () => {
+    expect([SWATCH_MIN_REGION_PX, SWATCH_MIN_TEXTURE_EDGE]).toEqual([600, 512]);
+    expect(swatchMinimums({ width: 1536, height: 2048 })).toEqual({ region: 600, advised: 640, edge: 512 });
+    expect(swatchMinimums({ width: 4000, height: 3000 })).toEqual({ region: 600, advised: 640, edge: 512 });
+    expect(swatchMinimums({ width: 1024, height: 768 })).toEqual({ region: 300, advised: 320, edge: 256 });
+    expect(swatchSizeFactor({ width: 1080, height: 1920 })).toBeCloseTo(1080 / 1536, 9);
+    expect(swatchMinimums({ width: 0, height: 0 })).toBeNull();
+    expect(swatchMinimums(undefined)).toBeNull();
+  });
+
+  it('smallSwatchRegions: the shorter side, clamped to the photo, against that photo\'s minimum; a photo of unknown size is not held to it', () => {
+    const sizes = [{ width: 1536, height: 2048 }, { width: 768, height: 1024 }, { width: 0, height: 0 }];
+    const s = (photo: number, x0: number, y0: number, x1: number, y1: number) => ({ material: 'walnut', photo, x0, y0, x1, y1, widthMm: 100 });
+    const evidence = s(0, 0, 0, 400, 250); // run 57f62c09: a 400 x 250 region of a general photo
+    expect(smallSwatchRegions([evidence], sizes)).toEqual([evidence]);
+    expect(smallSwatchRegions([s(0, 100, 100, 800, 800), s(0, 0, 0, 600, 1200)], sizes)).toEqual([]);
+    // Clamped: a region running past the right edge counts only the part inside the photo.
+    expect(smallSwatchRegions([s(0, 1000, 0, 2000, 900)], sizes)).toHaveLength(1);
+    // A 768 px photo: 300 px suffices.
+    expect(smallSwatchRegions([s(1, 0, 0, 300, 300)], sizes)).toEqual([]);
+    expect(smallSwatchRegions([s(1, 0, 0, 299, 400)], sizes)).toHaveLength(1);
+    expect(smallSwatchRegions([s(2, 0, 0, 10, 10), s(9, 0, 0, 10, 10)], sizes)).toEqual([]);
+  });
+
+  it('closeUpPhotos: the indices whose slot is CLOSEUP', () => {
+    expect(closeUpPhotos(['FRONT', 'DIAGONAL_LEFT', 'SIDE', null, 'CLOSEUP', 'BACK', 'CLOSEUP'])).toEqual([4, 6]);
+    expect(closeUpPhotos(['FRONT', 'SIDE'])).toEqual([]);
+  });
+});
+
+describe('OC-21c: revisionHeldMaterials', () => {
+  it('the sentence\'s texture materials, a base report\'s lowResolution and a base swatch under its photo\'s minimum', async () => {
+    const { revisionHeldMaterials } = await import('./agent-loop');
+    const parts = [{ name: 'top', material: 'walnut' }, { name: 'seat', material: 'linen' }, { name: 'legs', material: 'steel' }];
+    const sizes = [{ width: 2048, height: 1536 }];
+    const sw = (material: string, side: number) => ({ material, photo: 0, x0: 0, y0: 0, x1: side, y1: side, widthMm: 100 });
+    expect(revisionHeldMaterials('Tabla daha kalın olmalı.', parts, [sw('walnut', 700)], { swatches: [{ material: 'walnut', code: 'APPLIED' }] }, sizes)).toEqual([]);
+    expect(revisionHeldMaterials('Oturak deseni net olsun', parts, [], null, sizes)).toEqual(['linen']);
+    expect(revisionHeldMaterials('Tabla daha kalın olmalı.', parts, [sw('walnut', 700)], { swatches: [{ material: 'walnut', code: 'APPLIED', lowResolution: { edge: 496, min: 512 } }] }, sizes)).toEqual(['walnut']);
+    expect(revisionHeldMaterials('Tabla daha kalın olmalı.', parts, [sw('oak', 300)], null, sizes)).toEqual(['oak']);
   });
 });

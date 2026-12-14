@@ -194,6 +194,29 @@ function partsFor(demand: ColourDemand, parts: readonly { name: string; material
   return found.length === 0 && demand.part === 'legs' ? named('base') : found;
 }
 
+/** OC-21c: the words that make a revision sentence about a material's texture (folded stems; `desenli`, `textured` too). */
+const TEXTURE_STEMS = ['doku', 'damar', 'desen', 'kaplama', 'texture', 'grain', 'pattern'];
+const TEXTURE_ENDINGS = ['li', 'lu', 'd', 'ed', 'y'];
+const isTextureWord = (word: string): boolean => TEXTURE_STEMS.some((stem) => isWord(word, stem) || (word.startsWith(stem) && TEXTURE_ENDINGS.includes(word.slice(stem.length))));
+
+/**
+ * OC-21c: the base's materials a revision sentence asks about for their texture (grain, pattern, veneer: `doku`, `damar`,
+ * `desen`, `kaplama`). With a texture word, the materials of the parts the sentence names (by the part words, as the
+ * colour demands read them, or by a material's own name); when it names none, every material. Without one, none.
+ */
+export function textureRequestMaterials(sentence: string | null | undefined, parts: readonly { name: string; material: string | null }[]): string[] {
+  if (!sentence) return [];
+  const words = fold(sentence.slice(0, 2000)).split(/[^a-z0-9]+/).filter((word) => word.length > 0);
+  if (!words.some(isTextureWord)) return [];
+  const all = [...new Set(parts.flatMap((part) => (part.material ? [part.material] : [])))];
+  const named = new Set<string>();
+  for (const entry of words.map(partOf).filter((found) => found !== undefined)) {
+    for (const part of partsFor({ part: entry.part } as ColourDemand, parts)) if (part.material) named.add(part.material);
+  }
+  for (const material of all) if ([...nameTokens(material)].some((token) => token.length > 2 && words.some((word) => isWord(word, token)))) named.add(material);
+  return named.size > 0 ? all.filter((material) => named.has(material)) : all;
+}
+
 /**
  * OC-21 B, the finish-time gate: what is wrong with the build's colours against the demands, as the agent reads it. A
  * demand with a part: every part of that name has a material within `COLOUR_MAX_DELTA_E` of the hex (and metallic for a

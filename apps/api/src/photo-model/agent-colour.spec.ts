@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { boxesGlb } from './__fixtures__/oc21-glb';
 import {
-  colourDemandOf, colourDemandsOf, colourDemandsText, colourFailures, colourPins, COLOUR_MAX_DELTA_E, demandDeltaE, fold, glbMaterialColours, type ColourDemand,
+  colourDemandOf, colourDemandsOf, colourDemandsText, colourFailures, colourPins, COLOUR_MAX_DELTA_E, demandDeltaE, fold, glbMaterialColours, textureRequestMaterials, type ColourDemand,
 } from './agent-colour';
 import { finishAgentGlb } from './agent-finish';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
@@ -124,5 +124,19 @@ describe('OC-21 B: the finish-time gate and the pins', () => {
     const out = await finishAgentGlb({ glb, maxBytes: 6 * 1024 * 1024, pins, swatches: [{ material: 'walnut', photo: dark, region: { x0: 0, y0: 0, x1: 128, y1: 128 }, widthMm: 50 }] });
     expect(out.report.swatches).toMatchObject([{ material: 'walnut', code: 'SWATCH_COLOUR' }]);
     expect(out.report.pinned).toEqual(['walnut']);
+  });
+});
+
+describe('OC-21c: a revision sentence about texture', () => {
+  const parts = [{ name: 'top', material: 'walnut' }, { name: 'legs', material: 'steel' }, { name: 'apron', material: 'walnut' }];
+  it('Turkish and English texture words with a part: that part\'s materials; with no part: all; without a texture word: none', () => {
+    expect(textureRequestMaterials('Tablanın damarları daha belirgin olsun.', parts)).toEqual(['walnut']);
+    expect(textureRequestMaterials('Ayakların kaplaması mat olsun', parts)).toEqual(['steel']);
+    expect(textureRequestMaterials('The top grain looks faint.', parts)).toEqual(['walnut']);
+    expect(textureRequestMaterials('Walnut texture is blurry', parts)).toEqual(['walnut']);
+    expect(textureRequestMaterials('Ahşap dokusu bulanık.', parts)).toEqual(['walnut', 'steel']);
+    expect(textureRequestMaterials('Desenli olmalı', parts)).toEqual(['walnut', 'steel']);
+    expect(textureRequestMaterials('Tabla daha kalın olmalı.', parts)).toEqual([]);
+    expect(textureRequestMaterials(null, parts)).toEqual([]);
   });
 });

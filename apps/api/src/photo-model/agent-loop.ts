@@ -53,9 +53,9 @@ import {
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
-  reviewCount, reviewerAnswerGaps, stabilityCheck, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName, type FormaErrorClass, type GateState,
+  closeUpPhotos, reviewCount, reviewerAnswerGaps, smallSwatchRegions, stabilityCheck, swatchMinimums, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName, type FormaErrorClass, type GateState,
 } from './agent-gates';
-import { colourDemandOf, colourDemandsOf, colourDemandsText, colourFailures, colourPins, glbMaterialColours, mergeDemands, type ColourDemand, type ColourPin } from './agent-colour';
+import { colourDemandOf, colourDemandsOf, colourDemandsText, colourFailures, colourPins, glbMaterialColours, mergeDemands, textureRequestMaterials, type ColourDemand, type ColourPin } from './agent-colour';
 import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
@@ -186,6 +186,11 @@ interface RevisionWork {
   drift: DriftBase;
   /** The base version's swatches: a forced finish keeps them (a refused one keeps the flat colour, as at any finish). */
   swatches: FinishSwatch[];
+  /**
+   * OC-21c (`sc-3`): the materials a revision holds to the swatch size rule at the finish call (`revisionHeldMaterials`): the
+   * sentence asks about their texture, or the base's swatch of them was too small. Absent: none (the base's swatches stand).
+   */
+  held?: string[];
 }
 
 /** `work` of a DETAILED round. Never leaves the runner. */
@@ -351,7 +356,8 @@ function revisionWorkOf(value: unknown): RevisionWork | null {
   const parts = drift.parts === null ? null : partBoxesFrom(drift.parts);
   if ((parts === null) !== (countOnly !== null)) return null;
   const swatches = Array.isArray(value.swatches) ? (value.swatches.filter(isRecord) as unknown as FinishSwatch[]).slice(0, AGENT_MAX_SWATCHES) : [];
-  return { baseVersionId: value.baseVersionId, baseN: value.baseN, authorId: value.authorId, drift: { parts, count: drift.count, countOnly, ...(drift.scaled === true ? { scaled: true } : {}) }, swatches };
+  const held = Array.isArray(value.held) ? value.held.filter((name): name is string => typeof name === 'string' && name.length >= 1 && name.length <= 64).slice(0, AGENT_MAX_PARTS) : [];
+  return { baseVersionId: value.baseVersionId, baseN: value.baseN, authorId: value.authorId, drift: { parts, count: drift.count, countOnly, ...(drift.scaled === true ? { scaled: true } : {}) }, swatches, ...(held.length > 0 ? { held } : {}) };
 }
 
 // --------------------------------------------------------------------------------------------------- the runner's side
@@ -486,6 +492,25 @@ const SWATCH_WARNED_MAX = 64;
 const SWATCH_REFUSED_ADVICE = 'For each, give another swatch in ORIGINAL photo pixels whose colour matches the material (up to 3 per material, best first: a flat, '
   + 'evenly lit patch with no reflections, nothing else in it), or leave it out to keep the flat colour, and call finish again. A material is '
   + `refused at most ${SWATCH_MAX_REFUSALS} times; after that its swatches are used if they pass and left out if not.`;
+/**
+ * OC-21c (`sc-3`): after a size refusal, so a too-small swatch is not simply dropped (a flat colour loses the grain
+ * altogether): a larger region, else the largest there is again (after two refusals FINISH applies it).
+ */
+const SWATCH_SIZE_ADVICE = 'A swatch refused for its size: give a larger region of the material, from a close-up photo when one shows it. If no photo '
+  + 'shows a larger flat region, give the largest one you can find again rather than leaving the material out.';
+/**
+ * OC-21c: the materials a revision holds to the swatch size rule: those whose texture the sentence asks about
+ * (`textureRequestMaterials`), and those whose base swatch was too small (its finish report's `lowResolution`, or a base
+ * swatch region under its photo's minimum, `sizes` by photo index). Sorted, each once.
+ */
+export function revisionHeldMaterials(request: string, parts: readonly { name: string; material: string | null }[], swatches: readonly FinishSwatch[], finish: unknown, sizes: readonly PhotoSize[]): string[] {
+  // The base's swatch materials count as parts of their own name (a base that recorded no parts still has its swatches).
+  const held = new Set(textureRequestMaterials(request, [...parts, ...swatches.map((swatch) => ({ name: swatch.material, material: swatch.material }))]));
+  const reports = isRecord(finish) && Array.isArray(finish.swatches) ? finish.swatches.filter(isRecord) : [];
+  for (const entry of reports) if (typeof entry.material === 'string' && isRecord(entry.lowResolution)) held.add(entry.material);
+  for (const swatch of smallSwatchRegions(swatches, sizes)) held.add(swatch.material);
+  return [...held].filter((name) => name.length >= 1 && name.length <= 64).sort().slice(0, AGENT_MAX_PARTS);
+}
 /** OC-18 C1: the line for a region that lies wholly inside the overview's size (the agent's own numbers, nothing of the photo). */
 export function overviewFrameText(region: { photo: number; x0: number; y0: number; x1: number; y1: number }, size: PhotoSize, suspect: { width: number; height: number; factor: number }): string {
   const f = (v: number): number => Math.round(v * suspect.factor);
@@ -696,10 +721,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       evidence, request, sc2: sc2(run), ...(sc3(run) ? { hint, colours: colours.length > 0 ? colourDemandsText(colours) : null } : {}),
     });
     for (const text of texts) content.push({ type: 'text', text });
+    // OC-21c (`sc-3`): the materials this revision holds to the swatch size rule.
+    const held = sc3(run) ? revisionHeldMaterials(request, recorded ?? [], swatches, report.finish, plan.photos.map((index) => claim.set.frames[index] ?? { width: 0, height: 0 })) : [];
     this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} revises version ${base.n} (tier ${draft.tier}, ${language}, baseline ${drift.countOnly ?? `${drift.count} parts`}).`);
     return this.open(run, claim, {
       photos: plan.photos, shas: plan.shas, size, content, tier: draft.tier,
-      revision: { baseVersionId: base.id, baseN: base.n, authorId: row.createdById, drift, swatches }, colours,
+      revision: { baseVersionId: base.id, baseN: base.n, authorId: row.createdById, drift, swatches, ...(held.length > 0 ? { held } : {}) }, colours,
     });
   }
 
@@ -868,7 +895,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined), agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run)), resolved.messages);
+      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : []), agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run)), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -968,7 +995,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // swatch included). Each material is refused at most twice; then FINISH leaves its flat colour.
           // Never near the round's end (told to finish, the budget line, or the E4 calls left): a refusal there could cost
           // the agent's own finish (its summary, evidence and swatches) to a forced one; FINISH keeps the flat colour instead.
-          let refused: { text: string[]; keys: string[] } = { text: [], keys: [] };
+          let refused: { text: string[]; keys: string[]; sized?: boolean } = { text: [], keys: [] };
           // OC-20 (`sc-3`): C7 a check on the last (or second-last) passing build while checks are left; C11 the model stands;
           // C2 evidence photos that were zoomed for their part; C9 a patterned material with no swatch (unless plain).
           if (failures.length === 0 && gated && !('missing' in build)) {
@@ -1003,7 +1030,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           if (refused.keys.length > 0) change = { ...change, swatchWarned: [...(work.swatchWarned ?? []), ...refused.keys].slice(-SWATCH_WARNED_MAX) };
           answered.set(major.id, errorResult(major.id, failures.length > 0
             ? `Not finished. Fix these and call finish again:\n- ${failures.join('\n- ')}`
-            : `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}`));
+            : `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}${refused.sized ? `\n${SWATCH_SIZE_ADVICE}` : ''}`));
         }
       }
     }
@@ -1554,7 +1581,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
     // OC-21 B: the vendor's exact colours are set on their materials whatever the agent wrote (the finish gate is bounded; a forced finish skips it).
     const pins: ColourPin[] = sc3(run) && work.colours && work.colours.length > 0 ? colourPins(work.colours, report) : [];
-    const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches, pins);
+    // OC-21c (`sc-3`): a texture under its photo's minimum edge is recorded (`lowResolution`); it is applied all the same.
+    const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches, pins, sc3(run) ? this.photoSizes(claim, work) : null);
     if (!('glb' in finished)) return finished.outcome;
     const { glb, report: finishReport } = finished;
     if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
@@ -1761,8 +1789,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * dropped), and a material whose candidates are all refused is named, in words only (no measured number: the transcript
    * is stored). Each material is named at most `SWATCH_MAX_REFUSALS` times in a round (`swatchWarned`); after that its
    * swatches go to FINISH, which leaves the flat colour. A finish thread that fails names nothing: FINISH decides then.
+   * OC-21c (`sc-3`): before the guards, the size rule (a candidate region under its photo's minimum), and after them a
+   * texture under its minimum edge; both named as a guard's refusal, within the same two, with the close-up photos.
    */
-  private async swatchRefusals(run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, swatches: readonly FinishSwatch[]): Promise<{ text: string[]; keys: string[] } | { outcome: PhotoModelRowOutcome }> {
+  private async swatchRefusals(run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, swatches: readonly FinishSwatch[]): Promise<{ text: string[]; keys: string[]; sized?: boolean } | { outcome: PhotoModelRowOutcome }> {
     const warned = work.swatchWarned ?? [];
     const sizes = this.photoSizes(claim, work);
     const text: string[] = [];
@@ -1781,13 +1811,38 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         framed.add(material);
       }
     }
+    const underBound = (material: string): boolean => !framed.has(material) && warned.filter((key) => key === material).length < SWATCH_MAX_REFUSALS;
+    // OC-21c (`sc-3`, first rounds): the size rule, counted with the guards' refusals (`<material>`, the same two): a material
+    // with a candidate region under its photo's minimum is named (the first such region), with the round's close-up photos.
+    // A revision's swatches are the base's unless the request changed them: only its `held` materials are held to it (the
+    // sentence asks about their texture, or the base's swatch was too small). FINISH records lowResolution in every sc-3 round.
+    const strict = sc3(run);
+    const holds = (material: string): boolean => strict && (!work.revision || (work.revision.held ?? []).includes(material));
+    let sized = false;
+    const closeUps = strict ? closeUpPhotos(this.photoSlots(claim, work)) : [];
+    if (strict) {
+      for (const material of all.filter((name) => underBound(name) && holds(name))) {
+        const small = smallSwatchRegions(swatches.filter((swatch) => swatch.material === material), sizes)[0];
+        if (!small) continue;
+        text.push(GATE_TEXT.swatchSmall(material, small, swatchMinimums(sizes[small.photo])!, closeUps));
+        keys.push(material);
+        sized = true;
+      }
+    }
     // The guards, in the same answer, for every other material still under its two refusals (`<material>`).
-    const guarded = all.filter((material) => !framed.has(material) && warned.filter((key) => key === material).length < SWATCH_MAX_REFUSALS);
-    if (guarded.length === 0) return { text, keys };
-    const tried = await this.finishGlb(run, claim, glb, swatches.filter((swatch) => guarded.includes(swatch.material)));
+    const guarded = all.filter((material) => underBound(material) && !keys.includes(material));
+    if (guarded.length === 0) return { text, keys, sized };
+    const tried = await this.finishGlb(run, claim, glb, swatches.filter((swatch) => guarded.includes(swatch.material)), [], strict ? sizes : null);
     if ('outcome' in tried) return tried;
     for (const report of tried.report.swatches) {
       if (!guarded.includes(report.material) || keys.includes(report.material)) continue;
+      // OC-21c: a texture under its photo's minimum edge is refused like a guard's refusal.
+      if (holds(report.material) && report.code === 'APPLIED' && report.lowResolution) {
+        text.push(GATE_TEXT.swatchCoarse(report.material, closeUps));
+        keys.push(report.material);
+        sized = true;
+        continue;
+      }
       const why = report.code === 'SWATCH_COLOUR'
         ? (report.deltaL !== null && Math.abs(report.deltaL) > SWATCH_MAX_DELTA_L ? `the patch is much ${report.deltaL < 0 ? 'darker' : 'lighter'} than the material's colour in this build` : 'the patch is a different colour from the material in this build')
         : report.code === 'SWATCH_GLARE' ? 'the patch shows reflections or glare, and no clean part of it was found'
@@ -1796,7 +1851,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       text.push(`swatch of ${report.material}: ${why}`);
       keys.push(report.material);
     }
-    return { text, keys };
+    return { text, keys, sized };
   }
 
   /**
@@ -1804,7 +1859,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * (as `zoom` reads them), read after the set and the consent are held once more. A finish that fails or times out keeps
    * the build's own GLB (the version is still the passing build), with the reason in the report; a shutdown ends the step.
    */
-  private async finishGlb(run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[], pins: readonly ColourPin[] = []): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
+  private async finishGlb(run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[], pins: readonly ColourPin[] = [], minEdgeSizes: readonly PhotoSize[] | null = null): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
     let frames: Buffer[] = [];
     if (swatches.length > 0) {
       if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
@@ -1819,6 +1874,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       swatches: swatches.map((swatch) => ({
         material: swatch.material, photo: frames[swatch.photo] ?? null, widthMm: swatch.widthMm,
         region: { x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1 },
+        // OC-21c (`sc-3` only, `minEdgeSizes`): the texture's least edge by the swatch's photo (`swatchMinimums`).
+        ...(minEdgeSizes && swatchMinimums(minEdgeSizes[swatch.photo]) ? { minEdge: swatchMinimums(minEdgeSizes[swatch.photo])!.edge } : {}),
       })),
       ...(pins.length > 0 ? { pins: pins.map((pin) => ({ ...pin, linear: [...pin.linear] as [number, number, number] })) } : {}),
     };
@@ -1838,6 +1895,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const frames = await this.host.frames(run, claim);
     if (Array.isArray(frames) && claim.agent) claim.agent.frames = frames;
     return frames;
+  }
+
+  /** OC-21c: the slots of the round's photos (as `photoSizes`), by the set's own record; null where a photo has none. */
+  private photoSlots(claim: C, work: DetailedWork): (string | null)[] {
+    return work.photoPlan.photos.map((index) => claim.set.slots[index] ?? null);
   }
 
   /** The stored photos' sizes, by the set's own record, for the photos of the round's plan (all of them, in set order). */
