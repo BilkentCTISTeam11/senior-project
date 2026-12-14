@@ -42,3 +42,12 @@ export const SKELETON_RESULT_SENTENCES_RELEASED = false;
  * While this is false the VendorOverview entry is hidden in a vendor build (the test build keeps its own entry).
  */
 export const PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED = true;
+
+/**
+ * OC-17 B3 (docs/tasks/capture/OC-17-sculta-agent-engine-spec.md §9), the DETAILED engine's phone sentences:
+ * `objectCapture.photoModel.engine.*` (the engine chips on the review grid) and `objectCapture.photoModel.working.detailed`
+ * (the line while a DETAILED run works), the same sentences as the web's `DETAILED_ENGINE_SENTENCES_RELEASED`. Read and
+ * approved by the owner on 2026-12-13. While this is false the chips are hidden (a start sends no body: the server's
+ * default) and a DETAILED run reads with the existing step lines.
+ */
+export const DETAILED_ENGINE_SENTENCES_RELEASED = true;

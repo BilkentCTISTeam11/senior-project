@@ -22,6 +22,7 @@ let mockRefineReleased = false;
 jest.mock('../objectCapture/unreadSentences', () => ({
   CAPTURE_HOLD_SENTENCES_RELEASED: true,
   get CAPTURE_REFINE_SENTENCES_RELEASED() { return mockRefineReleased; },
+  DETAILED_ENGINE_SENTENCES_RELEASED: true,
 }));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() }, Redirect: jest.fn(() => null),

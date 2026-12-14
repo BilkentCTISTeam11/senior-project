@@ -29,9 +29,10 @@ import { MIN_SHARPNESS } from './guidance';
 import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
 import { isScanId, listedSizeCm, type ScanProduct } from './model';
 import {
-  failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startPhotoModel, uploadPhotoSet,
-  type FailedAction, type PhotoModelRun, type StartResult,
+  failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine,
+  startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
 } from './photoModel.api';
+import { DETAILED_ENGINE_SENTENCES_RELEASED } from './unreadSentences';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
 import { choosePhotoSlot, initialPhotoChoices, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, type PhotoChoice, type PhotoStill } from './photoSlots';
@@ -449,8 +450,32 @@ function GuidedCaptureFlow() {
   const [modelFor, setModelFor] = useState<{ productId: string; captureId: string | null; poll: number } | null>(null);
   const [modelRun, setModelRun] = useState<PhotoModelRun | null>(null);
   const [pollTimedOut, setPollTimedOut] = useState(false);
-  const [retryStart, setRetryStart] = useState<{ productId: string; captureId: string } | null>(null);
-  const [sizeFix, setSizeFix] = useState<{ productId: string; captureId: string } | null>(null);
+  /** A start to try again (after retryAt, or once the size is fixed) with the engine it asked for (OC-17 B3; none: no body). */
+  const [retryStart, setRetryStart] = useState<{ productId: string; captureId: string; engine?: PhotoModelEngine } | null>(null);
+  const [sizeFix, setSizeFix] = useState<{ productId: string; captureId: string; engine?: PhotoModelEngine } | null>(null);
+  /**
+   * OC-17 B3 (spec §9): the engines each product offers, from this screen's own reads of its run (the preflight, the pending
+   * row, the failed rows, the poll, the start), and the vendor's choice per product (default: the first offered). The grid
+   * shows the chips only when its product offers more than one; a product not read yet gets none (its start has no body).
+   */
+  const [engineOffers, setEngineOffers] = useState<Record<string, PhotoModelEngine[]>>({});
+  const [engineChoice, setEngineChoice] = useState<Record<string, PhotoModelEngine>>({});
+  /** The latest offers for `noteEngines` (stable, called from the poll and the reads): a poll that reads the same list sets nothing. */
+  const engineOffersRef = useRef(engineOffers);
+  const noteEngines = useCallback((productId: string, state: PhotoModelState) => {
+    const known = engineOffersRef.current[productId];
+    if (known && known.join() === state.engines.join()) return;
+    engineOffersRef.current = { ...engineOffersRef.current, [productId]: state.engines };
+    setEngineOffers(engineOffersRef.current);
+  }, []);
+  const chooseEngine = (productId: string, engine: PhotoModelEngine) => setEngineChoice((current) => ({ ...current, [productId]: engine }));
+  /** The grid's chips for a product: the offered engines and the selected one, or null when there is no choice to show. */
+  const engineChipsFor = (productId: string): { engines: PhotoModelEngine[]; chosen: PhotoModelEngine } | null => {
+    const engines = engineOffers[productId];
+    if (!DETAILED_ENGINE_SENTENCES_RELEASED || !engines || !offersEngineChoice(engines)) return null;
+    const picked = engineChoice[productId];
+    return { engines, chosen: picked && engines.includes(picked) ? picked : engines[0]! };
+  };
   const [consentProblem, setConsentProblem] = useState(false);
   const [finished, setFinished] = useState<FinishedRow[]>([]);
   const [pendingBusy, setPendingBusy] = useState(false);
@@ -511,7 +536,7 @@ function GuidedCaptureFlow() {
   useFocusEffect(useCallback(() => {
     if (!modelFor) return undefined;
     setPollTimedOut(false);
-    const poll = pollPhotoModel(modelFor.productId, (state) => { if (mounted.current) setModelRun(state.run); });
+    const poll = pollPhotoModel(modelFor.productId, (state) => { if (mounted.current) { setModelRun(state.run); noteEngines(modelFor.productId, state); } });
     void poll.done.then((end) => {
       if (!mounted.current || end.kind === 'cancelled') return;
       // OC-16b §4.2: a run that ended FAILED: the failed rows are read again.
@@ -521,7 +546,7 @@ function GuidedCaptureFlow() {
       else setPhotoLine(t('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'));
     });
     return () => poll.cancel();
-  }, [modelFor, t]));
+  }, [modelFor, t, noteEngines]));
 
   /**
    * OC-16b §4.2: the run of each product with a started capture (the newest upload per product, at most 5 products), read in
@@ -546,12 +571,13 @@ function GuidedCaptureFlow() {
     const next: Record<string, { action: FailedAction; run: PhotoModelRun }> = {};
     picked.forEach((item, index) => {
       const read = reads[index];
+      if (read?.kind === 'ok') noteEngines(item.binding.productId, read.value);
       if (read?.kind !== 'ok' || !read.value.run) return;
       const action = failedRunAction(item.binding, read.value);
       if (action) next[item.captureId] = { action, run: read.value.run };
     });
     setFailed(next);
-  }, []);
+  }, [noteEngines]);
   const finishedRef = useRef(finished);
   useEffect(() => { finishedRef.current = finished; }, [finished]);
   const startedKey = finished.flatMap((row) => (isStartedCaptureProduct(row.binding)
@@ -774,6 +800,7 @@ function GuidedCaptureFlow() {
     const read = await getPhotoModelRun(productId);
     if (read.kind === 'closed') { line('objectCapture.photoModel.closed'); return 'stop'; }
     if (read.kind === 'failed') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return 'stop'; }
+    noteEngines(productId, read.value);
     if (read.value.run?.inReview) { line('objectCapture.photoModel.run.inReview'); return 'stop'; }
     return read.value.run?.canCancel ? 'warn' : 'go';
   };
@@ -786,6 +813,8 @@ function GuidedCaptureFlow() {
     try {
       if (chosen) {
         closePhotoFlow();
+        // OC-17 B3: a new capture opens its grid on the default engine again (the choice held only for the last one).
+        setEngineChoice((current) => { if (!(chosen.id in current)) return current; const next = { ...current }; delete next[chosen.id]; return next; });
         if (!replaceAccepted) {
           const answer = await preflight(chosen.id);
           if (answer === 'stop') return;
@@ -814,6 +843,11 @@ function GuidedCaptureFlow() {
     setPrepareRetry(null);
     if (!source) { line('objectCapture.review.prepareFailed', { code: 'UNSUPPORTED' }); return; }
     try {
+      // OC-17 B3: a grid reached without a read of this product's run (a draft resumed after the app was closed) reads it
+      // once for the engines; a failed read shows no chips (the start then has no body).
+      if (!engineOffersRef.current[bound.productId]) {
+        void getPhotoModelRun(bound.productId).then((read) => { if (read.kind === 'ok' && mounted.current) noteEngines(bound.productId, read.value); }, () => undefined);
+      }
       const stills = await source.list(ownerKey, captureId);
       const manifest = await readProductDepthManifest(ownerKey, captureId).catch(() => null);
       const labelled = manifest ? manifestWithLabels(manifest, labelsFor(captureId)) : null;
@@ -845,16 +879,18 @@ function GuidedCaptureFlow() {
   /**
    * One line for each start answer (§6.2, §14 item 5); `started` marks the binding (whatever happens to the screen after)
    * and reads the run while focused. One start at a time. RUN_EXISTS for a run that is this capture's (made at or after
-   * our upload, or we started it) is our own start: the run is read, not refused.
+   * our upload, or we started it) is our own start: the run is read, not refused. OC-17 B3: `engine` is sent as `{engine}`;
+   * without it the start has no body (the server's default), as before.
    */
-  const startModel = async (productId: string, captureId: string) => {
+  const startModel = async (productId: string, captureId: string, engine?: PhotoModelEngine) => {
     if (!ownerKey || startModelInFlight.current) return;
     startModelInFlight.current = true; setStartingModel(true);
     failedGen.current += 1;
     setRetryStart(null); setSizeFix(null); setPrepareRetry(null);
     try {
-      const answer: StartResult = await startPhotoModel(productId);
+      const answer: StartResult = engine ? await startPhotoModel(productId, engine) : await startPhotoModel(productId);
       if (answer.kind === 'started') {
+        noteEngines(productId, answer.state);
         await markCaptureStarted(ownerKey, captureId, answer.state.run?.id ?? null).catch(() => undefined);
         if (!mounted.current) return;
         showRun(productId, captureId, answer.state.run);
@@ -881,7 +917,7 @@ function GuidedCaptureFlow() {
       if (!mounted.current) return;
       switch (answer.kind) {
         case 'retryAt':
-          setRetryStart({ productId, captureId });
+          setRetryStart({ productId, captureId, ...(engine ? { engine } : {}) });
           if (answer.retryAt) line('objectCapture.errors.retryAt', { time: new Date(answer.retryAt).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }) });
           else line('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_PREVIOUS_RUN_ENDING' });
           return;
@@ -900,7 +936,7 @@ function GuidedCaptureFlow() {
           const fixFor = productForFix(productId, name);
           setProduct(fixFor);
           setInput((current) => ({ ...current, ...sizeInputOf(fixFor.listed) }));
-          setSizeFix({ productId, captureId });
+          setSizeFix({ productId, captureId, ...(engine ? { engine } : {}) });
           line('objectCapture.photoModel.run.reason.NOT_READY');
           return;
         }
@@ -913,7 +949,16 @@ function GuidedCaptureFlow() {
         }
         case 'closed': line('objectCapture.photoModel.closed'); return;
         case 'consent': await askConsentAgain(); return;
-        case 'generic': case 'failed': line('objectCapture.photoModel.startFailed', { code: answer.code }); return;
+        case 'generic': case 'failed': {
+          line('objectCapture.photoModel.startFailed', { code: answer.code });
+          // OC-17 B3: the engine is no longer offered (switched off meanwhile): the offers are read again, so the chips
+          // show what the server offers now and "Yükle" does not ask for it again.
+          if (answer.code === 'PHOTO_MODEL_ENGINE_UNAVAILABLE') {
+            const read = await getPhotoModelRun(productId);
+            if (read.kind === 'ok' && mounted.current) noteEngines(productId, read.value);
+          }
+          return;
+        }
         default: return;
       }
     } finally {
@@ -922,7 +967,7 @@ function GuidedCaptureFlow() {
     }
   };
   /** "Tekrar dene" after retryAt: only when no other photo action runs. */
-  const retryStartModel = (productId: string, captureId: string) => { if (!photoBusy()) void startModel(productId, captureId); };
+  const retryStartModel = (productId: string, captureId: string, engine?: PhotoModelEngine) => { if (!photoBusy()) void startModel(productId, captureId, engine); };
 
   /** A server consent refusal: the account is read again so the consent card comes back; R19 with "İzin ver" meanwhile. */
   const askConsentAgain = async () => {
@@ -940,6 +985,8 @@ function GuidedCaptureFlow() {
     if (!ownerKey || !current || !source || photoBusy() || !photoUploadState(current.choices).canUpload) return;
     const { captureId, product: bound } = current;
     const photos = selectedPhotos(current.choices);
+    // OC-17 B3: the engine as the chips showed it at the tap (none when they were not shown: the start has no body).
+    const engine = engineChipsFor(bound.productId)?.chosen;
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
     failedGen.current += 1;
     try {
@@ -962,7 +1009,7 @@ function GuidedCaptureFlow() {
       if (sent.kind === 'uploaded') {
         let setId = sent.set?.id ?? null;
         if (!setId) { const read = await getPhotoSet(bound.productId); setId = read.kind === 'ok' ? read.value?.id ?? null : null; }
-        if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId).catch(() => undefined);
+        if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId, undefined, engine).catch(() => undefined);
         // OC-16b §4.6: the mark starts the binding over (pending until this set's start), so the list is read again.
         if (setId) void refresh();
       }
@@ -970,7 +1017,7 @@ function GuidedCaptureFlow() {
       switch (sent.kind) {
         case 'uploaded': {
           line('objectCapture.photoModel.slots.uploaded');
-          await startModel(bound.productId, captureId);
+          await startModel(bound.productId, captureId, engine);
           return;
         }
         case 'closed': line('objectCapture.photoModel.closed'); return;
@@ -1006,21 +1053,27 @@ function GuidedCaptureFlow() {
     }
   };
 
-  /** §2.4 with §14 B2: the server first (run and set), then poll, start again or open the grid. The caller holds the guard. */
-  const continueWith = async (captureId: string, binding: CaptureProductBinding) => {
+  /**
+   * §2.4 with §14 B2: the server first (run and set), then poll, start again or open the grid. The caller holds the guard.
+   * OC-17 B3: a start asks for `preferred` (else the engine chosen for this set, kept in the binding) when the fresh read
+   * still offers it; otherwise it has no body.
+   */
+  const continueWith = async (captureId: string, binding: CaptureProductBinding, preferred?: PhotoModelEngine) => {
     closePhotoFlow();
     failedGen.current += 1;
     const [runRead, setRead] = await Promise.all([getPhotoModelRun(binding.productId), getPhotoSet(binding.productId)]);
     if (!mounted.current) return;
     if (runRead.kind === 'closed' || setRead.kind === 'closed') { line('objectCapture.photoModel.closed'); return; }
     if (runRead.kind !== 'ok' || setRead.kind !== 'ok') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return; }
+    noteEngines(binding.productId, runRead.value);
     const action = pendingRowAction(binding, runRead.value, setRead.value);
     if (action === 'poll') {
       setModelRun(runRead.value.run);
       setModelFor((current) => ({ productId: binding.productId, captureId, poll: (current?.poll ?? 0) + 1 }));
     } else if (action === 'upload') {
       await openReview(captureId, { productId: binding.productId, productName: binding.productName });
-    } else await startModel(binding.productId, captureId);
+    } else await startModel(binding.productId, captureId,
+      DETAILED_ENGINE_SENTENCES_RELEASED ? startEngine(runRead.value.engines, preferred ?? binding.engine) : undefined);
   };
   /** A pending row ("Aç"): one photo action at a time. */
   const continuePending = async (captureId: string, binding: CaptureProductBinding) => {
@@ -1050,7 +1103,7 @@ function GuidedCaptureFlow() {
       if (action === 'photos') {
         closePhotoFlow();
         await openReview(captureId, { productId: binding.productId, productName: binding.productName });
-      } else await continueWith(captureId, binding);
+      } else await continueWith(captureId, binding, failedRun.engine);
     } finally {
       pendingInFlight.current = false;
       if (mounted.current) { setPendingBusy(false); setFailedReads((n) => n + 1); }
@@ -1074,7 +1127,7 @@ function GuidedCaptureFlow() {
       if (!(await saveProductSize(fix.productId, declared))) { line('objectCapture.errors.sizeSave'); return; }
       if (mounted.current) setProduct((current) => (current?.id === fix.productId ? { ...current, listed: cmSize(declared) } : current));
       startInFlight.current = false;
-      await startModel(fix.productId, fix.captureId);
+      await startModel(fix.productId, fix.captureId, fix.engine);
     } finally {
       startInFlight.current = false;
       if (mounted.current) setStarting(false);
@@ -1170,6 +1223,7 @@ function GuidedCaptureFlow() {
     ? isPendingCaptureProduct(row.binding) || (!!failureOf(row) && row.entry.captureId !== modelFor?.captureId)
     : vendorBuild && !row.entry.productId)
     && row.entry.captureId !== review?.captureId);
+  const reviewEngine = review ? engineChipsFor(review.product.productId) : null;
   const resultRetry = modelFor?.captureId && modelRun?.status === 'FAILED' && failedReasonAction(modelRun.reason) !== 'none'
     ? { captureId: modelFor.captureId, run: modelRun } : null;
 
@@ -1259,12 +1313,13 @@ function GuidedCaptureFlow() {
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
       {/* OC-15 P2: the photo sections only while the photos' consent holds. */}
       {review && photoConsent && <PhotoReviewSection stills={review.stills} choices={review.choices} busy={uploading || busy || startingModel} onChoose={chooseSlot}
+        engine={reviewEngine ? { ...reviewEngine, onChoose: (engine) => chooseEngine(review.product.productId, engine) } : undefined}
         onUpload={() => { void uploadReview(); }} onMore={appendSource ? () => { void moreForReview(); } : undefined} />}
       {photoLine && <Text testID="photo-line" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{photoLine}</Text>}
       {prepareRetry && photoConsent && <Button testID="photo-prepare-retry" variant="secondary" disabled={uploading || pendingBusy}
         onPress={() => { if (prepareRetry.kind === 'open') { if (!photoBusy()) void openReview(prepareRetry.captureId, prepareRetry.bound); } else void uploadReview(); }}>{t('common.retry')}</Button>}
       {retryStart && photoConsent && <Button testID="photo-start-retry" variant="secondary" disabled={uploading || startingModel || pendingBusy}
-        onPress={() => retryStartModel(retryStart.productId, retryStart.captureId)}>{t('objectCapture.guided.retry')}</Button>}
+        onPress={() => retryStartModel(retryStart.productId, retryStart.captureId, retryStart.engine)}>{t('objectCapture.guided.retry')}</Button>}
       {sizeFix && photoConsent && <Button testID="photo-size-retry" variant="secondary" disabled={!form?.declared || product?.id !== sizeFix.productId || starting || startingModel}
         onPress={() => { void fixSizeAndStart(); }}>{t('objectCapture.guided.retry')}</Button>}
       {modelFor && photoConsent && <PhotoModelResult run={modelRun} timedOut={pollTimedOut}

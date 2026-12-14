@@ -2659,6 +2659,16 @@
     },
     "pendingRow": "{{product}}: çekim bitti, fotoğraflar yüklenmedi",
     "photoModel": {
+      "engine": {
+        "title": "Model türü",
+        "fast": "Hızlı",
+        "fastHint": "Birkaç dakikada, sade çizgilerle.",
+        "detailed": "Detaylı",
+        "detailedHint": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer."
+      },
+      "working": {
+        "detailed": "Detaylı model hazırlanıyor. Bitince burada görünecek."
+      },
       "startFailed": "Model başlatılamadı ({{code}}). Tekrar dene.",
       "setGone": "Fotoğraflar artık sunucuda yok; yeniden yükle.",
       "run": {

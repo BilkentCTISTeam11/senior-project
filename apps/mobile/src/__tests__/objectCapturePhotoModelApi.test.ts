@@ -1,8 +1,8 @@
 import { client } from '../api/client';
 import {
-  getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, pendingRowAction, runIsOurs, photoModelRenderUrl, pollPhotoModel,
-  PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startPhotoModel, uploadPhotoSet,
-  type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
+  getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
+  photoModelStateOf, pollPhotoModel, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
+  startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
 } from '../objectCapture/photoModel.api';
 
 // OC-15 P2 §6 with §14 B2 and items 1, 5, 6, 11: upload, start, reads, poll, render link and the pending row.
@@ -178,6 +178,18 @@ describe('startPhotoModel', () => {
     expect(result).toMatchObject({ kind: 'started', state: { run: { id: 'run-1', status: 'WORKING', step: 'BUILDING' } } });
   });
 
+  it('OC-17 B3: with an engine the body is exactly {engine}; without one there is no body', async () => {
+    jest.mocked(client.POST).mockClear().mockReturnValueOnce(ok(runBody('WORKING', { engine: 'FAST' }), 201) as never);
+    expect(await startPhotoModel(productId, 'FAST')).toMatchObject({ kind: 'started', state: { run: { engine: 'FAST' } } });
+    expect(client.POST).toHaveBeenLastCalledWith('/api/v1/vendor/products/{productId}/photo-model', { params: { path: { productId } }, body: { engine: 'FAST' } });
+    jest.mocked(client.POST).mockReturnValueOnce(ok(runBody('WORKING'), 201) as never);
+    await startPhotoModel(productId);
+    expect(jest.mocked(client.POST).mock.calls.at(-1)?.[1]).toEqual({ params: { path: { productId } } });
+    expect(jest.mocked(client.POST).mock.calls.at(-1)?.[1]).not.toHaveProperty('body');
+    jest.mocked(client.POST).mockReturnValueOnce(refused(409, 'PHOTO_MODEL_ENGINE_UNAVAILABLE') as never);
+    expect(await startPhotoModel(productId, 'DETAILED')).toEqual({ kind: 'failed', status: 409, code: 'PHOTO_MODEL_ENGINE_UNAVAILABLE' });
+  });
+
   it.each([
     [409, 'PHOTO_MODEL_PREVIOUS_RUN_ENDING', { retryAt: '2026-12-13T10:10:00.000Z' }, { kind: 'retryAt', retryAt: '2026-12-13T10:10:00.000Z' }],
     [409, 'PHOTO_MODEL_PREVIOUS_RUN_ENDING', { retryAt: 'soon' }, { kind: 'retryAt', retryAt: null }],
@@ -224,7 +236,27 @@ describe('reads', () => {
 
   it('a run this build cannot read is no run', async () => {
     jest.mocked(client.GET).mockReturnValueOnce(ok({ run: { id: 'r', status: 'NEW_STATE' }, canStart: true }) as never);
-    expect(await getPhotoModelRun(productId)).toEqual({ kind: 'ok', value: { run: null, canStart: true } });
+    expect(await getPhotoModelRun(productId)).toEqual({ kind: 'ok', value: { run: null, canStart: true, engines: ['FAST'] } });
+  });
+
+  it('OC-17 B3: reads the run\'s engine and the offered engines (known ones, in order, once each; none known: FAST)', async () => {
+    jest.mocked(client.GET).mockReturnValueOnce(ok({ ...runBody('WORKING', { engine: 'DETAILED' }), engines: ['DETAILED', 'FAST'] }) as never);
+    expect(await getPhotoModelRun(productId)).toMatchObject({ kind: 'ok', value: { engines: ['DETAILED', 'FAST'], run: { engine: 'DETAILED' } } });
+    jest.mocked(client.GET).mockReturnValueOnce(ok({ ...runBody('READY'), engines: ['FAST', 'SLOW', 'FAST'] }) as never);
+    expect(await getPhotoModelRun(productId)).toMatchObject({ kind: 'ok', value: { engines: ['FAST'], run: { engine: 'FAST' } } });
+    expect(photoModelStateOf({ run: null, canStart: true, engines: 'DETAILED' })).toEqual({ run: null, canStart: true, engines: ['FAST'] });
+    expect(photoModelStateOf({ run: { id: 'r', status: 'READY', engine: 'TURBO' }, engines: [] }).run?.engine).toBe('FAST');
+  });
+
+  it('OC-17 B3: offersEngineChoice and startEngine (a start asks for an engine only when there is a choice that lists it)', () => {
+    expect(offersEngineChoice(['FAST'])).toBe(false);
+    expect(offersEngineChoice(['DETAILED', 'FAST'])).toBe(true);
+    expect(startEngine(['DETAILED', 'FAST'], 'FAST')).toBe('FAST');
+    expect(startEngine(['DETAILED', 'FAST'], 'DETAILED')).toBe('DETAILED');
+    expect(startEngine(['FAST'], 'FAST')).toBeUndefined();
+    expect(startEngine(['FAST'], 'DETAILED')).toBeUndefined();
+    expect(startEngine(['DETAILED', 'FAST'], undefined)).toBeUndefined();
+    expect(startEngine(null, 'FAST')).toBeUndefined();
   });
 
   it('the gate is closed; anything else failed', async () => {
@@ -237,9 +269,9 @@ describe('reads', () => {
   });
 });
 
-const state = (status: string | null): PhotoModelState => ({
-  run: status ? { id: 'r', status: status as never, step: null, reason: null, resumeAt: null, createdAt: null, canCancel: false, inReview: false, versions: [] } : null,
-  canStart: !status,
+const state = (status: string | null, engine: PhotoModelEngine = 'FAST'): PhotoModelState => ({
+  run: status ? { id: 'r', status: status as never, step: null, reason: null, resumeAt: null, createdAt: null, canCancel: false, inReview: false, versions: [], engine } : null,
+  canStart: !status, engines: ['FAST'],
 });
 
 describe('pollPhotoModel', () => {
@@ -281,6 +313,19 @@ describe('pollPhotoModel', () => {
     const { poll, read } = harness([{ kind: 'ok', value: state('WORKING') }]);
     expect(await poll.done).toEqual({ kind: 'timeout', state: state('WORKING') });
     expect(read).toHaveBeenCalledTimes(PHOTO_MODEL_POLL_LIMIT_MS / PHOTO_MODEL_POLL_MS + 1);
+  });
+
+  it('OC-17 B3: a DETAILED run is polled for 30 minutes (spec §5.1 rev 3.1), then the same timeout', async () => {
+    expect(PHOTO_MODEL_DETAILED_POLL_LIMIT_MS).toBe(30 * 60_000);
+    let clock = 0;
+    const sleeps: number[] = [];
+    const read = jest.fn(async () => ({ kind: 'ok' as const, value: state('WORKING', 'DETAILED') }));
+    const poll = pollPhotoModel(productId, () => {}, { read, now: () => clock, sleep: async (ms) => { sleeps.push(ms); clock += ms; } });
+    expect(await poll.done).toEqual({ kind: 'timeout', state: state('WORKING', 'DETAILED') });
+    expect(read).toHaveBeenCalledTimes(PHOTO_MODEL_DETAILED_POLL_LIMIT_MS / PHOTO_MODEL_POLL_MS + 1);
+    expect(sleeps.reduce((sum, ms) => sum + ms, 0)).toBe(PHOTO_MODEL_DETAILED_POLL_LIMIT_MS);
+    expect(photoModelPollLimitMs(null)).toBe(PHOTO_MODEL_POLL_LIMIT_MS);
+    expect(photoModelPollLimitMs(state('WORKING'))).toBe(PHOTO_MODEL_POLL_LIMIT_MS);
   });
 
   it('cancel ends it during the wait (real timers)', async () => {
@@ -403,8 +448,8 @@ describe('OC-16b runIsOurs and failedRunAction', () => {
   const started = { boundAt, setUploadedAt: '2026-12-13T10:00:01.000Z', setId: 'set-ours', startedAt: '2026-12-13T10:05:01.000Z' };
   const failed = (patch: Partial<PhotoModelRun> = {}): PhotoModelState => ({
     run: { id: 'r-1', status: 'FAILED', step: null, reason: 'SERVICE_UNAVAILABLE', resumeAt: null, createdAt: '2026-12-13T10:05:00.000Z',
-      canCancel: false, inReview: false, versions: [], ...patch },
-    canStart: true,
+      canCancel: false, inReview: false, versions: [], engine: 'FAST', ...patch },
+    canStart: true, engines: ['FAST'],
   });
 
   it('runIsOurs (test 16): the run id decides whatever the times; without it, the time test with a 120 s tolerance', () => {
