@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import path from 'node:path';
+import { haloCount, setLampGlowGate } from './lampGlowGate';
+import { keepModuleEntries } from './moduleEntries';
 import { seedVendorPassword } from './seedAccounts';
 
 /**
@@ -256,11 +258,12 @@ async function shot(page: Page, name: string) {
   return luminance(page, png);
 }
 
-test('a PANEL light glows at night (S1-03b: glow only, no light-quality switch)', async ({
+test('a PANEL light glows at night with a bake (S1-03b: glow only, no light-quality switch; S7-07d: plain before a bake)', async ({
   page,
   request,
 }, info) => {
   test.setTimeout(150_000);
+  await keepModuleEntries({ page });
   const f = await lightingFixtures(request, info.project.name);
   try {
     // The stand-in ceiling product is typed PANEL in the browser only (no database write), with a 60 cm face.
@@ -303,6 +306,11 @@ test('a PANEL light glows at night (S1-03b: glow only, no light-quality switch)'
       .toBeGreaterThanOrEqual(1);
     await frames(page, 8);
     const project = info.project.name;
+    // S7-07d: before a bake the on panel does not glow (no halo); the glow is compared with the test-only bake gate open (it also dims
+    // the rig like an applied bake, the same for on and off).
+    expect(await haloCount(page)).toBe(0);
+    await setLampGlowGate(page, true);
+    await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
     const on = await shot(page, `${project}-panel-night-on.png`);
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();

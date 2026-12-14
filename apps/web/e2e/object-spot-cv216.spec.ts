@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { haloCount, setLampGlowGate } from './lampGlowGate';
+import { keepModuleEntries } from './moduleEntries';
 
 /**
  * CV2-16c1 §6.5: the imported Renoda Stüdyo spots in the editor (web 5274 → API 3101 on the runner's scratch database). Runs ONLY from
@@ -11,7 +13,8 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
  *  - each spot is placed flush under the ceiling (y + height = ceiling height) and stays there after the editor loads it;
  *  - the Lighting panel lists one lamp row per spot; the master switch turns both off and on;
  *  - evening preset: the viewport is brighter with the spots on than off (S1-03b: glow and halo only; the Glow 1/0 uniform itself is
- *    unit-tested in fixtureGlow.test.tsx);
+ *    unit-tested in fixtureGlow.test.tsx). S7-07d: lighting shows only in a bake, so the spots draw no halo before one and the on/off
+ *    comparison runs after the test-only lamp-glow gate flip (`lampGlowGate.ts`; it also dims the live rig, so both shots share it);
  *  - the cost sheet lists each spot with its price and "Tahmini";
  *  - rev 4/5 size family: the editor catalogue shows the slim family as one card; picking its Ø150 swatch places Ø150 flush; the Seçenek
  *    sheet swaps it to Ø80 in place (same item, re-pinned to the new height) and the cost follows the new price.
@@ -32,6 +35,7 @@ test.skip(
   !stateDir || !objectsDir || slugs.length !== 2 || !slimSlugs['Ø150 mm'],
   'runs only from run-catalog-object.cjs',
 );
+test.beforeEach(keepModuleEntries);
 const ROOM = { width: 4, depth: 3.6, ceilingHeight: 2.6 };
 /** Per-step durations of one test, written to the state directory for the runner's evidence. */
 function stepTimer(info: TestInfo, label: string) {
@@ -261,6 +265,12 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
     expect(item, s.slug).toBeDefined();
     expect(item.position.y + s.height).toBeCloseTo(ROOM.ceilingHeight, 3);
   }
+  // S7-07d: before a bake the switched-on spots are plain (no halo); the glow comparison below runs with the gate open (the flip also
+  // dims the live rig, so the on and off shots are taken in the same gate state).
+  expect(await haloCount(page)).toBe(0);
+  await setLampGlowGate(page, true);
+  await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
+  await frames(page);
   const on = await page.screenshot({
     path: join(stateDir, `spots-on-${info.project.name}.png`),
     timeout: 90_000,

@@ -399,3 +399,34 @@ wording is corrected by this note.
 - Phones / non-WebGPU devices: accepted. The rule is the same on every device; lamps there look
   lit only when the design was baked on a computer.
 - Hidden LED (D1, L1–L3): gated like the lamps (plain before a bake, glowing after).
+
+## 14. Implementation notes (2026-12-14)
+
+- **Gate selector.** `useLampGlowShown()` (`three/lampGlowGate.ts`) reads
+  `lightmapApplied && !signaturePending`, not `lightmapApplied` alone. `signaturePending` is the
+  blink fix (§13 item 2):
+  - `useBakeInvalidation` calls `holdSignature()` synchronously when a non-transient change alters
+    `canonicalBakePayload`.
+  - `setCurrentSignature` keeps the hold only while an applied lightmap is about to go (its
+    `activeBake` changes). It clears the hold when the resolved signature still matches.
+  - `setLightmapApplied(false)`, a hash error (`releaseSignature()`) and `reset()` clear it too.
+- **Classification never reads the gate.** `fixtureGlowBase` (the ungated base) is what
+  `isEmissiveGlowMesh`, `renderMaterials`, the bake scene and `collectProbeTargets` read. The
+  binding syncs before `setLightmapApplied(true)`.
+- **Storage LED.** `setLedGlow(material, cells, false)` uploads the cells. The new
+  `setLedGlowStrength(material, on)` sets only `uGlowStrength`, so a gate flip does not re-upload
+  the texture. The interior lift goes through `setInteriorLift(material, luminance, led)`, an
+  intensity write. `led` has left the `liftedCarcass` memo deps.
+- **Disc.** ON → `GATED_GLOW_TAG`; OFF → `renderExclude('glow-halo')`.
+  `colorWrite = on && shown`. The renderSceneLint color-write rule excuses `gatedGlow` only at
+  the live stage, never in strict mode.
+- **D4.** The lamp clone sets `castShadow = !shadowless` once. `applyFixtureEmission` no longer
+  touches shadows. The proxy `emits` prop is gone (proxies always cast).
+- **e2e helper.** `e2e/lampGlowGate.ts`:
+  - `setLampGlowGate` imports `bake.store.ts` through the `?t=`-stamped resource entry.
+  - `haloCount` reads the live `fixture-halos` count.
+- **Specs updated:** `fixture-glow`, `display-lighting`, `default-spots`, `cv216-taxonomy`,
+  `object-spot-cv216`, `cv220-20b-flake` (disc `colorWrite` recorded and asserted false) and
+  `light-invalidation`. `light-invalidation` adds one floor lamp, recomputes `initialSignature`,
+  holds the bake images, and asserts halos 0 → N → 0 (stale) → N (undo).
+- **Not run here:** Playwright. This container has no WebGPU or browser run for these suites.
