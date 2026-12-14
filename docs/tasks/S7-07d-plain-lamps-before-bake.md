@@ -458,3 +458,14 @@ wording is corrected by this note.
   - The plain on/off comparison in `fixture-glow` uses canvas-only shots, taken after the sheet
     is hidden.
   - `light-invalidation` waits for the lamp product before asserting 0 over frames.
+
+### 14.2 Re-review of the fixes (2026-12-14)
+
+Independent re-review of `196bc96c..d913af78`: no correctness bugs. No stuck-closed gate in a baked,
+non-stale room (drag pauses, Escape, undo mid-drag, unmount, Canvas remount, rebake, hydrate, v1);
+the tint reorder is correct; `LampGlow` mount/unmount leaves no stale intensity; no e2e logic errors.
+Vitest bake/three/render: 158 files passed, 1 skipped; 1512 tests passed, 2 skipped. Mutations on
+the drag hold, `seq` bump, unmount release, hash-error release, bound-id clause and tint re-sync all
+fail tests. Known, by design: hovering a drag near its start point can blink the lamps. Not run: any
+Playwright spec (no WebGPU here); pixel thresholds and the light-invalidation `initialSignature`
+match need a real browser.
