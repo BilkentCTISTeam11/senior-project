@@ -7,6 +7,8 @@
  * when loaded with `texture.flipY = false`.
  */
 
+import { encodeRgbaToWebp } from './webpEncode';
+
 export const ALBEDO_RECOVERY_FLOOR = 0.08;
 export const DEFAULT_DILATION_PASSES = 4;
 
@@ -392,30 +394,9 @@ export function encodeLightmap(recovered: Pick<RecoveredIrradiance, 'irr' | 'wid
 }
 
 /**
- * Encodes `srgbRgba` pixels into a WebP `Blob`. S7-06a: `quality = 1` — Chromium writes lossless WebP (`VP8L`) at 1.0, so the
- * 8-bit range is not degraded further by block artefacts.
+ * Encodes `srgbRgba` pixels into a WebP `Blob`. S7-06a: `quality = 1` = lossless (`VP8L`), so the 8-bit range is not degraded
+ * further by block artefacts. S7-06f: canvas first, libwebp in a WASM worker where the canvas cannot write WebP (Safari).
  */
 export async function encodeLightmapToWebp(encoded: EncodedLightmap, quality = 1): Promise<Blob> {
-  const { srgbRgba, width, height } = encoded;
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(srgbRgba), width, height), 0, 0);
-      return canvas.convertToBlob({ type: 'image/webp', quality });
-    }
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('2D canvas context unavailable for WebP lightmap encoding');
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(srgbRgba), width, height), 0, 0);
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('WebP encoding returned null'))),
-      'image/webp',
-      quality,
-    );
-  });
+  return encodeRgbaToWebp(encoded.srgbRgba, encoded.width, encoded.height, quality);
 }

@@ -50,6 +50,7 @@ import { type BakeBlobs, type BakePhase } from './bake.store';
 import { collectBakeReceivers, type BakeLightmapClass, type BakeReceiverEntry } from './bakeReceivers';
 import { computeReceiverUv1, planReceiverChart, type PlannedReceiverChart, type ReceiverKind } from './receiverUv';
 import { detectClientBakeCapability } from './startClientBake';
+import { isWebpBlob, releaseWebpWorker } from './webpEncode';
 
 export const DEFAULT_BAKE_SPP = 32;
 const DENOISE_TIMEOUT_MS = 60_000;
@@ -207,25 +208,21 @@ function exposureWeights(gbuf: AtlasGBuffer, placed: readonly PlacedReceiver[]):
 /** Thrown before tracing when the browser cannot write WebP lightmaps (the API accepts WebP only). */
 export const BAKE_WEBP_UNSUPPORTED = 'BAKE_WEBP_UNSUPPORTED';
 
-async function blobHead(blob: Blob, bytes: number): Promise<Uint8Array> {
-  const part = blob.slice(0, bytes);
-  if (typeof part.arrayBuffer === 'function') return new Uint8Array(await part.arrayBuffer());
-  return new Uint8Array(await new Response(part).arrayBuffer());
-}
-
-/** True for a RIFF/WEBP container (lossy `VP8 ` or lossless `VP8L`). */
-export async function isWebpBlob(blob: Blob): Promise<boolean> {
-  if (blob.size < 12) return false;
-  const h = await blobHead(blob, 12);
-  const ascii = (o: number, n: number) => String.fromCharCode(...h.slice(o, o + n));
-  return ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP';
-}
-
 async function assertWebpEncoder(encode: typeof encodeLightmapToWebp): Promise<void> {
-  const probe: EncodedLightmap = { srgbRgba: new Uint8ClampedArray(4 * 4 * 4).fill(128), width: 4, height: 4 };
-  const blob = await encode(probe);
-  if (!(await isWebpBlob(blob))) {
-    throw Object.assign(new Error('This browser cannot encode WebP lightmaps.'), { code: BAKE_WEBP_UNSUPPORTED });
+  // Opaque grey, like a real lightmap (alpha 255).
+  const px = new Uint8ClampedArray(4 * 4 * 4).fill(128);
+  for (let i = 3; i < px.length; i += 4) px[i] = 255;
+  const probe: EncodedLightmap = { srgbRgba: px, width: 4, height: 4 };
+  // S7-06f: `encodeLightmapToWebp` already falls back to the WASM worker; this fails only when neither path works.
+  let blob: Blob | null = null;
+  let cause: unknown;
+  try {
+    blob = await encode(probe);
+  } catch (err) {
+    cause = err;
+  }
+  if (!blob || !(await isWebpBlob(blob))) {
+    throw Object.assign(new Error('This browser cannot encode WebP lightmaps.', { cause }), { code: BAKE_WEBP_UNSUPPORTED });
   }
 }
 
@@ -347,7 +344,12 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
   // S7-06a (architect S5): the upload accepts WebP only. Checked right after the capability check, before any scene is
   // built, so a browser that cannot produce WebP fails at once, not after minutes of tracing.
   const encode = deps.encodeWebp ?? encodeLightmapToWebp;
-  await assertWebpEncoder(encode);
+  try {
+    await assertWebpEncoder(encode);
+  } catch (err) {
+    releaseWebpWorker();
+    throw err;
+  }
   if (signal.aborted) throw abortErr();
 
   const fixtures = fixtureDimsOf(products);
@@ -645,5 +647,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     dayBuilt.dispose();
     for (const g of clonedGeometries) g.dispose();
     for (const ies of iesByLightId.values()) ies.texture.dispose();
+    // S7-06f: the WASM encoder's heap never shrinks; free it once the bake is done, failed or cancelled.
+    releaseWebpWorker();
   }
 }

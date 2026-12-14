@@ -374,23 +374,47 @@ export class DesignBakesService {
     };
   }
 
+  /**
+   * S7-06f: one error code per cause, so the editor can tell the user what went wrong (Safari used to upload PNG and got a
+   * message mixing format and size): `BAKE_FILE_INVALID` (empty / > 4 MB), `BAKE_FILE_UNREADABLE` (not an image),
+   * `BAKE_FILE_NOT_WEBP` (an image of another format), `BAKE_FILE_DIMENSIONS` (larger than the bake's resolution).
+   */
   private async validateWebp(buffer: Buffer, maxDim: number, field: string): Promise<void> {
     if (!buffer || buffer.length === 0 || buffer.length > MAX_BAKE_FILE_BYTES) {
       throw new BadRequestException({ code: 'BAKE_FILE_INVALID', field, message: `WebP file ${field} is empty or exceeds 4 MB.` });
     }
+    // Sniff the container before handing the bytes to libvips: only RIFF/WEBP is parsed; known PNG/JPEG get a clear
+    // "not WebP", anything else is unreadable (no SVG/TIFF/... decoding of user uploads).
+    const sniffed = sniffImageFormat(buffer);
+    if (sniffed !== 'webp') {
+      if (sniffed) {
+        throw new BadRequestException({
+          code: 'BAKE_FILE_NOT_WEBP',
+          message: `Lightmap ${field} must be WebP (received ${sniffed}).`,
+          // The exception filter keeps only `details` when it is set, so `field` lives inside it.
+          details: { field, format: sniffed },
+        });
+      }
+      throw new BadRequestException({ code: 'BAKE_FILE_UNREADABLE', field, message: `Lightmap ${field} is not a readable WebP image.` });
+    }
+    let meta: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
     try {
-      const meta = await sharp(buffer, { failOn: 'error' }).metadata();
-      if (meta.format !== 'webp') {
-        throw new Error('not webp');
-      }
-      if (!meta.width || !meta.height || meta.width > maxDim || meta.height > maxDim) {
-        throw new Error('dimensions');
-      }
+      meta = await sharp(buffer, { failOn: 'error' }).metadata();
     } catch {
+      throw new BadRequestException({ code: 'BAKE_FILE_UNREADABLE', field, message: `Lightmap ${field} is not a readable WebP image.` });
+    }
+    if (meta.format !== 'webp') {
       throw new BadRequestException({
-        code: 'BAKE_FILE_INVALID',
-        field,
-        message: `Invalid WebP lightmap for ${field} (format must be WebP and dimensions <= ${maxDim}px).`,
+        code: 'BAKE_FILE_NOT_WEBP',
+        message: `Lightmap ${field} must be WebP (received ${meta.format ?? 'unknown'}).`,
+        details: { field, format: meta.format ?? null },
+      });
+    }
+    if (!meta.width || !meta.height || meta.width > maxDim || meta.height > maxDim) {
+      throw new BadRequestException({
+        code: 'BAKE_FILE_DIMENSIONS',
+        message: `Lightmap ${field} is ${meta.width ?? 0}x${meta.height ?? 0}px; at most ${maxDim}px per side for this bake.`,
+        details: { field, width: meta.width ?? 0, height: meta.height ?? 0, maxDimension: maxDim },
       });
     }
   }
@@ -406,4 +430,13 @@ export class DesignBakesService {
       }
     }
   }
+}
+
+/** S7-06f: the image container by its magic bytes (only what a browser canvas may produce). */
+function sniffImageFormat(buf: Buffer): 'webp' | 'png' | 'jpeg' | 'gif' | null {
+  if (buf.length >= 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  if (buf.length >= 8 && buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG') return 'png';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpeg';
+  if (buf.length >= 6 && buf.toString('latin1', 0, 4) === 'GIF8') return 'gif';
+  return null;
 }

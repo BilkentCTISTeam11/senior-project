@@ -133,7 +133,15 @@ describe('S7-03 DesignBakesService', () => {
         dayShell: [{ buffer: png } as Express.Multer.File],
         nightShell: [{ buffer: png } as Express.Multer.File],
       }),
-    ).rejects.toThrow(/Invalid WebP/);
+    ).rejects.toMatchObject({ response: { code: 'BAKE_FILE_NOT_WEBP', details: { field: 'dayShell', format: 'png' } } });
+
+    // S7-06f: not an image at all
+    await expect(
+      service.upload('u1', 'd1', { designVersion: 1, sceneSignature: SIG_A, resolution: 512, itemResolution: 0, manifest: {} }, {
+        dayShell: [{ buffer: Buffer.from('definitely not an image') } as Express.Multer.File],
+        nightShell: [{ buffer: png } as Express.Multer.File],
+      }),
+    ).rejects.toMatchObject({ response: { code: 'BAKE_FILE_UNREADABLE', field: 'dayShell' } });
 
     // WebP dimensions (1024) > declared resolution (512)
     await expect(
@@ -141,7 +149,9 @@ describe('S7-03 DesignBakesService', () => {
         dayShell: [{ buffer: bigWebp } as Express.Multer.File],
         nightShell: [{ buffer: bigWebp } as Express.Multer.File],
       }),
-    ).rejects.toThrow(/Invalid WebP/);
+    ).rejects.toMatchObject({
+      response: { code: 'BAKE_FILE_DIMENSIONS', details: { field: 'dayShell', width: 1024, height: 1024, maxDimension: 512 } },
+    });
     expect(storage.put).not.toHaveBeenCalled();
   });
 
