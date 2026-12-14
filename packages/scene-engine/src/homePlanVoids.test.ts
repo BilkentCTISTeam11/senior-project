@@ -260,7 +260,7 @@ describe('the drawing and the DXF draw the void on the stair opening layer', () 
 
   it('the layer list is exactly the existing one; the void adds nothing but its two entities', () => {
     expect(upper.layers).toBe(PLAN_LAYERS);
-    expect(PLAN_LAYERS).toHaveLength(17);
+    expect(PLAN_LAYERS).toHaveLength(18); // PRO-V1-4 added A-DIMS--T- (room dimensions)
     const off = homePlanDrawing(input, 'L1', { homeName: 'Galeri', voids: [] });
     expect(upper.entities.filter((e) => e.layer !== PLAN_LAYER.stair)).toEqual(off.entities.filter((e) => e.layer !== PLAN_LAYER.stair));
     expect(onStair(off)).toEqual([]);

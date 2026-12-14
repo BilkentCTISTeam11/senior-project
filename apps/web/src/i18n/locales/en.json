@@ -9194,7 +9194,8 @@
       "titleHint": "Written in the title block, not saved.",
       "printHint": "The scale is only right when printed at 100 % / actual size; turn off \"fit to page\" when printing.",
       "pdf": "Download PDF",
-      "doesNotFit": "{{level}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available). Choose 1/100 or A3."
+      "doesNotFit": "{{level}} does not fit this paper at this scale ({{needW}} × {{needH}} mm needed, {{haveW}} × {{haveH}} mm available). Choose 1/100 or A3.",
+      "doesNotFitBlocks": "{{level}}: the plan fits, but the legend and notes do not fit on this paper. Choose a larger paper or DXF."
     },
     "areaNet": "{{area}} m² · net area from scan",
     "renameHome": "Rename home",

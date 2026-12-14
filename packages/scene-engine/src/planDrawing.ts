@@ -66,6 +66,8 @@ export const PLAN_LAYER = {
   raisedFloor: 'A-FLOR--E-',
   /** P3-4: zones of an open-plan room, dashed outline and name. */
   zone: 'A-ZONE--E-',
+  /** PRO-V1-4: interior room dimensions, written exploded (lines and a text). */
+  dimension: 'A-DIMS--T-',
 } as const;
 
 export interface PlanLayer {
@@ -93,6 +95,7 @@ export const PLAN_LAYERS: readonly PlanLayer[] = [
   { name: PLAN_LAYER.columnHatch, color: 8, lineweight: 13 },
   { name: PLAN_LAYER.raisedFloor, color: 30, lineweight: 18 },
   { name: PLAN_LAYER.zone, color: 94, lineweight: 18 },
+  { name: PLAN_LAYER.dimension, color: 7, lineweight: 13 },
 ];
 
 /** Text heights in model millimetres at 1/50: 2.5 mm plotted and 3.5 mm plotted (room names). */
@@ -100,6 +103,9 @@ export const PLAN_TEXT_HEIGHT = 125;
 export const PLAN_NAME_TEXT_HEIGHT = 175;
 /** Line pitch of the notes MTEXT as a multiple of its text height (AutoCAD's default pitch is 5/3, 1.67); used to place the block. */
 export const PLAN_NOTE_LINE_SPACING = 1.7;
+/** PRO-V1-4 D6/R4: shortest dimensioned room edge, and the dimension line's distance from the face at annotation scale 1 (mm). */
+export const PLAN_DIM_MIN_EDGE = 300;
+export const PLAN_DIM_OFFSET = 200;
 /** Longest home, level or room name written on the drawing, characters. */
 export const PLAN_NAME_MAX = 60;
 const clipName = (s: string): string => [...s].slice(0, PLAN_NAME_MAX).join('');
@@ -114,7 +120,14 @@ export type PlanEntity =
   /** Top-left anchored, one paragraph per line. */
   | { kind: 'mtext'; layer: string; at: PlanPoint; height: number; lines: string[] }
   /** `rotation` radians in this frame (y down); a negative `scale[1]` mirrors the block along its y axis. */
-  | { kind: 'insert'; layer: string; block: string; at: PlanPoint; scale: [number, number]; rotation: number };
+  | { kind: 'insert'; layer: string; block: string; at: PlanPoint; scale: [number, number]; rotation: number }
+  /**
+   * PRO-V1-4: a linear dimension of the measured points `a` and `b`. With u = (b − a)/|b − a| and n = (−u.y, u.x) in this frame (u turned
+   * by +90° in x/y numbers, which looks clockwise on the y-down page), the dimension line runs from a + offset·n to b + offset·n.
+   * Room dimensions order a, b so that n points into the room, so their `offset` is positive. `text` is drawn between the face and the
+   * dimension line, centred, readable from the bottom or the right; `height` is its text height. Parts: `dimensionGeometry`.
+   */
+  | { kind: 'dimension'; layer: string; a: PlanPoint; b: PlanPoint; offset: number; text: string; height: number };
 
 export interface PlanBlock {
   name: string;
@@ -165,6 +178,11 @@ export interface PlanDrawing {
   furniture: PlanDrawingFurniture[];
   /** PRO-V1-3: the legend rows of the drawn products, by number (numbers are over the whole home, see `furnitureNumbers`). */
   furnitureLegend: PlanFurnitureLegendRow[];
+  /** PRO-V1-4: the relative level mark and name of each shown level, as the level marks write them (also in sheet mode). */
+  levelMarks: { kot: string; name: string }[];
+  /** PRO-V1-4: the options the in-plan annotation was built with (see PlanDrawingOptions). */
+  annotationScale: 1 | 2;
+  sheet: boolean;
   report: PlanDrawingReport;
 }
 
@@ -179,6 +197,18 @@ export interface PlanDrawingOptions {
   voids?: readonly SpaceVoid[];
   /** PRO-V1-3: a home design's placed products (`GET /home-designs/:id/furniture`); each is drawn on its room's level. */
   furniture?: PlanFurnitureInput;
+  /**
+   * PRO-V1-4 D5/R3: k, the factor of every IN-PLAN annotation size (1, the default, plots 2.5/3.5 mm text at 1/50; 2 does the same at
+   * 1/100): room label heights and pitch, raised-floor and zone text, furniture numbers, door and window text and its 330 mm offset,
+   * void text, the stair label (height and offset) and arrowhead, dimension offset and text. Walls, door arcs, opening ticks and the
+   * furniture front tick are geometry and never scale. The DXF export always uses 1.
+   */
+  annotationScale?: 1 | 2;
+  /**
+   * PRO-V1-4 R1: for the paper sheet (`planSheet`). The title, the level marks, the notes MTEXT and the furniture legend are not added
+   * to `entities`; `notes`, `furnitureLegend` and `levelMarks` carry them as data for the sheet to lay out in paper space.
+   */
+  sheet?: boolean;
 }
 
 // ----- blocks -----------------------------------------------------------------------------------------------------------
@@ -275,6 +305,9 @@ const readable = (angle: number): number => {
  * (they are listed in the notes); rooms that overlap another room are drawn and listed.
  */
 export function homePlanDrawing(input: DollhouseInput, levelId: string | null, options: PlanDrawingOptions = {}): PlanDrawing {
+  const k = options.annotationScale === 2 ? 2 : 1;
+  const sheet = options.sheet === true;
+  const textHeight = PLAN_TEXT_HEIGHT * k;
   const angle = homeViewAngle(input);
   const levelInfos = planLevels(input, options.zeroLevelId);
   const levelInfo = new Map<string, PlanLevelInfo>(levelInfos.map((l) => [l.id, l]));
@@ -334,13 +367,13 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
       rooms.push({ spaceId: s.id, levelId: lvl.id, number, name: clipName(s.room.name), polygon, area: pr.area, netArea: pr.netArea, overlaps: pr.overlaps });
       if (pr.overlaps) report.overlapping.push({ spaceId: s.id, number, name: clipName(s.room.name) });
       const label: { text: string; height: number; layer: string }[] = [
-        { text: number, height: PLAN_TEXT_HEIGHT, layer: PLAN_LAYER.roomText },
-        { text: clipName(s.room.name), height: PLAN_NAME_TEXT_HEIGHT, layer: PLAN_LAYER.roomText },
-        { text: formatArea(pr.netArea), height: PLAN_TEXT_HEIGHT, layer: PLAN_LAYER.roomText },
+        { text: number, height: textHeight, layer: PLAN_LAYER.roomText },
+        { text: clipName(s.room.name), height: PLAN_NAME_TEXT_HEIGHT * k, layer: PLAN_LAYER.roomText },
+        { text: formatArea(pr.netArea), height: textHeight, layer: PLAN_LAYER.roomText },
       ];
-      if (typeof s.room.ceilingHeight === 'number' && Number.isFinite(s.room.ceilingHeight)) label.push({ text: `h=${commaNumber(s.room.ceilingHeight)}`, height: PLAN_TEXT_HEIGHT, layer: PLAN_LAYER.roomText });
+      if (typeof s.room.ceilingHeight === 'number' && Number.isFinite(s.room.ceilingHeight)) label.push({ text: `h=${commaNumber(s.room.ceilingHeight)}`, height: textHeight, layer: PLAN_LAYER.roomText });
       const spaceKot = lvl.kot + (s.elevation - floorRef);
-      if (Math.abs(spaceKot - lvl.kot) >= 0.02) label.push({ text: formatKot(spaceKot), height: PLAN_TEXT_HEIGHT, layer: PLAN_LAYER.levelMark });
+      if (Math.abs(spaceKot - lvl.kot) >= 0.02) label.push({ text: formatKot(spaceKot), height: textHeight, layer: PLAN_LAYER.levelMark });
       const gap = 1.5;
       const total = label.reduce((sum, l) => sum + l.height * gap, 0);
       const c = P(pr.labelPoint!);
@@ -354,12 +387,12 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
         const ring = raisedOutline(ra).map((p) => { const h = spaceToHome(s, 0, p); return P([h.x, h.z]); });
         entities.push({ kind: 'polyline', layer: PLAN_LAYER.raisedFloor, points: ring, closed: true, dashed: true });
         const cx = ring.reduce((sum, p) => sum + p[0], 0) / ring.length, cy = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
-        entities.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [cx, cy], height: PLAN_TEXT_HEIGHT, text: formatKot(spaceKot + ra.elevation), align: 'center' });
+        entities.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [cx, cy], height: textHeight, text: formatKot(spaceKot + ra.elevation), align: 'center' });
       }
       // Zones (P3-4): dashed outline and name on their own layer; the rest of the room is the room itself.
       for (const z of pr.zones) {
         entities.push({ kind: 'polyline', layer: PLAN_LAYER.zone, points: z.polygon.map(P), closed: true, dashed: true });
-        entities.push({ kind: 'text', layer: PLAN_LAYER.zone, at: P(z.labelPoint), height: PLAN_TEXT_HEIGHT, text: clipName(z.name), align: 'center' });
+        entities.push({ kind: 'text', layer: PLAN_LAYER.zone, at: P(z.labelPoint), height: textHeight, text: clipName(z.name), align: 'center' });
       }
     }
 
@@ -451,7 +484,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
     });
     for (const d of drawn) {
       const thickness = d.host === 'interior' ? wallOf.get(`${d.spaceId}:${d.structureId}`)?.thickness ?? 0.1 : 0.1;
-      drawOpening(d, thickness, P, D, entities);
+      drawOpening(d, thickness, P, D, entities, k);
       if (d.type === 'DOOR' && effectiveOpeningKind(d) === 'DOOR' && d.swing === 'NONE') {
         const n = numbers.get(d.spaceId) ?? '';
         const e = report.unknownSwings.find((u) => u.spaceId === d.spaceId);
@@ -460,10 +493,10 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
     }
 
     // Stairs.
-    for (const st of plan.stairs) drawStair(st, P, entities);
+    for (const st of plan.stairs) drawStair(st, P, entities, k);
 
     // Gallery voids: the outline the stair opening has, on its layer, and the word "BOŞLUK" at the ring's label point.
-    for (const v of plan.voids) drawVoid(v, P, entities);
+    for (const v of plan.voids) drawVoid(v, P, entities, k);
 
     // PRO-V1-3: the placed products of this level's drawn rooms, over everything else.
     for (const it of furnitureItems) {
@@ -473,8 +506,11 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
       if (!shape) continue;
       const f: PlanDrawingFurniture = { itemId: it.itemId, spaceId: s.id, levelId: lvl.id, number: numbers_.get(furnitureKey(it))!.number, ...shape };
       furniture.push(f);
-      entities.push(...furnitureEntities(f, PLAN_TEXT_HEIGHT));
+      entities.push(...furnitureEntities(f, textHeight));
     }
+
+    // PRO-V1-4: interior dimensions of this level's drawn rooms.
+    for (const r of rooms) if (r.levelId === lvl.id) entities.push(...roomDimensions(r.polygon, k));
   }
 
   // Items whose room is not drawn on any level of the home (an item of another level is simply on that level's sheet).
@@ -487,7 +523,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
     if (row) row.count++; else furnitureLegend.push({ number: f.number, ...entry.row, count: 1 });
   }
   furnitureLegend.sort((a, b) => a.number - b.number);
-  if (furnitureLegend.length > 0) {
+  if (furnitureLegend.length > 0 && !sheet) {
     const right = Math.max(0, ...rooms.flatMap((r) => r.polygon.map((p) => p[0])), ...furniture.flatMap((f) => f.polygon.map((p) => p[0])));
     entities.push(...furnitureLegendEntities(furnitureLegend, [right + 1000, 0], PLAN_TEXT_HEIGHT, PLAN_NAME_TEXT_HEIGHT));
   }
@@ -500,22 +536,29 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
   const notes = buildNotes(report, options, spaceById, furniture.length > 0);
   const levelName = levelId === null ? null : levelInfo.get(levelId)?.name ?? null;
   const title = [clipName(options.homeName?.trim() ?? ''), levelName === null ? null : clipName(levelName)].filter(Boolean).join(' - ') || 'Rölöve taslağı';
-  let y = -300;
-  shown.forEach((l, k) => {
-    const at: PlanPoint = [0, y - k * 450];
-    entities.push({ kind: 'insert', layer: PLAN_LAYER.levelMark, block: 'ROLOVE_LEVELMARK', at, scale: [1, 1], rotation: 0 });
-    entities.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [400, at[1] - 100], height: PLAN_NAME_TEXT_HEIGHT, text: `${formatKot(l.kot)}  ${clipName(l.name)}` });
-  });
-  y -= shown.length * 450 + 300;
-  entities.push({ kind: 'text', layer: PLAN_LAYER.note, at: [0, y], height: PLAN_NAME_TEXT_HEIGHT, text: title });
-  // The notes MTEXT is anchored at its top and grows DOWN the page (towards the plan), so the block sits above the title:
-  // its bottom edge is 300 mm over the top of the title text.
+  const levelMarks = shown.map((l) => ({ kot: formatKot(l.kot), name: clipName(l.name) }));
   const noteLines = notes.flatMap((n) => wrapText(n, 110));
-  const noteHeight = noteLines.length * PLAN_TEXT_HEIGHT * PLAN_NOTE_LINE_SPACING;
-  const noteTop = y - PLAN_NAME_TEXT_HEIGHT - 300 - noteHeight;
-  entities.push({ kind: 'mtext', layer: PLAN_LAYER.note, at: [0, noteTop], height: PLAN_TEXT_HEIGHT, lines: noteLines });
+  // Sheet mode (R1): the sheet draws the title block, level marks, notes and legend in paper space, so none of them is an entity.
+  if (!sheet) {
+    let y = -300;
+    levelMarks.forEach((l, i) => {
+      const at: PlanPoint = [0, y - i * 450];
+      entities.push({ kind: 'insert', layer: PLAN_LAYER.levelMark, block: 'ROLOVE_LEVELMARK', at, scale: [1, 1], rotation: 0 });
+      entities.push({ kind: 'text', layer: PLAN_LAYER.levelMark, at: [400, at[1] - 100], height: PLAN_NAME_TEXT_HEIGHT, text: `${l.kot}  ${l.name}` });
+    });
+    y -= shown.length * 450 + 300;
+    entities.push({ kind: 'text', layer: PLAN_LAYER.note, at: [0, y], height: PLAN_NAME_TEXT_HEIGHT, text: title });
+    // The notes MTEXT is anchored at its top and grows DOWN the page (towards the plan), so the block sits above the title:
+    // its bottom edge is 300 mm over the top of the title text.
+    const noteHeight = noteLines.length * PLAN_TEXT_HEIGHT * PLAN_NOTE_LINE_SPACING;
+    const noteTop = y - PLAN_NAME_TEXT_HEIGHT - 300 - noteHeight;
+    entities.push({ kind: 'mtext', layer: PLAN_LAYER.note, at: [0, noteTop], height: PLAN_TEXT_HEIGHT, lines: noteLines });
+  }
 
-  return { units: 'mm', title, levelId, angle, origin: [minX, minZ], layers: furniture.length > 0 ? [...PLAN_LAYERS, ...PLAN_FURNITURE_LAYERS] : PLAN_LAYERS, blocks: PLAN_BLOCKS.map((b) => ({ ...b })), entities, notes: noteLines, rooms, furniture, furnitureLegend, report };
+  return {
+    units: 'mm', title, levelId, angle, origin: [minX, minZ], layers: furniture.length > 0 ? [...PLAN_LAYERS, ...PLAN_FURNITURE_LAYERS] : PLAN_LAYERS,
+    blocks: PLAN_BLOCKS.map((b) => ({ ...b })), entities, notes: noteLines, rooms, furniture, furnitureLegend, levelMarks, annotationScale: k, sheet, report,
+  };
 }
 
 function buildNotes(report: PlanDrawingReport, options: PlanDrawingOptions, spaces: ReadonlyMap<string, { room: { name: string } }>, hasFurniture: boolean): string[] {
@@ -577,7 +620,7 @@ function pickDoors(doors: readonly PlanDoor[], input: DollhouseInput, numbers: R
 
 const cm = (m: number) => String(Math.round(m * 100));
 
-function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => PlanPoint, D: (v: Vec2) => Vec2, out: PlanEntity[]): void {
+function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => PlanPoint, D: (v: Vec2) => Vec2, out: PlanEntity[], k: 1 | 2): void {
   const kind: OpeningKind = effectiveOpeningKind(d);
   const aHome = d.a, bHome = d.b;
   const u = unit(sub(D(bHome), D(aHome))); // along the opening, plan frame
@@ -593,7 +636,7 @@ function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => PlanPoint, 
   const sideSign = (axis: number) => (dot(n, [-Math.sin(axis), Math.cos(axis)]) >= 0 ? 1 : -1);
   const isWindowLayer = d.type === 'WINDOW' || kind === 'FIXED_GLAZING' || kind === 'FOLDING_GLAZING' || kind === 'WINDOW';
   const text = d.type === 'WINDOW' ? `${cm(d.width)}/${cm(d.height)}/${cm(d.sillHeight)}` : `${cm(d.width)}/${cm(d.height)}`;
-  out.push({ kind: 'text', layer: isWindowLayer ? PLAN_LAYER.windowText : PLAN_LAYER.doorText, at: textAt(330), height: PLAN_TEXT_HEIGHT, text, rotation: readable(along), align: 'center' });
+  out.push({ kind: 'text', layer: isWindowLayer ? PLAN_LAYER.windowText : PLAN_LAYER.doorText, at: textAt(330 * k), height: PLAN_TEXT_HEIGHT * k, text, rotation: readable(along), align: 'center' });
 
   const tick = (at: PlanPoint, layer: string) => out.push({ kind: 'line', layer, a: [at[0] - n[0] * 100, at[1] - n[1] * 100], b: [at[0] + n[0] * 100, at[1] + n[1] * 100] });
   if (d.type === 'OPENING' || kind === 'PASSAGE') {
@@ -628,13 +671,59 @@ function drawOpening(d: PlanDoor, thickness: number, P: (v: Vec2) => PlanPoint, 
   out.push({ kind: 'insert', layer: PLAN_LAYER.door, block: 'ROLOVE_DOOR', at: hinge, scale: [w, (dot(toward, [-Math.sin(theta), Math.cos(theta)]) >= 0 ? 1 : -1) * w], rotation: theta });
 }
 
-/** A void of a tall room under this level: a closed solid outline (as a stair opening's) and its label, on the stair layer. */
-function drawVoid(v: PlanVoid, P: (v: Vec2) => PlanPoint, out: PlanEntity[]): void {
-  out.push({ kind: 'polyline', layer: PLAN_LAYER.stair, points: v.polygon.map(P), closed: true, dashed: false });
-  out.push({ kind: 'text', layer: PLAN_LAYER.stair, at: P(v.labelPoint), height: PLAN_TEXT_HEIGHT, text: 'BOŞLUK', align: 'center' });
+/** Even-odd point in ring (a point exactly on the outline may go either way). */
+function insideRing(pt: PlanPoint, ring: readonly PlanPoint[]): boolean {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]!, b = ring[j]!;
+    if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < ((b[0] - a[0]) * (pt[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
 }
 
-function drawStair(st: PlanStair, P: (v: Vec2) => PlanPoint, out: PlanEntity[]): void {
+/**
+ * PRO-V1-4 D6/R4/R5: the interior dimensions of one room outline (mm, y down). Each edge of at least PLAN_DIM_MIN_EDGE gets one, its
+ * points ordered so that the dimension's normal points into the room (from the ring's orientation: the interior of a ring with a
+ * positive shoelace sum lies on the left normal (−dy, dx) of every edge), offset PLAN_DIM_OFFSET·k, text in whole centimetres.
+ * An edge is skipped when the room already has a dimensioned edge parallel to it within ±2° with the same text (opposite sides of a
+ * rectangle, R5), and when the dimension line's midpoint would fall outside the room (a short jog of a narrow room). Interior faces
+ * only: no exterior or overall dimensions (the outer face is an estimate).
+ */
+export function roomDimensions(polygon: readonly PlanPoint[], k: 1 | 2 = 1): PlanEntity[] {
+  const out: PlanEntity[] = [];
+  if (polygon.length < 3) return out;
+  const ccw = signedArea(polygon as PlanPoint[]) > 0;
+  const kept: { angle: number; text: string }[] = [];
+  const PARALLEL = (2 * Math.PI) / 180;
+  for (let i = 0; i < polygon.length; i++) {
+    const p = polygon[i]!, q = polygon[(i + 1) % polygon.length]!;
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (!(L >= PLAN_DIM_MIN_EDGE)) continue;
+    // Half a centimetre rounds up even after float noise: scanned sizes are whole millimetres (1515 mm is "152"), and a turned copy of
+    // the same room must get the same texts (and so the same dedupe).
+    const text = String(Math.round(L / 10 + 1e-6));
+    const angle = ((Math.atan2(q[1] - p[1], q[0] - p[0]) % Math.PI) + Math.PI) % Math.PI;
+    const parallel = (a: number) => { const d = Math.abs(a - angle); return Math.min(d, Math.PI - d) <= PARALLEL; };
+    if (kept.some((e) => e.text === text && parallel(e.angle))) continue;
+    const [a, b] = ccw ? [p, q] : [q, p];
+    // A short jog of a narrow room (a stair hall's 33 cm return) can put the dimension line outside the room, over its neighbour:
+    // such an edge is left undimensioned (the line's midpoint must lie inside the outline).
+    const n: PlanPoint = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+    const off = PLAN_DIM_OFFSET * k;
+    if (!insideRing([(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off], polygon)) continue;
+    kept.push({ angle, text });
+    out.push({ kind: 'dimension', layer: PLAN_LAYER.dimension, a: [a[0], a[1]], b: [b[0], b[1]], offset: off, text, height: PLAN_TEXT_HEIGHT * k });
+  }
+  return out;
+}
+
+/** A void of a tall room under this level: a closed solid outline (as a stair opening's) and its label, on the stair layer. */
+function drawVoid(v: PlanVoid, P: (v: Vec2) => PlanPoint, out: PlanEntity[], k: 1 | 2): void {
+  out.push({ kind: 'polyline', layer: PLAN_LAYER.stair, points: v.polygon.map(P), closed: true, dashed: false });
+  out.push({ kind: 'text', layer: PLAN_LAYER.stair, at: P(v.labelPoint), height: PLAN_TEXT_HEIGHT * k, text: 'BOŞLUK', align: 'center' });
+}
+
+function drawStair(st: PlanStair, P: (v: Vec2) => PlanPoint, out: PlanEntity[], k: 1 | 2): void {
   const L = PLAN_LAYER.stair;
   const ring = (r: readonly Vec2[], closed: boolean, dashed: boolean) => out.push({ kind: 'polyline', layer: L, points: r.map(P), closed, dashed });
   const arrow = (pts: readonly Vec2[]) => {
@@ -644,9 +733,10 @@ function drawStair(st: PlanStair, P: (v: Vec2) => PlanPoint, out: PlanEntity[]):
     const tip = P(pts[n - 1]!), tail = P(pts[n - 2]!);
     const d = unit([tip[0] - tail[0], tip[1] - tail[1]]);
     const perp: Vec2 = [-d[1], d[0]];
-    out.push({ kind: 'polyline', layer: L, closed: false, points: [[tip[0] - d[0] * 250 + perp[0] * 100, tip[1] - d[1] * 250 + perp[1] * 100], tip, [tip[0] - d[0] * 250 - perp[0] * 100, tip[1] - d[1] * 250 - perp[1] * 100]] });
+    const [len_, wid] = [250 * k, 100 * k];
+    out.push({ kind: 'polyline', layer: L, closed: false, points: [[tip[0] - d[0] * len_ + perp[0] * wid, tip[1] - d[1] * len_ + perp[1] * wid], tip, [tip[0] - d[0] * len_ - perp[0] * wid, tip[1] - d[1] * len_ - perp[1] * wid]] });
   };
-  const label = (at: Vec2, text: string) => { const p = P(at); out.push({ kind: 'text', layer: L, at: [p[0] + 150, p[1]], height: PLAN_TEXT_HEIGHT, text }); };
+  const label = (at: Vec2, text: string) => { const p = P(at); out.push({ kind: 'text', layer: L, at: [p[0] + 150 * k, p[1]], height: PLAN_TEXT_HEIGHT * k, text }); };
   if (st.role === 'up') {
     ring(st.footprint, true, false);
     for (const t of st.treadLines) out.push({ kind: 'line', layer: L, a: P(t.a), b: P(t.b), dashed: t.dashed });

@@ -7,12 +7,21 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PLAN_EXPORT_NOTICE } from '@keyif/scene-engine';
 import { ApiError } from '../api/client';
 import type * as HomesApi from './homes.api';
+import type * as ApiClient from '../api/client';
 import type { HomeDetail } from './homes.api';
 import { AreaTableCard } from './AreaTableCard';
 import { PlanExportDialog } from './PlanExportDialog';
 import { PLAN_ACK_KEY, resetPlanExportAck } from './planExport';
 
-const state = vi.hoisted(() => ({ update: undefined as unknown }));
+const state = vi.hoisted(() => ({ update: undefined as unknown, pdf: undefined as unknown, api: undefined as unknown }));
+vi.mock('./planPdf', () => ({
+  loadPlanFont: async () => new Uint8Array([1]),
+  planSheetsToPdf: (...args: unknown[]) => (state.pdf as (...a: unknown[]) => unknown)(...args),
+}));
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiClient>()),
+  api: (path: string) => (state.api as (p: string) => unknown)(path),
+}));
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key, i18n: {} }),
@@ -49,6 +58,13 @@ beforeEach(() => {
   window.localStorage.clear();
   resetPlanExportAck();
   state.update = vi.fn().mockResolvedValue({});
+  state.pdf = vi.fn().mockResolvedValue(new Uint8Array([37, 80, 68, 70]));
+  state.api = vi.fn(async (path: string) => {
+    if (path === '/users/me/professional') return { profile: { officeName: 'Atölye Ece' } };
+    if (path === '/projects/p1') return { id: 'p1', name: 'Kadıköy dairesi', client: { id: 'c1', name: 'Ayşe Yılmaz' } };
+    if (path === '/users/me') return { name: 'Ece Kaya' };
+    throw new Error(`unexpected ${path}`);
+  });
   URL.createObjectURL = vi.fn((b: Blob) => { blobs.push(b); return `blob:${blobs.length - 1}`; });
   URL.revokeObjectURL = vi.fn();
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -351,5 +367,53 @@ it('with furniture: a failed load downloads nothing and shows the error', async 
   await vi.waitFor(() => expect(element.querySelector('[role="alert"]')).not.toBeNull());
   expect(load).toHaveBeenCalledTimes(1);
   expect(downloads).toHaveLength(0);
+  done();
+});
+
+const formatSelect = (el: Element) => [...el.querySelectorAll('select')].find((s) => s.querySelector('option[value="pdf"]'))!;
+const selectWith = (el: Element, value: string) => [...el.querySelectorAll('select')].find((s) => s.querySelector(`option[value="${value}"]`))!;
+type SheetText = { kind: string; text?: string };
+
+it('PDF: one rölöve page per level at A3 1/50, the title block prefilled from the project, the profile and the home, then downloaded', async () => {
+  window.localStorage.setItem(PLAN_ACK_KEY, '1');
+  resetPlanExportAck();
+  const { element, done } = await dialog(home({ project: { id: 'p1', name: 'Kadıköy dairesi' } } as Partial<HomeDetail>));
+  expect(element.textContent).not.toContain('homes.export.paper');
+  await setSelect(formatSelect(element), 'pdf');
+  expect(element.textContent).toContain('homes.export.printHint');
+  expect(selectWith(element, 'furniture')).toBeUndefined(); // no sheet choice without a design
+  await vi.waitFor(() => {
+    const values = [...element.querySelectorAll<HTMLInputElement>('input[maxlength="60"]')].map((i) => i.value);
+    expect(values).toEqual(['Çalışma Evi', 'Ayşe Yılmaz', 'Atölye Ece', '0']);
+  });
+  const revision = [...element.querySelectorAll<HTMLInputElement>('input[maxlength="60"]')][3]!;
+  await typeInto(revision, 'B');
+  await click(button(element, 'homes.export.pdf'));
+  await vi.waitFor(() => expect(downloads).toHaveLength(1));
+  expect(downloads[0]).toMatchObject({ name: 'calisma-evi-rolove-pafta.pdf', type: 'application/pdf' });
+  const [sheets, , meta] = (state.pdf as ReturnType<typeof vi.fn>).mock.calls[0]! as [{ width: number; height: number; items: SheetText[] }[], unknown, { title: string }];
+  expect(sheets).toHaveLength(2);
+  expect([sheets[0]!.width, sheets[0]!.height]).toEqual([420, 297]);
+  const texts = sheets[0]!.items.flatMap((i) => (i.kind === 'text' ? [i.text] : []));
+  expect(texts).toEqual(expect.arrayContaining(['Çalışma Evi', 'Ayşe Yılmaz', 'Atölye Ece', 'B', 'Rölöve planı – Zemin kat', '1/50', '1/2']));
+  expect(meta.title).toBe('Çalışma Evi – Rölöve planı');
+  done();
+});
+
+it('PDF: a level that does not fit the paper at the scale is refused with the sizes, nothing is written or downloaded', async () => {
+  window.localStorage.setItem(PLAN_ACK_KEY, '1');
+  resetPlanExportAck();
+  const long = home();
+  (long.spaces[0] as unknown as { room: { floorPolygon: [number, number][] } }).room.floorPolygon = [[0, 0], [30, 0], [30, 3], [0, 3]];
+  const { element, done } = await dialog(long);
+  await setSelect(formatSelect(element), 'pdf');
+  await setSelect(selectWith(element, 'A4'), 'A4');
+  await click(button(element, 'homes.export.pdf'));
+  await vi.waitFor(() => expect(element.textContent).toContain('homes.export.doesNotFit'));
+  expect(state.pdf).not.toHaveBeenCalled();
+  expect(downloads).toHaveLength(0);
+  // A choice that changes the layout clears the message.
+  await setSelect(selectWith(element, '100'), '100');
+  expect(element.textContent).not.toContain('homes.export.doesNotFit');
   done();
 });

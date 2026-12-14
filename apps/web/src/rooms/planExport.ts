@@ -130,7 +130,7 @@ export interface SheetRequest {
 
 export type SheetBuild =
   | { ok: true; sheets: PlanSheet[]; name: string; title: string }
-  | { ok: false; level: string; need: { w: number; h: number }; have: { w: number; h: number } };
+  | { ok: false; level: string; part: 'plan' | 'blocks'; need: { w: number; h: number }; have: { w: number; h: number } };
 
 /** dd.mm.yyyy in local time (the title block's date). */
 export const sheetDate = (d: Date): string =>
@@ -175,7 +175,7 @@ export function buildPlanSheets(
         pageCount: levels.length,
       },
     });
-    if (!result.ok) return { ok: false, level: level.name, need: result.need, have: result.have };
+    if (!result.ok) return { ok: false, level: level.name, part: result.part, need: result.need, have: result.have };
     sheets.push(result.sheet);
   }
   const suffix = request.kind === 'furniture' ? '-mobilya-pafta.pdf' : '-rolove-pafta.pdf';

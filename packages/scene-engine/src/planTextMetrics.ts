@@ -7,6 +7,12 @@ import { PLAN_FONT_CAP_HEIGHT, PLAN_FONT_UNITS_PER_EM, PLAN_FONT_WIDTH_RANGES } 
  * Kerning is ignored (it only narrows). A character without a width in the table counts as a full em.
  */
 
+/**
+ * PRO-V1-4 R9: cap height / units per em of the plan font (1409 / 2048 ≈ 0.688). A plan text height is a cap height; renderers that size
+ * text by the em (SVG `font-size`, a PDF font size) use `height / PLAN_FONT_CAP_RATIO`. One constant for the SVG and the PDF writer.
+ */
+export const PLAN_FONT_CAP_RATIO = PLAN_FONT_CAP_HEIGHT / PLAN_FONT_UNITS_PER_EM;
+
 const widths = new Map<number, number>();
 for (const [start, list] of PLAN_FONT_WIDTH_RANGES) list.forEach((w, i) => { if (w >= 0) widths.set(start + i, w); });
 

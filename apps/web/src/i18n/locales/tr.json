@@ -9186,7 +9186,8 @@
       "titleHint": "Antete yazılır, kaydedilmez.",
       "printHint": "Ölçek yalnızca %100 / gerçek boyut baskıda doğrudur; yazdırırken \"sayfaya sığdır\"ı kapatın.",
       "pdf": "PDF indir",
-      "doesNotFit": "{{level}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var). 1/100 ya da A3 seçin."
+      "doesNotFit": "{{level}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var). 1/100 ya da A3 seçin.",
+      "doesNotFitBlocks": "{{level}}: plan sığıyor ama lejant ve notlar bu kâğıda sığmıyor. Daha büyük kâğıt ya da DXF seçin."
     },
     "areaNet": "{{area}} m² · taramadan net alan",
     "renameHome": "Evi yeniden adlandır",

@@ -1,4 +1,5 @@
 import { PLAN_FONT_CAP_RATIO, type PlanSheet } from '@keyif/scene-engine';
+import type { RGB } from 'pdf-lib';
 import fontUrl from '../assets/fonts/LiberationSans-Regular.ttf?url';
 
 /**
@@ -73,7 +74,7 @@ export async function planSheetsToPdf(sheets: readonly PlanSheet[], fontBytes: U
 }
 
 /** `#rrggbb` → pdf-lib colour. */
-function hexColor(hex: string, rgb: (r: number, g: number, b: number) => ReturnType<typeof import('pdf-lib').rgb>) {
+function hexColor(hex: string, rgb: (r: number, g: number, b: number) => RGB): RGB {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
   if (!m) return rgb(0, 0, 0);
   return rgb(parseInt(m[1]!, 16) / 255, parseInt(m[2]!, 16) / 255, parseInt(m[3]!, 16) / 255);

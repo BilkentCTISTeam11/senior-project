@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { PDFDocument, PDFName, PDFRawStream, PDFArray, PDFRef } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFName, type PDFRawStream, type PDFRef } from 'pdf-lib';
 import type { PlanSheet } from '@keyif/scene-engine';
 import { planSheetsToPdf, PT_PER_MM } from './planPdf';
 
@@ -24,6 +24,11 @@ const sheet: PlanSheet = {
   ],
 };
 
+/** The PDF re-saved without object streams, so its dictionaries can be searched as text. */
+async function plain(bytes: Uint8Array): Promise<string> {
+  return Buffer.from(await (await PDFDocument.load(bytes)).save({ useObjectStreams: false })).toString('latin1');
+}
+
 /** The decoded content stream(s) of a page. */
 function pageContent(doc: PDFDocument, index: number): string {
   const node = doc.getPages()[index]!.node;
@@ -43,6 +48,7 @@ describe('planSheetsToPdf', () => {
   it('writes one A3 page per sheet at the paper size, vector only, with print scaling off', async () => {
     const bytes = await planSheetsToPdf([sheet, sheet], font, { title: 'Ev – rölöve', date });
     const doc = await PDFDocument.load(bytes);
+    const raw = await plain(bytes);
     expect(doc.getPageCount()).toBe(2);
     const { width, height } = doc.getPages()[0]!.getSize();
     expect(width).toBeCloseTo(420 * PT_PER_MM, 2);
@@ -51,8 +57,8 @@ describe('planSheetsToPdf', () => {
     expect(height).toBeCloseTo(841.89, 1);
     expect(doc.getTitle()).toBe('Ev – rölöve');
     // No image XObjects: nothing is rasterised.
-    expect(Buffer.from(bytes).toString('latin1')).not.toMatch(/\/Subtype\s*\/Image/);
-    expect(Buffer.from(bytes).toString('latin1')).toMatch(/\/PrintScaling\s*\/None/);
+    expect(raw).not.toMatch(/\/Subtype\s*\/Image/);
+    expect(raw).toMatch(/\/PrintScaling\s*\/None/);
   });
 
   it('sets every stroke width and dash in millimetres after the mm scale (never the 1-unit default)', async () => {
@@ -67,7 +73,7 @@ describe('planSheetsToPdf', () => {
 
   it('embeds a font subset that carries the Turkish letters and survives a missing glyph', async () => {
     const bytes = await planSheetsToPdf([sheet], font, { title: 't', date });
-    const raw = Buffer.from(bytes).toString('latin1');
+    const raw = await plain(bytes);
     expect(raw).toMatch(/\/FontFile2/);
     expect(raw).toMatch(/\/ToUnicode/);
     expect(raw).toMatch(/LiberationSans/);

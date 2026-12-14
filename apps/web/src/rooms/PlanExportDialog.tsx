@@ -65,7 +65,7 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
   const [paper, setPaper] = useState<SheetPaper>('A3');
   const [scale, setScale] = useState<SheetScale>(50);
   const [edited, setEdited] = useState<Partial<Record<TitleField, string>>>({});
-  const [notFit, setNotFit] = useState<{ level: string; need: { w: number; h: number }; have: { w: number; h: number } } | null>(null);
+  const [notFit, setNotFit] = useState<{ level: string; part: 'plan' | 'blocks'; need: { w: number; h: number }; have: { w: number; h: number } } | null>(null);
   const pdf = format === 'pdf';
   // Title-block prefills, fetched only once the PDF is chosen: the linked project's client, the office name or the user's name.
   const me = useMe(pdf);
@@ -181,13 +181,6 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
         {loadFurniture && <p className="mt-1 text-sm text-ink-500">{t('homeDesigns.furniturePlan.hint')}</p>}
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">{t('homes.export.format')}</span>
-            <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={format} onChange={(event) => { setFormat(event.target.value as 'dxf' | 'pdf'); setNotFit(null); }}>
-              <option value="dxf">{t('homes.export.formatDxf')}</option>
-              <option value="pdf">{t('homes.export.formatPdf')}</option>
-            </select>
-          </label>
-          <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('homes.export.levels')}</span>
             <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={choice} onChange={(event) => setChoice(event.target.value)}>
               <option value="all">{t('homes.export.allLevels')}</option>
@@ -208,6 +201,13 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
             onChange={(event) => setThickness(event.target.value)}
             error={error === 'thickness' ? t('homes.export.outerWallInvalid', { min: OUTER_WALL_MIN_M * 100, max: OUTER_WALL_MAX_M * 100 }) : undefined}
           />
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{t('homes.export.format')}</span>
+            <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={format} onChange={(event) => { setFormat(event.target.value as 'dxf' | 'pdf'); setNotFit(null); }}>
+              <option value="dxf">{t('homes.export.formatDxf')}</option>
+              <option value="pdf">{t('homes.export.formatPdf')}</option>
+            </select>
+          </label>
           {pdf && (
             <>
               {loadFurniture && (
@@ -252,7 +252,7 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
         </div>
         {notFit && (
           <Alert tone="danger" className="mt-3">
-            {t('homes.export.doesNotFit', {
+            {notFit.part === 'blocks' ? t('homes.export.doesNotFitBlocks', { level: notFit.level }) : t('homes.export.doesNotFit', {
               level: notFit.level,
               needW: Math.ceil(notFit.need.w), needH: Math.ceil(notFit.need.h),
               haveW: Math.floor(notFit.have.w), haveH: Math.floor(notFit.have.h),
