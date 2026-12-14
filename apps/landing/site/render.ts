@@ -47,7 +47,7 @@ function notFoundPage(): string {
     `<title>Sayfa bulunamadı / Page not found</title>\n<meta name="robots" content="noindex, nofollow">\n` +
     `<link rel="icon" href="/brand/renoda-icon.svg" type="image/svg+xml">\n<link rel="stylesheet" href="/_src/styles/site.css">\n</head>\n` +
     `<body class="theme-home">\n<main id="main" class="notfound wrap">\n` +
-    `<img src="/brand/renoda-wordmark.svg" alt="Renoda" width="121" height="30">\n` +
+    `<img src="/brand/renoda-wordmark.svg" alt="Renoda" width="105" height="30">\n` +
     `<h1 class="h2">Sayfa bulunamadı</h1>\n<p lang="en">Page not found</p>\n` +
     `<p><a href="/">Ana sayfa</a> · <a href="/en/" lang="en" hreflang="en">Home</a></p>\n</main>\n</body>\n</html>\n`
   );
