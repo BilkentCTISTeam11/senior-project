@@ -38,49 +38,81 @@ release (the team's private drive, not the repository).
 
 ## 2. Record for the first target
 
-Filled in from the repository on 14 December 2026. The rows marked **owner** need the server or a decision and are not
-known from the code.
+Filled in on 14 December 2026 from the repository and the owner's inventory runs on the server. The items marked
+**owner** are decisions that only the owner can make.
 
 ### Reviewed commit and current `main`
 
 | | Commit | Migrations in the repo |
 | --- | --- | --- |
 | Reviewed | `3f097e3b` (PR #236, v1-5 client presentation) | 150 |
-| `main` now | `a49db5f3` (PR #238, v1-6 bulk quote request) | 151 |
+| `main` on 14 December, evening | `dc06827f` (PR #240) | 151 |
 
-Between them (first parent): PR #238 only, which adds one migration,
-`20261214150000_pro_v1_6_quote_requests` (with its rollback script in `apps/api/prisma/rollbacks/`), the quote request
-API, its web screens and the regenerated OpenAPI client.
+Between them (first parent): PR #238 (v1-6 bulk quote request), #241 (AGENTS.md), #239 (this inventory script and
+page) and #240 (small UI fixes). Only #238 adds a migration, `20261214150000_pro_v1_6_quote_requests` (with its
+rollback script in `apps/api/prisma/rollbacks/`).
 
-Re-test of that gap before merge: mirror CI run 49317575831, all four jobs green (job selection; lint, typecheck and
-unit tests; API integration tests on the live stack, which include the migration chain from empty and from the base;
-mobile bundle), and a smoke test of the quote request flow on the PR branch in a container, 25 of 25 checks passing.
-Not run for it: the web Playwright suite (not part of CI; 101 of its DB-backed tests already fail on `main`, a known
-leftover).
+Re-test of the gap:
 
-### What renoda.app runs — owner
-
-The project notes say the last deploy was PR #233 at `e8e13731f`, on 14 December, with `BAKE_UPLOADS_ENABLED=true` and
-`LIGHT_PROFILES_ENABLED=true`. **That is unverified.** If it is right, the live system is **older** than the reviewed
-commit: it lacks PRs #231 (v1-3 furniture plan), #234, #235 (v1-4 PDF sheet), #236 (v1-5) and, against `main`, #238,
-and two migrations (`20261214120000_pro_v1_5_presentations`, `20261214150000_pro_v1_6_quote_requests`). The review's
-findings about those features then describe code that is not live yet.
-
-To close this, run section 1 on the server and attach the output here:
-
-- [ ] Running api revision and image ids (owner)
-- [ ] Migration state: applied count, no failed or pending rows (owner)
-- [ ] Settings as deployed (owner)
-- [ ] Target commit for the invite-only demo chosen: the commit that will be deployed next (owner)
-- [ ] If the target is newer than `3f097e3b`: the gap above re-tested, or a new review of the gap (owner)
-
-### Owner and rollback — owner
-
-| Role | Person |
+| PR | Evidence |
 | --- | --- |
-| Release owner (decides what is deployed) | _to be named_ |
-| Allowed to roll back | _to be named_ |
+| #238 | Mirror CI run 49317575831, all four jobs green (job selection; lint, typecheck and unit tests; API integration tests on the live stack, including the migration chain from empty and from the base; mobile bundle), and a smoke test of the quote request flow on the PR branch in a container, 25 of 25 checks passing |
+| #241 | Documentation only |
+| #239 | Smoke test of the script on the PR branch with the real compose files and Postgres 16 (three scenarios). Mirror CI on its first fix: three jobs green, the new test step failed and was fixed; the last commit, which changed only the two shell files, had no CI run (Actions minutes used up) and its test step passed locally in a shallow clone |
+| #240 | Not recorded on this page; see the PR |
+
+Not run for any of them: the web Playwright suite (not part of CI; 101 of its DB-backed tests already fail on `main`, a
+known leftover).
+
+### What renoda.app runs
+
+**Before the deploy of 14 December, evening** (inventory taken 2026-12-14 20:38 UTC on the ai-server by the owner,
+exit with "None found"):
+
+- Checkout and every built image on `3f097e3b`, the reviewed commit; no locally changed tracked files. The review's
+  findings therefore describe the system that was live.
+- Services: api, worker, web, blender, postgres, backup, valkey and cloudflared all running; api and postgres healthy.
+- Migrations: 150 applied, 150 in the running api image; last `20261214120000_pro_v1_5_presentations`; none failed,
+  rolled back, pending or unknown.
+- App versions: 0.1.0 for api, web, worker, mobile and landing.
+
+Settings checked by hand at the same time:
+
+| Setting | Result |
+| --- | --- |
+| `AI_SEATING_GROUPS` | Has a trailing space in the env file; the api and backup containers read `true`, so it works as intended |
+| `S3_BUCKET` | `renoda-demo`, the bucket documented as live |
+| `VITE_MAPTILER_KEY`, `MAPTILER_API_KEY` | Empty: the map falls back to OpenFreeMap and address search is off. Acceptable for the invite-only demo |
+| Postgres tools | The postgres and backup containers both run PostgreSQL 16.15 (`psql` and `pg_dump`), so backups match the server |
+| `STEP_UP` | `log`: step-up checks were only logged. Set to `enforce` with the evening deploy (see below) |
+
+**After the deploy of 14 December, evening** (inventory taken 2026-12-14 20:49 UTC on the ai-server by the owner,
+exit with "None found"):
+
+- Checkout and every built image on `dc06827f`, `main` at that time; no locally changed tracked files. The gap from
+  the reviewed commit is the four PRs in the table above.
+- Services: all 8 running; api, worker, web and blender restarted at 20:48 UTC; api and postgres healthy.
+- Migrations: 151 applied, 151 in the running api image; last `20261214150000_pro_v1_6_quote_requests`; none failed,
+  rolled back, pending or unknown.
+- `STEP_UP` is now `enforce`. The other settings above are unchanged.
+
+### Target and owner — owner
+
+| Item | Value |
+| --- | --- |
+| Target commit for the invite-only demo | _To be decided by the owner._ Recommendation: the `main` commit once the P0 items of the launch review are closed |
+| Release owner (decides what is deployed) | Ulaş |
+| Allowed to roll back | Ulaş |
 | Rollback method | `infra/deploy.sh <previous tag or commit>`; the last three image builds are kept. Migrations only move forward: across a migration, roll back the schema with its script in `apps/api/prisma/rollbacks/` or restore the backup taken before the deploy ([deploy-ai-server.md](deploy-ai-server.md), Rollback). |
+
+Both roles sit with one person, so a release or rollback cannot happen while Ulaş is unavailable. Naming a second
+person who can roll back would remove that single point of failure.
+
+If the target is newer than the commit in the review, the gap table above is the re-test evidence; a row with no
+evidence (#240 here) needs it before the target is signed off.
+
+Note on running the script: it finds `infra/.env.production` from its own location, so it must run from the
+deployment checkout (`infra/release-inventory.sh` in `/srv/renoda/app`), not from a copy in `/tmp`.
 
 ## 3. For every later release
 
