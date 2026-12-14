@@ -5,6 +5,7 @@ import { type Prisma, ProjectStatus } from '../generated/prisma/client';
 import { LIVE_SPACE } from '../homes/homes.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashToken, newToken } from '../sharing/sharing.views';
+import { PresentationViews } from './presentation.views';
 import type {
   ClientInputDto,
   ClientResponse,
@@ -116,6 +117,7 @@ export class ProjectsService {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     private readonly config: AppConfigService,
+    private readonly presentations: PresentationViews,
   ) {}
 
   // ───────────────────────── clients ─────────────────────────
@@ -183,6 +185,7 @@ export class ProjectsService {
         _count: { select: { homes: { where: { home: LIVE_HOME } } } },
       },
     });
+    const unseen = await this.presentations.unseenProjectIds(userId);
     return rows.map((p) => ({
       id: p.id,
       name: p.name,
@@ -190,6 +193,7 @@ export class ProjectsService {
       note: p.note,
       client: clientView(p.client),
       homeCount: p._count.homes,
+      presentationUnseen: unseen.has(p.id),
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
     }));
@@ -210,6 +214,7 @@ export class ProjectsService {
     });
     if (!p) throw notFound('Project');
     const homes = p.homes.map((link) => homeView(link.home, link.createdAt));
+    const unseen = await this.presentations.unseenProjectIds(userId, id);
     return {
       id: p.id,
       name: p.name,
@@ -217,6 +222,7 @@ export class ProjectsService {
       note: p.note,
       client: clientView(p.client),
       homeCount: homes.length,
+      presentationUnseen: unseen.has(id),
       homes,
       createdAt: p.createdAt.toISOString(),
       updatedAt: p.updatedAt.toISOString(),
@@ -261,10 +267,11 @@ export class ProjectsService {
     });
   }
 
-  /** A10: the project, its home links and share links; homes and designs are not touched. */
+  /** A10: the project, its home links and share links; homes and designs are not touched. PRO-V1-5 D10: presentations cascade, their files go best effort. */
   async remove(userId: string, id: string): Promise<void> {
     const { count } = await this.prisma.project.deleteMany({ where: { id, userId } });
     if (count === 0) throw notFound('Project');
+    await this.presentations.deleteFiles(userId, id);
   }
 
   /** A3: link one of my live homes; idempotent for the same project, 409 when it is in another project. */
@@ -380,21 +387,30 @@ export class ProjectsService {
     await this.prisma.projectShare.updateMany({ where: { id: shareId, revokedAt: null }, data: { revokedAt: new Date() } });
   }
 
-  /** The client's read-only view (A9): no ids, no client contact data. Invalid, revoked or expired → 404. */
-  async publicShare(token: string): Promise<PublicProjectResponse> {
+  /**
+   * A live link: valid format, not revoked, not expired, owner not deleted. Invalid, revoked or expired → 404 alike. PRO-V1-5: the
+   * client's answers go through the same check.
+   */
+  async resolveShare(token: string): Promise<{ shareId: string; projectId: string; userId: string; designerName: string }> {
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw notFound('Share'); // the format of `newToken` (sharing.views)
     const now = new Date();
     const share = await this.prisma.projectShare.findFirst({
       where: { tokenHash: hashToken(token), revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-      select: { project: { select: { id: true, userId: true, user: { select: { name: true, deletedAt: true } } } } },
+      select: { id: true, project: { select: { id: true, userId: true, user: { select: { name: true, deletedAt: true } } } } },
     });
     // A deleted account's links die with it (the content step deletes them; this guards the window before it runs).
     if (!share || share.project.user.deletedAt) throw notFound('Share');
-    const detail = await this.get(share.project.userId, share.project.id);
+    return { shareId: share.id, projectId: share.project.id, userId: share.project.userId, designerName: share.project.user.name };
+  }
+
+  /** The client's read-only view (A9): no ids, no client contact data. PRO-V1-5 D6: with the latest presentation. */
+  async publicShare(token: string): Promise<PublicProjectResponse> {
+    const share = await this.resolveShare(token);
+    const detail = await this.get(share.userId, share.projectId);
     return {
       name: detail.name,
       status: detail.status,
-      designerName: share.project.user.name,
+      designerName: share.designerName,
       updatedAt: detail.updatedAt,
       homes: detail.homes.map((h) => ({
         name: h.name,
@@ -402,6 +418,7 @@ export class ProjectsService {
         designSets: h.designSets.map((s) => ({ name: s.name, memberCount: s.memberCount, thumbnailUrl: s.thumbnailUrl })),
         designs: h.designs.map((d) => ({ name: d.name, roomName: d.roomName, thumbnailUrl: d.thumbnailUrl })),
       })),
+      presentation: await this.presentations.publicLatest(share.projectId),
     };
   }
 
@@ -409,8 +426,14 @@ export class ProjectsService {
 
   /** A5: client records and projects are hard-deleted in the content step (the User cascade only fires at the hard delete). */
   async purgeForAccount(tx: Tx, userId: string): Promise<void> {
+    // PRO-V1-5: presentations and their answers cascade with the projects; their files go through `purgePresentationFiles`.
     await tx.projectShare.deleteMany({ where: { OR: [{ createdById: userId }, { project: { userId } }] } });
     await tx.project.deleteMany({ where: { userId } }); // cascades project_homes
     await tx.client.deleteMany({ where: { userId } });
+  }
+
+  /** PRO-V1-5 D10: the account's stored presentation files (outside any transaction: it talks to storage). */
+  purgePresentationFiles(userId: string): Promise<'done' | 'pending'> {
+    return this.presentations.deleteFiles(userId);
   }
 }

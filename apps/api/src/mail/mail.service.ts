@@ -306,6 +306,44 @@ export class MailService {
   }
 
   /**
+   * PRO-V1-5 D8: the client answered a presentation. Names the project and the counts only, never the client's words (they stay
+   * in the app). The caller throttles it (one per version per 30 minutes).
+   */
+  async sendPresentationResponses(
+    to: string,
+    name: string,
+    p: { projectId: string; projectName: string; version: number; approved: number; changesRequested: number; comments: number; locale: string },
+  ): Promise<void> {
+    const en = p.locale === 'en';
+    const url = `${this.base('web')}/projects/${p.projectId}`;
+    await this.deliver(
+      'presentation-responses',
+      en
+        ? this.compose(
+            to,
+            `Renoda — your client answered "${p.projectName}"`,
+            {
+              name,
+              paragraphs: [
+                `Your client answered version ${p.version} of the presentation for “${p.projectName}”.`,
+                `So far: ${p.approved} approved, ${p.changesRequested} change requests, ${p.comments} comments.`,
+              ],
+              action: { label: 'Open the project', url },
+            },
+            'en',
+          )
+        : this.compose(to, `Renoda — müşterin “${p.projectName}” sunumuna yanıt verdi`, {
+            name,
+            paragraphs: [
+              `Müşterin “${p.projectName}” projesinin ${p.version}. sürüm sunumuna yanıt verdi.`,
+              `Şu ana kadar: ${p.approved} onay, ${p.changesRequested} değişiklik isteği, ${p.comments} yorum.`,
+            ],
+            action: { label: 'Projeyi aç', url },
+          }),
+    );
+  }
+
+  /**
    * M9-3D: the farewell mail to the address of an account that is being deleted (sent before the address is anonymised). Outside
    * production it only goes to the local sink (Mailpit) or nowhere (noop): a developer's database must never mail real addresses.
    */

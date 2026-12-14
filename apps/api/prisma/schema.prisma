@@ -106,6 +106,8 @@ model User {
   clients               Client[]
   projects              Project[]
   projectShares         ProjectShare[]
+  /// PRO-V1-5: the presentations this user published.
+  projectPresentations  ProjectPresentation[]
 
   @@map("users")
 }
@@ -2526,8 +2528,9 @@ model Project {
   user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// NO ACTION (checked at the end of the statement): a client in use cannot be deleted, while the account cascade deletes both.
   client Client?        @relation(fields: [clientId, userId], references: [id, userId], onDelete: NoAction)
-  homes  ProjectHome[]
-  shares ProjectShare[]
+  homes         ProjectHome[]
+  shares        ProjectShare[]
+  presentations ProjectPresentation[]
 
   @@index([userId, updatedAt])
   @@index([clientId])
@@ -2559,12 +2562,68 @@ model ProjectShare {
   expiresAt   DateTime? @map("expires_at")
   revokedAt   DateTime? @map("revoked_at")
 
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy User    @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User                   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  responses PresentationResponse[]
 
   @@index([projectId])
   @@index([createdById])
   @@map("project_shares")
+}
+
+/// PRO-V1-5: the kind of a client's answer on one presentation item.
+enum PresentationResponseKind {
+  APPROVED
+  CHANGES_REQUESTED
+  COMMENT
+}
+
+/// PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): an immutable published presentation of a project (D1). The snapshot
+/// (`PresentationSnapshotV1`) holds the rooms, items and prices at publish time and the stored render and plan files; it never changes.
+model ProjectPresentation {
+  id             String    @id @default(uuid(7))
+  projectId      String    @map("project_id")
+  /// 1, 2, … per project (unique with the project).
+  version        Int
+  /// The design set it was built from; no foreign key: the snapshot is self-contained and the set may be deleted later.
+  homeDesignId   String    @map("home_design_id")
+  title          String
+  note           String?
+  snapshot       Json
+  createdById    String    @map("created_by_id")
+  publishedAt    DateTime  @default(now()) @map("published_at")
+  /// D8: the newest client response, the designer's last look, and the last e-mail sent about this version.
+  lastResponseAt DateTime? @map("last_response_at")
+  designerSeenAt DateTime? @map("designer_seen_at")
+  notifiedAt     DateTime? @map("notified_at")
+
+  project   Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User                   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  responses PresentationResponse[]
+
+  @@unique([projectId, version])
+  @@index([createdById])
+  @@map("project_presentations")
+}
+
+/// PRO-V1-5 (D7): one append-only answer of the client on one item of one presentation version.
+model PresentationResponse {
+  id             String                   @id @default(uuid(7))
+  presentationId String                   @map("presentation_id")
+  /// The link it came through; null once that link row is gone.
+  shareId        String?                  @map("share_id")
+  itemKey        String                   @map("item_key")
+  kind           PresentationResponseKind
+  body           String?
+  authorName     String?                  @map("author_name")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+
+  presentation ProjectPresentation @relation(fields: [presentationId], references: [id], onDelete: Cascade)
+  share        ProjectShare?       @relation(fields: [shareId], references: [id], onDelete: SetNull)
+
+  @@index([presentationId, itemKey, createdAt])
+  @@index([shareId])
+  @@map("presentation_responses")
 }
 
 // ───────────────────────────── Buildings (P3-8a) ─────────────────────────────

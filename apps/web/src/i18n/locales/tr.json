@@ -11138,6 +11138,67 @@
       "rooms_other": "{{count}} oda",
       "readOnly": "Bu sayfa salt okunurdur.",
       "gone": "Bu link geçersiz, süresi dolmuş ya da iptal edilmiş."
+    },
+    "presentation": {
+      "title": "Sunum",
+      "hint": "Seçtiğin tasarım setinin donmuş bir sürümünü müşterinin linkinde yayınla: renderlar, mobilya planı, oda oda ürün ve maliyet listesi. Müşteri her ürünü onaylayabilir, değişiklik isteyebilir ya da yorum yazabilir.",
+      "noSets": "Sunum için bu projeye bağlı bir evde tasarım seti olmalı.",
+      "set": "Tasarım seti",
+      "titleLabel": "Sunum başlığı",
+      "note": "Müşteriye not (isteğe bağlı)",
+      "renders": "Renderlar (JPEG, PNG ya da WebP; en çok 12 dosya, her biri 10 MB)",
+      "rendersHint_one": "{{count}} dosya seçildi",
+      "rendersHint_other": "{{count}} dosya seçildi",
+      "withPlan": "Mobilya planını ekle (her kat için A3 pafta)",
+      "planSkipped": "Şu katların planı A3'e 1/50 ya da 1/100 sığmadığı için eklenmedi: {{levels}}",
+      "badRender": "{{name}} eklenemedi: JPEG, PNG ya da WebP olmalı ve 10 MB'ı geçmemeli.",
+      "tooManyRenders": "En çok {{count}} render ekleyebilirsin.",
+      "titleRequired": "Sunuma bir başlık ver.",
+      "publish": "Sunumu yayınla",
+      "published": "{{version}}. sürüm yayınlandı. Müşteri linki artık bu sürümü gösteriyor.",
+      "versionTitle": "{{version}}. sürüm · {{title}}",
+      "newAnswers": "Yeni yanıt",
+      "counts": "{{approved}} onay · {{changes}} değişiklik isteği · {{comments}} yorum",
+      "open": "Aç",
+      "close": "Kapat",
+      "renderAlt": "Render {{n}}",
+      "planAlt": "{{level}} mobilya planı",
+      "planCaption": "Mobilya planı · {{level}}",
+      "openPlan": "Tam boyut aç",
+      "itemMeta": "{{vendor}} · {{quantity}} {{unit}} × {{price}}",
+      "unit": {
+        "PIECE": "adet",
+        "M2": "m²",
+        "LITRE": "litre"
+      },
+      "status": {
+        "APPROVED": "Onaylandı",
+        "CHANGES_REQUESTED": "Değişiklik istendi"
+      },
+      "client": "Müşteri",
+      "quoteOnly": "Teklifle fiyatlanacak: {{items}}",
+      "total": "Toplam: {{total}}",
+      "publicMeta": "{{version}}. sürüm · {{place}} · {{date}}",
+      "publicHint": "Her ürün için onay verebilir, değişiklik isteyebilir ya da yorum yazabilirsin. Yanıtların tasarımcına iletilir.",
+      "yourName": "Adın (isteğe bağlı)",
+      "approve": "Onayla",
+      "requestChange": "Değişiklik iste",
+      "comment": "Yorum yaz",
+      "approveItem": "{{name}} ürününü onayla",
+      "requestChangeItem": "{{name}} için değişiklik iste",
+      "commentItem": "{{name}} için yorum yaz",
+      "commentLabel": "Yorumun",
+      "changeLabel": "Ne değişsin? (isteğe bağlı)",
+      "send": "Gönder",
+      "superseded": "Tasarımcı yeni bir sürüm yayınladı. Sayfa yeni sürümü gösteriyor; yanıtını orada verebilirsin.",
+      "errors": {
+        "PRESENTATION_LIMIT": "Bu projede en çok 20 sürüm yayınlanabilir.",
+        "INVALID_IMAGE": "Bir render okunamadı. JPEG, PNG ya da WebP dosyası seç.",
+        "INVALID_PLAN": "Mobilya planı dosyası kabul edilmedi.",
+        "PRESENTATION_SUPERSEDED": "Tasarımcı yeni bir sürüm yayınladı.",
+        "RESPONSE_LIMIT": "Bu sürüme daha fazla yanıt eklenemiyor.",
+        "FEATURE_NOT_IN_PLAN": "Müşteri sunumu Pro paketinde."
+      }
     }
   }
 }
