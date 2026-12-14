@@ -10,7 +10,11 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
  * are included by default (with 4-decimal float quantization and deterministic collection sorting),
  * and ONLY explicitly non-lighting view/provenance fields are stripped.
  */
-export const BAKE_SIGNATURE_VERSION = 2;
+/**
+ * Bumped when a bake's output changes for the same scene, so older bakes read as stale and get re-baked.
+ * 3 (S7-06, owner 2026-12-14): display exposure, HDR headroom encoding, planar/unwrapped UVs, 84 tpm shell (manifest v2).
+ */
+export const BAKE_SIGNATURE_VERSION = 3;
 
 function quantizeNumber(n: number): number {
   if (!Number.isFinite(n)) return 0;
