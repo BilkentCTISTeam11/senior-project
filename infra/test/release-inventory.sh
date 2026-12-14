@@ -76,7 +76,7 @@ run() { # run NAME: runs the script, keeps output in $out and exit code in $rc
 fails=0
 check() { # check DESCRIPTION CONDITION...
   local d=$1; shift
-  if "$@"; then echo "ok   $d"; else echo "FAIL $d"; fails=$((fails + 1)); fi
+  if "$@"; then echo "ok   $d"; else echo "FAIL $d"; sed -n "/^## Problems/,\$p" <<<"$out" | sed "s/^/       /"; fails=$((fails + 1)); fi
 }
 has() { grep -qF -- "$1" <<<"$out"; }
 lacks() { ! grep -qF -- "$1" <<<"$out"; }

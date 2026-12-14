@@ -70,6 +70,7 @@ if ((${#containers[@]} == 0)); then
   echo "| (none running) | | | | | | |"
   problem "no service of the stack is running"
 fi
+seen=" "
 for c in "${containers[@]}"; do
   [[ -n "$c" ]] || continue
   IFS=$'\t' read -r service image image_id state started health < <(docker inspect -f \
@@ -86,13 +87,9 @@ for c in "${containers[@]}"; do
   [[ "$health" == - || "$health" == healthy ]] || problem "service $service health is $health"
   if [[ "$service" == api ]]; then api_revision=${revision%% (tag)}; fi
   if [[ "$revision" != - ]]; then revisions[$service]=${revision%% (tag)}; fi
+  seen+="$service "
 done
 # Long-running services of the stack (the default profile, without the one-shot `migrate`) that have no container.
-seen=" "
-for c in "${containers[@]}"; do
-  [[ -n "$c" ]] || continue
-  seen+="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c") "
-done
 while read -r s; do
   [[ -z "$s" || "$s" == migrate || "$seen" == *" $s "* ]] && continue
   echo "| $s | not running | - | - | - | - | - |"
