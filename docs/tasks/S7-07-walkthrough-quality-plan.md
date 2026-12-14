@@ -49,7 +49,15 @@ quality (step 5). Reflections stay approximate while moving.
 - The frame-rate cost of steps 3–5 has not been measured, especially on integrated GPUs.
 - Step 5: WebGL and WebGPU both holding scene memory at the same time is a risk.
 
-## Owner decisions (open)
+## Owner decisions (2026-12-14)
+
+- **Decision 1, approved:** the "zero custom shader" rule (S7-03) is relaxed for the live baked view. Small `onBeforeCompile`
+  patches (e.g. box-projected env maps) are allowed.
+- **Decision 2, approved:** step 5 ("sharpen when still") is in scope. Order stays 0 → 1 → 2 → 3, then measure, then 5.
+- **Decisions 3a/3c/3d:** see S7-07a §10.
+- **3b and 3e:** still open.
+
+## Owner decisions (original list)
 
 1. **Relax S7-03's "zero custom shader" rule for the walkthrough.** Step 2 (box-projected probe) needs it. S7-07a does not:
    three's built-in ACES matches Render's curve for greys without a shader (S7-07a §3).
