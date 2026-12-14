@@ -19,7 +19,7 @@ describe('AI token pricing', () => {
     expect(cost(0, 1000, 50_000, 50_000)).toBe(7250n);
     expect(cost(1, 1000, 50_000, 50_000)).toBe(36251n);
   });
-  it('prices Sonnet 5.5 standard rates including the 10% cache read ($0.20/MTok) across the full context', () => {
+  it('prices Sonnet 5.5 standard rates including the 0.05x cache read ($0.10/MTok, re-read 2026-12-14) across the full context', () => {
     expect(
       aiCostMicroUsd('claude-sonnet-5-5', {
         inputTokens: 1000,
@@ -27,7 +27,7 @@ describe('AI token pricing', () => {
         cacheReadTokens: 1000,
         cacheWriteTokens: 1000,
       }),
-    ).toBe(14700n);
+    ).toBe(14600n);
     expect(
       aiCostMicroUsd('claude-sonnet-5-5', {
         inputTokens: 100001,
@@ -85,11 +85,11 @@ describe('AI token pricing', () => {
     expect(cost(1000, 1000, 1000, 1000)).toBe(735n);
   });
   it('OC-04: the version names the price table date, and the priced models are Haiku, Opus and Sonnet 5.5 (Sonnet for the AI chat)', () => {
-    expect(AI_PRICING_VERSION).toBe('price-table-2026-11-03+sonnet-5-5-2026-11-09');
+    expect(AI_PRICING_VERSION).toBe('price-table-2026-11-03+sonnet-5-5-2026-12-14');
     expect([...AI_PRICED_MODELS].sort()).toEqual(['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
   });
-  it('OC-12 + P0 merge: Sonnet 5.5 is priced at main\'s chat rates (USD/M 2 input, 10 output, 2.50 cache write, 0.20 cache read), usable by chat, not approved for capture', () => {
-    const rates = { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 200n };
+  it('OC-12 + P0 merge: Sonnet 5.5 is priced at the official rates (USD/M 2 input, 10 output, 2.50 cache write, 0.10 cache read), usable by chat, not approved for capture', () => {
+    const rates = { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n };
     expect(AI_PRICES['claude-sonnet-5-5']).toEqual({ short: rates, long: rates });
     expect(AI_PRICED_NOT_APPROVED).toEqual(['claude-sonnet-5-5']);
     expect(isAiModelUsable('claude-sonnet-5-5')).toBe(false);
