@@ -260,8 +260,8 @@ describe('AiClient.converse (OC-17 part A1)', () => {
         expect(duringCall).toBe(SONNET_WORST_AT_100);
         expect(record.mock.calls[0]![0]).toMatchObject({ feature, model: 'claude-sonnet-5-5', outcome: 'success' });
       }
-      // The ledger prices such a row at Sonnet's rates.
-      expect(aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 })).toBe(127n);
+      // The ledger prices such a row at Sonnet's rates (P0 merge: main's table, cache read 0.20 USD/M).
+      expect(aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 10, outputTokens: 3, cacheReadTokens: 20, cacheWriteTokens: 30 })).toBe(129n);
     });
 
     it('OC-20 (owner 2026-12-14): the reviewer may be named Opus at effort medium while Sonnet builds; it is sent, counted and booked as Opus', async () => {

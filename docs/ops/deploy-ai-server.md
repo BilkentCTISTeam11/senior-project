@@ -458,6 +458,14 @@ agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.
    `prisma migrate deploy` before the new API takes traffic; do not ship a client that reads it against an older API.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
+6. **The GPU switch (P0 merge).** `infra/docker-compose.prod.yml` gives the `blender` service the host GPU through CDI
+   (`BLENDER_GPU_DEVICE`, default `nvidia.com/gpu=all`) and the worker `BLENDER_GPU` (compose default `auto`). Check
+   `infra/.env.production` before the deploy:
+   - host **with** the NVIDIA Container Toolkit (CDI): nothing to set; `c logs worker` shows `KEYIF_BLENDER_DEVICE …` lines.
+   - host **without** it, or to switch the GPU off: `BLENDER_GPU=off` and `BLENDER_GPU_DEVICE=/dev/null` (an inert device).
+     Without these two lines on such a host the `blender` service does not start, and with it scan conversion, repair
+     renders and photo-model renders stop. Both need a deploy. The photo-model render job (`photo-model/render.py`) is sent
+     without the GPU prelude and renders on the CPU either way.
 
 How it works: the worker listens on a Unix socket in the small tmpfs volume `blender-socket`; the `blender` container
 connects to it and runs one job at a time as uid 10002, with no network, no credentials, no Docker socket, a read-only
