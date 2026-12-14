@@ -110,8 +110,8 @@ export class PhotoModelRoundStore {
       if (round.points.some((point) => hasScoreKey(point))) throw new PhotoModelStoreError('SCORE_KEY', 'a correction point holds a "score" key (plan rule 21)');
     }
     const work = async (tx: PhotoModelDb): Promise<QueueRoundOutcome> => {
-      const [run] = await tx.$queryRaw<{ product_id: string | null; status: PhotoModelRunStatus; due: boolean }[]>`
-        SELECT r.product_id, r.status, ${DUE_RUN} AS due
+      const [run] = await tx.$queryRaw<{ product_id: string | null; status: PhotoModelRunStatus; due: boolean; engine?: string | null }[]>`
+        SELECT r.product_id, r.status, ${DUE_RUN} AS due, r.engine
         FROM photo_model_runs r
         LEFT JOIN products p ON p.id = r.product_id
         LEFT JOIN capture_evidence e ON e.id = r.evidence_id
@@ -121,7 +121,8 @@ export class PhotoModelRoundStore {
       if (run.due) return { kind: 'RUN_ENDING' };
       // Review of part 9 (M5): nothing changes a run whose accepted model waits for an admin (as cancel and replace).
       if (await this.runs.hasAssetInReview(input.runId, tx)) return { kind: 'IN_REVIEW' };
-      const start = mayStartRound(round.origin, await this.runs.productUsage(run.product_id, tx), input.caps);
+      // OC-17: the reserve held back under the product cap is the run's engine's (0.82 USD for DETAILED).
+      const start = mayStartRound(round.origin, await this.runs.productUsage(run.product_id, tx), input.caps, run.engine === 'DETAILED' ? 'DETAILED' : 'FAST');
       if (!start.ok) return { kind: 'CAPPED', reason: start.reason };
 
       const ready = async (ids: readonly string[]): Promise<boolean> => {
@@ -156,7 +157,7 @@ export class PhotoModelRoundStore {
       const layer = round.origin === 'CORRECTION' ? round.layer : null;
       const queued = await tx.$executeRaw`
         UPDATE photo_model_runs SET status = 'PENDING', step = ${PHOTO_MODEL_FIRST_STEP}, round_id = ${roundId}, round_origin = ${round.origin}, round_layer = ${layer},
-          round_base_version_id = ${round.baseVersionId}, round_tasks = '[]'::jsonb, work = NULL, rounds_used = rounds_used + 1, failure_code = NULL,
+          round_base_version_id = ${round.baseVersionId}, round_tasks = '[]'::jsonb, round_calls = 0, work = NULL, rounds_used = rounds_used + 1, failure_code = NULL,
           attempts = 0, next_attempt_at = NULL
         WHERE id = ${input.runId} AND status IN ('READY', 'ACCEPTED')`;
       if (queued !== 1) return { kind: 'NOT_IDLE', status: run.status };

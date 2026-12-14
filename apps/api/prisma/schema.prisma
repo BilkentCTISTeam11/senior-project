@@ -3211,6 +3211,8 @@ model PhotoModelRun {
   scanAssetId           String?   @map("scan_asset_id")
   /// PhotoModelRunStatus (run-state.ts).
   status                String    @default("PENDING")
+  /// OC-17: PhotoModelEngine (run-state.ts): FAST (the parts list) or DETAILED (the script agent). Set at enrolment.
+  engine                String    @default("FAST")
   /// PhotoModelStep: where the round is. READY exactly while no round is under way.
   step                  String    @default("PREPARE")
   /// Why the run ended, why it waits (a budget), or why its last round failed while an earlier version stands.
@@ -3242,6 +3244,8 @@ model PhotoModelRun {
   roundBaseVersionId    String?   @map("round_base_version_id")
   /// Every paid call the round has started, in order (`mayCall`): written before the call is sent.
   roundTasks            Json      @default("[]") @map("round_tasks")
+  /// OC-17: the paid calls a DETAILED round has started (classifier, agent, reviewer), counted before each is sent; 0 on FAST.
+  roundCalls            Int       @default(0) @map("round_calls")
   /// The round's working state between steps (the draft so far, failing checks); never sent to a client. Null when idle.
   work                  Json?
   /// D11: rounds queued on this run (corrections, answers, added photos; not the first model).
@@ -3297,6 +3301,9 @@ model PhotoModelVersion {
   origin          String
   /// FRAME, PARTS, SURFACE; set exactly for a CORRECTION.
   layer           String?
+  /// OC-17: the engine that made the version; `script` (the forma script, at most 256 KiB) exactly for DETAILED.
+  engine          String    @default("FAST")
+  script          String?
   draft           Json
   frame           Json?
   buildReport     Json      @map("build_report")

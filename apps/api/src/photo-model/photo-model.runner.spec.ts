@@ -45,6 +45,20 @@ const MEASURE = {
   },
 };
 
+describe('OC-17 part A1: the engine guard', () => {
+  it.each(['PREPARE', 'DRAFT', 'BUILD', 'REVISE', 'FRAME', 'AGENT', 'CLASSIFY', 'FINISH'] as const)('a DETAILED run found at %s is never walked through the FAST steps: its round fails ROUND_NOT_SUPPORTED, with no call, no job and no file read', async (step) => {
+    const t = setup();
+    t.store.engine = 'DETAILED';
+    t.store.step = step;
+    expect(await t.tick()).toEqual(['failed']);
+    expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'ROUND_NOT_SUPPORTED', versions: [], roundTasks: [] });
+    expect(t.ai.calls).toEqual([]);
+    expect(t.jobs.jobs).toEqual([]);
+    expect(t.storage.builds.size).toBe(0);
+    expect(t.builder.builds).toBe(0);
+  });
+});
+
 describe('a whole first round', () => {
   it('PREPARE, DRAFT and BUILD in one claim with the real build and check threads; then RENDER and READY', async () => {
     const t = setup({ builder: new ThreadedPhotoModelBuilder() });

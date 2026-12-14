@@ -42,6 +42,18 @@ export const PHOTO_MODEL_PROMPT_VERSION = 'pm-4';
 export const PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS = 'pm-8';
 /** The prompt version a run is enrolled with: `pm-8` while the frame layer is measured against the photos, else `pm-4`. */
 export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (frameFromPhotos ? PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS : PHOTO_MODEL_PROMPT_VERSION);
+/**
+ * OC-17 (spec §4): the prompt version a DETAILED run is enrolled with: the script agent's system prompt (F0 v3's, with the
+ * vendored forma spec text). FAST runs keep `photoModelPromptVersion`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED = 'sc-1';
+/**
+ * OC-17 part A1: whether this build has a runner for DETAILED runs. FALSE until part A2 lands the agent loop and flips it:
+ * while false no vendor is offered DETAILED (`PhotoModelService.enginesFor` answers FAST only, whatever the switch and the
+ * vendor list say), so no DETAILED run can be enrolled, and the runner fails a DETAILED run it finds anyway
+ * (ROUND_NOT_SUPPORTED) instead of walking it through the FAST steps.
+ */
+export const PHOTO_MODEL_DETAILED_RUNNER_READY: boolean = false;
 /** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
 const LEASE_MARGIN_MS = 5_000;
 

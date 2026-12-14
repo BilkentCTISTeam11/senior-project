@@ -396,6 +396,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   }
 
   private step(run: ClaimedRun, claim: Claim): Promise<StepResult> {
+    // OC-17 part A1: every step below is the FAST engine's. A run of another engine is never walked through them: it fails
+    // its round here, before anything is read or sent. Part A2 replaces this line with the DETAILED dispatch.
+    if (run.engine !== 'FAST') return this.fail(run, 'ROUND_NOT_SUPPORTED');
     switch (run.step) {
       case 'PREPARE': return this.prepare(run, claim);
       case 'SCAN_MEASURE': return this.afterScan(run);

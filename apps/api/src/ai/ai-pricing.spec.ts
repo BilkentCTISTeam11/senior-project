@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_EXISTING_FEATURE_MODELS, AI_PRICED_MODELS, AI_PRICED_NOT_APPROVED, AI_PRICES, AI_PRICING_VERSION, aiCostMicroUsd, isAiModelUsable } from './ai-pricing';
+import { AI_EXISTING_FEATURE_MODELS, AI_MODEL_APPROVED_FEATURES, AI_PRICED_MODELS, AI_PRICED_NOT_APPROVED, AI_PRICES, AI_PRICING_VERSION, aiCostMicroUsd, assertAiModelPriced, isAiModelUsable } from './ai-pricing';
 
 describe('AI token pricing', () => {
   const cost = (inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0) =>
@@ -48,8 +48,21 @@ describe('AI token pricing', () => {
     expect(isAiModelUsable('claude-haiku-5-5')).toBe(true);
     expect(isAiModelUsable('claude-opus-5-5')).toBe(true);
     expect(AI_EXISTING_FEATURE_MODELS).not.toContain('claude-sonnet-5-5');
-    // Fails closed before any call: the bound cannot be priced, so nothing is reserved or sent.
-    expect(() => aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })).toThrow('AI_MODEL_UNPRICED');
+    // OC-17 (owner 2026-12-13): approved for the photo model's script agent and its reviewer only, and only when asked with the feature.
+    expect(AI_MODEL_APPROVED_FEATURES).toEqual({ 'claude-sonnet-5-5': ['capture-build', 'capture-review'] });
+    expect(isAiModelUsable('claude-sonnet-5-5', 'capture-build')).toBe(true);
+    expect(isAiModelUsable('claude-sonnet-5-5', 'capture-review')).toBe(true);
+    for (const feature of ['capture-precheck', 'capture-judge', 'capture-refine', 'brief', 'room', 'selection', 'relations', 'layout-repair', 'notes', 'existing'] as const) {
+      expect(isAiModelUsable('claude-sonnet-5-5', feature)).toBe(false);
+      expect(() => assertAiModelPriced('claude-sonnet-5-5', feature)).toThrow('AI_MODEL_UNPRICED');
+    }
+    // Without a feature (a model setting, every `generate` call) it still fails closed before any call.
+    expect(() => assertAiModelPriced('claude-sonnet-5-5')).toThrow('AI_MODEL_UNPRICED');
+    expect(() => assertAiModelPriced('claude-sonnet-5-5', 'capture-build')).not.toThrow();
+    expect(() => assertAiModelPriced('claude-unknown', 'capture-build')).toThrow('AI_MODEL_UNPRICED');
+    // OC-17: a call that did run on it is always priced for its ledger row (approval is decided before the call, not here).
+    expect(aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBe(2_000_000n);
+    expect(() => aiCostMicroUsd('claude-unknown', { inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })).toThrow('AI_MODEL_UNPRICED');
   });
   it('OC-04: the existing features may run only on the models priced before OC-04 (Haiku 5.5)', () => {
     expect(AI_EXISTING_FEATURE_MODELS).toEqual(['claude-haiku-5-5']);

@@ -16,6 +16,10 @@ const capped = (reason: 'ROUNDS' | 'SPEND') => new ConflictException({
   code: 'PHOTO_MODEL_CAP_REACHED', message: 'This product has used its rounds. Accept a version that exists, or ask the team.', details: { reason, options: ['ACCEPT_EXISTING', 'ASK_TEAM'] },
 });
 const ending = () => new ConflictException({ code: 'PHOTO_MODEL_RUN_ENDING', message: 'The photos of this run have ended; its model files are about to be deleted.' });
+/** OC-17 (spec §2.9, §4): photos are never added to a live DETAILED run: a new set means a new run. */
+const noAppend = () => new ConflictException({
+  code: 'PHOTO_MODEL_ENGINE_NO_APPEND', message: 'Photos cannot be added to a detailed model\'s set; replace the photos and build the model again.',
+});
 const changing = () => new ConflictException({ code: 'PHOTO_MODEL_IN_REVIEW', message: 'A model built from these photos is being reviewed; photos cannot be added now.' });
 
 /**
@@ -87,6 +91,8 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
   async mayAppend(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number }): Promise<void> {
     const run = await this.runs.liveRunOfEvidenceUnscoped(set.evidenceId, tx);
     if (!run) return;
+    // OC-17: refused whatever the run is doing, before any other answer (a DETAILED run never has a PHOTOS_ADDED round).
+    if (run.engine === 'DETAILED') throw noAppend();
     if (isWorkingStatus(run.status)) throw working();
     // Review of part 9 (M5): as cancel and replace, nothing changes a run whose accepted model waits for an admin.
     if (await this.runs.hasAssetInReview(run.id, tx)) throw changing();
@@ -98,6 +104,8 @@ export class PhotoSetRunGuard implements PhotoSetRunSeam {
   async onAppended(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number; addedById?: string }): Promise<void> {
     const run = await this.runs.liveRunOfEvidenceUnscoped(set.evidenceId, tx, true);
     if (!run || run.vendorId === null) return;
+    // OC-17: asked again under the run's lock, so the frames are rolled back with the refusal.
+    if (run.engine === 'DETAILED') throw noAppend();
     if (isWorkingStatus(run.status) || !set.addedById) throw working();
     this.assertRoundsOpen();
     const base = (await this.runs.versionsOfRunUnscoped(run.id, tx)).filter((version) => version.status === 'READY').sort((a, b) => b.n - a.n)[0];

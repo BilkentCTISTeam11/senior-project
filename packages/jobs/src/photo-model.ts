@@ -103,7 +103,7 @@ export const PHOTO_MODEL_JOB_OPTIONS = {
 };
 
 /** What a job writes instead of a result (D1); the same list as `PHOTO_MODEL_WORKER_FAILURE_CODES` of the API. */
-export const PHOTO_MODEL_WORKER_FAILURE_CODES = ['BLENDER_UNAVAILABLE', 'RENDER_FAILED', 'VALIDATION', 'SCAN_UNREADABLE'] as const;
+export const PHOTO_MODEL_WORKER_FAILURE_CODES = ['BLENDER_UNAVAILABLE', 'RENDER_FAILED', 'VALIDATION', 'SCAN_UNREADABLE', 'SCULPT_UNAVAILABLE'] as const;
 export type PhotoModelWorkerFailureCode = (typeof PHOTO_MODEL_WORKER_FAILURE_CODES)[number];
 /** Failures that are the model's own: the render job's write ends the version (FAILED) with them. */
 export const PHOTO_MODEL_VERSION_FAILURE_CODES = ['RENDER_FAILED', 'VALIDATION'] as const;

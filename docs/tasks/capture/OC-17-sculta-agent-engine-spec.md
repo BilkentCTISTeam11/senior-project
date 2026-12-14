@@ -1,6 +1,7 @@
 # OC-17: the DETAILED engine, a Sculta-script agent beside the parts list (spec, draft)
 
 Date 2026-12-13. Status: **revision 3.1** (the architect's rev-3 review, APPROVE WITH CHANGES, applied; §17 items 19–30).
+Part A1 as built is recorded in §17 "Revision 3.2" (items 31–39, 2026-12-14); where it differs from §3–§5, it is what the code does.
 Revision 3 was written after F0 passed (owner verdict 2026-12-13, `OC-17-F0-results.md`) and the owner's
 decisions of the same day. Revision 3 changes are listed in §17; revision 2's (architect review, APPROVE WITH CHANGES
 conditional on F0) in §16. §2–§15 are rewritten for revision 3; where a rev-2 item is withdrawn, §17 says so. This spec
@@ -467,6 +468,9 @@ ALTER TABLE photo_model_versions ADD COLUMN engine TEXT NOT NULL DEFAULT 'FAST'
 ```
 
 - **`round_calls`** is reset to 0 in `CLEAR_ROUND` (`run-store.ts:222`) and at every round start.
+  - **As built in A1:** the method is `noteAgentCall(run, {cap, roundBudgetMicroUsd, roundStartedAt, caps})`. It checks the
+    round budget (`roundSpend`, from the ledger) and then the product cap, and only then counts (§5.4 order). It answers
+    `NOTED | ROUND_BUDGET | PRODUCT_CAPPED | REFUSED`. Nothing gives a count back.
   - New store method `noteAgentCall(run, cap)` runs `UPDATE … SET round_calls = round_calls + 1, lease_until = now() +
     interval '480 seconds' WHERE <held> AND engine = 'DETAILED' AND step IN ('CLASSIFY','AGENT','AGENT_CHECK') AND
     round_calls < $cap RETURNING round_calls`.
@@ -510,7 +514,11 @@ ALTER TABLE photo_model_versions ADD COLUMN engine TEXT NOT NULL DEFAULT 'FAST'
     `script.forma` there is the script that was evaluated (for a Python build, the program's output).
   - `report.json` also carries `build`, `wait` and `tries`. `parsePhotoModelSculptReport(value, {build, wait, tries})`
     returns null on any mismatch. The API reads the directory of the wait and try the row answered with, so
-    `work.lastBuild` keeps `{build, wait, tries}`.
+    `work.lastBuild` keeps `{build, waitMs, tries}`.
+  - **As built in A1:** the store writes `lastBuild` itself, in the UPDATE that starts the wait.
+    `waitForWorker(run, 'AGENT_BUILD', seconds, {build, work})` stores `work || {lastBuild: {build, tries: 1, waitMs}}`, where
+    `waitMs` is the deadline that same statement writes. `enqueueAgain` moves `lastBuild.tries` and `lastBuild.waitMs` to the
+    new wait. The nonce is `waitNonce(waitMs)`; `waitMsOf(wait)` is the inverse. No base-36 text is kept in `work`.
   - `…/<n>/build.glb` (existing), `…/<n>/script.forma` and `…/<n>/source.py`.
   - The renders keep today's `…/<n>/<sha>-<view>.png` with `PHOTO_MODEL_VIEWS`, so `parseRenders` is unchanged.
 
@@ -736,6 +744,8 @@ lastPassingBuild, checksUsed, check?: {j, seq}}`. On the next claim:
      with `operation_id = 'pm-<runId>'` and `created_at >= work.roundStartedAt` (`schema.prisma:348-363`: `id`,
      `operation_id`, `created_at`). One run has one round at a time, so this is exact, and it includes worst-case bookings
      of calls whose answer was lost. `work.roundStartedAt` is set once at PREPARE.
+     **As built in A1:** it is the PREPARE claim's `ClaimedRun.claimedAt`, the database's `now()` of the claim statement
+     (cut to the millisecond), so the sum compares the database's clock with itself, never the API's.
   3. the product cap (`productUsage` < cap, the `mayRetryUnderCap` rule, `run-state.ts:450-452`);
   4. only then `noteAgentCall(cap)`.
   - `work.spentMicroUsd` is removed.
@@ -1417,6 +1427,48 @@ over.
     so the DETAILED path yields after 8. Budgets compare spend so far, accepting one call over.
 18. **Open decisions** replaced (§14): render path, credit unit, P0 owner, size tick, measurement go, AGENTS wording, test-stack
     env and docker, mobile build path.
+
+### Revision 3.2 (part A1 as built, and its review, 2026-12-14)
+
+What A1 built where the text above was open, or differs from it. Where they differ, this list is what the code does.
+
+31. **`round_tasks`.** Its CHECK stays 10 (item 3). The only new CHECK on the counter is `round_calls` 0–64, and 0 on FAST.
+32. **Sonnet (owner, 2026-12-13; supersedes §2.6 "Sonnet stays off" and item 7's last line).** `claude-sonnet-5-5` is
+    approved per feature, for `capture-build` and `capture-review` only (`AI_MODEL_APPROVED_FEATURES`), and only
+    `converse` asks with the feature.
+    - `converse` takes an optional per-call `model` (`AI_CONVERSE_MODELS`: Opus or Sonnet) for the tier table. Without it
+      the call runs on `AI_CAPTURE_BUILD_MODEL`.
+    - `generate`, every model setting and the existing features are unchanged. A Sonnet model setting still fails closed.
+    - `aiCostMicroUsd` prices any priced model, so a Sonnet call always gets its ledger row.
+33. **`converse` limits beside §5.2.** Its own `maxTokens` cap is 16 000 (`AI_CONVERSE_LIMITS`), not `AI_TOKEN_CAPS`'
+    32 000, so the worst case is the 0.82 USD of §4 (a test ties the two).
+    - Cache marks go on user `text`, `image` and `tool_result` blocks (`cache: true`), at most two beside the system's.
+    - A stored assistant block that carries `cache_control` is refused, so the breakpoints cannot pass the limit.
+    - `cacheTtl: '5m' | '1h'` is in the request shape, but `'1h'` is refused (`AI_REQUEST_INVALID`) until a one-hour
+      cache-write rate and its ledger column exist (item 28).
+    - The answer's blocks come back as plain JSON values. An unknown block type, a tool that was not offered, or a stop
+      reason other than `end_turn`/`tool_use` is `AI_INVALID_OUTPUT`, booked.
+34. **Start (§4).** A body that is not `{engine?}` is 400 `PHOTO_MODEL_START_INVALID` (`details.field = engine`).
+    - A named DETAILED that is not open is 409 `PHOTO_MODEL_ENGINE_UNAVAILABLE`; while only the pause stands in the way it
+      is 503 `PHOTO_MODEL_PAUSED`.
+    - **No DETAILED runner yet.** `PHOTO_MODEL_DETAILED_RUNNER_READY` (`runner-rules.ts`) is `false` until A2 flips it.
+      While false, `enginesFor` answers `['FAST']` for everybody, whatever the flag and the list say, and the runner's
+      `step()` fails a non-FAST run with `ROUND_NOT_SUPPORTED`. A2 replaces that line with its dispatch.
+    - The GET's caps for a product without a run use the reserve of `engines[0]`.
+35. **Refusals on a DETAILED run (§4), built in A1:** `PHOTO_MODEL_ENGINE_NO_ANSWERS` (409, answers),
+    `PHOTO_MODEL_ENGINE_NO_APPEND` (409, both seam calls of the photo-set append), and `CORRECTION_DETAILED_TEXT_ONLY`
+    (400: layer PARTS, one point, no photo or render mark, no counts).
+    - The DETAILED pause also refuses a round of a DETAILED run (503 `PHOTO_MODEL_PAUSED`). FAST runs are not paused by it.
+36. **Worker effects (§5.7).** `workerFailureEffect('AGENT_BUILD', 'SCULPT_UNAVAILABLE')` is `FAIL_ROUND` with
+    `pauseDetailedMs` (30 minutes). `workerDeadlineEffect('AGENT_BUILD', 2)` is a new `BUILD_TIMED_OUT`. A2 applies both
+    (`PhotoModelPause.pauseDetailedStarts` has no caller yet).
+    - `SCULPT_UNAVAILABLE` reads `SERVICE_UNAVAILABLE` to the vendor (an existing reason; no new sentence).
+37. **Round give-back.** A later round that fails before any paid call is given back (`rounds_used − 1`). On DETAILED
+    "no paid call" also means `round_calls = 0`, because `round_tasks` is always empty there.
+38. **Step table.** As §3 lists it. `AGENT_CHECK → FINISH` and `AGENT_BUILD → FINISH` are not steps: a finish decided
+    there goes through AGENT. Only a FIRST round may enter CLASSIFY.
+39. **Left to A2:** the DETAILED AI-failure table of §5.4, and the sculpt write-back mirror in the API store (B1 owns the
+    worker's statements).
 
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 

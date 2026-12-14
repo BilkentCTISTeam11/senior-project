@@ -17,7 +17,7 @@ const configOf = (over: { enabled?: boolean; build?: bigint; key?: string } = {}
   ai: { key: over.key ?? 'a-key' },
   aiCapture: { monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 20_000_000n, buildMonthlyBudgetMicroUsd: over.build ?? 160_000_000n },
 }) as unknown as AppConfigService;
-function setup(run: { id: string; status: PhotoModelRunStatus } | null, options: {
+function setup(run: { id: string; status: PhotoModelRunStatus; engine?: 'FAST' | 'DETAILED' } | null, options: {
   inReview?: boolean; usage?: { roundsUsed: number; spentMicroUsd: bigint }; queued?: QueueRoundOutcome; config?: AppConfigService; review?: boolean;
 } = {}) {
   const runs = {
@@ -36,6 +36,27 @@ function setup(run: { id: string; status: PhotoModelRunStatus } | null, options:
 const append = { ...set, frameCount: 3, added: 1 };
 
 describe('PhotoSetRunGuard', () => {
+  it('OC-17: photos are never added to a live DETAILED run (409 PHOTO_MODEL_ENGINE_NO_APPEND), whatever it is doing; nothing is asked or queued; replacing still works', async () => {
+    for (const status of ['READY', 'ACCEPTED', 'PENDING', 'RUNNING', 'WAITING_WORKER'] as const) {
+      const t = setup({ id: 'run-1', status, engine: 'DETAILED' }, { inReview: true });
+      await expect(t.guard.mayAppend(tx, append)).rejects.toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_ENGINE_NO_APPEND' } });
+      // Again under the run's lock, so the frames are rolled back with it.
+      await expect(t.guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' })).rejects.toMatchObject({ response: { code: 'PHOTO_MODEL_ENGINE_NO_APPEND' } });
+      expect(t.runs.productUsage).not.toHaveBeenCalled();
+      expect(t.rounds.queueRound).not.toHaveBeenCalled();
+    }
+    const t = setup({ id: 'run-1', status: 'READY', engine: 'DETAILED' });
+    await t.guard.beforeReplace(tx, { ...set, replacedById: 'n' });
+    expect(t.runs.cancelUnscoped).toHaveBeenCalledWith({ evidenceId: 'e' }, 'SET_REPLACED', tx);
+    // A FAST run (and a row without an engine) takes added photos as before.
+    for (const engine of ['FAST', undefined] as const) {
+      const fast = setup({ id: 'run-1', status: 'READY', engine });
+      await fast.guard.mayAppend(tx, append);
+      await fast.guard.onAppended(tx, { ...append, frameCount: 4, addedById: 'u' });
+      expect(fast.rounds.queueRound).toHaveBeenCalledOnce();
+    }
+  });
+
   it('a set no run uses may be replaced and may grow; nothing is cancelled or queued', async () => {
     const t = setup(null);
     await t.guard.mayReplace(tx, set);

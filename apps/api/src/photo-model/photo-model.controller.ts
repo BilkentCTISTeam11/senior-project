@@ -18,7 +18,8 @@ import { TenantService } from '../tenancy/tenant.service';
 import { ACCEPT_STATEMENTS, type AcceptStatement } from './accept-rules';
 import { CORRECTION_COUNT_KEYS, SIZE_MISMATCH_OPTIONS, type MarkRect } from './correction';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
-import { PhotoModelService } from './photo-model.service';
+import { parseStartPhotoModelBody, PhotoModelService } from './photo-model.service';
+import { PHOTO_MODEL_ENGINES, type PhotoModelEngine } from './run-state';
 import { PHOTO_MODEL_VIEWS, type PhotoModelView } from './storage-keys';
 import {
   VENDOR_CAP_OPTIONS, VENDOR_CHECK_ACTIONS, VENDOR_CHECK_SOURCES, VENDOR_CORRECTION_LAYERS, VENDOR_FRAME_REASONS, VENDOR_ROUND_STATES, VENDOR_RUN_REASONS, VENDOR_RUN_STATUSES, VENDOR_RUN_STEPS,
@@ -66,6 +67,7 @@ class PhotoModelRenderResponse {
 
 class PhotoModelVersionResponse implements VendorVersionView {
   @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ enum: [...PHOTO_MODEL_ENGINES], description: 'OC-17: the engine that made the version' }) engine!: PhotoModelEngine;
   @ApiProperty({ type: 'integer', description: 'The version\'s number in its run, from 1: its order in time, nothing else' }) n!: number;
   @ApiProperty({ type: 'string', format: 'uuid', nullable: true, description: 'The version this one was made from (the round\'s base); null for the first model' })
   parentVersionId!: string | null;
@@ -103,6 +105,7 @@ class PhotoModelQuestionResponse implements VendorQuestionView {
 
 class PhotoModelRunResponse implements VendorRunView {
   @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ enum: [...PHOTO_MODEL_ENGINES], description: 'OC-17: the run\'s engine, chosen at its start' }) engine!: PhotoModelEngine;
   @ApiProperty({ enum: [...VENDOR_RUN_STATUSES] }) status!: VendorRunView['status'];
   @ApiProperty({ type: 'string', enum: [...VENDOR_RUN_STEPS], nullable: true, description: 'Where a working or waiting run is' }) step!: VendorRunView['step'];
   @ApiProperty({ type: 'string', enum: [...VENDOR_RUN_REASONS], nullable: true, description: 'Why the run ended, or why its last round failed while earlier versions stand' })
@@ -196,6 +199,8 @@ class PhotoModelLimitsResponse implements VendorLimitsView {
 
 export class PhotoModelResponse implements VendorPhotoModelView {
   @ApiProperty({ type: PhotoModelRunResponse, nullable: true, description: 'The product\'s live run, else its latest ended one, else null' }) run!: VendorRunView | null;
+  @ApiProperty({ enum: [...PHOTO_MODEL_ENGINES], isArray: true, description: 'OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets)' })
+  engines!: PhotoModelEngine[];
   @ApiProperty({ type: 'integer', description: 'Correction rounds the product may still start, over all of its runs' }) roundsLeft!: number;
   @ApiProperty({ description: 'The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending)' }) canStart!: boolean;
   @ApiProperty({ type: PhotoModelLimitsResponse, description: 'Part 9: the product\'s caps in words, and what the vendor can do' }) limits!: VendorLimitsView;
@@ -208,6 +213,10 @@ class PhotoModelCorrectionPointBody {
   @ApiPropertyOptional({ type: PhotoModelPhotoMarkResponse, nullable: true, description: 'A rectangle on a photo of the live set' }) photo?: VendorRoundPointView['photo'];
   @ApiPropertyOptional({ type: PhotoModelRenderMarkResponse, nullable: true, description: 'A rectangle on one of the six views of the base version' }) render?: VendorRoundPointView['render'];
   @ApiPropertyOptional({ ...COUNT_SCHEMA, nullable: true, description: `Stated counts (${COUNT_KEYS_TEXT}); BARS_AT_MARK needs a mark` }) counts?: VendorRoundPointView['counts'];
+}
+/** OC-17 (spec §4): the optional body of "build my model". */
+export class PhotoModelStartBody {
+  @ApiPropertyOptional({ enum: [...PHOTO_MODEL_ENGINES], description: 'Left out (or no body at all): DETAILED when `engines` of the GET lists it, else FAST' }) engine?: PhotoModelEngine;
 }
 export class PhotoModelCorrectionBody {
   @ApiProperty({ enum: ['PARTS', 'SURFACE', 'FRAME'], description: 'One layer per round. FRAME runs as a PARTS round restricted to the frame\'s parts (plan rule 32(f): no scan measures the frame)' }) layer!: string;
@@ -334,13 +343,19 @@ export class VendorPhotoModelController {
       `${GATES}; 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); ` +
       '409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, ' +
       'PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product\'s cap over all of its runs), ' +
-      'PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt)',
+      'PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt). OC-17: the body is optional, { engine?: FAST | DETAILED } and nothing else (400 PHOTO_MODEL_START_INVALID); ' +
+      'a named DETAILED that may not start is 409 PHOTO_MODEL_ENGINE_UNAVAILABLE, or 503 PHOTO_MODEL_PAUSED while it is paused',
   })
+  @ApiBody({ type: PhotoModelStartBody, required: false })
   @ApiCreatedResponse({ type: PhotoModelResponse })
-  async start(@VendorId() vendorId: string, @Param('productId', ParseUUIDPipe) productId: string, @CurrentUser() user: AuthUser, @Req() req: Request): Promise<PhotoModelResponse> {
+  async start(
+    @VendorId() vendorId: string, @Param('productId', ParseUUIDPipe) productId: string, @Body() body: unknown, @CurrentUser() user: AuthUser, @Req() req: Request,
+  ): Promise<PhotoModelResponse> {
     this.photoModel.assertOpen(vendorId, 'start');
+    // OC-17 (rev 3.1): no body (the phone), an empty body and {} all mean "no engine named".
+    const { engine } = parseStartPhotoModelBody(body ?? {});
     const product = await this.ownedObjectProduct(vendorId, productId, user, req);
-    return this.photoModel.start({ vendorId, productId: product.id, userId: user.id });
+    return this.photoModel.start({ vendorId, productId: product.id, userId: user.id, engine });
   }
 
   @Post('cancel')

@@ -11,10 +11,14 @@ import {
   PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEP_NEXT, PHOTO_MODEL_STEPS, PHOTO_MODEL_TRANSITIONS, PHOTO_MODEL_VERSION_FIELDS,
   PHOTO_MODEL_VERSION_STATUSES, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_WORKER_STEPS, PHOTO_MODEL_WORKING_STATUSES, questionHoldsRun, roundFailureTarget,
   roundKindOf, roundsLeft, underDailyRunCaps, waitingStatusOf, workerDeadlineEffect, workerFailureEffect, workerFailureEndsVersion,
+  isPhotoModelEngine, mayAgentCall, PHOTO_MODEL_AGENT_CALL_STEPS, PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD, PHOTO_MODEL_DETAILED_STEP_NEXT, PHOTO_MODEL_DETAILED_STEPS,
+  PHOTO_MODEL_ENGINES, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_SCULPT_PAUSE_MS, roundReserveMicroUsd,
   type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
 } from './run-state';
 
 const MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261115120000_photo_model_runs/migration.sql'), 'utf8');
+/** OC-17 part A1: the migration that adds the engine, the DETAILED steps and `round_calls`; it re-creates the step and worker-step CHECKs. */
+const ENGINE_MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261214100000_photo_model_engine/migration.sql'), 'utf8');
 const SCHEMA = readFileSync(join(__dirname, '../../prisma/schema.prisma'), 'utf8');
 const sqlList = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
 
@@ -142,7 +146,108 @@ describe('photo model steps', () => {
 
   it('the worker steps are the scan and the render', () => {
     expect(PHOTO_MODEL_STEPS.filter((step) => waitingStatusOf(step) === 'WAITING_WORKER')).toEqual([...PHOTO_MODEL_WORKER_STEPS]);
-    expect(PHOTO_MODEL_STEPS.filter((step) => waitingStatusOf(step) === null)).toEqual(['PREPARE', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME', 'READY']);
+    expect(PHOTO_MODEL_STEPS.filter((step) => waitingStatusOf(step) === null)).toEqual(['PREPARE', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME', 'READY', 'CLASSIFY', 'AGENT', 'AGENT_CHECK', 'FINISH']);
+    // OC-17: the sculpt job's step is the third worker step.
+    expect([...PHOTO_MODEL_WORKER_STEPS]).toEqual(['SCAN_MEASURE', 'RENDER', 'AGENT_BUILD']);
+  });
+});
+
+describe('OC-17: the two engines', () => {
+  const detailed = (round: PhotoModelRound): PhotoModelRound => ({ ...round, engine: 'DETAILED' });
+  const FAST_ONLY_STEPS: PhotoModelStep[] = ['SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME'];
+
+  it('the engines are FAST and DETAILED; a round without an engine is FAST', () => {
+    expect([...PHOTO_MODEL_ENGINES]).toEqual(['FAST', 'DETAILED']);
+    expect(['FAST', 'DETAILED', 'fast', '', null, undefined, 1].map(isPhotoModelEngine)).toEqual([true, true, false, false, false, false, false]);
+    for (const round of ROUNDS) {
+      for (const from of PHOTO_MODEL_STEPS) for (const to of PHOTO_MODEL_STEPS) expect(mayStep({ ...round, engine: 'FAST' }, from, to)).toBe(mayStep(round, from, to));
+    }
+  });
+
+  it('the DETAILED table, cell by cell: PREPARE, CLASSIFY, the AGENT loop with its build and check, FINISH, then the shared RENDER and READY', () => {
+    const next: Record<PhotoModelStep, PhotoModelStep[]> = {
+      PREPARE: ['CLASSIFY', 'AGENT'], CLASSIFY: ['AGENT'], AGENT: ['AGENT', 'AGENT_BUILD', 'AGENT_CHECK', 'FINISH'], AGENT_BUILD: ['AGENT'], AGENT_CHECK: ['AGENT'],
+      FINISH: ['RENDER'], RENDER: ['READY'], READY: [], SCAN_MEASURE: [], SIZE_QUESTION: [], DRAFT: [], REVISE: [], BUILD: [], FIX: [], FRAME: [],
+    };
+    expect(PHOTO_MODEL_DETAILED_STEP_NEXT).toEqual(next);
+    for (const from of PHOTO_MODEL_STEPS) {
+      for (const to of PHOTO_MODEL_STEPS) expect([from, to, mayStep(detailed(FIRST), from, to)]).toEqual([from, to, next[from].includes(to)]);
+    }
+    expect([...PHOTO_MODEL_DETAILED_STEPS]).toEqual(['CLASSIFY', 'AGENT', 'AGENT_BUILD', 'AGENT_CHECK', 'FINISH']);
+  });
+
+  it('neither engine takes a step of the other, from any step, in any round', () => {
+    for (const round of ROUNDS) {
+      for (const from of PHOTO_MODEL_STEPS) {
+        for (const to of PHOTO_MODEL_DETAILED_STEPS) expect([round, from, to, mayStep(round, from, to)]).toEqual([round, from, to, false]);
+        for (const to of FAST_ONLY_STEPS) expect([round, from, to, mayStep(detailed(round), from, to)]).toEqual([round, from, to, false]);
+      }
+      // A FAST run found at a DETAILED step (which no store writes) goes nowhere.
+      for (const from of PHOTO_MODEL_DETAILED_STEPS) for (const to of PHOTO_MODEL_STEPS) expect(mayStep(round, from, to)).toBe(false);
+    }
+  });
+
+  it('only a first DETAILED round is classified: a revision goes PREPARE -> AGENT (spec §5.6)', () => {
+    for (const round of ROUNDS) {
+      expect([round, mayStep(detailed(round), 'PREPARE', 'CLASSIFY')]).toEqual([round, round.origin === 'FIRST']);
+      expect(mayStep(detailed(round), 'PREPARE', 'AGENT')).toBe(true);
+      // A turn of zooms only stays at AGENT.
+      expect(mayStep(detailed(round), 'AGENT', 'AGENT')).toBe(true);
+    }
+  });
+
+  it('a DETAILED round counts calls, not tasks: under the tier\'s cap and never above the backstop of 64', () => {
+    expect(PHOTO_MODEL_ROUND_CALLS_MAX).toBe(64);
+    expect([...PHOTO_MODEL_AGENT_CALL_STEPS]).toEqual(['CLASSIFY', 'AGENT', 'AGENT_CHECK']);
+    expect([[0, 24], [23, 24], [24, 24], [25, 24], [63, 64], [64, 64], [63, 100], [64, 100]].map(([calls, cap]) => mayAgentCall(calls!, cap!)))
+      .toEqual([true, true, false, false, true, false, true, false]);
+    expect([[0, 0], [-1, 24], [0.5, 24], [0, 2.5], [Number.NaN, 24]].map(([calls, cap]) => mayAgentCall(calls!, cap!))).toEqual([false, false, false, false, false]);
+    expect(ENGINE_MIGRATION).toContain(`CHECK ("round_calls" BETWEEN 0 AND ${PHOTO_MODEL_ROUND_CALLS_MAX} AND ("engine" = 'DETAILED' OR "round_calls" = 0))`);
+    // `round_tasks` keeps its bound of ten (the rev-2 raise to twelve was withdrawn): the new migration does not touch it.
+    expect(ENGINE_MIGRATION.replace(/^--.*$/gm, '')).not.toContain('round_tasks');
+    expect(MIGRATION).toContain(`jsonb_array_length("round_tasks") <= ${PHOTO_MODEL_ROUND_MAX_STARTS} END`);
+  });
+
+  it('the sculpt job: an unavailable sandbox fails the round and pauses DETAILED starts only; a second deadline is the agent\'s to hear about', () => {
+    expect(PHOTO_MODEL_WORKER_FAILURE_CODES).toContain('SCULPT_UNAVAILABLE');
+    expect(workerFailureEndsVersion('SCULPT_UNAVAILABLE')).toBe(false);
+    expect(PHOTO_MODEL_SCULPT_PAUSE_MS).toBe(30 * 60_000);
+    expect(workerFailureEffect('AGENT_BUILD', 'SCULPT_UNAVAILABLE')).toEqual({ kind: 'FAIL_ROUND', code: 'SCULPT_UNAVAILABLE', pauseDetailedMs: 30 * 60_000 });
+    expect(workerFailureEffect('AGENT_BUILD', 'SOMETHING_NEW')).toEqual({ kind: 'FAIL_ROUND', code: 'SOMETHING_NEW' });
+    // Never a pause of all enrolment, and the other steps are as they were.
+    expect(workerFailureEffect('AGENT_BUILD', 'SCULPT_UNAVAILABLE')).not.toHaveProperty('pauseEnrolmentMs');
+    expect(workerFailureEffect('RENDER', 'SCULPT_UNAVAILABLE')).toEqual({ kind: 'FAIL_ROUND', code: 'SCULPT_UNAVAILABLE' });
+    expect(workerFailureEffect('SCAN_MEASURE', 'SCULPT_UNAVAILABLE')).toEqual({ kind: 'CONTINUE_UNMEASURED' });
+    expect(workerDeadlineEffect('AGENT_BUILD', 1)).toEqual({ kind: 'REENQUEUE' });
+    expect(workerDeadlineEffect('AGENT_BUILD', 2)).toEqual({ kind: 'BUILD_TIMED_OUT' });
+    expect(workerDeadlineEffect('RENDER', 2)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
+  });
+
+  it('the reserve under the product cap is the engine\'s: 0.66 USD for FAST as before, 0.82 USD for DETAILED', () => {
+    const caps = { maxRounds: 6, productBudgetMicroUsd: 6_000_000n };
+    expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(820_000n);
+    expect([roundReserveMicroUsd(), roundReserveMicroUsd('FAST'), roundReserveMicroUsd('DETAILED')]).toEqual([PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, 820_000n]);
+    const at = (spentMicroUsd: bigint) => ({ roundsUsed: 0, spentMicroUsd });
+    // 5.18 is the last spend a DETAILED round starts at; between 5.18 and 5.34 only a FAST round does.
+    for (const origin of PHOTO_MODEL_ROUND_ORIGINS) {
+      expect(mayStartRound(origin, at(5_180_000n), caps, 'DETAILED')).toEqual({ ok: true });
+      expect(mayStartRound(origin, at(5_180_001n), caps, 'DETAILED')).toEqual({ ok: false, reason: 'SPEND' });
+      expect(mayStartRound(origin, at(5_180_001n), caps, 'FAST')).toEqual({ ok: true });
+      expect(mayStartRound(origin, at(5_340_000n), caps)).toEqual({ ok: true });
+      expect(mayStartRound(origin, at(5_340_001n), caps)).toEqual({ ok: false, reason: 'SPEND' });
+    }
+    expect([roundsLeft(at(5_180_000n), caps, 'DETAILED'), roundsLeft(at(5_180_001n), caps, 'DETAILED'), roundsLeft(at(5_180_001n), caps)]).toEqual([6, 0, 6]);
+  });
+
+  it('the migration: old rows read FAST, the engine and script CHECKs, and the write-once trigger names both new columns', () => {
+    expect(ENGINE_MIGRATION).toContain(`ADD COLUMN "engine" TEXT NOT NULL DEFAULT 'FAST'\n    CONSTRAINT "photo_model_runs_engine_check" CHECK ("engine" IN (${sqlList(PHOTO_MODEL_ENGINES)}))`);
+    expect(ENGINE_MIGRATION).toContain(`CONSTRAINT "photo_model_versions_engine_check" CHECK ("engine" IN (${sqlList(PHOTO_MODEL_ENGINES)}))`);
+    expect(ENGINE_MIGRATION).toContain(`CHECK (("script" IS NULL) = ("engine" = 'FAST') AND octet_length("script") <= 262144)`);
+    expect(ENGINE_MIGRATION).toContain('ADD COLUMN "round_calls" INTEGER NOT NULL DEFAULT 0');
+    expect(ENGINE_MIGRATION).toContain('CREATE OR REPLACE FUNCTION "photo_model_versions_write_once"()');
+    // Additive only: nothing is dropped but the two CHECKs it re-creates, and no row is rewritten.
+    expect(ENGINE_MIGRATION.match(/DROP CONSTRAINT "([a-z_]+)"/g)).toEqual(['DROP CONSTRAINT "photo_model_runs_step_check"', 'DROP CONSTRAINT "photo_model_runs_waiting_worker_check"']);
+    expect(ENGINE_MIGRATION.replace(/^--.*$/gm, '')).not.toMatch(/\b(DROP (TABLE|COLUMN|INDEX|TRIGGER|FUNCTION)|DELETE FROM|TRUNCATE|UPDATE "?photo_model)/);
   });
 });
 
@@ -377,7 +482,11 @@ describe('versions (review M8, plan rule 21)', () => {
     const split = [...PHOTO_MODEL_VERSION_FIELDS.atCreation, ...PHOTO_MODEL_VERSION_FIELDS.byWorkerOnce, ...PHOTO_MODEL_VERSION_FIELDS.byAccept];
     expect([...split].sort()).toEqual([...columns].sort());
     expect(new Set(split).size).toBe(split.length);
-    const trigger = MIGRATION.slice(MIGRATION.indexOf('CREATE FUNCTION "photo_model_versions_write_once"'), MIGRATION.indexOf('CREATE TRIGGER "photo_model_versions_write_once_trg"'));
+    // OC-17: the trigger's function as the engine migration re-creates it (the first one's, plus `engine` and `script`).
+    const first = MIGRATION.slice(MIGRATION.indexOf('CREATE FUNCTION "photo_model_versions_write_once"'), MIGRATION.indexOf('CREATE TRIGGER "photo_model_versions_write_once_trg"'));
+    const trigger = ENGINE_MIGRATION.slice(ENGINE_MIGRATION.indexOf('CREATE OR REPLACE FUNCTION "photo_model_versions_write_once"'));
+    const body = (sql: string) => sql.slice(sql.indexOf('RETURNS trigger')).trim();
+    expect(body(trigger).replace("\n     OR NEW.engine IS DISTINCT FROM OLD.engine OR NEW.script IS DISTINCT FROM OLD.script THEN", ' THEN')).toBe(body(first));
     const snake = (name: string) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
     const [atCreation, byWorker] = trigger.split("IF OLD.status <> 'RENDERING'");
     for (const field of PHOTO_MODEL_VERSION_FIELDS.atCreation) expect(atCreation).toContain(`NEW.${snake(field)} IS DISTINCT FROM OLD.${snake(field)}`);
@@ -413,7 +522,6 @@ describe('versions (review M8, plan rule 21)', () => {
 describe('the lists are the ones the migration checks', () => {
   it.each([
     ['run statuses', '"status" IN (', PHOTO_MODEL_RUN_STATUSES],
-    ['steps', '"step" IN (', PHOTO_MODEL_STEPS],
     ['round origins', '"round_origin" IN (', PHOTO_MODEL_ROUND_ORIGINS],
     ['version origins', '"origin" IN (', PHOTO_MODEL_ROUND_ORIGINS],
     ['round layers', '"round_layer" IN (', PHOTO_MODEL_LAYERS],
@@ -426,11 +534,18 @@ describe('the lists are the ones the migration checks', () => {
     expect(MIGRATION).toContain(`${prefix}${sqlList(list)})`);
   });
 
+  it('steps: the first migration lists the FAST steps, the engine migration re-creates the CHECK with every step', () => {
+    expect(MIGRATION).toContain(`"step" IN (${sqlList(PHOTO_MODEL_STEPS.filter((step) => !(PHOTO_MODEL_DETAILED_STEPS as readonly string[]).includes(step)))})`);
+    expect(ENGINE_MIGRATION).toContain(`ADD CONSTRAINT "photo_model_runs_step_check" CHECK ("step" IN (${sqlList(PHOTO_MODEL_STEPS)}));`);
+  });
+
   it('the live and working statuses of the indexes and CHECKs', () => {
     expect(MIGRATION).toContain(`WHERE "status" IN (${sqlList(PHOTO_MODEL_LIVE_STATUSES)});`);
     expect(MIGRATION).toContain(`("status" IN (${sqlList(PHOTO_MODEL_WORKING_STATUSES)})) = ("round_id" IS NOT NULL)`);
     expect(MIGRATION).toContain(`WHERE "status" IN (${sqlList(PHOTO_MODEL_CLAIMABLE_STATUSES)});`);
-    expect(MIGRATION).toContain(`"step" IN (${sqlList(PHOTO_MODEL_WORKER_STEPS)})`);
+    // OC-17: the worker steps' CHECK as the engine migration re-creates it (the first one had the scan and the render).
+    expect(MIGRATION).toContain(`"step" IN (${sqlList(PHOTO_MODEL_WORKER_STEPS.filter((step) => step !== 'AGENT_BUILD'))})`);
+    expect(ENGINE_MIGRATION).toContain(`("step" IN (${sqlList(PHOTO_MODEL_WORKER_STEPS)}) AND "worker_deadline_at" IS NOT NULL AND "worker_tries" >= 1)`);
     expect(MIGRATION).toContain(`CHECK ("status" <> 'WAITING_VENDOR' OR "step" = 'SIZE_QUESTION')`);
   });
 });

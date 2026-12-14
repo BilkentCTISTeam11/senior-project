@@ -49,6 +49,8 @@ export class MemoryRunStore {
   notes: string[] = [];
   /** What the run's round is: the first model unless a test says otherwise (a later round has a base version and may have a layer). */
   roundOf: Pick<ClaimedRun['round'], 'origin' | 'layer' | 'baseVersionId'> = { origin: 'FIRST', layer: null, baseVersionId: null };
+  /** OC-17: the run's engine as the claim reads it. This fixture follows the FAST rules only; a test sets DETAILED to see the runner refuse it. */
+  engine: ClaimedRun['engine'] = 'FAST';
   /** A rendered version of an earlier round, with this draft and the set's first three frames: the base of a later round. Returns its id. */
   addReadyVersion(draft: Record<string, unknown>, frameShas: string[], options: { renders?: boolean; checks?: unknown[]; parentVersionId?: string; roundId?: string } = {}): string {
     const id = randomUUID();
@@ -189,10 +191,10 @@ export class MemoryRunStore {
     this.attempts += 1;
     this.waitUntil = null;
     return {
-      id: this.id, ...this.ids, step: this.step, attempts: this.attempts, leaseToken: this.token,
+      id: this.id, ...this.ids, step: this.step, engine: this.engine, roundCalls: 0, attempts: this.attempts, leaseToken: this.token,
       round: { id: this.roundId!, ...this.roundOf },
       roundTasks: [...this.roundTasks], work: this.work ? structuredClone(this.work) : null, scanMeasure: this.scanMeasure, worker: { ...this.worker },
-      promptVersion: this.promptVersion, operationId: `pm-${this.id}`, purgeDueAt: new Date(Date.now() + 86_400_000), createdAt: new Date(),
+      promptVersion: this.promptVersion, operationId: `pm-${this.id}`, purgeDueAt: new Date(Date.now() + 86_400_000), createdAt: new Date(), claimedAt: new Date(),
     };
   }
 
@@ -376,6 +378,7 @@ export class MemoryRunStore {
       // As the store's `frame ->> 'ranAs'`: read from what the runner wrote.
       frameRanAs: (version.input.frame as { ranAs?: unknown } | null)?.ranAs === 'PARTS' ? 'PARTS' : null,
       draft: version.input.draft, frame: version.input.frame, buildReport: version.input.buildReport, frameShas: version.input.frameShas, validation: null,
+      engine: 'FAST', script: null,
     };
   }
 

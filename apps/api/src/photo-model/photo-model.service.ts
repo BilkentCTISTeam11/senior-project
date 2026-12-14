@@ -17,9 +17,9 @@ import { onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX,
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause } from './photo-model.pause';
 import { PhotoModelRoundStore, type QueueRoundOutcome } from './round-store';
-import { isLiveStatus, isWorkingStatus, mayStartRound, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, roundsLeft, type PhotoModelCaps } from './run-state';
+import { isLiveStatus, isPhotoModelEngine, isWorkingStatus, mayStartRound, PHOTO_MODEL_ENGINES, roundReserveMicroUsd, roundsLeft, type PhotoModelCaps, type PhotoModelEngine } from './run-state';
 import { PhotoModelRunStore, type EnrolRunOutcome, type PhotoModelVersionRow } from './run-store';
-import { photoModelGate, photoModelPromptVersion, type PhotoModelGate } from './runner-rules';
+import { PHOTO_MODEL_DETAILED_RUNNER_READY, PHOTO_MODEL_PROMPT_VERSION_DETAILED, photoModelGate, photoModelPromptVersion, type PhotoModelGate } from './runner-rules';
 import { isGlbKeyOf, parseRenders, type PhotoModelView } from './storage-keys';
 import { VENDOR_CAP_OPTIONS, vendorLimitsOf, vendorRunOf, type VendorPhotoModelView } from './vendor-projection';
 
@@ -49,6 +49,28 @@ const conflict = (code: string, message: string, details?: Record<string, unknow
  */
 const bad = (code: string, field: string, message: string, details?: Record<string, unknown>) => new BadRequestException({ code, field, message, ...(details ? { details: { field, ...details } } : {}) });
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** OC-17 (spec §4): the body of "build my model". */
+export interface StartPhotoModelBody {
+  engine?: PhotoModelEngine;
+}
+
+/**
+ * OC-17 (spec §4, rev 3.1): reads the start's body, strictly. The route had no body before, and the phone still sends
+ * none: a missing body (`undefined` or `null`), an empty one and `{}` all mean "no engine named". Anything else must be an
+ * object whose only key is `engine`, one of FAST and DETAILED: 400 PHOTO_MODEL_START_INVALID otherwise (an unknown key
+ * included, so a typo never starts the other engine silently).
+ */
+export function parseStartPhotoModelBody(body: unknown): StartPhotoModelBody {
+  const value = body ?? {};
+  const invalid = () => bad('PHOTO_MODEL_START_INVALID', 'engine', `Send no body, or { engine } with one of ${PHOTO_MODEL_ENGINES.join(', ')} and nothing else.`);
+  if (!isRecord(value)) throw invalid();
+  const keys = Object.keys(value);
+  if (keys.some((key) => key !== 'engine')) throw invalid();
+  if (!Object.hasOwn(value, 'engine')) return {};
+  if (!isPhotoModelEngine(value.engine)) throw invalid();
+  return { engine: value.engine };
+}
 const ANSWER_ENTRY_KEYS = new Set(['questionId', 'answer']);
 
 /** Part 9: what each refusal of a correction round says (the code is the client's to show). */
@@ -149,6 +171,12 @@ export class PhotoModelService {
   /** Whether a run can wait for the size (D4): only once `SIZE_MISMATCH` is calibrated. A seam for the checks that drive the wait by hand. */
   sizeQuestionCalibrated: () => boolean = () => CHECK_CALIBRATED.SIZE_MISMATCH;
 
+  /**
+   * OC-17 part A1: whether this build can run a DETAILED run at all (`PHOTO_MODEL_DETAILED_RUNNER_READY`, false until part
+   * A2). A test replaces it to exercise the DETAILED routes before the runner exists.
+   */
+  detailedRunnerReady: () => boolean = () => PHOTO_MODEL_DETAILED_RUNNER_READY;
+
   /** D11: the product's caps over all of its runs. */
   get caps(): PhotoModelCaps {
     return { maxRounds: this.config.photoModel.maxRounds, productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd };
@@ -161,6 +189,37 @@ export class PhotoModelService {
 
   isVendorAllowed(vendorId: string): boolean {
     return this.config.photoModel.allowedVendorIds.includes(vendorId.toLowerCase());
+  }
+
+  /** OC-17 (spec §4): DETAILED is switched on and opened for this vendor (`PHOTO_MODEL_DETAILED_ENABLED`, `…_VENDOR_IDS`), whatever a pause says. */
+  private isDetailedOpen(vendorId: string): boolean {
+    const { detailedEnabled, detailedVendorIds } = this.config.photoModel;
+    return this.detailedRunnerReady() && detailedEnabled === true && (detailedVendorIds ?? []).includes(vendorId.toLowerCase());
+  }
+
+  /**
+   * OC-17 (spec §2.3, §4): the engines this vendor may start a run with NOW, the default first. DETAILED is offered (and is
+   * the default) while it is switched on, opened for the vendor and not paused (a worker's SCULPT_UNAVAILABLE pauses it for
+   * 30 minutes); FAST is always offered. So a start that names no engine (the phone's) is DETAILED for an opened vendor.
+   * While this build has no DETAILED runner (`detailedRunnerReady`, part A2) the answer is FAST only for everybody.
+   */
+  enginesFor(vendorId: string): PhotoModelEngine[] {
+    return this.isDetailedOpen(vendorId) && Date.now() >= this.pause.detailedStartsPausedUntil ? ['DETAILED', 'FAST'] : ['FAST'];
+  }
+
+  /**
+   * OC-17 (spec §4): the engine of a new run. None named: the vendor's default (`enginesFor`). FAST named: FAST. DETAILED
+   * named while it may not start: 503 PHOTO_MODEL_PAUSED when only a pause stands in the way (try again later), else 409
+   * PHOTO_MODEL_ENGINE_UNAVAILABLE (it is off or not opened for this vendor; the client offers what `engines` lists).
+   */
+  private engineOfStart(vendorId: string, asked: PhotoModelEngine | undefined): PhotoModelEngine {
+    const offered = this.enginesFor(vendorId);
+    if (asked === undefined) return offered[0] ?? 'FAST';
+    if (offered.includes(asked)) return asked;
+    if (this.isDetailedOpen(vendorId)) {
+      throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a detailed model is paused for a while; try again later.' });
+    }
+    throw conflict('PHOTO_MODEL_ENGINE_UNAVAILABLE', 'This kind of model cannot be started for this product now.');
   }
 
   /**
@@ -208,11 +267,13 @@ export class PhotoModelService {
    *     and, in the same transaction, no start while a call of the product's previous run may still be in flight (409
    *     PHOTO_MODEL_PREVIOUS_RUN_ENDING with `retryAt`: such a call is not in the ledger yet, so the caps would not see it).
    */
-  async start(input: { vendorId: string; productId: string; userId: string }): Promise<VendorPhotoModelView> {
+  async start(input: { vendorId: string; productId: string; userId: string; engine?: PhotoModelEngine }): Promise<VendorPhotoModelView> {
     this.assertOpen(input.vendorId, 'start');
     if (Date.now() < this.pause.startsPausedUntil) {
       throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a model from photos is paused for a while; try again later.' });
     }
+    // OC-17 (spec §2.3, §4): the engine is fixed here, before anything is read: DETAILED by default for an opened vendor.
+    const engine = this.engineOfStart(input.vendorId, input.engine);
     const product = await this.product(input.productId);
     if (!product || product.vendorId !== input.vendorId || !product.object) throw notFound();
     if (![product.width, product.depth, product.height].every((side) => Number.isFinite(side) && side > 0)) {
@@ -240,7 +301,9 @@ export class PhotoModelService {
         const enrolled = await this.runs.enrol({
           productId: product.id, vendorId: input.vendorId, evidenceId: set.id, startedById: input.userId, scanAssetId: null,
           // Part 8b: `pm-8` while the frame layer is measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`), else `pm-4`.
-          promptVersion: photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true), caps: this.caps,
+          // OC-17: `sc-1` for a DETAILED run (the script agent's prompt).
+          promptVersion: engine === 'DETAILED' ? PHOTO_MODEL_PROMPT_VERSION_DETAILED : photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true),
+          caps: this.caps, engine,
         }, tx);
         if (enrolled.kind !== 'INSERTED') return enrolled;
         const freeAt = await this.runs.callMayBeInFlightUntil(product.id, Math.ceil(PHOTO_MODEL_LEASE_TTL_MS / 1000), tx);
@@ -308,10 +371,14 @@ export class PhotoModelService {
     this.assertOpen(vendorId, 'read');
     const run = (await this.runs.liveRunForVendor(vendorId, productId)) ?? (await this.runs.latestRunForVendor(vendorId, productId));
     const usage = await this.runs.productUsage(productId);
-    const left = roundsLeft(usage, this.caps);
-    const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
-    const start = mayStartRound('CORRECTION', usage, this.caps);
-    if (!run) return { run: null, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
+    // OC-17 (spec §4): the reserve held back under the product cap is the run's engine's; without a run, that of the engine
+    // a start without a body would get (`engines[0]`: FAST's 0.66 USD as before unless DETAILED is this vendor's default).
+    const engines = this.enginesFor(vendorId);
+    const engine: PhotoModelEngine = run?.engine ?? engines[0] ?? 'FAST';
+    const left = roundsLeft(usage, this.caps, engine);
+    const spendUsedUp = usage.spentMicroUsd > this.caps.productBudgetMicroUsd - roundReserveMicroUsd(engine);
+    const start = mayStartRound('CORRECTION', usage, this.caps, engine);
+    if (!run) return { run: null, engines, roundsLeft: left, canStart: true, limits: vendorLimitsOf({ roundsLeft: left, start, spendUsedUp, run: null, versions: [] }) };
     const [versions, questions, corrections, answered, inReview, accepted] = await Promise.all([
       this.runs.versionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'OPEN'),
       this.rounds.correctionsForVendor(vendorId, run.id), this.rounds.questionsForVendor(vendorId, run.id, 'ANSWERED'),
@@ -326,7 +393,7 @@ export class PhotoModelService {
     // Coordinator's item after f4e04259: "no live run", as the field says. It was `!canCancel`, which read true while a
     // model was on its way, in review or approved-and-ending (the run is live then, only its cancel is refused). The start
     // itself refuses a second live run under the product lock (`enrol`: the partial unique index, 409 PHOTO_MODEL_RUN_EXISTS).
-    return { run: view, roundsLeft: left, canStart: !isLiveStatus(run.status), limits };
+    return { run: view, engines, roundsLeft: left, canStart: !isLiveStatus(run.status), limits };
   }
 
   // ------------------------------------------------------------------------------------------- part 9: later rounds
@@ -344,6 +411,11 @@ export class PhotoModelService {
     }
     const run = await this.runs.liveRunForVendor(input.vendorId, input.productId);
     if (!run) throw conflict('PHOTO_MODEL_NO_RUN', 'This product has no model run.');
+    // OC-17 (spec §4, §5.7): a round of a DETAILED run needs the sculpt sandbox; while DETAILED starts are paused (a worker's
+    // SCULPT_UNAVAILABLE) it is not queued either, so a known-down sandbox cannot eat a capped round. FAST runs go on.
+    if (run.engine === 'DETAILED' && Date.now() < this.pause.detailedStartsPausedUntil) {
+      throw new ServiceUnavailableException({ code: 'PHOTO_MODEL_PAUSED', message: 'Building a detailed model is paused for a while; try again later.' });
+    }
     // Review of part 9 (M5): as cancel and replace, nothing changes a run whose accepted model waits for an admin (the
     // store asks again under the run's lock: `queueRound`'s IN_REVIEW).
     if (await this.runs.hasAssetInReview(run.id)) throw conflict('PHOTO_MODEL_IN_REVIEW', 'A model of this run is being reviewed; it cannot be changed now.');
@@ -395,6 +467,14 @@ export class PhotoModelService {
     if (!set || set.id !== run.evidenceId) throw conflict('PHOTO_MODEL_RUN_ENDING', 'The photos of this run have ended; its model files are about to be deleted.');
     const parsed = parseCorrectionRound(input.body, { frameCount: set.frameCount });
     if (!parsed.ok) throw bad(parsed.code, 'points', CORRECTION_REFUSAL_TEXT[parsed.code], parsed.point === undefined ? undefined : { point: parsed.point });
+    // OC-17 (spec §2.9, §4): a revision of a DETAILED run is ONE sentence and nothing else: layer PARTS, one point, no mark
+    // on a photo or a render and no counts (the agent re-reads the photos itself). Anything else is refused, not trimmed.
+    if (run.engine === 'DETAILED') {
+      const [only] = parsed.points;
+      if (parsed.layer !== 'PARTS' || parsed.points.length !== 1 || !only || only.photo !== null || only.render !== null || only.counts !== null) {
+        throw bad('CORRECTION_DETAILED_TEXT_ONLY', 'points', 'A change to a detailed model is one sentence: send { layer: "PARTS", points: [{ text }] } without marks or counts.');
+      }
+    }
     // Part 8 (D6): a FRAME correction is taken like any other. The runner decides at PREPARE whether it runs as the frame layer
     // (D4's condition on the base draft and the run's scan) or as a PARTS round, and the version says which.
     const base = await this.baseVersion(input.vendorId, run.id, (input.body as { baseVersionId?: unknown }).baseVersionId);
@@ -418,6 +498,8 @@ export class PhotoModelService {
    */
   async answerQuestions(input: { vendorId: string; productId: string; userId: string; body: unknown }): Promise<VendorPhotoModelView> {
     const run = await this.roundPreconditions(input);
+    // OC-17 (spec §2.9, §4): the DETAILED engine asks no questions, so a DETAILED run takes no answers round.
+    if (run.engine === 'DETAILED') throw conflict('PHOTO_MODEL_ENGINE_NO_ANSWERS', 'A detailed model has no questions to answer; send a change as one sentence instead.');
     const body = isRecord(input.body) ? input.body : null;
     const entries = body && Array.isArray(body.answers) ? body.answers : null;
     if (!body || !entries || entries.length < 1 || entries.length > QUESTIONS_PER_VERSION_MAX || Object.keys(body).some((key) => key !== 'answers' && key !== 'versionId')) {

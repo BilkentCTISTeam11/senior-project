@@ -69,8 +69,15 @@ export class AppConfigService {
    * OC-10a part 5 (spec D11): the photo model job's switch and its caps per product. The runner (part 7) enrols and claims only
    * while `enabled`, and the caps bind a product over all of its runs (parts 7 and 9).
    */
-  get photoModel(): { enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint; allowedVendorIds: readonly string[]; frameFromPhotos: boolean } {
+  get photoModel(): {
+    enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint; allowedVendorIds: readonly string[]; frameFromPhotos: boolean;
+    /** OC-17: the DETAILED engine's switch and its own vendor list. Optional so that a config built by hand reads "off, nobody". */
+    detailedEnabled?: boolean; detailedVendorIds?: readonly string[];
+  } {
     return {
+      // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.
+      detailedEnabled: this.get('PHOTO_MODEL_DETAILED_ENABLED') === true,
+      detailedVendorIds: photoModelVendorIdsOf(this.get('PHOTO_MODEL_DETAILED_VENDOR_IDS')) ?? [],
       enabled: this.get('PHOTO_MODEL_ENABLED'),
       // OC-10a part 8b: the frame layer measured against the product photos (default off).
       frameFromPhotos: this.get('PHOTO_MODEL_FRAME_FROM_PHOTOS'),

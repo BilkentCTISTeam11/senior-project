@@ -12,6 +12,11 @@ import {
   leaseTtlSecondsOf, modelForFeature,
   type AiCaptureFeature, type AiFeature, type AiOutcome, type AiRequest, type AiResult, type AiUsage,
 } from './ai.types';
+// OC-17: what `converse` (the last method of the class) and its helpers at the end of this file use.
+import {
+  AI_CONVERSE_CACHE_TTLS, AI_CONVERSE_FEATURES, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS,
+  type AiConverseCacheTtl, type AiConverseFeature, type AiConverseMessage, type AiConverseRequest, type AiConverseResult, type AiProviderBlock,
+} from './ai.types';
 import { AiLeaseService } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
@@ -646,4 +651,324 @@ export class AiClient {
       || (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)))) return new AiError('AI_UNAVAILABLE');
     return new AiError('AI_PROVIDER_ERROR');
   }
+
+  // ------------------------------------------------------------------------------------------- OC-17: the tool-use call
+
+  /**
+   * OC-17 (spec §5.2): one call of a tool-use conversation, for the photo model's script agent (`capture-build`) and its
+   * reviewer (`capture-review`). A method of its own beside `generate`, which is unchanged: `generate` cannot carry
+   * `tool_use` or `tool_result` blocks and refuses an answer that does not end its turn.
+   *
+   * What it shares with a capture `generate` call, through the same helpers: the vendor id's shape, the `build` lease
+   * scope and its 400 s lease, a deadline that ends 5 s before the lease, the capture, vendor, build and app ceilings with
+   * the in-process reserves, one ledger row per call, and the worst-case booking of a call that may have been billed
+   * without a usage (an abort, a timeout, a lost connection).
+   *
+   * What is its own:
+   *  - the request (`AiConverseRequest`): tools, `tool_result` blocks with images, assistant blocks passed back as the very
+   *    objects the provider gave, cache marks on user blocks, and the limits of `AI_CONVERSE_LIMITS` (120 messages, 64
+   *    images, two message breakpoints beside the system's, a 2 MiB envelope, a prompt of 100 000 tokens, 16 000 output
+   *    tokens: at most 0.82 USD reserved on Opus);
+   *  - the model: the feature's setting, or the one the call names (`AI_CONVERSE_MODELS`), which must be approved for the
+   *    feature (Sonnet is, for these two features only); priced, reserved and booked as the model that is sent;
+   *  - the answer: `end_turn` and `tool_use` are success, and the blocks come back as they are (no JSON is parsed here).
+   *    `max_tokens` is AI_MAX_TOKENS and `refusal` AI_REFUSAL, both booked; any other stop reason, an unknown block type or
+   *    a tool the request did not offer is AI_INVALID_OUTPUT, booked too.
+   * The wire body is F0's: `system` with one cache breakpoint, `tools`, `messages`, `max_tokens` and `output_config.effort`;
+   * no `thinking`, no `tool_choice`, no fallback model.
+   */
+  async converse(request: AiConverseRequest): Promise<AiConverseResult> {
+    const input = parseConverseRequest(request);
+    if (!input) throw new AiError('AI_REQUEST_INVALID');
+    // The one-hour cache TTL is part of the request's shape but has no price yet: refused before anything is reserved.
+    if (!AI_CONVERSE_PRICED_CACHE_TTLS.includes(input.cacheTtl)) throw new AiError('AI_REQUEST_INVALID');
+    const scopeTtlSeconds = leaseTtlSecondsOf('build', this.config.ai.leaseTtlSeconds);
+    const leaseTtlMs = request.lease?.ttlMs ?? scopeTtlSeconds * 1000;
+    if (!(input.timeoutMs <= leaseTtlMs - LEASE_MARGIN_MS)) throw new AiError('AI_REQUEST_INVALID');
+    const size = converseRequestSize(input);
+    if (size.jsonBytes > AI_CONVERSE_LIMITS.maxRequestJsonBytes || size.imageDataChars > MAX_IMAGE_DATA_CHARS) throw new AiError('AI_INPUT_TOO_LARGE');
+    // As `generate`: off while a capture ceiling or the build ceiling is 0, before the key, the lease or any SDK request.
+    const limits = this.config.aiCapture;
+    if (!(limits.monthlyBudgetMicroUsd > 0n && limits.vendorMonthlyBudgetMicroUsd > 0n)) throw new AiError('AI_BUDGET_EXCEEDED');
+    const buildBudget = buildCeilingOf(limits);
+    if (!(buildBudget > 0n)) throw new AiError('AI_BUDGET_EXCEEDED');
+    const { key, baseUrl, monthlyBudgetMicroUsd } = this.config.ai;
+    if (!key.trim()) throw new AiError('AI_NOT_CONFIGURED');
+    const model = input.model ?? modelForFeature(input.feature, this.config);
+    assertAiModelPriced(model, input.feature);
+    if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+    const endAt = Date.now() + input.timeoutMs;
+
+    const subject = `vendor:${input.vendorId}:build`;
+    if (request.lease && request.lease.subject !== subject) throw new AiError('AI_REQUEST_INVALID');
+    const ownLease = request.lease ? undefined : await this.leases.acquire(subject, { ttlSeconds: AI_LEASE_SCOPES.build.ttlSeconds });
+    const reserve = { amount: 0n, build: true };
+    try {
+      await (request.lease ?? ownLease)?.renew();
+      // Before the count an output-only worst case; after it the counted prompt as a cache write plus `maxTokens` of output.
+      await this.reserveForConverse(input.vendorId, reserve, this.worstCaseCost(model, 0, input.maxTokens), monthlyBudgetMicroUsd, buildBudget);
+      if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+      return await this.dispatchConverse(request.signal, input, { key, model, baseUrl }, endAt, (counted) =>
+        this.reserveForConverse(input.vendorId, reserve, this.worstCaseCost(model, counted, input.maxTokens), monthlyBudgetMicroUsd, buildBudget));
+    } finally {
+      if (reserve.amount > 0n) this.captureReserves.release(input.vendorId, reserve.amount, reserve.build);
+      await ownLease?.release();
+    }
+  }
+
+  /** The budget check of a `converse` call: the one of a capture build call (`reserveWithinCaptureBudgets`), unchanged. */
+  private reserveForConverse(vendorId: string, reserve: { amount: bigint; build: boolean }, worstCase: bigint, appBudget: bigint, buildBudget: bigint): Promise<void> {
+    return this.reserveWithinCaptureBudgets(vendorId, reserve, worstCase, this.config.aiCapture, appBudget, buildBudget);
+  }
+
+  /** The count, the second budget check, the streamed message and the ledger row of one `converse` call. */
+  private async dispatchConverse(
+    signal: AbortSignal | undefined,
+    input: ConverseInput,
+    { key, model, baseUrl }: { key: string; model: string; baseUrl: string },
+    endAt: number,
+    afterCount: (countedInputTokens: number) => Promise<void>,
+  ): Promise<AiConverseResult> {
+    const sdk = this.client(key, baseUrl);
+    const cache_control = converseCacheControl(input.cacheTtl);
+    const system = [{ type: 'text' as const, text: input.systemPrefix, cache_control }];
+    const tools = input.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.input_schema as Anthropic.Tool.InputSchema }));
+    const messages = converseWireMessages(input.messages, cache_control) as Anthropic.MessageParam[];
+    const output_config = { effort: input.effort };
+    let countedInputTokens: number;
+    try {
+      const count = await this.bounded(signal, Math.min(endAt, Date.now() + CAPTURE_COUNT_MS), CAPTURE_COUNT_MS,
+        (options) => sdk.messages.countTokens({ model, system, tools, messages, output_config }, options));
+      if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
+      if (count.input_tokens > AI_CONVERSE_LIMITS.maxPromptTokens) throw new AiError('AI_INPUT_TOO_LARGE');
+      countedInputTokens = count.input_tokens;
+      await afterCount(countedInputTokens);
+    } catch (error) {
+      throw this.mapError(error, signal);
+    }
+    if (signal?.aborted) throw new AiError('AI_ABORTED');
+    // As a capture `generate` call: a count that answered with no time left books nothing, because nothing was sent.
+    if (Math.floor(endAt - Date.now()) <= 0) throw new AiError('AI_TIMEOUT');
+
+    const worstCase = this.worstCaseCost(model, countedInputTokens, input.maxTokens);
+    const row = { operationId: input.operationId, vendorId: input.vendorId, feature: input.feature, model };
+    const started = performance.now();
+    let response: Anthropic.Message;
+    try {
+      // `.finalMessage()` in the same expression as `.stream()`, and `bounded` owning the deadline: see `dispatch`.
+      response = await this.bounded(signal, endAt, Number.POSITIVE_INFINITY, (options) => sdk.messages.stream({
+        model, system, tools, messages, max_tokens: input.maxTokens, output_config,
+      }, options).finalMessage());
+    } catch (error) {
+      const mapped = this.mapError(error, signal, true);
+      try {
+        await this.usage.record({
+          ...row, usage: null, stopReason: null,
+          // An abort, a timeout or a lost stream may have been billed: booked at the worst case, so no cap misses it.
+          ...(this.mayHaveBeenBilled(mapped) ? { estimatedCostMicroUsd: worstCase } : {}),
+          outcome: mapped.code === 'AI_ABORTED' ? 'aborted' : 'provider_error',
+          durationMs: Math.max(0, Math.round(performance.now() - started)),
+        });
+      } catch {
+        this.logger.error({ code: 'AI_ACCOUNTING_FAILED', operationId: input.operationId, providerCode: mapped.code });
+      }
+      throw mapped;
+    }
+
+    const durationMs = Math.max(0, Math.round(performance.now() - started));
+    let failure: AiError | undefined;
+    let outcome: AiOutcome = 'success';
+    let content: AiProviderBlock[] = [];
+    if (response.stop_reason === 'refusal') {
+      failure = new AiRefusalError(); outcome = 'refusal';
+    } else if (response.stop_reason === 'max_tokens') {
+      failure = new AiTruncatedError(); outcome = 'truncated';
+    } else {
+      let issues: readonly string[] = [];
+      if (response.stop_reason !== 'end_turn' && response.stop_reason !== 'tool_use') issues = ['$:stop_reason'];
+      else {
+        // Plain JSON values: what the caller stores is what a later call sends (the SDK's stream objects carry hidden fields).
+        const blocks = plainBlocksOf(response.content);
+        const names = new Set(input.tools.map((tool) => tool.name));
+        const uses = blocks?.filter((block) => block.type === 'tool_use') ?? [];
+        if (!blocks || blocks.length === 0 || !blocks.every(isProviderBlock) || uses.some((block) => !names.has(block.name as string))
+          || (response.stop_reason === 'tool_use') !== (uses.length > 0)) issues = ['$:content_shape'];
+        else content = blocks;
+      }
+      if (issues.length > 0) {
+        failure = new AiInvalidOutputError(issues); outcome = 'invalid_output';
+        this.logger.warn({ code: 'AI_INVALID_OUTPUT', feature: input.feature, operationId: input.operationId, issues });
+      }
+    }
+    const raw = response.usage;
+    const tokens = [raw?.input_tokens, raw?.output_tokens, raw?.cache_read_input_tokens ?? 0, raw?.cache_creation_input_tokens ?? 0];
+    const knownUsage: AiUsage | null = tokens.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+      ? { inputTokens: tokens[0]!, outputTokens: tokens[1]!, cacheReadTokens: tokens[2]!, cacheWriteTokens: tokens[3]! }
+      : null;
+    const callId = await this.usage.record({
+      ...row, usage: knownUsage, stopReason: response.stop_reason, outcome, durationMs,
+      ...(failure instanceof AiInvalidOutputError ? { issues: failure.issues } : {}),
+      ...(!knownUsage ? { estimatedCostMicroUsd: worstCase } : {}),
+    });
+    if (failure) throw failure;
+    if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');
+    return { content, stopReason: response.stop_reason as 'end_turn' | 'tool_use', usage: knownUsage, callId, model, durationMs };
+  }
+}
+
+// ------------------------------------------------------------------------------------- OC-17: helpers of `AiClient.converse`
+
+const CONVERSE_TOOL_NAME = /^[a-z_]{1,32}$/;
+/** A tool-use id as the provider writes it; also what the agent's storage keys admit (`photo-model-keys.ts`). */
+const CONVERSE_TOOL_USE_ID = /^[0-9A-Za-z_]{1,64}$/;
+const CONVERSE_PROVIDER_BLOCK_TYPES: readonly string[] = ['text', 'thinking', 'redacted_thinking', 'tool_use'];
+const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** An assistant block as the provider gave it: one of the four types; a `tool_use` has an id, a name and an input object. */
+function isProviderBlock(block: unknown): block is AiProviderBlock {
+  if (!isPlainObject(block) || typeof block.type !== 'string' || !CONVERSE_PROVIDER_BLOCK_TYPES.includes(block.type)) return false;
+  // Assistant blocks are sent as they are, so a `cache_control` on one would be a breakpoint the limit never counted (the
+  // provider admits four in all). The provider never returns the key; a stored block that carries it is refused.
+  if ('cache_control' in block) return false;
+  if (block.type === 'text') return typeof block.text === 'string';
+  if (block.type === 'tool_use') {
+    return typeof block.id === 'string' && CONVERSE_TOOL_USE_ID.test(block.id) && typeof block.name === 'string' && CONVERSE_TOOL_NAME.test(block.name) && isPlainObject(block.input);
+  }
+  return true;
+}
+
+/** The answer's blocks as plain JSON values (a JSON round trip), or null when they are not an array or cannot be written as JSON. */
+function plainBlocksOf(content: unknown): AiProviderBlock[] | null {
+  if (!Array.isArray(content)) return null;
+  try {
+    return JSON.parse(JSON.stringify(content)) as AiProviderBlock[];
+  } catch {
+    return null;
+  }
+}
+
+const converseTextSchema = z.object({ type: z.literal('text'), text: z.string().min(1).max(100_000), cache: z.literal(true).optional() }).strict();
+const converseToolResultSchema = z.object({
+  type: z.literal('tool_result'),
+  tool_use_id: z.string().regex(CONVERSE_TOOL_USE_ID),
+  content: z.array(z.union([
+    z.object({ type: z.literal('text'), text: z.string().min(1).max(100_000) }).strict(),
+    z.object({ type: z.literal('image'), mediaType: z.enum(['image/jpeg', 'image/png']), data: z.string() }).strict().refine((image) => imageDataMatches(image.mediaType, image.data)),
+  ])).min(1).max(AI_CONVERSE_LIMITS.maxToolResultBlocks),
+  is_error: z.boolean().optional(),
+  cache: z.literal(true).optional(),
+}).strict();
+const converseUserBlocksSchema = z.array(z.union([converseTextSchema, imageBlockSchema, converseToolResultSchema])).min(1).max(AI_CONVERSE_LIMITS.maxBlocks);
+/** Everything of the request except its messages, which are checked by hand so that assistant blocks are never rebuilt. */
+const converseEnvelopeSchema = z.object({
+  feature: z.enum(AI_CONVERSE_FEATURES),
+  vendorId: z.string().regex(VENDOR_PROFILE_ID),
+  operationId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  systemPrefix: z.string().min(1).max(128_000),
+  tools: z.array(z.object({
+    name: z.string().regex(CONVERSE_TOOL_NAME),
+    description: z.string().min(1).max(4000),
+    input_schema: z.record(z.string(), z.json()).refine((schema) => schema.type === 'object'),
+  }).strict()).min(1).max(AI_CONVERSE_LIMITS.maxTools)
+    .refine((tools) => new Set(tools.map((tool) => tool.name)).size === tools.length)
+    .refine((tools) => Buffer.byteLength(JSON.stringify(tools), 'utf8') <= AI_CONVERSE_LIMITS.maxToolsJsonBytes),
+  effort: z.enum(['low', 'medium', 'high']),
+  maxTokens: z.number().int().positive().max(AI_CONVERSE_LIMITS.maxTokens),
+  timeoutMs: z.number().finite().positive(),
+  leaseScope: z.literal('build'),
+  model: z.enum(AI_CONVERSE_MODELS).optional(),
+  cacheTtl: z.enum(AI_CONVERSE_CACHE_TTLS).optional(),
+});
+
+type ConverseInput = Omit<z.infer<typeof converseEnvelopeSchema>, 'cacheTtl'> & {
+  feature: AiConverseFeature; cacheTtl: AiConverseCacheTtl; messages: readonly AiConverseMessage[];
+};
+
+/**
+ * Reads a `converse` request, or `undefined` when it is not one. The envelope and every user block go through zod (strict:
+ * an unknown key refuses the request). Assistant blocks are only LOOKED at (`isProviderBlock`), and the request's own
+ * objects are kept, so they reach the provider exactly as the caller stored them. Also here: the conversation starts and
+ * ends with a user message, at most 64 images (those inside tool results included) and at most two cache marks. A user id
+ * is refused: a converse call is a vendor's.
+ */
+function parseConverseRequest(request: AiConverseRequest | null | undefined): ConverseInput | undefined {
+  if (!isPlainObject(request) || 'userId' in request || 'schema' in request || 'parse' in request) return undefined;
+  const { messages, lease: _lease, signal: _signal, ...rest } = request as unknown as Record<string, unknown>;
+  const envelope = converseEnvelopeSchema.strict().safeParse(rest);
+  if (!envelope.success) return undefined;
+  if (!Array.isArray(messages) || messages.length < 1 || messages.length > AI_CONVERSE_LIMITS.maxMessages) return undefined;
+  let images = 0;
+  let breakpoints = 0;
+  for (const message of messages as unknown[]) {
+    if (!isPlainObject(message) || Object.keys(message).some((name) => name !== 'role' && name !== 'content')) return undefined;
+    if (message.role === 'assistant') {
+      const blocks = message.content;
+      if (!Array.isArray(blocks) || blocks.length < 1 || blocks.length > AI_CONVERSE_LIMITS.maxBlocks || !blocks.every(isProviderBlock)) return undefined;
+    } else if (message.role === 'user') {
+      const blocks = converseUserBlocksSchema.safeParse(message.content);
+      if (!blocks.success) return undefined;
+      for (const block of blocks.data) {
+        if (block.cache) breakpoints += 1;
+        if (block.type === 'image') images += 1;
+        else if (block.type === 'tool_result') images += block.content.filter((inner) => inner.type === 'image').length;
+      }
+    } else return undefined;
+  }
+  const typed = messages as AiConverseMessage[];
+  if (typed.at(0)?.role !== 'user' || typed.at(-1)?.role !== 'user') return undefined;
+  if (images > AI_CONVERSE_LIMITS.maxImages || breakpoints > AI_CONVERSE_LIMITS.maxMessageBreakpoints) return undefined;
+  return { ...envelope.data, cacheTtl: envelope.data.cacheTtl ?? '5m', messages: typed };
+}
+
+/**
+ * The two size figures of a `converse` request: the UTF-8 length of its JSON with every image's `data` emptied (the system
+ * prompt, the tools and the assistant blocks included, so a script inside a `tool_use` input counts), and the sum of the
+ * `data` lengths, those of images inside tool results included.
+ */
+export function converseRequestSize(input: { systemPrefix: string; tools: readonly unknown[]; messages: readonly AiConverseMessage[] }): { jsonBytes: number; imageDataChars: number } {
+  let imageDataChars = 0;
+  const emptied = (key: string, value: unknown): unknown => {
+    if (key === 'data' && typeof value === 'string') {
+      imageDataChars += value.length;
+      return '';
+    }
+    return value;
+  };
+  let jsonBytes = Buffer.byteLength(JSON.stringify({ systemPrefix: input.systemPrefix, tools: input.tools }), 'utf8');
+  for (const message of input.messages) {
+    if (message.role === 'assistant') jsonBytes += Buffer.byteLength(JSON.stringify(message), 'utf8');
+    else jsonBytes += Buffer.byteLength(JSON.stringify(message, emptied), 'utf8');
+    if (jsonBytes > AI_CONVERSE_LIMITS.maxRequestJsonBytes) break;
+  }
+  return { jsonBytes, imageDataChars };
+}
+
+type ConverseCacheControl = { type: 'ephemeral'; ttl?: '1h' };
+/** A breakpoint of the call's TTL: the provider's default (five minutes) is sent without a `ttl`, exactly as F0 sent it. */
+function converseCacheControl(ttl: AiConverseCacheTtl): ConverseCacheControl {
+  return ttl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
+}
+
+/**
+ * A `converse` conversation in the SDK's shape. User blocks are rebuilt (an image's `mediaType` and `data` become its
+ * `source`, a `cache` mark becomes `cache_control`); an assistant message's blocks are the caller's own objects, untouched.
+ */
+function converseWireMessages(messages: readonly AiConverseMessage[], cache_control: ConverseCacheControl): { role: 'user' | 'assistant'; content: unknown[] }[] {
+  const image = (block: { mediaType: 'image/jpeg' | 'image/png'; data: string }) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: block.mediaType, data: block.data } });
+  return messages.map((message) => {
+    if (message.role === 'assistant') return { role: 'assistant' as const, content: [...message.content] };
+    return {
+      role: 'user' as const,
+      content: message.content.map((block) => {
+        const mark = block.cache ? { cache_control } : {};
+        if (block.type === 'text') return { type: 'text' as const, text: block.text, ...mark };
+        if (block.type === 'image') return { ...image(block), ...mark };
+        return {
+          type: 'tool_result' as const, tool_use_id: block.tool_use_id,
+          content: block.content.map((inner) => (inner.type === 'text' ? { type: 'text' as const, text: inner.text } : image(inner))),
+          ...(block.is_error === undefined ? {} : { is_error: block.is_error }), ...mark,
+        };
+      }),
+    };
+  });
 }

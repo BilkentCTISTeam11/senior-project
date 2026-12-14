@@ -220,3 +220,121 @@ export interface AiOperationUsage {
   costMicroUsd: bigint;
   durationMs: number;
 }
+
+// ---------------------------------------------------------------------------------------------- OC-17: `AiClient.converse`
+
+/**
+ * OC-17 (spec §5.2): the features of the tool-use conversation, `AiClient.converse`: the photo model's script agent
+ * (`capture-build`) and its reviewer (`capture-review`). Both are build features: the `build` lease scope and the build ceiling.
+ */
+export const AI_CONVERSE_FEATURES = AI_CAPTURE_BUILD_FEATURES;
+export type AiConverseFeature = (typeof AI_CONVERSE_FEATURES)[number];
+
+/**
+ * The models a `converse` call may name itself (`AiConverseRequest.model`), for the photo model's tier table (owner
+ * decision 2026-12-13: Sonnet for a simple product, Opus for a curved one). Without a name the call runs on the
+ * feature's setting (`AI_CAPTURE_BUILD_MODEL`). Haiku is not here: it is the classifier's, through `generate`.
+ */
+export const AI_CONVERSE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'] as const;
+export type AiConverseModel = (typeof AI_CONVERSE_MODELS)[number];
+
+/** The limits of one `converse` request (spec §5.2). `generate` keeps its own, smaller ones. */
+export const AI_CONVERSE_LIMITS = {
+  /** Largest `maxTokens`. With `maxPromptTokens` this is the worst case a call reserves: 0.82 USD on Opus. */
+  maxTokens: 16_000,
+  /** The counted prompt above which a call is refused (AI_INPUT_TOO_LARGE); the runner prunes old images well before. */
+  maxPromptTokens: 100_000,
+  maxMessages: 120,
+  /** Blocks of one message, and the text or image blocks inside one tool result. */
+  maxBlocks: 96,
+  maxToolResultBlocks: 16,
+  /** Images in the whole request, those inside tool results included. */
+  maxImages: 64,
+  /** Cache breakpoints on message blocks. With the automatic one on the system prompt: three in a request. */
+  maxMessageBreakpoints: 2,
+  maxTools: 4,
+  /** The tool definitions as JSON, in bytes. */
+  maxToolsJsonBytes: 8192,
+  /** The request as JSON with every image's `data` emptied, in bytes: scripts travel inside `tool_use` inputs. */
+  maxRequestJsonBytes: 2 * 1_048_576,
+} as const;
+
+/**
+ * How long a cache breakpoint of a `converse` call lives. `5m` is the default and the only one that can be sent today:
+ * `1h` is part of the request's shape, but the price table has no one-hour cache-write rate (`AI_PRICES.cacheWrite` is
+ * the five-minute rate), so the client refuses it (AI_REQUEST_INVALID) rather than book a call at the wrong price
+ * (spec §5.5, §17 item 28). `AI_CONVERSE_PRICED_CACHE_TTLS` gains `1h` together with its rate and its ledger column.
+ */
+export const AI_CONVERSE_CACHE_TTLS = ['5m', '1h'] as const;
+export type AiConverseCacheTtl = (typeof AI_CONVERSE_CACHE_TTLS)[number];
+export const AI_CONVERSE_PRICED_CACHE_TTLS: readonly AiConverseCacheTtl[] = ['5m'];
+
+/** A tool the model may call. `input_schema` is a JSON Schema object, sent as it is. */
+export interface AiToolDefinition {
+  /** `^[a-z_]{1,32}$`, unique in the request. */
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+}
+
+/** A text block of a user message. `cache: true` puts a cache breakpoint on it (the moving breakpoint of the newest message). */
+export type AiConverseTextBlock = { type: 'text'; text: string; cache?: true };
+/** The result of one tool call: text and images, never nested results. `cache` as on a text block. */
+export type AiToolResultBlock = {
+  type: 'tool_result';
+  /** The `id` of the `tool_use` block it answers: `^[0-9A-Za-z_]{1,64}$`. */
+  tool_use_id: string;
+  content: readonly ({ type: 'text'; text: string } | { type: 'image'; mediaType: 'image/jpeg' | 'image/png'; data: string })[];
+  is_error?: boolean;
+  cache?: true;
+};
+export type AiConverseUserBlock = AiConverseTextBlock | AiImageBlock | AiToolResultBlock;
+
+/**
+ * A block of an assistant message as the provider gave it: opaque to the client. It is validated for its type (and a
+ * `tool_use` for its id, name and input object) and for size, and sent back as the very object it was given: thinking
+ * blocks keep their signatures, and nothing is added, dropped or reordered. A block that carries `cache_control` is
+ * refused: breakpoints are set only through `cache` on user blocks, where the client counts them.
+ */
+export type AiProviderBlock = { type: 'text' | 'thinking' | 'redacted_thinking' | 'tool_use'; [key: string]: unknown };
+
+export type AiConverseMessage =
+  | { role: 'user'; content: readonly AiConverseUserBlock[] }
+  | { role: 'assistant'; content: readonly AiProviderBlock[] };
+
+export interface AiConverseRequest {
+  feature: AiConverseFeature;
+  /** A verified `VendorProfile.id` (canonical uuid v7). A converse call is a vendor's, never a user's. */
+  vendorId: string;
+  operationId: string;
+  systemPrefix: string;
+  /** 1 to 4 tools; with the system prompt they are the cached head of every call of the conversation. */
+  tools: readonly AiToolDefinition[];
+  /** Starts and ends with a user message. */
+  messages: readonly AiConverseMessage[];
+  effort: 'low' | 'medium' | 'high';
+  /** At most `AI_CONVERSE_LIMITS.maxTokens`. */
+  maxTokens: number;
+  /** Required; at most the lease's TTL minus 5 s (395 s under `build`). The count step gets at most 30 s of it. */
+  timeoutMs: number;
+  /** Always `build` (`vendor:<vendorId>:build`). */
+  leaseScope: 'build';
+  /** A caller-owned `vendor:<vendorId>:build` lease spanning several calls; without it the call takes and releases its own. */
+  lease?: AiLease;
+  signal?: AbortSignal;
+  /** One of `AI_CONVERSE_MODELS`; left out, the feature's setting. Priced, reserved and booked as the model that is sent. */
+  model?: AiConverseModel;
+  /** The TTL of every breakpoint of the call; left out, `5m`. See `AI_CONVERSE_CACHE_TTLS`: `1h` is refused until it is priced. */
+  cacheTtl?: AiConverseCacheTtl;
+}
+
+export interface AiConverseResult {
+  /** The answer's blocks as plain JSON values: append them to the conversation unchanged. */
+  content: AiProviderBlock[];
+  /** `tool_use`: run the tools and send their results; `end_turn`: the model stopped without asking for a tool. */
+  stopReason: 'end_turn' | 'tool_use';
+  usage: AiUsage;
+  callId: string;
+  model: string;
+  durationMs: number;
+}

@@ -274,6 +274,17 @@ export const envSchema = z.object({
    * is not a list of UUIDs refuses the start.
    */
   PHOTO_MODEL_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
+  /**
+   * OC-17 (spec §4): the DETAILED engine (the script agent) of the photo model job. While false (the default) every run is
+   * FAST, whatever a start asks for. It needs PHOTO_MODEL_ENABLED and the worker's sculpt sandbox.
+   */
+  PHOTO_MODEL_DETAILED_ENABLED: bool.default(false),
+  /**
+   * OC-17 (spec §4): the VendorProfile ids that may start a DETAILED run, comma-separated; for them a start that names no
+   * engine is DETAILED. Empty (the default) = nobody, whatever PHOTO_MODEL_DETAILED_ENABLED says. A vendor must also be in
+   * PHOTO_MODEL_VENDOR_IDS to reach the route at all. A value that is not a list of UUIDs refuses the start.
+   */
+  PHOTO_MODEL_DETAILED_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
   /** OC-10a (owner answer 2): correction rounds per product over all of its runs (corrections, answers, added photos). */
   PHOTO_MODEL_MAX_ROUNDS: z.coerce.number().int().min(0).max(100).default(6),
   /** OC-10a (owner answer 2): USD per product over all of its runs, read from the ledger (`operationId = pm-<runId>`). */

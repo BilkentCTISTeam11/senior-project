@@ -12,7 +12,7 @@ import { BUILDER_ISSUE_LEVEL, vendorBand, type VendorBand } from '@keyif/photo-m
 import { CORRECTION_COUNT_KEYS, parseRect, type CorrectionCountKey, type MarkRect, type QuestionAnswer } from './correction';
 import type { CorrectionRow, QuestionRow } from './round-store';
 import { CHECK_ROW_QUESTIONS } from './runner-rules';
-import { PHOTO_MODEL_END_CODES, type PhotoModelRunStatus, type PhotoModelStep, type RoundStart } from './run-state';
+import { PHOTO_MODEL_END_CODES, type PhotoModelEngine, type PhotoModelRunStatus, type PhotoModelStep, type RoundStart } from './run-state';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { parsePhotoModelKey, parseRenders, type PhotoModelView } from './storage-keys';
 import type { TurnedDownCause } from './turned-down';
@@ -35,6 +35,8 @@ export type VendorRunStep = (typeof VENDOR_RUN_STEPS)[number];
 const STEP: Readonly<Record<PhotoModelStep, VendorRunStep | null>> = {
   PREPARE: 'PREPARING', SCAN_MEASURE: 'PREPARING', SIZE_QUESTION: 'PREPARING', DRAFT: 'DRAFTING', REVISE: 'DRAFTING', FRAME: 'DRAFTING',
   BUILD: 'BUILDING', FIX: 'BUILDING', RENDER: 'RENDERING', READY: null,
+  // OC-17 (spec §9): the DETAILED engine's steps read as the existing four, so a client never sees a new word.
+  CLASSIFY: 'PREPARING', AGENT: 'DRAFTING', AGENT_BUILD: 'DRAFTING', AGENT_CHECK: 'DRAFTING', FINISH: 'BUILDING',
 };
 
 /**
@@ -59,6 +61,8 @@ const REASON: Readonly<Record<string, VendorRunReason>> = {
   NOT_READY_TO_BUILD: 'NOT_READY', INPUTS_UNREADABLE: 'PHOTOS_UNREADABLE', SET_CHANGED: 'PHOTOS_CHANGED',
   DRAFT_UNUSABLE: 'COULD_NOT_BUILD', BUILD_TOO_LARGE: 'COULD_NOT_BUILD', AI_REFUSAL: 'COULD_NOT_BUILD', AI_MAX_TOKENS: 'COULD_NOT_BUILD', AI_INPUT_TOO_LARGE: 'COULD_NOT_BUILD',
   RENDER_FAILED: 'COULD_NOT_RENDER', VALIDATION: 'COULD_NOT_RENDER', BLENDER_UNAVAILABLE: 'COULD_NOT_RENDER', WORKER_TIMEOUT: 'COULD_NOT_RENDER',
+  // OC-17: the sculpt sandbox was unavailable: nothing about the photos or the product, and an existing reason (no new sentence).
+  SCULPT_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
   PRODUCT_CAPPED: 'PRODUCT_LIMIT',
   MODEL_APPROVED: 'MODEL_APPROVED',
 };
@@ -200,6 +204,8 @@ export function vendorCheckAction(row: Pick<VendorCheckView, 'code' | 'layer' | 
 export interface VendorVersionView {
   id: string;
   n: number;
+  /** OC-17: the engine that made the version (FAST: the parts list; DETAILED: the script agent). Never a model's name. */
+  engine: PhotoModelEngine;
   /** The version this one was made from (the round's base); null for the first model. For "old beside new". */
   parentVersionId: string | null;
   origin: string;
@@ -251,6 +257,8 @@ export interface VendorQuestionView {
 export interface VendorRunView {
   id: string;
   status: VendorRunStatus;
+  /** OC-17: the run's engine, chosen at its start. */
+  engine: PhotoModelEngine;
   /** Where a working or waiting run is; null otherwise. */
   step: VendorRunStep | null;
   /** Why the run ended, or why its last round failed while earlier versions stand; null otherwise. */
@@ -353,6 +361,11 @@ export interface VendorLimitsView {
 
 export interface VendorPhotoModelView {
   run: VendorRunView | null;
+  /**
+   * OC-17 (spec §4): the engines this vendor may start a run with now, the default first (what a start without an engine
+   * gets). `['FAST']` while DETAILED is off, not opened for the vendor, or paused.
+   */
+  engines: PhotoModelEngine[];
   /** Correction rounds the product may still start, over all of its runs. */
   roundsLeft: number;
   /** No run of the product is live: "build my model" would not be refused for that reason. */
@@ -404,7 +417,7 @@ export function vendorVersionOf(productId: string, version: PhotoModelVersionRow
   const renders = linkable && !version.filesPurged ? parseRenders(version.renders, version) ?? [] : [];
   const glb = linkable && !version.filesPurged ? parsePhotoModelKey(version.glbKey) : null;
   return {
-    id: version.id, n: version.n, parentVersionId: version.parentVersionId, origin: version.origin, layer: version.layer, createdAt: version.createdAt.toISOString(),
+    id: version.id, n: version.n, engine: version.engine ?? 'FAST', parentVersionId: version.parentVersionId, origin: version.origin, layer: version.layer, createdAt: version.createdAt.toISOString(),
     band: vendorBandOf(checks, openQuestions), checks,
     uncheckedLayers: [...new Set(checks.filter((row) => row.level === 'NOT_CHECKED').map((row) => row.layer))],
     renders: renders.map((render) => ({ view: render.view, path: `${versionBase(productId, version.id)}/renders/${render.view}` })),
@@ -561,7 +574,7 @@ export function vendorRunOf(
   const shown = openQuestions.filter((question) => (question.versionId === null ? run.status === 'WAITING_VENDOR' : question.versionId === newest));
   const working = status === 'WORKING' || status === 'WAITING_BUDGET' || status === 'WAITING_ANSWER';
   return {
-    id: run.id, status,
+    id: run.id, status, engine: run.engine ?? 'FAST',
     step: working ? STEP[run.step] : null,
     // A working run's code is the reason of its last wait (a busy lease, a transient fault): not the vendor's concern. A
     // stored code (a later round's failure, the run's end) comes before the turned-down model's.

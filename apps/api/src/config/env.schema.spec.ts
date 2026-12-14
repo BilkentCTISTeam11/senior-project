@@ -165,7 +165,15 @@ describe('OC-10a part 5: the photo model settings', () => {
   });
   it('exposes them through `photoModel`, the budget in micro-USD', () => {
     const values: Record<string, unknown> = { PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
-    expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel).toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [] });
+    // OC-17: DETAILED is off and open to nobody unless both of its settings say otherwise.
+    expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel)
+      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [] });
+    const id = '0198a7c2-1111-7222-8333-444455556666';
+    const detailed = { ...values, PHOTO_MODEL_DETAILED_ENABLED: true, PHOTO_MODEL_DETAILED_VENDOR_IDS: ` ${id.toUpperCase()} , ${id}` };
+    expect(new AppConfigService({ get: (name: string) => (detailed as Record<string, unknown>)[name] } as never).photoModel).toMatchObject({ detailedEnabled: true, detailedVendorIds: [id] });
+    expect(envSchema.parse({ ...base }).PHOTO_MODEL_DETAILED_ENABLED).toBe(false);
+    expect(envSchema.parse({ ...base }).PHOTO_MODEL_DETAILED_VENDOR_IDS).toBe('');
+    expect(envSchema.safeParse({ ...base, PHOTO_MODEL_DETAILED_VENDOR_IDS: 'not-an-id' }).success).toBe(false);
   });
   it('part 7: the route is open for nobody by default; PHOTO_MODEL_VENDOR_IDS names the vendors, and a value that is not a list of ids refuses the start', () => {
     const [a, b] = ['0192f3a4-5b6c-7d8e-9f01-23456789abcd', '0192f3a4-5b6c-7d8e-9f01-23456789abce'];
