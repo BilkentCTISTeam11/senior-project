@@ -57,7 +57,7 @@ export type AgentTierName = (typeof AGENT_TIER_NAMES)[number];
 export const AGENT_TIERS: Readonly<Record<AgentTierName, AgentTier>> = {
   // A box (cabinet, sideboard, straight parts).
   SIMPLE: {
-    model: 'claude-sonnet-5-5', effort: 'high', callCap: 24, checks: 1, budgetMicroUsd: 800_000n, maxTokens: 16_000, timeoutMs: 240_000,
+    model: 'claude-sonnet-5-5', effort: 'high', callCap: 24, checks: 1, budgetMicroUsd: 1_000_000n, maxTokens: 16_000, timeoutMs: 240_000,
     minZooms: 6, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'medium', finishReserveMicroUsd: 120_000n, reviewStartMicroUsd: 150_000n, reviewCallMicroUsd: 80_000n,
   },
   // A table (profiles, turned or tapered legs, scallops): Sonnet first, Opus once if it struggles.

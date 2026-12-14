@@ -175,7 +175,7 @@ describe('OC-20 C4 and C7: the reviewer', () => {
   });
 
   it('the reviewer row: Opus medium when Sonnet builds, Opus high when Opus builds', () => {
-    expect(reviewerTierOf(AGENT_TIERS.SIMPLE)).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', callCap: 24, budgetMicroUsd: 800_000n });
+    expect(reviewerTierOf(AGENT_TIERS.SIMPLE)).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', callCap: 24, budgetMicroUsd: 1_000_000n });
     expect(reviewerTierOf(AGENT_TIERS.MODERATE)).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
     expect(reviewerTierOf(AGENT_TIERS.COMPLEX)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
     expect(reviewerTierOf(AGENT_ESCALATED_TIER)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });

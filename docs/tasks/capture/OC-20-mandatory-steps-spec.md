@@ -277,7 +277,7 @@ feedback in words).
 | Escalated MODERATE | 1.0–1.6 USD | +0.2–0.4 USD | the Sonnet part before the escalation now pays for the gates and an Opus medium review, and the escalated part adds an Opus high review |
 
 - All estimates stay under the tier budgets (0.80, 1.20, 3.00 and 3.20 USD) and the 6 USD product cap.
-- SIMPLE's 0.80 USD stays as it is for now. Whether to raise it is an open question to the owner; `gates.bypassed`
+- SIMPLE's budget raised from 0.80 to 1.00 USD (owner 2026-12-14) so the gates and the mandatory review hold in costly rounds; `gates.bypassed`
   records how often a gate gave way, and that data will inform the answer.
 - The Opus medium reviewer costs more per call than Sonnet but makes fewer calls. Measured: 0.095 USD for two calls on
   the armchair.
@@ -317,7 +317,7 @@ feedback in words).
 
 ## 7. Left open
 
-- SIMPLE's budget (0.80 USD) with the Opus medium reviewer: the owner's question, pending; see `gates.bypassed`.
+- SIMPLE's budget is 1.00 USD (owner 2026-12-14).
 - Fable as a reviewer or as a second escalation (OC-18 §6.2): not in scope.
 - A paid three-product run on `sc-3` (Sonnet tiers), about 1.5–2 USD, to confirm the estimates. This is the owner's
   call.
