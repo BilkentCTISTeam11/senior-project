@@ -265,9 +265,9 @@ pushed; the main checkout and `feature/object-capture` untouched.
 |---|---|
 | `0743b66d0` | Merge of `feature/object-capture` `246bebbdc` (27 commits since `2512bab22`: OC-17 S0, A1–A6, B1–B4, P8, OC-18–OC-25). **13 conflicted files.** |
 | `7c2423b10` | Merge of `origin/main` `5ac23e0ca` (36 commits since `e8e13731f`). **1 conflicted file** (`docs/ops/deploy-ai-server.md`). |
-| (rename) | The twelve capture migrations renamed after main's newest (10.3). |
+| `ef4ac6f20` | The twelve capture migrations renamed after main's newest (10.3). |
 | `ce6d54978` | `openapi.json` and `schema.d.ts` regenerated. |
-| (last) | Converse spec: Sonnet price at main's rate; deploy doc: the Blender GPU switch; this section. |
+| `3735fad71` + this edit | Converse spec: Sonnet price at main's rate; deploy doc: the Blender GPU switch; this section. |
 
 ### 10.2 Conflicts and decisions
 
@@ -301,9 +301,10 @@ new names and skips this file; run with base `202612141600`. Map from the names 
 | `20261214100000_photo_model_engine` | `20261214161000_photo_model_engine` |
 | `20261214180000_photo_model_material_hint` | `20261214161100_photo_model_material_hint` |
 
-The intermediate `202612131100xx` names of section 5 were never applied anywhere. All twelve `migration.sql` files are
+The test stack applied the original names; the intermediate `202612131100xx` names of section 5 are not known to be
+applied anywhere (not verified). All twelve `migration.sql` files are
 byte-identical (git shows twelve pure renames). Section 5 step 2 is now **twelve** `UPDATE _prisma_migrations` rows per
-test database (or a rebuild). One comment in `20261214161000_photo_model_engine/migration.sql` still names `20261115120000`
+test database; that path is untested, so a rebuild is the safe route. One comment in `20261214161000_photo_model_engine/migration.sql` still names `20261115120000`
 (kept: the bytes must not change). If main adds a migration after `20261214150000` before the push, re-run the tool.
 
 Chain check: `run-migration-chain.cjs` with `CHAIN_BASE_REF=origin/main` on a throwaway container (`renoda/postgres:local`,
@@ -338,8 +339,12 @@ Baselines were run in two detached throwaway worktrees (origin/main, feature/obj
    ledger with TTL `timeoutMs + 5 min`; `captureCeilings` still prices its look-ahead at the setting's model and 80K prompt
    tokens, while `converse` admits 100K and a per-call Sonnet/Opus, so the photo-model runner's look-ahead can say "fits"
    where the reserve then refuses (the run waits, nothing is overspent). `inFlight`/`held` on `RedisBudgetStore` is still
-   untested against a real Redis; the refine runner's call site still has no catch for `AI_ACCOUNTING_FAILED` (risk 2).
-2. Mobile jest, lint, prettier, API e2e and the reviewers (code, API, security) before the push.
+   untested against a real Redis. `AI_ACCOUNTING_FAILED` from `converse` used to mean "billed, usage unusable"; with the
+   ledger it can also come from a failing reserve (Redis down), when nothing was sent. The DETAILED loop maps it to
+   `TRANSIENT` (`run-state.ts:420`) for both, which is safe but conflates them. The refine runner's call site still has no catch for `AI_ACCOUNTING_FAILED` (risk 2).
+2. **Mobile jest first** (`pnpm --filter @keyif/mobile test -- --maxWorkers=2`): never run on the merged tree (nor in the
+   prep); only typecheck covers mobile. ESLint on the eight hand-edited files is clean; prettier flags them, as it flags the
+   same files on `feature/object-capture` (not merge-caused). Then full lint, API e2e and the reviewers (code, API, security) before the push.
 3. The `openapi.json` commit was made with `--no-verify` (husky had just been installed; lint-staged did not run on it).
 4. Test-stack databases: twelve renames (10.3) or a rebuild, before the test stack runs this branch.
 5. Risks 3 (Sonnet cache-read price), 4, 6, 9 and 10 of section 9 stand; 7 is closed (online policy check passed).
