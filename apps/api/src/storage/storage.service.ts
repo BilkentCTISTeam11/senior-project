@@ -13,7 +13,10 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { AppConfigService } from '../config/app-config.service';
-import { parsePhotoModelKey, PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_RENDER_MAX_BYTES, photoModelBuildKey, photoModelRunPrefix } from '@keyif/jobs/photo-model';
+import {
+  parsePhotoModelAgentKey, parsePhotoModelKey, PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_RENDER_MAX_BYTES, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES,
+  photoModelBuildKey, photoModelRunPrefix, type PhotoModelAgentKey,
+} from '@keyif/jobs/photo-model';
 import { isReviewObjectKey, reviewBucket, reviewKeySha256 } from './review-keys';
 
 /** OC-08: a review render is a 256 px PNG of a few dozen kB; anything above this is not one. */
@@ -42,6 +45,14 @@ export const PHOTO_MODEL_WRITE_TIMEOUT_MS = 60_000;
 export interface PhotoModelObject {
   data: Buffer;
   contentType: 'image/png' | 'model/gltf-binary';
+}
+
+/** OC-17: the most a transcript object may weigh (the request it becomes is capped at 2 MiB of JSON by `AiClient.converse`). */
+export const PHOTO_MODEL_TRANSCRIPT_MAX_BYTES = 4 * 1024 * 1024;
+/** OC-17: the byte cap of one object of a DETAILED round, by what its key says it is. */
+export function photoModelAgentObjectMaxBytes(key: PhotoModelAgentKey): number {
+  if (key.kind === 'transcript' || key.kind === 'check-transcript') return PHOTO_MODEL_TRANSCRIPT_MAX_BYTES;
+  return PHOTO_MODEL_SCULPT_FILE_MAX_BYTES[key.file];
 }
 
 /** Names no bucket, key or SDK detail. */
@@ -312,6 +323,45 @@ export class StorageService implements OnModuleInit {
     }
     if (data.length < 12 || data.toString('latin1', 0, 4) !== 'glTF') throw new ReviewObjectError('REVIEW_OBJECT_NOT_GLB');
     return { data, contentType: 'model/gltf-binary' };
+  }
+
+  // ------------------------------------------------------------------------- OC-17: a DETAILED round's files (spec §3)
+
+  /**
+   * OC-17: one object the API writes for a DETAILED round, in the private review bucket: a transcript (JSON), a build's
+   * source (`b<k>/source.py` or `b<k>/script.forma`), or a version's `script.forma` / `source.py`. The key must be one of
+   * those forms (`parsePhotoModelAgentKey`) of the run `owner` names; a job's output directory (`b<k>/w<wait>-<try>/`) is
+   * the worker's to write and is refused here. Sizes are capped per kind (`photoModelAgentObjectMaxBytes`). Nothing
+   * photo-derived is ever written through this method: transcripts hold images by reference only.
+   */
+  async putPhotoModelAgentObject(key: string, owner: { runId: string }, body: Uint8Array, timeoutMs = PHOTO_MODEL_WRITE_TIMEOUT_MS): Promise<void> {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket) throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE');
+    const parsed = parsePhotoModelAgentKey(key);
+    if (!parsed || parsed.runId !== owner.runId || parsed.kind === 'sculpt-output') throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    if (body.byteLength < 1 || body.byteLength > photoModelAgentObjectMaxBytes(parsed)) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+    const contentType = parsed.kind === 'transcript' || parsed.kind === 'check-transcript' ? 'application/json' : 'text/plain; charset=utf-8';
+    try {
+      await this.client.send(
+        new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, CacheControl: 'private, no-store' }),
+        { abortSignal: AbortSignal.timeout(timeoutMs) },
+      );
+    } catch {
+      throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+    }
+  }
+
+  /**
+   * OC-17: one object of a DETAILED round, read whole and bounded: a transcript, a build's source, a file of one try of a
+   * build's job (`report.json`, `out.glb`, a preview, the evaluated `script.forma`), or a version's script or source. The
+   * key must be one of those forms of the run `owner` names. An object that is not there is REVIEW_OBJECT_MISSING.
+   */
+  async getPhotoModelAgentObject(key: string, owner: { runId: string }, timeoutMs = PHOTO_MODEL_READ_TIMEOUT_MS): Promise<Buffer> {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket) throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE');
+    const parsed = parsePhotoModelAgentKey(key);
+    if (!parsed || parsed.runId !== owner.runId) throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    return this.readBounded(bucket, key, photoModelAgentObjectMaxBytes(parsed), timeoutMs);
   }
 
   /**

@@ -285,6 +285,13 @@ export const envSchema = z.object({
    * PHOTO_MODEL_VENDOR_IDS to reach the route at all. A value that is not a list of UUIDs refuses the start.
    */
   PHOTO_MODEL_DETAILED_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
+  /**
+   * OC-17 part A2 (spec §5.3): the absolute path of the forma language reference the DETAILED agent's system prompt ends
+   * with: the output of the pinned binary's own `forma spec` (and its topics), as a UTF-8 text file. It is GPL text, so it
+   * is not part of this code: the deployment keeps it beside the binary (`infra/vendor/forma/spec-0.4.6.txt` once part B2
+   * vendors it). Unset, unreadable or empty: no vendor is offered DETAILED, whatever the switch says.
+   */
+  PHOTO_MODEL_FORMA_SPEC_PATH: optionalString.pipe(z.string().startsWith('/').optional()),
   /** OC-10a (owner answer 2): correction rounds per product over all of its runs (corrections, answers, added photos). */
   PHOTO_MODEL_MAX_ROUNDS: z.coerce.number().int().min(0).max(100).default(6),
   /** OC-10a (owner answer 2): USD per product over all of its runs, read from the ledger (`operationId = pm-<runId>`). */

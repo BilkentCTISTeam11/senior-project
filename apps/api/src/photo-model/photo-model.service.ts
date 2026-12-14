@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { CHECK_CALIBRATED } from '@keyif/photo-model';
 import { missingPhotoSlots } from '@keyif/scene-schema';
+import { readFileSync } from 'node:fs';
 import { AuditService } from '../audit/audit.service';
 import type { UpdateProductDto } from '../catalog/dto/vendor-product.dto';
 import { surfaceUpdateData } from '../catalog/surface-spec';
@@ -86,6 +87,9 @@ export const CORRECTION_REFUSAL_TEXT: Readonly<Record<CorrectionRefusal, string>
 };
 
 /** A size in metres within the product form's bounds (`CreateProductDto`: 0.01 to 20), or null. */
+/** OC-17 (spec §17 item 41): how long a failed read of the forma reference is remembered before the file is read again. */
+export const FORMA_SPEC_RETRY_MS = 60_000;
+
 function sizeWithin(width: unknown, depth: unknown, height: unknown): { width: number; depth: number; height: number } | null {
   const sides = [width, depth, height];
   if (!sides.every((side) => typeof side === 'number' && Number.isFinite(side) && side >= 0.01 && side <= 20)) return null;
@@ -175,7 +179,36 @@ export class PhotoModelService {
    * OC-17 part A1: whether this build can run a DETAILED run at all (`PHOTO_MODEL_DETAILED_RUNNER_READY`, false until part
    * A2). A test replaces it to exercise the DETAILED routes before the runner exists.
    */
-  detailedRunnerReady: () => boolean = () => PHOTO_MODEL_DETAILED_RUNNER_READY;
+  detailedRunnerReady: () => boolean = () => PHOTO_MODEL_DETAILED_RUNNER_READY && this.formaSpec() !== null;
+
+  /**
+   * OC-17 part A2 (spec §5.3): the forma language reference the agent's system prompt ends with, read once from
+   * `PHOTO_MODEL_FORMA_SPEC_PATH` (the pinned binary's own `forma spec` text; GPL, so it is the deployment's file and not
+   * this code's). Null when the path is unset or the file is unreadable, empty, over 64 KiB or not UTF-8: then no vendor
+   * is offered DETAILED, and a DETAILED run found anyway fails before any call. Read again after a failure (at most once a
+   * minute, `FORMA_SPEC_RETRY_MS`: every product view asks), never after a success: every call of every round must carry the
+   * same bytes (the cached prefix; prompt version `sc-1`).
+   */
+  formaSpec(): string | null {
+    if (this.formaSpecText !== null) return this.formaSpecText;
+    const path = this.config.photoModel.formaSpecPath;
+    if (!path) return null;
+    if (this.formaSpecFailedAt !== null && Date.now() - this.formaSpecFailedAt < FORMA_SPEC_RETRY_MS) return null;
+    try {
+      const bytes = readFileSync(path);
+      if (bytes.length >= 200 && bytes.length <= 64 * 1024) {
+        this.formaSpecText = new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim();
+        this.formaSpecFailedAt = null;
+        return this.formaSpecText;
+      }
+    } catch {
+      // Unreadable or not UTF-8: as a file of the wrong size.
+    }
+    this.formaSpecFailedAt = Date.now();
+    return null;
+  }
+  private formaSpecText: string | null = null;
+  private formaSpecFailedAt: number | null = null;
 
   /** D11: the product's caps over all of its runs. */
   get caps(): PhotoModelCaps {

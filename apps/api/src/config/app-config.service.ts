@@ -73,8 +73,11 @@ export class AppConfigService {
     enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint; allowedVendorIds: readonly string[]; frameFromPhotos: boolean;
     /** OC-17: the DETAILED engine's switch and its own vendor list. Optional so that a config built by hand reads "off, nobody". */
     detailedEnabled?: boolean; detailedVendorIds?: readonly string[];
+    /** OC-17 part A2: where the forma language reference lies (`PHOTO_MODEL_FORMA_SPEC_PATH`); absent: DETAILED is offered to nobody. */
+    formaSpecPath?: string | null;
   } {
     return {
+      formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
       // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.
       detailedEnabled: this.get('PHOTO_MODEL_DETAILED_ENABLED') === true,
       detailedVendorIds: photoModelVendorIdsOf(this.get('PHOTO_MODEL_DETAILED_VENDOR_IDS')) ?? [],

@@ -1,0 +1,1210 @@
+/**
+ * OC-17 part A2 (spec §5): the steps of a DETAILED round, the script agent's tool-use loop in the API runner. It is the
+ * method the feasibility run passed with (`docs/tasks/capture/oc17-f0/f0v3.py`), cut into steps that each survive the
+ * loss of their process:
+ *
+ *   PREPARE       the live set, the slots and the size as a FAST round; the overview photos; the round's first message
+ *                 (transcript seq 0); `work.roundStartedAt` is the claim's database time
+ *   CLASSIFY      the tier. Part A2 makes no call here: every round runs at the fixed tier (`AGENT_FIXED_TIER`). Part A3
+ *                 puts the Haiku classifier into `classify` below
+ *   AGENT         one turn of the loop. When the conversation ends with a user message: ONE paid call
+ *                 (`AiClient.converse`, `capture-build`), its answer appended verbatim and committed before any tool
+ *                 runs. When it ends with the agent's tool uses: the tools. `zoom` runs here (a deterministic re-crop,
+ *                 nothing stored); `build` writes its source and waits for the worker (AGENT_BUILD); `check` opens the
+ *                 reviewer (AGENT_CHECK); `finish` goes to FINISH when the loop's checks pass, else it is told what fails
+ *   AGENT_BUILD   back from `photo-model-sculpt`: the report and previews of exactly the build, wait and try the row
+ *                 names (`work.lastBuild`), as the build's tool result; then AGENT
+ *   AGENT_CHECK   the reviewer's own conversation (`capture-review`, its own zoom), yielding between its calls; its
+ *                 answer is the check's tool result; then AGENT
+ *   FINISH        the chosen build's GLB as forma made it (the union applied), the checks once more, `build.glb`, the
+ *                 script and its source beside it, the version, and the existing render job; then the shared RENDER
+ *
+ * Rules that hold at every step:
+ *  - A turn's tool results are written TOGETHER, when the turn is complete (every tool use answered exactly once, in one
+ *    user message). Zoom results are re-cropped then, so a turn that also builds or checks keeps nothing half-done.
+ *  - Before every paid call, in this order: the yield rule, the budget look-ahead, the set and the consent
+ *    (`setStillHolds`), then `noteAgentCall` (round budget from the ledger, product cap, the count). Before every zoom:
+ *    the set and the consent. When they end the run, nothing more is sent or cropped.
+ *  - A transcript object is committed by a compare-and-set on `work.seq` and `work.transcriptSha` (`WorkGuard`). A write
+ *    the row did not take ends the claim without another write; its object is an orphan nobody reads.
+ *  - A claim yields after three paid calls or 120 s (spec §5.1), so FAST runs are never held up for long.
+ *  - Nothing a model wrote is stored as it came except inside a transcript: `work`, the draft and the build report hold
+ *    closed shapes only (the stores refuse a `score` key at any depth).
+ *  - No prompt, answer, code or image is ever logged: the log holds numbers and codes.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Logger } from '@nestjs/common';
+import {
+  parsePhotoModelSculptReport, PHOTO_MODEL_SCULPT_DEADLINE_SECONDS, PHOTO_MODEL_SCULPT_JOB, PHOTO_MODEL_WORKER_DEADLINE_SECONDS,
+  type PhotoModelSculptJob, type PhotoModelSculptLanguage, type PhotoModelSculptReport,
+} from '@keyif/jobs/photo-model';
+import { missingPhotoSlots } from '@keyif/scene-schema';
+import type { AiClient, CaptureCeilingsCrossed } from '../ai/ai.client';
+import { AiError } from '../ai/ai.errors';
+import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiConverseFeature, type AiConverseMessage, type AiConverseModel, type AiConverseResult, type AiToolDefinition } from '../ai/ai.types';
+import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
+import { ReviewObjectError, type StorageService } from '../storage/storage.service';
+import {
+  detailedCheckRows, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts,
+} from './agent-checks';
+import { AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, agentTools, mm, REVIEWER_SYSTEM, REVIEWER_TOOLS, reviewerTaskText, reviewResultText, TEXT } from './agent-prompts';
+import { AGENT_OVERVIEW_EDGE, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
+import {
+  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
+  withUserNote, type ImageRef, type ResolvedImage, type StoredMessage, type StoredResultPart, type StoredUserBlock, type ToolUse, type Transcript,
+} from './agent-transcript';
+import type { PhotoModelRowOutcome } from './photo-model.runner';
+import type { PhotoModelProduct } from './photo-model.service';
+import {
+  detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
+} from './run-state';
+import { PHOTO_MODEL_TICK_MS } from './runner-rules';
+import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type WorkGuard } from './run-store';
+import {
+  PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_MAX_CHECK, PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_MAX_BUILD,
+  PHOTO_MODEL_TRANSCRIPT_MAX_SEQ, photoModelCheckTranscriptKey, photoModelPreviewFile, photoModelSculptOutputKey, photoModelSculptSourceKey, photoModelTranscriptKey,
+  photoModelVersionScriptKey, type PhotoModelSculptAttempt, type PhotoModelTranscriptAfter,
+} from './storage-keys';
+
+// ------------------------------------------------------------------------------------------------------------- tiers
+
+/** Spec §5.5's table, one row. Part A3 adds the others, the classifier and the escalation. */
+export interface AgentTier {
+  effort: 'medium' | 'high';
+  /** Paid calls of the round: the agent's and the reviewer's (and the classifier's, once there is one). */
+  callCap: number;
+  checks: number;
+  budgetMicroUsd: bigint;
+  maxTokens: number;
+  timeoutMs: number;
+  /** Left out: the feature's setting (`AI_CAPTURE_BUILD_MODEL`, Opus). */
+  model?: AiConverseModel;
+}
+export const AGENT_TIERS = {
+  MODERATE: { effort: 'high', callCap: 32, checks: 2, budgetMicroUsd: 1_800_000n, maxTokens: 16_000, timeoutMs: 240_000 },
+} as const satisfies Record<string, AgentTier>;
+export type AgentTierName = keyof typeof AGENT_TIERS;
+/** SEAM (part A3): the tier every round runs at until the classifier chooses one (spec §13, A2 row: fixed MODERATE, Opus high). */
+export const AGENT_FIXED_TIER: AgentTierName = 'MODERATE';
+const tierOf = (name: unknown): AgentTier | null => (typeof name === 'string' && Object.hasOwn(AGENT_TIERS, name) ? AGENT_TIERS[name as AgentTierName] : null);
+
+/** Spec §5.1, the yield rule: a claim gives the row back after this many paid calls, or this long. */
+export const AGENT_YIELD_CALLS = 3;
+export const AGENT_YIELD_MS = 120_000;
+/** A claim of a DETAILED run that has walked this many steps yields at its next call or tools (the runner's own bound is 10, and is a failure). */
+export const AGENT_YIELD_HOPS = 8;
+/** F0: the reviewer makes at most 8 calls. */
+export const AGENT_REVIEW_MAX_CALLS = 8;
+/** An answer without a tool use is told to go on; the second in a row ends the loop (spec §5.1). */
+export const AGENT_MAX_NO_TOOL_TURNS = 2;
+/** With this many calls left the agent is told to finish (spec §5.5, E4). */
+export const AGENT_FINISH_NOW_CALLS = 3;
+export const AGENT_MAX_ZOOMS_PER_TURN = 12;
+/** Spec §5.2 "Pruning", from the previous call's usage (the runner never sees the count step), and the two request limits that bind first. */
+export const AGENT_PRUNE_ABOVE_TOKENS = 90_000;
+export const AGENT_PRUNE_TO_TOKENS = 70_000;
+export const AGENT_PRUNE_ABOVE_IMAGES = AI_CONVERSE_LIMITS.maxImages - 8;
+export const AGENT_PRUNE_TO_IMAGES = AI_CONVERSE_LIMITS.maxImages - 20;
+export const AGENT_PRUNE_ABOVE_IMAGE_CHARS = AI_CAPTURE_IMAGE_DATA_CHARS - 1_048_576;
+/** What one pruned image is taken to free (a 768 px preview is about 800 tokens, a zoom up to about 1 600). */
+const PRUNED_IMAGE_TOKENS = 1_000;
+const BUILD_CODE_MAX_BYTES: Record<PhotoModelSculptLanguage, number> = { python: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['source.py'], forma: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['script.forma'] };
+const RESULT_TEXT_MAX = 20_000;
+const REVIEW_TEXT_MAX = 8_000;
+
+// -------------------------------------------------------------------------------------------------------- the round's state
+
+interface CallEntry {
+  role: 'agent' | 'reviewer';
+  model: string;
+  effort: string;
+  in: number;
+  out: number;
+  cacheRead: number;
+  cacheWrite: number;
+  ms: number;
+  tools: string[];
+}
+interface BuildEntry {
+  build: number;
+  tries: number;
+  language: PhotoModelSculptLanguage;
+  status: string;
+  parts: number;
+  tris: number;
+  union: string;
+  ms: number;
+  /** The loop's own checks on this build (`geometryCheck`). */
+  passed: boolean;
+  deltas: { widthMm: number; depthMm: number; heightMm: number } | null;
+}
+interface CheckState {
+  j: number;
+  seq: number;
+  transcriptSha: string;
+  after: PhotoModelTranscriptAfter;
+  /** The agent's `check` tool use this conversation answers. */
+  toolUseId: string;
+  calls: number;
+}
+interface FinishState {
+  build: PhotoModelSculptAttempt;
+  swatches: FinishSwatch[];
+  evidence: FinishEvidence[];
+  summary: string;
+  /** Why the loop was ended for the agent (a budget, the call cap, a failure), null when the agent finished itself. */
+  forced: string | null;
+}
+
+/** `work` of a DETAILED round. Never leaves the runner. */
+export interface DetailedWork {
+  engine: 'DETAILED';
+  photoPlan: { photos: number[]; edge: number; shas: string[] };
+  /** The PREPARE claim's time on the database's clock: the start of the round's ledger sum. */
+  roundStartedAt: string;
+  /**
+   * The product's declared size in metres, as PREPARE read it. Every check and FINISH hold the model to this size, not to the
+   * product's size now: the product form does not refuse a size edit while a run is live, and the agent was told this one.
+   */
+  size: { width: number; depth: number; height: number };
+  tier: AgentTierName | null;
+  seq: number;
+  transcriptSha: string;
+  after: PhotoModelTranscriptAfter;
+  builds: number;
+  /** Written by the store with the wait itself (`waitForWorker`, `enqueueAgain`). */
+  lastBuild?: { build: number; tries: number; waitMs: number };
+  pendingBuild?: { toolUseId: string; language: PhotoModelSculptLanguage };
+  /** The newest build that gave a model, and the newest that also passed the loop's checks. */
+  lastBuilt: (PhotoModelSculptAttempt & { language: PhotoModelSculptLanguage }) | null;
+  lastPassing: (PhotoModelSculptAttempt & { language: PhotoModelSculptLanguage }) | null;
+  checksUsed: number;
+  check?: CheckState;
+  finish?: FinishState;
+  /** Set where a finish is decided outside AGENT (a build's or the reviewer's step): AGENT then goes to FINISH. */
+  forceFinish?: string;
+  noToolTurns: number;
+  cutOffs: number;
+  transients: number;
+  /** The previous agent call's prompt size, for the pruning rule. */
+  promptTokens: number;
+  calls: CallEntry[];
+  buildLog: BuildEntry[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const int = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+const SHA = /^[0-9a-f]{64}$/;
+const TOOL_USE_ID = /^[0-9A-Za-z_]{1,64}$/;
+const isLanguage = (value: unknown): value is PhotoModelSculptLanguage => value === 'python' || value === 'forma';
+
+function afterOf(value: unknown): PhotoModelTranscriptAfter | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.callId === 'string' && PHOTO_MODEL_RUN_ID.test(value.callId)) return { callId: value.callId };
+  if (typeof value.toolUseId === 'string' && TOOL_USE_ID.test(value.toolUseId) && typeof value.writer === 'string' && PHOTO_MODEL_RUN_ID.test(value.writer)) {
+    return { toolUseId: value.toolUseId, writer: value.writer };
+  }
+  return null;
+}
+function attemptOf(value: unknown): (PhotoModelSculptAttempt & { language: PhotoModelSculptLanguage }) | null {
+  if (!isRecord(value) || !int(value.build, 1, PHOTO_MODEL_SCULPT_MAX_BUILD) || typeof value.wait !== 'string' || waitMsOf(value.wait) === null || !int(value.tries, 1, 2) || !isLanguage(value.language)) return null;
+  return { build: value.build, wait: value.wait, tries: value.tries, language: value.language };
+}
+
+/** The row's `work` as a DETAILED round's state, or null when it is not one (the round then fails as INTERNAL: it never guesses). */
+export function detailedWorkOf(value: unknown): DetailedWork | null {
+  if (!isRecord(value) || value.engine !== 'DETAILED' || !isRecord(value.photoPlan)) return null;
+  const { photos, edge, shas } = value.photoPlan;
+  if (!Array.isArray(photos) || photos.length < 1 || !photos.every((photo) => int(photo, 0, 63)) || !int(edge, 1, 4096)) return null;
+  if (!Array.isArray(shas) || shas.length !== photos.length || !shas.every((sha) => typeof sha === 'string' && SHA.test(sha))) return null;
+  const after = afterOf(value.after);
+  if (typeof value.roundStartedAt !== 'string' || Number.isNaN(Date.parse(value.roundStartedAt)) || !int(value.seq, 0, PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) || typeof value.transcriptSha !== 'string'
+    || !SHA.test(value.transcriptSha) || !after) return null;
+  const tier = value.tier === null || value.tier === undefined ? null : tierOf(value.tier) ? (value.tier as AgentTierName) : undefined;
+  if (tier === undefined) return null;
+  const size = isRecord(value.size) ? sizeOf(value.size) : null;
+  if (!size) return null;
+  const work: DetailedWork = {
+    engine: 'DETAILED', photoPlan: { photos: photos as number[], edge, shas: shas as string[] }, roundStartedAt: value.roundStartedAt, size, tier, seq: value.seq, transcriptSha: value.transcriptSha, after,
+    builds: int(value.builds, 0, PHOTO_MODEL_SCULPT_MAX_BUILD) ? value.builds : 0,
+    lastBuilt: attemptOf(value.lastBuilt), lastPassing: attemptOf(value.lastPassing),
+    checksUsed: int(value.checksUsed, 0, PHOTO_MODEL_MAX_CHECK) ? value.checksUsed : 0,
+    noToolTurns: int(value.noToolTurns, 0, 9) ? value.noToolTurns : 0, cutOffs: int(value.cutOffs, 0, 9) ? value.cutOffs : 0, transients: int(value.transients, 0, 9) ? value.transients : 0,
+    promptTokens: int(value.promptTokens, 0, 10_000_000) ? value.promptTokens : 0,
+    calls: Array.isArray(value.calls) ? (value.calls.filter(isRecord) as unknown as CallEntry[]) : [],
+    buildLog: Array.isArray(value.buildLog) ? (value.buildLog.filter(isRecord) as unknown as BuildEntry[]) : [],
+  };
+  if (isRecord(value.lastBuild) && int(value.lastBuild.build, 1, PHOTO_MODEL_SCULPT_MAX_BUILD) && int(value.lastBuild.tries, 1, 2) && typeof value.lastBuild.waitMs === 'number'
+    && Number.isSafeInteger(value.lastBuild.waitMs) && value.lastBuild.waitMs > 0) {
+    work.lastBuild = { build: value.lastBuild.build, tries: value.lastBuild.tries, waitMs: value.lastBuild.waitMs };
+  }
+  if (isRecord(value.pendingBuild) && typeof value.pendingBuild.toolUseId === 'string' && TOOL_USE_ID.test(value.pendingBuild.toolUseId) && isLanguage(value.pendingBuild.language)) {
+    work.pendingBuild = { toolUseId: value.pendingBuild.toolUseId, language: value.pendingBuild.language };
+  }
+  if (isRecord(value.check)) {
+    const checkAfter = afterOf(value.check.after);
+    if (!int(value.check.j, 1, PHOTO_MODEL_MAX_CHECK) || !int(value.check.seq, 0, PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) || typeof value.check.transcriptSha !== 'string' || !SHA.test(value.check.transcriptSha)
+      || !checkAfter || typeof value.check.toolUseId !== 'string' || !TOOL_USE_ID.test(value.check.toolUseId)) return null;
+    work.check = { j: value.check.j, seq: value.check.seq, transcriptSha: value.check.transcriptSha, after: checkAfter, toolUseId: value.check.toolUseId, calls: int(value.check.calls, 0, 64) ? value.check.calls : 0 };
+  }
+  if (isRecord(value.finish)) {
+    const build = attemptOf({ ...(isRecord(value.finish.build) ? value.finish.build : {}), language: 'forma' });
+    if (!build) return null;
+    work.finish = {
+      build: { build: build.build, wait: build.wait, tries: build.tries },
+      swatches: Array.isArray(value.finish.swatches) ? (value.finish.swatches.filter(isRecord) as unknown as FinishSwatch[]) : [],
+      evidence: Array.isArray(value.finish.evidence) ? (value.finish.evidence.filter(isRecord) as unknown as FinishEvidence[]) : [],
+      summary: typeof value.finish.summary === 'string' ? value.finish.summary : '',
+      forced: typeof value.finish.forced === 'string' ? value.finish.forced : null,
+    };
+  }
+  if (typeof value.forceFinish === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value.forceFinish)) work.forceFinish = value.forceFinish;
+  return work;
+}
+
+// --------------------------------------------------------------------------------------------------- the runner's side
+
+/** What a claim of a DETAILED run keeps in memory: its clock and counts for the yield rule, and the images it has made. */
+export interface AgentClaimState {
+  startedAt: number;
+  paidCalls: number;
+  hops: number;
+  /** The nonce of this claim's transcript objects after tool results. */
+  writer: string;
+  images: Map<string, ResolvedImage>;
+  frames?: Buffer[];
+}
+/** The part of the runner's claim the loop reads. */
+export interface AgentClaim {
+  set: ProductPhotoSet;
+  product: PhotoModelProduct;
+  roundVersionId: string | null;
+  agent?: AgentClaimState;
+}
+
+/** The build job goes onto the sculpt queue (`PHOTO_MODEL_SCULPT_QUEUE`); a refused enqueue throws. */
+export interface PhotoModelSculptJobs {
+  enqueue(job: PhotoModelSculptJob): Promise<void>;
+}
+export const PHOTO_MODEL_SCULPT_JOBS = Symbol('PHOTO_MODEL_SCULPT_JOBS');
+
+type Next = { next: ClaimedRun };
+export type AgentStepResult = PhotoModelRowOutcome | Next;
+
+/** What the loop needs of the runner: its collaborators, and its own ways of ending, holding and re-checking a run. */
+export interface AgentHost<C extends AgentClaim> {
+  store: PhotoModelRunStore;
+  ai: AiClient;
+  storage: StorageService;
+  sculptJobs: PhotoModelSculptJobs;
+  log: Pick<Logger, 'log' | 'warn' | 'error'>;
+  signal: AbortSignal;
+  stopped(): boolean;
+  caps(): PhotoModelCaps;
+  /** The forma language reference (`PhotoModelService.formaSpec`); null when this deployment has none. */
+  formaSpec(): string | null;
+  fail(run: ClaimedRun, code: string, pauseMs?: number): Promise<PhotoModelRowOutcome>;
+  retryOrFail(run: ClaimedRun, code: string): Promise<PhotoModelRowOutcome>;
+  shutdown(run: ClaimedRun): Promise<PhotoModelRowOutcome>;
+  setStillHolds(run: ClaimedRun, claim: C): Promise<PhotoModelRowOutcome | null>;
+  frames(run: ClaimedRun, claim: C): Promise<Buffer[] | PhotoModelRowOutcome>;
+  enqueueRender(versionId: string): Promise<void>;
+  afterRender(run: ClaimedRun, claim: C): Promise<AgentStepResult>;
+  pauseDetailedStarts(ms: number): void;
+}
+
+const NO_WORKER = { tries: 0, done: false, failureCode: null, deadlinePassed: false } as const;
+const guardOf = (work: Pick<DetailedWork, 'seq' | 'transcriptSha' | 'check'>): WorkGuard =>
+  ({ seq: work.seq, transcriptSha: work.transcriptSha, check: work.check ? { seq: work.check.seq, transcriptSha: work.check.transcriptSha } : null });
+function sizeOf(value: Pick<PhotoModelProduct, 'width' | 'depth' | 'height'> | Record<string, unknown>): { width: number; depth: number; height: number } | null {
+  const { width, depth, height } = value;
+  return typeof width === 'number' && typeof depth === 'number' && typeof height === 'number' && [width, depth, height].every((side) => Number.isFinite(side) && side > 0)
+    ? { width, depth, height } : null;
+}
+/** Never an empty text block: the client refuses one (AI_REQUEST_INVALID), and a refused request ends the round with what it has. */
+const said = (text: string): string => (text.trim() === '' ? '(no text)' : text);
+const errorResult = (id: string, text: string): StoredUserBlock => ({ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: said(text) }], is_error: true });
+const textResult = (id: string, text: string): StoredUserBlock => ({ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: said(text) }] });
+
+/**
+ * Whether a resolved conversation is one `AiClient.converse` takes (its own limits, `AI_CONVERSE_LIMITS`). Asked before a
+ * call is counted: a request over a limit is not sent at all (the round ends as for too large an input), rather than being
+ * refused by the client as AI_REQUEST_INVALID after the call was counted.
+ */
+export function withinConverseLimits(messages: readonly AiConverseMessage[], images: number): boolean {
+  if (messages.length > AI_CONVERSE_LIMITS.maxMessages || images > AI_CONVERSE_LIMITS.maxImages) return false;
+  return messages.every((message) => message.content.length >= 1 && message.content.length <= AI_CONVERSE_LIMITS.maxBlocks
+    && (message.role !== 'user' || message.content.every((block) => block.type !== 'tool_result' || (block.content.length >= 1 && block.content.length <= AI_CONVERSE_LIMITS.maxToolResultBlocks))));
+}
+const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut]` : text);
+const isMajor = (name: string): name is 'build' | 'check' | 'finish' => name === 'build' || name === 'check' || name === 'finish';
+const budgetCodeOf = (crossed: CaptureCeilingsCrossed): string | null => (crossed.app || crossed.capture || crossed.build ? 'AI_BUDGET_EXCEEDED' : crossed.vendor ? PHOTO_MODEL_VENDOR_BUDGET_CODE : null);
+
+type Loaded = { transcript: Transcript } | { outcome: PhotoModelRowOutcome };
+type BuildRead =
+  | { report: PhotoModelSculptReport; facts: GlbFacts | null; geometry: GeometryCheck; glb: Buffer | null }
+  | { missing: true }
+  | { outcome: PhotoModelRowOutcome };
+
+export class PhotoModelAgentLoop<C extends AgentClaim> {
+  constructor(private readonly host: AgentHost<C>) {}
+
+  /** One step of a DETAILED run. */
+  async step(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
+    claim.agent ??= { startedAt: Date.now(), paidCalls: 0, hops: 0, writer: randomUUID(), images: new Map() };
+    claim.agent.hops += 1;
+    switch (run.step) {
+      case 'PREPARE': return this.prepare(run, claim);
+      case 'CLASSIFY': return this.classify(run);
+      case 'AGENT': return this.agent(run, claim);
+      case 'AGENT_BUILD': return this.afterBuild(run, claim);
+      case 'AGENT_CHECK': return this.check(run, claim);
+      case 'FINISH': return this.finish(run, claim);
+      case 'RENDER': return this.host.afterRender(run, claim);
+      // READY is never claimed; no FAST step is a DETAILED run's.
+      default: return this.host.fail(run, 'ROUND_NOT_SUPPORTED');
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ PREPARE
+
+  private async prepare(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
+    // SEAM (part A5): a revision round re-opens the loop on the base version's source. Until then a later round fails here,
+    // before anything is read or sent (a round that started no paid call is given back to the vendor).
+    if (run.round.origin !== 'FIRST') return this.host.fail(run, 'ROUND_NOT_SUPPORTED');
+    const size = sizeOf(claim.product);
+    if (missingPhotoSlots(claim.set.slots).length > 0 || !size) return this.host.fail(run, 'NOT_READY_TO_BUILD');
+    // No language reference, no agent: the deployment's fault. DETAILED starts pause; the vendor reads "service unavailable".
+    if (!this.host.formaSpec()) {
+      this.host.pauseDetailedStarts(PHOTO_MODEL_SCULPT_PAUSE_MS);
+      return this.host.fail(run, 'SCULPT_UNAVAILABLE');
+    }
+    const frames = await this.framesOf(run, claim);
+    if (!Array.isArray(frames)) return frames;
+    const photos = frames.map((_frame, index) => index);
+    const shas: string[] = [];
+    let chars = 0;
+    try {
+      for (const index of photos) {
+        const overview = await overviewPhoto(frames[index]!, claim.set.frames[index], AGENT_OVERVIEW_EDGE);
+        shas.push(sha256Hex(overview));
+        chars += Math.ceil(overview.length / 3) * 4;
+      }
+    } catch {
+      return this.host.retryOrFail(run, 'INPUTS_UNREADABLE');
+    }
+    // The overviews are in every call of the round; they must leave room for zooms and previews.
+    if (chars > AI_CAPTURE_IMAGE_DATA_CHARS / 2) return this.host.fail(run, 'INPUTS_UNREADABLE');
+
+    const content: StoredUserBlock[] = [];
+    for (const [position, index] of photos.entries()) {
+      content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === photos.length - 1 ? { fixed: true as const } : {}) });
+    }
+    content.push({ type: 'text', text: agentOpeningText({ name: claim.product.name, category: claim.product.category, ...size }) });
+    const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
+
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return ended;
+    const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null);
+    if ('outcome' in written) return written.outcome;
+    const work: DetailedWork = {
+      engine: 'DETAILED', photoPlan: { photos, edge: AGENT_OVERVIEW_EDGE, shas }, roundStartedAt: run.claimedAt.toISOString(), size, tier: null, seq: 0, transcriptSha: written.sha256, after: written.after,
+      builds: 0, lastBuilt: null, lastPassing: null, checksUsed: 0, noToolTurns: 0, cutOffs: 0, transients: 0, promptTokens: 0, calls: [], buildLog: [],
+    };
+    return this.advance(run, 'CLASSIFY', work);
+  }
+
+  // ----------------------------------------------------------------------------------------------------------- CLASSIFY
+
+  /**
+   * SEAM (part A3, spec §5.5): the classifier. One `capture-precheck` call (Haiku) through `generate` goes here: the yield
+   * rule, `setStillHolds`, `noteAgentCall` (the step is one of its three), the call, the code rules on top, and a failure
+   * means MODERATE. Until then no call is made and every round runs at `AGENT_FIXED_TIER`.
+   */
+  private async classify(run: ClaimedRun): Promise<AgentStepResult> {
+    const work = detailedWorkOf(run.work);
+    if (!work) return this.host.fail(run, 'INTERNAL');
+    return this.advance(run, 'AGENT', { ...work, tier: AGENT_FIXED_TIER }, guardOf(work));
+  }
+
+  // -------------------------------------------------------------------------------------------------------------- AGENT
+
+  private async agent(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
+    const work = detailedWorkOf(run.work);
+    const tier = tierOf(work?.tier);
+    const size = work?.size;
+    if (!work || !tier || !size) return this.host.fail(run, 'INTERNAL');
+    // A finish decided at a build's or the reviewer's step (spec §17 item 38): it goes to FINISH from here.
+    if (work.forceFinish) return this.finishOrFail(run, work, work.forceFinish, work.forceFinish);
+    const yielded = await this.yieldIfDue(run, claim);
+    if (yielded) return yielded;
+    const loaded = await this.loadTranscript(run, work.seq, work.transcriptSha, work.after, null);
+    if ('outcome' in loaded) return loaded.outcome;
+    const uses = pendingToolUses(loaded.transcript);
+    return uses === null ? this.agentCall(run, claim, work, tier, loaded.transcript) : this.agentTools(run, claim, work, tier, size, loaded.transcript, uses);
+  }
+
+  /** The conversation ends with a user message: one paid call, its answer committed before any tool runs. */
+  private async agentCall(run: ClaimedRun, claim: C, startWork: DetailedWork, tier: AgentTier, startTranscript: Transcript): Promise<AgentStepResult> {
+    let work = startWork;
+    let transcript = startTranscript;
+    const spec = this.host.formaSpec();
+    if (!spec) return this.host.fail(run, 'SCULPT_UNAVAILABLE');
+    const waiting = await this.lookAhead(run, 'capture-build', tier);
+    if (waiting) return waiting;
+
+    // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
+    let pruned = false;
+    const tokensOver = work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
+    const imagesOver = imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
+    let messages = transcript.messages;
+    if (Math.max(tokensOver, imagesOver) > 0) {
+      const result = pruneImages(messages, Math.max(tokensOver, imagesOver));
+      if (result.removed > 0) {
+        messages = result.messages;
+        pruned = true;
+      }
+    }
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return ended;
+    let resolved: Awaited<ReturnType<typeof resolveMessages>>;
+    for (;;) {
+      const attempt = await this.resolve(run, claim, work, messages);
+      if ('outcome' in attempt) return attempt.outcome;
+      resolved = attempt;
+      if (attempt.imageDataChars <= AGENT_PRUNE_ABOVE_IMAGE_CHARS) break;
+      const result = pruneImages(messages, 8);
+      // Nothing left to take out and still too large: the round ends as for too large an input.
+      if (result.removed === 0) return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
+      messages = result.messages;
+      pruned = true;
+    }
+    if (pruned) {
+      transcript = { v: TRANSCRIPT_VERSION, seq: transcript.seq + 1, messages };
+      const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.prune, null);
+      if ('outcome' in written) return written.outcome;
+      const next: DetailedWork = { ...work, seq: transcript.seq, transcriptSha: written.sha256, after: written.after, promptTokens: 0 };
+      if (!(await this.host.store.saveWork(run, { ...next }, { expect: guardOf(work) }))) return 'lost';
+      work = next;
+      run = { ...run, work: { ...next } };
+    }
+    if (!toolResultsComplete(transcript.messages)) return this.host.fail(run, 'INTERNAL');
+    if (!withinConverseLimits(resolved.messages, resolved.images)) return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
+
+    const sizes = this.photoSizes(claim, work);
+    const noted = await this.note(run, claim, work, tier);
+    if ('outcome' in noted) return noted.outcome;
+    if ('stop' in noted) return this.finishOrFail(run, work, noted.stop, noted.stop === 'PRODUCT_CAPPED' ? 'PRODUCT_CAPPED' : 'DRAFT_UNUSABLE');
+    run = noted.run;
+
+    // Counted for the yield rule when it is sent: a call that fails was a call all the same.
+    claim.agent!.paidCalls += 1;
+    let result: AiConverseResult;
+    try {
+      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes), agentTools(tier.checks), resolved.messages);
+    } catch (error) {
+      return this.afterFailedAgentCall(run, work, tier, transcript, error);
+    }
+    // An answer without a block cannot be stored or sent back: it is a misshapen answer (billed), as the table has it.
+    if (result.content.length === 0) return this.afterFailedAgentCall(run, work, tier, transcript, new AiError('AI_INVALID_OUTPUT'));
+    const uses = result.content.flatMap((block) => (block.type === 'tool_use' ? [String(block.name)] : []));
+    const entry = this.callEntry('agent', tier, result, uses);
+    this.logCall(run, entry, transcript.seq + 1);
+    const answered = nextTranscript(transcript, { role: 'assistant', content: result.content });
+    const written = await this.writeTranscript(run, claim, answered, null, result.callId);
+    if ('outcome' in written) return written.outcome;
+    const next: DetailedWork = {
+      ...work, seq: answered.seq, transcriptSha: written.sha256, after: written.after, calls: [...work.calls, entry].slice(-64),
+      promptTokens: result.usage.inputTokens + result.usage.cacheReadTokens + result.usage.cacheWriteTokens,
+    };
+    // The paid answer is kept by one statement; should the statement itself fail it is tried once more.
+    if (!(await this.twice(() => this.host.store.saveWork(run, { ...next }, { freshAttempts: true, expect: guardOf(work) })))) return 'lost';
+    return { next: { ...run, attempts: 0, work: { ...next } } };
+  }
+
+  /** The conversation ends with the agent's answer: its tools, or the line that tells it to go on. */
+  private async agentTools(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, size: { width: number; depth: number; height: number }, transcript: Transcript, uses: ToolUse[]): Promise<AgentStepResult> {
+    if (uses.length === 0) {
+      // F0: an answer without a tool use is told to go on. Two in a row end the loop with what it has.
+      if (work.noToolTurns + 1 >= AGENT_MAX_NO_TOOL_TURNS) return this.finishOrFail(run, work, 'NO_TOOL_USE', 'DRAFT_UNUSABLE');
+      return this.commitTurn(run, claim, work, transcript, [{ type: 'text', text: TEXT.continue }], TRANSCRIPT_WORDS.continue, { noToolTurns: work.noToolTurns + 1 }, 'AGENT', tier);
+    }
+    // Zooms run first, then at most one of build, check or finish, in that order; any other one is told so (spec §5.1).
+    const major = (['build', 'check', 'finish'] as const).map((name) => uses.find((use) => use.name === name)).find((use) => use !== undefined) ?? null;
+    const answered = new Map<string, StoredUserBlock>();
+    if (major?.name === 'build') {
+      const language = major.input.language;
+      const code = major.input.code;
+      if (!isLanguage(language) || typeof code !== 'string' || code.trim() === '') answered.set(major.id, errorResult(major.id, 'build needs language ("python" or "forma") and code (a string).'));
+      else if (Buffer.byteLength(code, 'utf8') > BUILD_CODE_MAX_BYTES[language]) answered.set(major.id, errorResult(major.id, `The ${language} code is longer than ${BUILD_CODE_MAX_BYTES[language] / 1024} KiB; make it shorter.`));
+      else if (work.builds >= PHOTO_MODEL_SCULPT_MAX_BUILD) answered.set(major.id, errorResult(major.id, TEXT.noBuildsLeft));
+      else return this.startBuild(run, claim, work, major.id, language, code);
+    } else if (major?.name === 'check') {
+      if (!work.lastBuilt) answered.set(major.id, textResult(major.id, TEXT.buildFirst));
+      else if (work.checksUsed >= Math.min(tier.checks, PHOTO_MODEL_MAX_CHECK)) answered.set(major.id, textResult(major.id, TEXT.noChecksLeft));
+      else return this.startCheck(run, claim, work, size, major.id, work.lastBuilt);
+    } else if (major?.name === 'finish') {
+      if (!work.lastBuilt) answered.set(major.id, textResult(major.id, TEXT.buildFirst));
+      else {
+        const parsed = parseFinishInput(major.input);
+        if ('error' in parsed) answered.set(major.id, errorResult(major.id, parsed.error));
+        else {
+          const build = await this.readBuild(run, work.lastBuilt, size);
+          if ('outcome' in build) return build.outcome;
+          const failures = 'missing' in build ? ['the last build is gone; build again']
+            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, this.photoSizes(claim, work))];
+          if (failures.length === 0) {
+            const { build: number, wait, tries } = work.lastBuilt;
+            return this.advance(run, 'FINISH', { ...work, finish: { build: { build: number, wait, tries }, ...parsed.finish, forced: null } }, guardOf(work));
+          }
+          answered.set(major.id, errorResult(major.id, `Not finished. Fix these and call finish again:\n- ${failures.join('\n- ')}`));
+        }
+      }
+    }
+    const results = await this.turnResults(run, claim, work, uses, answered);
+    if (!Array.isArray(results)) return results;
+    return this.commitTurn(run, claim, work, transcript, results, uses[0]!.id, { noToolTurns: 0 }, 'AGENT', tier);
+  }
+
+  /**
+   * The results of one turn, every tool use answered exactly once and in the agent's order: what `answered` already holds
+   * (the build's, the check's or the finish's result), each zoom re-cropped now, and a line for anything else.
+   */
+  private async turnResults(run: ClaimedRun, claim: C, work: DetailedWork, uses: readonly ToolUse[], answered: ReadonlyMap<string, StoredUserBlock>): Promise<StoredUserBlock[] | PhotoModelRowOutcome> {
+    const results: StoredUserBlock[] = [];
+    let zooms = 0;
+    for (const use of uses) {
+      const known = answered.get(use.id);
+      if (known) results.push(known);
+      else if (use.name === 'zoom') {
+        zooms += 1;
+        if (zooms > AGENT_MAX_ZOOMS_PER_TURN) {
+          results.push(errorResult(use.id, `At most ${AGENT_MAX_ZOOMS_PER_TURN} zooms in one turn.`));
+          continue;
+        }
+        const zoom = await this.zoom(run, claim, work, use);
+        if (typeof zoom === 'string') return zoom;
+        results.push(zoom);
+      } else if (isMajor(use.name)) results.push(errorResult(use.id, TEXT.onePerTurn));
+      else results.push(errorResult(use.id, TEXT.unknownTool));
+    }
+    return results;
+  }
+
+  /** One zoom: the set and the consent first, then the crop from the stored photo. Whatever is wrong with the input is an answer to the model. */
+  private async zoom(run: ClaimedRun, claim: C, work: DetailedWork, use: ToolUse): Promise<StoredUserBlock | PhotoModelRowOutcome> {
+    const sizes = this.photoSizes(claim, work);
+    const parsed = parseZoomInput(use.input, sizes);
+    if ('error' in parsed) return errorResult(use.id, parsed.error);
+    const { region } = parsed;
+    if (this.host.stopped()) return this.host.shutdown(run);
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return ended;
+    const frames = await this.framesOf(run, claim);
+    if (!Array.isArray(frames)) return frames;
+    try {
+      const image = await zoomImage(frames[region.photo]!, sizes[region.photo]!, region);
+      const ref: ImageRef = { kind: 'zoom', ...region, sha: image.sha256 };
+      claim.agent!.images.set(JSON.stringify(ref), { mediaType: 'image/jpeg', data: image.jpeg.toString('base64') });
+      return { type: 'tool_result', tool_use_id: use.id, content: [{ type: 'image', ref }, { type: 'text', text: image.text }] };
+    } catch {
+      return errorResult(use.id, 'That region could not be read.');
+    }
+  }
+
+  /** The turn's results as the next user message, committed with the step (`AGENT`, or back to it from a build or a check). */
+  private async commitTurn(
+    run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, results: StoredUserBlock[], word: string, change: Partial<DetailedWork>, to: PhotoModelStep, tier: AgentTier,
+  ): Promise<AgentStepResult> {
+    // E4 (spec §5.5): with three calls left the agent is told to finish with what it has.
+    const content = tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS && !results.some((block) => block.type === 'text' && block.text === TEXT.finishNow)
+      ? [...results, { type: 'text' as const, text: TEXT.finishNow }] : results;
+    const next = nextTranscript(transcript, { role: 'user', content });
+    if (next.seq > PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) return this.host.fail(run, 'INTERNAL');
+    const written = await this.writeTranscript(run, claim, next, word, null);
+    if ('outcome' in written) return written.outcome;
+    const { check: _check, pendingBuild: _pending, ...rest } = work;
+    return this.advance(run, to, { ...rest, ...change, seq: next.seq, transcriptSha: written.sha256, after: written.after }, guardOf(work));
+  }
+
+  // -------------------------------------------------------------------------------------------------------- AGENT_BUILD
+
+  /** The `build` tool: the source under `b<k>/`, the wait at AGENT_BUILD (the store writes `work.lastBuild` with it), the job. */
+  private async startBuild(run: ClaimedRun, claim: C, work: DetailedWork, toolUseId: string, language: PhotoModelSculptLanguage, code: string): Promise<AgentStepResult> {
+    const build = work.builds + 1;
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return ended;
+    if (!(await this.host.store.renew(run))) return 'lost';
+    const key = photoModelSculptSourceKey(run.id, run.round.id, build, language === 'python' ? 'source.py' : 'script.forma');
+    if (!(await this.put(run, key, Buffer.from(code, 'utf8')))) return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
+    const waiting: DetailedWork = { ...work, builds: build, pendingBuild: { toolUseId, language }, noToolTurns: 0 };
+    const wait = await this.host.store.waitForWorker(run, 'AGENT_BUILD', PHOTO_MODEL_SCULPT_DEADLINE_SECONDS, { build, work: { ...waiting }, expect: guardOf(work) });
+    if (!wait) return 'lost';
+    await this.enqueueSculpt(run, build, wait, 1, language);
+    return 'waiting-worker';
+  }
+
+  private async enqueueSculpt(run: ClaimedRun, build: number, wait: string, tries: number, language: PhotoModelSculptLanguage): Promise<void> {
+    const waitMs = waitMsOf(wait);
+    try {
+      if (waitMs === null) throw new Error('wait');
+      await this.host.sculptJobs.enqueue({ type: PHOTO_MODEL_SCULPT_JOB, runId: run.id, roundId: run.round.id, build, wait, waitMs, tries, language });
+    } catch (error) {
+      // As a render job: a refused enqueue counts as the try; the row's deadline passes and the job is sent once more.
+      this.host.log.warn(`Photo model: a sculpt job could not be enqueued (${(error as Error)?.name ?? 'error'}); its deadline will count the try.`);
+    }
+  }
+
+  /** Back from the sculpt job, or its deadline passed: the build's tool result, read from exactly the build, wait and try the row names. */
+  private async afterBuild(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
+    const work = detailedWorkOf(run.work);
+    const tier = tierOf(work?.tier);
+    const size = work?.size;
+    const last = work?.lastBuild;
+    const pending = work?.pendingBuild;
+    if (!work || !tier || !size || !last || !pending || last.build !== work.builds) return this.host.fail(run, 'INTERNAL');
+    const { worker } = run;
+    const attempt = { build: last.build, wait: waitNonce(last.waitMs), tries: last.tries, language: pending.language };
+    let block: StoredUserBlock;
+    let entry: BuildEntry = { build: last.build, tries: last.tries, language: pending.language, status: 'NO_RESULT', parts: 0, tris: 0, union: 'NONE', ms: 0, passed: false, deltas: null };
+    let built = false;
+    let passed = false;
+
+    if (worker.done && worker.failureCode !== null) {
+      // Only an unavailable sandbox is a job failure (spec §5.7): DETAILED starts pause, never all enrolment.
+      const effect = workerFailureEffect('AGENT_BUILD', worker.failureCode);
+      if (effect.kind === 'FAIL_ROUND' && effect.pauseDetailedMs) {
+        this.host.pauseDetailedStarts(effect.pauseDetailedMs);
+        this.host.log.warn(`Photo model: DETAILED starts paused for ${Math.round(effect.pauseDetailedMs / 60_000)} min after ${worker.failureCode}.`);
+      }
+      return this.finishOrFail(run, work, worker.failureCode, worker.failureCode);
+    }
+    if (worker.done) {
+      // The row answered for THIS wait and try: nothing else is read (a late job of build k-1 wrote elsewhere, and its report names itself).
+      if (worker.tries !== last.tries) return this.host.fail(run, 'INTERNAL');
+      const read = await this.readBuild(run, attempt, size);
+      if ('outcome' in read) return read.outcome;
+      if ('missing' in read) block = errorResult(pending.toolUseId, TEXT.buildNoResult);
+      else {
+        const { report, geometry } = read;
+        built = report.status === 'BUILT';
+        passed = built && geometry.ok;
+        entry = { ...entry, status: report.status, parts: report.parts.length, tris: report.tris, union: report.union, ms: report.ms, passed, deltas: geometry.deltas };
+        block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+        this.host.log.log(`Photo model: run ${run.id} build ${last.build} try ${last.tries}: ${report.status}, ${report.parts.length} parts, ${report.tris} triangles, union ${report.union}, ${report.ms} ms, passed ${passed}.`);
+      }
+    } else {
+      const effect = workerDeadlineEffect('AGENT_BUILD', Math.max(1, worker.tries));
+      if (effect.kind === 'REENQUEUE') {
+        const again = await this.host.store.enqueueAgain(run, PHOTO_MODEL_SCULPT_DEADLINE_SECONDS);
+        if (!again) return 'lost';
+        await this.enqueueSculpt(run, last.build, again.wait, again.tries, pending.language);
+        return 'waiting-worker';
+      }
+      // The second deadline: the agent hears about it, the round goes on (spec §5.7).
+      entry = { ...entry, status: 'TIMED_OUT' };
+      block = errorResult(pending.toolUseId, TEXT.buildTimedOut);
+    }
+
+    const loaded = await this.loadTranscript(run, work.seq, work.transcriptSha, work.after, null);
+    if ('outcome' in loaded) return loaded.outcome;
+    const uses = pendingToolUses(loaded.transcript);
+    if (!uses || !uses.some((use) => use.id === pending.toolUseId)) return this.host.fail(run, 'INTERNAL');
+    const results = await this.turnResults(run, claim, work, uses, new Map([[pending.toolUseId, block]]));
+    if (!Array.isArray(results)) return results;
+    const change: Partial<DetailedWork> = { buildLog: [...work.buildLog, entry].slice(-64), ...(built ? { lastBuilt: attempt } : {}), ...(passed ? { lastPassing: attempt } : {}) };
+    return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, change, 'AGENT', tier);
+  }
+
+  /** A built model as the agent reads it: the three previews, the report, the size against the declared one, the union. */
+  private builtResult(
+    id: string, attempt: PhotoModelSculptAttempt, report: PhotoModelSculptReport, geometry: GeometryCheck, size: { width: number; depth: number; height: number },
+  ): StoredUserBlock {
+    const content: StoredResultPart[] = report.previews.map((preview) => ({ type: 'image', ref: { kind: 'preview', build: attempt.build, wait: attempt.wait, tries: attempt.tries, view: preview.view } }));
+    const box = (part: PhotoModelSculptReport['parts'][number]): string =>
+      `x ${mm(part.bboxMin[0])}..${mm(part.bboxMax[0])}, y ${mm(part.bboxMin[1])}..${mm(part.bboxMax[1])}, z ${mm(part.bboxMin[2])}..${mm(part.bboxMax[2])}`;
+    const lines = [
+      `forma OK. Renders: ${report.previews.map((preview) => preview.view).join(', ') || 'none'} (front looks at the front, the -Y side).`,
+      `Parts (${report.parts.length}), mm:`,
+      ...report.parts.map((part) => `- ${part.name} [${part.material ?? 'no material'}]: ${part.tris} tris, WT=${part.watertight ? 'ok' : 'NO'}, NM=${part.nonManifoldEdges}, ${box(part)}`),
+      `Triangles: ${report.tris}.`,
+      report.union === 'MERGED' ? `Joined same-material overlapping parts: ${report.merged.map((group) => `${group.keep} <- ${group.members.filter((member) => member !== group.keep).join(', ')}`).join('; ')}.`
+        : report.union === 'KEPT_SEPARATE' ? 'Overlapping parts of one material were NOT joined; join them with add() in your script.' : 'No overlapping same-material parts.',
+      ...(report.findings.length > 0 ? [`Findings: ${report.findings.map((finding) => `${finding.code}${finding.part ? ` ${finding.part}` : ''} (${finding.severity})`).join('; ')}`] : []),
+      ...(report.notes.length > 0 ? [`Notes: ${report.notes.join(' | ')}`] : []),
+      geometry.deltas ? `Model size minus declared size: W ${mm(geometry.deltas.widthMm)} mm, D ${mm(geometry.deltas.depthMm)} mm, H ${mm(geometry.deltas.heightMm)} mm.` : 'The model file could not be measured.',
+      ...(geometry.failures.length > 0 ? [`Must be fixed before finish:\n- ${geometry.failures.join('\n- ')}`] : []),
+      `Declared size W ${mm(size.width * 1000)} D ${mm(size.depth * 1000)} H ${mm(size.height * 1000)} mm. Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.`,
+    ];
+    content.push({ type: 'text', text: cut(lines.join('\n'), RESULT_TEXT_MAX) });
+    return { type: 'tool_result', tool_use_id: id, content };
+  }
+
+  /**
+   * One try's `report.json`, held to the build, wait and try it is read for (`parsePhotoModelSculptReport`: a report that
+   * names another build, wait or try is no answer), and, for a built model, the facts of its `out.glb`.
+   */
+  private async readBuild(run: ClaimedRun, attempt: PhotoModelSculptAttempt, declared: { width: number; depth: number; height: number }): Promise<BuildRead> {
+    const expected = { build: attempt.build, wait: attempt.wait, tries: attempt.tries };
+    const raw = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, expected, 'report.json'));
+    if (raw === 'UNAVAILABLE') return { outcome: await this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE') };
+    if (raw === 'MISSING') return { missing: true };
+    let value: unknown;
+    try { value = JSON.parse(raw.toString('utf8')); } catch { return { missing: true }; }
+    const report = parsePhotoModelSculptReport(value, expected);
+    if (!report) return { missing: true };
+    let glb: Buffer | null = null;
+    if (report.status === 'BUILT') {
+      const file = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, expected, 'out.glb'));
+      if (file === 'UNAVAILABLE') return { outcome: await this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE') };
+      glb = file === 'MISSING' ? null : file;
+    }
+    const facts = glb ? glbFacts(glb) : null;
+    return { report, facts, glb, geometry: geometryCheck(report, facts, declared) };
+  }
+
+  // -------------------------------------------------------------------------------------------------------- AGENT_CHECK
+
+  /** The `check` tool: the reviewer's first message (the overviews, the last build's previews, its task) as `c<j>-0`, then AGENT_CHECK. */
+  private async startCheck(run: ClaimedRun, claim: C, work: DetailedWork, size: { width: number; depth: number; height: number }, toolUseId: string, build: PhotoModelSculptAttempt): Promise<AgentStepResult> {
+    const j = work.checksUsed + 1;
+    const content: StoredUserBlock[] = [];
+    for (const [position, index] of work.photoPlan.photos.entries()) {
+      content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === work.photoPlan.photos.length - 1 ? { fixed: true as const } : {}) });
+    }
+    for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
+      content.push({ type: 'text', text: `Model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: build.build, wait: build.wait, tries: build.tries, view } });
+    }
+    content.push({ type: 'text', text: reviewerTaskText(size) });
+    const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
+    const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
+    if ('outcome' in written) return written.outcome;
+    const next: DetailedWork = { ...work, noToolTurns: 0, check: { j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0 } };
+    return this.advance(run, 'AGENT_CHECK', next, guardOf(work));
+  }
+
+  /** One action of the reviewer's conversation: a paid call, its zooms, or its end (the check's tool result, then AGENT). */
+  private async check(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
+    const work = detailedWorkOf(run.work);
+    const tier = tierOf(work?.tier);
+    const size = work?.size;
+    const state = work?.check;
+    if (!work || !tier || !size || !state) return this.host.fail(run, 'INTERNAL');
+    const yielded = await this.yieldIfDue(run, claim);
+    if (yielded) return yielded;
+    const loaded = await this.loadTranscript(run, state.seq, state.transcriptSha, state.after, state.j);
+    if ('outcome' in loaded) return loaded.outcome;
+    const { transcript } = loaded;
+    const uses = pendingToolUses(transcript);
+
+    if (uses !== null) {
+      // The reviewer's answer: its zooms, or (no tool use) its difference list.
+      if (uses.length === 0) {
+        const last = transcript.messages.at(-1)!;
+        const answer = last.role === 'assistant' ? textOf(last.content).trim() : '';
+        return this.endCheck(run, claim, work, tier, state, answer === '' ? TEXT.reviewUnavailable : reviewResultText(state.j, cut(answer, REVIEW_TEXT_MAX)));
+      }
+      const results: StoredUserBlock[] = [];
+      // The cap counts zooms only: another tool's use is answered as unknown and takes no zoom's place.
+      let zooms = 0;
+      for (const use of uses) {
+        if (use.name !== 'zoom') results.push(errorResult(use.id, TEXT.unknownTool));
+        else if (++zooms > AGENT_MAX_ZOOMS_PER_TURN) results.push(errorResult(use.id, `At most ${AGENT_MAX_ZOOMS_PER_TURN} zooms in one turn.`));
+        else {
+          const zoom = await this.zoom(run, claim, work, use);
+          if (typeof zoom === 'string') return zoom;
+          results.push(zoom);
+        }
+      }
+      const next = nextTranscript(transcript, { role: 'user', content: results });
+      const written = await this.writeTranscript(run, claim, next, uses[0]!.id, null, state.j);
+      if ('outcome' in written) return written.outcome;
+      const saved: DetailedWork = { ...work, check: { ...state, seq: next.seq, transcriptSha: written.sha256, after: written.after } };
+      if (!(await this.host.store.saveWork(run, { ...saved }, { expect: guardOf(work) }))) return 'lost';
+      return { next: { ...run, work: { ...saved } } };
+    }
+
+    // A reviewer failure never fails the round: the check's result says so, and the check still counts (spec §5.4).
+    const unavailable = (): Promise<AgentStepResult> => this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable);
+    if (state.calls >= AGENT_REVIEW_MAX_CALLS) return unavailable();
+    const waiting = await this.lookAhead(run, 'capture-review', tier);
+    if (waiting) return waiting;
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return ended;
+    const resolved = await this.resolve(run, claim, work, transcript.messages);
+    if ('outcome' in resolved) return resolved.outcome;
+    if (!toolResultsComplete(transcript.messages) || !withinConverseLimits(resolved.messages, resolved.images) || resolved.imageDataChars > AGENT_PRUNE_ABOVE_IMAGE_CHARS) return unavailable();
+    const noted = await this.note(run, claim, work, tier);
+    if ('outcome' in noted) return noted.outcome;
+    // The round's budget, the product's cap or the call cap: no review; AGENT then decides what the round does.
+    if ('stop' in noted) return unavailable();
+    run = noted.run;
+
+    claim.agent!.paidCalls += 1;
+    let result: AiConverseResult;
+    try {
+      result = await this.converse(run, 'capture-review', tier, REVIEWER_SYSTEM, REVIEWER_TOOLS, resolved.messages);
+    } catch (error) {
+      if (!(error instanceof AiError)) {
+        this.host.log.error(`Photo model: a review call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
+        return this.host.retryOrFail(run, 'INTERNAL');
+      }
+      if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
+      const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
+      if (effect.kind === 'WAIT_BUDGET') return this.waitForBudget(run, 'capture-review', tier);
+      if (effect.kind === 'RELEASE' && !effect.transient) return (await this.host.store.release(run, { afterMs: effect.afterMs, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
+      if (effect.kind === 'FAIL_ROUND') return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
+      return unavailable();
+    }
+    if (result.content.length === 0) return unavailable();
+    const entry = this.callEntry('reviewer', tier, result, result.content.flatMap((block) => (block.type === 'tool_use' ? [String(block.name)] : [])));
+    this.logCall(run, entry, state.seq + 1);
+    const answered = nextTranscript(transcript, { role: 'assistant', content: result.content });
+    const written = await this.writeTranscript(run, claim, answered, null, result.callId, state.j);
+    if ('outcome' in written) return written.outcome;
+    const saved: DetailedWork = { ...work, calls: [...work.calls, entry].slice(-64), check: { ...state, seq: answered.seq, transcriptSha: written.sha256, after: written.after, calls: state.calls + 1 } };
+    if (!(await this.twice(() => this.host.store.saveWork(run, { ...saved }, { freshAttempts: true, expect: guardOf(work) })))) return 'lost';
+    return { next: { ...run, attempts: 0, work: { ...saved } } };
+  }
+
+  /** The reviewer is done (or could not be asked): `text` is the check's tool result in the agent's conversation; then AGENT. */
+  private async endCheck(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, text: string): Promise<AgentStepResult> {
+    const loaded = await this.loadTranscript(run, work.seq, work.transcriptSha, work.after, null);
+    if ('outcome' in loaded) return loaded.outcome;
+    const uses = pendingToolUses(loaded.transcript);
+    if (!uses || !uses.some((use) => use.id === state.toolUseId)) return this.host.fail(run, 'INTERNAL');
+    const results = await this.turnResults(run, claim, work, uses, new Map([[state.toolUseId, textResult(state.toolUseId, text)]]));
+    if (!Array.isArray(results)) return results;
+    return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, { checksUsed: state.j }, 'AGENT', tier);
+  }
+
+  // ------------------------------------------------------------------------------------------------------------- FINISH
+
+  /**
+   * The round ends with the build it has, or without one. From AGENT with a passing build: FINISH with that build (`forced`
+   * says why the agent did not finish itself). From a build's or the reviewer's step: back to AGENT with the reason
+   * (spec §17 item 38), which then comes here. Without a passing build: the round fails with `failCode`.
+   */
+  private async finishOrFail(run: ClaimedRun, work: DetailedWork, reason: string, failCode: string): Promise<AgentStepResult> {
+    if (!work.lastPassing) return this.host.fail(run, failCode);
+    const { check: _check, pendingBuild: _pending, forceFinish: _force, ...rest } = work;
+    if (run.step !== 'AGENT') return this.advance(run, 'AGENT', { ...rest, forceFinish: /^[A-Z][A-Z0-9_]{1,63}$/.test(reason) ? reason : 'ENDED' }, guardOf(work));
+    const { build, wait, tries } = work.lastPassing;
+    return this.advance(run, 'FINISH', { ...rest, finish: { build: { build, wait, tries }, swatches: [], evidence: [], summary: '', forced: reason } }, guardOf(work));
+  }
+
+  /**
+   * FINISH: the chosen build's GLB as forma made it (the union applied), held to the loop's checks once more on the file
+   * itself, written as the version's `build.glb` with its script and source beside it; the version; the existing render job.
+   * SEAM (part A4, spec §7): clearcoat by roughness, photo swatches with box UVs. `finishGlb` is where they go; today it
+   * returns the GLB unchanged, and `finish.swatches` are recorded in the draft but not applied.
+   */
+  private async finish(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
+    const work = detailedWorkOf(run.work);
+    const size = work?.size;
+    const chosen = work?.finish;
+    if (!work || !size || !chosen || !work.tier) return this.host.fail(run, 'INTERNAL');
+    const entry = work.buildLog.find((candidate) => candidate.build === chosen.build.build && candidate.tries === chosen.build.tries);
+    const language: PhotoModelSculptLanguage = entry?.language === 'python' ? 'python' : 'forma';
+    const read = await this.readBuild(run, chosen.build, size);
+    if ('outcome' in read) return read.outcome;
+    if ('missing' in read || !read.glb || !read.facts || !read.geometry.ok || !read.geometry.deltas) return this.host.fail(run, 'DRAFT_UNUSABLE');
+    const { report, facts, geometry } = read;
+    if (!chosen.forced && finishInputFailures(chosen, report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
+
+    const scriptBytes = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, chosen.build, 'script.forma'));
+    const sourceBytes = language === 'python' ? await this.get(run, photoModelSculptSourceKey(run.id, run.round.id, chosen.build.build, 'source.py')) : null;
+    if (scriptBytes === 'UNAVAILABLE' || sourceBytes === 'UNAVAILABLE') return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
+    if (scriptBytes === 'MISSING') return this.host.fail(run, 'DRAFT_UNUSABLE');
+    let script: string;
+    try { script = new TextDecoder('utf-8', { fatal: true }).decode(scriptBytes); } catch { return this.host.fail(run, 'DRAFT_UNUSABLE'); }
+
+    const glb = finishGlb(read.glb!);
+    if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
+    const n = 1 + Math.max(0, ...(await this.host.store.versionsOfRunUnscoped(run.id)).map((version) => version.n));
+    // The set and the consent once more, and the lease, immediately before the files the API writes.
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return ended;
+    if (!(await this.host.store.renew(run))) return 'lost';
+    try {
+      await this.host.storage.putPhotoModelBuild(run.id, n, glb);
+    } catch {
+      return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
+    }
+    if (!(await this.put(run, photoModelVersionScriptKey(run.id, n, 'script.forma'), scriptBytes))) return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
+    if (sourceBytes && sourceBytes !== 'MISSING' && !(await this.put(run, photoModelVersionScriptKey(run.id, n, 'source.py'), sourceBytes))) return this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE');
+
+    const version = await this.host.store.recordVersion(run, {
+      // Closed keys, no `score` (plan rule 21). Never sent to a vendor.
+      draft: {
+        engine: 'DETAILED', tier: work.tier, materials: report.materials,
+        swatches: chosen.swatches.map((swatch) => ({ material: swatch.material, photo: swatch.photo, x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1, widthMm: swatch.widthMm })),
+        evidence: chosen.evidence.map((item) => ({ part: item.part, photos: item.photos })),
+        merged: report.merged.map((group) => ({ keep: group.keep, members: group.members })), summary: chosen.summary,
+      },
+      frame: null,
+      buildReport: {
+        ok: true, engine: 'DETAILED', tier: work.tier, forced: chosen.forced, build: chosen.build.build, tries: chosen.build.tries, language,
+        files: { script: 'script.forma', source: language === 'python' && sourceBytes !== 'MISSING' ? 'source.py' : null },
+        triangles: facts.triangles, parts: facts.parts.length, bytes: glb.byteLength, sizeDeltasMm: geometry.deltas,
+        calls: work.calls, builds: work.buildLog, escalations: [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
+        notes: report.notes, photoPlan: work.photoPlan,
+      },
+      checks: detailedCheckRows(facts, geometry.deltas!),
+      frameShas: claim.set.frameShas,
+      questions: [],
+      renderDeadlineSeconds: PHOTO_MODEL_WORKER_DEADLINE_SECONDS.render,
+      script,
+    });
+    if (!version) return 'lost';
+    if (version.n !== n) this.host.log.error(`Photo model: version ${version.id} got number ${version.n}, its build was written for ${n}; the render job will find no file.`);
+    await this.host.enqueueRender(version.id);
+    return 'waiting-worker';
+  }
+
+  // --------------------------------------------------------------------------------------------------------- paid calls
+
+  /**
+   * The yield rule (spec §5.1): after three paid calls, 120 s or nine steps the claim gives the row back, uncounted. It is
+   * due again only after one runner tick (and the runner never claims it twice in one run), so a younger row (a FAST run)
+   * is claimed before it.
+   */
+  private async yieldIfDue(run: ClaimedRun, claim: C): Promise<PhotoModelRowOutcome | null> {
+    const state = claim.agent!;
+    if (this.host.stopped()) return this.host.shutdown(run);
+    if (state.paidCalls < AGENT_YIELD_CALLS && Date.now() - state.startedAt < AGENT_YIELD_MS && state.hops <= AGENT_YIELD_HOPS) return null;
+    return (await this.host.store.release(run, { afterMs: PHOTO_MODEL_TICK_MS, countAttempt: false, code: 'YIELD' })) ? 'delayed' : 'lost';
+  }
+
+  /** The budget look-ahead, before anything is read: a run at a ceiling waits, and the vendor sees a date. */
+  private async lookAhead(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier): Promise<PhotoModelRowOutcome | null> {
+    let crossed: CaptureCeilingsCrossed;
+    try {
+      crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens);
+    } catch (error) {
+      const code = error instanceof AiError ? error.code : 'INTERNAL';
+      return (await this.host.store.release(run, { afterMs: 15 * 60_000, countAttempt: false, code })) ? 'delayed' : 'lost';
+    }
+    const waiting = budgetCodeOf(crossed);
+    return waiting ? ((await this.host.store.waitForBudget(run, waiting)) ? 'waiting-budget' : 'lost') : null;
+  }
+
+  private async waitForBudget(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier): Promise<PhotoModelRowOutcome> {
+    const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens).catch(() => null);
+    return (await this.host.store.waitForBudget(run, (crossed && budgetCodeOf(crossed)) ?? 'AI_BUDGET_EXCEEDED')) ? 'waiting-budget' : 'lost';
+  }
+
+  /**
+   * Spec §5.4's order, immediately before a call: the set and the consent, then `noteAgentCall` (the round's budget from the
+   * ledger, the product's cap, the count). `stop`: the round may send no more calls (a budget or its call cap); the caller
+   * finishes with what the round has. Nothing gives a count back.
+   */
+  private async note(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier): Promise<{ run: ClaimedRun } | { stop: 'ROUND_BUDGET' | 'PRODUCT_CAPPED' | 'CALL_CAP' } | { outcome: PhotoModelRowOutcome }> {
+    if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return { outcome: ended };
+    if (!mayAgentCall(run.roundCalls, tier.callCap)) return { stop: 'CALL_CAP' };
+    const noted = await this.host.store.noteAgentCall(run, { cap: tier.callCap, roundBudgetMicroUsd: tier.budgetMicroUsd, roundStartedAt: new Date(work.roundStartedAt), caps: this.host.caps() });
+    if (noted.kind === 'ROUND_BUDGET' || noted.kind === 'PRODUCT_CAPPED') return { stop: noted.kind };
+    if (noted.kind === 'REFUSED') return { outcome: 'lost' };
+    const current: ClaimedRun = { ...run, roundCalls: noted.calls };
+    // The process began to stop between the note and the send: nothing is sent. The count stays (nothing gives one back).
+    if (this.host.signal.aborted) return { outcome: await this.host.shutdown(current) };
+    return { run: current };
+  }
+
+  private converse(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[]): Promise<AiConverseResult> {
+    return this.host.ai.converse({
+      feature, vendorId: run.vendorId!, leaseScope: 'build', operationId: run.operationId, systemPrefix, tools, messages,
+      effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, signal: this.host.signal, ...(tier.model ? { model: tier.model } : {}),
+    });
+  }
+
+  /** Spec §5.4's table for a failed call of the agent (`detailedAiFailureEffect`). */
+  private async afterFailedAgentCall(run: ClaimedRun, work: DetailedWork, tier: AgentTier, transcript: Transcript, error: unknown): Promise<AgentStepResult> {
+    if (!(error instanceof AiError)) {
+      this.host.log.error(`Photo model: a call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
+      return this.host.retryOrFail(run, 'INTERNAL');
+    }
+    // An abort this process caused by stopping never fails a round; the client booked the call at its worst case.
+    if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
+    const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
+    switch (effect.kind) {
+      case 'WAIT_BUDGET':
+        return this.waitForBudget(run, 'capture-build', tier);
+      case 'RELEASE': {
+        let current = run;
+        if (effect.transient) {
+          const next: DetailedWork = { ...work, transients: work.transients + 1 };
+          if (!(await this.host.store.saveWork(run, { ...next }, { expect: guardOf(work) }))) return 'lost';
+          current = { ...run, work: { ...next } };
+        }
+        return (await this.host.store.release(current, { afterMs: effect.afterMs, countAttempt: effect.countAttempt, code: error.code })) ? 'delayed' : 'lost';
+      }
+      case 'CUT_OFF': {
+        // Not appended: the agent is told, in the last user message, and the next call follows.
+        const noted = withUserNote(transcript, TEXT.cutOff);
+        const written = await this.writeTranscript(run, null, noted, TRANSCRIPT_WORDS.cutOff, null);
+        if ('outcome' in written) return written.outcome;
+        const next: DetailedWork = { ...work, cutOffs: work.cutOffs + 1, seq: noted.seq, transcriptSha: written.sha256, after: written.after };
+        if (!(await this.host.store.saveWork(run, { ...next }, { freshAttempts: true, expect: guardOf(work) }))) return 'lost';
+        return { next: { ...run, attempts: 0, work: { ...next } } };
+      }
+      case 'FINISH_OR_FAIL':
+        return this.finishOrFail(run, work, error.code, effect.code);
+      case 'FAIL_ROUND':
+        return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
+    }
+  }
+
+  private callEntry(role: CallEntry['role'], tier: AgentTier, result: AiConverseResult, tools: string[]): CallEntry {
+    return {
+      role, model: result.model, effort: tier.effort, in: result.usage.inputTokens, out: result.usage.outputTokens, cacheRead: result.usage.cacheReadTokens,
+      cacheWrite: result.usage.cacheWriteTokens, ms: result.durationMs, tools: tools.filter((name) => (AGENT_TOOL_NAMES as readonly string[]).includes(name)).slice(0, 16),
+    };
+  }
+
+  /** Spec §11: one line per call, numbers and codes only. */
+  private logCall(run: ClaimedRun, entry: CallEntry, seq: number): void {
+    this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} ${entry.role} seq ${seq} ${entry.model} ${entry.effort}: in ${entry.in}, out ${entry.out}, cache read ${entry.cacheRead}, `
+      + `cache write ${entry.cacheWrite}, ${entry.ms} ms, tools [${entry.tools.join(',')}], round calls ${run.roundCalls}.`);
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ helpers
+
+  private async framesOf(run: ClaimedRun, claim: C): Promise<Buffer[] | PhotoModelRowOutcome> {
+    if (claim.agent?.frames) return claim.agent.frames;
+    const frames = await this.host.frames(run, claim);
+    if (Array.isArray(frames) && claim.agent) claim.agent.frames = frames;
+    return frames;
+  }
+
+  /** The stored photos' sizes, by the set's own record, for the photos of the round's plan (all of them, in set order). */
+  private photoSizes(claim: C, work: DetailedWork): PhotoSize[] {
+    return work.photoPlan.photos.map((index) => ({ width: claim.set.frames[index]?.width ?? 0, height: claim.set.frames[index]?.height ?? 0 }));
+  }
+
+  /** Every reference of the conversation as bytes: overviews and zooms re-made from the stored photos, previews read from the build's own files. */
+  private async resolve(run: ClaimedRun, claim: C, work: DetailedWork, messages: readonly StoredMessage[]): Promise<Awaited<ReturnType<typeof resolveMessages>> | { outcome: PhotoModelRowOutcome }> {
+    const frames = await this.framesOf(run, claim);
+    if (!Array.isArray(frames)) return { outcome: frames };
+    const sizes = this.photoSizes(claim, work);
+    const cache = claim.agent!.images;
+    class Unavailable extends Error {}
+    try {
+      return await resolveMessages(messages, async (ref) => {
+        const key = JSON.stringify(ref);
+        const known = cache.get(key);
+        if (known) return known;
+        let image: ResolvedImage;
+        if (ref.kind === 'photo') {
+          const stored = frames[ref.i];
+          if (!stored) return null;
+          const overview = await overviewPhoto(stored, claim.set.frames[ref.i], work.photoPlan.edge);
+          // Spec §17 item 22: a sha that differs is only a cache miss.
+          if (work.photoPlan.shas[work.photoPlan.photos.indexOf(ref.i)] !== sha256Hex(overview)) this.host.log.warn(`Photo model: run ${run.id}: overview ${ref.i} was re-encoded to other bytes (a cache miss).`);
+          image = { mediaType: 'image/jpeg', data: overview.toString('base64') };
+        } else if (ref.kind === 'zoom') {
+          const stored = frames[ref.photo];
+          const size = sizes[ref.photo];
+          if (!stored || !size) return null;
+          try {
+            const zoom = await zoomImage(stored, size, ref);
+            if (zoom.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: a zoom of photo ${ref.photo} was re-cropped to other bytes (a cache miss).`);
+            image = { mediaType: 'image/jpeg', data: zoom.jpeg.toString('base64') };
+          } catch {
+            return null;
+          }
+        } else {
+          const file = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, { build: ref.build, wait: ref.wait, tries: ref.tries }, photoModelPreviewFile(ref.view)));
+          if (file === 'UNAVAILABLE') throw new Unavailable();
+          if (file === 'MISSING' || file.length < 8 || file.toString('latin1', 1, 4) !== 'PNG') return null;
+          image = { mediaType: 'image/png', data: file.toString('base64') };
+        }
+        cache.set(key, image);
+        return image;
+      });
+    } catch (error) {
+      if (error instanceof Unavailable) return { outcome: await this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE') };
+      return { outcome: await this.host.retryOrFail(run, 'INPUTS_UNREADABLE') };
+    }
+  }
+
+  /** The transcript the row names, read and held to its sha. A fault of storage is tried again; anything else is INTERRUPTED. */
+  private async loadTranscript(run: ClaimedRun, seq: number, sha256: string, after: PhotoModelTranscriptAfter, check: number | null): Promise<Loaded> {
+    const key = check === null ? photoModelTranscriptKey(run.id, run.round.id, seq, after) : photoModelCheckTranscriptKey(run.id, run.round.id, check, seq, after);
+    const bytes = await this.get(run, key);
+    if (bytes === 'UNAVAILABLE') return { outcome: await this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE') };
+    const transcript = bytes === 'MISSING' ? null : decodeTranscript(bytes, { seq, sha256 });
+    if (!transcript) return { outcome: await this.host.fail(run, 'INTERRUPTED') };
+    return { transcript };
+  }
+
+  /**
+   * One transcript object, write-once by its name: after a paid call the call's id, after tool results the first tool
+   * use's id (or a fixed word) and this claim's nonce. It counts only once the row's compare-and-set takes its sha. The
+   * object after a paid call holds the paid answer: its write is tried once more when it fails (the same bytes, same name).
+   */
+  private async writeTranscript(
+    run: ClaimedRun, claim: C | null, transcript: Transcript, word: string | null, callId: string | null, check: number | null = null,
+  ): Promise<{ sha256: string; after: PhotoModelTranscriptAfter } | { outcome: PhotoModelRowOutcome }> {
+    if (transcript.seq > PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) return { outcome: await this.host.fail(run, 'INTERNAL') };
+    const after: PhotoModelTranscriptAfter = callId !== null && PHOTO_MODEL_RUN_ID.test(callId) ? { callId }
+      : { toolUseId: word !== null && TOOL_USE_ID.test(word) ? word : 'call', writer: claim?.agent?.writer ?? randomUUID() };
+    const { bytes, sha256 } = encodeTranscript(transcript);
+    const key = check === null ? photoModelTranscriptKey(run.id, run.round.id, transcript.seq, after) : photoModelCheckTranscriptKey(run.id, run.round.id, check, transcript.seq, after);
+    class NotStored extends Error {}
+    const stored = 'callId' in after
+      ? await this.twice(async () => {
+        if (!(await this.put(run, key, bytes))) throw new NotStored();
+        return true;
+      }).catch((error: unknown) => {
+        if (error instanceof NotStored) return false;
+        throw error;
+      })
+      : await this.put(run, key, bytes);
+    if (!stored) return { outcome: await this.host.retryOrFail(run, 'STORAGE_UNAVAILABLE') };
+    return { sha256, after };
+  }
+
+  private async get(run: ClaimedRun, key: string): Promise<Buffer | 'MISSING' | 'UNAVAILABLE'> {
+    try {
+      return await this.host.storage.getPhotoModelAgentObject(key, { runId: run.id });
+    } catch (error) {
+      if (error instanceof ReviewObjectError && error.code === 'REVIEW_KEY_INVALID') throw error;
+      return error instanceof ReviewObjectError && error.code === 'REVIEW_OBJECT_MISSING' ? 'MISSING' : 'UNAVAILABLE';
+    }
+  }
+
+  private async put(run: ClaimedRun, key: string, bytes: Uint8Array): Promise<boolean> {
+    try {
+      await this.host.storage.putPhotoModelAgentObject(key, { runId: run.id }, bytes);
+      return true;
+    } catch (error) {
+      if (error instanceof ReviewObjectError && error.code === 'REVIEW_KEY_INVALID') throw error;
+      return false;
+    }
+  }
+
+  private async advance(run: ClaimedRun, to: PhotoModelStep, work: DetailedWork, expect?: WorkGuard): Promise<AgentStepResult> {
+    if (!(await this.twice(() => this.host.store.advance(run, to, { ...work }, expect)))) return 'lost';
+    return { next: { ...run, step: to, attempts: 0, worker: { ...NO_WORKER }, work: { ...work } } };
+  }
+
+  /** A write that keeps a paid answer is tried once more when the statement itself fails (a dropped connection). */
+  private async twice<T>(write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch {
+      return write();
+    }
+  }
+}
+
+/**
+ * SEAM (part A4, spec §7): the version's GLB from the chosen build's. A4 adds clearcoat for glossy materials and the photo
+ * swatches with box-projected UVs here (in the builder thread). Part A2 ships the forma GLB as it is (spec §17 item 26).
+ */
+export function finishGlb(glb: Uint8Array): Uint8Array {
+  return glb;
+}

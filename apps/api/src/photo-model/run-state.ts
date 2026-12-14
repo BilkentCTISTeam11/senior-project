@@ -479,6 +479,53 @@ export function aiFailureEffect(
 }
 
 /**
+ * OC-17 (spec §5.4): what a failed call of a DETAILED round does: the agent's (`capture-build`) and the reviewer's
+ * (`capture-review`). One row per `AiErrorCode` through `PHOTO_MODEL_AI_FAILURES` (a new code fails to compile until it has
+ * a row there). `cutOffs` and `transients` are what the round has already had of each (`work.cutOffs`, `work.transients`).
+ *  - `CUT_OFF` (a truncated answer, or one with a bad block shape; billed): nothing is appended; the agent is told its
+ *    answer was cut off and the next call follows. The second time the round ends as `FINISH_OR_FAIL`.
+ *  - `FINISH_OR_FAIL`: the round finishes with its last passing build, or fails with `code` when it has none.
+ *  - transient: the 15-minute retry once (the cache goes cold); the second ends the round as `FINISH_OR_FAIL`.
+ *  - budget and busy: as a FAST call (wait, a 60 s uncounted release).
+ *  - a request the client or the provider refused (AI_REQUEST_INVALID, AI_PROVIDER_REQUEST): `FINISH_OR_FAIL`, with no pause.
+ *    The conversation is the model's own text and tool inputs, so a refused request is this round's, not the deployment's;
+ *    pausing every claim (FAST included) for one conversation would be wrong.
+ *  - the other configuration faults (auth, no key, an unpriced model, a slot): the round fails and claims pause, as FAST.
+ */
+export type PhotoModelDetailedFailureEffect =
+  | { kind: 'CUT_OFF' }
+  | { kind: 'FINISH_OR_FAIL'; code: string }
+  | { kind: 'RELEASE'; afterMs: number; countAttempt: boolean; transient: boolean }
+  | { kind: 'WAIT_BUDGET' }
+  | { kind: 'FAIL_ROUND'; code: string; pauseEnrolmentMs: number };
+
+export const PHOTO_MODEL_DETAILED_MAX_CUT_OFFS = 1;
+export const PHOTO_MODEL_DETAILED_MAX_TRANSIENTS = 1;
+
+export function detailedAiFailureEffect(code: AiErrorCode, round: { cutOffs: number; transients: number; retryAfterSeconds?: number }): PhotoModelDetailedFailureEffect {
+  const row: AiRow = PHOTO_MODEL_AI_FAILURES[code];
+  switch (row) {
+    case 'BUDGET':
+      return { kind: 'WAIT_BUDGET' };
+    case 'BUSY':
+      return { kind: 'RELEASE', afterMs: Math.max(PHOTO_MODEL_BUSY_RETRY_MS, (round.retryAfterSeconds ?? 0) * 1000), countAttempt: false, transient: false };
+    case 'TRANSIENT':
+      return round.transients < PHOTO_MODEL_DETAILED_MAX_TRANSIENTS
+        ? { kind: 'RELEASE', afterMs: PHOTO_MODEL_TRANSIENT_RETRY_MS, countAttempt: true, transient: true }
+        : { kind: 'FINISH_OR_FAIL', code };
+    case 'UNUSABLE':
+      return round.cutOffs < PHOTO_MODEL_DETAILED_MAX_CUT_OFFS ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
+    case 'FAIL':
+      // A truncated answer is treated as an unusable one (spec §5.4); a refusal and too large an input end the round.
+      if (code === 'AI_MAX_TOKENS') return round.cutOffs < PHOTO_MODEL_DETAILED_MAX_CUT_OFFS ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
+      return { kind: 'FINISH_OR_FAIL', code };
+    case 'CONFIGURATION':
+      if (code === 'AI_REQUEST_INVALID' || code === 'AI_PROVIDER_REQUEST') return { kind: 'FINISH_OR_FAIL', code };
+      return { kind: 'FAIL_ROUND', code, pauseEnrolmentMs: PHOTO_MODEL_CONFIG_PAUSE_MS };
+  }
+}
+
+/**
  * Where a run goes when its round fails. A run that already has a rendered version goes back to READY: the versions the
  * vendor paid rounds for stay correctable and acceptable, the row keeps the failure's code and the round stays counted
  * (orchestrator's choice, 2026-11-15; the spec's D1 said FAILED). A run without one (its first round failed) is FAILED. The store's SQL follows this function (`FAIL_ROUND_TARGET`).

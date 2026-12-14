@@ -963,6 +963,49 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
     expect(guardOf(fast.calls[0]!.text)).toContain(`WHERE ${HELD} AND engine = 'FAST' AND (CASE WHEN round_origin = 'FIRST'`);
   });
 
+  it('part A2, the transcript\'s compare-and-set: saveWork, advance and a build\'s wait change the row only while work.seq and work.transcriptSha are the ones read', async () => {
+    const { runs, calls } = fake((call) => (call.text.includes('AS wait_ms') ? [{ wait_ms: 1_794_000_000_000n }] : undefined));
+    const SEQ_SHA = " AND (work ->> 'seq') IS NOT DISTINCT FROM $::text AND (work ->> 'transcriptSha') IS NOT DISTINCT FROM $::text";
+    const CHECK = " AND (work #>> '{check,seq}') IS NOT DISTINCT FROM $::text AND (work #>> '{check,transcriptSha}') IS NOT DISTINCT FROM $::text";
+    // Without a guard the statements are the ones FAST runs: nothing is added.
+    await runs.saveWork(claimed(), { a: 1 });
+    expect(calls[0]!.text).not.toContain('IS NOT DISTINCT FROM');
+    await runs.advance(claimed({ step: 'DRAFT' }), 'BUILD', { a: 1 });
+    expect(calls[1]!.text).not.toContain('IS NOT DISTINCT FROM');
+
+    await runs.saveWork(detailed(), { seq: 4 }, { expect: { seq: 3, transcriptSha: SHA } });
+    expect(guardOf(calls[2]!.text).endsWith('WHERE ' + HELD + SEQ_SHA)).toBe(true);
+    expect(calls[2]!.values.slice(-2)).toEqual(['3', SHA]);
+    // With `check`: the reviewer conversation's own two; `null` says none is under way.
+    await runs.advance(detailed({ step: 'AGENT_CHECK' }), 'AGENT', { seq: 5 }, { seq: 4, transcriptSha: SHA, check: { seq: 2, transcriptSha: 'ef'.repeat(32) } });
+    expect(guardOf(calls[3]!.text).endsWith('AND step = $' + SEQ_SHA + CHECK)).toBe(true);
+    expect(calls[3]!.values.slice(-4)).toEqual(['4', SHA, '2', 'ef'.repeat(32)]);
+    await runs.advance(detailed(), 'AGENT', { seq: 5 }, { seq: 0, transcriptSha: null, check: null });
+    expect(calls[4]!.values.slice(-4)).toEqual(['0', null, null, null]);
+    // A build's wait is decided from a transcript too: the wait starts only while the row still holds it.
+    await runs.waitForWorker(detailed(), 'AGENT_BUILD', 180, { build: 2, work: { seq: 4 }, expect: { seq: 4, transcriptSha: SHA, check: null } });
+    expect(guardOf(calls[5]!.text)).toContain('AND step = $' + SEQ_SHA + CHECK + ' RETURNING');
+    // A row that moved on is "not written", as a lost lease is.
+    const moved = fake(() => 0);
+    expect(await moved.runs.saveWork(detailed(), { seq: 4 }, { expect: { seq: 3, transcriptSha: SHA } })).toBe(false);
+    expect(await moved.runs.advance(detailed(), 'AGENT', { seq: 4 }, { seq: 3, transcriptSha: SHA })).toBe(false);
+  });
+
+  it('part A2 (spec §5.6b): the sculpt write-back\'s mirror matches the round, the try AND the wait itself, so a late result of build k-1 changes no row', async () => {
+    const { runs, calls } = fake();
+    expect(await runs.recordSculptResult({ runId: RUN, roundId: 'round-1', tries: 1, waitMs: 1_794_000_000_000 })).toBe(true);
+    expect(calls[0]!.text).toBe(
+      'UPDATE photo_model_runs SET worker_result_at = now(), worker_failure_code = $1 '
+      + "WHERE id = $2 AND status = 'WAITING_WORKER' AND step = 'AGENT_BUILD' AND round_id = $3 AND worker_tries = $4::int "
+      + 'AND worker_result_at IS NULL AND (EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint = $5::bigint');
+    expect(calls[0]!.values).toEqual([null, RUN, 'round-1', 1, 1_794_000_000_000]);
+    await runs.recordSculptResult({ runId: RUN, roundId: 'round-1', tries: 2, waitMs: 1_794_000_180_000, failureCode: 'SCULPT_UNAVAILABLE' });
+    expect(calls[1]!.values).toEqual(['SCULPT_UNAVAILABLE', RUN, 'round-1', 2, 1_794_000_180_000]);
+    await expect(runs.recordSculptResult({ runId: RUN, roundId: 'round-1', tries: 1, waitMs: 1, failureCode: 'not a code' })).rejects.toMatchObject({ code: 'CODE_INVALID' });
+    // The wait of build k-1: the statement finds no row.
+    expect(await fake(() => 0).runs.recordSculptResult({ runId: RUN, roundId: 'round-1', tries: 1, waitMs: 1_793_999_820_000 })).toBe(false);
+  });
+
   it('noteAgentCall: the round budget, then the product cap, and only then the count, written before the call under the row\'s own bound', async () => {
     const { runs, calls } = fake(ledger({ round: '1199999', product: '5999999', counted: 8 }));
     expect(await runs.noteAgentCall(detailed({ roundCalls: 7 }), budget)).toEqual({ kind: 'NOTED', calls: 8 });

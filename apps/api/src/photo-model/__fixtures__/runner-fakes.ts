@@ -3,18 +3,20 @@
  * that record, photos, a builder that needs no thread, and the wiring of a `PhotoModelRunner` around a given store. No
  * test framework is imported here.
  */
+import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import type { CheckRow, CheckTable, PhotoModelDraftOutput } from '@keyif/photo-model';
 import { BLUEPRINT_EXAMPLE_DRAFT, BLUEPRINT_EXAMPLE_SIZE } from '@keyif/scene-engine/blueprint';
-import type { PhotoModelJob } from '@keyif/jobs/photo-model';
+import { parsePhotoModelAgentKey, type PhotoModelJob, type PhotoModelSculptJob } from '@keyif/jobs/photo-model';
 import sharp from 'sharp';
 import type { AiClient, CaptureCeilingsCrossed } from '../../ai/ai.client';
 import { AiError, AiInvalidOutputError } from '../../ai/ai.errors';
-import type { AiRequest } from '../../ai/ai.types';
+import type { AiConverseRequest, AiConverseResult, AiProviderBlock, AiRequest } from '../../ai/ai.types';
 import type { CaptureEvidenceService } from '../../capture-evidence/capture-evidence.service';
 import type { ProductPhotoSetService } from '../../capture-evidence/product-photo-set.service';
 import type { AppConfigService } from '../../config/app-config.service';
-import type { StorageService } from '../../storage/storage.service';
+import { ReviewObjectError, type StorageService } from '../../storage/storage.service';
+import type { PhotoModelSculptJobs } from '../agent-loop';
 import type { PhotoModelBuilder } from '../photo-model-builder';
 import { PhotoModelRunner, type PhotoModelJobs } from '../photo-model.runner';
 import { PhotoModelPause, type PhotoModelProduct, type PhotoModelService } from '../photo-model.service';
@@ -52,7 +54,24 @@ export interface FakeAi {
   script: AiStep[];
   /** Resolves when a hanging call has started. */
   hanging: Promise<void>;
+  /** OC-17: every request `converse` got, in order, and what it answers from (`ConverseStep`s). */
+  converseCalls: AiConverseRequest[];
+  converseScript: ConverseStep[];
 }
+
+/**
+ * OC-17: one step of a scripted `converse`: the answer's blocks (a `tool_use` among them makes the stop reason `tool_use`),
+ * an error, or `duringConverse(effect, blocks)`: something that happens while the call is in flight, then its answer.
+ */
+export type ConverseStep = AiProviderBlock[] | AiError | DuringConverse;
+class DuringConverse {
+  constructor(readonly effect: () => void | Promise<void>, readonly answer: AiProviderBlock[]) {}
+}
+export const duringConverse = (effect: () => void | Promise<void>, answer: AiProviderBlock[]): ConverseStep => new DuringConverse(effect, answer);
+let toolUseCount = 0;
+/** A `tool_use` block as the provider writes one, with an id of its own. */
+export const toolUse = (name: string, input: Record<string, unknown> = {}): AiProviderBlock => ({ type: 'tool_use', id: `toolu_${String(++toolUseCount).padStart(6, '0')}`, name, input });
+export const say = (text: string): AiProviderBlock => ({ type: 'text', text });
 
 /**
  * An `AiClient` that answers from a script and calls nothing. Like the real one: `parse` decides whether an answer is
@@ -61,10 +80,24 @@ export interface FakeAi {
 export function fakeAi(script: AiStep[] = []): FakeAi {
   let started: () => void = () => undefined;
   const fake: FakeAi = {
-    calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false },
+    calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false }, converseCalls: [], converseScript: [],
     hanging: new Promise<void>((resolve) => { started = resolve; }),
     client: {
       captureCeilings: async () => ({ ...fake.ceilings }),
+      // As the real one: the request is the caller's own objects; an aborted signal ends a call as AI_ABORTED; no parsing.
+      converse: async (request: AiConverseRequest): Promise<AiConverseResult> => {
+        fake.converseCalls.push(structuredClone({ ...request, signal: undefined }) as AiConverseRequest);
+        if (request.signal?.aborted) throw new AiError('AI_ABORTED');
+        if (fake.converseScript.length === 0) throw new Error('fakeAi: a converse call the script does not expect');
+        const step = fake.converseScript.shift()!;
+        if (step instanceof AiError) throw step;
+        if (step instanceof DuringConverse) await step.effect();
+        const content = structuredClone(step instanceof DuringConverse ? step.answer : step);
+        return {
+          content, stopReason: content.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn',
+          usage: { inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
+        };
+      },
       generate: async (request: AiRequest<unknown>) => {
         fake.calls.push(request);
         if (fake.script.length === 0) throw new Error('fakeAi: a call the script does not expect');
@@ -104,8 +137,28 @@ export function fakeJobs(): FakeJobs {
   return fake;
 }
 
+export interface FakeSculptJobs extends PhotoModelSculptJobs {
+  jobs: PhotoModelSculptJob[];
+  refuse: boolean;
+}
+export function fakeSculptJobs(): FakeSculptJobs {
+  const fake: FakeSculptJobs = {
+    jobs: [], refuse: false,
+    enqueue: async (job) => {
+      if (fake.refuse) throw new Error('queue down');
+      fake.jobs.push(job);
+    },
+  };
+  return fake;
+}
+
 export interface FakeStorage {
   service: StorageService;
+  /** OC-17: a DETAILED round's objects (transcripts, sources, a job's outputs, a version's script), by key. */
+  agentObjects: Map<string, Buffer>;
+  /** OC-17: every agent key read and written, in order. */
+  agentReads: string[];
+  agentWrites: string[];
   /** `build.glb` objects written, by `<runId>/<n>`. */
   builds: Map<string, Uint8Array>;
   /** Objects `getPhotoModelObject` answers (a version's renders), by key; a key not here is REVIEW_OBJECT_MISSING. */
@@ -116,13 +169,37 @@ export interface FakeStorage {
   /** Run ids whose prefix was deleted. */
   deleted: string[];
   failPut: boolean;
+  /** OC-17: how many of the next agent-object writes fail (a dropped connection), then they succeed. */
+  failAgentPuts: number;
   failDelete: boolean;
 }
 export function fakeStorage(): FakeStorage {
   const fake: FakeStorage = {
-    builds: new Map(), objects: new Map(), reads: [], failGet: false, deleted: [], failPut: false, failDelete: false,
+    builds: new Map(), objects: new Map(), reads: [], failGet: false, deleted: [], failPut: false, failAgentPuts: 0, failDelete: false,
+    agentObjects: new Map(), agentReads: [], agentWrites: [],
     service: {
       reviewStorageConfigured: true,
+      // As the real ones: the key must be an agent key of the run; the API never writes a job's output directory.
+      putPhotoModelAgentObject: async (key: string, owner: { runId: string }, body: Uint8Array) => {
+        const parsed = parsePhotoModelAgentKey(key);
+        if (!parsed || parsed.runId !== owner.runId || parsed.kind === 'sculpt-output') throw new ReviewObjectError('REVIEW_KEY_INVALID');
+        if (fake.failPut) throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+        if (fake.failAgentPuts > 0) {
+          fake.failAgentPuts -= 1;
+          throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+        }
+        fake.agentWrites.push(key);
+        fake.agentObjects.set(key, Buffer.from(body));
+      },
+      getPhotoModelAgentObject: async (key: string, owner: { runId: string }) => {
+        const parsed = parsePhotoModelAgentKey(key);
+        if (!parsed || parsed.runId !== owner.runId) throw new ReviewObjectError('REVIEW_KEY_INVALID');
+        fake.agentReads.push(key);
+        if (fake.failGet) throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+        const data = fake.agentObjects.get(key);
+        if (!data) throw new ReviewObjectError('REVIEW_OBJECT_MISSING');
+        return data;
+      },
       getPhotoModelObject: async (key: string) => {
         fake.reads.push(key);
         if (fake.failGet) throw new Error('storage down');
@@ -219,6 +296,9 @@ export function runnerWith(parts: {
   rounds?: PhotoModelRoundStore;
   /** Part 8b: `PHOTO_MODEL_FRAME_FROM_PHOTOS` (absent: off, rule 32(f)'s behaviour); a function is read at every use. */
   frameFromPhotos?: boolean | (() => boolean);
+  /** OC-17: the sculpt queue (absent: one that records and is never asked by a FAST run) and the forma reference the agent's prompt ends with. */
+  sculptJobs?: PhotoModelSculptJobs;
+  formaSpec?: string | null;
 }): { runner: PhotoModelRunner; pause: PhotoModelPause } {
   const world = parts.world;
   const pause = parts.pause ?? new PhotoModelPause();
@@ -229,6 +309,7 @@ export function runnerWith(parts: {
     isVendorAllowed: () => world!.allowed,
     setConsentHolds: async () => world!.consent,
     authorConsentHolds: async (userId: string) => !(world!.withdrawn ?? []).includes(userId),
+    formaSpec: () => (parts.formaSpec === undefined ? 'FORMA TEST REFERENCE' : parts.formaSpec),
   } as unknown as PhotoModelService);
   const sha = (index: number) => index.toString(16).padStart(2, '0').repeat(32);
   const sets = parts.sets ?? ({
@@ -248,5 +329,5 @@ export function runnerWith(parts: {
   const photoModel = { enabled: true, get frameFromPhotos() { return typeof flag === 'function' ? flag() : flag === true; } };
   const config = { isTest: true, photoModel } as unknown as AppConfigService;
   const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);
-  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds), pause };
+  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds, parts.sculptJobs ?? fakeSculptJobs()), pause };
 }

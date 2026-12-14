@@ -45,8 +45,9 @@ const MEASURE = {
   },
 };
 
-describe('OC-17 part A1: the engine guard', () => {
-  it.each(['PREPARE', 'DRAFT', 'BUILD', 'REVISE', 'FRAME', 'AGENT', 'CLASSIFY', 'FINISH'] as const)('a DETAILED run found at %s is never walked through the FAST steps: its round fails ROUND_NOT_SUPPORTED, with no call, no job and no file read', async (step) => {
+describe('OC-17: the engine guard', () => {
+  // Part A2: a DETAILED run has steps of its own (`photo-model.runner.detailed.spec.ts`); a FAST step is none of them.
+  it.each(['DRAFT', 'BUILD', 'REVISE', 'FRAME'] as const)('a DETAILED run found at %s is never walked through the FAST steps: its round fails ROUND_NOT_SUPPORTED, with no call, no job and no file read', async (step) => {
     const t = setup();
     t.store.engine = 'DETAILED';
     t.store.step = step;

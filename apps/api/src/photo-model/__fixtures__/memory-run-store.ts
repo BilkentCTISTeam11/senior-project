@@ -7,11 +7,11 @@
 import { randomUUID } from 'node:crypto';
 import { parseQuestions, type CorrectionPoint, type QuestionInput } from '../correction';
 import {
-  mayRetryUnderCap, mayStep, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_WORKER_MAX_TRIES, workerFailureEndsVersion,
+  hasScoreKey, mayAgentCall, mayRetryUnderCap, mayStep, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_WORKER_MAX_TRIES, workerFailureEndsVersion,
   type PhotoModelCaps, type PhotoModelLayer, type PhotoModelRoundKind, type PhotoModelRoundOrigin, type PhotoModelRunStatus, type PhotoModelStep,
 } from '../run-state';
 import type { CorrectionRow, QuestionRow } from '../round-store';
-import type { ClaimedRun, NewVersion, PhotoModelRunStore, PhotoModelVersionFull, PhotoModelVersionRow } from '../run-store';
+import type { ClaimedRun, NewVersion, PhotoModelRunStore, PhotoModelVersionFull, PhotoModelVersionRow, SculptWait, WorkGuard } from '../run-store';
 import { PHOTO_MODEL_VIEWS, photoModelRenderKey, type PhotoModelRender } from '../storage-keys';
 
 interface MemoryVersion {
@@ -49,8 +49,53 @@ export class MemoryRunStore {
   notes: string[] = [];
   /** What the run's round is: the first model unless a test says otherwise (a later round has a base version and may have a layer). */
   roundOf: Pick<ClaimedRun['round'], 'origin' | 'layer' | 'baseVersionId'> = { origin: 'FIRST', layer: null, baseVersionId: null };
-  /** OC-17: the run's engine as the claim reads it. This fixture follows the FAST rules only; a test sets DETAILED to see the runner refuse it. */
+  /** OC-17: the run's engine as the claim reads it; a test sets DETAILED for the script agent's steps. */
   engine: ClaimedRun['engine'] = 'FAST';
+  /** OC-17: the paid calls a DETAILED round has started (`round_calls`), and what the round has booked in the ledger. */
+  roundCalls = 0;
+  roundSpentMicroUsd = 0n;
+  /** OC-17: what every noted DETAILED call adds to the round's and the product's booked spend (a test's stand-in for the ledger). */
+  costPerCallMicroUsd = 0n;
+  /** OC-17: the row's wait as the store holds it (`worker_deadline_at` in whole milliseconds); every wait gets a new one. */
+  waitMs = 0;
+  private nextWaitMs = 1_800_000_000_000;
+  /** OC-17 (spec §5.3): how many compare-and-set writes found the row's transcript moved on. */
+  casConflicts = 0;
+  private guarded(expect: WorkGuard | undefined): boolean {
+    if (!expect) return true;
+    const work = this.work ?? {};
+    const check = (work.check ?? null) as { seq?: unknown; transcriptSha?: unknown } | null;
+    const ok = work.seq === expect.seq && (work.transcriptSha ?? null) === expect.transcriptSha
+      && (expect.check === undefined || (expect.check === null ? check === null : check !== null && check.seq === expect.check.seq && check.transcriptSha === expect.check.transcriptSha));
+    if (!ok) this.casConflicts += 1;
+    return ok;
+  }
+  /**
+   * OC-17 (spec §5.6b): the sculpt job's one write, as the worker's statement guards it: the run waits at AGENT_BUILD for
+   * this try AND this wait (`waitMs`), without a result. A late write of an earlier build's wait changes nothing.
+   */
+  sculptResult(job: { waitMs: number; tries: number; failureCode?: string }): boolean {
+    if (this.status !== 'WAITING_WORKER' || this.step !== 'AGENT_BUILD' || this.worker.tries !== job.tries || this.worker.done || this.waitMs !== job.waitMs) return false;
+    this.worker.done = true;
+    this.worker.failureCode = job.failureCode ?? null;
+    return true;
+  }
+  async roundSpend(): Promise<bigint> {
+    return this.roundSpentMicroUsd;
+  }
+  /** As the store: the budgets first (round, then product), then the count under the cap, at a step a call may be counted at. */
+  async noteAgentCall(run: ClaimedRun, input: { cap: number; roundBudgetMicroUsd: bigint; roundStartedAt: Date; caps: PhotoModelCaps }) {
+    if (run.engine !== 'DETAILED' || !mayAgentCall(run.roundCalls, input.cap)) return { kind: 'REFUSED' as const };
+    await this.beforeNote?.();
+    if (this.roundSpentMicroUsd >= input.roundBudgetMicroUsd) return { kind: 'ROUND_BUDGET' as const };
+    if (!mayRetryUnderCap({ roundsUsed: 0, spentMicroUsd: this.spentMicroUsd }, input.caps)) return { kind: 'PRODUCT_CAPPED' as const };
+    if (!this.held(run) || !['CLASSIFY', 'AGENT', 'AGENT_CHECK'].includes(this.step) || this.roundCalls >= input.cap) return { kind: 'REFUSED' as const };
+    this.roundCalls += 1;
+    this.roundSpentMicroUsd += this.costPerCallMicroUsd;
+    this.spentMicroUsd += this.costPerCallMicroUsd;
+    this.notes.push('+call');
+    return { kind: 'NOTED' as const, calls: this.roundCalls };
+  }
   /** A rendered version of an earlier round, with this draft and the set's first three frames: the base of a later round. Returns its id. */
   addReadyVersion(draft: Record<string, unknown>, frameShas: string[], options: { renders?: boolean; checks?: unknown[]; parentVersionId?: string; roundId?: string } = {}): string {
     const id = randomUUID();
@@ -86,6 +131,7 @@ export class MemoryRunStore {
     this.step = 'PREPARE';
     this.roundId = roundId;
     this.roundTasks = [];
+    this.roundCalls = 0;
     this.work = null;
     this.attempts = 0;
     this.failureCode = null;
@@ -179,7 +225,8 @@ export class MemoryRunStore {
 
   // ------------------------------------------------------------------------------------------- the store's own methods
 
-  async claim(): Promise<ClaimedRun | null> {
+  async claim(exclude: readonly string[] = []): Promise<ClaimedRun | null> {
+    if (exclude.includes(this.id)) return null;
     const lapsed = this.status === 'RUNNING' && this.token === 'lapsed';
     const claimable = this.attempts < 3 && (
       (this.status === 'PENDING' && this.due) || lapsed
@@ -191,7 +238,7 @@ export class MemoryRunStore {
     this.attempts += 1;
     this.waitUntil = null;
     return {
-      id: this.id, ...this.ids, step: this.step, engine: this.engine, roundCalls: 0, attempts: this.attempts, leaseToken: this.token,
+      id: this.id, ...this.ids, step: this.step, engine: this.engine, roundCalls: this.roundCalls, attempts: this.attempts, leaseToken: this.token,
       round: { id: this.roundId!, ...this.roundOf },
       roundTasks: [...this.roundTasks], work: this.work ? structuredClone(this.work) : null, scanMeasure: this.scanMeasure, worker: { ...this.worker },
       promptVersion: this.promptVersion, operationId: `pm-${this.id}`, purgeDueAt: new Date(Date.now() + 86_400_000), createdAt: new Date(), claimedAt: new Date(),
@@ -216,10 +263,13 @@ export class MemoryRunStore {
     }
   }
 
-  async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null): Promise<boolean> {
+  async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null, expect?: WorkGuard): Promise<boolean> {
     this.statement();
-    if (to === 'READY' || to === 'RENDER' || to === 'SIZE_QUESTION' || to === 'SCAN_MEASURE' || !mayStep(run.round, run.step, to)) throw new Error(`STEP_NOT_ALLOWED: ${run.step} -> ${to}`);
-    if (!this.held(run) || this.step !== run.step) return false;
+    if (to === 'READY' || to === 'RENDER' || to === 'SIZE_QUESTION' || to === 'SCAN_MEASURE' || to === 'AGENT_BUILD' || !mayStep({ ...run.round, engine: run.engine }, run.step, to)) {
+      throw new Error(`STEP_NOT_ALLOWED: ${run.step} -> ${to}`);
+    }
+    if (work && hasScoreKey(work)) throw new Error('SCORE_KEY');
+    if (!this.held(run) || this.step !== run.step || !this.guarded(expect)) return false;
     this.step = to;
     this.attempts = 0;
     this.clearWorker();
@@ -227,9 +277,10 @@ export class MemoryRunStore {
     return true;
   }
 
-  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean } = {}): Promise<boolean> {
+  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean; expect?: WorkGuard } = {}): Promise<boolean> {
     this.statement();
-    if (!this.held(run)) return false;
+    if (hasScoreKey(work)) throw new Error('SCORE_KEY');
+    if (!this.held(run) || !this.guarded(options.expect)) return false;
     this.work = structuredClone(work);
     if (options.freshAttempts) this.attempts = 0;
     return true;
@@ -257,14 +308,20 @@ export class MemoryRunStore {
     return [...this.roundTasks];
   }
 
-  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE'): Promise<string | null> {
-    if (!this.held(run) || this.step !== run.step) return null;
+  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE' | 'AGENT_BUILD', _deadlineSeconds?: number, build?: SculptWait): Promise<string | null> {
+    if (step === 'AGENT_BUILD' && (!build || !mayStep({ ...run.round, engine: run.engine }, run.step, step))) throw new Error(`STEP_NOT_ALLOWED: ${run.step} -> ${step}`);
+    if (!this.held(run) || this.step !== run.step || !this.guarded(build?.expect)) return null;
     this.status = 'WAITING_WORKER';
     this.step = step;
     this.worker = { tries: 1, done: false, failureCode: null, deadlinePassed: false };
     this.attempts = 0;
     this.unlease();
-    return 'wait1';
+    if (step !== 'AGENT_BUILD') return 'wait1';
+    // As the store: the wait and `work.lastBuild` in one write, the wait's number the row's own.
+    this.waitMs = this.nextWaitMs;
+    this.nextWaitMs += 180_000;
+    this.work = { ...structuredClone(build!.work), lastBuild: { build: build!.build, tries: 1, waitMs: this.waitMs } };
+    return this.waitMs.toString(36);
   }
 
   async enqueueAgain(run: ClaimedRun): Promise<{ tries: number; wait: string } | null> {
@@ -273,11 +330,20 @@ export class MemoryRunStore {
     this.worker = { tries: this.worker.tries + 1, done: false, failureCode: null, deadlinePassed: false };
     this.attempts = 0;
     this.unlease();
+    if (this.step === 'AGENT_BUILD' && this.work && typeof this.work.lastBuild === 'object' && this.work.lastBuild !== null) {
+      this.waitMs = this.nextWaitMs;
+      this.nextWaitMs += 180_000;
+      this.work = { ...this.work, lastBuild: { ...(this.work.lastBuild as Record<string, unknown>), tries: this.worker.tries, waitMs: this.waitMs } };
+      return { tries: this.worker.tries, wait: this.waitMs.toString(36) };
+    }
     return { tries: this.worker.tries, wait: `wait${this.worker.tries}` };
   }
 
   async recordVersion(run: ClaimedRun, input: NewVersion): Promise<{ id: string; n: number } | null> {
-    if (!mayStep(run.round, run.step, 'RENDER')) throw new Error('STEP_NOT_ALLOWED');
+    if (!mayStep({ ...run.round, engine: run.engine }, run.step, 'RENDER')) throw new Error('STEP_NOT_ALLOWED');
+    // As the store: a DETAILED version carries its forma script, a FAST one never does; and no stored JSON holds a `score` key.
+    if (run.engine === 'DETAILED' ? !input.script : input.script != null) throw new Error('INPUT_INVALID: script');
+    if (hasScoreKey(input.draft) || hasScoreKey(input.buildReport) || hasScoreKey(input.checks)) throw new Error('SCORE_KEY');
     if (!this.held(run) || this.step !== run.step) return null;
     const version: MemoryVersion = {
       id: randomUUID(), n: this.versions.length + 1, roundId: this.roundId!, status: 'RENDERING', failureCode: null, input: structuredClone(input),
@@ -308,10 +374,14 @@ export class MemoryRunStore {
     this.attempts = Math.max(this.attempts - (change.countAttempt ? 0 : 1), 0);
     this.failureCode = change.code;
     this.waitUntil = 'NEXT_ATTEMPT';
-    this.due = false;
+    this.releasedAfterMs = change.afterMs;
+    // A release for no time at all is due at once; any other waits for `comeDue` (the test's clock).
+    this.due = change.afterMs <= 0;
     this.unlease();
     return true;
   }
+  /** The wait of the last release. */
+  releasedAfterMs: number | null = null;
 
   async waitForBudget(run: ClaimedRun, budgetCode: string): Promise<boolean> {
     if (!this.held(run)) return false;
@@ -338,6 +408,7 @@ export class MemoryRunStore {
     this.failureCode = code;
     this.roundId = null;
     this.roundTasks = [];
+    this.roundCalls = 0;
     this.work = null;
     this.attempts = 0;
     this.clearWorker();
@@ -351,7 +422,7 @@ export class MemoryRunStore {
     for (const question of this.questionRows) {
       if (question.status === 'ANSWERED' && question.answerRoundId === this.roundId) Object.assign(question, { status: 'OPEN', answer: null, answeredAt: null, answeredById: null, answerRoundId: null });
     }
-    if (this.roundOf.origin !== 'FIRST' && this.roundTasks.length === 0) this.roundsUsed = Math.max(0, this.roundsUsed - 1);
+    if (this.roundOf.origin !== 'FIRST' && this.roundTasks.length === 0 && this.roundCalls === 0) this.roundsUsed = Math.max(0, this.roundsUsed - 1);
     this.endRound(this.versions.some((version) => version.status === 'READY') ? 'READY' : 'FAILED', failureCode);
     return true;
   }
@@ -378,7 +449,7 @@ export class MemoryRunStore {
       // As the store's `frame ->> 'ranAs'`: read from what the runner wrote.
       frameRanAs: (version.input.frame as { ranAs?: unknown } | null)?.ranAs === 'PARTS' ? 'PARTS' : null,
       draft: version.input.draft, frame: version.input.frame, buildReport: version.input.buildReport, frameShas: version.input.frameShas, validation: null,
-      engine: 'FAST', script: null,
+      engine: this.engine, script: version.input.script ?? null,
     };
   }
 

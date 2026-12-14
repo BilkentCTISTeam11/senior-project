@@ -48,12 +48,12 @@ export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (fr
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED = 'sc-1';
 /**
- * OC-17 part A1: whether this build has a runner for DETAILED runs. FALSE until part A2 lands the agent loop and flips it:
- * while false no vendor is offered DETAILED (`PhotoModelService.enginesFor` answers FAST only, whatever the switch and the
- * vendor list say), so no DETAILED run can be enrolled, and the runner fails a DETAILED run it finds anyway
- * (ROUND_NOT_SUPPORTED) instead of walking it through the FAST steps.
+ * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
+ * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch
+ * and the vendor list said). It stays the one place to take DETAILED out of a build; the deployment's own conditions are
+ * the switch, the vendor list and the forma reference (`PhotoModelService.detailedRunnerReady`).
  */
-export const PHOTO_MODEL_DETAILED_RUNNER_READY: boolean = false;
+export const PHOTO_MODEL_DETAILED_RUNNER_READY: boolean = true;
 /** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
 const LEASE_MARGIN_MS = 5_000;
 

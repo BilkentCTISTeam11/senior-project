@@ -171,7 +171,30 @@ export interface NewVersion {
 export interface SculptWait {
   build: number;
   work: Record<string, unknown>;
+  /** The transcript the wait was decided from (`WorkGuard`): the wait starts only while the row still holds it. */
+  expect?: WorkGuard;
 }
+
+/**
+ * OC-17 (spec §5.3, "Commit"): the compare-and-set of a DETAILED round's transcript. A write that carries it changes the
+ * row only while `work.seq` and `work.transcriptSha` are still the ones the writer read (and, with `check`, the reviewer
+ * conversation's own two under `work.check`; `check: null` means "no reviewer conversation is under way"). The review
+ * bucket has no conditional put, so this, with the lease guard, is what makes a transcript seq write-once: of two claims
+ * that wrote an object for the same seq, one commits and the other changes nothing (its object is an orphan nobody reads).
+ */
+export interface WorkGuard {
+  seq: number;
+  transcriptSha: string | null;
+  check?: { seq: number; transcriptSha: string | null } | null;
+}
+
+const workGuard = (expect: WorkGuard | undefined): Prisma.Sql => {
+  if (!expect) return Prisma.empty;
+  const main = Prisma.sql` AND (work ->> 'seq') IS NOT DISTINCT FROM ${String(expect.seq)}::text AND (work ->> 'transcriptSha') IS NOT DISTINCT FROM ${expect.transcriptSha}::text`;
+  if (expect.check === undefined) return main;
+  return Prisma.sql`${main} AND (work #>> '{check,seq}') IS NOT DISTINCT FROM ${expect.check === null ? null : String(expect.check.seq)}::text
+    AND (work #>> '{check,transcriptSha}') IS NOT DISTINCT FROM ${expect.check === null ? null : expect.check.transcriptSha}::text`;
+};
 
 /** OC-17: the largest forma script a version stores, in bytes of UTF-8 (the CHECK of `photo_model_versions.script`). */
 export const PHOTO_MODEL_SCRIPT_MAX_BYTES = 262_144;
@@ -435,9 +458,12 @@ export class PhotoModelRunStore {
    * The locking SELECT is a MATERIALIZED CTE, so it runs exactly once: as `id IN (SELECT … LIMIT 1 FOR UPDATE SKIP LOCKED)`
    * the planner may run it once per outer row, and each run can lock another row that the statement then never updates —
    * concurrent claims find every due row locked and take nothing (seen as one of six taken in the db-check).
+   * OC-17 (spec §5.1, fairness): `exclude` names rows this run of the runner has already given back (a DETAILED yield); they
+   * are not taken again in the same run, so a younger row is reached. Empty, the statement is the one it always was.
    */
-  async claim(): Promise<ClaimedRun | null> {
+  async claim(exclude: readonly string[] = []): Promise<ClaimedRun | null> {
     const token = randomUUID();
+    const notExcluded = exclude.length > 0 ? Prisma.sql`AND id <> ALL(${[...exclude]}::text[])` : Prisma.empty;
     const [row] = await this.prisma.$queryRaw<{
       id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null; step: PhotoModelStep;
       engine?: string | null; round_calls?: number | null; attempts: number; round_id: string; round_origin: PhotoModelRoundOrigin; round_layer: PhotoModelLayer | null; round_base_version_id: string | null;
@@ -451,6 +477,7 @@ export class PhotoModelRunStore {
           OR (status = 'RUNNING' AND lease_until < now())
           OR (status = 'WAITING_WORKER' AND (worker_result_at IS NOT NULL OR worker_deadline_at <= now()))
           OR (status = 'WAITING_BUDGET' AND resume_at <= now()))
+          ${notExcluded}
         ORDER BY created_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)
@@ -491,14 +518,14 @@ export class PhotoModelRunStore {
    * OC-17: the step is read with the run's engine. AGENT -> AGENT is an advance (a turn of zooms only); AGENT_BUILD is a
    * worker step, reached through `waitForWorker`.
    */
-  async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null): Promise<boolean> {
+  async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null, expect?: WorkGuard): Promise<boolean> {
     if (to === 'READY' || to === 'RENDER' || to === 'SIZE_QUESTION' || to === 'SCAN_MEASURE' || to === 'AGENT_BUILD' || !mayStep(roundOf(run), run.step, to)) {
       throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${to} for a ${run.round.origin} round of a ${run.engine} run`);
     }
     const workSql = work === undefined ? Prisma.empty : Prisma.sql`, work = ${work === null ? null : json(work, 'work')}::jsonb`;
     const count = await this.prisma.$executeRaw`
       UPDATE photo_model_runs SET step = ${to}, attempts = 0, lease_until = now() + interval '480 seconds', ${CLEAR_WORKER}${workSql}
-      WHERE ${held(run)} AND step = ${run.step}`;
+      WHERE ${held(run)} AND step = ${run.step}${workGuard(expect)}`;
     return count === 1;
   }
 
@@ -506,11 +533,12 @@ export class PhotoModelRunStore {
    * Keeps the round's working state without changing the step (a paid answer is stored before the next thing can fail).
    * `freshAttempts` (review of part 8, minor 1): the step's claims start again, as an advance does: a paid answer kept is
    * progress, so a later fault of the step does not inherit the claims spent before it.
+   * OC-17: `expect` makes the write a compare-and-set on the transcript the caller read (`WorkGuard`).
    */
-  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean } = {}): Promise<boolean> {
+  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean; expect?: WorkGuard } = {}): Promise<boolean> {
     const attempts = options.freshAttempts ? Prisma.sql`, attempts = 0` : Prisma.empty;
     const count = await this.prisma.$executeRaw`
-      UPDATE photo_model_runs SET work = ${json(work, 'work')}::jsonb, lease_until = now() + interval '480 seconds'${attempts} WHERE ${held(run)}`;
+      UPDATE photo_model_runs SET work = ${json(work, 'work')}::jsonb, lease_until = now() + interval '480 seconds'${attempts} WHERE ${held(run)}${workGuard(options.expect)}`;
     return count === 1;
   }
 
@@ -645,7 +673,7 @@ export class PhotoModelRunStore {
     const rows = await this.prisma.$queryRaw<{ wait_ms: bigint | number | string }[]>`
       UPDATE photo_model_runs SET status = 'WAITING_WORKER', step = ${step}, worker_tries = 1, worker_result_at = NULL, worker_failure_code = NULL,
         worker_deadline_at = now() + (${deadline}::int * interval '1 second'), ${CLEAR_LEASE}, ${CLEAR_WAITS}${workSql}
-      WHERE ${held(run)} AND step = ${run.step}
+      WHERE ${held(run)} AND step = ${run.step}${workGuard(build?.expect)}
       RETURNING ${WAIT_MS}`;
     return rows[0] ? waitNonce(rows[0].wait_ms) : null;
   }
@@ -687,6 +715,22 @@ export class PhotoModelRunStore {
     const count = await this.prisma.$executeRaw`
       UPDATE photo_model_runs SET worker_deadline_at = date_trunc('milliseconds', now())
       WHERE id = ${job.runId} AND status = 'WAITING_WORKER' AND step = ${job.step} AND worker_tries = ${job.tries}::int AND worker_result_at IS NULL AND worker_deadline_at > now()`;
+    return count === 1;
+  }
+
+  /**
+   * OC-17 (spec §5.6b, §17 item 39): the sculpt job's write-back as the API's store states it. The worker runs its own
+   * statement (`RECORD_SCULPT_RESULT_SQL` of `apps/worker/src/photo-model/sculpt-job.ts`); this is its mirror, for the
+   * API's own checks. Every wait starts at try 1, so the try cannot tell build k from build k-1: the write also matches the
+   * round and the wait itself, the row's deadline in whole milliseconds (`waitMs`, what `work.lastBuild` holds and the
+   * wait's nonce is made of). A late result of an earlier build, or of an earlier try, changes no row.
+   */
+  async recordSculptResult(job: { runId: string; roundId: string; tries: number; waitMs: number; failureCode?: string | null }): Promise<boolean> {
+    const failure = job.failureCode == null ? null : code(job.failureCode);
+    const count = await this.prisma.$executeRaw`
+      UPDATE photo_model_runs SET worker_result_at = now(), worker_failure_code = ${failure}
+      WHERE id = ${job.runId} AND status = 'WAITING_WORKER' AND step = 'AGENT_BUILD' AND round_id = ${job.roundId} AND worker_tries = ${job.tries}::int
+        AND worker_result_at IS NULL AND (EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint = ${job.waitMs}::bigint`;
     return count === 1;
   }
 

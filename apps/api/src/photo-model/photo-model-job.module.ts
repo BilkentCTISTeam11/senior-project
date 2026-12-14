@@ -1,7 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ASSET_QUEUE } from '@keyif/jobs';
-import { PHOTO_MODEL_QUEUE } from '@keyif/jobs/photo-model';
+import { PHOTO_MODEL_QUEUE, PHOTO_MODEL_SCULPT_QUEUE } from '@keyif/jobs/photo-model';
 import { AiModule } from '../ai/ai.module';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { AdminAssetPhotoModelController } from './admin-asset-photo-model.controller';
@@ -11,7 +11,8 @@ import { VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelAcceptSweep } from './accept.sweep';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelModule } from './photo-model.module';
-import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner } from './photo-model.runner';
+import { PHOTO_MODEL_SCULPT_JOBS } from './agent-loop';
+import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner, PhotoModelSculptJobQueue } from './photo-model.runner';
 import { PhotoModelService } from './photo-model.service';
 import { PhotoModelPurgeSweep } from './photo-model.sweep';
 
@@ -20,11 +21,12 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
  * `PHOTO_MODEL_ENABLED` is false), the purge sweep (a timer of its own, whatever the switch says), the service and the
  * vendor's routes. The stores and the photo-set seam come from `PhotoModelModule`; `CaptureEvidenceService`,
  * `ProductPhotoSetService`, `StorageService`, `PrismaService` and the tenancy services from their global modules; the
- * queues' connection from `AssetsModule`'s `BullModule.forRootAsync`. Two queues: the photo-model queue for the worker's two
- * jobs (`PhotoModelJobQueue`), the asset queue for the accept's `process-asset` (`PhotoModelAcceptService`, the accept sweep).
+ * queues' connection from `AssetsModule`'s `BullModule.forRootAsync`. Three queues: the photo-model queue for the worker's two
+ * jobs (`PhotoModelJobQueue`), the asset queue for the accept's `process-asset` (`PhotoModelAcceptService`, the accept sweep),
+ * and (OC-17 part A2) the sculpt queue for the DETAILED engine's build job (`PhotoModelSculptJobQueue`).
  */
 @Module({
-  imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE }, { name: PHOTO_MODEL_QUEUE })],
+  imports: [AiModule, ConsentPolicyModule, PhotoModelModule, BullModule.registerQueue({ name: ASSET_QUEUE }, { name: PHOTO_MODEL_QUEUE }, { name: PHOTO_MODEL_SCULPT_QUEUE })],
   controllers: [VendorPhotoModelController, AdminPhotoModelController, AdminAssetPhotoModelController],
   providers: [
     // PhotoModelPause comes from PhotoModelModule (one instance for the runner, the routes and the photo-set seam).
@@ -37,6 +39,8 @@ import { PhotoModelPurgeSweep } from './photo-model.sweep';
     PhotoModelAcceptSweep,
     PhotoModelJobQueue,
     { provide: PHOTO_MODEL_JOBS, useExisting: PhotoModelJobQueue },
+    PhotoModelSculptJobQueue,
+    { provide: PHOTO_MODEL_SCULPT_JOBS, useExisting: PhotoModelSculptJobQueue },
     ThreadedPhotoModelBuilder,
     { provide: PHOTO_MODEL_BUILDER, useExisting: ThreadedPhotoModelBuilder },
   ],

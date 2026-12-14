@@ -1,7 +1,8 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import {
-  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_QUEUE, PHOTO_MODEL_RENDER_JOB, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, photoModelJobId, type PhotoModelJob,
+  PHOTO_MODEL_JOB_OPTIONS, PHOTO_MODEL_QUEUE, PHOTO_MODEL_RENDER_JOB, PHOTO_MODEL_SCULPT_QUEUE, PHOTO_MODEL_WORKER_DEADLINE_SECONDS, photoModelJobId, type PhotoModelJob,
+  type PhotoModelSculptJob,
 } from '@keyif/jobs/photo-model';
 import { PhotoModelBuildError, type CheckTable, type PhotoModelBuildOptions, type PhotoModelDraftOutput } from '@keyif/photo-model';
 import { blueprintFromDraft } from '@keyif/scene-engine/blueprint';
@@ -32,6 +33,7 @@ import { PhotoModelPause, PhotoModelService, type PhotoModelProduct } from './ph
 import { blueprintTask, PHOTO_FRAME_SCHEMA, photoFrameFixTask, photoFrameTask, repairTask, revisedOf, roundTask, SYSTEM, type ProductFacts } from './prompts';
 import { otherImagesOf, roundImages, type OtherImage, type RoundImages } from './round-images';
 import { countsUncheckedRow, roundInputParts, type RoundInputParts } from './round-input';
+import { PHOTO_MODEL_SCULPT_JOBS, PhotoModelAgentLoop, type AgentClaimState, type PhotoModelSculptJobs } from './agent-loop';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow } from './round-store';
 import {
   aiFailureEffect, callStartCounts, hasScoreKey, mayCall, mayRetryUnderCap, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE,
@@ -69,6 +71,20 @@ export class PhotoModelJobQueue implements PhotoModelJobs {
   constructor(@InjectQueue(PHOTO_MODEL_QUEUE) private readonly queue: Queue) {}
 
   async enqueue(job: PhotoModelJob): Promise<void> {
+    await this.queue.add(job.type, job, { ...PHOTO_MODEL_JOB_OPTIONS, jobId: photoModelJobId(job) });
+  }
+}
+
+/**
+ * OC-17 part A2: the DETAILED engine's build job goes onto its own queue (`PHOTO_MODEL_SCULPT_QUEUE`: its own Worker and no
+ * Blender gate), with the photo-model job's options and the id `pm-sculpt-<runId>-<wait>-<try>` (a later build and a
+ * re-enqueue are new jobs; a doubled enqueue of one try is not).
+ */
+@Injectable()
+export class PhotoModelSculptJobQueue implements PhotoModelSculptJobs {
+  constructor(@InjectQueue(PHOTO_MODEL_SCULPT_QUEUE) private readonly queue: Queue) {}
+
+  async enqueue(job: PhotoModelSculptJob): Promise<void> {
     await this.queue.add(job.type, job, { ...PHOTO_MODEL_JOB_OPTIONS, jobId: photoModelJobId(job) });
   }
 }
@@ -151,6 +167,8 @@ interface Claim {
   withheld?: Set<string>;
   /** Second review of part 8 (minor 3): a paid answer was kept with `freshAttempts` in this claim; the row's attempts are 0. */
   attemptsReset?: boolean;
+  /** OC-17: what a claim of a DETAILED run keeps in memory (`agent-loop.ts`): its yield clock and the images it made. */
+  agent?: AgentClaimState;
 }
 
 type Next = { next: ClaimedRun };
@@ -252,7 +270,31 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     @Inject(PHOTO_MODEL_JOBS) private readonly jobs: PhotoModelJobs,
     private readonly config: AppConfigService,
     private readonly rounds: PhotoModelRoundStore,
+    @Inject(PHOTO_MODEL_SCULPT_JOBS) private readonly sculptJobs: PhotoModelSculptJobs,
   ) {}
+
+  /**
+   * OC-17 part A2: the DETAILED engine's steps (`agent-loop.ts`), around this runner's own ways of ending, holding and
+   * re-checking a run. Made at its first use; a FAST run never touches it.
+   */
+  private agentLoop: PhotoModelAgentLoop<Claim> | null = null;
+  private get agent(): PhotoModelAgentLoop<Claim> {
+    this.agentLoop ??= new PhotoModelAgentLoop<Claim>({
+      store: this.store, ai: this.ai, storage: this.storage, sculptJobs: this.sculptJobs, log: this.log, signal: this.abort.signal,
+      stopped: () => this.stopped,
+      caps: () => this.service.caps,
+      formaSpec: () => this.service.formaSpec(),
+      fail: (run, code, pauseMs) => this.fail(run, code, pauseMs),
+      retryOrFail: (run, code) => this.retryOrFail(run, code),
+      shutdown: (run) => this.shutdown(run),
+      setStillHolds: (run, claim) => this.setStillHolds(run, claim),
+      frames: (run, claim) => this.frames(run, claim),
+      enqueueRender: (versionId) => this.enqueue({ type: PHOTO_MODEL_RENDER_JOB, versionId, tries: 1 }),
+      afterRender: (run, claim) => this.afterRender(run, claim),
+      pauseDetailedStarts: (ms) => this.pause.pauseDetailedStarts(ms),
+    });
+    return this.agentLoop;
+  }
 
   onApplicationBootstrap(): void {
     if (this.config.isTest || !this.config.photoModel.enabled) return;
@@ -301,11 +343,16 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     const result: PhotoModelRunResult = { gate, interrupted: 0, claimed: 0, outcomes: [] };
     if (gate !== 'ON' || this.stopped) return result;
     result.interrupted = await this.store.failInterrupted();
+    // OC-17 (spec §5.1, fairness): a DETAILED row given back in this run (a yield, a busy lease) is not taken again in it,
+    // however long the run lasts; the next oldest row (a FAST run, say) is claimed instead.
+    const givenBack: string[] = [];
     for (let i = 0; i < PHOTO_MODEL_ROWS_PER_RUN && !this.stopped && Date.now() >= this.pause.claimsPausedUntil; i++) {
-      const row = await this.store.claim();
+      const row = await this.store.claim(givenBack);
       if (!row) break;
       result.claimed++;
-      result.outcomes.push(await this.process(row));
+      const outcome = await this.process(row);
+      if (row.engine === 'DETAILED' && outcome === 'delayed') givenBack.push(row.id);
+      result.outcomes.push(outcome);
     }
     return result;
   }
@@ -396,8 +443,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
   }
 
   private step(run: ClaimedRun, claim: Claim): Promise<StepResult> {
-    // OC-17 part A1: every step below is the FAST engine's. A run of another engine is never walked through them: it fails
-    // its round here, before anything is read or sent. Part A2 replaces this line with the DETAILED dispatch.
+    // OC-17: every step below is the FAST engine's. A DETAILED run is never walked through them: it has steps of its own
+    // (`agent-loop.ts`; PREPARE and RENDER are shared by name only, and its RENDER comes back to `afterRender` here).
+    if (run.engine === 'DETAILED') return this.agent.step(run, claim);
     if (run.engine !== 'FAST') return this.fail(run, 'ROUND_NOT_SUPPORTED');
     switch (run.step) {
       case 'PREPARE': return this.prepare(run, claim);

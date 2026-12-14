@@ -613,7 +613,8 @@ the engine first):
 - **Yield rule (rev 3.1; replaces "after 8 hops").** A DETAILED claim yields after **3 paid calls** (classifier, agent and
   reviewer calls all count) **or 120 s of wall time** in that claim, whichever comes first. Both are checked before the next
   call or zoom.
-  - The yield is `release(run, {afterMs: 0, countAttempt: false, code: 'YIELD'})` (`run-store.ts:713`).
+  - The yield is `release(run, {afterMs: PHOTO_MODEL_TICK_MS, countAttempt: false, code: 'YIELD'})` (15 s, one runner tick;
+    A2 review S1, replacing `afterMs: 0`), and the runner never claims a row it gave back in the same run (below).
   - A reviewer conversation in progress also yields between its calls (its state is in `work.check`).
   - So one claim is at most 120 s plus one call (≤ 240 s), and `MAX_HOPS` = 10 is never reached (3 calls plus zooms is
     fewer than 10 hops).
@@ -624,13 +625,22 @@ the engine first):
     proceed side by side.
   - With slots = 1, the yield rule alone keeps FAST from starving, but two DETAILED vendors would roughly double each
     other's wall time.
-- **Fairness.** The order is oldest-created first. A yielded row keeps its `created_at`, so within one tick it is claimed
-  before younger rows. Between ticks every due row is reached, because each tick claims up to 3 and each claim is bounded
-  as above. A young FAST row waits at most about one tick plus one bounded claim per slot.
+- **Fairness (A2 review S1).** The order is oldest-created first, and a yielded row keeps its `created_at`. Two rules keep
+  an older DETAILED row from taking every claim of a run:
+  - the yield's release waits one tick (15 s), so a yielded row is not due again at once;
+  - one run of the runner can last minutes (3 bounded claims), so that wait alone is not enough: `run()` passes the ids of
+    the DETAILED rows it gave back (`delayed`) to `claim(exclude)`, which passes them over
+    (`AND id <> ALL($exclude::text[])`; an empty list leaves the statement as it was).
+  - So in one run each DETAILED row is claimed at most once, and the next oldest due row (a FAST run, say) gets the next
+    claim. With two yielding DETAILED rows ahead of it, a FAST row is the third claim of the first run. A young FAST row
+    waits at most about one tick plus one bounded claim per older DETAILED row (3 rows a run).
+  - Test: `photo-model.runner.detailed.spec.ts`, "two DETAILED rows that yield and one younger FAST row"; the SQL is in
+    the probe (`test/photo-model-agent-sql.probe.ts`).
 - AGENT→AGENT is an `advance` to the same step (allowed in `STEP_NEXT`,
   §3). `advance` resets `attempts` to 0 (`run-store.ts:444`), so the claim's `attempts + 1` (`:404`) can never reach
   `PHOTO_MODEL_MAX_ATTEMPTS` = 3 (`run-state.ts:265`; sweep `run-store.ts:801`) during a healthy loop.
-- A yield costs ≤ 15 s (the next tick). At about 20 calls per round that is about 7 yields, ≤ 105 s.
+- A yield costs 15–30 s (due after one tick, claimed at the next tick after that). At about 20 calls per round that is
+  about 7 yields, ≤ 210 s.
 - The FAST path keeps `MAX_HOPS` unchanged.
 
 **Wall time.**
@@ -641,6 +651,8 @@ the engine first):
 - Then FINISH plus the Blender render (deadline 1500 s, `packages/jobs/src/photo-model.ts:86`; measured on FAST, **to
   verify** for DETAILED GLBs).
 - With the yield waits: about **9–16 minutes** per round for one DETAILED vendor.
+  (A2 review S1: a yield now waits one tick before it is due, 15–30 s instead of ≤ 15 s, which adds up to about
+  2 minutes at the top of this range.)
 - **Two DETAILED vendors at once (rev 3.1 check):**
   - with 2 slots, about the same 9–16 minutes each, plus the AI-ceiling reserves running in parallel;
   - with 1 slot, about 16–28 minutes each.
@@ -769,6 +781,7 @@ lastPassingBuild, checksUsed, check?: {j, seq}}`. On the next claim:
   | `AI_REFUSAL`, `AI_INPUT_TOO_LARGE` | FINISH with the last passing build, else fail with the code |
   | `TRANSIENT` | the existing 15-minute retry (`run-state.ts:262`); the cache goes cold (+~0.25 USD). The second → FINISH or fail. |
   | `BUDGET`, `BUSY`, `CONFIGURATION` | as today (wait, 60 s uncounted release, fail) |
+  | `AI_REQUEST_INVALID`, `AI_PROVIDER_REQUEST` (A2 review S2) | FINISH with the last passing build, else fail with the code; **no claim pause**. The request is the model's own conversation, so a refusal is this round's, not the deployment's. `AI_PROVIDER_AUTH`, `AI_NOT_CONFIGURED`, `AI_MODEL_UNPRICED` and `AI_SLOT_INVALID` stay configuration faults (fail and pause claims). |
 
   - A reviewer failure never fails the round. The `check` tool result says "review unavailable; continue", and the check
     still counts.
@@ -1469,6 +1482,77 @@ What A1 built where the text above was open, or differs from it. Where they diff
     there goes through AGENT. Only a FIRST round may enter CLASSIFY.
 39. **Left to A2:** the DETAILED AI-failure table of §5.4, and the sculpt write-back mirror in the API store (B1 owns the
     worker's statements).
+
+### Revision 3.2 (part A2 as built, 2026-12-14)
+
+What A2 built where the text above was open, or differs from it. Where they differ, this list is what the code does.
+
+40. **Files.** The loop is `agent-loop.ts` (class `PhotoModelAgentLoop`, called from the runner's `step()` for a DETAILED
+    run; the FAST steps are untouched), with `agent-prompts.ts`, `agent-tools.ts` (zoom, overviews), `agent-transcript.ts`
+    and `agent-checks.ts`. `PHOTO_MODEL_DETAILED_RUNNER_READY` is `true`.
+41. **Forma reference.** The `forma spec` text is GPL and not in the repository until B2 vendors it. The API reads it from
+    `PHOTO_MODEL_FORMA_SPEC_PATH` (an absolute path, read once). Unset, unreadable, under 200 bytes or over 64 KiB: no
+    vendor is offered DETAILED, and a DETAILED run found anyway fails `SCULPT_UNAVAILABLE` before any call. A failed read
+    is remembered for a minute (`FORMA_SPEC_RETRY_MS`, A2 review N1), because every product view asks; a success is kept.
+42. **CLASSIFY** makes no call at A2: it sets the fixed tier `MODERATE` (the feature's model, Opus; effort high; 32 calls;
+    2 checks; 1.80 USD; 16 000 tokens; 240 s). The classifier, the other tiers and escalation E1–E3 are A3's (`classify`,
+    `AGENT_TIERS`). E4's line ("finish with your best build now") is in: it is added with three calls left.
+43. **Transcript.** One JSON object per seq holds the whole conversation with images by reference. Seq 0 takes the word
+    `start` (`t-0-rstart-<writer>`); a turn without a tool use takes `continue`, a truncated answer `cutoff`, a pruned
+    conversation `prune`. `work.after` names the object the row committed.
+    - The compare-and-set (`WorkGuard`) is an optional argument of `saveWork`, `advance` and a build's `waitForWorker`:
+      `work.seq` and `work.transcriptSha`, and the reviewer's own two under `work.check`.
+    - A turn's tool results are written together when the turn is complete. A turn that builds or checks re-crops its
+      zooms when the build or the review is back, so nothing half-done is stored.
+    - A transcript that is missing or does not hash to the row's sha fails the round `INTERRUPTED`; a storage fault is
+      retried (counted) as `STORAGE_UNAVAILABLE`.
+44. **Tools in one answer.** Zooms (at most 12 a turn) and then one of build, check, finish, in that priority; any other
+    one is answered "one build, check or finish per turn". A tool input that does not read is an `is_error` answer.
+45. **Yield.** After 3 calls sent in the claim (a failed call counts), 120 s, or 8 steps; checked before every call and
+    before a turn's tools. `runOnce` stays sequential: **the parallel claim slots of §5.1 are not built** (they change FAST
+    scheduling; left for a part of their own). The release waits one tick, and a row given back is not claimed again in
+    the same run (§5.1 "Fairness", A2 review S1).
+    - A BUSY release (`AI_BUSY`, `AI_RATE_LIMITED`: 60 s, uncounted) keeps the round's `round_calls`, the call that was
+      refused included (A2 review S5): nothing gives a count back. With one slot a vendor's own lease is rarely busy, so
+      the cost is small; **to revisit with the parallel claim slots**, where two claims of one vendor can collide.
+46. **Passing build.** A build is "passing" when its report is `BUILT` and `geometryCheck` holds on its `out.glb`: size,
+    floor, centre, triangles, parts, materials. The size is read from the GLB's own POSITION bounds in **metres** (X width,
+    Y height, Z depth) against the declared metres, never from the report's millimetres. A model 10, 100 or 1000 times off
+    is named as a unit fault. A GLB with a node transform is not measured (forma writes none). A GLB over 6 MiB
+    (`PHOTO_MODEL_GLB_MAX_BYTES`, FINISH's `BUILD_TOO_LARGE`) is not a passing build either, and the agent is told so
+    (A2 review N3).
+    - The declared size is frozen into `work.size` at PREPARE (A2 review S4). Every check and FINISH use it, not the
+      product's size at the time: the product form (`PATCH /vendor/products/:id`) does **not** refuse a size edit while a
+      run is live, and the agent was told the PREPARE size. A row without `work.size` is not a DETAILED round's state.
+    - `finish` runs on the newest `BUILT` build. A forced finish (budget, call cap, `SCULPT_UNAVAILABLE`, a second cut-off
+      or transient fault, two answers without a tool) uses the newest passing build, with no evidence and no swatches;
+      `build_report.forced` says why. Without a passing build the round fails (`PRODUCT_CAPPED` for the product cap, the
+      AI or worker code where there is one, else `DRAFT_UNUSABLE`).
+47. **Pruning** uses the previous call's usage (the runner never sees the count step): above 90 k prompt tokens, above 56
+    images or above 11 MiB of image data, the oldest tool-result images become a line of text. A conversation that still
+    does not fit the client's limits is not sent (the round ends as `AI_INPUT_TOO_LARGE`) rather than refused after the
+    call was counted (a refused request now ends the round without a claim pause, A2 review S2).
+48. **Version rows** (§6.3): `SIZE_MEASURED` OK (`independent: 'no'`), `SIZE_UNCHECKED` NOT_CHECKED (the size tick stays,
+    open decision 4), `WATERTIGHT` OK, `TRIANGLE_BUDGET` OK, `GLB_VALIDATION` NOT_CHECKED. No FLAG or FAIL row.
+    `PART_FLOATS` is not written (the findings reach the agent in the build's result only).
+49. **FINISH** writes `build.glb` (the forma GLB as is, at most 6 MiB), `<n>/script.forma` (the evaluated script, the union
+    applied) and `<n>/source.py` for a Python build, then the version and the existing render job. Clearcoat, swatches and
+    UVs are A4's (`finishGlb`); `finish`'s swatches are stored in the draft and not applied.
+50. **Later rounds** on a DETAILED run fail `ROUND_NOT_SUPPORTED` at PREPARE until A5.
+51. **Store.** `recordSculptResult` mirrors the worker's write-back (round, try and `waitMs`). The new statements were run
+    on a throwaway PostgreSQL database with a table of the columns they touch (`test/photo-model-agent-sql.probe.ts`,
+    34 checks, `claim(exclude)` included), not on the full schema.
+    - The transcript object written after a paid call (the agent's and the reviewer's) is written once more when its
+      write fails (`twice`, A2 review S3); the same bytes under the same name.
+52. **Left open.** The Redis wake-up; `PHOTO_MODEL_DETAILED_TIERS`; whether a forma GLB passes the render job's normalise and validation
+    (the skeleton E2E shows it).
+53. **The worker's `TODO(A2)` is closed without a worker change** (A2 review N4). The TODO in `sculpt-job.ts` asked the
+    target read to also match `work.lastBuild.build`. It is not needed for correctness:
+    - every build gets a new wait, and the worker's target read, upload check, write-back and give-back all match the
+      row's round and that wait (`waitMs`), so a late job of build k-1 matches no row once build k is waiting;
+    - such a job writes only under its own `b<k-1>/w<wait>-<try>/` directory, and the API reads only the build, wait and
+      try the row names (`work.lastBuild`), holding `report.json` to them (`parsePhotoModelSculptReport`).
+    - Matching the build in the worker as well would be defence in depth only; the comment is left for B-side cleanup.
 
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 

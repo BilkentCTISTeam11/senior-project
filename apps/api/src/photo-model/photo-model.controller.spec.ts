@@ -1,6 +1,9 @@
 import { BadRequestException, type INestApplication, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
@@ -23,7 +26,7 @@ import { ASSET_QUEUE } from '@keyif/jobs';
 import { ACCEPTS_PER_MINUTE, GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelAcceptStore } from './accept-store';
-import { PhotoModelPause, PhotoModelService } from './photo-model.service';
+import { FORMA_SPEC_RETRY_MS, PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
 import { photoModelBuildKey, photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
@@ -55,7 +58,7 @@ describe('OC-10a photo-model routes', () => {
   const at = new Date('2026-11-15T10:00:00Z');
 
   const initial = () => ({
-    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
+    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
     review: true, evidence: true, capture: 200_000_000n, vendorBudget: 20_000_000n, build: 160_000_000n, v2: true,
     set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false, frameCount: 4 } as Record<string, unknown> | null,
     callerConsent: true, uploaderConsent: true, realRows: null as Record<string, FixtureConsentRow[]> | null, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
@@ -186,7 +189,7 @@ describe('OC-10a photo-model routes', () => {
         {
           provide: AppConfigService,
           useValue: {
-            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed, detailedEnabled: state.detailed, detailedVendorIds: state.detailedAllowed }; },
+            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed, detailedEnabled: state.detailed, detailedVendorIds: state.detailedAllowed, formaSpecPath: state.formaSpecPath }; },
             get aiCapture() { return { monthlyBudgetMicroUsd: state.capture, vendorMonthlyBudgetMicroUsd: state.vendorBudget, buildMonthlyBudgetMicroUsd: state.build }; },
             get ai() { return { key: state.aiKey }; },
             isProduction: true,
@@ -222,6 +225,8 @@ describe('OC-10a photo-model routes', () => {
     (pause as unknown as { starts: number; claims: number; detailedStarts: number }).starts = 0;
     (pause as unknown as { detailedStarts: number }).detailedStarts = 0; // every test starts unpaused
     service.detailedRunnerReady = runnerReady;
+    (service as unknown as { formaSpecText: string | null }).formaSpecText = null;
+    (service as unknown as { formaSpecFailedAt: number | null }).formaSpecFailedAt = null;
   });
 
   const base = `/vendor/products/${productId}/photo-model`;
@@ -310,7 +315,46 @@ describe('OC-10a photo-model routes', () => {
       // The DETAILED routes are exercised as part A2 will open them: with a runner.
       const open = () => { service.detailedRunnerReady = () => true; Object.assign(state, { detailed: true, detailedAllowed: [VENDOR] }); };
 
-      it('part A1 (no DETAILED runner in this build): nobody is offered DETAILED, whatever the switch and the vendor list say; a start is FAST and a named DETAILED is 409', async () => {
+      it('part A2: the forma reference is the deployment\'s file (PHOTO_MODEL_FORMA_SPEC_PATH); with it, the switch and the list, DETAILED is offered and is the default', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'oc17-forma-spec-'));
+        try {
+          const spec = join(dir, 'spec.txt');
+          const good = `Forma-Pipe 0.4.6 reference (test text)\n${'box(w, d, h) | cyl(r, h) | add(a) | sub(b)\n'.repeat(8)}`;
+          writeFileSync(spec, good);
+          Object.assign(state, { detailed: true, detailedAllowed: [VENDOR], formaSpecPath: spec });
+          expect(runnerReady()).toBe(true);
+          expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
+          expect((await http().get(base)).body.engines).toEqual(['DETAILED', 'FAST']);
+          expect((await http().post(base)).status).toBe(201);
+          expect((runs.enrol.mock.calls[0] as unknown[])[0]).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-1' });
+          // Read once: every call of every round carries the same bytes, whatever happens to the file afterwards.
+          writeFileSync(spec, 'x'.repeat(300));
+          expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
+          // An empty, tiny, oversized or unreadable file is "no reference".
+          const failedAt = service as unknown as { formaSpecFailedAt: number | null };
+          for (const content of ['', 'too short', 'x'.repeat(64 * 1024 + 1)]) {
+            (service as unknown as { formaSpecText: string | null }).formaSpecText = null;
+            failedAt.formaSpecFailedAt = null;
+            writeFileSync(spec, content);
+            expect(service.formaSpec()).toBeNull();
+            expect(runnerReady()).toBe(false);
+          }
+          (service as unknown as { formaSpecText: string | null }).formaSpecText = null;
+          failedAt.formaSpecFailedAt = null;
+          state.formaSpecPath = join(dir, 'missing.txt');
+          expect(service.formaSpec()).toBeNull();
+          // A failed read is remembered for a minute (every product view asks), then the file is read again.
+          writeFileSync(spec, good);
+          state.formaSpecPath = spec;
+          expect(service.formaSpec()).toBeNull();
+          failedAt.formaSpecFailedAt = Date.now() - FORMA_SPEC_RETRY_MS;
+          expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+
+      it('part A2 (no forma reference in this deployment): nobody is offered DETAILED, whatever the switch and the vendor list say; a start is FAST and a named DETAILED is 409', async () => {
         expect(runnerReady()).toBe(false);
         Object.assign(state, { detailed: true, detailedAllowed: [VENDOR] });
         expect((await http().get(base)).body.engines).toEqual(['FAST']);
