@@ -18,7 +18,7 @@ const isToggleKey = (e: KeyboardEvent): boolean =>
   e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat;
 
 /**
- * While presenting: Escape and `P` leave, Cmd/Ctrl+Z / Shift+Z undo and redo, Cmd/Ctrl+S saves (`doSave`; the browser's own
+ * While presenting: Escape and `P` leave, Cmd/Ctrl+Z / Shift+Z and Cmd/Ctrl+Y undo and redo, Cmd/Ctrl+S saves (`doSave`; the browser's own
  * "save page" never opens over an editor); every other key is ignored. Returns true when presentation mode owns the key (the
  * caller then stops), false when the mode is off.
  */
@@ -38,6 +38,9 @@ export function presentationKeydown(e: KeyboardEvent, doSave?: () => unknown): b
     e.preventDefault();
     if (e.shiftKey) s.redo();
     else s.undo();
+  } else if (mod && key === 'y' && !e.shiftKey && !typing && !s.readOnly) {
+    e.preventDefault();
+    s.redo();
   } else if (mod && key === 's' && doSave && !s.readOnly) {
     e.preventDefault();
     void doSave();
