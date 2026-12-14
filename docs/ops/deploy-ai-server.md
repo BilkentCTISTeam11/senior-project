@@ -215,6 +215,10 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
 
+**Release record (R-001)**: after every deploy run `infra/release-inventory.sh --reviewed <last reviewed commit>` and
+keep its output with the release: running revision of each service, migration state, settings (secrets only as set or
+empty) and the gap from the reviewed commit. See [release-record.md](release-record.md).
+
 **Render build (S1-04)**: the editor's Render action (the WebGPU path tracer, LV-8i) is a web build flag,
 `VITE_RENDER`. Only `true` turns it on; empty (the default in `infra/.env.production.example`, the tunnel compose
 `web.build.args` and `infra/docker/web.Dockerfile`) builds a bundle with no render code and no denoiser weights.
