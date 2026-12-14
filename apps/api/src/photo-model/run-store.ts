@@ -661,8 +661,9 @@ export class PhotoModelRunStore {
    *     and under `cap` (the tier's; never above the backstop of 64, `PHOTO_MODEL_ROUND_CALLS_MAX`): else REFUSED.
    * Both budgets compare spend so far, not spend plus a worst case, so a round or a product can end at most one call
    * over (spec §5.4). The caller runs `setStillHolds` before this, and sends nothing unless the answer is NOTED.
-   * Nothing gives a count back: a call the client refused before sending (a budget, a busy lease) stays counted, and the
-   * tier's cap has the room for it.
+   * A call the client refused before sending (a budget, a busy lease) stays counted, and the tier's cap has the room for it.
+   * The one exception (P0 merge review B2) is a call whose budget check could not be made at all (`AiNotSentError`: the
+   * shared ledger down): `unnoteAgentCall` gives it back, so a Redis outage cannot use up a round's calls.
    */
   async noteAgentCall(
     run: ClaimedRun, input: { cap: number; roundBudgetMicroUsd: bigint; roundStartedAt: Date; caps: PhotoModelCaps },
@@ -680,6 +681,21 @@ export class PhotoModelRunStore {
       WHERE ${held(run)} AND engine = 'DETAILED' AND step IN ('CLASSIFY', 'AGENT', 'AGENT_CHECK') AND round_calls < ${input.cap}::int
       RETURNING round_calls`;
     return rows[0] ? { kind: 'NOTED', calls: Number(rows[0].round_calls) } : { kind: 'REFUSED' };
+  }
+
+  /**
+   * P0 merge review B2: gives back the call `noteAgentCall` counted last, when the client did not send it because its budget
+   * check could not be made (`AiNotSentError`). Only while the run is still held and its count is still `calls` (the value
+   * NOTED returned, `run.roundCalls` of the claim that noted it), so a count is never given back twice or by another claim.
+   * Returns false when the row did not take it (the lease was lost, or the count moved).
+   */
+  async unnoteAgentCall(run: ClaimedRun, calls: number): Promise<boolean> {
+    if (run.engine !== 'DETAILED' || !Number.isInteger(calls) || calls < 1) return false;
+    const rows = await this.prisma.$queryRaw<{ round_calls: number }[]>`
+      UPDATE photo_model_runs SET round_calls = round_calls - 1
+      WHERE ${held(run)} AND engine = 'DETAILED' AND round_calls = ${calls}::int
+      RETURNING round_calls`;
+    return rows.length > 0;
   }
 
   // ------------------------------------------------------------------------------------------------------------- worker

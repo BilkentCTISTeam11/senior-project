@@ -42,7 +42,6 @@ export const AI_PRICED_MODELS = Object.keys(AI_PRICES) as [AiPricedModel, ...AiP
 export const AI_EXISTING_FEATURE_MODELS: readonly AiPricedModel[] = ['claude-haiku-5-5'];
 
 /**
-/**
  * OC-12 (owner decision 2026-11-28): priced from the official table but not approved for any CAPTURE call in general: no
  * capture model setting may name it, and no capture call may run on it except for the features `AI_MODEL_APPROVED_FEATURES`
  * lists for it. P0 merge: main's AI chat runs on Sonnet 5.5 (its balanced tier), so the rule binds the capture settings and

@@ -43,7 +43,7 @@ import {
 import { missingPhotoSlots } from '@keyif/scene-schema';
 import type { AiClient, CaptureCeilingsCrossed } from '../ai/ai.client';
 import type { AiLease } from '../ai/ai-lease.service';
-import { AiError, AiRequestInvalidError } from '../ai/ai.errors';
+import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
 import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature, type AiConverseFeature, type AiConverseMessage, type AiConverseResult, type AiToolDefinition } from '../ai/ai.types';
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
@@ -80,7 +80,7 @@ import {
 import type { PhotoModelRowOutcome } from './photo-model.runner';
 import type { PhotoModelProduct } from './photo-model.service';
 import {
-  detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
+  detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_TICK_MS } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
@@ -558,6 +558,10 @@ const said = (text: string): string => (text.trim() === '' ? '(no text)' : text)
 const errorResult = (id: string, text: string): StoredUserBlock => ({ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: said(text) }], is_error: true });
 const textResult = (id: string, text: string): StoredUserBlock => ({ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: said(text) }] });
 
+/** P0 merge review B1: what a look-ahead before a converse call prices: the tier's model and converse's largest prompt. */
+export interface ConverseLookAhead { model: string; promptTokens: number }
+export const converseLookAhead = (tier: Pick<AgentTier, 'model'>): ConverseLookAhead => ({ model: tier.model, promptTokens: AI_CONVERSE_LIMITS.maxPromptTokens });
+
 /**
  * Whether a resolved conversation is one `AiClient.converse` takes (its own limits, `AI_CONVERSE_LIMITS`). Asked before a
  * call is counted: a request over a limit is not sent at all (the round ends as for too large an input), rather than being
@@ -895,7 +899,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let transcript = startTranscript;
     const spec = this.host.formaSpec();
     if (!spec) return this.host.fail(run, 'SCULPT_UNAVAILABLE');
-    const waiting = await this.lookAhead(run, 'capture-build', tier.maxTokens);
+    const waiting = await this.lookAhead(run, 'capture-build', tier.maxTokens, converseLookAhead(tier));
     if (waiting) return waiting;
 
     // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
@@ -1534,7 +1538,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (state.calls >= AGENT_REVIEW_MAX_CALLS) return unavailable();
     // OC-20 C10 (`sc-3`): the reviewer never spends the round's finish reserve.
     if (sc3(run) && !(await this.reserveHolds(run, work, tier, state.calls === 0 ? tier.reviewStartMicroUsd : tier.reviewCallMicroUsd))) return unavailable();
-    const waiting = await this.lookAhead(run, 'capture-review', tier.maxTokens);
+    // OC-20 C7.3 (`sc-3`, the owner's tier change): the reviewer's own model and effort (Opus medium when Sonnet builds).
+    const reviewTier = sc3(run) ? reviewerTierOf(tier) : tier;
+    const waiting = await this.lookAhead(run, 'capture-review', reviewTier.maxTokens, converseLookAhead(reviewTier));
     if (waiting) return waiting;
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
@@ -1543,8 +1549,6 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (!toolResultsComplete(transcript.messages) || !withinConverseLimits(resolved.messages, resolved.images) || resolved.imageDataChars > AGENT_PRUNE_ABOVE_IMAGE_CHARS) return unavailable();
     const noted = await this.note(run, claim, work, tier);
     if ('outcome' in noted) return noted.outcome;
-    // OC-20 C7.3 (`sc-3`, the owner's tier change): the reviewer's own model and effort (Opus medium when Sonnet builds).
-    const reviewTier = sc3(run) ? reviewerTierOf(tier) : tier;
     // The round's budget, the product's cap or the call cap: no review; AGENT then decides what the round does.
     if ('stop' in noted) return unavailable();
     run = noted.run;
@@ -1559,9 +1563,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         return this.host.retryOrFail(run, 'INTERNAL');
       }
       this.logRefusal(run, 'reviewer', error);
+      if (error instanceof AiNotSentError) return this.notSent(run, error);
       if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
-      if (effect.kind === 'WAIT_BUDGET') return this.waitForBudget(run, 'capture-review', tier.maxTokens);
+      if (effect.kind === 'WAIT_BUDGET') return this.waitForBudget(run, 'capture-review', reviewTier.maxTokens, converseLookAhead(reviewTier));
       if (effect.kind === 'RELEASE' && !effect.transient) return (await this.host.store.release(run, { afterMs: effect.afterMs, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       if (effect.kind === 'FAIL_ROUND') return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
       return unavailable();
@@ -1808,11 +1813,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return (await this.host.store.release(run, { afterMs: PHOTO_MODEL_TICK_MS, countAttempt: false, code: 'YIELD' })) ? 'delayed' : 'lost';
   }
 
-  /** The budget look-ahead, before anything is read: a run at a ceiling waits, and the vendor sees a date. */
-  private async lookAhead(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number): Promise<PhotoModelRowOutcome | null> {
+  /**
+   * The budget look-ahead, before anything is read: a run at a ceiling waits, and the vendor sees a date. `call` (P0 merge
+   * review B1): the converse call that follows, priced as its reserve is (`converseLookAhead`); the classifier's `generate`
+   * passes none.
+   */
+  private async lookAhead(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number, call?: ConverseLookAhead): Promise<PhotoModelRowOutcome | null> {
     let crossed: CaptureCeilingsCrossed;
     try {
-      crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, maxTokens);
+      crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, maxTokens, call);
     } catch (error) {
       const code = error instanceof AiError ? error.code : 'INTERNAL';
       return (await this.host.store.release(run, { afterMs: 15 * 60_000, countAttempt: false, code })) ? 'delayed' : 'lost';
@@ -1821,15 +1830,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return waiting ? ((await this.host.store.waitForBudget(run, waiting)) ? 'waiting-budget' : 'lost') : null;
   }
 
-  private async waitForBudget(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number): Promise<PhotoModelRowOutcome> {
-    const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, maxTokens).catch(() => null);
+  private async waitForBudget(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number, call?: ConverseLookAhead): Promise<PhotoModelRowOutcome> {
+    const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, maxTokens, call).catch(() => null);
     return (await this.host.store.waitForBudget(run, (crossed && budgetCodeOf(crossed)) ?? 'AI_BUDGET_EXCEEDED')) ? 'waiting-budget' : 'lost';
   }
 
   /**
    * Spec §5.4's order, immediately before a call: the set and the consent, then `noteAgentCall` (the round's budget from the
    * ledger, the product's cap, the count). `stop`: the round may send no more calls (a budget or its call cap); the caller
-   * finishes with what the round has. Nothing gives a count back.
+   * finishes with what the round has. Only a call the client never sent because the ledger could not be checked
+   * (`AiNotSentError`) gives its count back (`notSent`); every other refusal before the send stays counted.
    */
   private async note(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier): Promise<{ run: ClaimedRun } | { stop: 'ROUND_BUDGET' | 'PRODUCT_CAPPED' | 'CALL_CAP' } | { outcome: PhotoModelRowOutcome }> {
     if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
@@ -1842,7 +1852,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (noted.kind === 'ROUND_BUDGET' || noted.kind === 'PRODUCT_CAPPED') return { stop: noted.kind };
     if (noted.kind === 'REFUSED') return { outcome: 'lost' };
     const current: ClaimedRun = { ...run, roundCalls: noted.calls };
-    // The process began to stop between the note and the send: nothing is sent. The count stays (nothing gives one back).
+    // The process began to stop between the note and the send: nothing is sent. The count stays (only `notSent` gives one back).
     if (this.host.signal.aborted) return { outcome: await this.host.shutdown(current) };
     return { run: current };
   }
@@ -1861,12 +1871,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       return this.host.retryOrFail(run, 'INTERNAL');
     }
     this.logRefusal(run, 'agent', error);
+    if (error instanceof AiNotSentError) return this.notSent(run, error);
     // An abort this process caused by stopping never fails a round; the client booked the call at its worst case.
     if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
     const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
     switch (effect.kind) {
       case 'WAIT_BUDGET':
-        return this.waitForBudget(run, 'capture-build', tier.maxTokens);
+        return this.waitForBudget(run, 'capture-build', tier.maxTokens, converseLookAhead(tier));
       case 'RELEASE': {
         let current = run;
         if (effect.transient) {
@@ -1890,6 +1901,17 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       case 'FAIL_ROUND':
         return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
     }
+  }
+
+  /**
+   * P0 merge review B2: a call the client never sent (`AiNotSentError`: its budget check in the shared ledger could not be
+   * made) gives back the count `note` wrote for it, and the row is released for 15 minutes, uncounted, as the look-ahead does
+   * when the ledger is down. No transient is spent: nothing was sent or billed, so a ledger outage never fails a round.
+   */
+  private async notSent(run: ClaimedRun, error: AiNotSentError): Promise<PhotoModelRowOutcome> {
+    this.host.log.warn(`Photo model: a call of run ${run.id} was not sent (the budget ledger could not be checked); its count is given back.`);
+    await this.host.store.unnoteAgentCall(run, run.roundCalls);
+    return (await this.host.store.release(run, { afterMs: PHOTO_MODEL_TRANSIENT_RETRY_MS, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
   }
 
   /** OC-21b: a request the client refused before sending it is logged with the reason (a field path and a code, no content). */

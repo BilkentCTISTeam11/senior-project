@@ -7,7 +7,7 @@ import { parsePhotoModelAgentKey, photoModelSculptOutputKey } from '@keyif/jobs/
 import sharp from 'sharp';
 import { Logger } from '@nestjs/common';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { AiError, AiRequestInvalidError } from '../ai/ai.errors';
+import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
 import type { AiConverseMessage, AiConverseRequest, AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
 import { boxesGlb } from './__fixtures__/oc21-glb';
@@ -481,6 +481,25 @@ describe('OC-17 part A2: budgets', () => {
     for (const request of t.ai.converseCalls) expectToolResultsComplete(request);
   });
 
+  // P0 merge review B1: the look-ahead before a converse call prices that call (the tier's model, converse's 100K prompt).
+  it('the look-ahead before the agent\'s and the reviewer\'s calls names the tier\'s model and converse\'s prompt limit; the classifier\'s does not', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('check')], [say('{"differences":[]}')], [toolUse('finish', FINISH)]]);
+    await t.tick();
+    await t.build();
+    await t.tick();
+    await t.tick();
+    const precheck = t.ai.ceilingCalls.filter((c) => c.feature === 'capture-precheck');
+    expect(precheck.length).toBeGreaterThan(0);
+    expect(precheck.every((c) => c.call === undefined)).toBe(true);
+    const build = t.ai.ceilingCalls.filter((c) => c.feature === 'capture-build');
+    expect(build.length).toBeGreaterThan(0);
+    expect(build.every((c) => c.call?.model === 'claude-sonnet-5-5' && c.call.promptTokens === 100_000 && c.maxTokens === 16_000)).toBe(true);
+    const review = t.ai.ceilingCalls.filter((c) => c.feature === 'capture-review');
+    expect(review.length).toBeGreaterThan(0);
+    const reviewer = t.ai.converseCalls.find((c) => c.feature === 'capture-review')!;
+    expect(review.every((c) => c.call?.model === reviewer.model && c.call?.promptTokens === 100_000 && c.maxTokens === reviewer.maxTokens)).toBe(true);
+  });
+
   it('a ceiling of the ledger (the look-ahead): the run waits for the budget, uncounted, and nothing is sent', async () => {
     const t = setup([[toolUse('zoom', ZOOM)]]);
     t.ai.ceilings.vendor = true;
@@ -601,6 +620,34 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
     expect(transient.work().transients).toBe(1);
     expect(await transient.tick()).toEqual(['failed']);
     expect(transient.store.failureCode).toBe('AI_UNAVAILABLE');
+  });
+
+  // P0 merge review B2: a call the client never sent (the budget ledger could not be checked) gives its count back.
+  it('a call not sent (AiNotSentError): the count is given back, a 15-minute release, uncounted, no transient spent; the next claim sends it', async () => {
+    const t = setup([new AiNotSentError(), [say('a')], [say('b')]]);
+    expect(await t.tick()).toEqual(['delayed']);
+    // The classifier's call stays counted; the agent's call that was never sent is not.
+    expect(t.store).toMatchObject({ status: 'PENDING', failureCode: 'AI_UNAVAILABLE', attempts: 0, roundCalls: 1, releasedAfterMs: 15 * 60_000 });
+    expect(t.store.notes.filter((note) => note === '-call')).toHaveLength(1);
+    expect(t.work().transients).toBe(0);
+    expect(t.ai.converseCalls).toHaveLength(1);
+    await t.tick();
+    // The same conversation is sent on the next claim (then two answers without a tool use end the loop, as elsewhere).
+    expect(t.ai.converseCalls).toHaveLength(3);
+    expect(t.ai.converseCalls[1]!.messages).toEqual(t.ai.converseCalls[0]!.messages);
+  });
+
+  it('a reviewer call not sent gives its count back too, and the round goes on', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('check')], new AiNotSentError(), [say('{"differences":[]}')], [toolUse('finish', FINISH)]]);
+    await t.tick();
+    await t.build();
+    const before = t.store.roundCalls;
+    await t.tick();
+    expect(t.store.notes.filter((note) => note === '-call')).toHaveLength(1);
+    expect(t.store).toMatchObject({ status: 'PENDING', failureCode: 'AI_UNAVAILABLE', releasedAfterMs: 15 * 60_000 });
+    // The check's agent call (counted) is in; the reviewer's call that was never sent is not.
+    expect(t.store.roundCalls).toBe(before + 1);
+    expect(t.store.status).not.toBe('FAILED');
   });
 
   it('a configuration fault of the deployment fails the round and pauses the claims, as for a FAST call', async () => {

@@ -98,6 +98,15 @@ export class MemoryRunStore {
     this.notes.push('+call');
     return { kind: 'NOTED' as const, calls: this.roundCalls };
   }
+  /** As the store (P0 merge review B2): the last count back, only while held and still at `calls`; the stand-in's spend too (no row was written). */
+  async unnoteAgentCall(run: ClaimedRun, calls: number) {
+    if (run.engine !== 'DETAILED' || !this.held(run) || this.roundCalls !== calls || calls < 1) return false;
+    this.roundCalls -= 1;
+    this.roundSpentMicroUsd -= this.costPerCallMicroUsd;
+    this.spentMicroUsd -= this.costPerCallMicroUsd;
+    this.notes.push('-call');
+    return true;
+  }
   /** A rendered version of an earlier round, with this draft and the set's first three frames: the base of a later round. Returns its id. */
   addReadyVersion(draft: Record<string, unknown>, frameShas: string[], options: { renders?: boolean; checks?: unknown[]; parentVersionId?: string; roundId?: string } = {}): string {
     const id = randomUUID();

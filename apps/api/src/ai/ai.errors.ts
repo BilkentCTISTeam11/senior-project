@@ -27,6 +27,17 @@ export class AiTruncatedError extends AiError {
 export class AiRequestInvalidError extends AiError {
   constructor(readonly reason: string) { super('AI_REQUEST_INVALID'); }
 }
+/**
+ * P0 merge review B2: a call the client never sent because its budget check could not be made before the send (the shared
+ * ledger's store down, a spend read that failed, stale epochs past the retries: the ledger's `AI_ACCOUNTING_FAILED`). Its
+ * code is the transient `AI_UNAVAILABLE`, so a caller's failure table treats it as a passing fault; `notSent` tells a caller
+ * that counts calls before sending them (the DETAILED round's `round_calls`) that this one may be given back. Nothing was
+ * billed and no ledger row was written. (`AI_ACCOUNTING_FAILED` itself keeps one meaning: sent, but the usage is unusable.)
+ */
+export class AiNotSentError extends AiError {
+  readonly notSent = true as const;
+  constructor() { super('AI_UNAVAILABLE'); }
+}
 export class AiInvalidOutputError extends AiError {
   /**
    * Privacy-safe parse diagnostics (`ai-parse-diagnostics.ts`: schema paths and issue codes only, never values) for internal

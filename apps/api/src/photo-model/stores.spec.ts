@@ -1061,6 +1061,21 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
     expect(lost.calls).toHaveLength(3);
   });
 
+  // P0 merge review B2: a call the client never sent gives its count back, guarded by the lease and the count it noted.
+  it('unnoteAgentCall: one statement, the count it noted (never twice, never another claim\'s); a FAST run or a bad count writes nothing', async () => {
+    const { runs, calls } = fake((call) => (call.text.includes('round_calls - 1') ? [{ round_calls: 2 }] : undefined));
+    expect(await runs.unnoteAgentCall(detailed({ roundCalls: 3 }), 3)).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.text).toContain('UPDATE photo_model_runs SET round_calls = round_calls - 1');
+    expect(guardOf(calls[0]!.text)).toContain(`WHERE ${HELD} AND engine = 'DETAILED' AND round_calls = $::int RETURNING round_calls`);
+    expect(calls[0]!.values).toEqual([RUN, 'token-1', 3]);
+    expect(await runs.unnoteAgentCall(claimed(), 1)).toBe(false);
+    expect(await runs.unnoteAgentCall(detailed(), 0)).toBe(false);
+    expect(calls).toHaveLength(1);
+    // The lease was lost or the count moved: the row does not take it.
+    expect(await fake(() => []).runs.unnoteAgentCall(detailed({ roundCalls: 3 }), 3)).toBe(false);
+  });
+
   it('noteAgentCall: a cap outside 1 to 64, a budget that is not above zero, a missing product or a bad date is a caller\'s error', async () => {
     const { runs, calls } = fake(ledger());
     for (const cap of [0, 65, 2.5, Number.NaN]) await expect(runs.noteAgentCall(detailed(), { ...budget, cap })).rejects.toThrow(PhotoModelStoreError);

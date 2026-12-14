@@ -5,6 +5,7 @@ import type { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { AiClient } from '../ai/ai.client';
+import { AiError } from '../ai/ai.errors';
 import { AiUsageService } from '../ai/ai-usage.service';
 import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_TOKEN_CAPS, modelForFeature, type AiImageBlock, type AiInputMessage } from '../ai/ai.types';
 import { CaptureEvidenceService, type EvidenceSet } from '../capture-evidence/capture-evidence.service';
@@ -208,7 +209,15 @@ export class CaptureRefineRunner implements OnApplicationBootstrap, OnModuleDest
       reserve: judgeReserveMicroUsd(steps, judgeWorstCaseMicroUsd(modelForFeature('capture-judge', this.config))),
     });
     if (cap) return this.finish(run, cap);
-    const crossed = await this.ai.captureCeilings('capture-refine', vendorId, AI_TOKEN_CAPS['capture-refine']);
+    // P0 merge review B3: the look-ahead reads the shared ledger (Redis) and the month's spend; when either is down the run is
+    // released for a minute, uncounted, rather than failing the tick (nothing was read, uploaded or sent).
+    let crossed: Awaited<ReturnType<AiClient['captureCeilings']>>;
+    try {
+      crossed = await this.ai.captureCeilings('capture-refine', vendorId, AI_TOKEN_CAPS['capture-refine']);
+    } catch (error) {
+      this.log.warn(`Refine run ${run.id}: the budget look-ahead failed (${error instanceof AiError ? error.code : 'error'}); tried again later.`);
+      return (await this.store.release(run, REFINE_RETRY_MS)) ? 'delayed' : 'lost';
+    }
     if (crossed.app || crossed.capture || crossed.vendor) return this.finish(run, 'BUDGET_CEILING');
 
     // The images: the candidate's six views, the uploaded scan's sheet, then the frames (their read is the set's live check).

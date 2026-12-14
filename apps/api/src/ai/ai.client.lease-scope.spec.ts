@@ -180,4 +180,32 @@ describe('AiClient.captureCeilings', () => {
     expect(acquire).not.toHaveBeenCalled();
     expect(mock.count).not.toHaveBeenCalled();
   });
+  // P0 merge review B1: before a converse call the look-ahead prices what converse reserves (its 100K prompt, the tier's model).
+  it('prices a converse call at its own model and prompt limit when the caller names them', async () => {
+    const at80k = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 80_000 });
+    const at100k = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
+    expect(at100k).toBeGreaterThan(at80k);
+    // The vendor's spend leaves room for the 80K worst case but not for the 100K one.
+    const { client } = clientWith({ vendor: 5_000_000n - at80k });
+    expect((await client.captureCeilings('capture-build', V1, 16_000)).vendor).toBe(false);
+    expect((await client.captureCeilings('capture-build', V1, 16_000, { promptTokens: 100_000 })).vendor).toBe(true);
+    expect((await client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-opus-5-5', promptTokens: 100_000 })).vendor).toBe(true);
+  });
+  it('prices the named model, not the feature setting (Sonnet is cheaper than the Opus build setting)', async () => {
+    const opus = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
+    const sonnet = aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
+    expect(sonnet).toBeLessThan(opus);
+    const { client } = clientWith({ vendor: 5_000_000n - sonnet });
+    expect((await client.captureCeilings('capture-build', V1, 16_000, { promptTokens: 100_000 })).vendor).toBe(true);
+    expect((await client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-sonnet-5-5', promptTokens: 100_000 })).vendor).toBe(false);
+    // One micro-USD more crosses it at the Sonnet price too.
+    const tight = clientWith({ vendor: 5_000_000n - sonnet + 1n });
+    expect((await tight.client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-sonnet-5-5', promptTokens: 100_000 })).vendor).toBe(true);
+  });
+  it('refuses an unpriced model or a bad prompt size before reading anything', async () => {
+    const { client, vendorMonthlySpendMicroUsd } = clientWith({});
+    await expect(client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-unknown' })).rejects.toMatchObject({ code: 'AI_MODEL_UNPRICED' });
+    await expect(client.captureCeilings('capture-build', V1, 16_000, { promptTokens: -1 })).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+    expect(vendorMonthlySpendMicroUsd).not.toHaveBeenCalled();
+  });
 });

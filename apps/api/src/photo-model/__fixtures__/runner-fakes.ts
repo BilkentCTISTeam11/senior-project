@@ -52,6 +52,8 @@ export interface FakeAi {
   calls: AiRequest<unknown>[];
   /** What the look-ahead answers. */
   ceilings: CaptureCeilingsCrossed;
+  /** P0 merge review B1: every look-ahead's arguments (feature, maxTokens and the converse call it prices, if any), in order. */
+  ceilingCalls: { feature: string; maxTokens: number; call?: { model?: string; promptTokens?: number } }[];
   script: AiStep[];
   /** Resolves when a hanging call has started. */
   hanging: Promise<void>;
@@ -85,10 +87,13 @@ export const say = (text: string): AiProviderBlock => ({ type: 'text', text });
 export function fakeAi(script: AiStep[] = []): FakeAi {
   let started: () => void = () => undefined;
   const fake: FakeAi = {
-    calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false }, converseCalls: [], converseScript: [], leaseBusy: 0, leases: 0, released: 0,
+    calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false }, ceilingCalls: [], converseCalls: [], converseScript: [], leaseBusy: 0, leases: 0, released: 0,
     hanging: new Promise<void>((resolve) => { started = resolve; }),
     client: {
-      captureCeilings: async () => ({ ...fake.ceilings }),
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number, call?: { model?: string; promptTokens?: number }) => {
+        fake.ceilingCalls.push({ feature, maxTokens, ...(call ? { call: { ...call } } : {}) });
+        return { ...fake.ceilings };
+      },
       acquireVendorLease: async (vendorId: string) => {
         if (fake.leaseBusy > 0) {
           fake.leaseBusy -= 1;

@@ -8,7 +8,7 @@ import { AGENT_REVISE_CAPS, AGENT_TIERS, effectiveTier, reviewerTierOf, type Age
 import { resolveMessages, type StoredMessage, type StoredUserBlock } from '../photo-model/agent-transcript';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
 import { AiClient, converseRequestSize } from './ai.client';
-import { AiRequestInvalidError, type AiError } from './ai.errors';
+import { AiError, AiNotSentError, AiRequestInvalidError } from './ai.errors';
 import { aiCostMicroUsd } from './ai-pricing';
 import {
   AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
@@ -236,7 +236,9 @@ describe('AiClient.converse (OC-17 part A1)', () => {
 
     it('an answer whose usage is unusable is booked at the worst case and fails as AI_ACCOUNTING_FAILED', async () => {
       mock.final.mockResolvedValue(toolAnswer({ usage: { input_tokens: 'many', output_tokens: 3 } }));
-      await expect(client.converse(converse())).rejects.toMatchObject({ code: 'AI_ACCOUNTING_FAILED' });
+      const error = await client.converse(converse()).catch((e: unknown) => e);
+      // P0 merge review B2: sent and booked, so never the "not sent" error.
+      expect(error).toMatchObject({ code: 'AI_ACCOUNTING_FAILED' }); expect(error).not.toBeInstanceOf(AiNotSentError);
       expect(record.mock.calls[0]![0]).toMatchObject({ usage: null, outcome: 'success', estimatedCostMicroUsd: OPUS_WORST_AT_100 });
     });
   });
@@ -459,6 +461,42 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       await expect(client.converse(converse())).rejects.toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
       expect(mock.count).toHaveBeenCalledOnce(); expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
       expect(reserves()).toBe(0n); expect(lease.release).toHaveBeenCalledTimes(2);
+    });
+
+    // P0 merge review B2: a ledger that cannot be checked before the send is "not sent" (AiNotSentError, AI_UNAVAILABLE), never
+    // the AI_ACCOUNTING_FAILED that means a sent call with unusable usage.
+    it('a ledger store that is down before the count: AiNotSentError (AI_UNAVAILABLE), nothing counted, sent or booked', async () => {
+      vi.spyOn(budgetStore, 'epoch').mockRejectedValue(new Error('redis down'));
+      const error = await client.converse(converse()).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AiNotSentError);
+      expect(error).toMatchObject({ code: 'AI_UNAVAILABLE', notSent: true });
+      expect(mock.count).not.toHaveBeenCalled(); expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      expect(reserves()).toBe(0n); expect(lease.release).toHaveBeenCalledOnce();
+    });
+
+    it('a spend read that fails, or a store that goes down between the count and the send (the resize): not sent either', async () => {
+      const usage = (client as unknown as { usage: { vendorMonthlySpendMicroUsd: ReturnType<typeof vi.fn> } }).usage;
+      usage.vendorMonthlySpendMicroUsd.mockRejectedValueOnce(new AiError('AI_ACCOUNTING_FAILED'));
+      await expect(client.converse(converse())).rejects.toBeInstanceOf(AiNotSentError);
+      expect(mock.count).not.toHaveBeenCalled();
+
+      const reserve = budgetStore.reserve.bind(budgetStore);
+      let n = 0;
+      vi.spyOn(budgetStore, 'reserve').mockImplementation(async (request) => { n += 1; if (n === 2) throw new Error('redis down'); return reserve(request); });
+      const error = await client.converse(converse()).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AiNotSentError);
+      expect(mock.count).toHaveBeenCalledOnce(); expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      expect(reserves()).toBe(0n);
+    });
+
+    it('stale epochs past the retries are not sent; a refusal of the ledger stays AI_BUDGET_EXCEEDED (not AiNotSentError)', async () => {
+      vi.spyOn(budgetStore, 'reserve').mockResolvedValue('stale');
+      await expect(client.converse(converse())).rejects.toBeInstanceOf(AiNotSentError);
+      vi.mocked(budgetStore.reserve).mockResolvedValue('refused');
+      const refused = await client.converse(converse()).catch((e: unknown) => e);
+      expect(refused).toMatchObject({ code: 'AI_BUDGET_EXCEEDED' });
+      expect(refused).not.toBeInstanceOf(AiNotSentError);
+      expect(mock.stream).not.toHaveBeenCalled();
     });
 
     it('a counted prompt over 100 000 tokens is AI_INPUT_TOO_LARGE with no message and no row; exactly 100 000 is sent', async () => {

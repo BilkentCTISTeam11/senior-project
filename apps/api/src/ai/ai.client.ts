@@ -9,7 +9,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { NO_JSON_OBJECT_ISSUE, parseFailureIssues } from './ai-parse-diagnostics';
 import { jsonOf } from './ai-plain-json';
 import { AI_EXISTING_FEATURE_MODELS, aiCostMicroUsd, assertAiModelPriced, assertAiModelUsableForCapture } from './ai-pricing';
-import { AiChatCreditsError, AiError, AiInvalidOutputError, AiRefusalError, AiRequestInvalidError, AiTruncatedError } from './ai.errors';
+import { AiChatCreditsError, AiError, AiInvalidOutputError, AiNotSentError, AiRefusalError, AiRequestInvalidError, AiTruncatedError } from './ai.errors';
 import {
   AI_CAPTURE_BUILD_FEATURES, AI_CAPTURE_FEATURES, AI_CAPTURE_IMAGE_DATA_CHARS, AI_CHAT_FEATURES, AI_ENRICH_FEATURES, AI_LEASE_SCOPES, AI_TOKEN_CAPS,
   isCaptureBuildFeature, isCaptureFeature, isEnrichFeature, leaseTtlSecondsOf, modelForFeature,
@@ -594,8 +594,9 @@ export class AiClient {
   /**
    * OC-08: a look-ahead for a caller that must know which ceiling would refuse it before it reads or uploads anything (the
    * capture judge, which treats one vendor at its own ceiling differently from the whole capture budget being spent). It prices
-   * one call of `feature` at the largest prompt the client admits (80K tokens written to the cache) plus `maxTokens` of output,
-   * which is never less than what the client reserves after its count, and compares it scope by scope as the ledger does
+   * one call of `feature` at the largest prompt the client admits (by default `generate`'s 80K tokens written to the cache) plus
+   * `maxTokens` of output, which is never less than what the client reserves after its count, and compares it scope by scope as
+   * the ledger does
    * (`AiBudgetReservations.inFlight`: the same scopes, the same spend sums, the live reserves of every API process, the same
    * comparison). It reserves nothing and calls no provider.
    * OC-10a part 5: for a build feature it also answers `build`, the build ceiling (the photo-model runner's look-ahead: a run
@@ -603,10 +604,18 @@ export class AiClient {
    * build ceiling is 0 (the look-ahead then says `build`, as `generate` would refuse).
    * P0 merge: this was the in-process `CaptureReserves` tally; it now reads main's shared ledger, so the whole-app answer also
    * counts chat and existing-feature calls in flight, in every process.
+   * P0 merge review B1: a caller whose next call is a `converse` passes what that call is sent with: `model` (the tier's, which
+   * may differ from the feature's setting) and `promptTokens` (`AI_CONVERSE_LIMITS.maxPromptTokens`, 100K), so the look-ahead
+   * prices the same worst case the converse reserve does and never says "fits" where the reserve then refuses.
    */
-  async captureCeilings(feature: AiCaptureFeature, vendorId: string, maxTokens: number): Promise<CaptureCeilingsCrossed> {
-    const model = modelForFeature(feature, this.config);
-    const worstCase = this.worstCaseCost(model, MAX_PROMPT_TOKENS, maxTokens);
+  async captureCeilings(
+    feature: AiCaptureFeature, vendorId: string, maxTokens: number, call: { model?: string; promptTokens?: number } = {},
+  ): Promise<CaptureCeilingsCrossed> {
+    const model = call.model ?? modelForFeature(feature, this.config);
+    const promptTokens = call.promptTokens ?? MAX_PROMPT_TOKENS;
+    if (!Number.isSafeInteger(promptTokens) || promptTokens < 0) throw new AiError('AI_REQUEST_INVALID');
+    assertAiModelPriced(model);
+    const worstCase = this.worstCaseCost(model, promptTokens, maxTokens);
     const limits = this.config.aiCapture;
     const buildBudget = isCaptureBuildFeature(feature) ? buildCeilingOf(limits) : undefined;
     const appBudget = this.config.ai.monthlyBudgetMicroUsd;
@@ -887,11 +896,13 @@ export class AiClient {
       const scopes = [this.appScope(monthlyBudgetMicroUsd), ...this.captureScopes(input.vendorId, limits, buildBudget)];
       // Before the count an output-only worst case; after it the counted prompt as a cache write plus `maxTokens` of output.
       // The reserve lives as long as the call can (its deadline) plus the ledger write (`RESERVE_TTL_MARGIN_MS`).
-      const held = await this.budgets.reserve(scopes, this.worstCaseCost(model, 0, input.maxTokens), input.timeoutMs + RESERVE_TTL_MARGIN_MS);
+      // P0 merge review B2: a ledger that cannot be checked (both points are before the send) is `AiNotSentError`, never the
+      // `AI_ACCOUNTING_FAILED` a sent call with unusable usage is; a refusal of the ledger stays AI_BUDGET_EXCEEDED.
+      const held = await this.budgets.reserve(scopes, this.worstCaseCost(model, 0, input.maxTokens), input.timeoutMs + RESERVE_TTL_MARGIN_MS).catch(notSentOnLedgerFailure);
       reservation = held;
       if (request.signal?.aborted) throw new AiError('AI_ABORTED');
       return await this.dispatchConverse(request.signal, input, { key, model, baseUrl }, endAt, (counted) =>
-        held.resize(this.worstCaseCost(model, counted, input.maxTokens)));
+        held.resize(this.worstCaseCost(model, counted, input.maxTokens)).catch(notSentOnLedgerFailure));
     } finally {
       await reservation?.release();
       await ownLease?.release();
@@ -1004,6 +1015,11 @@ export class AiClient {
 }
 
 // ------------------------------------------------------------------------------------- OC-17: helpers of `AiClient.converse`
+
+/** P0 merge review B2: the ledger's own failure before a send (`AiBudgetReservations.reserve`/`resize`) is a call not sent. */
+function notSentOnLedgerFailure(error: unknown): never {
+  throw error instanceof AiError && error.code === 'AI_ACCOUNTING_FAILED' ? new AiNotSentError() : error;
+}
 
 const CONVERSE_TOOL_NAME = /^[a-z_]{1,32}$/;
 /** A tool-use id as the provider writes it; also what the agent's storage keys admit (`photo-model-keys.ts`). */

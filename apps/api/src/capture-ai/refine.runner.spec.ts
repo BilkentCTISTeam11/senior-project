@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AiError } from '../ai/ai.errors';
 import type { RefineJob } from '@keyif/jobs/photo-model';
-import { CaptureRefineRunner, type RefineJobs } from './refine.runner';
+import { CaptureRefineRunner, REFINE_RETRY_MS, type RefineJobs } from './refine.runner';
 import type { RefineSettings } from './refine-plan';
 import type { ClaimedRefineRun, RefineFacts, RefineStep } from './refine-store';
 
@@ -116,7 +116,7 @@ class FakeStore {
 
 function harness(options: {
   store?: FakeStore; mode?: RefineSettings['mode']; answers?: (unknown | Error)[]; consent?: boolean; evidence?: boolean; settings?: Partial<RefineSettings>;
-  ledger?: 'down' | 'month-down'; queue?: RefineJobs;
+  ledger?: 'down' | 'month-down'; queue?: RefineJobs; ceilings?: () => Promise<unknown>;
 } = {}) {
   const store = options.store ?? new FakeStore();
   const answers = [...(options.answers ?? [])];
@@ -137,7 +137,7 @@ function harness(options: {
       if (data === undefined) throw new AiError('AI_INVALID_OUTPUT');
       return { data, callId: 'call', model: 'claude-opus-5-5', durationMs: 1 };
     },
-    captureCeilings: async () => ({ app: false, capture: false, vendor: false, build: false }),
+    captureCeilings: options.ceilings ?? (async () => ({ app: false, capture: false, vendor: false, build: false })),
   };
   const usage = {
     monthlySpendMicroUsd: async () => { if (options.ledger === 'month-down') throw new Error('ledger down'); return 0n; },
@@ -303,6 +303,16 @@ describe('OC-11 slice 2a: the refine runner', () => {
     expect(await runner.runOnce()).toEqual(['finalise']);
     expect(calls).toHaveLength(0);
     expect(store.run.endReason).toBe('SCAN_CAP');
+  });
+
+  // P0 merge review B3: the look-ahead reads the shared ledger; when it is down the run waits a minute, uncounted, with no call.
+  it('a budget look-ahead that fails (the ledger store down): released for REFINE_RETRY_MS, no call, the run not ended', async () => {
+    const { runner, store, calls } = harness({ answers: [answer()], ceilings: async () => { throw new AiError('AI_ACCOUNTING_FAILED'); } });
+    expect(await runner.runOnce()).toEqual(['delayed']);
+    expect(calls).toHaveLength(0);
+    expect(store.released).toEqual([REFINE_RETRY_MS]);
+    expect(store.run.endReason ?? null).toBeNull();
+    expect(store.run.callFailures ?? 0).toBe(0);
   });
 
   it('a run whose first call failed counts as called: the vendor\'s daily count is not asked again for it', async () => {
