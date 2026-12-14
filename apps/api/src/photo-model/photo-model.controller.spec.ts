@@ -21,6 +21,7 @@ import { ADMIN_AREA_KEY, adminMay } from '../admin/admin-access';
 import { AuditService } from '../audit/audit.service';
 import { AdminRole } from '../generated/prisma/client';
 import { AdminPhotoModelController } from './admin-photo-model.controller';
+import { PhotoModelCreditsExhausted } from './charge';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { ACCEPTS_PER_MINUTE, GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
@@ -777,6 +778,26 @@ describe('OC-10a photo-model routes', () => {
       (pause as unknown as { detailedStarts: number }).detailedStarts = 0;
       detailedRun();
       expect((await correct(sentence)).status).toBe(201);
+    });
+  });
+
+  describe('OC-17 B4 (spec §4): a start or a revision the vendor\'s credits cannot pay', () => {
+    it('a start whose charge is refused is 403 VENDOR_SCAN_CREDITS_EXHAUSTED with main\'s sentence: thrown in the start\'s transaction, or as the store\'s outcome', async () => {
+      runs.enrol.mockImplementationOnce(async () => { throw new PhotoModelCreditsExhausted(20); });
+      const thrown = await http().post(base);
+      expect([thrown.status, thrown.body.code, thrown.body.message, thrown.body.details?.needed]).toEqual([403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', 'Your scan credits are used up for now.', 20]);
+      state.enrol = { kind: 'CREDITS_EXHAUSTED', credits: 10 };
+      const outcome = await http().post(base);
+      expect([outcome.status, outcome.body.code, outcome.body.details?.needed]).toEqual([403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', 10]);
+    });
+
+    it('a revision whose charge is refused is 403 VENDOR_SCAN_CREDITS_EXHAUSTED', async () => {
+      state.run = runRow();
+      state.versions = [versionRow()];
+      state.queued = { kind: 'CREDITS_EXHAUSTED', credits: 5 };
+      const res = await correct({ layer: 'PARTS', points: [{ text: 'Ayaklar daha ince.' }] });
+      expect([res.status, res.body.code, res.body.details?.needed]).toEqual([403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', 5]);
+      expect(rounds.queueRound).toHaveBeenCalledTimes(1);
     });
   });
 

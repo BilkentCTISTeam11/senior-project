@@ -15,6 +15,7 @@ import { Client } from 'pg';
 import { Prisma } from '../src/generated/prisma/client';
 import type { PrismaService } from '../src/prisma/prisma.service';
 import { PhotoModelRunStore, waitMsOf, type ClaimedRun } from '../src/photo-model/run-store';
+import { NoCharge } from '../src/photo-model/charge';
 
 const admin = process.env.PROBE_ADMIN_URL;
 if (!admin) throw new Error('STOP: PROBE_ADMIN_URL is not set');
@@ -50,7 +51,7 @@ async function main(): Promise<void> {
       const result = await db.query(query.text, query.values as unknown[]);
       return kind === 'query' ? result.rows : result.rowCount;
     };
-    const store = new PhotoModelRunStore({ $queryRaw: run('query'), $executeRaw: run('execute') } as unknown as PrismaService);
+    const store = new PhotoModelRunStore({ $queryRaw: run('query'), $executeRaw: run('execute') } as unknown as PrismaService, new NoCharge());
 
     // claim(exclude) (spec §5.1, fairness): a row the runner gave back in this run is passed over, however old it is.
     const older = randomUUID();

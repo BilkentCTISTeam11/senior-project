@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { PhotoModelRoundStore } from './round-store';
+import { NoCharge } from './charge';
 import { PHOTO_MODEL_LIVE_STATUSES, PHOTO_MODEL_STEPS } from './run-state';
 import {
   PHOTO_MODEL_PURGE_GRACE_SECONDS, PHOTO_MODEL_RENDER_DEADLINE_SECONDS, PHOTO_MODEL_SCRIPT_MAX_BYTES, PhotoModelRunStore, PhotoModelStoreError, waitMsOf, waitNonce,
@@ -28,7 +29,7 @@ function fake(respond: Respond = () => undefined) {
   };
   const client = { $queryRaw: run('query'), $executeRaw: run('execute') };
   const prisma = { ...client, $transaction: async (work: (tx: typeof client) => unknown) => work(client) } as unknown as PrismaService;
-  const runs = new PhotoModelRunStore(prisma);
+  const runs = new PhotoModelRunStore(prisma, new NoCharge());
   return { runs, rounds: new PhotoModelRoundStore(prisma, runs), calls, tx: client as unknown as PhotoModelDb };
 }
 
@@ -477,8 +478,10 @@ describe('PhotoModelRunStore: versions', () => {
 
 describe('PhotoModelRunStore: ends and the purge', () => {
   it('a failed round goes READY when a rendered version stands, else FAILED and due for the purge; a RENDERING version is ended', async () => {
-    const { runs, calls } = fake();
+    // OC-17 B4: the statement returns the ended rounds (for the refund), so one row is one failed round.
+    const { runs, calls } = fake(() => [{ id: RUN, vendor_id: 'v1', round_id: 'round-1', refund: false }]);
     expect(await runs.failRound(claimed(), 'WORKER_TIMEOUT')).toBe(true);
+    expect(await fake().runs.failRound(claimed(), 'WORKER_TIMEOUT')).toBe(false);
     const text = calls[0]!.text;
     expect(text).toContain("WHEN EXISTS (SELECT 1 FROM photo_model_versions v WHERE v.run_id = r.id AND v.status = 'READY') THEN 'READY' ELSE 'FAILED' END AS status");
     // Review of part 9: an accepted run in review goes back to ACCEPTED; a round that started no paid call is given back.
@@ -506,7 +509,7 @@ describe('PhotoModelRunStore: ends and the purge', () => {
   });
 
   it('a run that used its three claims of a step and is not held is INTERRUPTED', async () => {
-    const { runs, calls } = fake(() => 2);
+    const { runs, calls } = fake(() => [{ id: RUN, vendor_id: 'v1', round_id: 'r1', refund: true }, { id: 'run-2', vendor_id: null, round_id: 'r2', refund: true }]);
     expect(await runs.failInterrupted()).toBe(2);
     expect(calls[0]!.text).toContain("r.attempts >= 3 AND ((r.status = 'RUNNING' AND r.lease_until < now()) OR r.status = 'PENDING')");
     expect(calls[0]!.values).toEqual(['INTERRUPTED', 'INTERRUPTED']);
@@ -517,16 +520,16 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     expect(await runs.cancelUnscoped({ runId: RUN }, 'ADMIN')).toEqual([RUN]);
     expect(await runs.cancelUnscoped({ evidenceId: 'e1' }, 'SET_REPLACED', tx)).toEqual([RUN]);
     expect(await runs.cancelForVendor('v1', RUN)).toBe(true);
-    expect(calls[0]!.text).toContain("SET status = 'CANCELLED', failure_code = $1, finished_at = now(), purge_due_at = LEAST(r.purge_due_at, date_trunc('milliseconds', now()))");
-    expect(calls[0]!.text).toContain(`WHERE r.id = $2 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')})`);
-    expect(calls[1]!.text).toContain('WHERE r.evidence_id = $2 AND r.status IN');
+    expect(calls[0]!.text).toContain("SET status = 'CANCELLED', failure_code = $2, finished_at = now(), purge_due_at = LEAST(r.purge_due_at, date_trunc('milliseconds', now()))");
+    expect(calls[0]!.text).toContain(`WHERE r.id = $1 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')}) FOR UPDATE OF r`);
+    expect(calls[1]!.text).toContain('WHERE r.evidence_id = $1 AND r.status IN');
     // Review of 82ad7418 (m8): the vendor's cancel asks again, in its own statement, that no accepted model of the run is on
     // its way, in review or approved; the system's cancels do not.
-    expect(calls[2]!.text).toContain("WHERE r.id = $2 AND r.vendor_id = $3 AND NOT EXISTS (SELECT 1 FROM photo_model_versions gv JOIN assets_3d ga ON ga.id = gv.asset_id "
+    expect(calls[2]!.text).toContain("WHERE r.id = $1 AND r.vendor_id = $2 AND NOT EXISTS (SELECT 1 FROM photo_model_versions gv JOIN assets_3d ga ON ga.id = gv.asset_id "
       + "WHERE gv.run_id = r.id AND (ga.status IN ('PENDING', 'CONVERTING', 'VALIDATING', 'ADMIN_REVIEW') OR ga.status = 'VALIDATED')) AND r.status IN");
-    expect(calls[0]!.text).not.toContain('NOT EXISTS');
-    expect(calls[1]!.text).not.toContain('NOT EXISTS');
-    expect(calls[2]!.values).toEqual(['CANCELLED_BY_VENDOR', RUN, 'v1']);
+    expect(calls[0]!.text).not.toContain('NOT EXISTS (SELECT 1 FROM photo_model_versions gv');
+    expect(calls[1]!.text).not.toContain('NOT EXISTS (SELECT 1 FROM photo_model_versions gv');
+    expect(calls[2]!.values).toEqual([RUN, 'v1', 'CANCELLED_BY_VENDOR']);
     expect(calls[0]!.text).toContain("UPDATE photo_model_questions q SET status = 'CLOSED'");
     expect(calls[0]!.text).toContain("SET status = 'FAILED', failure_code = 'RUN_ENDED'");
     expect(await fake().runs.cancelForVendor('other', RUN)).toBe(false);
@@ -536,7 +539,7 @@ describe('PhotoModelRunStore: ends and the purge', () => {
     const { runs, calls, tx } = fake(() => [{ id: RUN }]);
     expect(await runs.endAfterApproval(RUN, tx)).toBe(true);
     const text = calls[0]!.text;
-    expect(text).toContain(`WITH due AS (SELECT r.id, 'MODEL_APPROVED'::text AS reason FROM photo_model_runs r WHERE r.id = $1 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')}) FOR UPDATE OF r)`);
+    expect(text).toContain(`WITH due AS (SELECT r.id, r.vendor_id, r.round_id, 'MODEL_APPROVED'::text AS reason FROM photo_model_runs r WHERE r.id = $1 AND r.status IN (${PHOTO_MODEL_LIVE_STATUSES.map((status) => `'${status}'`).join(', ')}) FOR UPDATE OF r)`);
     expect(text).toContain("SET status = 'EXPIRED', failure_code = due.reason, finished_at = now()");
     expect(text).toContain("SET status = 'FAILED', failure_code = 'RUN_ENDED'");
     expect(text).toContain("UPDATE photo_model_questions q SET status = 'CLOSED'");

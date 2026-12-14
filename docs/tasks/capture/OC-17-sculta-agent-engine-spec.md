@@ -1757,6 +1757,101 @@ What A4 built where §7 was open, or differs from it. Where they differ, this li
       through `runAgentFinish`: a broken entry fails the test (checked by breaking the import). The TypeScript entry through
       tsx still fails in this environment, as for every existing thread test (known baseline).
 
+### Revision 3.2 (part B4 as built, 2026-12-14)
+
+What B4 built where §4's credits port was open, or differs from it. Where they differ, this list is what the code does.
+
+70. **Port shape (deviation from §4's `charge(vendorId, operationKey, engine)`).** `apps/api/src/photo-model/charge.ts`:
+    `PhotoModelCharge { charge(vendorId, { kind, operationKey, credits }, db): 'OK' | 'EXHAUSTED'; refund(vendorId,
+    operationKey, db) }`, token `PHOTO_MODEL_CHARGE`. An engine alone cannot express a revision's price, and both calls must
+    run in the caller's transaction (`db`), as main's `spend/refund` take one. The kinds are named as main's
+    `VENDOR_SCAN_KINDS` will name them: `photo_model_fast`, `photo_model_detailed`, `photo_model_revision`.
+71. **Costs.** `PHOTO_MODEL_CREDIT_COST = { FAST: 10, DETAILED: 20, REVISION: 5, FIRST_REVISION: 0 }`; the pure
+    `photoModelRoundCost({ origin, engine, priorRevisions })` returns the kind and credits, or null for a free round (a free
+    round is not charged at all, so main never sees a zero-credit spend). One rule for both engines (owner, 2026-12-14:
+    closes §4's "to confirm").
+    - A revision is a CORRECTION round. It is free while the run has **no READY version with origin CORRECTION**
+      (`queueRound` counts them under the run's lock). So a revision that ended without a version (refunded) never used the
+      free one, as §4 requires, and no new column is needed.
+    - **Decision (B4, to confirm with the owner):** ANSWER and PHOTOS_ADDED rounds (FAST only; a DETAILED run refuses both)
+      cost nothing. The model asked the questions, and photos added to the set are not a new model. A side effect is that the
+      seam's PHOTOS_ADDED transaction (`photo-set-run.guard.ts`, the caller's transaction that adds the frames) is never
+      refused for credits.
+72. **Call sites.** The key is `pm-<runId>-<roundId>` (`photoModelChargeKey`, 76 characters, within main's 200).
+    - `enrol`: the first round's id is minted before the INSERT. The charge runs **after** a successful INSERT, so a start
+      refused as CONFLICT, NO_SET, a cap or NO_PRODUCT is never charged.
+    - `queueRound`: the charge runs after every check and before the first write.
+    - Runner claims, resumes after a lapsed lease and retries of steps never charge: only queueing does (db-check). A
+      deadlock retry of the whole transaction mints a new round id, but the earlier attempt's charge was rolled back with it.
+      Idempotency per key is the adapter's contract (main's `spend` answers a repeated key without charging again).
+73. **Refusal (§4's "to verify", settled).** Main already has the vendor sentence: `VendorScanCreditsExhaustedException`,
+    403 **`VENDOR_SCAN_CREDITS_EXHAUSTED`** (not §4's `SCAN_CREDITS_EXHAUSTED`), "Your scan credits are used up for now.".
+    This branch throws a local `PhotoModelCreditsExhaustedException` with the same code and sentence and `details.needed`.
+    P0b swaps in main's exception, which adds `balance`. Nothing is charged and nothing is written:
+    - a start refused in the route's transaction throws `PhotoModelCreditsExhausted`, which rolls back the inserted run (and
+      the run that `enrol` ended as due in that transaction; `start` has already ended it in a statement that committed);
+    - from `enrol`'s own transaction the outcome is `CREDITS_EXHAUSTED`;
+    - `queueRound` answers `CREDITS_EXHAUSTED` before any write.
+74. **Refunds**, in the same transaction as the statement that ends the round, for a round that made no READY version. The
+    statements now return the round that was ended:
+    - `failRound` and `failInterrupted` (`failRounds`, now `$queryRaw` in a transaction; the refund flag is
+      `target.done_version IS NULL`, so a round finished instead is not refunded);
+    - the vendor's and the system's cancel (`cancelRuns`: a `prior` CTE locks the rows and keeps the round id before
+      `CLEAR_ROUND`);
+    - expiry by the purge, by the start's due-run end and by the approve (`endRuns`: `due` also selects `vendor_id`,
+      `round_id`).
+    - **Decision (B4):** an EXPIRED run is refunded too, not only a FAILED or CANCELLED one, because it also ended without a
+      version.
+    - An idle run (READY or ACCEPTED: no round) and a run without a vendor give nothing back. A refund of a free round's key
+      is the adapter's no-op (main's `refund` of an unknown key changes nothing). A failRound on a lost lease matches no row,
+      so it refunds nothing again.
+75. **Adapter on this branch.** `NoCharge`, bound in `PhotoModelModule` and exported. It answers OK and logs the would-be
+    charge or refund. **Fail closed (B4 review):** `PhotoModelRunStore` requires the port (`@Inject(PHOTO_MODEL_CHARGE)`, no
+    `@Optional`, no default), so a module that provides the store without binding the token is a Nest DI error at boot;
+    tests pass `new NoCharge()` (or a stand-in) explicitly. `PhotoModelRoundStore` uses `runs.charge`. Whether the end
+    statement runs in the caller's transaction is explicit (`db` given or not), not `db === this.prisma`. The unreachable
+    "charged but not queued" branch of `queueRound` throws `PhotoModelStoreError('INVARIANT')`, which rolls the charge back.
+76. **For P0b.** `ScanCreditsCharge` maps:
+    - `charge` to `spend(vendorId, { kind, operationKey }, db)`, catching `VendorScanCreditsExhaustedException` as
+      EXHAUSTED. Main's `spend` throws rather than answering, and takes its cost from `VENDOR_SCAN_COSTS[kind]`, so the
+      three kinds go into main's catalogue at 10/20/5 and the CHECK by migration.
+    - `refund` to `refund(vendorId, operationKey, db)`.
+    - Things to settle in P0b:
+      - main's `spend` throws 403 `VENDOR_NOT_APPROVED` for a vendor that is not approved;
+      - a repeated key that was refunded is a 409 there (cannot happen here: a refunded round's id is never queued again);
+      - `spend` takes the vendor row lock (`FOR NO KEY UPDATE`), which here comes after the product lock and the global
+        enrol advisory lock (and, in `queueRound`, the run row lock). That lock order must stay the same everywhere.
+      - **Batch refunds:** `failInterrupted` and `endDueRuns(50)` refund several vendors in one transaction, in statement
+        order. Under main's vendor row lock, two such batches can deadlock, and a refund that throws rolls back the whole
+        batch of ends. P0b sorts the batch's refunds by `vendor_id`, or ends the runs one by one, each under
+        `retryOnDeadlock`.
+      - **Main's spend errors:** map them, not only EXHAUSTED. 403 `VENDOR_NOT_APPROVED` becomes a refusal of the start or
+        round with its own code. 409 `SCAN_OPERATION_REFUNDED` and `SCAN_OPERATION_CONFLICT` cannot happen here (a round id
+        is never queued twice, one kind per key), so they surface as internal errors, logged.
+      - **Lock order, everywhere:** product lock → enrol advisory lock → run row → vendor row (main's `withVendorLock`, taken
+        inside `spend`/`refund`). Ending paths take the run rows first, then the vendor row in the refund.
+      - **Boot log:** log the bound adapter's name once at start-up (`PhotoModelCharge: ScanCreditsCharge`), so a deploy
+        that still runs `NoCharge` is visible.
+77. **Tests.**
+    - `charge.spec.ts` (20): the costs per engine and revision index, the free first revision, free ANSWER and
+      PHOTOS_ADDED, the key, `NoCharge` and its module binding, Nest injecting the bound port (and failing to compile
+      without one), the stand-in's contract, the charge after the insert, the
+      EXHAUSTED paths, and the refund flags and keys of every end path.
+    - `__fixtures__/memory-charge.ts`: a stand-in with main's contract.
+    - Controller: 403 `VENDOR_SCAN_CREDITS_EXHAUSTED` for a start, thrown and as an outcome, and for a revision.
+    - `stores.spec.ts`: the changed statement shapes.
+    - db-check "OC-17 B4" (6) on a disposable database, with a charge table written in the given transaction:
+      - a refused start leaves neither a run nor a charge, in both transactions;
+      - claims and a resume do not charge;
+      - a failed first round is refunded once;
+      - a free revision that fails keeps the next one free, a paid revision costs 5, and one refused for credits writes
+        nothing;
+      - cancel and expiry refund a round in progress and nothing for an idle run;
+      - `failInterrupted` and the approve's `endAfterApproval` refund a round in progress (and only once);
+      - a FAST ANSWER round is never charged, even with no credits left.
+    - Results: the full db-check passed 65 of 65. `tsc` is clean. `vitest src/photo-model src/ai`: 2280 passed and 12
+      failed, the same 12 known failures as the baseline.
+
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 
 Each point was checked against the code at aa12ec269 before it was written down.

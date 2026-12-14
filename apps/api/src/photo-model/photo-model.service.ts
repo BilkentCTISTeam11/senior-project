@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { type PhotoModelObject, ReviewObjectError, StorageService } from '../storage/storage.service';
 import { CONSENT_POLICY, CONSENT_TEXTS, type ConsentPolicy, type ConsentTexts, isObjectCapturePurposeReleased, objectCaptureRequiredVersion } from '../users/consent';
 import { PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
+import { PhotoModelCreditsExhausted, PhotoModelCreditsExhaustedException } from './charge';
 import { onlyKeys, parseAnswer, parseCorrectionRound, QUESTIONS_PER_VERSION_MAX, SIZE_MISMATCH_OPTIONS, type CorrectionRefusal } from './correction';
 import { PhotoModelAcceptStore } from './accept-store';
 import { PhotoModelPause } from './photo-model.pause';
@@ -344,6 +345,8 @@ export class PhotoModelService {
         return enrolled;
       }));
     } catch (error) {
+      // OC-17 B4 (spec §4): the first round could not be paid; the transaction rolled back, so no run was started.
+      if (error instanceof PhotoModelCreditsExhausted) throw new PhotoModelCreditsExhaustedException(error.credits);
       if (!(error instanceof StartRefused)) throw error;
       throw conflict('PHOTO_MODEL_PREVIOUS_RUN_ENDING', 'The previous run of this product is still ending; try again in a few minutes.', { retryAt: error.freeAt.toISOString() });
     }
@@ -355,6 +358,7 @@ export class PhotoModelService {
       case 'NO_SET': throw conflict('PHOTO_SET_REQUIRED', 'Upload the product\'s photos first.');
       case 'SCAN_INVALID': throw conflict('PHOTO_MODEL_RUN_EXISTS', 'The product changed while the run was started; try again.');
       case 'NO_PRODUCT': throw notFound();
+      case 'CREDITS_EXHAUSTED': throw new PhotoModelCreditsExhaustedException(outcome.credits);
     }
   }
 
@@ -483,6 +487,8 @@ export class PhotoModelService {
       case 'BASE_INVALID': throw bad('BASE_INVALID', 'baseVersionId', 'The version to correct is not a model of this run that can be looked at.');
       case 'MARK_INVALID': throw bad('RENDER_MARK_INVALID', 'points', 'A mark is on a view of a version that is not this round\'s.');
       case 'ANSWERS_INVALID': throw bad('ANSWERS_INVALID', 'answers', 'An answer is not one of the open questions, or does not fit it.');
+      // OC-17 B4 (spec §4): a revision that could not be paid; nothing was queued or charged.
+      case 'CREDITS_EXHAUSTED': throw new PhotoModelCreditsExhaustedException(outcome.credits);
     }
   }
 
