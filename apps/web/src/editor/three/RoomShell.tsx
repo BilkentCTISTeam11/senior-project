@@ -97,6 +97,8 @@ import { PlacementHintLine } from './PlacementHintLine';
  * wall bodies, corner blocks) get ~6 texels per metre in the light bake instead of 56, so the room-facing surfaces get the
  * atlas. Frozen and shared (R3F replaces `userData` with the prop; `applyItemFade` copies a frozen one before writing).
  */
+// Not tagged: a wall's floor band top (the threshold strip in door openings) and roof band (its underside shows through
+// openings that reach the ceiling); both are small, so room density costs almost nothing.
 const LIGHTMAP_HIDDEN = Object.freeze({ lightmapClass: 'hidden' });
 const LIGHTMAP_HIDDEN_KEEP = Object.freeze({ ...renderKeep().userData, lightmapClass: 'hidden' });
 
@@ -1664,7 +1666,8 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
               .filter((c) => c.wallIndex === index)
               .map((c) => (
                 <group key={`floor-band-${index}`}>
-                  <mesh geometry={c.geo} receiveShadow raycast={() => null} userData={LIGHTMAP_HIDDEN}>
+                  {/* Not hidden: its top is the floor strip visible inside every door opening (no bottom reveal there). */}
+                  <mesh geometry={c.geo} receiveShadow raycast={() => null}>
                     <meshStandardMaterial
                       color={(scene.floor.colorHex ?? materialByKey(scene.floor.key).color)}
                       roughness={0.9}
@@ -1687,7 +1690,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
               .filter((c) => c.wallIndex === index)
               .map((c) => (
                 <group key={`roof-band-${index}`}>
-                  <mesh name="shell-roof-band" userData={{ rimWalls: [index], lightmapClass: 'hidden' }} geometry={c.geo} receiveShadow raycast={() => null}>
+                  <mesh name="shell-roof-band" userData={{ rimWalls: [index] }} geometry={c.geo} receiveShadow raycast={() => null}>
                     <meshStandardMaterial color={ceilingColor} roughness={0.9} userData={{ normalised: true }} />
                   </mesh>
                   <mesh name="shell-roof-band" userData={{ rimWalls: [index], lightmapClass: 'hidden' }} geometry={c.side} receiveShadow raycast={() => null}>

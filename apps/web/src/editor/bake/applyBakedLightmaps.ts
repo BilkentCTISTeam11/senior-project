@@ -8,6 +8,7 @@ import {
 } from 'three';
 import type { DesignBakeRecord, LightmapChart } from './bake.api';
 import { collectBakeReceivers } from './bakeReceivers';
+import { LIGHTMAP_UV_ALGO } from '@keyif/scene-engine';
 import { computeReceiverUv1, createReceiverUvCache } from './receiverUv';
 
 export type BakeTimeOfDay = 'day' | 'night';
@@ -105,7 +106,10 @@ export function createBakeBinding(
     }
     // The baker recorded the vertex count it unwrapped: a mesh whose geometry changed since (a product model update) would
     // map onto someone else's texels, so it stays unbaked instead.
-    if (chart.vc !== undefined && posAttr.count !== chart.vc) {
+    // Unwrapped charts are recomputed with this build's unwrapper: a bake from another algorithm version would not line up.
+    const unwrapped = chart.uv === 'charts' || chart.uv === 'mesh';
+    const algoMatches = manifest.version !== 2 || manifest.uvAlgo === LIGHTMAP_UV_ALGO;
+    if ((unwrapped && !algoMatches) || (chart.vc !== undefined && posAttr.count !== chart.vc)) {
       clonedGeometry.dispose();
       return false;
     }

@@ -460,5 +460,17 @@ export function analyzeLightmapSurface(positions: ArrayLike<number>): LightmapSu
     if (v < minV) minV = v;
     if (v > maxV) maxV = v;
   }
-  return { planar: true, axisU, axisV, spanU: maxU - minU, spanV: maxV - minV, area };
+  // Same normal is not enough: stacked parallel layers (a stepped floor merged into one mesh) would share texels. Every
+  // vertex must also lie on one plane, within 1e-4 of the larger span (review S7-06 #2).
+  let minW = Infinity;
+  let maxW = -Infinity;
+  for (let i = 0; i < vertexCount; i++) {
+    const w = positions[i * 3]! * n[0] + positions[i * 3 + 1]! * n[1] + positions[i * 3 + 2]! * n[2];
+    if (w < minW) minW = w;
+    if (w > maxW) maxW = w;
+  }
+  const spanU = maxU - minU;
+  const spanV = maxV - minV;
+  if (maxW - minW > Math.max(1e-5, 1e-4 * Math.max(spanU, spanV))) return { ...none, area };
+  return { planar: true, axisU, axisV, spanU, spanV, area };
 }

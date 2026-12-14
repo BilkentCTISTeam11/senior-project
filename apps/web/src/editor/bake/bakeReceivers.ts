@@ -105,14 +105,19 @@ export function collectBakeReceivers(
       if (mesh.geometry && obj.userData.renderPlaceholder !== 'loading') {
         const mats = materialsOf(mesh);
         const behindWall = mats.length > 0 && mats.every((m) => m.polygonOffset && m.polygonOffsetFactor > 0);
-        if (!behindWall && !isEmissiveGlowMesh(mesh) && !isTransmissiveMesh(mesh)) {
+        const receives = !behindWall && !isEmissiveGlowMesh(mesh) && !isTransmissiveMesh(mesh);
+        // v2 (review S7-06): the index counts every drawable mesh, receiver or not. The bake clone turns a lit lamp's
+        // shade/glow meshes into emitters (skipped there) while the live scene still sees them as plain meshes; counting
+        // only receivers shifted every later mesh of that lamp onto another chart. v1 keys keep the old counting.
+        if (receives || !legacy) {
           if (itemId) {
             const idx = itemMeshCounters.get(itemId) ?? 0;
             itemMeshCounters.set(itemId, idx + 1);
-            itemMeshes.push({ key: `item:${itemId}:mesh:${idx}`, mesh, lightmapClass: 'room' });
+            if (receives) itemMeshes.push({ key: `item:${itemId}:mesh:${idx}`, mesh, lightmapClass: 'room' });
           } else {
             const baseName = mesh.name ? mesh.name.replace(/[^a-zA-Z0-9:_-]/g, '_') : 'shell';
-            shellMeshes.push({ key: `shell:${baseName}:${shellIdx++}`, mesh, lightmapClass });
+            const idx = shellIdx++;
+            if (receives) shellMeshes.push({ key: `shell:${baseName}:${idx}`, mesh, lightmapClass });
           }
         }
       }

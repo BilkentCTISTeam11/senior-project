@@ -218,6 +218,7 @@ describe('S7-06b/c receiverUv', () => {
     const manifest: BakeManifestV2 = {
       version: 2,
       encoding: { headroom: 8, knee: 4 },
+        uvAlgo: 1,
       day: { displayExposure: 0.0041234, keyIrradiance: 512.345 },
       night: { displayExposure: 0.0234567, keyIrradiance: 88.123 },
       shellCharts: Array.from({ length: 300 }, (_, i) => ({ ...charts[i % charts.length]!, key: `shell:wall-${i}:${i}` })),

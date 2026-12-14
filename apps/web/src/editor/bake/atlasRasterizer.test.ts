@@ -142,6 +142,14 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
     expect(roomOnly.keyIrradiance).toBeCloseTo(100, 3);
   });
 
+  it('occluded texels (floor under furniture, wall behind a wardrobe) do not drag the key down', () => {
+    const n = 1000;
+    const irr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) irr.fill(i < 950 ? 100 : 0, i * 3, i * 3 + 3);
+    const { keyIrradiance } = computeBakeExposure({ irr, valid: new Uint8Array(n).fill(1) }, 'day');
+    expect(keyIrradiance).toBeCloseTo(100, 3);
+  });
+
   it('a lit-room distribution clips < 2 % of texels and puts walls at 150-210/255 on screen', () => {
     // Room-like distribution (lux): floor scallops up to 10x the walls, walls 60, ceiling 15 (bounce only).
     const texels: number[] = [];
@@ -161,12 +169,20 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
     // On screen (display rig model, displayRig.ts): wall paint #f3f0ea (linear 0.873), L = albedo · E_d / π, NeutralToneMapping
     // subtracts its 0.04 toe and is the identity below 0.76, then sRGB.
     const wallAlbedo = 0.873;
-    const wallTexel = encoded.srgbRgba[0]!;
-    const ed = srgbByteToLinear(wallTexel) * LIGHTMAP_HEADROOM;
-    const radiance = (wallAlbedo * ed) / Math.PI - 0.04;
-    const s = radiance <= 0.0031308 ? radiance * 12.92 : 1.055 * Math.pow(radiance, 1 / 2.4) - 0.055;
-    const screen = Math.round(s * 255);
-    expect(screen).toBeGreaterThanOrEqual(150);
-    expect(screen).toBeLessThanOrEqual(210);
+    const onScreen = (texel: number) => {
+      const ed = srgbByteToLinear(texel) * LIGHTMAP_HEADROOM;
+      const radiance = (wallAlbedo * ed) / Math.PI - 0.04;
+      const s = radiance <= 0.0031308 ? radiance * 12.92 : 1.055 * Math.pow(radiance, 1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    // Every wall texel (the first 2000), not just one.
+    let sum = 0;
+    for (let i = 0; i < 2000; i++) {
+      const screen = onScreen(encoded.srgbRgba[i * 4]!);
+      expect(screen).toBeGreaterThanOrEqual(150);
+      expect(screen).toBeLessThanOrEqual(210);
+      sum += screen;
+    }
+    expect(sum / 2000).toBeGreaterThan(160);
   });
 });

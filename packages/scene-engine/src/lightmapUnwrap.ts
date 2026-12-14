@@ -21,8 +21,14 @@ export const CHART_COS_MAX = 0.8660254037844386;
 export const MIN_CHART_AXIS_PX = 2;
 /** Above this many charts the smallest are merged into 26 direction buckets (they may overlap inside their bucket). */
 export const MAX_UNWRAP_CHARTS = 768;
-/** Above this many triangles the item falls back to the box projection. */
-export const MAX_UNWRAP_TRIANGLES = 200_000;
+/** Above this many triangles the item falls back to the box projection (the binder unwraps on phones too). */
+export const MAX_UNWRAP_TRIANGLES = 100_000;
+/**
+ * Version of the chart algorithm (thresholds, caps, gutters, ordering, axes). Recorded in v2 manifests: the binder recomputes
+ * unwrapped charts with the current code, so a bake made by another version is not bound to `charts` / `mesh` receivers.
+ * Bump on any change that alters `unwrapLightmapCharts` output.
+ */
+export const LIGHTMAP_UV_ALGO = 1;
 /** Empty texels between charts (and at the rectangle border) so bilinear filtering and dilation never mix two charts. */
 export const UNWRAP_GUTTER_PX = 2;
 const WELD_EPS = 1e-5;
@@ -222,6 +228,9 @@ export function unwrapLightmapCharts(
         const b = ids[t * 3 + ((e + 1) % 3)]!;
         if (a === b) continue;
         const list = edgeFaces.get(edgeKey(a, b))!;
+        // A non-manifold edge (three or more faces) is a chart boundary: correct, and it keeps fans of thousands of faces
+        // on one edge from costing O(k²) (review S7-06 #4).
+        if (list.length > 2) continue;
         for (const g of list) {
           if (chartOf[g] !== -1 || fa[g]! < DEGENERATE_AREA) continue;
           if (fn[g * 3]! * sn[0] + fn[g * 3 + 1]! * sn[1] + fn[g * 3 + 2]! * sn[2] < cosMax) continue;

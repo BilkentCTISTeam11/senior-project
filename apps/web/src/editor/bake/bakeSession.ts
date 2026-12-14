@@ -10,6 +10,7 @@ import {
 } from 'three';
 import {
   ITEMS_TEXELS_PER_METRE,
+  LIGHTMAP_UV_ALGO,
   planLightmapAtlas,
   renderLighting,
   SHELL_ROOM_TEXELS_PER_METRE,
@@ -343,6 +344,12 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
   }
   if (signal.aborted) throw abortErr();
 
+  // S7-06a (architect S5): the upload accepts WebP only. Checked right after the capability check, before any scene is
+  // built, so a browser that cannot produce WebP fails at once, not after minutes of tracing.
+  const encode = deps.encodeWebp ?? encodeLightmapToWebp;
+  await assertWebpEncoder(encode);
+  if (signal.aborted) throw abortErr();
+
   const fixtures = fixtureDimsOf(products);
   const daySceneDoc: SceneDocument = {
     ...scene,
@@ -427,12 +434,6 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     return geom;
   };
   try {
-    // S7-06a (architect S5): the upload accepts WebP only; a browser whose canvas cannot write WebP (Safari returns PNG)
-    // fails here, before minutes of tracing, not at upload.
-    const encode = deps.encodeWebp ?? encodeLightmapToWebp;
-    await assertWebpEncoder(encode);
-    if (signal.aborted) throw abortErr();
-
     const { shellMeshes, itemMeshes } = collectBakeReceivers(dayBuilt.scene);
 
     // S7-06b/c: one chart per receiver, planned and UV-mapped by the same functions the walkthrough binder uses.
@@ -602,6 +603,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
 
     const manifest: BakeManifestV2 = {
       version: 2,
+      uvAlgo: LIGHTMAP_UV_ALGO,
       encoding: { headroom: LIGHTMAP_HEADROOM, knee: HIGHLIGHT_KNEE },
       day: { displayExposure: dayExposure.k, keyIrradiance: dayExposure.keyIrradiance },
       night: { displayExposure: nightExposure.k, keyIrradiance: nightExposure.keyIrradiance },

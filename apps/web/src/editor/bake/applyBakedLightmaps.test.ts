@@ -368,6 +368,7 @@ describe('S7-05 bakeReceivers & applyBakedLightmaps', () => {
       manifest: {
         version: 2,
         encoding: { headroom: 8, knee: 4 },
+        uvAlgo: 1,
         day: { displayExposure: 0.004, keyIrradiance: 500 },
         night: { displayExposure: 0.02, keyIrradiance: 90 },
         shellCharts: [
@@ -442,5 +443,75 @@ describe('S7-05 bakeReceivers & applyBakedLightmaps', () => {
     handle.restore();
     expect(floorMat.lightMap).toBeNull();
     expect(cabinetMat.lightMapIntensity).toBe(1);
+  });
+
+  it('S7-06: v2 keys count every drawable mesh, so a lamp mesh that only the bake clone skips does not shift its siblings', () => {
+    const build = (glowing: boolean) => {
+      const root = new Scene();
+      const lamp = new Group();
+      lamp.name = 'placed-item-lamp-1';
+      const base = new Mesh(new BoxGeometry(0.2, 0.1, 0.2), new MeshStandardMaterial());
+      // Lit in the bake clone (an emitter, not a receiver); a plain mesh in the live scene.
+      const shade = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), new MeshStandardMaterial(glowing ? { emissive: 0xffffff, emissiveIntensity: 2 } : {}));
+      const arm = new Mesh(new BoxGeometry(0.05, 0.5, 0.05), new MeshStandardMaterial());
+      lamp.add(base, shade, arm);
+      root.add(lamp);
+      return { root, arm };
+    };
+    const live = build(false);
+    const clone = build(true);
+    const keyOf = (root: Scene, mesh: Mesh, legacy: boolean) =>
+      collectBakeReceivers(root, { legacy }).itemMeshes.find((e) => e.mesh === mesh)?.key;
+    expect(keyOf(clone.root, clone.arm, false)).toBe('item:lamp-1:mesh:2');
+    expect(keyOf(live.root, live.arm, false)).toBe('item:lamp-1:mesh:2');
+    // v1 keeps the S7-05 counting (receivers only), whatever its flaw, so stored bakes keep binding as they did.
+    expect(keyOf(clone.root, clone.arm, true)).toBe('item:lamp-1:mesh:1');
+  });
+
+  it('S7-06: unwrapped charts from another unwrapper version are not bound; planar charts still are', () => {
+    const scene = new Scene();
+    const floorMat = new MeshStandardMaterial();
+    const floor = new Mesh(new PlaneGeometry(4, 3), floorMat);
+    floor.name = 'floor-inner';
+    scene.add(floor);
+    const group = new Group();
+    group.name = 'placed-item-cab-1';
+    const cabMat = new MeshStandardMaterial();
+    group.add(new Mesh(new BoxGeometry(1, 1, 1), cabMat));
+    scene.add(group);
+    const tex = makeTex(128, 128, 128);
+    const bake: DesignBakeRecord = {
+      id: 'b-algo',
+      designId: 'd1',
+      designVersion: 1,
+      sceneSignature: 'd'.repeat(64),
+      resolution: 512,
+      itemResolution: 256,
+      manifest: {
+        version: 2,
+        encoding: { headroom: 8, knee: 4 },
+        uvAlgo: 999,
+        day: { displayExposure: 0.01, keyIrradiance: 200 },
+        night: { displayExposure: 0.01, keyIrradiance: 200 },
+        shellCharts: [
+          { key: 'shell:floor-inner:0', u0: 0, v0: 0, u1: 1, v1: 0.75, uv: 'planar', axisU: [1, 0, 0], axisV: [0, 1, 0], pw: 512, ph: 384, vc: 6 },
+        ],
+        itemCharts: [{ key: 'item:cab-1:mesh:0', u0: 0, v0: 0, u1: 1, v1: 1, uv: 'charts', pw: 256, ph: 256, vc: 36 }],
+        samplesPerTexel: 32,
+        durationMs: 1,
+        nightHasLitFixtures: false,
+      },
+      dayShellUrl: 'https://r2.test/a.webp',
+      nightShellUrl: 'https://r2.test/b.webp',
+      dayItemsUrl: 'https://r2.test/c.webp',
+      nightItemsUrl: 'https://r2.test/d.webp',
+      totalBytes: 1,
+      createdAt: '2026-12-14T00:00:00.000Z',
+    };
+    const handle = createBakeBinding(bake, { dayShell: tex, nightShell: tex, dayItems: tex, nightItems: tex }, 'day');
+    expect(handle.sync(scene)).toBe(1);
+    expect(floorMat.lightMap).toBe(tex);
+    expect(cabMat.lightMap).toBeNull();
+    handle.restore();
   });
 });

@@ -197,6 +197,8 @@ export const BAKE_K_MAX = 50;
 /** Same guards as the render path (`render/exposure.ts`): log delta and the black level of a scene with no light. */
 export const BAKE_LOG_DELTA = 1e-4;
 export const BAKE_BLACK_LEVEL = 1e-6;
+/** Texels darker than this share of the weighted mean luminance count as occluded and stay out of the exposure key. */
+export const BAKE_OCCLUDED_SHARE = 0.01;
 
 const luminance = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
@@ -292,9 +294,13 @@ export interface BakeExposure {
 
 /**
  * The display exposure of one time of day: `E_key` = area-weighted log-average luminance over the texels whose `weight` is
- * > 0 (room-facing shell texels, weight = 1 / tpm² of the chart), then `k = D / E_key` with `D` the displayed key (day:
- * full adaptation to `BAKE_DISPLAY_TARGET`; night: partial, see `NIGHT_ADAPTATION`). A black scene keeps `k = 1`.
- * `weight` omitted = every valid texel counts with weight 1.
+ * > 0 (room-facing shell texels, weight = the chart's world area / its valid texels), then `k = D / E_key` with `D` the
+ * displayed key (day: full adaptation to `BAKE_DISPLAY_TARGET`; night: partial, see `NIGHT_ADAPTATION`). A black scene
+ * keeps `k = 1`. `weight` omitted = every valid texel counts with weight 1.
+ *
+ * Occluded texels (floor under flush furniture, wall behind a wardrobe, shell inside intersecting geometry) are valid and
+ * room-facing but receive ~0 lux; in a log-average a few of them would halve the key and blow the room out. Texels below
+ * `BAKE_OCCLUDED_SHARE` of the weighted mean luminance are therefore left out of the key (review S7-06 #1).
  */
 export function computeBakeExposure(
   recovered: Pick<RecoveredIrradiance, 'irr' | 'valid'>,
@@ -302,14 +308,29 @@ export function computeBakeExposure(
   weight?: Float32Array,
 ): BakeExposure {
   const { irr, valid } = recovered;
+  const lum = (i: number): number => {
+    const y = luminance(irr[i * 3]!, irr[i * 3 + 1]!, irr[i * 3 + 2]!);
+    return Number.isFinite(y) && y > 0 ? y : 0;
+  };
+  let msum = 0;
+  let mw = 0;
+  for (let i = 0; i < valid.length; i++) {
+    if (!valid[i]) continue;
+    const w = weight ? weight[i]! : 1;
+    if (!(w > 0)) continue;
+    msum += w * lum(i);
+    mw += w;
+  }
+  const floor = mw > 0 ? (BAKE_OCCLUDED_SHARE * msum) / mw : 0;
   let sum = 0;
   let wsum = 0;
   for (let i = 0; i < valid.length; i++) {
     if (!valid[i]) continue;
     const w = weight ? weight[i]! : 1;
     if (!(w > 0)) continue;
-    const y = luminance(irr[i * 3]!, irr[i * 3 + 1]!, irr[i * 3 + 2]!);
-    sum += w * Math.log(BAKE_LOG_DELTA + (Number.isFinite(y) && y > 0 ? y : 0));
+    const y = lum(i);
+    if (y < floor) continue;
+    sum += w * Math.log(BAKE_LOG_DELTA + y);
     wsum += w;
   }
   const key = wsum > 0 ? Math.max(0, Math.exp(sum / wsum) - BAKE_LOG_DELTA) : 0;

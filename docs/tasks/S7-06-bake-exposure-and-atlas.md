@@ -281,3 +281,25 @@ Independent architect review of this spec. Accepted findings override the sectio
 - **e2e.** Existing Playwright fixtures are v1 manifests and exercise the legacy path unchanged; v2 binding is covered by
   `applyBakedLightmaps.test.ts` (planar floor, unwrapped item, captured object, vertex-count guard, intensity = H).
 
+
+## 9. Implementation review (2026-12-14) — decisions
+
+Two independent reviewers (engine/exposure/API; web/three integration). No blockers.
+
+- **Accepted, fixed:**
+  - Exposure key: texels below 1 % of the weighted mean luminance (occluded floor under furniture, wall behind a wardrobe)
+    are left out of the log-average (`BAKE_OCCLUDED_SHARE`); test with 5 % zero texels.
+  - `analyzeLightmapSurface`: also requires every vertex on one plane (stacked parallel layers are not planar).
+  - Manifest v2 records `uvAlgo` (`LIGHTMAP_UV_ALGO = 1`); the binder skips `charts` / `mesh` receivers of another version.
+  - Unwrapper: non-manifold edges (> 2 faces) are chart boundaries (no O(k²) fans); `MAX_UNWRAP_TRIANGLES` 200 k → 100 k.
+  - RoomShell: floor-band top (the threshold strip inside door openings) and roof band (visible through ceiling-height
+    openings) are no longer `hidden`.
+  - v2 receiver keys count every drawable mesh, so a lit lamp's shade/glow (an emitter only in the bake clone) no longer
+    shifts its siblings' charts (pre-existing S7-05 flaw; v1 keeps the old counting); test added.
+  - WebP probe moved before any scene is built.
+  - Tests: every wall texel checked (not one); stale doc comments fixed.
+- **Noted, not changed:** shoulder on luminance only (saturated LEDs clip a channel, per spec); `ALBEDO_RECOVERY_FLOOR`
+  under-recovers very dark materials (pre-existing); authored uv1 (`mesh`, 06d) read from a bound geometry is normalised
+  from the binder's remap (same result, not byte-identical; revisit with 06d); a material shared with a mesh that has no
+  chart samples texel (0,0) (pre-existing); v1 lightmaps also lose mipmaps (harmless); no end-to-end baker→binder uv1
+  test through `runClientBake` (parity is by construction and unit-tested).

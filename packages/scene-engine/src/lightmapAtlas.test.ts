@@ -111,6 +111,12 @@ describe('S7-03 lightmapAtlas (shared UV2 planner)', () => {
     expect(empty.width).toBe(256);
   });
 
+  it('S7-06b analyzeLightmapSurface: stacked parallel layers in one mesh are not planar (they would share texels)', () => {
+    const quad = (y: number) => [0, y, 0, 1, y, 1, 1, y, 0, 0, y, 0, 0, y, 1, 1, y, 1];
+    expect(analyzeLightmapSurface(new Float32Array(quad(0))).planar).toBe(true);
+    expect(analyzeLightmapSurface(new Float32Array([...quad(0), ...quad(0.3)])).planar).toBe(false);
+  });
+
   it('S7-06b analyzeLightmapSurface: a wall quad is planar with world-up V axis and true extents; a box is not', () => {
     // Wall in the XY plane facing +Z, 4 m long, 2.7 m high (two triangles, non-indexed).
     const wall = new Float32Array([0, 0, 0, 4, 0, 0, 4, 2.7, 0, 0, 0, 0, 4, 2.7, 0, 0, 2.7, 0]);

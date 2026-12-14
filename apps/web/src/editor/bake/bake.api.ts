@@ -51,6 +51,8 @@ export interface BakeManifestV1 {
 export interface BakeManifestV2 {
   version: 2;
   encoding: { headroom: number; knee: number };
+  /** `LIGHTMAP_UV_ALGO` of the unwrapper that made the bake; `charts` / `mesh` receivers bind only when it matches. */
+  uvAlgo: number;
   day: { displayExposure: number; keyIrradiance: number };
   night: { displayExposure: number; keyIrradiance: number };
   shellCharts: LightmapChart[];

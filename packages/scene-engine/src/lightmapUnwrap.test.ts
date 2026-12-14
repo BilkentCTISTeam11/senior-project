@@ -199,4 +199,18 @@ describe('S7-06c unwrapLightmapCharts', () => {
     expect(res.fallback).toBe(false);
     expect(ms).toBeLessThan(200);
   });
+
+  it('a non-manifold edge shared by 20 000 faces is a chart boundary and stays fast (no O(k²))', () => {
+    const k = 20_000;
+    const pos = new Float32Array(k * 9);
+    for (let i = 0; i < k; i++) {
+      const a = (i / k) * Math.PI;
+      pos.set([0, 0, 0, 0, 1, 0, Math.cos(a), 0.5, Math.sin(a)], i * 9);
+    }
+    const t0 = performance.now();
+    const res = unwrapLightmapCharts(pos, RECT);
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(res.uv1.every(Number.isFinite)).toBe(true);
+  });
 });
+
