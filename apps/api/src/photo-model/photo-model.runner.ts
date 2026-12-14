@@ -294,6 +294,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       pauseDetailedStarts: (ms) => this.pause.pauseDetailedStarts(ms),
       // A hand-built test config has no `ai`: the default TTL (120 s).
       aiLeaseTtlSeconds: () => this.config.ai?.leaseTtlSeconds ?? 120,
+      finishGlb: (input) => this.builder.finish(input, this.abort.signal),
     });
     return this.agentLoop;
   }

@@ -1,0 +1,280 @@
+/**
+ * OC-17 part A4 (spec §7): what FINISH does to the chosen build's GLB before it becomes the version's `build.glb`.
+ *
+ *  1. Clearcoat by the F0 rule (`final_render.py:19-24`): a material with roughness ≤ 0.12 gets `KHR_materials_clearcoat`
+ *     (factor 1, coat roughness 0.03) and its own roughness becomes max(r, 0.15).
+ *  2. Photo swatches (`swatch-tile.ts`): for each accepted swatch the material's base colour texture is the seamless tile
+ *     (JPEG), the colour factor white, and every primitive of the material gets box-projected UVs in world millimetres,
+ *     one repeat per the tile's real size. A refused swatch leaves the flat colour; the report says why.
+ *  3. The size cap: over `maxBytes` the textures are made again at half their edge, then dropped (clearcoat stays).
+ *
+ * Pure (no storage, no database), deterministic, and run in its own thread (`finish-thread.ts`, D1). Neither extension is
+ * marked required: a viewer without them shows the flat material. A GLB that needs nothing comes back as the same bytes.
+ */
+import { Accessor, Document, NodeIO, Primitive, TextureInfo, type Material, type mat4 } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
+import sharp from 'sharp';
+import { linearToSrgb255, swatchTexture, SWATCH_MAX_EDGE, type SwatchRegion } from './swatch-tile';
+
+/** The F0 rule. */
+export const CLEARCOAT_MAX_ROUGHNESS = 0.12;
+export const CLEARCOAT_FACTOR = 1;
+export const CLEARCOAT_ROUGHNESS = 0.03;
+export const CLEARCOAT_BASE_MIN_ROUGHNESS = 0.15;
+/** The edges a texture is tried at before it is dropped for the size cap. */
+const TEXTURE_EDGES = [SWATCH_MAX_EDGE, SWATCH_MAX_EDGE / 2] as const;
+
+export interface AgentFinishSwatchInput {
+  material: string;
+  /** The stored set photo the swatch names (as `zoom` reads it), or null when it could not be read. */
+  photo: Uint8Array | null;
+  region: SwatchRegion;
+  widthMm: number;
+}
+export interface AgentFinishInput {
+  glb: Uint8Array;
+  swatches: AgentFinishSwatchInput[];
+  maxBytes: number;
+}
+export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE';
+/** Closed keys; numbers only, nothing of the photo itself. */
+export interface AgentFinishSwatchReport {
+  material: string;
+  code: AgentFinishSwatchCode;
+  deltaE: number | null;
+  glare: number | null;
+  reflection: number | null;
+  edge: number | null;
+  repeatMm: [number, number] | null;
+  textureBytes: number | null;
+  primitives: number;
+}
+export interface AgentFinishReport {
+  clearcoat: string[];
+  swatches: AgentFinishSwatchReport[];
+  /** The texture edge the GLB was written with; null without a texture. */
+  textureEdge: number | null;
+  /** False: the GLB is the build's own bytes. */
+  changed: boolean;
+  /** Set when the GLB could not be finished at all (it is then the build's own bytes). A closed code. */
+  error: AgentFinishError | null;
+}
+/**
+ * Why a finish kept the build's own bytes: `GLB_UNREADABLE` (gltf-transform could not read or write it), `GLB_TOO_LARGE`
+ * (over the cap even without textures), `TIMEOUT`, `MEMORY`, `INPUT`, `FAILED` (the thread; any other fault).
+ */
+export type AgentFinishError = 'GLB_UNREADABLE' | 'GLB_TOO_LARGE' | 'TIMEOUT' | 'MEMORY' | 'INPUT' | 'FAILED';
+export interface AgentFinishOutput { glb: Uint8Array; report: AgentFinishReport }
+
+/** glTF sampler values (WebGL enums); `TextureInfo`'s static records are typed loosely. */
+const GL_REPEAT = 10497 as Parameters<TextureInfo['setWrapS']>[0];
+const GL_LINEAR = 9729 as NonNullable<Parameters<TextureInfo['setMagFilter']>[0]>;
+const GL_LINEAR_MIPMAP_LINEAR = 9987 as NonNullable<Parameters<TextureInfo['setMinFilter']>[0]>;
+const VEC2 = 'VEC2' as Parameters<Accessor['setType']>[0];
+const SCALAR = 'SCALAR' as Parameters<Accessor['setType']>[0];
+
+const io = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSIONS);
+const nameOf = (material: Material, index: number): string => material.getName() || `material${index}`;
+
+interface Accepted { material: string; jpeg: Buffer; width: number; height: number; repeatMm: [number, number]; report: AgentFinishSwatchReport }
+
+/** The finish of one build's GLB (see the file's comment). Never throws. */
+export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFinishOutput> {
+  const unchanged = (report: Partial<AgentFinishReport>): AgentFinishOutput => ({
+    glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report },
+  });
+  try {
+    const probe = await io().readBinary(input.glb);
+    const materials = probe.getRoot().listMaterials();
+    // Two materials of one name: the first is the one a swatch names (as `applySwatch` and `applyClearcoat` take it).
+    const byName = new Map<string, Material>();
+    materials.forEach((material, index) => { if (!byName.has(nameOf(material, index))) byName.set(nameOf(material, index), material); });
+    const glossy = [...byName].filter(([, material]) => material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
+
+    // The swatches, in the agent's order: one per material, its colour held to the material's declared one.
+    const reports: AgentFinishSwatchReport[] = [];
+    const accepted: Accepted[] = [];
+    const blank = (material: string, code: AgentFinishSwatchCode): AgentFinishSwatchReport =>
+      ({ material, code, deltaE: null, glare: null, reflection: null, edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
+    for (const swatch of input.swatches) {
+      const material = byName.get(swatch.material);
+      if (!material) { reports.push(blank(swatch.material, 'SWATCH_NO_MATERIAL')); continue; }
+      if (reports.some((report) => report.material === swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_DUPLICATE')); continue; }
+      if (!swatch.photo) { reports.push(blank(swatch.material, 'SWATCH_UNREADABLE')); continue; }
+      const texture = await swatchTexture(swatch.photo, swatch.region, swatch.widthMm, linearToSrgb255(material.getBaseColorFactor()));
+      const report: AgentFinishSwatchReport = {
+        ...blank(swatch.material, texture.ok ? 'APPLIED' : texture.code), deltaE: texture.deltaE, glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null,
+      };
+      reports.push(report);
+      if (texture.ok) accepted.push({ material: swatch.material, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report });
+    }
+    if (glossy.length === 0 && accepted.length === 0) return unchanged({ swatches: reports });
+
+    for (const edge of [...TEXTURE_EDGES, null]) {
+      const used = edge === null ? [] : accepted;
+      const textures = await Promise.all(used.map(async (swatch) => (Math.max(swatch.width, swatch.height) <= edge!
+        ? { ...swatch, edge: Math.max(swatch.width, swatch.height) }
+        : { ...swatch, jpeg: await sharp(swatch.jpeg).resize({ width: edge!, height: edge!, fit: 'inside' }).jpeg({ quality: 85 }).toBuffer(), edge: edge! })));
+      const doc = await io().readBinary(input.glb);
+      applyClearcoat(doc, new Set(glossy));
+      for (const swatch of textures) {
+        swatch.report.primitives = applySwatch(doc, swatch.material, swatch.jpeg, swatch.repeatMm);
+        swatch.report.edge = swatch.edge;
+        swatch.report.repeatMm = swatch.repeatMm;
+        swatch.report.textureBytes = swatch.jpeg.byteLength;
+      }
+      const glb = await io().writeBinary(doc);
+      // Without textures and still over the cap (never with the real cap, which the build is held to): the build's own bytes.
+      if (edge === null && glb.byteLength > input.maxBytes) {
+        for (const swatch of accepted) Object.assign(swatch.report, { code: 'SWATCH_TOO_LARGE', edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
+        return unchanged({ swatches: reports, error: 'GLB_TOO_LARGE' });
+      }
+      if (glb.byteLength <= input.maxBytes || edge === null) {
+        if (edge === null) for (const swatch of accepted) Object.assign(swatch.report, { code: 'SWATCH_TOO_LARGE', edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
+        if (edge === null && glossy.length === 0) return unchanged({ swatches: reports });
+        return { glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null } };
+      }
+    }
+    return unchanged({ swatches: reports, error: 'FAILED' });
+  } catch {
+    return unchanged({ error: 'GLB_UNREADABLE' });
+  }
+}
+
+/** The F0 clearcoat on the named materials. */
+export function applyClearcoat(doc: Document, names: ReadonlySet<string>): void {
+  if (names.size === 0) return;
+  const extension = doc.createExtension(KHRMaterialsClearcoat);
+  const seen = new Set<string>();
+  doc.getRoot().listMaterials().forEach((material, index) => {
+    const name = nameOf(material, index);
+    // The first material of a name only, as a swatch names it.
+    if (seen.has(name)) return;
+    seen.add(name);
+    if (!names.has(name)) return;
+    material.setExtension('KHR_materials_clearcoat', extension.createClearcoat().setClearcoatFactor(CLEARCOAT_FACTOR).setClearcoatRoughnessFactor(CLEARCOAT_ROUGHNESS));
+    material.setRoughnessFactor(Math.max(material.getRoughnessFactor(), CLEARCOAT_BASE_MIN_ROUGHNESS));
+  });
+}
+
+/** The texture on the material, its colour white, and box UVs on every triangle primitive that uses it. Returns how many primitives got UVs. */
+export function applySwatch(doc: Document, name: string, jpeg: Uint8Array, repeatMm: readonly [number, number]): number {
+  const root = doc.getRoot();
+  const index = root.listMaterials().findIndex((material, i) => nameOf(material, i) === name);
+  const material = root.listMaterials()[index];
+  if (!material) return 0;
+  const texture = doc.createTexture(`${name}-swatch`).setImage(jpeg).setMimeType('image/jpeg');
+  material.setBaseColorTexture(texture);
+  material.getBaseColorTextureInfo()!
+    .setTexCoord(0)
+    .setWrapS(GL_REPEAT).setWrapT(GL_REPEAT)
+    .setMagFilter(GL_LINEAR).setMinFilter(GL_LINEAR_MIPMAP_LINEAR);
+  const alpha = material.getBaseColorFactor()[3] ?? 1;
+  material.setBaseColorFactor([1, 1, 1, alpha]);
+  let count = 0;
+  // A mesh placed by several nodes takes the first node's placement (forma writes one node per mesh, without a transform).
+  const placed = new Map<object, mat4>();
+  for (const node of root.listNodes()) {
+    const mesh = node.getMesh();
+    if (mesh && !placed.has(mesh)) placed.set(mesh, node.getWorldMatrix());
+  }
+  for (const mesh of root.listMeshes()) {
+    for (const primitive of mesh.listPrimitives()) {
+      if (primitive.getMaterial() !== material) continue;
+      if (boxProjectUvs(doc, primitive, placed.get(mesh) ?? null, repeatMm)) count++;
+    }
+  }
+  return count;
+}
+
+/** The axis (0 x, 1 y, 2 z) a triangle faces most, by its geometric normal. */
+export function dominantAxis(a: readonly number[], b: readonly number[], c: readonly number[]): 0 | 1 | 2 {
+  const u = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
+  const v = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
+  const n = [Math.abs(u[1]! * v[2]! - u[2]! * v[1]!), Math.abs(u[2]! * v[0]! - u[0]! * v[2]!), Math.abs(u[0]! * v[1]! - u[1]! * v[0]!)];
+  return n[0]! >= n[1]! && n[0]! >= n[2]! ? 0 : n[1]! >= n[2]! ? 1 : 2;
+}
+
+/**
+ * Box UVs for one point in world millimetres on the face of `axis`: a top or bottom (y) takes x across and z down, a front or
+ * back (z) x across and height up, a side (x) z across and height up; one repeat is `repeatMm` (the tile's real size).
+ */
+export function boxUv(p: readonly number[], axis: 0 | 1 | 2, repeatMm: readonly [number, number]): [number, number] {
+  const [x, y, z] = p as [number, number, number];
+  if (axis === 1) return [x / repeatMm[0], z / repeatMm[1]];
+  if (axis === 2) return [x / repeatMm[0], -y / repeatMm[1]];
+  return [z / repeatMm[0], -y / repeatMm[1]];
+}
+
+const apply = (m: mat4 | null, x: number, y: number, z: number): [number, number, number] => (m
+  ? [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]
+  : [x, y, z]);
+
+/**
+ * Writes TEXCOORD_0 by box projection. A vertex whose triangles face different axes is split, one copy per axis (the
+ * vertex keyed by itself and its axis), so the vertex count grows only along the box's edges; every other attribute is
+ * copied. Only `@gltf-transform/core` accessors. False for a primitive that is not triangles or has morph targets.
+ */
+export function boxProjectUvs(doc: Document, primitive: Primitive, world: mat4 | null, repeatMm: readonly [number, number]): boolean {
+  if (primitive.getMode() !== Primitive.Mode.TRIANGLES || primitive.listTargets().length > 0) return false;
+  const position = primitive.getAttribute('POSITION');
+  if (!position) return false;
+  const count = position.getCount();
+  const indices = primitive.getIndices();
+  const indexArray = indices?.getArray() ?? null;
+  const order: number[] = [];
+  for (let i = 0; i < (indexArray ? indexArray.length : count); i++) order.push(indexArray ? Number(indexArray[i]) : i);
+  if (order.length % 3 !== 0) return false;
+  const p = position.getArray()!;
+  const mm = new Float64Array(count * 3);
+  for (let v = 0; v < count; v++) {
+    const w = apply(world, p[v * 3]!, p[v * 3 + 1]!, p[v * 3 + 2]!);
+    mm[v * 3] = w[0] * 1000; mm[v * 3 + 1] = w[1] * 1000; mm[v * 3 + 2] = w[2] * 1000;
+  }
+  const at = (v: number): number[] => [mm[v * 3]!, mm[v * 3 + 1]!, mm[v * 3 + 2]!];
+  const keyed = new Map<number, number>();
+  const from: number[] = [];
+  const axes: (0 | 1 | 2)[] = [];
+  const next = new Uint32Array(order.length);
+  for (let t = 0; t < order.length; t += 3) {
+    const axis = dominantAxis(at(order[t]!), at(order[t + 1]!), at(order[t + 2]!));
+    for (let k = 0; k < 3; k++) {
+      const v = order[t + k]!;
+      const key = v * 3 + axis;
+      let to = keyed.get(key);
+      if (to === undefined) {
+        to = from.length;
+        keyed.set(key, to);
+        from.push(v);
+        axes.push(axis);
+      }
+      next[t + k] = to;
+    }
+  }
+  const buffer = position.getBuffer() ?? doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
+  const old = new Set<Accessor>();
+  for (const semantic of primitive.listSemantics()) {
+    if (semantic === 'TEXCOORD_0') continue;
+    const source = primitive.getAttribute(semantic)!;
+    const size = source.getElementSize();
+    const array = source.getArray()!;
+    const Ctor = array.constructor as new (length: number) => typeof array;
+    const copy = new Ctor(from.length * size);
+    for (let i = 0; i < from.length; i++) for (let c = 0; c < size; c++) copy[i * size + c] = array[from[i]! * size + c]!;
+    primitive.setAttribute(semantic, doc.createAccessor(source.getName()).setType(source.getType()).setArray(copy).setNormalized(source.getNormalized()).setBuffer(buffer));
+    old.add(source);
+  }
+  const uv = new Float32Array(from.length * 2);
+  for (let i = 0; i < from.length; i++) {
+    const [u, v] = boxUv(at(from[i]!), axes[i]!, repeatMm);
+    uv[i * 2] = u; uv[i * 2 + 1] = v;
+  }
+  const previousUv = primitive.getAttribute('TEXCOORD_0');
+  if (previousUv) old.add(previousUv);
+  primitive.setAttribute('TEXCOORD_0', doc.createAccessor('TEXCOORD_0').setType(VEC2).setArray(uv).setBuffer(buffer));
+  if (indices) old.add(indices);
+  primitive.setIndices(doc.createAccessor().setType(SCALAR).setArray(from.length > 65_535 ? next : Uint16Array.from(next)).setBuffer(buffer));
+  // An accessor no other primitive uses is dropped, so the file does not carry both copies.
+  for (const accessor of old) if (accessor.listParents().every((parent) => parent === doc.getRoot())) accessor.dispose();
+  return true;
+}

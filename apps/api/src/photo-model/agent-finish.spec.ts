@@ -1,0 +1,303 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { transformFileSync } from '@swc/core';
+import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
+import sharp from 'sharp';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { pngOf, woodImage } from './__fixtures__/swatch-fixtures';
+import { boxUv, dominantAxis, finishAgentGlb, type AgentFinishInput } from './agent-finish';
+import { runAgentFinish } from './photo-model-builder';
+
+const io = () => new NodeIO().registerExtensions(ALL_EXTENSIONS);
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+/** sRGB 0-255 to a linear glTF factor. */
+const lin = (v: number) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+const WALNUT: [number, number, number, number] = [lin(125), lin(82), lin(52), 1];
+
+/** A welded box (8 vertices, 12 triangles) per part, centred on x/z and on the floor, metres; materials by name with factors. */
+async function boxGlb(parts: { name: string; material: string; colour?: number[]; roughness?: number; size?: [number, number, number] }[]): Promise<Uint8Array> {
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const scene = doc.createScene();
+  const materials = new Map<string, ReturnType<Document['createMaterial']>>();
+  for (const part of parts) {
+    let material = materials.get(part.material);
+    if (!material) {
+      material = doc.createMaterial(part.material).setBaseColorFactor((part.colour ?? [0.5, 0.5, 0.5, 1]) as [number, number, number, number]).setRoughnessFactor(part.roughness ?? 0.6).setMetallicFactor(0);
+      materials.set(part.material, material);
+    }
+    const [w, h, d] = part.size ?? [0.8, 0.5, 0.3];
+    const p = new Float32Array([
+      -w / 2, 0, -d / 2, w / 2, 0, -d / 2, w / 2, h, -d / 2, -w / 2, h, -d / 2,
+      -w / 2, 0, d / 2, w / 2, 0, d / 2, w / 2, h, d / 2, -w / 2, h, d / 2,
+    ]);
+    const n = new Float32Array(24);
+    for (let v = 0; v < 8; v++) {
+      const len = Math.hypot(p[v * 3]!, p[v * 3 + 1]! - h / 2, p[v * 3 + 2]!);
+      n[v * 3] = p[v * 3]! / len; n[v * 3 + 1] = (p[v * 3 + 1]! - h / 2) / len; n[v * 3 + 2] = p[v * 3 + 2]! / len;
+    }
+    const idx = new Uint16Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]);
+    const prim = doc.createPrimitive()
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(p).setBuffer(buffer))
+      .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(n).setBuffer(buffer))
+      .setIndices(doc.createAccessor().setType('SCALAR').setArray(idx).setBuffer(buffer))
+      .setMaterial(material);
+    scene.addChild(doc.createNode(part.name).setMesh(doc.createMesh(part.name).addPrimitive(prim)));
+  }
+  return io().writeBinary(doc);
+}
+
+/** A flat grid of `side`² quads (2·side² triangles) facing up, 1 m square, material walnut. */
+async function gridGlb(side: number, roughness = 0.6): Promise<Uint8Array> {
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const count = (side + 1) ** 2;
+  const p = new Float32Array(count * 3);
+  for (let j = 0; j <= side; j++) for (let i = 0; i <= side; i++) p.set([i / side - 0.5, 0.4, j / side - 0.5], (j * (side + 1) + i) * 3);
+  const idx = (count > 65_535 ? new Uint32Array(side * side * 6) : new Uint16Array(side * side * 6));
+  let k = 0;
+  for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+    const a = j * (side + 1) + i;
+    idx.set([a, a + side + 1, a + 1, a + 1, a + side + 1, a + side + 2], k);
+    k += 6;
+  }
+  const material = doc.createMaterial('walnut').setBaseColorFactor(WALNUT).setRoughnessFactor(roughness);
+  const prim = doc.createPrimitive().setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(p).setBuffer(buffer))
+    .setIndices(doc.createAccessor().setType('SCALAR').setArray(idx).setBuffer(buffer)).setMaterial(material);
+  doc.createScene().addChild(doc.createNode('top').setMesh(doc.createMesh('top').addPrimitive(prim)));
+  return io().writeBinary(doc);
+}
+
+const primitivesOf = async (glb: Uint8Array) => {
+  const doc = await io().readBinary(glb);
+  const byMaterial = (name: string): Primitive[] => doc.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives()).filter((prim) => prim.getMaterial()?.getName() === name);
+  return { doc, byMaterial };
+};
+
+let woodPhoto: Buffer;
+let shinyPhoto: Buffer;
+let bluePhoto: Buffer;
+beforeAll(async () => {
+  woodPhoto = await pngOf(woodImage(900, 600));
+  shinyPhoto = await pngOf(woodImage(400, 400, { base: [70, 42, 25], streak: [190, 188, 185], streakShare: 0.2 }));
+  bluePhoto = await pngOf(woodImage(400, 400, { base: [60, 80, 150] }));
+});
+const walnutSwatch = (photo: Uint8Array | null = woodPhoto) => ({ material: 'walnut', photo, region: { x0: 50, y0: 50, x1: 850, y1: 550 }, widthMm: 400 });
+
+describe('OC-17 A4: finishAgentGlb', () => {
+  it('a GLB with nothing to do comes back as the same bytes', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20 });
+    expect(out.glb).toBe(glb);
+    expect(out.report).toEqual({ clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null });
+  });
+
+  it('clearcoat by the F0 rule on a material of roughness ≤ 0.12, never marked required; a matte one is untouched', async () => {
+    const glb = await boxGlb([
+      { name: 'top', material: 'lacquer', colour: [0.05, 0.03, 0.02, 1], roughness: 0.08 },
+      { name: 'edge', material: 'edgeGloss', roughness: 0.12 },
+      { name: 'legs', material: 'steel', roughness: 0.4 },
+    ]);
+    const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20 });
+    expect(out.report).toMatchObject({ clearcoat: ['lacquer', 'edgeGloss'], changed: true, error: null });
+    const { doc } = await primitivesOf(out.glb);
+    const byName = new Map(doc.getRoot().listMaterials().map((material) => [material.getName(), material]));
+    const coat = byName.get('lacquer')!.getExtension<Clearcoat>('KHR_materials_clearcoat')!;
+    expect(coat.getClearcoatFactor()).toBe(1);
+    expect(coat.getClearcoatRoughnessFactor()).toBeCloseTo(0.03, 6);
+    expect(byName.get('lacquer')!.getRoughnessFactor()).toBeCloseTo(0.15, 6);
+    expect(byName.get('steel')!.getExtension('KHR_materials_clearcoat')).toBeNull();
+    expect(byName.get('steel')!.getRoughnessFactor()).toBeCloseTo(0.4, 6);
+    const json = JSON.parse(Buffer.from(out.glb.subarray(20, 20 + Buffer.from(out.glb).readUInt32LE(12))).toString('utf8'));
+    expect(json.extensionsUsed).toContain('KHR_materials_clearcoat');
+    expect(json.extensionsRequired ?? []).toEqual([]);
+  });
+
+  it('a swatch: JPEG base colour texture, colour factor white, box UVs on its primitives only, split only along the box edges, one repeat per the tile\'s real size', async () => {
+    const glb = await boxGlb([
+      { name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 },
+      { name: 'legs', material: 'steel', roughness: 0.4, size: [0.05, 0.4, 0.05] },
+    ]);
+    const out = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    expect(out.report.error).toBeNull();
+    const [swatch] = out.report.swatches;
+    expect(swatch).toMatchObject({ material: 'walnut', code: 'APPLIED', primitives: 1 });
+    expect(swatch!.deltaE!).toBeLessThan(10);
+    expect(out.report.textureEdge).toBeLessThanOrEqual(1024);
+    const { doc, byMaterial } = await primitivesOf(out.glb);
+    const walnut = doc.getRoot().listMaterials().find((material) => material.getName() === 'walnut')!;
+    expect(walnut.getBaseColorFactor()).toEqual([1, 1, 1, 1]);
+    const texture = walnut.getBaseColorTexture()!;
+    expect(texture.getMimeType()).toBe('image/jpeg');
+    expect(walnut.getBaseColorTextureInfo()!.getWrapS()).toBe(10497);
+    expect((await sharp(Buffer.from(texture.getImage()!)).metadata()).format).toBe('jpeg');
+    const [top] = byMaterial('walnut');
+    const [legs] = byMaterial('steel');
+    expect(legs!.getAttribute('TEXCOORD_0')).toBeNull();
+    expect(legs!.getAttribute('POSITION')!.getCount()).toBe(8);
+    // Each corner of a box touches three axes: 8 corners become 24 vertices, no more (not 36 as an un-indexed box).
+    expect(top!.getAttribute('POSITION')!.getCount()).toBe(24);
+    expect(top!.getAttribute('NORMAL')!.getCount()).toBe(24);
+    const uv = top!.getAttribute('TEXCOORD_0')!;
+    expect(uv.getCount()).toBe(24);
+    // On the top face (y = 0.5 m) u runs along x: the 800 mm width is 800 / repeat repeats.
+    const pos = top!.getAttribute('POSITION')!;
+    const topFace: number[][] = [];
+    const indices = top!.getIndices()!.getArray()!;
+    for (let t = 0; t < indices.length; t += 3) {
+      const corners = [0, 1, 2].map((k) => indices[t + k]!);
+      if (corners.every((v) => Math.abs(pos.getElement(v, [0, 0, 0])[1]! - 0.5) < 1e-6)) for (const v of corners) topFace.push(uv.getElement(v, [0, 0]));
+    }
+    expect(topFace.length).toBe(6);
+    const us = topFace.map((value) => value[0]!);
+    const vs = topFace.map((value) => value[1]!);
+    expect(Math.max(...us) - Math.min(...us)).toBeCloseTo(800 / swatch!.repeatMm![0], 3);
+    expect(Math.max(...vs) - Math.min(...vs)).toBeCloseTo(300 / swatch!.repeatMm![1], 3);
+    // Every index is inside the new attributes.
+    expect(Math.max(...indices)).toBeLessThan(24);
+  });
+
+  it('box UVs: the axis is the geometric normal\'s largest component, and one repeat is repeatMm', () => {
+    expect(dominantAxis([0, 0, 0], [1, 0, 0], [0, 0, 1])).toBe(1);
+    expect(dominantAxis([0, 0, 0], [1, 0, 0], [0, 1, 0])).toBe(2);
+    expect(dominantAxis([0, 0, 0], [0, 1, 0], [0, 0, 1])).toBe(0);
+    expect(boxUv([500, 250, 100], 1, [250, 100])).toEqual([2, 1]);
+    expect(boxUv([500, 250, 100], 2, [250, 125])).toEqual([2, -2]);
+    expect(boxUv([500, 250, 100], 0, [50, 125])).toEqual([2, -2]);
+  });
+
+  it('the guards: a blue swatch for a cream material and a reflective patch keep the flat colour, recorded; the GLB is unchanged', async () => {
+    const glb = await boxGlb([{ name: 'seat', material: 'cream', colour: [lin(236), lin(226), lin(204), 1], roughness: 0.8 }, { name: 'top', material: 'walnut', colour: [lin(70), lin(42), lin(25), 1] }]);
+    const out = await finishAgentGlb({
+      glb, maxBytes: 6 << 20,
+      swatches: [
+        { material: 'cream', photo: bluePhoto, region: { x0: 0, y0: 0, x1: 400, y1: 400 }, widthMm: 200 },
+        { material: 'walnut', photo: shinyPhoto, region: { x0: 0, y0: 0, x1: 400, y1: 400 }, widthMm: 200 },
+      ],
+    });
+    expect(out.report.swatches.map((swatch) => swatch.code)).toEqual(['SWATCH_COLOUR', 'SWATCH_GLARE']);
+    expect(out.report.swatches[0]!.deltaE!).toBeGreaterThan(20);
+    expect(out.report.swatches[1]!.reflection!).toBeGreaterThan(0.08);
+    expect(out.glb).toBe(glb);
+    expect(out.report.changed).toBe(false);
+  });
+
+  it('a material the GLB lacks, a second swatch of one material and an unreadable photo are recorded and skipped', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT }]);
+    const out = await finishAgentGlb({ glb, maxBytes: 6 << 20, swatches: [{ ...walnutSwatch(), material: 'oak' }, walnutSwatch(null), walnutSwatch()] });
+    expect(out.report.swatches.map((swatch) => swatch.code)).toEqual(['SWATCH_NO_MATERIAL', 'SWATCH_UNREADABLE', 'SWATCH_DUPLICATE']);
+    expect(out.glb).toBe(glb);
+  });
+
+  it('the same input gives the same bytes (FINISH may run again after a lost lease)', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.1 }]);
+    const input: AgentFinishInput = { glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 };
+    const [a, b] = [await finishAgentGlb(input), await finishAgentGlb(input)];
+    expect(a.report.changed).toBe(true);
+    expect(sha(a.glb)).toBe(sha(b.glb));
+  });
+
+  it('the size cap: over it the texture is made at 512 px, and dropped when that is over too (clearcoat stays); a 50k-triangle top fits', async () => {
+    const glb = await gridGlb(158); // 49 928 triangles
+    const noisy = await pngOf(woodImage(1400, 1400, { seed: 3, amplitude: 1.6 }));
+    const swatch = { material: 'walnut', photo: noisy, region: { x0: 0, y0: 0, x1: 1400, y1: 1400 }, widthMm: 600 };
+    const full = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20 });
+    expect(full.report).toMatchObject({ textureEdge: 1024, changed: true });
+    expect(full.glb.byteLength).toBeLessThan(6 << 20);
+    const half = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: full.glb.byteLength - 1 });
+    expect(half.report.textureEdge).toBe(512);
+    expect(half.report.swatches[0]).toMatchObject({ code: 'APPLIED', edge: 512 });
+    expect(half.glb.byteLength).toBeLessThanOrEqual(full.glb.byteLength - 1);
+    // Without the texture the GLB is about the build's own size (its indices are 16-bit already): the texture is dropped.
+    const none = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: glb.byteLength + 2000 });
+    expect(none.report.swatches[0]).toMatchObject({ code: 'SWATCH_TOO_LARGE', textureBytes: null });
+    expect(none.glb).toBe(glb);
+    // A glossy top keeps its clearcoat when its texture is dropped.
+    const glossyGlb = await gridGlb(158, 0.1);
+    const glossy = await finishAgentGlb({ glb: glossyGlb, swatches: [swatch], maxBytes: glossyGlb.byteLength + 2000 });
+    expect(glossy.report).toMatchObject({ clearcoat: ['walnut'], textureEdge: null, changed: true, error: null, swatches: [{ code: 'SWATCH_TOO_LARGE' }] });
+    expect(glossy.glb.byteLength).toBeLessThanOrEqual(glossyGlb.byteLength + 2000);
+    const { doc } = await primitivesOf(glossy.glb);
+    expect(doc.getRoot().listTextures()).toHaveLength(0);
+    expect(doc.getRoot().listMaterials()[0]!.getExtension('KHR_materials_clearcoat')).not.toBeNull();
+    // Over the cap even without textures (never with the real cap, which the build is held to): the build's own bytes, never
+    // a larger file that FINISH would refuse as BUILD_TOO_LARGE.
+    const over = await finishAgentGlb({ glb: glossyGlb, swatches: [swatch], maxBytes: 1000 });
+    expect(over.glb).toBe(glossyGlb);
+    expect(over.report).toMatchObject({ changed: false, error: 'GLB_TOO_LARGE', swatches: [{ code: 'SWATCH_TOO_LARGE' }] });
+  });
+
+  it('a GLB that cannot be read comes back as it was, with the reason', async () => {
+    const glb = new Uint8Array(Buffer.from('glTF but not really'));
+    const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20 });
+    expect(out.glb).toBe(glb);
+    expect(out.report.error).toBe('GLB_UNREADABLE');
+  });
+
+  it('two materials of one name: the first is the one a swatch and the clearcoat take (one rule)', async () => {
+    const glb = await boxGlb([
+      { name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 },
+      { name: 'shelf', material: 'walnut-2', colour: WALNUT, roughness: 0.05 },
+    ]);
+    // Rename the second material to the first's name.
+    const doc = await io().readBinary(glb);
+    doc.getRoot().listMaterials()[1]!.setName('walnut');
+    const twin = await io().writeBinary(doc);
+    const out = await finishAgentGlb({ glb: twin, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    expect(out.report).toMatchObject({ clearcoat: [], swatches: [{ code: 'APPLIED', primitives: 1 }] });
+    const [first, second] = (await io().readBinary(out.glb)).getRoot().listMaterials();
+    expect(first!.getBaseColorTexture()).not.toBeNull();
+    expect(second!.getBaseColorTexture()).toBeNull();
+    expect(second!.getExtension('KHR_materials_clearcoat')).toBeNull();
+  });
+});
+
+describe('OC-17 A4: runAgentFinish (the thread)', () => {
+  // The real entry is TypeScript, which a thread loads through tsx; these stand-in entries test the thread's handling only.
+  const entry = (body: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'finish-thread-'));
+    const file = join(dir, 'entry.mjs');
+    writeFileSync(file, `import { parentPort } from 'node:worker_threads';\n${body}\n`);
+    return file;
+  };
+  const input = (): AgentFinishInput => ({ glb: new Uint8Array([1, 2, 3]), swatches: [{ material: 'm', photo: new Uint8Array([9]), region: { x0: 0, y0: 0, x1: 1, y1: 1 }, widthMm: 1 }], maxBytes: 10 });
+
+  it('hands over copies (the caller\'s bytes stay whole) and returns the answer', async () => {
+    const mine = input();
+    const out = await runAgentFinish(mine, { entry: entry(`parentPort.once('message', (m) => parentPort.postMessage({ ok: true, output: { glb: new Uint8Array([...m.glb, m.swatches[0].photo[0]]), report: { changed: true } } }));`) });
+    expect([...out.glb]).toEqual([1, 2, 3, 9]);
+    expect([...mine.glb]).toEqual([1, 2, 3]);
+    expect(mine.swatches[0]!.photo!.byteLength).toBe(1);
+  });
+
+  it('ends a thread that does not answer at its time limit (TIMEOUT)', async () => {
+    await expect(runAgentFinish(input(), { entry: entry('setInterval(() => {}, 1000);'), timeoutMs: 200 })).rejects.toMatchObject({ code: 'TIMEOUT' });
+  });
+
+  it('the real entry, compiled to JavaScript (swc, as the API is built), finishes a GLB in its thread: a dead thread fails here', async () => {
+    // Under node_modules so the compiled files find gltf-transform and sharp as the built API does.
+    const out = join(__dirname, '..', '..', 'node_modules', '.cache', `oc17-finish-thread-${process.pid}`);
+    mkdirSync(out, { recursive: true });
+    try {
+      for (const name of ['finish-thread', 'agent-finish', 'swatch-tile']) {
+        const { code } = transformFileSync(join(__dirname, `${name}.ts`), {
+          jsc: { parser: { syntax: 'typescript' }, target: 'es2022' }, module: { type: 'commonjs' }, swcrc: false,
+        });
+        writeFileSync(join(out, `${name}.js`), code);
+      }
+      const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.1 }]);
+      const done = await runAgentFinish({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 }, { entry: join(out, 'finish-thread.js'), timeoutMs: 20_000 });
+      expect(done.report).toMatchObject({ changed: true, error: null, clearcoat: ['walnut'], swatches: [{ code: 'APPLIED' }] });
+      const material = (await io().readBinary(done.glb)).getRoot().listMaterials()[0]!;
+      expect(material.getBaseColorTexture()).not.toBeNull();
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

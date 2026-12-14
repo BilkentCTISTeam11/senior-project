@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { Document, NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
 import { parsePhotoModelAgentKey, photoModelSculptOutputKey } from '@keyif/jobs/photo-model';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AiError } from '../ai/ai.errors';
@@ -733,6 +735,78 @@ describe('OC-17 part A2 review: the size the round was started with, and the rev
     expect(results).toHaveLength(13);
     expect(results[0]).toMatchObject({ is_error: true, content: [{ text: TEXT.unknownTool }] });
     expect(results.slice(1).every((block: Block) => block.is_error !== true && block.content[0].type === 'image')).toBe(true);
+  });
+});
+
+/** Part A4: a real GLB (buffers, not only bounds) of the test box: a walnut top the colour of photo 1, glossy steel legs. */
+async function realTableGlb(): Promise<Buffer> {
+  const lin = (v: number) => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const scene = doc.createScene();
+  const box = (name: string, material: ReturnType<Document['createMaterial']>, [x0, y0, z0]: number[], [x1, y1, z1]: number[]) => {
+    const p = new Float32Array([x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1].map(Number));
+    const idx = new Uint16Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]);
+    const prim = doc.createPrimitive().setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(p).setBuffer(buffer))
+      .setIndices(doc.createAccessor().setType('SCALAR').setArray(idx).setBuffer(buffer)).setMaterial(material);
+    scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
+  };
+  const walnut = doc.createMaterial('walnut').setBaseColorFactor([lin(0xb0), lin(0xa0), lin(0x90), 1]).setRoughnessFactor(0.5);
+  const steel = doc.createMaterial('steel').setBaseColorFactor([0.3, 0.3, 0.3, 1]).setRoughnessFactor(0.08).setMetallicFactor(1);
+  box('top', walnut, [-0.4, 0.45, -0.15], [0.4, 0.5, 0.15]);
+  box('legs', steel, [-0.35, 0, -0.1], [0.35, 0.45, 0.1]);
+  return Buffer.from(await new NodeIO().writeBinary(doc));
+}
+
+describe('OC-17 part A4: FINISH finishes the GLB (clearcoat, swatches) through the builder', () => {
+  it('the swatch is cut from the stored photo the plan names, refused by the colour guard here, and recorded in the build report; the version keeps the build\'s GLB', async () => {
+    const swatch = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]]);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    await t.build();
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.builder.finishes).toBe(1);
+    const [version] = t.store.versions;
+    // The test GLB's walnut has no colour of its own (white); photo 2 is #404040: far apart, so the flat colour stays.
+    expect(version!.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 2, widthMm: 120 }] });
+    expect(version!.input.buildReport.finish).toMatchObject({ changed: false, clearcoat: [], swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] });
+    expect((version!.input.buildReport.finish as { swatches: { deltaE: number }[] }).swatches[0]!.deltaE).toBeGreaterThan(20);
+    expect(Buffer.from(t.storage.builds.get(`${t.store.id}/1`)!).toString('latin1', 0, 4)).toBe('glTF');
+  });
+
+  it('the APPLIED path: the swatch\'s texture and box UVs and the glossy legs\' clearcoat are in the version\'s build.glb', async () => {
+    const swatch = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]]);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    await t.build({ glb: await realTableGlb() });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    const [version] = t.store.versions;
+    expect(version!.input.buildReport.finish).toMatchObject({ changed: true, error: null, clearcoat: ['steel'], swatches: [{ material: 'walnut', code: 'APPLIED', primitives: 1 }] });
+    const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).readBinary(t.storage.builds.get(`${t.store.id}/1`)!);
+    const byName = new Map(doc.getRoot().listMaterials().map((material) => [material.getName(), material]));
+    expect(byName.get('walnut')!.getBaseColorTexture()!.getMimeType()).toBe('image/jpeg');
+    expect(byName.get('walnut')!.getBaseColorFactor()).toEqual([1, 1, 1, 1]);
+    expect(byName.get('steel')!.getExtension<Clearcoat>('KHR_materials_clearcoat')!.getClearcoatFactor()).toBe(1);
+    const top = doc.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives()).find((prim) => prim.getMaterial()?.getName() === 'walnut')!;
+    expect(top.getAttribute('TEXCOORD_0')).not.toBeNull();
+    expect(version!.input.buildReport.bytes).toBe(t.storage.builds.get(`${t.store.id}/1`)!.byteLength);
+  });
+
+  it('a finish that fails keeps the build\'s own GLB and says why; the round still makes its version', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', FINISH)]]);
+    t.builder.finish = async () => { throw Object.assign(new Error('slow'), { code: 'TIMEOUT' }); };
+    await t.tick();
+    await t.build();
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.store.versions[0]!.input.buildReport.finish).toEqual({ clearcoat: [], swatches: [], textureEdge: null, changed: false, error: 'TIMEOUT' });
+    // Any other fault is the closed code FAILED, never the error's text.
+    const u = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', FINISH)]]);
+    u.builder.finish = async () => { throw new Error('some library text /tmp/x'); };
+    await u.tick();
+    await u.build();
+    await u.tick();
+    expect(u.store.versions[0]!.input.buildReport.finish).toMatchObject({ error: 'FAILED' });
+    expect(t.jobs.jobs).toHaveLength(1);
   });
 });
 

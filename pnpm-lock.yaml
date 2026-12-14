@@ -148,6 +148,12 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1129.0
         version: 3.1129.0
+      '@gltf-transform/core':
+        specifier: 4.5.0
+        version: 4.5.0
+      '@gltf-transform/extensions':
+        specifier: 4.5.0
+        version: 4.5.0
       '@keyif/catalog-manifest':
         specifier: workspace:*
         version: link:../../packages/catalog-manifest
@@ -260,9 +266,6 @@ importers:
         specifier: 4.6.1
         version: 4.6.1
     devDependencies:
-      '@gltf-transform/core':
-        specifier: 4.5.0
-        version: 4.5.0
       '@nestjs/cli':
         specifier: 12.0.0
         version: 12.0.0(@swc/cli@0.8.1(@swc/core@1.16.2)(chokidar@5.0.0)(supports-color@10.2.2))(@swc/core@1.16.2)(@types/node@22.20.2)(prettier@3.9.6)

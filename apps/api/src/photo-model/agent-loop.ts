@@ -53,6 +53,7 @@ import {
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, isAgentTierName, nearlyUsedBudget, reviewDifferences, tierFromClassifier,
   type AgentClassification, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
+import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport } from './agent-finish';
 import { AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, mm, REVIEWER_SYSTEM, REVIEWER_TOOLS, reviewerTaskText, reviewResultText, TEXT } from './agent-prompts';
 import { AGENT_OVERVIEW_EDGE, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
 import {
@@ -316,7 +317,13 @@ export interface AgentHost<C extends AgentClaim> {
   pauseDetailedStarts(ms: number): void;
   /** The plain AI lease's TTL in seconds (`AI_LEASE_TTL_SECONDS`): the classifier's call runs under it. */
   aiLeaseTtlSeconds(): number;
+  /** Part A4: the chosen build's GLB finished for its version (clearcoat, swatches, box UVs), in the builder's thread. */
+  finishGlb(input: AgentFinishInput): Promise<AgentFinishOutput>;
 }
+
+/** A finish thread's error code as the report's closed code (`AgentFinishError`); kept here so the loop never loads gltf-transform. */
+const FINISH_THREAD_ERRORS: ReadonlySet<string> = new Set<AgentFinishError>(['TIMEOUT', 'MEMORY', 'INPUT', 'FAILED']);
+const finishErrorOf = (code: unknown): AgentFinishError => (typeof code === 'string' && FINISH_THREAD_ERRORS.has(code) ? code as AgentFinishError : 'FAILED');
 
 const NO_WORKER = { tries: 0, done: false, failureCode: null, deadlinePassed: false } as const;
 /**
@@ -1017,8 +1024,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /**
    * FINISH: the chosen build's GLB as forma made it (the union applied), held to the loop's checks once more on the file
    * itself, written as the version's `build.glb` with its script and source beside it; the version; the existing render job.
-   * SEAM (part A4, spec §7): clearcoat by roughness, photo swatches with box UVs. `finishGlb` is where they go; today it
-   * returns the GLB unchanged, and `finish.swatches` are recorded in the draft but not applied.
+   * Part A4 (spec §7): before it is written the GLB gets clearcoat by roughness and the accepted photo swatches with box
+   * UVs (`finishGlb`, the builder's thread); the swatches are cut from the stored photos as `zoom` cuts them. A swatch the
+   * guards refuse keeps the flat colour, and a finish that fails keeps the build's own GLB: `buildReport.finish` says which.
    */
   private async finish(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
     const work = detailedWorkOf(run.work);
@@ -1040,7 +1048,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let script: string;
     try { script = new TextDecoder('utf-8', { fatal: true }).decode(scriptBytes); } catch { return this.host.fail(run, 'DRAFT_UNUSABLE'); }
 
-    const glb = finishGlb(read.glb!);
+    const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches);
+    if (!('glb' in finished)) return finished.outcome;
+    const { glb, report: finishReport } = finished;
     if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
     const n = 1 + Math.max(0, ...(await this.host.store.versionsOfRunUnscoped(run.id)).map((version) => version.n));
     // The set and the consent once more, and the lease, immediately before the files the API writes.
@@ -1070,7 +1080,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         triangles: facts.triangles, parts: facts.parts.length, bytes: glb.byteLength, sizeDeltasMm: geometry.deltas,
         calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
         classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,
-        notes: report.notes, photoPlan: work.photoPlan,
+        notes: report.notes, photoPlan: work.photoPlan, finish: finishReport,
       },
       checks: detailedCheckRows(facts, geometry.deltas!),
       frameShas: claim.set.frameShas,
@@ -1193,6 +1203,39 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   // ------------------------------------------------------------------------------------------------------------ helpers
+
+  /**
+   * Part A4: the chosen build's GLB through `host.finishGlb`. The swatches' photos are the stored set photos the plan names
+   * (as `zoom` reads them), read after the set and the consent are held once more. A finish that fails or times out keeps
+   * the build's own GLB (the version is still the passing build), with the reason in the report; a shutdown ends the step.
+   */
+  private async finishGlb(run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[]): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
+    let frames: Buffer[] = [];
+    if (swatches.length > 0) {
+      if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
+      const ended = await this.host.setStillHolds(run, claim);
+      if (ended) return { outcome: ended };
+      const read = await this.framesOf(run, claim);
+      if (!Array.isArray(read)) return { outcome: read };
+      frames = read;
+    }
+    const input: AgentFinishInput = {
+      glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES,
+      swatches: swatches.map((swatch) => ({
+        material: swatch.material, photo: frames[swatch.photo] ?? null, widthMm: swatch.widthMm,
+        region: { x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1 },
+      })),
+    };
+    try {
+      return await this.host.finishGlb(input);
+    } catch (error) {
+      const raw = (error as { code?: unknown } | null)?.code;
+      if (raw === 'ABORTED' || this.host.stopped()) return { outcome: await this.host.shutdown(run) };
+      const code = finishErrorOf(raw);
+      this.host.log.warn(`Photo model: the finish of run ${run.id} failed (${code}); its version keeps the build's own GLB.`);
+      return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code } };
+    }
+  }
 
   private async framesOf(run: ClaimedRun, claim: C): Promise<Buffer[] | PhotoModelRowOutcome> {
     if (claim.agent?.frames) return claim.agent.frames;
@@ -1323,10 +1366,3 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 }
 
-/**
- * SEAM (part A4, spec §7): the version's GLB from the chosen build's. A4 adds clearcoat for glossy materials and the photo
- * swatches with box-projected UVs here (in the builder thread). Part A2 ships the forma GLB as it is (spec §17 item 26).
- */
-export function finishGlb(glb: Uint8Array): Uint8Array {
-  return glb;
-}

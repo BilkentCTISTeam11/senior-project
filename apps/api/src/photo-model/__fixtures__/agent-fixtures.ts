@@ -86,7 +86,7 @@ export function testReport(job: Pick<PhotoModelSculptJob, 'build' | 'wait' | 'tr
  */
 export async function runSculptJob(
   t: { store: MemoryRunStore; storage: FakeStorage }, job: PhotoModelSculptJob,
-  outcome: { box?: TestBox } | { failed: 'PYTHON_FAILED' | 'EVAL_FAILED' | 'STRICT_FAILED' | 'TOO_SLOW'; message: string } | { unavailable: true } = {},
+  outcome: { box?: TestBox; glb?: Buffer } | { failed: 'PYTHON_FAILED' | 'EVAL_FAILED' | 'STRICT_FAILED' | 'TOO_SLOW'; message: string } | { unavailable: true } = {},
 ): Promise<boolean> {
   if ('unavailable' in outcome) return t.store.sculptResult({ waitMs: job.waitMs, tries: job.tries, failureCode: 'SCULPT_UNAVAILABLE' });
   const attempt = { build: job.build, wait: job.wait, tries: job.tries };
@@ -95,7 +95,8 @@ export async function runSculptJob(
   };
   put('script.forma', Buffer.from(`units("mm")\n# build ${job.build}\n`, 'utf8'));
   if (!('failed' in outcome)) {
-    const glb = testGlb(outcome.box);
+    // Part A4: a test may hand a real GLB (with buffers), so FINISH can texture it.
+    const glb = outcome.glb ?? testGlb(outcome.box);
     put('out.glb', glb);
     const png = await testRender('#808080', 16);
     for (const view of ['front', 'left', 'iso'] as const) put(`${view}.png`, png);

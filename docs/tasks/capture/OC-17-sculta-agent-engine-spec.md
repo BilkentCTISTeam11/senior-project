@@ -932,8 +932,9 @@ version, `apps/worker/package.json:35`).
    - **Glare guard:** if more than 8 % of the patch pixels have luminance > 0.92 and saturation < 0.08, skip the swatch and
      keep the `mat()` colour (admin note `SWATCH_GLARE`).
    - **To verify** on the F0 console top, which shows the diamond today.
-4. **UVs, box-projected** per triangle by the dominant normal axis, in world millimetres divided by `width_mm` of the patch
-   (one tile = the real patch width).
+4. **UVs, box-projected** per triangle by the dominant normal axis, in world millimetres divided by the **tile's** real size
+   (`width_mm` × tile px / patch px; the tile is the patch less the cross-fade band), so one repeat of the texture is one
+   tile on the product (A4 as built, §17 item 65).
    - Only the primitives of a swatched material get them.
    - The vertices are un-welded where a vertex's triangles pick different axes. That is done with `@gltf-transform/core`
      accessors only; `functions` is not needed.
@@ -1651,6 +1652,110 @@ owner's tier table of 2026-12-13 (measured on three products) supersedes §5.5's
       (`ai.client.capture.spec.ts`, "part A3"): accepted on Haiku with the schema and effort low, under the plain vendor lease,
       and recorded as one `capture-precheck` ledger row under `pm-<runId>`. The loop test shows the request, its note and its
       cost in the round's sum. The A2 tests were moved by one call where the classifier now counts.
+
+### Revision 3.2 (part A4 as built, 2026-12-14)
+
+What A4 built where §7 was open, or differs from it. Where they differ, this list is what the code does.
+
+59. **Files.** `agent-finish.ts` (`finishAgentGlb`: clearcoat, swatches, box UVs, the size cap), `swatch-tile.ts` (crop,
+    guards, flattened light, seamless tile, JPEG), `finish-thread.ts` (the thread entry). `photo-model-builder.ts` gains
+    `PhotoModelBuilder.finish` and `runAgentFinish` (the check thread's pattern: copies handed over, 30 s, 256 MB heap, ended
+    with its answer or on abort; D1, nothing on the event loop). `AgentHost.finishGlb` is wired to `builder.finish`; A2's
+    identity `finishGlb` is gone. The test `fakeBuilder` runs the real `finishAgentGlb` in process.
+60. **Dependencies.** `@gltf-transform/core` moves from `devDependencies` to `dependencies` of `apps/api` (the API image runs
+    `pnpm deploy --prod`, so a devDependency would be missing in production) and `@gltf-transform/extensions` 4.5.0 is added
+    (MIT, the worker's version, already in the store). The lockfile's `apps/api` importer is edited by hand to match. Evidence
+    so far: `pnpm install --frozen-lockfile --offline` on a copy of the manifests printed "Lockfile is up to date, resolution
+    step is skipped" (no outdated-lockfile error) and then stopped at `ERR_PNPM_NO_OFFLINE_META` for an expo package (no
+    offline metadata); a full online install was not run. The checkout needs
+    `apps/api/node_modules/@gltf-transform/extensions` **before** the code is loaded: an install, or by hand a link to
+    `node_modules/.pnpm/@gltf-transform+extensions@4.5.0/node_modules/@gltf-transform/extensions`.
+61. **FINISH order.** After the build's files are read: when there are swatches, `setStillHolds`, then the stored set photos
+    (`framesOf`, the plan's order, as `zoom` reads them), then `host.finishGlb`, then the existing size check, the second
+    `setStillHolds`, the writes and the version. A forced finish has no swatches but still gets clearcoat. A finish that
+    fails or times out keeps the build's own GLB (the round still makes its version) with `buildReport.finish.error` set
+    (`TIMEOUT`, `MEMORY`, `FAILED`); `ABORTED` (shutdown) ends the step.
+62. **Clearcoat** exactly as §7.2 (`CLEARCOAT_*`): roughness ≤ 0.12 → `KHR_materials_clearcoat` factor 1, coat roughness
+    0.03, base roughness max(r, 0.15). Not marked required (a viewer without it shows the plain material).
+63. **Swatch tile (§7.3).**
+    - The crop is the region in original photo pixels, rounded, from the stored photo, scaled (never enlarged) so the tile
+      is at most 1024 px; the photo's own colour is kept (the colour factor becomes white, alpha kept), unlike FAST's
+      swatch, which recolours to the declared colour.
+    - The light: divided by a Gaussian blur of σ = ¼ of the short side, rescaled to the patch mean per channel. Above σ 8 px
+      the blur is made on a copy scaled to σ 8 px and scaled back (`lightOf`): a direct σ of 300 px took seconds.
+    - **Seamless by offset cross-fade, no mirror**: the tile is the patch less a 20 % band across and then down; its first
+      band columns fade linearly from the columns just past the tile's right edge (which follow its last column in the photo)
+      into the patch's own, likewise for rows. Everything past the band is the patch itself, so the grain keeps its direction.
+      Measured on a slanted synthetic grain (`seamRatio`, step across the seam over the mean neighbour step): plain crop
+      above 2.5, the tile 1.00–1.08 raw; after JPEG under half the plain crop's (block edges add to any column step).
+    - JPEG q85, `image/jpeg`, sampler REPEAT, LINEAR / LINEAR_MIPMAP_LINEAR. No WebP in the API: the worker's normalise
+      (`apps/worker/src/glb.ts`) already re-encodes textures to WebP for the editor.
+64. **Guards (owner-approved after the measurement).** A refused swatch keeps the flat colour; the report says why.
+    - `SWATCH_COLOUR`: CIEDE2000 with kL = 2 (exposure counts half) between the region's mean (sRGB) and the material's
+      `baseColorFactor` (linear, converted to sRGB) above **20** (`SWATCH_MAX_DELTA_E`). A walnut patch lit brighter than
+      declared is about 5; a blue sofa against a cream chair about 60.
+    - `SWATCH_GLARE`: §7's rule (more than 8 % of the pixels with luminance > 0.92 and saturation < 0.08), **or** the
+      reflection rule: more than 8 % of the pixels brighter than the region's median luminance by 0.25 and under half its
+      median saturation. The second catches a reflection that is not blown (a window on dark lacquer at luminance about
+      0.75), which §7's rule alone misses (fixture in `swatch-tile.spec.ts`).
+    - The reflection rule reads a low-pass copy of the region (short side 64 px, blur σ 1.6 there, about 1/40 of the region's
+      short side), so a fine light pattern on a dark saturated ground (pinstripes or checks at 8–40 px periods on a 1280 px
+      region) is not refused, while a broad reflection is (fixtures in `swatch-tile.spec.ts`).
+    - **Finding for the owner:** §7's blown-highlight rule, per pixel, refuses a near-white material whose texture reaches
+      white (a cream fabric fixture whose weave peaks clip): such a material keeps its flat colour. Kept as §7 wrote it.
+    - **The cream/white boundary:** a uniform material whose pixels have luminance > 0.92 and saturation < 0.08 (white,
+      off-white, pale cream when lit to near white) never gets a texture: §7's rule refuses its swatch, and such a material
+      keeps its flat colour, which is right for a plain white surface (it has no pattern a texture would add).
+    - The reflection rule has a saturation floor: a pixel counts when its saturation is under max(½ × the median,
+      `SWATCH_GLARE_SATURATION` 0.08). Without it a neutral material (black or grey lacquer, median saturation ≈ 0) never
+      counted a grey reflection band (A4 review 1; black lacquer + grey band refused, a fine grey pinstripe on black not).
+    - **Declared colour:** the guard always compares with the material's declared `baseColorFactor`. The agent's prompt
+      requires a colour for every material (`mat(..., color=...)`), so a factor left white is the agent's omission, and its
+      swatch is held to white like any other declared colour (A4 review 2: no special case).
+    - Also recorded: `SWATCH_NO_MATERIAL`, `SWATCH_DUPLICATE` (a second swatch of one material; the first counts),
+      `SWATCH_UNREADABLE`, `SWATCH_TOO_LARGE`.
+65. **Box UVs (§7.4).** Per triangle, the axis of the largest component of its geometric normal, in world millimetres (the
+    node's world matrix; a mesh placed by several nodes takes the first, forma writes one node per mesh): a top or bottom
+    takes x across and z down, a front or back x across and −y down, a side z across and −y down. One repeat is the
+    **tile's** real size (`width_mm` × tile px / patch px across, the same mm per px down), not `width_mm`. Vertices are split
+    by (vertex, axis) only (a welded box: 8 → 24 vertices, not 36); every attribute is copied; indices become 16-bit when
+    they fit; the replaced accessors are disposed. Only the swatched material's triangle primitives without morph targets.
+66. **Size cap.** Written at 1024 px; over `PHOTO_MODEL_GLB_MAX_BYTES` (6 MiB) again at 512 px; still over, without textures
+    (`SWATCH_TOO_LARGE`, clearcoat kept); still over even then, the build's own bytes (`error: GLB_TOO_LARGE`), never a larger
+    file that FINISH would refuse as `BUILD_TOO_LARGE` (with the real cap this cannot happen: the build is held to it). The
+    textureless pass rewrites the build's own geometry, so with 32-bit indices it can be larger than the textured pass (which
+    writes 16-bit ones when they fit). A GLB that needs nothing (no glossy material, no accepted swatch) is returned as the
+    build's own bytes. The same input gives the same bytes (FINISH can run again after a lost lease).
+67. **Build report.** `buildReport.finish` (closed keys): `clearcoat` (material names), `swatches` (per swatch: material,
+    code, `deltaE`, `glare`/`reflection` shares, texture edge, `repeatMm`, texture bytes, primitives given UVs),
+    `textureEdge`, `changed`, `error` (a closed code, `AgentFinishError`: `GLB_UNREADABLE`, `GLB_TOO_LARGE`, `TIMEOUT`,
+    `MEMORY`, `INPUT`, `FAILED`; never an error's text). `deltaE` and the `glare`/`reflection` shares **are photo-derived
+    scalars, kept on purpose**: they explain a refusal to the admin and tune the thresholds; they cannot rebuild any part of
+    the photo. No colour or pixel of the photo is stored; the crop is made again from the stored photo whenever it is
+    needed, and the texture in `build.glb` is the only photo-derived file.
+    - Two materials of one name: the first is the one a swatch names, and the only one `applySwatch` and the clearcoat touch
+      (one rule throughout).
+68. **Verified downstream (offline).** On a real forma 0.4.6 GLB (`oc17-b2-sculpt:it`, `--network none`; a top
+    `mat("walnut_gloss", color=(0.49,0.32,0.2), roughness=0.08)` and a metallic body): forma writes `mat()`'s colour as the
+    linear `baseColorFactor` (0.49 → 0.205), the roughness as `roughnessFactor`, the material names as the script's, and
+    boxes already split per face (24 vertices, so the split adds none). `finishAgentGlb` with a synthetic walnut swatch:
+    `APPLIED` (deltaE 0.21, 1 primitive), clearcoat on `walnut_gloss`. Then the worker's `readGlb → normalizeGlb → writeGlb`
+    (the render job's path) and `buildMobileDerivative` (25 000 triangles, 1024 px: the texture becomes WebP, `TEXCOORD_0`
+    is kept unquantised, out of [0,1]) both keep the texture, the UVs and the clearcoat. Blender (`renoda/blender`,
+    `--network none`) imports the normalised file with Coat Weight 1.0 / Coat Roughness 0.03 / Roughness 0.15 on the glossy
+    material, an Image Texture into Base Color and a `UVMap` on the swatched mesh only, and renders it (grain, no diamond,
+    no seam lines). Not checked: a real product photo (P8 / the skeleton E2E with the owner).
+69. **Tests.** `swatch-tile.spec.ts` (seam metric against a plain crop, no mirror symmetry, the band keeps the patch,
+    CIEDE2000 against Sharma's pairs, both guards with fixtures, determinism, repeat scale), `agent-finish.spec.ts`
+    (clearcoat present and not required, texture and white factor, UVs on the swatched primitive only, 8 → 24 split, UV span
+    = size / repeat, the guards leave the bytes unchanged, the 1024 → 512 → none cap on a 49 928-triangle top, the thread's
+    hand-over and timeout with stand-in entries, duplicate material names), and runner cases in
+    `photo-model.runner.detailed.spec.ts` ("part A4": a refused swatch, the **APPLIED path** with a real GLB whose version
+    `build.glb` carries the JPEG texture, UVs and clearcoat, a failed finish with closed codes).
+    - **The real thread entry** is covered by a smoke test that compiles `finish-thread.ts`, `agent-finish.ts` and
+      `swatch-tile.ts` with swc to CommonJS (as the API is built) under `node_modules/.cache`, and drives it from a Worker
+      through `runAgentFinish`: a broken entry fails the test (checked by breaking the import). The TypeScript entry through
+      tsx still fails in this environment, as for every existing thread test (known baseline).
 
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 

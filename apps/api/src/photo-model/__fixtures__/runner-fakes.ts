@@ -17,6 +17,7 @@ import type { ProductPhotoSetService } from '../../capture-evidence/product-phot
 import type { AppConfigService } from '../../config/app-config.service';
 import { ReviewObjectError, type StorageService } from '../../storage/storage.service';
 import type { PhotoModelSculptJobs } from '../agent-loop';
+import { finishAgentGlb } from '../agent-finish';
 import type { PhotoModelBuilder } from '../photo-model-builder';
 import { PhotoModelRunner, type PhotoModelJobs } from '../photo-model.runner';
 import { PhotoModelPause, type PhotoModelProduct, type PhotoModelService } from '../photo-model.service';
@@ -250,6 +251,8 @@ export function testTable(fail: 'PARTS_INTERSECT' | 'PART_FLOATS' | null = null)
 export interface FakeBuilder extends PhotoModelBuilder {
   builds: number;
   checks: number;
+  /** OC-17 A4: finishes asked; the fake runs the real `finishAgentGlb` in process, without a thread. */
+  finishes: number;
   /** What the next builds return; default: a small GLB that "built". */
   outputs: (PhotoModelDraftOutput | Error)[];
   table: CheckTable;
@@ -266,7 +269,7 @@ export const unbuiltOutput = (): PhotoModelDraftOutput => ({
 /** A builder without threads, for the cases that are about the runner and not about a build. */
 export function fakeBuilder(): FakeBuilder {
   const fake: FakeBuilder = {
-    builds: 0, checks: 0, outputs: [], table: testTable(),
+    builds: 0, checks: 0, finishes: 0, outputs: [], table: testTable(),
     build: async () => {
       fake.builds++;
       const next = fake.outputs.shift() ?? builtOutput();
@@ -276,6 +279,10 @@ export function fakeBuilder(): FakeBuilder {
     check: async () => {
       fake.checks++;
       return fake.table;
+    },
+    finish: async (input) => {
+      fake.finishes++;
+      return finishAgentGlb(input);
     },
   };
   return fake;
