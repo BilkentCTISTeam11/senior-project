@@ -80,12 +80,24 @@ for c in "${containers[@]}"; do
     tag=${image##*:}
     if [[ "$image" == renoda/* && "$tag" =~ ^[0-9a-f]{7,40}$ ]]; then revision="$tag (tag)"; else revision="-"; fi
   fi
-  echo "| $service | $state | $health | ${started%%.*} | \`$image\` | \`${image_id#sha256:}\` | $revision |"
+  short_id=${image_id#sha256:}
+  echo "| $service | $state | $health | ${started%%.*} | \`$image\` | \`${short_id:0:12}\` | $revision |"
   [[ "$state" == running ]] || problem "service $service is $state"
   [[ "$health" == - || "$health" == healthy ]] || problem "service $service health is $health"
   if [[ "$service" == api ]]; then api_revision=${revision%% (tag)}; fi
   if [[ "$revision" != - ]]; then revisions[$service]=${revision%% (tag)}; fi
 done
+# Long-running services of the stack (the default profile, without the one-shot `migrate`) that have no container.
+seen=" "
+for c in "${containers[@]}"; do
+  [[ -n "$c" ]] || continue
+  seen+="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c") "
+done
+while read -r s; do
+  [[ -z "$s" || "$s" == migrate || "$seen" == *" $s "* ]] && continue
+  echo "| $s | not running | - | - | - | - | - |"
+  problem "service $s has no running container"
+done < <("${compose[@]}" config --services 2>/dev/null || true)
 if [[ -n "$api_revision" ]]; then
   for s in "${!revisions[@]}"; do
     [[ "${revisions[$s]}" == "$api_revision" ]] || problem "service $s runs revision ${revisions[$s]}, the api runs $api_revision"

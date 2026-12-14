@@ -31,6 +31,7 @@ set -euo pipefail
 args=" $* "
 case "$args" in
   *" compose "*" ps -q "*) cat "$STUB_DIR/containers" ;;
+  *" compose "*" config --services "*) cat "$STUB_DIR/services" ;;
   *" compose "*" exec "*" postgres psql "*) [[ -f "$STUB_DIR/db_fail" ]] && exit 1; cat "$STUB_DIR/db_rows" ;;
   *" compose "*" exec "*" api ls "*) cat "$STUB_DIR/image_migrations" ;;
   *" image inspect "*) id=${*: -1}; cat "$STUB_DIR/revision.$id" 2>/dev/null || echo '<no value>' ;;
@@ -45,6 +46,7 @@ setup() {
   rm -rf "$tmp/stub"; mkdir -p "$tmp/stub"
   local s="$tmp/stub"
   printf '%s\n' c-api c-worker c-web c-pg >"$s/containers"
+  printf '%s\n' postgres migrate api worker web >"$s/services"
   printf 'api\trenoda/api:%s\tsha256:aaa\trunning\t2026-12-14T10:00:00.123Z\thealthy\n' "$head" >"$s/inspect.c-api"
   printf 'worker\trenoda/api:%s\tsha256:aaa\trunning\t2026-12-14T10:00:00.123Z\t-\n' "$head" >"$s/inspect.c-worker"
   printf 'web\trenoda/web:%s\tsha256:bbb\trunning\t2026-12-14T10:00:00.123Z\t-\n' "$head" >"$s/inspect.c-web"
@@ -89,7 +91,7 @@ if [[ "$dirty" == 0 ]]; then
 else
   echo "skip clean-stack exit code: the checkout has local changes"
 fi
-check "api revision shown" has "| api | running | healthy | 2026-12-14T10:00:00 | \`renoda/api:$head\`"
+check "api revision shown" has "| api | running | healthy | 2026-12-14T10:00:00 | \`renoda/api:$head\` | \`aaa\` | $head |"
 check "web revision read from its tag" has "| $head (tag) |"
 check "migration counts" has "- Applied: ${#migrations[@]}; in the running api image: ${#migrations[@]}"
 check "last migration" has "- Last applied: \`$last\`"
@@ -118,6 +120,11 @@ run
 check "revision mismatch exits 1" test "$rc" = 1
 check "revision mismatch problem" has "service web runs revision 0123456789ab, the api runs $head"
 check "unknown migration problem" has "1 applied migration(s) are not in the running image"
+
+setup; sed '/c-worker/d' "$tmp/stub/containers" >"$tmp/c" && mv "$tmp/c" "$tmp/stub/containers"; run
+check "stopped service exits 1" test "$rc" = 1
+check "stopped service problem" has "service worker has no running container"
+check "one-shot migrate not flagged" lacks "service migrate"
 
 setup; touch "$tmp/stub/db_fail"; run
 check "unreadable database exits 1" test "$rc" = 1
