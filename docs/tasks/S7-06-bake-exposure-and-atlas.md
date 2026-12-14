@@ -303,3 +303,11 @@ Two independent reviewers (engine/exposure/API; web/three integration). No block
   from the binder's remap (same result, not byte-identical; revisit with 06d); a material shared with a mesh that has no
   chart samples texel (0,0) (pre-existing); v1 lightmaps also lose mipmaps (harmless); no end-to-end baker→binder uv1
   test through `runClientBake` (parity is by construction and unit-tested).
+
+## 10. Owner decisions (2026-12-14)
+
+- **Atlas fill, option (a):** room-facing shell density 56 → 84 tpm (`SHELL_ROOM_TEXELS_PER_METRE`). Reference room: atlas
+  1024², 75 charts, coverage 58.2 % (was 26.2 %), room-facing texels 99.0 % of used, 0 overlaps. Shell bake time grows with
+  the covered texels, roughly 2× (accepted by the owner). On plans capped at 512 px, the existing fallback lowers the density
+  to fit, as before.
+- **Old bakes go stale:** the bake signature version is bumped, so v1 bakes read as out of date and must be re-baked.

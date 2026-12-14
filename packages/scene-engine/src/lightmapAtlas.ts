@@ -39,7 +39,7 @@ export interface LightmapAtlasPlan {
 export const DEFAULT_SHELL_TEXELS_PER_METRE = 28;
 export const DEFAULT_ITEMS_TEXELS_PER_METRE = 10;
 /** S7-06b: room-facing shell surfaces (floor, inner walls, ceiling, reveals, baseboards). */
-export const SHELL_ROOM_TEXELS_PER_METRE = 56;
+export const SHELL_ROOM_TEXELS_PER_METRE = 84;
 /** S7-06b: shell surfaces never seen from inside the room (outer walls, caps, slab bottoms and edges, roof rims). */
 export const SHELL_HIDDEN_TEXELS_PER_METRE = 6;
 /** S7-06c: placed items (unwrapped charts). */

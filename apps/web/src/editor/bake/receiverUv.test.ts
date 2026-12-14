@@ -101,7 +101,7 @@ describe('S7-06b/c receiverUv', () => {
     }
   });
 
-  it('reference room (5 × 4 × 2.7 m, door + window): room density ≥ 48 tpm, > 90% of texels room-facing, no shared texels', () => {
+  it('reference room (5 × 4 × 2.7 m, door + window): room density ≥ 80 tpm, coverage > 40%, > 90% of texels room-facing, no shared texels', () => {
     const door: RoomOpening = {
       id: 'door-1',
       wallIndex: 0,
@@ -207,11 +207,10 @@ describe('S7-06b/c receiverUv', () => {
         `room density ${roomTpm.toFixed(1)} tpm, overlapping texels ${overlaps}`,
     );
     expect(plan.width).toBeLessThanOrEqual(1024);
-    // The ~85 m² of room-facing surface at 56 tpm is ~267k texels: too many for 512², a quarter of 1024². Square
-    // power-of-two atlases cap coverage here (see S7-06 §8); the waste that mattered (box tiles, hidden faces) is gone.
-    expect(coverage).toBeGreaterThan(0.2);
+    // S7-06 §8 (owner, 2026-12-14): 84 tpm fills the 1024² atlas (~58%) instead of leaving three quarters empty at 56.
+    expect(coverage).toBeGreaterThan(0.4);
     expect(roomTexels / covered).toBeGreaterThan(0.9);
-    expect(roomTpm).toBeGreaterThanOrEqual(48);
+    expect(roomTpm).toBeGreaterThanOrEqual(80);
     expect(overlaps).toBe(0);
 
     // A large design's manifest stays well inside the API's 262,144-character cap.
