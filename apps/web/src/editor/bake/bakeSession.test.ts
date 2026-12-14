@@ -6,7 +6,7 @@ import { buildRenderScene } from '../render/buildRenderScene';
 import type { BakeTracerApi } from '../render/renderTracerTypes';
 import type { BakeManifest, DesignBakeRecord } from './bake.api';
 import { runClientBake } from './bakeSession';
-import { BAKE_DISPLAY_TARGET, BAKE_K_MAX } from './atlasRasterizer';
+import { BAKE_DISPLAY_TARGET, BAKE_K_MAX, BAKE_K_MIN } from './atlasRasterizer';
 import { NIGHT_SHARE_MAX, NIGHT_SHARE_MIN, nightShare } from '../render/exposure';
 
 /** A minimal RIFF/WEBP container header (the bake checks the encoder output before tracing). */
@@ -229,11 +229,14 @@ describe('runClientBake', () => {
       expect(manifest.day.adaptation).toBe(1);
       expect(manifest.day.displayLogLuminance).toBeGreaterThan(0);
       expect(manifest.day.whiteBalance).toHaveLength(3);
-      // S7-07c: the night share (0.15..1.6) is the camera's; night texels keep the day key (k · E_key = 2.0 unless k is clamped).
+      // S7-07c: the night share (0.15..1.6) is the camera's; night texels keep the day key (k · E_key = 2.0).
       expect(manifest.night.adaptation).toBeGreaterThanOrEqual(NIGHT_SHARE_MIN);
       expect(manifest.night.adaptation).toBeLessThanOrEqual(NIGHT_SHARE_MAX);
       expect(manifest.night.adaptation).toBe(nightShare(manifest.night.keyIrradiance));
-      if (manifest.night.displayExposure < BAKE_K_MAX) expect(manifest.night.displayExposure * manifest.night.keyIrradiance).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
+      // The fixture's night is unclamped, so the k · E_key check always runs.
+      expect(manifest.night.displayExposure).toBeLessThan(BAKE_K_MAX);
+      expect(manifest.night.displayExposure).toBeGreaterThan(BAKE_K_MIN);
+      expect(manifest.night.displayExposure * manifest.night.keyIrradiance).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
       expect(manifest.night.displayLogLuminance).toBeGreaterThan(0);
       // The lamp's warm white point: blue is boosted over red, and the gains keep a white wall's luminance.
       const [r, g, b] = manifest.night.whiteBalance!;

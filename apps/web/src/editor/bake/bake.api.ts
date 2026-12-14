@@ -51,8 +51,9 @@ export interface BakeTimeOfDayV2 {
   /** Area-weighted log-average room-facing shell irradiance (lux); 0 for a black scene. */
   keyIrradiance: number;
   /**
-   * S7-07a: the bake's adaptation share (displayed key / `BAKE_DISPLAY_TARGET`): 1 by day, the night factor at night, 0
-   * when black. Optional: the baked camera falls back to the legibility rig when it is missing.
+   * S7-07a / S7-07c: the adaptation share (displayed key / `BAKE_DISPLAY_TARGET`): 1 by day; at night the night share
+   * `nightShare(E_key)` (0.15..1.6), displayed by the camera (layout C: the night texels keep the day key); 0 when black.
+   * Optional: the baked camera falls back to the legibility rig when it is missing.
    */
   adaptation?: number;
   /** S7-07a: log-average luminance of the displayed radiance `albedo · stored / π` over room-facing shell texels. */

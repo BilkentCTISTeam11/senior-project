@@ -161,7 +161,8 @@ Verified by the reviewer:
    brightness. While active, `WalkthroughCamera` multiplies the emissive intensity of fixture glow materials (those from
    `fixtureEmission.ts`) by `1/e`, capped at 4, and restores it on exit. Test: restore, and no double scaling on re-entry.
    - S7-07c: the gain is `min(4, share / e) / share`, so the displayed glow stays the day's at any night share. The night sky
-     card and the LED wash (scene light, not glow) are scaled by `min(1, share)` while the baked camera is active (D13).
+     card, the skylight sky card and the LED wash (scene light, not glow) are scaled by `min(1, share)` while the baked camera
+     is active (D13).
 7. **Highlights.** The bake's shoulder runs before ACES, so a 10× spot scallop reads about 234 instead of Render's about 249.
    Raising H (12–16) for the ACES path would fix it, at the cost of dark-end precision (the key at 2/16 is sRGB 99). Not in
    07a: the §1 goal no longer promises highlight parity. It is listed for the owner.

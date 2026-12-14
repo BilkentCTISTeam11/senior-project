@@ -420,7 +420,7 @@ constant; D8 moot (tracer BVH; Render is refused on phones, `gpuCapability.ts:15
 overlays, tests, docs; ~1–1.5 days). Part B (Render: key samples, tracer hook, `shellKeyLux`, shell-normalised night,
 `exposureInfo`, tests; ~2–2.5 days). Reviewed separately, deployed together. Estimate revised to 3.5–4.5 days.
 
-## 12. Part A implementation notes (2026-12-14, not yet reviewed)
+## 12. Part A implementation notes (2026-12-14; committed 6030e179, review fixes in the working tree)
 
 - `render/exposure.ts`: `NIGHT_REF_LUX`, `NIGHT_SHARE_EXPONENT`, `NIGHT_SHARE_MIN`, `NIGHT_SHARE_MAX`, `nightShare` (null for a
   black or non-finite key). `NIGHT_ADAPTATION`, `NIGHT_MIN_SHARE` and the second `NIGHT_REF_LUX` are gone from
@@ -431,8 +431,12 @@ overlays, tests, docs; ~1–1.5 days). Part B (Render: key samples, tracer hook,
   to `NIGHT_SHARE_MAX`. `bakedExposure` / `bakedShare` read it. A black or missing night falls back to the day (share 1).
 - `liveCamera.ts`: `fixtureGlowGain(e, share)`; `bakedOverlayScale(share) = min(1, share)`; the store's `overlayScale`
   (1 outside the baked camera, reset with the camera). `BakedCamera` writes it with the exposure (no recompile).
-- Overlays (D13): `WindowNightSky` scales its material colour; `WallTreatmentZone` scales the wash colour through
-  `setLedWashScale` (the opacity stays the fades'). Halos and the downlight disc are unchanged.
+- Overlays (D13): `WindowNightSky` scales its material colour; `SkylightSkyCard` (the skylight's outside sky, darkened at
+  MOON) passes white or its flat `mid` colour times `min(1, scale)` through its declarative `color` prop (an imperative change
+  would be reset by the prop); `WallTreatmentZone` scales the wash colour through `setLedWashScale` (the opacity stays the
+  fades'). Halos and the downlight disc are unchanged. Mount tests: `WindowNightSky.mount.test.tsx`,
+  `skylight/SkylightSkyCard.mount.test.tsx`, `WallTreatmentZone.mount.test.tsx` (a new wash material after a preset change
+  starts scaled).
 - Limits found while implementing (not changed):
   - The night sky card mounts only when the scene's exterior is MOON. The bake view toggle alone (night on a SUN scene) shows
     no card and keeps the day wash opacity (existing behaviour).
