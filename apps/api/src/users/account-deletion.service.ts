@@ -150,6 +150,8 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       if ((await this.training.purge(userId, 'account_deleted')) === 'pending') purge = 'pending';
       // S9 audit (KVKK): the public S7-03 bake objects of every design of the account, live or soft-deleted.
       if ((await this.purgeBakes(userId)) === 'pending') purge = 'pending';
+      // PRO-V1-5 D10: the renders and plan sheets of the account's client presentations.
+      if ((await this.projects.purgePresentationFiles(userId)) === 'pending') purge = 'pending';
       await this.prisma.$transaction(async (tx) => {
         await this.evidence.record({ userId, event: purge === 'done' ? 'purge_done' : 'purge_pending', locale: user.locale }, tx);
         if (purge === 'done') await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: now } });
@@ -207,7 +209,10 @@ export class AccountDeletionService implements OnApplicationBootstrap, OnApplica
       // S9 audit: a bake upload can still commit between step 2 and the soft delete above (the access token works until step 5).
       // The content transaction waited for that upload's design lock, so nothing can follow it. If its objects cannot be deleted
       // now, the object-data step is reopened (`purge_pending`, marker cleared) so the daily retry picks the account up.
-      if ((await this.purgeBakes(userId)) === 'pending') {
+      // PRO-V1-5 D10: a presentation published in that window too; both run so one failure does not skip the other.
+      const bakesLeft = (await this.purgeBakes(userId)) === 'pending';
+      const presentationsLeft = (await this.projects.purgePresentationFiles(userId)) === 'pending';
+      if (bakesLeft || presentationsLeft) {
         await this.prisma.$transaction(async (tx) => {
           await this.evidence.record({ userId, event: 'purge_pending', locale: user.locale }, tx);
           await tx.accountDeletion.update({ where: { userId }, data: { dataPurgedAt: null } });

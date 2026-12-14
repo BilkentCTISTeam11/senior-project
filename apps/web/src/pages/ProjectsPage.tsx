@@ -133,6 +133,9 @@ export function ProjectsPage() {
                 {[t(`projects.status.${p.status}`), p.client?.name ?? t('projects.noClient')].join(' · ')}
               </p>
               <p className="mt-2 text-xs text-ink-500">{t('projects.homeCount', { count: p.homeCount })}</p>
+              {p.presentationUnseen && (
+                <p className="mt-2 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700">{t('projects.presentation.newAnswers')}</p>
+              )}
             </Link>
           </li>
         ))}

@@ -5199,6 +5199,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/presentations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published versions, newest first, with the client’s answer counts and the unseen mark */
+        get: operations["PresentationsController_list_v1"];
+        put?: never;
+        /** Publish a frozen presentation of one design set of a linked home: renders, plan sheets, rooms and items (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 20: 409 PRESENTATION_LIMIT) */
+        post: operations["PresentationsController_publish_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/presentations/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One version with every item’s status and comments */
+        get: operations["PresentationsController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/presentations/{version}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark the client’s answers on this version as seen */
+        post: operations["PresentationsController_seen_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/shares": {
         parameters: {
             query?: never;
@@ -5245,6 +5297,23 @@ export interface paths {
         get: operations["ProjectsController_publicShare_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/project-shares/{token}/responses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The client approves, asks for a change or comments on one item of the latest presentation (no session; 404 for a dead link) */
+        post: operations["PresentationsController_respond_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12082,6 +12151,114 @@ export interface components {
             roomQuota: number | null;
             sortOrder: number;
         };
+        PresentationCommentResponse: {
+            authorName: string | null;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            kind: "APPROVED" | "CHANGES_REQUESTED" | "COMMENT";
+        };
+        PresentationCountsResponse: {
+            /** @description Items whose latest status is APPROVED */
+            approved: number;
+            /** @description Items whose latest status is CHANGES_REQUESTED */
+            changesRequested: number;
+            /** @description Answers with text */
+            comments: number;
+        };
+        PresentationDetailResponse: {
+            counts: components["schemas"]["PresentationCountsResponse"];
+            currency: string;
+            homeName: string;
+            itemCount: number;
+            /** Format: date-time */
+            lastResponseAt: string | null;
+            note: string | null;
+            plans: components["schemas"]["PresentationPlanResponse"][];
+            /** Format: date-time */
+            publishedAt: string;
+            renders: components["schemas"]["PresentationRenderResponse"][];
+            rooms: components["schemas"]["PresentationRoomResponse"][];
+            setName: string;
+            title: string;
+            total: number;
+            /** @description An answer came after the designer last opened this version */
+            unseen: boolean;
+            version: number;
+        };
+        PresentationItemFeedbackResponse: {
+            /** @description Answers with text, oldest first */
+            comments: components["schemas"]["PresentationCommentResponse"][];
+            itemKey: string;
+            /**
+             * @description The latest approval or change request
+             * @enum {string|null}
+             */
+            status: "APPROVED" | "CHANGES_REQUESTED" | null;
+            /** Format: date-time */
+            statusAt: string | null;
+        };
+        PresentationItemResponse: {
+            comments: components["schemas"]["PresentationCommentResponse"][];
+            imageUrl: string | null;
+            /** @description Stable within the version; the client answers with it */
+            key: string;
+            /** @enum {string} */
+            kind: "product" | "surface";
+            name: string;
+            quantity: number;
+            /** @enum {string|null} */
+            status: "APPROVED" | "CHANGES_REQUESTED" | null;
+            /** Format: date-time */
+            statusAt: string | null;
+            total: number;
+            /** @enum {string} */
+            unit: "PIECE" | "M2" | "LITRE";
+            unitPrice: number;
+            variantName: string | null;
+            vendorName: string;
+        };
+        PresentationPlanResponse: {
+            level: string;
+            url: string;
+        };
+        PresentationRenderResponse: {
+            height: number;
+            url: string;
+            width: number;
+        };
+        PresentationRespondDto: {
+            authorName?: string;
+            /** @description Required for COMMENT */
+            body?: string;
+            itemKey: string;
+            /** @enum {string} */
+            kind: "APPROVED" | "CHANGES_REQUESTED" | "COMMENT";
+            version: number;
+        };
+        PresentationRoomResponse: {
+            items: components["schemas"]["PresentationItemResponse"][];
+            name: string;
+            /** @description Configured modules and run lines: priced by quote only */
+            quoteOnly: string[];
+            total: number;
+        };
+        PresentationSummaryResponse: {
+            counts: components["schemas"]["PresentationCountsResponse"];
+            homeName: string;
+            itemCount: number;
+            /** Format: date-time */
+            lastResponseAt: string | null;
+            note: string | null;
+            /** Format: date-time */
+            publishedAt: string;
+            setName: string;
+            title: string;
+            /** @description An answer came after the designer last opened this version */
+            unseen: boolean;
+            version: number;
+        };
         PreviewDto: {
             limits: components["schemas"]["PlanLimitsDto"];
         };
@@ -12498,6 +12675,8 @@ export interface components {
             id: string;
             name: string;
             note: string | null;
+            /** @description PRO-V1-5: a client answered a presentation after the designer last opened it */
+            presentationUnseen: boolean;
             /** @enum {string} */
             status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
             /** Format: date-time */
@@ -12551,6 +12730,8 @@ export interface components {
             id: string;
             name: string;
             note: string | null;
+            /** @description PRO-V1-5: a client answered a presentation after the designer last opened it */
+            presentationUnseen: boolean;
             /** @enum {string} */
             status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
             /** Format: date-time */
@@ -12600,6 +12781,20 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        PublicPresentationResponse: {
+            currency: string;
+            homeName: string;
+            note: string | null;
+            plans: components["schemas"]["PresentationPlanResponse"][];
+            /** Format: date-time */
+            publishedAt: string;
+            renders: components["schemas"]["PresentationRenderResponse"][];
+            rooms: components["schemas"]["PresentationRoomResponse"][];
+            setName: string;
+            title: string;
+            total: number;
+            version: number;
+        };
         PublicProjectDesignResponse: {
             name: string;
             roomName: string;
@@ -12621,6 +12816,8 @@ export interface components {
             designerName: string;
             homes: components["schemas"]["PublicProjectHomeResponse"][];
             name: string;
+            /** @description PRO-V1-5: the latest presentation, or null */
+            presentation: components["schemas"]["PublicPresentationResponse"] | null;
             /** @enum {string} */
             status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
             /** Format: date-time */
@@ -12659,6 +12856,14 @@ export interface components {
             name: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        PublishPresentationBodyDoc: {
+            /** @description JSON of PublishPresentationMetaDoc */
+            meta: string;
+            /** @description SVG plan sheets, at most 8 files of 2 MB */
+            plans?: string[];
+            /** @description JPEG, PNG or WebP, at most 12 files of 10 MB */
+            renders?: string[];
         };
         PutLabelsDto: {
             capturedId: string;
@@ -24135,6 +24340,144 @@ export interface operations {
             };
         };
     };
+    PresentationsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationSummaryResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_publish_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["PublishPresentationBodyDoc"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationDetailResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN (action presentation.publish) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Unknown project, or a set that is not a live set of a home linked to it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_seen_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ProjectsController_listShares_v1: {
         parameters: {
             query?: never;
@@ -24233,6 +24576,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicProjectResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_respond_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresentationRespondDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationItemFeedbackResponse"];
+                };
+            };
+            /** @description PRESENTATION_SUPERSEDED, RESPONSE_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
             default: {

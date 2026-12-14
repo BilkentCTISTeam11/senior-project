@@ -13,7 +13,7 @@ export { utcMonth } from './user-lock';
 
 /** Every plan-gated action funnels through here (FR-SUB-14: enforced server-side at the point of action). */
 export type UserAction =
-  'room.create' | 'design.create' | 'capture' | 'ai.room.draft' | 'building.create' | 'project.create' | 'client.create';
+  'room.create' | 'design.create' | 'capture' | 'ai.room.draft' | 'building.create' | 'project.create' | 'client.create' | 'presentation.publish';
 
 /** S6 §4.5: which limit a QUOTA_EXCEEDED is about, so a client can word it (rooms, placements in one room, placements in all). */
 export type QuotaScope = 'room' | 'perRoom' | 'total';
@@ -246,6 +246,7 @@ export class EntitlementsService {
         return;
       // PRO-V1-2: client projects are a Pro tool. Only a create is gated: after a downgrade existing projects stay readable and editable.
       case 'project.create':
+      case 'presentation.publish':
       case 'client.create':
         if (!ent.proTools) throw new FeatureNotInPlanException(action);
         return;

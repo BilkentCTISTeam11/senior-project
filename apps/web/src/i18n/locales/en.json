@@ -11146,6 +11146,67 @@
       "rooms_other": "{{count}} rooms",
       "readOnly": "This page is read-only.",
       "gone": "This link is invalid, expired or revoked."
+    },
+    "presentation": {
+      "title": "Presentation",
+      "hint": "Publish a frozen version of a design set on the client's link: renders, the furniture plan, and the product and cost list room by room. The client can approve each product, ask for a change or comment.",
+      "noSets": "A presentation needs a design set in a home linked to this project.",
+      "set": "Design set",
+      "titleLabel": "Presentation title",
+      "note": "Note to the client (optional)",
+      "renders": "Renders (JPEG, PNG or WebP; up to 12 files of 10 MB)",
+      "rendersHint_one": "{{count}} file chosen",
+      "rendersHint_other": "{{count}} files chosen",
+      "withPlan": "Add the furniture plan (an A3 sheet per level)",
+      "planSkipped": "These levels fit neither A3 at 1/50 nor 1/100, so their plan was left out: {{levels}}",
+      "badRender": "{{name}} can't be added: it must be JPEG, PNG or WebP and at most 10 MB.",
+      "tooManyRenders": "You can add up to {{count}} renders.",
+      "titleRequired": "Give the presentation a title.",
+      "publish": "Publish presentation",
+      "published": "Version {{version}} is published. The client's link now shows it.",
+      "versionTitle": "Version {{version}} · {{title}}",
+      "newAnswers": "New answers",
+      "counts": "{{approved}} approved · {{changes}} change requests · {{comments}} comments",
+      "open": "Open",
+      "close": "Close",
+      "renderAlt": "Render {{n}}",
+      "planAlt": "Furniture plan of {{level}}",
+      "planCaption": "Furniture plan · {{level}}",
+      "openPlan": "Open full size",
+      "itemMeta": "{{vendor}} · {{quantity}} {{unit}} × {{price}}",
+      "unit": {
+        "PIECE": "pcs",
+        "M2": "m²",
+        "LITRE": "litres"
+      },
+      "status": {
+        "APPROVED": "Approved",
+        "CHANGES_REQUESTED": "Change requested"
+      },
+      "client": "Client",
+      "quoteOnly": "Priced by quote: {{items}}",
+      "total": "Total: {{total}}",
+      "publicMeta": "Version {{version}} · {{set}} · {{home}} · {{date}}",
+      "publicHint": "You can approve each product, ask for a change or write a comment. Your designer gets your answers.",
+      "yourName": "Your name (optional)",
+      "approve": "Approve",
+      "requestChange": "Ask for a change",
+      "comment": "Comment",
+      "approveItem": "Approve {{name}}",
+      "requestChangeItem": "Ask for a change to {{name}}",
+      "commentItem": "Comment on {{name}}",
+      "commentLabel": "Your comment",
+      "changeLabel": "What should change? (optional)",
+      "send": "Send",
+      "superseded": "Your designer published a new version. The page now shows it; you can answer there.",
+      "errors": {
+        "PRESENTATION_LIMIT": "A project can have up to 20 published versions.",
+        "INVALID_IMAGE": "A render couldn't be read. Choose a JPEG, PNG or WebP file.",
+        "INVALID_PLAN": "The furniture plan file wasn't accepted.",
+        "PRESENTATION_SUPERSEDED": "Your designer published a new version.",
+        "RESPONSE_LIMIT": "This version can't take more answers.",
+        "FEATURE_NOT_IN_PLAN": "Client presentations are part of Pro."
+      }
     }
   }
 }
