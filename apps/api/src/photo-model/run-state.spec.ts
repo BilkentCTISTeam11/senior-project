@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AiErrorCode } from '../ai/ai.errors';
+import { AGENT_ESCALATED_TIER, AGENT_TIERS } from './agent-tier';
 import { PHOTO_MODEL_CALL_LIMITS, type PhotoModelTask } from './call-limits';
 import { CHECK_QUESTION_CODES, QUESTION_KINDS, QUESTION_SOURCES, QUESTION_STATUSES } from './correction';
 import {
@@ -12,7 +13,7 @@ import {
   PHOTO_MODEL_VERSION_STATUSES, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_WORKER_STEPS, PHOTO_MODEL_WORKING_STATUSES, questionHoldsRun, roundFailureTarget,
   roundKindOf, roundsLeft, underDailyRunCaps, waitingStatusOf, workerDeadlineEffect, workerFailureEffect, workerFailureEndsVersion,
   isPhotoModelEngine, mayAgentCall, PHOTO_MODEL_AGENT_CALL_STEPS, PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD, PHOTO_MODEL_DETAILED_STEP_NEXT, PHOTO_MODEL_DETAILED_STEPS,
-  PHOTO_MODEL_ENGINES, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_SCULPT_PAUSE_MS, roundReserveMicroUsd,
+  PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD, PHOTO_MODEL_ENGINES, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_SCULPT_PAUSE_MS, roundReserveMicroUsd,
   type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
 } from './run-state';
 
@@ -223,20 +224,24 @@ describe('OC-17: the two engines', () => {
     expect(workerDeadlineEffect('RENDER', 2)).toEqual({ kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' });
   });
 
-  it('the reserve under the product cap is the engine\'s: 0.66 USD for FAST as before, 0.82 USD for DETAILED', () => {
+  it('the reserve under the product cap is the engine\'s: 0.66 USD for FAST as before; for DETAILED the largest tier budget (part A3)', () => {
     const caps = { maxRounds: 6, productBudgetMicroUsd: 6_000_000n };
+    // One converse call's worst case stays 0.82 USD (the client's tie); a DETAILED start holds back the escalated MODERATE's 3.20 USD.
     expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(820_000n);
-    expect([roundReserveMicroUsd(), roundReserveMicroUsd('FAST'), roundReserveMicroUsd('DETAILED')]).toEqual([PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, 820_000n]);
+    expect(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD).toBe(AGENT_ESCALATED_TIER.budgetMicroUsd);
+    expect(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD).toBe(3_200_000n);
+    for (const tier of Object.values(AGENT_TIERS)) expect(tier.budgetMicroUsd).toBeLessThanOrEqual(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD);
+    expect([roundReserveMicroUsd(), roundReserveMicroUsd('FAST'), roundReserveMicroUsd('DETAILED')]).toEqual([PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD, 3_200_000n]);
     const at = (spentMicroUsd: bigint) => ({ roundsUsed: 0, spentMicroUsd });
-    // 5.18 is the last spend a DETAILED round starts at; between 5.18 and 5.34 only a FAST round does.
+    // 2.80 is the last spend a DETAILED round starts at; between 2.80 and 5.34 only a FAST round does.
     for (const origin of PHOTO_MODEL_ROUND_ORIGINS) {
-      expect(mayStartRound(origin, at(5_180_000n), caps, 'DETAILED')).toEqual({ ok: true });
-      expect(mayStartRound(origin, at(5_180_001n), caps, 'DETAILED')).toEqual({ ok: false, reason: 'SPEND' });
-      expect(mayStartRound(origin, at(5_180_001n), caps, 'FAST')).toEqual({ ok: true });
+      expect(mayStartRound(origin, at(2_800_000n), caps, 'DETAILED')).toEqual({ ok: true });
+      expect(mayStartRound(origin, at(2_800_001n), caps, 'DETAILED')).toEqual({ ok: false, reason: 'SPEND' });
+      expect(mayStartRound(origin, at(2_800_001n), caps, 'FAST')).toEqual({ ok: true });
       expect(mayStartRound(origin, at(5_340_000n), caps)).toEqual({ ok: true });
       expect(mayStartRound(origin, at(5_340_001n), caps)).toEqual({ ok: false, reason: 'SPEND' });
     }
-    expect([roundsLeft(at(5_180_000n), caps, 'DETAILED'), roundsLeft(at(5_180_001n), caps, 'DETAILED'), roundsLeft(at(5_180_001n), caps)]).toEqual([6, 0, 6]);
+    expect([roundsLeft(at(2_800_000n), caps, 'DETAILED'), roundsLeft(at(2_800_001n), caps, 'DETAILED'), roundsLeft(at(2_800_001n), caps)]).toEqual([6, 0, 6]);
   });
 
   it('the migration: old rows read FAST, the engine and script CHECKs, and the write-once trigger names both new columns', () => {

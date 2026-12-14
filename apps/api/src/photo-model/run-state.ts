@@ -8,6 +8,7 @@
  * "best", no score and no function that compares two versions.
  */
 import type { AiErrorCode } from '../ai/ai.errors';
+import { AGENT_ESCALATED_TIER, AGENT_TIERS } from './agent-tier';
 import type { PhotoModelTask } from './call-limits';
 
 // --------------------------------------------------------------------------------------------------------------- statuses
@@ -544,9 +545,16 @@ export const PHOTO_MODEL_ROUND_RESERVE_MICRO_USD = 660_000n;
  * `ai.client.converse.spec.ts` test ties this number to the client's own limits and prices.
  */
 export const PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD = 820_000n;
+/**
+ * OC-17 part A3: what must still fit under the product cap when a DETAILED round STARTS: the largest round budget of the
+ * tier table (the escalated MODERATE, 3.20 USD), so that no round starts that would surely stop at PRODUCT_CAPPED midway.
+ * The tier is chosen only after the start, so the largest one is held back.
+ */
+export const PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD: bigint = [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]
+  .reduce((most, tier) => (tier.budgetMicroUsd > most ? tier.budgetMicroUsd : most), PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
 /** The reserve of a round by its run's engine. */
 export function roundReserveMicroUsd(engine: PhotoModelEngine = 'FAST'): bigint {
-  return engine === 'DETAILED' ? PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD : PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
+  return engine === 'DETAILED' ? PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD : PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
 }
 /** One call at its worst case (spec part 0: 80 000 prompt tokens written to cache and 32 000 output tokens on Opus). */
 export const PHOTO_MODEL_CALL_WORST_MICRO_USD = 1_040_000n;
@@ -580,7 +588,8 @@ export type RoundStart = { ok: true } | { ok: false; reason: 'ROUNDS' | 'SPEND' 
  *    what the ledger holds, failed and timed-out calls included. A product can so end up to one round over its cap; the
  *    hard ceilings (vendor, capture, app) stay worst-case guarded by `AiClient`.
  *  - Rounds: corrections, answers and added photos count; the first model counts in USD only.
- *  - OC-17: the reserve is the engine's (`roundReserveMicroUsd`): 0.82 USD for a DETAILED round. Left out, FAST.
+ *  - OC-17: the reserve is the engine's (`roundReserveMicroUsd`): for a DETAILED round the largest tier budget (3.20 USD,
+ *    part A3). Left out, FAST.
  */
 export function mayStartRound(origin: PhotoModelRoundOrigin, usage: PhotoModelProductUsage, caps: PhotoModelCaps, engine: PhotoModelEngine = 'FAST'): RoundStart {
   if (usage.spentMicroUsd > caps.productBudgetMicroUsd - roundReserveMicroUsd(engine)) return { ok: false, reason: 'SPEND' };

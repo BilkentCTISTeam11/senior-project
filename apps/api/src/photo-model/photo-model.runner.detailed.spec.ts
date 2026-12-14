@@ -8,8 +8,8 @@ import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_TIERS, detailedWorkOf } from './agent-loop';
-import { TEXT } from './agent-prompts';
+import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf } from './agent-loop';
+import { checksNowText, TEXT } from './agent-prompts';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
 import { PHOTO_MODEL_TICK_MS } from './runner-rules';
@@ -27,7 +27,10 @@ beforeAll(async () => {
 const VENDOR = randomUUID();
 const FORMA_SPEC = 'FORMA TEST REFERENCE';
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null } = {}) {
+/** The classifier's answer every round gets unless a test scripts its own (part A3): MODERATE, Sonnet high. */
+const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], reason: 'a low table' };
+
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[] } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
   store.promptVersion = 'sc-1';
@@ -35,7 +38,7 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
     product: { id: store.ids.productId, vendorId: VENDOR, name: 'Sehpa "ceviz"', category: 'Sehpa', ...BOX_SIZE, object: true, vendorApproved: true },
     allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], frames: photos, framesGone: false,
   };
-  const ai = fakeAi([]);
+  const ai = fakeAi(options.classifier ?? [MODERATE_ANSWER]);
   ai.converseScript = script;
   const jobs = fakeJobs();
   const sculpt = fakeSculptJobs();
@@ -80,7 +83,7 @@ function expectToolResultsComplete(request: AiConverseRequest): void {
 }
 
 describe('OC-17 part A2: a whole DETAILED round', () => {
-  it('PREPARE, CLASSIFY (the fixed tier, no call), AGENT with a zoom, a build on the worker, a review, finish; then FINISH, RENDER and READY', async () => {
+  it('PREPARE, CLASSIFY (one classifier call), AGENT with a zoom, a build on the worker, a review, finish; then FINISH, RENDER and READY', async () => {
     const zoom = toolUse('zoom', ZOOM);
     const buildUse = toolUse('build', { language: 'python', code: PYTHON });
     const checkUse = toolUse('check');
@@ -94,10 +97,16 @@ describe('OC-17 part A2: a whole DETAILED round', () => {
       [finishUse],
     ]);
 
-    // Claim 1: PREPARE, CLASSIFY, one call (a zoom), its result, a second call (the build): the row waits for the worker.
+    // Claim 1: PREPARE, CLASSIFY (the classifier, a paid call), one call (a zoom), its result, a second call (the build): three
+    // paid calls, so the claim yields before the build's tool runs. Claim 2 runs it: the row waits for the worker.
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'AGENT', failureCode: 'YIELD', roundCalls: 3 });
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.ai.calls[0]).toMatchObject({ feature: 'capture-precheck', operationId: `pm-${t.store.id}`, vendorId: VENDOR, effort: 'low', maxTokens: 2048 });
+    expect(t.ai.calls[0]).not.toHaveProperty('leaseScope');
     expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(t.store).toMatchObject({ status: 'WAITING_WORKER', step: 'AGENT_BUILD', roundCalls: 2, roundTasks: [], worker: { tries: 1 } });
-    expect(t.work()).toMatchObject({ tier: 'MODERATE', builds: 1, pendingBuild: { toolUseId: buildUse.id, language: 'python' }, lastBuild: { build: 1, tries: 1, waitMs: t.store.waitMs } });
+    expect(t.store).toMatchObject({ status: 'WAITING_WORKER', step: 'AGENT_BUILD', roundCalls: 3, roundTasks: [], worker: { tries: 1 } });
+    expect(t.work()).toMatchObject({ tier: 'MODERATE', classification: { by: 'CLASSIFIER', answered: 'MODERATE', features: ['tapered_or_flared'], code: null }, builds: 1, pendingBuild: { toolUseId: buildUse.id, language: 'python' }, lastBuild: { build: 1, tries: 1, waitMs: t.store.waitMs } });
     // The job carries ids and numbers only; the wait is the row's own, said twice.
     expect(t.sculpt.jobs).toEqual([{ type: 'photo-model-sculpt', runId: t.store.id, roundId: t.store.roundId, build: 1, wait: t.store.waitMs.toString(36), waitMs: t.store.waitMs, tries: 1, language: 'python' }]);
     // The API wrote the build's source, and nothing into the job's own directory.
@@ -106,10 +115,9 @@ describe('OC-17 part A2: a whole DETAILED round', () => {
     expect(t.storage.agentObjects.get(source)!.toString('utf8')).toBe(PYTHON);
     expect(t.storage.agentWrites.every((key) => parsePhotoModelAgentKey(key)?.kind !== 'sculpt-output')).toBe(true);
 
-    // The first call: capture-build under the build lease, the run's operation id, the tier's limits, the four tools.
+    // The first call: capture-build under the build lease, the run's operation id, the tier's model and limits, the four tools.
     const [first, second] = t.ai.converseCalls;
-    expect(first).toMatchObject({ feature: 'capture-build', leaseScope: 'build', operationId: `pm-${t.store.id}`, vendorId: VENDOR, effort: 'high', maxTokens: 16_000, timeoutMs: 240_000 });
-    expect(first).not.toHaveProperty('model');
+    expect(first).toMatchObject({ feature: 'capture-build', leaseScope: 'build', operationId: `pm-${t.store.id}`, vendorId: VENDOR, model: 'claude-sonnet-5-5', effort: 'high', maxTokens: 16_000, timeoutMs: 240_000 });
     expect(first!.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
     expect(first!.systemPrefix).toContain('Photos (index: original size): 0: 64x64, 1: 64x64, 2: 64x64.');
     expect(first!.systemPrefix.endsWith(FORMA_SPEC)).toBe(true);
@@ -132,7 +140,7 @@ describe('OC-17 part A2: a whole DETAILED round', () => {
     expect(await t.build()).toBe(true);
     // Claim 2: the build's result, the agent asks for a review, the reviewer answers, the agent finishes: three paid calls, so the claim yields before the tools.
     expect(await t.tick()).toEqual(['delayed']);
-    expect(t.store).toMatchObject({ status: 'PENDING', step: 'AGENT', failureCode: 'YIELD', attempts: 0, roundCalls: 5 });
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'AGENT', failureCode: 'YIELD', attempts: 0, roundCalls: 6 });
     const third = t.ai.converseCalls[2]!;
     const buildResult = blocks(third)[0];
     expect(buildResult.tool_use_id).toBe(buildUse.id);
@@ -159,7 +167,10 @@ describe('OC-17 part A2: a whole DETAILED round', () => {
     expect(scripts.sort()).toEqual(['1/script.forma', '1/source.py']);
     expect(version!.input.script).toBe('units("mm")\n# build 1\n');
     expect(version!.input.draft).toEqual({ engine: 'DETAILED', tier: 'MODERATE', materials: ['walnut', 'steel'], swatches: [], evidence: FINISH.evidence, merged: [], summary: 'A low table.' });
-    expect(version!.input.buildReport).toMatchObject({ ok: true, engine: 'DETAILED', forced: null, build: 1, language: 'python', roundCalls: 5, checksUsed: 1, builds: [{ build: 1, status: 'BUILT', passed: true }] });
+    expect(version!.input.buildReport).toMatchObject({
+      ok: true, engine: 'DETAILED', tier: 'MODERATE', forced: null, build: 1, language: 'python', roundCalls: 6, checksUsed: 1, builds: [{ build: 1, status: 'BUILT', passed: true }], escalations: [],
+      classification: { by: 'CLASSIFIER', answered: 'MODERATE', features: ['tapered_or_flared'], code: null },
+    });
     expect((version!.input.buildReport.calls as { role: string }[]).map((call) => call.role)).toEqual(['agent', 'agent', 'agent', 'reviewer', 'agent']);
     // Only OK rows and the two NOT_CHECKED rows a FAST version has too: no row that needs a new vendor sentence.
     expect((version!.input.checks as { code: string; level: string }[]).map((row) => `${row.code}:${row.level}`)).toEqual([
@@ -175,7 +186,7 @@ describe('OC-17 part A2: a whole DETAILED round', () => {
     // Every request kept the provider's invariant, and nothing of FAST was touched.
     expect(t.ai.converseCalls).toHaveLength(5);
     for (const request of t.ai.converseCalls) expectToolResultsComplete(request);
-    expect(t.ai.calls).toEqual([]);
+    expect(t.ai.calls).toHaveLength(1);
     expect(t.builder.builds + t.builder.checks).toBe(0);
     // Nothing photo-derived was stored: a transcript holds its images by reference.
     for (const key of transcriptKeys(t)) expect(t.storage.agentObjects.get(key)!.toString('utf8')).not.toMatch(/"data"|base64/);
@@ -225,14 +236,17 @@ describe('OC-17 part A2: yield and resume', () => {
     expect(t.store).toMatchObject({ status: 'PENDING', step: 'AGENT', failureCode: 'YIELD', attempts: 0, roundCalls: 3 });
     // Spec §5.1, fairness: the row is due again only after one runner tick.
     expect(t.store.releasedAfterMs).toBeGreaterThanOrEqual(PHOTO_MODEL_TICK_MS);
-    expect(t.ai.converseCalls).toHaveLength(3);
-    // The third answer is committed, its tools are not run yet: the conversation ends with the agent's message.
-    expect(t.work().seq).toBe(5);
+    // The classifier's call is one of the three (part A3).
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.ai.converseCalls).toHaveLength(2);
+    // The second answer is committed, its tools are not run yet: the conversation ends with the agent's message.
+    expect(t.work().seq).toBe(3);
     expect(await t.tick()).toEqual(['delayed']);
     expect(t.store).toMatchObject({ failureCode: 'YIELD', attempts: 0, roundCalls: 6 });
-    expect(t.ai.converseCalls).toHaveLength(6);
-    // The fourth call carries the three answers and their results, in order.
-    expect(t.ai.converseCalls[3]!.messages).toHaveLength(7);
+    expect(t.ai.converseCalls).toHaveLength(5);
+    expect(t.ai.calls).toHaveLength(1);
+    // The third call carries the two answers and their results, in order.
+    expect(t.ai.converseCalls[2]!.messages).toHaveLength(5);
     for (const request of t.ai.converseCalls) expectToolResultsComplete(request);
   });
 
@@ -241,7 +255,8 @@ describe('OC-17 part A2: yield and resume', () => {
     // The lease is another claim's now (not yet lapsed again, so this tick does not take the row a second time).
     const t: ReturnType<typeof setup> = setup([duringConverse(() => { t.store.token = 'another-claim'; }, [lost]), [toolUse('build', { language: 'python', code: PYTHON })]]);
     expect(await t.tick()).toEqual(['lost']);
-    expect(t.store.roundCalls).toBe(1);
+    // The classifier's call and the lost one.
+    expect(t.store.roundCalls).toBe(2);
     expect(t.work().seq).toBe(0);
     // Its transcript object was written and is an orphan: the row never named it.
     const orphan = transcriptKeys(t).find((key) => parsePhotoModelAgentKey(key)?.kind === 'transcript' && key.includes('/t-1-'))!;
@@ -249,7 +264,7 @@ describe('OC-17 part A2: yield and resume', () => {
 
     t.store.lapse();
     expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(t.store.roundCalls).toBe(2);
+    expect(t.store.roundCalls).toBe(3);
     expect(t.ai.converseCalls[1]!.messages).toEqual(t.ai.converseCalls[0]!.messages);
     expect(t.storage.agentReads).not.toContain(orphan);
     // The answer that counted is the second call's (the build), not the lost one's (the zoom).
@@ -271,6 +286,8 @@ describe('OC-17 part A2: yield and resume', () => {
 
   it('two answers in a row without a tool use end the loop: with no passing build the round fails DRAFT_UNUSABLE', async () => {
     const t = setup([[say('I think it is a table.')], [say('Still thinking.')]]);
+    // The classifier and the two answers are the claim's three calls: the second answer is judged by the next claim.
+    expect(await t.tick()).toEqual(['delayed']);
     expect(await t.tick()).toEqual(['failed']);
     expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'DRAFT_UNUSABLE' });
     expect((blocks(t.ai.converseCalls[1]!)[0]).text).toBe(TEXT.continue);
@@ -420,30 +437,36 @@ describe('OC-17 part A2: budgets', () => {
     expect(await t.tick()).toEqual(['waiting-worker']);
     // No call was sent and none was counted.
     expect(t.ai.converseCalls).toHaveLength(1);
-    expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET', build: 1, roundCalls: 1 });
+    expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET', build: 1, roundCalls: 2 });
     expect(t.store.versions[0]!.input.draft).toMatchObject({ evidence: [], swatches: [] });
     expect(t.jobs.jobs).toHaveLength(1);
   });
 
   it('a round at its budget without a passing build fails DRAFT_UNUSABLE; a product at its cap fails PRODUCT_CAPPED; neither sends a call', async () => {
+    // The classifier's call is booked in the round's sum: at the tier's budget after it, the agent's first call is not sent.
     const budget = setup([[toolUse('zoom', ZOOM)]]);
     budget.store.costPerCallMicroUsd = AGENT_TIERS.MODERATE.budgetMicroUsd;
     expect(await budget.tick()).toEqual(['failed']);
     expect(budget.store).toMatchObject({ status: 'FAILED', failureCode: 'DRAFT_UNUSABLE' });
-    expect(budget.ai.converseCalls).toHaveLength(1);
+    expect(budget.store.notes.filter((note) => note === '+call')).toHaveLength(1);
+    expect(budget.ai.calls).toHaveLength(1);
+    expect(budget.ai.converseCalls).toHaveLength(0);
 
     const capped = setup([]);
     capped.store.spentMicroUsd = 6_000_000n;
     expect(await capped.tick()).toEqual(['failed']);
     expect(capped.store).toMatchObject({ status: 'FAILED', failureCode: 'PRODUCT_CAPPED', roundCalls: 0 });
     expect(capped.ai.converseCalls).toEqual([]);
+    expect(capped.ai.calls).toEqual([]);
   });
 
   it('the tier\'s call cap: the last calls carry the "finish now" line, and at the cap the round ends without another call', async () => {
-    const t = setup(Array.from({ length: 40 }, () => [toolUse('zoom', ZOOM)]));
+    // SIMPLE never escalates: its cap of 24 holds, the classifier's call one of them.
+    const t = setup(Array.from({ length: 40 }, () => [toolUse('zoom', ZOOM)]), { classifier: [{ tier: 'SIMPLE', features: [], reason: 'a box' }] });
     for (let i = 0; i < 12; i++) await t.tick();
     expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'DRAFT_UNUSABLE' });
-    expect(t.ai.converseCalls).toHaveLength(AGENT_TIERS.MODERATE.callCap);
+    expect(t.store.notes.filter((note) => note === '+call')).toHaveLength(AGENT_TIERS.SIMPLE.callCap);
+    expect(t.ai.converseCalls).toHaveLength(AGENT_TIERS.SIMPLE.callCap - 1);
     const last = blocks(t.ai.converseCalls.at(-1)!);
     expect(last.at(-1)).toMatchObject({ type: 'text', text: TEXT.finishNow });
     for (const request of t.ai.converseCalls) expectToolResultsComplete(request);
@@ -503,7 +526,7 @@ describe('OC-17 part A2: the transcript\'s compare-and-set', () => {
     t.storage.agentObjects.set(key, Buffer.from('{"v":1,"seq":5,"messages":[]}', 'utf8'));
     expect(await t.tick()).toEqual(['failed']);
     expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'INTERRUPTED' });
-    expect(t.ai.converseCalls).toHaveLength(3);
+    expect(t.ai.converseCalls).toHaveLength(2);
   });
 
   it('storage that is down for a moment is tried again, counted; it never fails the round at once', async () => {
@@ -520,8 +543,8 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
     const t = setup([new AiError('AI_MAX_TOKENS'), new AiError('AI_INVALID_OUTPUT')]);
     expect(await t.tick()).toEqual(['failed']);
     expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'DRAFT_UNUSABLE' });
-    // Both calls were counted before they were sent; nothing gave a count back.
-    expect(t.store.notes).toEqual(['+call', '+call']);
+    // The classifier's and both calls were counted before they were sent; nothing gave a count back.
+    expect(t.store.notes).toEqual(['+call', '+call', '+call']);
     const second = t.ai.converseCalls[1]!;
     expect(second.messages).toHaveLength(1);
     expect((second.messages[0]!.content.at(-1) as { text: string }).text).toBe(TEXT.cutOff);
@@ -561,7 +584,7 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
 
     const busy = setup([new AiError('AI_BUSY'), [say('a')], [say('b')]]);
     expect(await busy.tick()).toEqual(['delayed']);
-    expect(busy.store).toMatchObject({ status: 'PENDING', failureCode: 'AI_BUSY', attempts: 0, roundCalls: 1 });
+    expect(busy.store).toMatchObject({ status: 'PENDING', failureCode: 'AI_BUSY', attempts: 0, roundCalls: 2 });
 
     const transient = setup([new AiError('AI_TIMEOUT'), new AiError('AI_UNAVAILABLE')]);
     expect(await transient.tick()).toEqual(['delayed']);
@@ -610,7 +633,7 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
 
     const twice: ReturnType<typeof setup> = setup([duringConverse(() => { twice.storage.failAgentPuts = 2; }, [toolUse('build', { language: 'python', code: PYTHON })])]);
     expect(await twice.tick()).toEqual(['delayed']);
-    expect(twice.store).toMatchObject({ failureCode: 'STORAGE_UNAVAILABLE', roundCalls: 1 });
+    expect(twice.store).toMatchObject({ failureCode: 'STORAGE_UNAVAILABLE', roundCalls: 2 });
     expect(twice.work().seq).toBe(0);
   });
 
@@ -752,7 +775,8 @@ describe('OC-17: fairness between DETAILED and FAST rows (spec §5.1)', () => {
       product: { id: ids.productId, vendorId: VENDOR, name: 'Sehpa', category: 'Sehpa', ...BOX_SIZE, object: true, vendorApproved: true },
       allowed: true, consent: true, setId: ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], frames: photos, framesGone: false,
     };
-    const ai = fakeAi([]);
+    // Each DETAILED row's classifier answers; the FAST row's DRAFT call then finds no answer.
+    const ai = fakeAi([MODERATE_ANSWER, MODERATE_ANSWER]);
     // Three zooms a claim for each DETAILED row: each yields after its third paid call.
     ai.converseScript = Array.from({ length: 6 }, () => [toolUse('zoom', ZOOM)]);
     const claimed: string[] = [];
@@ -765,5 +789,221 @@ describe('OC-17: fairness between DETAILED and FAST rows (spec §5.1)', () => {
     // The FAST row went through the FAST steps: PREPARE done, then DRAFT, whose call this fake has no answer for (given back to retry).
     expect(result.outcomes[2]).toBe('delayed');
     expect(fast).toMatchObject({ engine: 'FAST', step: 'DRAFT', status: 'PENDING' });
+  });
+});
+
+describe('OC-17 part A3: the classifier chooses the tier', () => {
+  const answer = (tier: string, features: string[] = []) => ({ tier, features, reason: 'seen' });
+  const checkDescription = (t: ReturnType<typeof setup>) => t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'check')!.description;
+
+  it.each([
+    ['SIMPLE', 'claude-sonnet-5-5', 1],
+    ['MODERATE', 'claude-sonnet-5-5', 2],
+    ['COMPLEX', 'claude-opus-5-5', 2],
+  ] as const)('%s: the agent runs on its model, effort and limits, with its number of checks', async (tier, model, checks) => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [answer(tier)] });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.work()).toMatchObject({ tier, classification: { by: 'CLASSIFIER', answered: tier, features: [], code: null } });
+    expect(t.ai.converseCalls[0]).toMatchObject({ model, effort: 'high', maxTokens: AGENT_TIERS[tier].maxTokens, timeoutMs: AGENT_TIERS[tier].timeoutMs });
+    expect(checkDescription(t)).toContain(`At most ${checks} times`);
+  });
+
+  it('the classifier\'s call: capture-precheck under the plain vendor lease and the run\'s operation id, counted before it is sent, the photos and the vendor\'s words as data', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]]);
+    t.store.costPerCallMicroUsd = 10_000n;
+    await t.tick();
+    const [call] = t.ai.calls as unknown as Record<string, unknown>[];
+    expect(call).toMatchObject({ feature: 'capture-precheck', vendorId: VENDOR, operationId: `pm-${t.store.id}`, effort: 'low', maxTokens: 2048, timeoutMs: 60_000 });
+    expect(call).not.toHaveProperty('leaseScope');
+    expect(call!.schema).toBeDefined();
+    const content = (call!.messages as { content: Block[] }[])[0]!.content;
+    expect(content.filter((block) => block.type === 'image').map((block) => block.mediaType)).toEqual(['image/jpeg', 'image/jpeg', 'image/jpeg']);
+    expect(content.at(-1).text).toContain('name "Sehpa  ceviz "');
+    expect(content.at(-1).text).toContain('W 800 mm, D 300 mm, H 500 mm');
+    // The ledger row of the classifier (booked by the client under this operation id) is in the round's sum like any other:
+    // three calls of 0.01 USD each, the classifier's first.
+    expect(t.store.notes.slice(0, 3)).toEqual(['+call', '+call', '+call']);
+    expect(t.store.roundSpentMicroUsd).toBe(30_000n);
+  });
+
+  it('code rules on top: upholstery lifts SIMPLE to MODERATE; upholstery with a curved profile is COMPLEX', async () => {
+    const lifted = setup([[toolUse('zoom', ZOOM)]], { classifier: [answer('SIMPLE', ['upholstery'])] });
+    await lifted.tick();
+    expect(lifted.work()).toMatchObject({ tier: 'MODERATE', classification: { answered: 'SIMPLE', features: ['upholstery'] } });
+    const curved = setup([[toolUse('zoom', ZOOM)]], { classifier: [answer('MODERATE', ['upholstery', 'curved_profile'])] });
+    await curved.tick();
+    expect(curved.work()).toMatchObject({ tier: 'COMPLEX' });
+    expect(curved.ai.converseCalls[0]!.model).toBe('claude-opus-5-5');
+  });
+
+  it('a classifier that fails or answers nothing readable: MODERATE, the call still counted; the round goes on', async () => {
+    const failed = setup([[toolUse('zoom', ZOOM)]], { classifier: [new AiError('AI_REFUSAL')] });
+    await failed.tick();
+    expect(failed.work()).toMatchObject({ tier: 'MODERATE', classification: { by: 'DEFAULT', answered: null, features: [], code: 'AI_REFUSAL' } });
+    expect(failed.ai.converseCalls[0]!.model).toBe('claude-sonnet-5-5');
+    expect(failed.store.notes[0]).toBe('+call');
+
+    const unreadable = setup([[toolUse('zoom', ZOOM)]], { classifier: [{ tier: 'VERY_HARD', features: [], reason: '' }] });
+    await unreadable.tick();
+    expect(unreadable.work()).toMatchObject({ tier: 'MODERATE', classification: { by: 'DEFAULT', code: 'AI_INVALID_OUTPUT' } });
+
+    const transient = setup([[toolUse('zoom', ZOOM)]], { classifier: [new AiError('AI_TIMEOUT')] });
+    await transient.tick();
+    expect(transient.work()).toMatchObject({ tier: 'MODERATE', classification: { by: 'DEFAULT', code: 'AI_TIMEOUT' } });
+  });
+
+  it('consent withdrawn before the classifier: no photo is sent, the run is cancelled', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)]], { classifier: [answer('SIMPLE')] });
+    t.ai.leaseBusy = 1;
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store.step).toBe('CLASSIFY');
+    t.world.consent = false;
+    await t.tick();
+    expect(t.ai.calls).toHaveLength(0);
+    expect(t.ai.converseCalls).toEqual([]);
+    expect(t.store.status).toBe('CANCELLED');
+  });
+
+  it('a busy lease (the vendor\'s own pre-check) is the 60 s uncounted release, with no call counted; the next claim counts one', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)]], { classifier: [answer('COMPLEX')] });
+    t.ai.leaseBusy = 1;
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store).toMatchObject({ status: 'PENDING', step: 'CLASSIFY', failureCode: 'AI_BUSY', attempts: 0, roundCalls: 0 });
+    expect(t.store.notes).toEqual([]);
+    expect(t.ai.calls).toHaveLength(0);
+    expect(t.work().tier).toBeNull();
+    await t.tick();
+    expect(t.work()).toMatchObject({ tier: 'COMPLEX', classification: { by: 'CLASSIFIER' } });
+    expect(t.ai.calls).toHaveLength(1);
+    // The held lease went with the call, and was given back after it.
+    expect(t.ai.calls[0]).toMatchObject({ lease: { subject: `vendor:${VENDOR}` } });
+    expect([t.ai.leases, t.ai.released]).toEqual([1, 1]);
+    // The classifier and the agent's first call.
+    expect(t.store.notes.slice(0, 2)).toEqual(['+call', '+call']);
+  });
+
+  it('a lease that is lost during the classifier\'s call is still the uncounted release (that call stays counted)', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)]], { classifier: [new AiError('AI_BUSY'), answer('SIMPLE')] });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.store).toMatchObject({ step: 'CLASSIFY', failureCode: 'AI_BUSY' });
+    expect(t.store.notes).toEqual(['+call']);
+    expect([t.ai.leases, t.ai.released]).toEqual([1, 1]);
+  });
+});
+
+describe('OC-17 part A3: escalation, at most once a round', () => {
+  const failedBuild = (n: number) => toolUse('build', { language: 'forma', code: `units("mm") # ${n}` });
+  const differences = (n: number) => say(JSON.stringify({ differences: Array.from({ length: n }, (_v, i) => ({ part: `p${i}`, photos: '0', evidence: 'photo 0', model: 'x', fix: 'y' })) }));
+
+  it('MODERATE: two builds in a row that forma refuses go to Opus high; two more change nothing', async () => {
+    const t = setup([[failedBuild(1)], [failedBuild(2)], [failedBuild(3)], [failedBuild(4)], [toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]]);
+    await t.tick();
+    await t.build({ failed: 'EVAL_FAILED', message: 'eval failed' });
+    await t.tick();
+    expect(t.work().escalation).toBeUndefined();
+    await t.build({ failed: 'EVAL_FAILED', message: 'eval failed' });
+    await t.tick();
+    expect(t.work().escalation).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES', roundCalls: 3 });
+    expect(t.work().tier).toBe('MODERATE');
+    expect(t.ai.converseCalls.map((call) => call.model)).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
+    expect(t.ai.converseCalls[2]).toMatchObject({ effort: 'high', maxTokens: AGENT_ESCALATED_TIER.maxTokens });
+    // The tools and the system stay byte for byte as the round began (a changed tool text would invalidate the earlier
+    // thinking blocks); the escalated tier's extra check is said in the turn's message.
+    expect(t.ai.converseCalls[2]!.tools).toEqual(t.ai.converseCalls[0]!.tools);
+    expect(t.ai.converseCalls[2]!.systemPrefix).toBe(t.ai.converseCalls[0]!.systemPrefix);
+    expect(blocks(t.ai.converseCalls[2]!).at(-1)).toMatchObject({ type: 'text', text: checksNowText(AGENT_ESCALATED_TIER.checks) });
+    await t.build({ failed: 'EVAL_FAILED', message: 'eval failed' });
+    await t.tick();
+    await t.build({ failed: 'PYTHON_FAILED', message: 'python failed' });
+    await t.tick();
+    expect(t.work().buildLog.map((entry) => entry.status)).toEqual(['EVAL_FAILED', 'EVAL_FAILED', 'EVAL_FAILED', 'PYTHON_FAILED']);
+    expect(t.work().escalation).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES', roundCalls: 3 });
+    expect(t.ai.converseCalls.slice(2).every((call) => call.model === 'claude-opus-5-5')).toBe(true);
+  });
+
+  it('MODERATE: a check that lists three differences goes to Opus high; the reviewer after it runs on Opus too; FINISH records the escalation', async () => {
+    const t = setup([
+      [toolUse('build', { language: 'python', code: PYTHON })], [toolUse('check')], [differences(3)],
+      [toolUse('check')], [differences(0)], [toolUse('finish', FINISH)],
+    ]);
+    await t.tick();
+    await t.build();
+    // The agent's check, the reviewer's answer (three differences), then the escalated agent's next call: three paid calls.
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.work().escalation).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'REVIEW_DIFFERENCES', roundCalls: 4 });
+    for (let i = 0; i < 4 && t.store.step !== 'RENDER'; i++) await t.tick();
+    const models = t.ai.converseCalls.map((call) => `${call.feature}:${call.model}`);
+    expect(models).toEqual([
+      'capture-build:claude-sonnet-5-5', 'capture-build:claude-sonnet-5-5', 'capture-review:claude-sonnet-5-5', 'capture-build:claude-opus-5-5', 'capture-review:claude-opus-5-5', 'capture-build:claude-opus-5-5',
+    ]);
+    expect(t.store.step).toBe('RENDER');
+    expect(t.store.versions[0]!.input.buildReport).toMatchObject({ tier: 'MODERATE', escalations: [{ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'REVIEW_DIFFERENCES' }], checksUsed: 2 });
+    expect(t.store.versions[0]!.input.draft).toMatchObject({ tier: 'MODERATE' });
+    expect(hasScoreKey(t.store.versions[0]!.input)).toBe(false);
+  });
+
+  it('MODERATE: 75 % of the round\'s budget without a passing build goes to Opus high', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]]);
+    t.store.roundSpentMicroUsd = (AGENT_TIERS.MODERATE.budgetMicroUsd * 3n) / 4n;
+    await t.tick();
+    expect(t.work().escalation).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUDGET', roundCalls: 2 });
+    expect(t.ai.converseCalls.map((call) => call.model)).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5']);
+  });
+
+  it('MODERATE: 75 % of the call cap without a passing build goes to Opus high, and the larger cap then holds', async () => {
+    const t = setup(Array.from({ length: 64 }, () => [toolUse('zoom', ZOOM)]));
+    for (let i = 0; i < 20 && t.store.status !== 'FAILED'; i++) await t.tick();
+    expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'DRAFT_UNUSABLE' });
+    expect(t.store.notes.filter((note) => note === '+call')).toHaveLength(AGENT_ESCALATED_TIER.callCap);
+    const escalatedAt = Math.ceil(AGENT_TIERS.MODERATE.callCap * 0.75);
+    // The classifier is call 1: the agent's calls up to the trigger ran on Sonnet, every one after it on Opus.
+    expect(t.ai.converseCalls.findIndex((call) => call.model === 'claude-opus-5-5')).toBe(escalatedAt - 1);
+    expect(t.ai.converseCalls.at(-1)!.model).toBe('claude-opus-5-5');
+  });
+
+  it('SIMPLE and COMPLEX never escalate', async () => {
+    for (const tier of ['SIMPLE', 'COMPLEX'] as const) {
+      const t = setup([[failedBuild(1)], [failedBuild(2)], [toolUse('zoom', ZOOM)]], { classifier: [{ tier, features: [], reason: '' }] });
+      t.store.roundSpentMicroUsd = 0n;
+      await t.tick();
+      await t.build({ failed: 'EVAL_FAILED', message: 'eval failed' });
+      await t.tick();
+      await t.build({ failed: 'EVAL_FAILED', message: 'eval failed' });
+      await t.tick();
+      expect(t.work().escalation).toBeUndefined();
+      expect(new Set(t.ai.converseCalls.map((call) => call.model))).toEqual(new Set([AGENT_TIERS[tier].model]));
+    }
+  });
+
+  it('after a "finish now" line in an earlier turn the cap is never raised: two refused builds then do not escalate', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [failedBuild(1)], [failedBuild(2)], [toolUse('zoom', ZOOM)]]);
+    await t.tick();
+    await t.build();
+    // Three calls left after the build's result: the agent is told to finish now.
+    t.store.roundCalls = AGENT_TIERS.MODERATE.callCap - 3;
+    await t.tick();
+    expect(blocks(t.ai.converseCalls[1]!).at(-1)).toMatchObject({ type: 'text', text: TEXT.finishNow });
+    await t.build({ failed: 'EVAL_FAILED', message: 'eval failed' });
+    await t.tick();
+    await t.build({ failed: 'EVAL_FAILED', message: 'eval failed' });
+    await t.tick();
+    // The round then reaches its cap and finishes with the passing build, never escalated.
+    expect(t.ai.converseCalls).toHaveLength(4);
+    expect(t.ai.converseCalls.every((call) => call.model === 'claude-sonnet-5-5')).toBe(true);
+    expect(t.store.versions[0]!.input.buildReport).toMatchObject({
+      forced: 'CALL_CAP', escalations: [], builds: [{ status: 'BUILT' }, { status: 'EVAL_FAILED' }, { status: 'EVAL_FAILED' }],
+    });
+  });
+
+  it('75 % of the budget with a passing build: no escalation; the agent is told once to finish with it', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [{ tier: 'COMPLEX', features: [], reason: '' }] });
+    await t.tick();
+    await t.build();
+    t.store.roundSpentMicroUsd = (AGENT_TIERS.COMPLEX.budgetMicroUsd * 3n) / 4n;
+    await t.tick();
+    expect(blocks(t.ai.converseCalls[1]!).at(-1)).toMatchObject({ type: 'text', text: TEXT.budgetNearlyUsed });
+    expect(blocks(t.ai.converseCalls[2]!).some((block) => block.text === TEXT.budgetNearlyUsed)).toBe(false);
+    expect(t.work()).toMatchObject({ budgetWarned: true });
+    expect(t.work().escalation).toBeUndefined();
   });
 });

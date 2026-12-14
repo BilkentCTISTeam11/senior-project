@@ -179,8 +179,12 @@ export const TEXT = {
   reviewUnavailable: 'review unavailable; continue',
   cutOff: 'Your last answer was cut off; work in smaller steps.',
   finishNow: 'Calls nearly used: finish with your best build now.',
+  budgetNearlyUsed: 'Budget nearly used: finish with your best build now.',
   zoomTooSmall: 'Region too small.',
 } as const;
+
+/** Part A3: after an escalation that adds a check (the tool's own text never changes mid-round). */
+export const checksNowText = (checks: number): string => `You may now call check up to ${checks} times in all this round.`;
 
 /** The check tool's result, as F0 wrapped the reviewer's answer. */
 export const reviewResultText = (number: number, answer: string): string =>

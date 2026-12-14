@@ -292,6 +292,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       enqueueRender: (versionId) => this.enqueue({ type: PHOTO_MODEL_RENDER_JOB, versionId, tries: 1 }),
       afterRender: (run, claim) => this.afterRender(run, claim),
       pauseDetailedStarts: (ms) => this.pause.pauseDetailedStarts(ms),
+      // A hand-built test config has no `ai`: the default TTL (120 s).
+      aiLeaseTtlSeconds: () => this.config.ai?.leaseTtlSeconds ?? 120,
     });
     return this.agentLoop;
   }

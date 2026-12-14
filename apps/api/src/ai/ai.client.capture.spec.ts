@@ -7,6 +7,10 @@ import type { AiError } from './ai.errors';
 import { AI_CAPTURE_FEATURES, isCaptureBuildFeature, type AiFeature, type AiImageBlock, type AiInputMessage, type AiRequest } from './ai.types';
 import type { AiLease, AiLeaseService } from './ai-lease.service';
 import type { AiUsageService } from './ai-usage.service';
+import {
+  AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, classifierAnswerOf, classifierMessage, classifierTimeoutMs,
+  type AgentClassifierAnswer,
+} from '../photo-model/agent-tier';
 
 /**
  * OC-04 04b: images, plain-JSON answers, effort `high`, streaming, the `timeoutMs` rule and the failure accounting of streamed
@@ -472,6 +476,38 @@ describe('AiClient OC-04 04b: capture transport', () => {
           expect(reserves()).toBe(0n);
         } finally { process.off('unhandledRejection', unhandled); }
       });
+    });
+  });
+
+  describe('OC-17 part A3: the DETAILED round\'s classifier', () => {
+    it('its exact request (12 photos, the closed schema, effort low, 2 048 tokens, 60 s, no lease scope) is accepted on Haiku and booked as one capture-precheck row of the run\'s operation', async () => {
+      const operationId = 'pm-0192f3a4-5b6c-7d8e-9f01-23456789abcd';
+      const photos = Array.from({ length: AGENT_CLASSIFIER_MAX_PHOTOS }, (_v, index) => ({ index, jpegOrPng: Buffer.from(b64(JPEG_HEAD), 'base64') }));
+      // Earlier tests leave implementations behind (a throwing stream, a late count): start from clean mocks.
+      for (const fn of [mock.final, mock.count, mock.stream, mock.create]) fn.mockReset();
+      mock.count.mockResolvedValue({ input_tokens: 100 });
+      mock.final.mockResolvedValue(answer({ content: [{ type: 'text', text: '{"tier":"COMPLEX","features":["upholstery","curved_profile"],"reason":"an armchair"}' }] }));
+      // The loop takes the plain vendor lease first (nothing is counted while it is busy) and passes it to the call.
+      const held = await client.acquireVendorLease(V1);
+      const result = await client.generate({
+        feature: 'capture-precheck', vendorId: V1, operationId, lease: held, systemPrefix: AGENT_CLASSIFIER_SYSTEM, schema: AGENT_CLASSIFIER_SCHEMA as Record<string, unknown>,
+        messages: [classifierMessage(photos, { name: 'Berjer "x"', category: 'Koltuk', width: 0.8, depth: 0.85, height: 0.95 })],
+        effort: 'low', maxTokens: AGENT_CLASSIFIER_MAX_TOKENS, timeoutMs: classifierTimeoutMs(ai.leaseTtlSeconds),
+        parse: (json) => classifierAnswerOf(json) ?? (undefined as unknown as AgentClassifierAnswer),
+      });
+      expect(result.data).toEqual({ tier: 'COMPLEX', features: ['upholstery', 'curved_profile'], reason: 'an armchair' });
+      const body = mock.stream.mock.calls[0]![0];
+      expect(body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 2048, output_config: { format: { type: 'json_schema', schema: AGENT_CLASSIFIER_SCHEMA }, effort: 'low' } });
+      expect(body.messages[0].content.filter((block: { type: string }) => block.type === 'image')).toHaveLength(12);
+      // The plain vendor lease (no scope: the global TTL), taken once (the call used the caller's), and one ledger row under
+      // the run's operation id.
+      expect(acquire).toHaveBeenCalledOnce();
+      expect(acquire).toHaveBeenCalledWith(`vendor:${V1}`);
+      expect(lease.renew).toHaveBeenCalled();
+      await expect(client.acquireVendorLease('not-a-vendor')).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
+      expect(record).toHaveBeenCalledOnce();
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-precheck', model: 'claude-haiku-5-5', vendorId: V1, operationId, outcome: 'success' });
+      expect(record.mock.calls[0]![0]).not.toHaveProperty('estimatedCostMicroUsd');
     });
   });
 });

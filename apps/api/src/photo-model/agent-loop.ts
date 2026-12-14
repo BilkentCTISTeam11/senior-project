@@ -5,8 +5,8 @@
  *
  *   PREPARE       the live set, the slots and the size as a FAST round; the overview photos; the round's first message
  *                 (transcript seq 0); `work.roundStartedAt` is the claim's database time
- *   CLASSIFY      the tier. Part A2 makes no call here: every round runs at the fixed tier (`AGENT_FIXED_TIER`). Part A3
- *                 puts the Haiku classifier into `classify` below
+ *   CLASSIFY      the tier (part A3): one Haiku call (`capture-precheck`) on the overviews, the name, the category and the size;
+ *                 a failure means MODERATE. The tier sets model, effort, caps and budget (`agent-tier.ts`)
  *   AGENT         one turn of the loop. When the conversation ends with a user message: ONE paid call
  *                 (`AiClient.converse`, `capture-build`), its answer appended verbatim and committed before any tool
  *                 runs. When it ends with the agent's tool uses: the tools. `zoom` runs here (a deterministic re-crop,
@@ -40,14 +40,20 @@ import {
 } from '@keyif/jobs/photo-model';
 import { missingPhotoSlots } from '@keyif/scene-schema';
 import type { AiClient, CaptureCeilingsCrossed } from '../ai/ai.client';
+import type { AiLease } from '../ai/ai-lease.service';
 import { AiError } from '../ai/ai.errors';
-import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiConverseFeature, type AiConverseMessage, type AiConverseModel, type AiConverseResult, type AiToolDefinition } from '../ai/ai.types';
+import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature, type AiConverseFeature, type AiConverseMessage, type AiConverseResult, type AiToolDefinition } from '../ai/ai.types';
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
   detailedCheckRows, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts,
 } from './agent-checks';
-import { AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, agentTools, mm, REVIEWER_SYSTEM, REVIEWER_TOOLS, reviewerTaskText, reviewResultText, TEXT } from './agent-prompts';
+import {
+  AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_ESCALATED_TIER, mayEscalate, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
+  classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, isAgentTierName, nearlyUsedBudget, reviewDifferences, tierFromClassifier,
+  type AgentClassification, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+} from './agent-tier';
+import { AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, mm, REVIEWER_SYSTEM, REVIEWER_TOOLS, reviewerTaskText, reviewResultText, TEXT } from './agent-prompts';
 import { AGENT_OVERVIEW_EDGE, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
 import {
   decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
@@ -68,25 +74,8 @@ import {
 
 // ------------------------------------------------------------------------------------------------------------- tiers
 
-/** Spec §5.5's table, one row. Part A3 adds the others, the classifier and the escalation. */
-export interface AgentTier {
-  effort: 'medium' | 'high';
-  /** Paid calls of the round: the agent's and the reviewer's (and the classifier's, once there is one). */
-  callCap: number;
-  checks: number;
-  budgetMicroUsd: bigint;
-  maxTokens: number;
-  timeoutMs: number;
-  /** Left out: the feature's setting (`AI_CAPTURE_BUILD_MODEL`, Opus). */
-  model?: AiConverseModel;
-}
-export const AGENT_TIERS = {
-  MODERATE: { effort: 'high', callCap: 32, checks: 2, budgetMicroUsd: 1_800_000n, maxTokens: 16_000, timeoutMs: 240_000 },
-} as const satisfies Record<string, AgentTier>;
-export type AgentTierName = keyof typeof AGENT_TIERS;
-/** SEAM (part A3): the tier every round runs at until the classifier chooses one (spec §13, A2 row: fixed MODERATE, Opus high). */
-export const AGENT_FIXED_TIER: AgentTierName = 'MODERATE';
-const tierOf = (name: unknown): AgentTier | null => (typeof name === 'string' && Object.hasOwn(AGENT_TIERS, name) ? AGENT_TIERS[name as AgentTierName] : null);
+// Part A3: the tier table, the classifier and the escalation are `agent-tier.ts`.
+export { AGENT_ESCALATED_TIER, AGENT_TIERS, type AgentTier, type AgentTierName } from './agent-tier';
 
 /** Spec §5.1, the yield rule: a claim gives the row back after this many paid calls, or this long. */
 export const AGENT_YIELD_CALLS = 3;
@@ -167,7 +156,14 @@ export interface DetailedWork {
    * product's size now: the product form does not refuse a size edit while a run is live, and the agent was told this one.
    */
   size: { width: number; depth: number; height: number };
+  /** The classified tier (part A3); the calls run at `effectiveTier(work)`, which is the escalated one after an escalation. */
   tier: AgentTierName | null;
+  /** How the tier was chosen: closed values only (never the classifier's reason). */
+  classification?: AgentClassification;
+  /** The round's one escalation (a MODERATE round to Opus high), when it happened. */
+  escalation?: AgentEscalation;
+  /** The "budget nearly used" line was given (once per round). */
+  budgetWarned?: boolean;
   seq: number;
   transcriptSha: string;
   after: PhotoModelTranscriptAfter;
@@ -220,8 +216,11 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   const after = afterOf(value.after);
   if (typeof value.roundStartedAt !== 'string' || Number.isNaN(Date.parse(value.roundStartedAt)) || !int(value.seq, 0, PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) || typeof value.transcriptSha !== 'string'
     || !SHA.test(value.transcriptSha) || !after) return null;
-  const tier = value.tier === null || value.tier === undefined ? null : tierOf(value.tier) ? (value.tier as AgentTierName) : undefined;
+  const tier = value.tier === null || value.tier === undefined ? null : isAgentTierName(value.tier) ? value.tier : undefined;
   if (tier === undefined) return null;
+  // A row that names an escalation that does not read is not guessed at: dropped, it could escalate twice.
+  const escalation = value.escalation === undefined || value.escalation === null ? null : escalationOf(value.escalation);
+  if (escalation === null && value.escalation !== undefined && value.escalation !== null) return null;
   const size = isRecord(value.size) ? sizeOf(value.size) : null;
   if (!size) return null;
   const work: DetailedWork = {
@@ -259,6 +258,10 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     };
   }
   if (typeof value.forceFinish === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value.forceFinish)) work.forceFinish = value.forceFinish;
+  const classification = classificationOf(value.classification);
+  if (classification) work.classification = classification;
+  if (escalation) work.escalation = escalation;
+  if (value.budgetWarned === true) work.budgetWarned = true;
   return work;
 }
 
@@ -311,9 +314,19 @@ export interface AgentHost<C extends AgentClaim> {
   enqueueRender(versionId: string): Promise<void>;
   afterRender(run: ClaimedRun, claim: C): Promise<AgentStepResult>;
   pauseDetailedStarts(ms: number): void;
+  /** The plain AI lease's TTL in seconds (`AI_LEASE_TTL_SECONDS`): the classifier's call runs under it. */
+  aiLeaseTtlSeconds(): number;
 }
 
 const NO_WORKER = { tries: 0, done: false, failureCode: null, deadlinePassed: false } as const;
+/**
+ * The number of checks the agent's `check` tool names: the classified tier's, for the whole round. The tool definitions are
+ * part of what a thinking block's signature records, so they never change mid-round (an escalation adds its check in text).
+ */
+/** Whether an earlier user message told the agent to finish now (E4 or the budget line): the cap is never raised after it. */
+const toldToFinish = (transcript: Transcript): boolean => transcript.messages.some((message) => message.role === 'user'
+  && message.content.some((block) => block.type === 'text' && (block.text === TEXT.finishNow || block.text === TEXT.budgetNearlyUsed)));
+const toolChecks = (work: Pick<DetailedWork, 'tier'>): number => (work.tier ? AGENT_TIERS[work.tier].checks : AGENT_TIERS[AGENT_DEFAULT_TIER].checks);
 const guardOf = (work: Pick<DetailedWork, 'seq' | 'transcriptSha' | 'check'>): WorkGuard =>
   ({ seq: work.seq, transcriptSha: work.transcriptSha, check: work.check ? { seq: work.check.seq, transcriptSha: work.check.transcriptSha } : null });
 function sizeOf(value: Pick<PhotoModelProduct, 'width' | 'depth' | 'height'> | Record<string, unknown>): { width: number; depth: number; height: number } | null {
@@ -355,7 +368,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent.hops += 1;
     switch (run.step) {
       case 'PREPARE': return this.prepare(run, claim);
-      case 'CLASSIFY': return this.classify(run);
+      case 'CLASSIFY': return this.classify(run, claim);
       case 'AGENT': return this.agent(run, claim);
       case 'AGENT_BUILD': return this.afterBuild(run, claim);
       case 'AGENT_CHECK': return this.check(run, claim);
@@ -417,21 +430,99 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   // ----------------------------------------------------------------------------------------------------------- CLASSIFY
 
   /**
-   * SEAM (part A3, spec §5.5): the classifier. One `capture-precheck` call (Haiku) through `generate` goes here: the yield
-   * rule, `setStillHolds`, `noteAgentCall` (the step is one of its three), the call, the code rules on top, and a failure
-   * means MODERATE. Until then no call is made and every round runs at `AGENT_FIXED_TIER`.
+   * Part A3 (spec §5.5): the classifier. One `capture-precheck` call (Haiku, the pre-check's model setting) through
+   * `generate`, under the plain vendor lease and the run's operation id (so its ledger row is in the round's sum and the
+   * product's), in the order of every paid call: the yield rule, the look-ahead, the set and the consent, the note. Its answer
+   * and the code rules set `work.tier`. Any failure but a busy lease, a ledger ceiling or this process stopping means MODERATE:
+   * the classifier never fails a round.
    */
-  private async classify(run: ClaimedRun): Promise<AgentStepResult> {
+  private async classify(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
     const work = detailedWorkOf(run.work);
     if (!work) return this.host.fail(run, 'INTERNAL');
-    return this.advance(run, 'AGENT', { ...work, tier: AGENT_FIXED_TIER }, guardOf(work));
+    // Classified already (a lost advance): nothing is asked twice.
+    if (work.tier) return this.advance(run, 'AGENT', { ...work }, guardOf(work));
+    const choose = (tier: AgentTierName, classification: AgentClassification): Promise<AgentStepResult> => {
+      // A classifier that keeps failing must be visible: the default is a warning.
+      this.host.log[classification.by === 'DEFAULT' ? 'warn' : 'log'](`Photo model: run ${run.id} round ${run.round.id} tier ${tier} (${classification.by}${classification.code ? ` ${classification.code}` : ''}; features [${classification.features.join(',')}]).`);
+      return this.advance(run, 'AGENT', { ...work, tier, classification }, guardOf(work));
+    };
+    const byDefault = (code: string): Promise<AgentStepResult> => choose(AGENT_DEFAULT_TIER, { by: 'DEFAULT', answered: null, features: [], code });
+
+    const yielded = await this.yieldIfDue(run, claim);
+    if (yielded) return yielded;
+    const waiting = await this.lookAhead(run, 'capture-precheck', AGENT_CLASSIFIER_MAX_TOKENS);
+    if (waiting) return waiting;
+    // The set and the consent before any photo is read for the call (and once more in the note, right before it).
+    const ended = await this.host.setStillHolds(run, claim);
+    if (ended) return ended;
+    const frames = await this.framesOf(run, claim);
+    if (!Array.isArray(frames)) return frames;
+    const images: { index: number; jpegOrPng: Buffer }[] = [];
+    try {
+      for (const index of classifierPhotos(work.photoPlan.photos.length).map((position) => work.photoPlan.photos[position]!)) {
+        images.push({ index, jpegOrPng: await overviewPhoto(frames[index]!, claim.set.frames[index], AGENT_CLASSIFIER_EDGE) });
+      }
+    } catch {
+      return byDefault('INPUTS_UNREADABLE');
+    }
+    const message = classifierMessage(images, { name: claim.product.name, category: claim.product.category, ...work.size });
+
+    // The vendor's plain lease first: a busy lease (the vendor's own pre-check) is the 60 s uncounted release, and nothing is
+    // counted for it. Only a held lease is followed by the note and the call (the lease is passed to `generate`).
+    const busy = (code: string, retryAfterSeconds?: number) => {
+      const effect = detailedAiFailureEffect(code as AiError['code'], { cutOffs: 0, transients: 0, ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) });
+      return effect.kind === 'RELEASE' && !effect.transient ? effect : null;
+    };
+    let lease: AiLease;
+    try {
+      lease = await this.host.ai.acquireVendorLease(run.vendorId!);
+    } catch (error) {
+      const code = error instanceof AiError ? error.code : 'INTERNAL';
+      const release = error instanceof AiError ? busy(code, error.retryAfterSeconds) : null;
+      if (release) return (await this.host.store.release(run, { afterMs: release.afterMs, countAttempt: false, code })) ? 'delayed' : 'lost';
+      return byDefault(code);
+    }
+    let answer: AgentClassifierAnswer;
+    try {
+      // The note is the classifier's too (one of the round's calls), against the default tier's budget and the largest call cap.
+      const noted = await this.note(run, claim, work, { ...AGENT_TIERS[AGENT_DEFAULT_TIER], callCap: AGENT_TIERS.COMPLEX.callCap });
+      if ('outcome' in noted) return noted.outcome;
+      if ('stop' in noted) return await byDefault(noted.stop);
+      run = noted.run;
+
+      claim.agent!.paidCalls += 1;
+      try {
+        const result = await this.host.ai.generate<AgentClassifierAnswer>({
+          feature: 'capture-precheck', vendorId: run.vendorId!, operationId: run.operationId, systemPrefix: AGENT_CLASSIFIER_SYSTEM,
+          schema: AGENT_CLASSIFIER_SCHEMA as Record<string, unknown>, messages: [message], effort: 'low', maxTokens: AGENT_CLASSIFIER_MAX_TOKENS,
+          timeoutMs: classifierTimeoutMs(this.host.aiLeaseTtlSeconds()), signal: this.host.signal, lease,
+          // An answer that does not read is an invalid one: the client books it as such and throws AI_INVALID_OUTPUT.
+          parse: (json) => classifierAnswerOf(json) ?? (undefined as unknown as AgentClassifierAnswer),
+        });
+        answer = result.data;
+      } catch (error) {
+        if (!(error instanceof AiError)) {
+          this.host.log.warn(`Photo model: the classifier of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
+          return await byDefault('INTERNAL');
+        }
+        if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
+        const effect = detailedAiFailureEffect(error.code, { cutOffs: 0, transients: 0, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
+        // A ledger ceiling waits as for any call; a lease lost during the call (or a rate limit) is the 60 s uncounted release.
+        if (effect.kind === 'WAIT_BUDGET') return await this.waitForBudget(run, 'capture-precheck', AGENT_CLASSIFIER_MAX_TOKENS);
+        if (effect.kind === 'RELEASE' && !effect.transient) return (await this.host.store.release(run, { afterMs: effect.afterMs, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
+        return await byDefault(error.code);
+      }
+    } finally {
+      await lease.release();
+    }
+    return choose(tierFromClassifier(answer), { by: 'CLASSIFIER', answered: answer.tier, features: answer.features, code: null });
   }
 
   // -------------------------------------------------------------------------------------------------------------- AGENT
 
   private async agent(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
     const work = detailedWorkOf(run.work);
-    const tier = tierOf(work?.tier);
+    const tier = work ? effectiveTier(work) : null;
     const size = work?.size;
     if (!work || !tier || !size) return this.host.fail(run, 'INTERNAL');
     // A finish decided at a build's or the reviewer's step (spec §17 item 38): it goes to FINISH from here.
@@ -450,7 +541,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let transcript = startTranscript;
     const spec = this.host.formaSpec();
     if (!spec) return this.host.fail(run, 'SCULPT_UNAVAILABLE');
-    const waiting = await this.lookAhead(run, 'capture-build', tier);
+    const waiting = await this.lookAhead(run, 'capture-build', tier.maxTokens);
     if (waiting) return waiting;
 
     // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
@@ -501,7 +592,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes), agentTools(tier.checks), resolved.messages);
+      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes), agentTools(toolChecks(work)), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -615,16 +706,46 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** The turn's results as the next user message, committed with the step (`AGENT`, or back to it from a build or a check). */
   private async commitTurn(
     run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, results: StoredUserBlock[], word: string, change: Partial<DetailedWork>, to: PhotoModelStep, tier: AgentTier,
+    checked: { j: number; differences: number | null } | null = null,
   ): Promise<AgentStepResult> {
+    // Part A3 (spec §5.5): the escalation is decided here, when the turn's results are all in and before the E4 line, so the
+    // agent is never told to finish and then given a larger cap. At most once per round (`escalationTrigger`).
+    const merged: DetailedWork = { ...work, ...change };
+    let current = tier;
+    const extra: StoredUserBlock[] = [];
+    const turn: Partial<DetailedWork> = {};
+    if (merged.tier) {
+      const mayStillEscalate = !merged.escalation && mayEscalate(merged.tier) && !merged.lastPassing;
+      const mayWarn = merged.lastPassing !== null && !merged.budgetWarned;
+      // The round's ledger spend, only when a rule looks at it; a read that fails only skips the budget rules this turn.
+      const spent = mayStillEscalate || mayWarn ? await this.host.store.roundSpend(run, new Date(work.roundStartedAt)).catch(() => null) : null;
+      const trigger = escalationTrigger({
+        tier: merged.tier, escalated: merged.escalation !== undefined, current: tier, builds: merged.buildLog.map((entry) => entry.status), hasPassingBuild: merged.lastPassing !== null,
+        check: checked, roundCalls: run.roundCalls, spentMicroUsd: spent, toldToFinish: toldToFinish(transcript),
+      });
+      if (trigger) {
+        turn.escalation = { from: merged.tier, to: 'OPUS_HIGH', trigger, roundCalls: run.roundCalls };
+        current = AGENT_ESCALATED_TIER;
+        // The tools stay as the round began (a changed tool text would invalidate every earlier thinking block): the extra
+        // check is said in the conversation instead.
+        if (current.checks > toolChecks(merged)) extra.push({ type: 'text', text: checksNowText(current.checks) });
+        this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} escalates ${merged.tier} -> Opus high (${trigger}) at round call ${run.roundCalls}.`);
+      } else if (mayWarn && spent !== null && nearlyUsedBudget(spent, current.budgetMicroUsd)) {
+        // E3 with a passing build (spec §5.5): the agent is told, once, to finish with it.
+        extra.push({ type: 'text', text: TEXT.budgetNearlyUsed });
+        turn.budgetWarned = true;
+      }
+    }
     // E4 (spec §5.5): with three calls left the agent is told to finish with what it has.
-    const content = tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS && !results.some((block) => block.type === 'text' && block.text === TEXT.finishNow)
-      ? [...results, { type: 'text' as const, text: TEXT.finishNow }] : results;
+    const finishNow = current.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS && !results.some((block) => block.type === 'text' && block.text === TEXT.finishNow)
+      ? [{ type: 'text' as const, text: TEXT.finishNow }] : [];
+    const content = [...results, ...extra, ...finishNow];
     const next = nextTranscript(transcript, { role: 'user', content });
     if (next.seq > PHOTO_MODEL_TRANSCRIPT_MAX_SEQ) return this.host.fail(run, 'INTERNAL');
     const written = await this.writeTranscript(run, claim, next, word, null);
     if ('outcome' in written) return written.outcome;
     const { check: _check, pendingBuild: _pending, ...rest } = work;
-    return this.advance(run, to, { ...rest, ...change, seq: next.seq, transcriptSha: written.sha256, after: written.after }, guardOf(work));
+    return this.advance(run, to, { ...rest, ...change, ...turn, seq: next.seq, transcriptSha: written.sha256, after: written.after }, guardOf(work));
   }
 
   // -------------------------------------------------------------------------------------------------------- AGENT_BUILD
@@ -658,7 +779,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** Back from the sculpt job, or its deadline passed: the build's tool result, read from exactly the build, wait and try the row names. */
   private async afterBuild(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
     const work = detailedWorkOf(run.work);
-    const tier = tierOf(work?.tier);
+    const tier = work ? effectiveTier(work) : null;
     const size = work?.size;
     const last = work?.lastBuild;
     const pending = work?.pendingBuild;
@@ -786,7 +907,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** One action of the reviewer's conversation: a paid call, its zooms, or its end (the check's tool result, then AGENT). */
   private async check(run: ClaimedRun, claim: C): Promise<AgentStepResult> {
     const work = detailedWorkOf(run.work);
-    const tier = tierOf(work?.tier);
+    const tier = work ? effectiveTier(work) : null;
     const size = work?.size;
     const state = work?.check;
     if (!work || !tier || !size || !state) return this.host.fail(run, 'INTERNAL');
@@ -802,7 +923,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (uses.length === 0) {
         const last = transcript.messages.at(-1)!;
         const answer = last.role === 'assistant' ? textOf(last.content).trim() : '';
-        return this.endCheck(run, claim, work, tier, state, answer === '' ? TEXT.reviewUnavailable : reviewResultText(state.j, cut(answer, REVIEW_TEXT_MAX)));
+        return this.endCheck(run, claim, work, tier, state, answer === '' ? TEXT.reviewUnavailable : reviewResultText(state.j, cut(answer, REVIEW_TEXT_MAX)), answer === '' ? null : reviewDifferences(answer));
       }
       const results: StoredUserBlock[] = [];
       // The cap counts zooms only: another tool's use is answered as unknown and takes no zoom's place.
@@ -827,7 +948,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // A reviewer failure never fails the round: the check's result says so, and the check still counts (spec §5.4).
     const unavailable = (): Promise<AgentStepResult> => this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable);
     if (state.calls >= AGENT_REVIEW_MAX_CALLS) return unavailable();
-    const waiting = await this.lookAhead(run, 'capture-review', tier);
+    const waiting = await this.lookAhead(run, 'capture-review', tier.maxTokens);
     if (waiting) return waiting;
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
@@ -851,7 +972,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       }
       if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
-      if (effect.kind === 'WAIT_BUDGET') return this.waitForBudget(run, 'capture-review', tier);
+      if (effect.kind === 'WAIT_BUDGET') return this.waitForBudget(run, 'capture-review', tier.maxTokens);
       if (effect.kind === 'RELEASE' && !effect.transient) return (await this.host.store.release(run, { afterMs: effect.afterMs, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       if (effect.kind === 'FAIL_ROUND') return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
       return unavailable();
@@ -868,14 +989,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /** The reviewer is done (or could not be asked): `text` is the check's tool result in the agent's conversation; then AGENT. */
-  private async endCheck(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, text: string): Promise<AgentStepResult> {
+  private async endCheck(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, text: string, differences: number | null = null): Promise<AgentStepResult> {
     const loaded = await this.loadTranscript(run, work.seq, work.transcriptSha, work.after, null);
     if ('outcome' in loaded) return loaded.outcome;
     const uses = pendingToolUses(loaded.transcript);
     if (!uses || !uses.some((use) => use.id === state.toolUseId)) return this.host.fail(run, 'INTERNAL');
     const results = await this.turnResults(run, claim, work, uses, new Map([[state.toolUseId, textResult(state.toolUseId, text)]]));
     if (!Array.isArray(results)) return results;
-    return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, { checksUsed: state.j }, 'AGENT', tier);
+    return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, { checksUsed: state.j }, 'AGENT', tier, { j: state.j, differences });
   }
 
   // ------------------------------------------------------------------------------------------------------------- FINISH
@@ -947,7 +1068,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         ok: true, engine: 'DETAILED', tier: work.tier, forced: chosen.forced, build: chosen.build.build, tries: chosen.build.tries, language,
         files: { script: 'script.forma', source: language === 'python' && sourceBytes !== 'MISSING' ? 'source.py' : null },
         triangles: facts.triangles, parts: facts.parts.length, bytes: glb.byteLength, sizeDeltasMm: geometry.deltas,
-        calls: work.calls, builds: work.buildLog, escalations: [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
+        calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
+        classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,
         notes: report.notes, photoPlan: work.photoPlan,
       },
       checks: detailedCheckRows(facts, geometry.deltas!),
@@ -977,10 +1099,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /** The budget look-ahead, before anything is read: a run at a ceiling waits, and the vendor sees a date. */
-  private async lookAhead(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier): Promise<PhotoModelRowOutcome | null> {
+  private async lookAhead(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number): Promise<PhotoModelRowOutcome | null> {
     let crossed: CaptureCeilingsCrossed;
     try {
-      crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens);
+      crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, maxTokens);
     } catch (error) {
       const code = error instanceof AiError ? error.code : 'INTERNAL';
       return (await this.host.store.release(run, { afterMs: 15 * 60_000, countAttempt: false, code })) ? 'delayed' : 'lost';
@@ -989,8 +1111,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return waiting ? ((await this.host.store.waitForBudget(run, waiting)) ? 'waiting-budget' : 'lost') : null;
   }
 
-  private async waitForBudget(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier): Promise<PhotoModelRowOutcome> {
-    const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens).catch(() => null);
+  private async waitForBudget(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number): Promise<PhotoModelRowOutcome> {
+    const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, maxTokens).catch(() => null);
     return (await this.host.store.waitForBudget(run, (crossed && budgetCodeOf(crossed)) ?? 'AI_BUDGET_EXCEEDED')) ? 'waiting-budget' : 'lost';
   }
 
@@ -1016,7 +1138,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   private converse(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[]): Promise<AiConverseResult> {
     return this.host.ai.converse({
       feature, vendorId: run.vendorId!, leaseScope: 'build', operationId: run.operationId, systemPrefix, tools, messages,
-      effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, signal: this.host.signal, ...(tier.model ? { model: tier.model } : {}),
+      effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, signal: this.host.signal, model: tier.model,
     });
   }
 
@@ -1031,7 +1153,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
     switch (effect.kind) {
       case 'WAIT_BUDGET':
-        return this.waitForBudget(run, 'capture-build', tier);
+        return this.waitForBudget(run, 'capture-build', tier.maxTokens);
       case 'RELEASE': {
         let current = run;
         if (effect.transient) {

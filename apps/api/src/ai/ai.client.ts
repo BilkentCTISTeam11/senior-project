@@ -17,7 +17,7 @@ import {
   AI_CONVERSE_CACHE_TTLS, AI_CONVERSE_FEATURES, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS,
   type AiConverseCacheTtl, type AiConverseFeature, type AiConverseMessage, type AiConverseRequest, type AiConverseResult, type AiProviderBlock,
 } from './ai.types';
-import { AiLeaseService } from './ai-lease.service';
+import { AiLeaseService, type AiLease } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
 
 /**
@@ -813,6 +813,16 @@ export class AiClient {
     if (failure) throw failure;
     if (!knownUsage) throw new AiError('AI_ACCOUNTING_FAILED');
     return { content, stopReason: response.stop_reason as 'end_turn' | 'tool_use', usage: knownUsage, callId, model, durationMs };
+  }
+
+  /**
+   * OC-17 part A3: the plain vendor lease (`vendor:<id>`, the global TTL), taken by a caller BEFORE it counts a call (the
+   * DETAILED round's classifier) and then passed to `generate` as `lease`. Throws AI_BUSY while another capture call of the
+   * vendor holds it (nothing is counted then). The caller releases it.
+   */
+  async acquireVendorLease(vendorId: string): Promise<AiLease> {
+    if (typeof vendorId !== 'string' || !VENDOR_PROFILE_ID.test(vendorId)) throw new AiError('AI_REQUEST_INVALID');
+    return this.leases.acquire(`vendor:${vendorId}`);
   }
 }
 

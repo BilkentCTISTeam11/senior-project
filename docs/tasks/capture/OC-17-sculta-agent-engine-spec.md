@@ -1554,6 +1554,104 @@ What A2 built where the text above was open, or differs from it. Where they diff
       try the row names (`work.lastBuild`), holding `report.json` to them (`parsePhotoModelSculptReport`).
     - Matching the build in the worker as well would be defence in depth only; the comment is left for B-side cleanup.
 
+### Revision 3.2 (part A3 as built, 2026-12-14)
+
+What A3 built where the text above was open, or differs from it. Where they differ, this list is what the code does. The
+owner's tier table of 2026-12-13 (measured on three products) supersedes §5.5's Opus-only table and its E1-E3.
+
+54. **Files.** `agent-tier.ts` holds the tier table, the classifier's prompt, schema and parser, the code rules and the
+    escalation rules, all pure; `agent-loop.ts` makes the call (`classify`) and decides escalation in `commitTurn`.
+    `AGENT_FIXED_TIER` is gone; `AGENT_TIERS` is re-exported from `agent-loop.ts`.
+55. **Tier table (owner, 2026-12-13).** Agent and reviewer run on the tier's model, always named in the `converse` request:
+
+    | Tier | Model, effort | Call cap | Checks | Round budget | `maxTokens` / timeout |
+    |---|---|---|---|---|---|
+    | SIMPLE (box: cabinet, sideboard) | Sonnet 5.5 high | 24 | 1 | 0.80 USD | 16 k / 240 s |
+    | MODERATE (table) | Sonnet 5.5 high | 32 | 2 | 1.20 USD | 16 k / 240 s |
+    | COMPLEX (curved, upholstered: armchair) | Opus 5.5 high | 40 | 2 | 3.00 USD | 16 k / 240 s |
+    | MODERATE after its escalation | Opus 5.5 high | 44 | 3 | 3.20 USD | 16 k / 240 s |
+
+    - Measured: Sonnet about 0.2 USD a product, Opus high 0.8-1.5 USD (the armchair needed more than 1.4 USD). Budgets
+      compare spend so far (§5.4), so a round can end one call over; every budget is under the test stack's 6 USD product
+      budget, which stays the binding cap (`noteAgentCall`'s product check).
+    - The escalated budget is the round's whole budget (the Sonnet calls before it are in the same ledger sum) and absorbs one
+      cold cache write at Opus rates: caches are per model. It has one check more than MODERATE, so a round that escalates
+      after its second check still has one.
+    - REVISE (A5) is not built here.
+    - **Start reserve (A3 review 1).** A DETAILED round starts only while the product's booked spend is at most the cap less
+      the largest round budget of the table (`PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD` = 3.20 USD, the escalated
+      MODERATE), since the tier is chosen after the start: no round starts that would surely stop at PRODUCT_CAPPED midway.
+      At the 6 USD test-stack budget a DETAILED round starts up to 2.80 USD spent (FAST still to 5.34). The 0.82 USD
+      `PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD` stays the one-call worst case the client test ties to.
+56. **Classifier.** One `capture-precheck` call through `generate`, at CLASSIFY, in the order of every paid call: the yield
+    rule, the look-ahead (`captureCeilings('capture-precheck', …, 2048)`), `setStillHolds` (before any photo is read), the
+    768 px photos, **the plain vendor lease** (`AiClient.acquireVendorLease`, A3 review 3), `setStillHolds` again inside the
+    note, `noteAgentCall` (against
+    MODERATE's budget and COMPLEX's cap of 40, since no tier is chosen yet), `paidCalls + 1`, the call.
+    - Effort `low`, `maxTokens` 2 048 (the feature's cap), a structured schema, `operationId = pm-<runId>` (so its ledger row
+      is in the round's sum and the product's), and **no `leaseScope`**: the plain `vendor:<id>` lease. The deadline is
+      `min(60 s, AI_LEASE_TTL_SECONDS - 5 s)` (the host's `aiLeaseTtlSeconds()`; 60 s, not the pre-check's 20 s, for up to
+      12 images).
+    - Input: the set's photos re-encoded at 768 px (at most 12, spread evenly over the set), the product's name and category
+      quoted as data, and the declared W × D × H in mm. The vendor's materials hints and the earlier FAST version's FAIL rows
+      (§5.5) are not sent: the owner's brief named photos, name, category and size.
+    - Output (closed): `{tier, features[], reason}`; an answer that does not read is `AI_INVALID_OUTPUT`, booked by the client.
+      The code rules of §5.5 apply on top.
+    - **Model gate:** none changed. The model is `AI_CAPTURE_PRECHECK_MODEL` (Haiku 5.5 by default, approved for the
+      existing features and so for `capture-precheck`).
+    - **Failures:** a ledger ceiling waits for the budget. A busy lease (the vendor's own pre-check) is found BEFORE the note:
+      the 60 s uncounted release with **no call counted**, and the held lease is passed to `generate` (`lease`) and released
+      after it. A lease lost during the call, or a rate limit, is the same release, and that call stays counted (A2 item 45).
+      An abort while the process stops is a release. Every other error (refusal, invalid
+      output, timeout, configuration) and a round or product budget that stops the note mean **MODERATE**: the classifier never
+      fails a round, and never retries in the same claim.
+    - `work.classification = {by: 'CLASSIFIER'|'DEFAULT', answered, features, code}` (closed values; the model's `reason` is
+      never stored or logged), copied into `build_report.classification`. `work.tier` stays the classified name (A5 reads
+      `draft.tier`).
+    - The classifier is one of the claim's three paid calls for the yield rule (§5.1), so the first claim of a round now
+      holds the classifier and two agent calls.
+57. **Escalation (owner: only MODERATE, once, to Opus high).** Decided in `commitTurn`, when a turn's results are all in and
+    before the E4 line (so the agent is never told to finish and then given a larger cap). Triggers, first match:
+    - `REVIEW_DIFFERENCES`: a check whose answer (`{"differences":[…]}`, read leniently) lists 3 or more, or the tier's last
+      check that still lists 2 or more (A3 review 2);
+    - `BUILD_FAILURES`: the last two builds refused by the script or forma (not `BUILT`, `TIMED_OUT` or `NO_RESULT`);
+    - `BUDGET`: round spend from the ledger (`roundSpend`, read only when a rule needs it) at 75 % of the tier's budget, with
+      no passing build;
+    - `CALLS`: `round_calls` at 75 % of the tier's call cap (24 of 32), with no passing build.
+    - `BUILD_FAILURES` and `REVIEW_DIFFERENCES` fire with a passing build too, by intent (the passing build stays the forced
+      finish's fallback).
+    - **Never after "finish now" (A3 review 4):** once an earlier user message told the agent to finish now (E4's line, or
+      the budget line), the round never escalates, so a cap is never raised after the agent was told it is nearly used.
+    - `work.escalation = {from, to: 'OPUS_HIGH', trigger, roundCalls}`; `effectiveTier(work)` then returns the escalated row
+      for every agent and reviewer call, the look-ahead, the note and E4. `detailedWorkOf` keeps the field and refuses a row
+      whose escalation does not read, so it can never fire twice. `build_report.escalations` holds it (`[]` otherwise), and
+      one log line names the trigger.
+    - **The spec's E1/E2 step from SIMPLE to MODERATE is not built:** both rows are now the same model, and the owner's table
+      escalates only MODERATE. SIMPLE and COMPLEX never escalate.
+    - **E3 with a passing build** (any tier, no escalation): at 75 % of the budget the agent is told once "Budget nearly used:
+      finish with your best build now." (`work.budgetWarned`). E4 is unchanged, on the effective cap.
+    - **The tools never change mid-round.** A thinking block's signature covers the tool definitions; a changed `check`
+      description would invalidate every earlier block (a 400 in the API's `"error"` mode). So the agent's tools name the
+      classified tier's checks for the whole round, and an escalation that adds a check says so in that turn's message
+      ("You may now call check up to 3 times in all this round."). The system prompt is unchanged too.
+    - **Model switch mid-conversation:** the Sonnet transcript, thinking blocks and signatures included, is sent unchanged to
+      Opus. Per the API's preserved-thinking notes (observed 2026-10-14) a model switch does not fail a request, and Opus 5.5
+      reads Sonnet 5.5's thinking blocks. **Verified by the orchestrator with a paid call (2026-12-14):** a Sonnet → Opus
+      switch mid-conversation with a tool call works. Caches are per model, so the first Opus call writes the cache again.
+58. **Recorded, not changed.**
+    - Classifier rows are `capture-precheck` ledger rows, so they count toward the vendor's 30-a-day pre-check limit
+      (`precheck-store.callsSince` counts every such row with a cost), one per DETAILED round.
+    - The reviewer runs on the tier's (effective) model, Sonnet included.
+    - `PHOTO_MODEL_DETAILED_TIERS` (env overrides) stays open; the table is code.
+    - A3 is the first code to release, yield and wait for budget at step `CLASSIFY`. The real store's `release`,
+      `waitForBudget` and `claim` statements name no step, `noteAgentCall` already allows `CLASSIFY`, and the only CHECK on
+      `WAITING_BUDGET` is `resume_at` being set: no store change was needed (checked by reading, not on a database).
+    - Tests: scripted `generate`/`converse` only (`agent-tier.spec.ts`; `photo-model.runner.detailed.spec.ts`, "part A3").
+      The classifier's exact request goes through the real `AiClient.generate` with a mocked SDK
+      (`ai.client.capture.spec.ts`, "part A3"): accepted on Haiku with the schema and effort low, under the plain vendor lease,
+      and recorded as one `capture-precheck` ledger row under `pm-<runId>`. The loop test shows the request, its note and its
+      cost in the round's sum. The A2 tests were moved by one call where the classifier now counts.
+
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 
 Each point was checked against the code at aa12ec269 before it was written down.

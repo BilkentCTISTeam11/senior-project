@@ -57,6 +57,10 @@ export interface FakeAi {
   /** OC-17: every request `converse` got, in order, and what it answers from (`ConverseStep`s). */
   converseCalls: AiConverseRequest[];
   converseScript: ConverseStep[];
+  /** OC-17 part A3: the next this many `acquireVendorLease` calls answer AI_BUSY; `leases` counts the held ones and `released` their releases. */
+  leaseBusy: number;
+  leases: number;
+  released: number;
 }
 
 /**
@@ -80,10 +84,18 @@ export const say = (text: string): AiProviderBlock => ({ type: 'text', text });
 export function fakeAi(script: AiStep[] = []): FakeAi {
   let started: () => void = () => undefined;
   const fake: FakeAi = {
-    calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false }, converseCalls: [], converseScript: [],
+    calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false }, converseCalls: [], converseScript: [], leaseBusy: 0, leases: 0, released: 0,
     hanging: new Promise<void>((resolve) => { started = resolve; }),
     client: {
       captureCeilings: async () => ({ ...fake.ceilings }),
+      acquireVendorLease: async (vendorId: string) => {
+        if (fake.leaseBusy > 0) {
+          fake.leaseBusy -= 1;
+          throw new AiError('AI_BUSY');
+        }
+        fake.leases += 1;
+        return { subject: `vendor:${vendorId}`, renew: async () => undefined, release: async () => { fake.released += 1; } };
+      },
       // As the real one: the request is the caller's own objects; an aborted signal ends a call as AI_ABORTED; no parsing.
       converse: async (request: AiConverseRequest): Promise<AiConverseResult> => {
         fake.converseCalls.push(structuredClone({ ...request, signal: undefined }) as AiConverseRequest);

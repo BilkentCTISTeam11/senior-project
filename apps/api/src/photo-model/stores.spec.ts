@@ -896,7 +896,7 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
     expect(insertOf(agent.calls)!.values).toContain('DETAILED');
     expect(insertOf(agent.calls)!.values).not.toContain('FAST');
     // 5.18 USD is the last spend a DETAILED run starts at (the cap of 6 less 0.82); FAST still starts up to 5.34.
-    for (const [spent, engine, kind] of [['5180000', 'DETAILED', 'INSERTED'], ['5180001', 'DETAILED', 'PRODUCT_CAPPED'], ['5180001', 'FAST', 'INSERTED'], ['5340001', 'FAST', 'PRODUCT_CAPPED']] as const) {
+    for (const [spent, engine, kind] of [['2800000', 'DETAILED', 'INSERTED'], ['2800001', 'DETAILED', 'PRODUCT_CAPPED'], ['2800001', 'FAST', 'INSERTED'], ['5340001', 'FAST', 'PRODUCT_CAPPED']] as const) {
       expect([spent, engine, (await fake(answers(spent)).runs.enrol({ ...enrolInput, engine })).kind]).toEqual([spent, engine, kind]);
     }
   });
@@ -940,9 +940,10 @@ describe('OC-17 part A1: the engine, the DETAILED steps and the call counter', (
       if (call.text.startsWith('SELECT id FROM photo_model_versions')) return [{ id: VERSION }];
       return undefined;
     }).rounds.queueRound({ vendorId: 'v1', runId: RUN, createdById: 'u1', caps, round: { origin: 'PHOTOS_ADDED', baseVersionId: VERSION } });
-    expect(await at('DETAILED', '5180000')).toMatchObject({ kind: 'QUEUED' });
-    expect(await at('DETAILED', '5180001')).toEqual({ kind: 'CAPPED', reason: 'SPEND' });
-    expect(await at('FAST', '5180001')).toMatchObject({ kind: 'QUEUED' });
+    // Part A3: a DETAILED round holds back the largest tier budget (3.20 USD), so at 6 USD it starts up to 2.80 USD spent.
+    expect(await at('DETAILED', '2800000')).toMatchObject({ kind: 'QUEUED' });
+    expect(await at('DETAILED', '2800001')).toEqual({ kind: 'CAPPED', reason: 'SPEND' });
+    expect(await at('FAST', '2800001')).toMatchObject({ kind: 'QUEUED' });
     expect(await at(undefined, '5340000')).toMatchObject({ kind: 'QUEUED' });
   });
 
