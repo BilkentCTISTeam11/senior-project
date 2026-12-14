@@ -34,6 +34,8 @@ const render = () => act(() => root.render(<MemoryRouter><VendorModelPage /></Me
 const scanButton = () => [...host.querySelectorAll('button')].find((button) => button.textContent === 'vendorModel.scanWithPhone');
 
 beforeEach(() => {
+  // OC-19: the scan buttons are behind their build flag (off by default); these tests run the test stack's build with it on.
+  vi.stubEnv('VITE_OBJECT_CAPTURE_SCAN', '1');
   mocks.embedded = false;
   mocks.kind = undefined;
   mocks.post.mockClear();
@@ -42,6 +44,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   act(() => root.unmount());
   host.remove();
 });
@@ -64,4 +67,13 @@ it('inside the app, a SURFACE product gets no scan button', () => {
   mocks.kind = 'SURFACE';
   render();
   expect(scanButton()).toBeUndefined();
+});
+
+it.each([undefined, '', '0', 'true'])('OC-19: inside the app, no scan button while the build flag is %s', (flag) => {
+  if (flag === undefined) vi.stubEnv('VITE_OBJECT_CAPTURE_SCAN', undefined as unknown as string); else vi.stubEnv('VITE_OBJECT_CAPTURE_SCAN', flag);
+  mocks.embedded = true;
+  mocks.kind = 'OBJECT';
+  render();
+  expect(scanButton()).toBeUndefined();
+  expect(mocks.post).not.toHaveBeenCalled();
 });

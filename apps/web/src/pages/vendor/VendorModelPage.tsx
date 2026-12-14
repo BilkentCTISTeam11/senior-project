@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
 import { isEmbedded, postToHost } from '../../embed/host';
 import { useVendorAccess } from '../../vendor/access';
+import { objectCaptureScanShown } from '../../vendor/objectCaptureScan';
 import { toErrorText } from '../../lib/errorText';
 import { CAPTURE_HOLD_SENTENCES_RELEASED, CAPTURE_REFINE_SENTENCES_RELEASED, heldBackRecheckError } from '../../lib/unreadSentences';
 import { aiReviewHeld } from '../../vendor/aiReview';
@@ -186,7 +187,7 @@ export function VendorModelPage() {
           </h1>
           <p className="text-sm text-ink-500">{t('vendorModel.subtitle')}</p>
         </div>
-        {isEmbedded() && (product.data.kind ?? 'OBJECT') === 'OBJECT' && (
+        {isEmbedded() && objectCaptureScanShown() && (product.data.kind ?? 'OBJECT') === 'OBJECT' && (
           // Only inside the mobile app: the app opens its iPhone 3D scan for this product (it ignores this where scanning is unavailable).
           <Button size="sm" onClick={() => postToHost({ type: 'scan', productId: product.data.id })}>
             {t('vendorModel.scanWithPhone')}
@@ -469,7 +470,7 @@ function HeldBox({ productId, scannable }: { productId: string; scannable: boole
     <div data-testid="capture-hold" className="mt-4 space-y-1.5 rounded-[10px] bg-emerald-100 p-4 text-[13px] [&_p:first-child]:text-warning-600">
       <p className="font-semibold">{t('vendorModel.hold.title')}</p>
       <p className="text-ink-700">{t('vendorModel.hold.body')}</p>
-      {isEmbedded() && scannable && (
+      {isEmbedded() && scannable && objectCaptureScanShown() && (
         <Button size="sm" className="mt-1" onClick={() => postToHost({ type: 'scan', productId })}>
           {t('vendorModel.hold.reshoot')}
         </Button>

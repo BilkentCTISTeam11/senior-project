@@ -38,7 +38,7 @@ jest.mock('../objectCapture/products.api', () => ({
 }));
 jest.mock('../objectCapture/photoModel.api', () => ({
   ...jest.requireActual<object>('../objectCapture/photoModel.api'),
-  getPhotoModelRun: jest.fn(async () => ({ kind: 'ok', value: { run: null, canStart: true } })),
+  getPhotoModelRun: jest.fn(async () => ({ kind: 'ok', value: { run: null, canStart: true, engines: ['FAST'] } })),
   getPhotoSet: jest.fn(async () => ({ kind: 'ok', value: null })),
 }));
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
@@ -63,7 +63,7 @@ let mockPhotoReleased = false;
 // Every constant the import tree reads, the vendor one through a getter (a spread would read it once, at mock time).
 jest.mock('../objectCapture/unreadSentences', () => ({
   CAPTURE_HOLD_SENTENCES_RELEASED: true, CAPTURE_REFINE_SENTENCES_RELEASED: true,
-  PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED: false, SKELETON_RESULT_SENTENCES_RELEASED: false,
+  PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED: false, SKELETON_RESULT_SENTENCES_RELEASED: false, DETAILED_ENGINE_SENTENCES_RELEASED: true,
   get PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED() { return mockPhotoReleased; },
 }));
 

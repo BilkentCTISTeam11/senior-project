@@ -3020,6 +3020,16 @@
     },
     "pendingRow": "{{product}}: capture finished, photos not uploaded",
     "photoModel": {
+      "engine": {
+        "title": "Model type",
+        "fast": "Fast",
+        "fastHint": "Ready in a few minutes, with simple lines.",
+        "detailed": "Detailed",
+        "detailedHint": "Takes a little longer; also draws carvings, curves and profiles."
+      },
+      "working": {
+        "detailed": "The detailed model is being made. It will appear here when ready."
+      },
       "startFailed": "The model could not be started ({{code}}). Try again.",
       "setGone": "The photos are no longer on the server; upload them again.",
       "run": {

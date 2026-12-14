@@ -1821,6 +1821,7 @@
         "versionN": "{{n}}. sürüm",
         "fromVersion": "{{n}}. sürümden",
         "fromGone": "önceki sürümün kaydı yok",
+        "unnamedDrift": "zorunlu bitiş: adı verilmeden değişen parçalar var",
         "acceptedOn": "kabul: {{date}}",
         "origin": {
           "FIRST": "İlk model",
@@ -10704,6 +10705,25 @@
       "cancelConfirm": "Evet, iptal et",
       "cancelKeep": "Vazgeç"
     },
+    "engine": {
+      "title": "Model türü",
+      "fast": "Hızlı",
+      "fastHint": "Birkaç dakikada, sade çizgilerle.",
+      "detailed": "Detaylı",
+      "detailedHint": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer."
+    },
+    "hint": {
+      "label": "Malzeme ve renk (isteğe bağlı)",
+      "placeholder": "Örnek: Tabla ceviz, ayaklar şampanya altını #CDB696"
+    },
+    "revise": {
+      "label": "Neyi değiştirelim?",
+      "placeholder": "Örnek: Tabla kenarları daha yuvarlak olmalı.",
+      "send": "Düzeltmeyi gönder"
+    },
+    "working": {
+      "detailed": "Detaylı model hazırlanıyor. Bitince burada görünecek."
+    },
     "version": {
       "title": "Model, {{n}}. sürüm",
       "accepted": "Kabul edildi",
@@ -10725,6 +10745,7 @@
       "preview": {
         "title": "3B önizleme",
         "open": "3B önizlemeyi aç",
+        "show3d": "3D'yi göster",
         "loading": "3B model yükleniyor.",
         "failed": "3B model yüklenemedi.",
         "none": "Bu sürümün 3B önizlemesi yok; yukarıdaki görüntülere bakın.",
@@ -11118,6 +11139,8 @@
       "PHOTO_MODEL_PREVIOUS_RUN_ENDING": "Bu ürünün önceki model çalışması kapanıyor. Birkaç dakika sonra yeniden deneyin.",
       "PHOTO_MODEL_PREVIOUS_RUN_ENDING_at": "Bu ürünün önceki model çalışması kapanıyor. {{time}} sonrasında yeniden deneyin.",
       "PHOTO_MODEL_PAUSED": "Model hazırlama şu anda duraklatıldı. Daha sonra yeniden deneyin.",
+      "PHOTO_MODEL_ENGINE_UNAVAILABLE": "Detaylı model şu an hazırlanamıyor. Hızlı modeli seçebilirsin.",
+      "VENDOR_SCAN_CREDITS_EXHAUSTED": "Kredin bitti. Yeni kredi için bizimle iletişime geç.",
       "PHOTO_MODEL_NO_RUN": "İptal edilecek bir model çalışması yok.",
       "CONSENT_OUTDATED": "İzin metni yenilendi. Sayfayı yenileyip yeni metni okuyun.",
       "CONSENT_TEXT_NOT_APPROVED": "İzin metni henüz yayımlanmadı; bu özellik yakında açılacak.",

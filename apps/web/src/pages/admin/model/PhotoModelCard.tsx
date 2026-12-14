@@ -288,6 +288,8 @@ function Versions({ model, when }: { model: AdminPhotoModel; when: (iso: string 
                 parent ? t(`${P}.fromVersion`, { n: parent.n }) : version.parentVersionId ? t(`${P}.fromGone`) : null,
                 when(version.createdAt),
                 version.acceptedAt ? t(`${P}.acceptedOn`, { date: when(version.acceptedAt) }) : null,
+                // OC-17 part A5 review (3): a forced revision whose unnamed parts changed (admin only).
+                version.unnamedDrift ? t(`${P}.unnamedDrift`) : null,
               ].filter(Boolean).join(' · ')}
             </li>
           );

@@ -109,7 +109,7 @@ describe('the scan upload stores the facts on the asset', () => {
     const storage = { newKey: vi.fn(() => 'raw'), put: vi.fn(async () => 'url') };
     const queue = { add: vi.fn(async () => ({ id: 'job' })) };
     const controller = new VendorAssetsController(prisma as unknown as PrismaService, { assertOwned: vi.fn(async () => product) } as unknown as TenantService,
-      storage as unknown as StorageService, {} as AppConfigService, queue as unknown as Queue<AssetJob>, {} as AuditService);
+      storage as unknown as StorageService, { objectCaptureScanEnabled: true } as AppConfigService, queue as unknown as Queue<AssetJob>, {} as AuditService);
     const upload = (field?: unknown) => controller.upload('v', 'p', { buffer: Buffer.from('glTF'), originalname: 'model.glb', size: 4 } as Express.Multer.File,
       { id: 'u' } as AuthUser, { method: 'POST', originalUrl: '/', res: { status: vi.fn() } } as unknown as Request, field);
     return { create, storage, queue, upload };

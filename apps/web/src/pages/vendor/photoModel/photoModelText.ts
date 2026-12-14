@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiError } from '../../../api/client';
 import { captureText } from '../../../components/capture/captureText';
-import { PHOTO_FRAME_SENTENCES_RELEASED, PHOTO_ROUTE_SIZE_SENTENCE_RELEASED } from '../../../lib/unreadSentences';
+import { DETAILED_ENGINE_SENTENCES_RELEASED, PHOTO_FRAME_SENTENCES_RELEASED, PHOTO_ROUTE_SIZE_SENTENCE_RELEASED } from '../../../lib/unreadSentences';
 import { PHOTO_SET_MAX_PHOTOS, PHOTO_SET_MIN_PHOTOS } from '../../../vendor/photoModel.api';
 
 /** The namespace of every text of the vendor's photo-model page. Its keys never reach the screen. */
@@ -211,6 +211,16 @@ export const fileGone = (error: unknown): boolean => isApiError(error) && error.
  */
 export type PhotoModelErrorContext = 'round' | 'answers' | 'size' | 'append' | 'accept' | 'cancel';
 
+/**
+ * OC-17 part A6 (spec §9: the DETAILED engine's refusals get no sentence of their own): a code read with an existing line that
+ * is true for it. CORRECTION_DETAILED_TEXT_ONLY (a DETAILED revision is one sentence, no mark or count) reads the correction's
+ * "one sentence of at most 300 characters". PHOTO_MODEL_PAUSED already has its own line. PHOTO_MODEL_ENGINE_UNAVAILABLE and
+ * VENDOR_SCAN_CREDITS_EXHAUSTED have their own sentences (owner, 2026-12-14), shown once `DETAILED_ENGINE_SENTENCES_RELEASED`;
+ * PHOTO_MODEL_ENGINE_NO_ANSWERS and PHOTO_MODEL_ENGINE_NO_APPEND (never asked by this page) read the neutral line with the code.
+ */
+const DETAILED_ERROR_CODES: readonly string[] = ['PHOTO_MODEL_ENGINE_UNAVAILABLE', 'VENDOR_SCAN_CREDITS_EXHAUSTED'];
+export const PHOTO_MODEL_ERROR_ALIASES: Readonly<Record<string, string>> = { CORRECTION_DETAILED_TEXT_ONLY: 'errors.round.TEXT_INVALID' };
+
 export function photoModelErrorText(text: PhotoModelText, language: string, error: unknown, context?: PhotoModelErrorContext): string {
   if (!isApiError(error)) return text('errors.network') ?? '';
   const code = WORD.test(error.code) && error.code !== 'ERROR' ? error.code : String(error.statusCode);
@@ -236,6 +246,8 @@ export function photoModelErrorText(text: PhotoModelText, language: string, erro
     const time = dateTimeText(language, typeof details.retryAt === 'string' ? details.retryAt : null);
     if (time) own = text('errors.PHOTO_MODEL_PREVIOUS_RUN_ENDING_at', { time });
   }
+  if (!own && Object.hasOwn(PHOTO_MODEL_ERROR_ALIASES, code)) own = text(PHOTO_MODEL_ERROR_ALIASES[code]!);
+  if (!DETAILED_ENGINE_SENTENCES_RELEASED && DETAILED_ERROR_CODES.includes(code)) return text('errors.unknown', { code }) ?? '';
   own ??= ownSentence(code);
   return own ?? text('errors.unknown', { code }) ?? '';
 }

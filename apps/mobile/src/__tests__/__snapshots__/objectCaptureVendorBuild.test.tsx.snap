@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 206,
+  "count": 212,
   "keys": [
     {
       "en": "Cancel",
@@ -745,6 +745,31 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Bu özellik mağazan için henüz açık değil.",
     },
     {
+      "en": "Detailed",
+      "key": "objectCapture.photoModel.engine.detailed",
+      "tr": "Detaylı",
+    },
+    {
+      "en": "Takes a little longer; also draws carvings, curves and profiles.",
+      "key": "objectCapture.photoModel.engine.detailedHint",
+      "tr": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer.",
+    },
+    {
+      "en": "Fast",
+      "key": "objectCapture.photoModel.engine.fast",
+      "tr": "Hızlı",
+    },
+    {
+      "en": "Ready in a few minutes, with simple lines.",
+      "key": "objectCapture.photoModel.engine.fastHint",
+      "tr": "Birkaç dakikada, sade çizgilerle.",
+    },
+    {
+      "en": "Model type",
+      "key": "objectCapture.photoModel.engine.title",
+      "tr": "Model türü",
+    },
+    {
       "en": "The model run was cancelled.",
       "key": "objectCapture.photoModel.run.CANCELLED",
       "tr": "Model çalışması iptal edildi.",
@@ -933,6 +958,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "The model could not be started ({{code}}). Try again.",
       "key": "objectCapture.photoModel.startFailed",
       "tr": "Model başlatılamadı ({{code}}). Tekrar dene.",
+    },
+    {
+      "en": "The detailed model is being made. It will appear here when ready.",
+      "key": "objectCapture.photoModel.working.detailed",
+      "tr": "Detaylı model hazırlanıyor. Bitince burada görünecek.",
     },
     {
       "en": "You can close the app; the work goes on.",

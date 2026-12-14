@@ -12,9 +12,9 @@ import i18n from '../i18n';
 import { client } from '../api/client';
 import { captureProductKey, getCaptureProduct } from '../objectCapture/captureProduct';
 import { parseProductCaptureManifest, resetPreparedUploads, type ProductCaptureStill } from '../objectCapture/depthCapture';
-import { GuidedCaptureScreen, mergedChoices, reviewStills, sizeChanged } from '../objectCapture/GuidedCaptureScreen';
+import { GuidedCaptureScreen, materialHintOf, mergedChoices, reviewStills, sizeChanged } from '../objectCapture/GuidedCaptureScreen';
 import {
-  getPhotoModelRun, getPhotoSet, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelRun, type PhotoModelState, type StartResult, type UploadResult,
+  getPhotoModelRun, getPhotoSet, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult, type UploadResult,
 } from '../objectCapture/photoModel.api';
 import { PhotoModelResult, photoModelRunLines } from '../objectCapture/PhotoModelResult';
 import { thumbRotation } from '../objectCapture/PhotoReviewSection';
@@ -60,7 +60,9 @@ jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { id: 've
 jest.mock('../objectCapture/unreadSentences', () => ({
   CAPTURE_HOLD_SENTENCES_RELEASED: true, CAPTURE_REFINE_SENTENCES_RELEASED: true,
   PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED: false, SKELETON_RESULT_SENTENCES_RELEASED: false, PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED: true,
+  get DETAILED_ENGINE_SENTENCES_RELEASED() { return mockDetailedReleased; },
 }));
+let mockDetailedReleased = true;
 const PRODUCT = { id: '7d1c9a52-1111-4a2b-8c3d-0e1f2a3b4c5d', name: 'Koltuk', kind: 'OBJECT', thumbnailUrl: null, asset: null, width: 0.8, depth: 0.7, height: 0.9 };
 const LOADED = { data: { pages: [{ items: [PRODUCT], page: 1, pageSize: 30, total: 1 }] }, isPending: false, isError: false, hasNextPage: false };
 let mockProducts: unknown = LOADED;
@@ -104,8 +106,8 @@ const nativeModule = (extra: Record<string, unknown> = {}) => ({
 });
 
 const run = (patch: Partial<PhotoModelRun> = {}): PhotoModelRun => ({ id: RUN_ID, status: 'WORKING', step: 'DRAFTING', reason: null, resumeAt: null,
-  createdAt: '2026-12-13T12:00:00.000Z', canCancel: true, inReview: false, versions: [], ...patch });
-const state = (value: PhotoModelRun | null): PhotoModelState => ({ run: value, canStart: value === null });
+  createdAt: '2026-12-13T12:00:00.000Z', canCancel: true, inReview: false, versions: [], engine: 'FAST', ...patch });
+const state = (value: PhotoModelRun | null, engines: PhotoModelEngine[] = ['FAST']): PhotoModelState => ({ run: value, canStart: value === null, engines });
 const READY = run({ status: 'READY', step: null, canCancel: false, versions: [{ id: VERSION_ID, n: 1, createdAt: null, accepted: false,
   renders: [{ view: 'front', path: `/api/v1/vendor/products/${PRODUCT.id}/photo-model/versions/${VERSION_ID}/renders/front` }] }] });
 /** The poll answers `states` one by one to the screen, then ends (stopped); `hold` keeps it open until cancelled. */
@@ -125,6 +127,7 @@ beforeEach(async () => {
   setFlags(false, true);
   mockParams = {};
   mockProducts = LOADED;
+  mockDetailedReleased = true;
   mockConsent = { state: 'granted', userId: OWNER, text: null };
   mockUndecline.mockClear();
   mockPurposes.length = 0;
@@ -321,6 +324,23 @@ describe('C5 §5 the review grid', () => {
 });
 
 describe('C7 §6 upload, start, poll, result', () => {
+  it('OC-24: the capture manifest\'s material hint goes to the start as hint (general first, then parts)', async () => {
+    pollWith([state(READY)]);
+    const manifest = JSON.stringify({ ...JSON.parse(FIXTURE), materialHints: { product: 'kahve kumaş', seat: 'black leather', runner_left: 'chrome tube' } });
+    const { screen } = await toGrid(nativeModule({ readProductDepthCaptureManifest: jest.fn(async () => manifest) }));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
+    expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, undefined, 'kahve kumaş; seat: black leather; runner left: chrome tube');
+  });
+
+  it('OC-24: materialHintOf', () => {
+    expect(materialHintOf(null)).toBeNull();
+    expect(materialHintOf({})).toBeNull();
+    expect(materialHintOf({ product: '  brown fabric ' })).toBe('brown fabric');
+    expect(materialHintOf({ legs: 'krom' })).toBe('legs: krom');
+    expect([...materialHintOf({ product: 'x'.repeat(150), top: 'y'.repeat(150) })!].length).toBe(200);
+  });
+
   it('upload → clear → set mark → start → started mark → poll → READY: the render with the token and the hand-off', async () => {
     pollWith([state(run({ step: 'BUILDING' })), state(READY)]);
     const { screen, mod } = await toGrid();
@@ -1035,4 +1055,170 @@ describe('§7 the test build', () => {
       expect(screen.getByTestId('photo-review')).toBeTruthy();
     } finally { requests.restore(); }
   }, 15000);
+});
+
+/**
+ * OC-17 B3 (docs/tasks/capture/OC-17-sculta-agent-engine-spec.md §9, §13 B3): the engine chips on the grid only when the
+ * server offers both engines (default: the first offered), the start's `{engine}`, the choice kept through retries and the
+ * pending row, `working.detailed` while a DETAILED run works. A FAST-only vendor sees and sends what it did before.
+ */
+describe('OC-17 B3 the engine choice', () => {
+  const BOTH: PhotoModelEngine[] = ['DETAILED', 'FAST'];
+  const offerBoth = () => jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(null, BOTH) });
+  const startArgs = () => jest.mocked(startPhotoModel).mock.calls.map((call) => [...call]);
+
+  it('one engine (FAST only): no chips; the start has no body, as before', async () => {
+    const { screen } = await toGrid();
+    expect(screen.queryByTestId('photo-engine')).toBeNull();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalled());
+    expect(startArgs()).toEqual([[PRODUCT.id]]);
+    expect(await getCaptureProduct(OWNER, CAPTURE_ID)).not.toHaveProperty('engine');
+  });
+
+  it('both engines: the chips with their title and hints, the first offered (DETAILED) selected; the start asks for it', async () => {
+    offerBoth();
+    const { screen } = await toGrid();
+    expect(screen.getByText('Model türü')).toBeTruthy();
+    expect(screen.getByText('Birkaç dakikada, sade çizgilerle.')).toBeTruthy();
+    expect(screen.getByText('Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer.')).toBeTruthy();
+    expect(screen.getByTestId('photo-engine-DETAILED').props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId('photo-engine-FAST').props.accessibilityState).toMatchObject({ selected: false });
+    expect(screen.getByText('Detaylı')).toBeTruthy();
+    expect(screen.getByText('Hızlı')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalled());
+    expect(startArgs()).toEqual([[PRODUCT.id, 'DETAILED']]);
+    expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toMatchObject({ setId: 'set-1', engine: 'DETAILED' });
+  });
+
+  it('"Hızlı" chosen: the start asks for FAST; retryAt\'s "Tekrar dene" asks for it again', async () => {
+    offerBoth();
+    jest.mocked(startPhotoModel).mockResolvedValueOnce({ kind: 'retryAt', retryAt: '2026-12-13T15:42:00.000Z' });
+    const { screen } = await toGrid();
+    await fireEvent.press(screen.getByTestId('photo-engine-FAST'));
+    expect(screen.getByTestId('photo-engine-FAST').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-start-retry')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-start-retry'));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalled());
+    expect(startArgs()).toEqual([[PRODUCT.id, 'FAST'], [PRODUCT.id, 'FAST']]);
+    expect(await getCaptureProduct(OWNER, CAPTURE_ID)).toMatchObject({ engine: 'FAST' });
+  });
+
+  it('the size retry keeps the chosen engine', async () => {
+    offerBoth();
+    jest.mocked(startPhotoModel).mockResolvedValueOnce({ kind: 'size' });
+    const { screen } = await toGrid();
+    await fireEvent.press(screen.getByTestId('photo-engine-FAST'));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.run.reason.NOT_READY')));
+    await fireEvent.changeText(screen.getByTestId('guided-size-depth'), '72');
+    await fireEvent.press(screen.getByTestId('photo-size-retry'));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalled());
+    expect(startArgs()).toEqual([[PRODUCT.id, 'FAST'], [PRODUCT.id, 'FAST']]);
+  });
+
+  it('sentences not released: no chips and no body, even with both engines offered', async () => {
+    mockDetailedReleased = false;
+    offerBoth();
+    const { screen } = await toGrid();
+    expect(screen.queryByTestId('photo-engine')).toBeNull();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalled());
+    expect(startArgs()).toEqual([[PRODUCT.id]]);
+  });
+
+  it('a working DETAILED run reads `working.detailed`; a FAST one its step', async () => {
+    offerBoth();
+    pollWith([state(run({ engine: 'DETAILED', step: 'BUILDING' }), BOTH)], true);
+    const { screen } = await toGrid();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-model-line').props.children).toBe('Detaylı model hazırlanıyor. Bitince burada görünecek.'));
+    const t = i18n.t.bind(i18n) as never;
+    expect(photoModelRunLines(run({ engine: 'DETAILED' }), t)).toEqual([tr('objectCapture.photoModel.working.detailed')]);
+    expect(photoModelRunLines(run({ engine: 'FAST' }), t)).toEqual(['Ürünün parçaları ve ölçüleri çıkarılıyor.']);
+    expect(photoModelRunLines(run({ engine: 'DETAILED', status: 'READY', step: null }), t)).toEqual(['Modelin hazır.']);
+    mockDetailedReleased = false;
+    expect(photoModelRunLines(run({ engine: 'DETAILED' }), t)).toEqual(['Ürünün parçaları ve ölçüleri çıkarılıyor.']);
+  });
+
+  it('a draft resumed after the app was closed reads the run once for the engines: the grid shows the chips', async () => {
+    offerBoth();
+    const draft = JSON.stringify({ ...JSON.parse(FIXTURE), status: 'draft', segments: 2, templateNone: true, templateConfirmed: false });
+    const mod = nativeModule({
+      listProductDepthCaptures: jest.fn(async () => [{ captureId: CAPTURE_ID, createdAt: '2026-12-13T12:00:00.123Z', frameCount: 3, status: 'draft', templateId: 'armchair', productId: PRODUCT.id }]),
+      readProductDepthCaptureDraft: jest.fn(async () => draft),
+    });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-resume-${CAPTURE_ID}`)).toBeTruthy());
+    expect(getPhotoModelRun).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId(`guided-resume-${CAPTURE_ID}`));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('photo-engine-DETAILED').props.accessibilityState).toMatchObject({ selected: true }));
+    expect(getPhotoModelRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('PHOTO_MODEL_ENGINE_UNAVAILABLE: its line; the offers are read again, so the chips go and the next start has no body', async () => {
+    offerBoth();
+    jest.mocked(startPhotoModel).mockResolvedValueOnce({ kind: 'failed', status: 409, code: 'PHOTO_MODEL_ENGINE_UNAVAILABLE' });
+    const { screen } = await toGrid();
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(null) });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.startFailed', { code: 'PHOTO_MODEL_ENGINE_UNAVAILABLE' })));
+    await waitFor(() => expect(screen.queryByTestId('photo-engine')).toBeNull());
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(pollPhotoModel).toHaveBeenCalled());
+    expect(startArgs()).toEqual([[PRODUCT.id, 'DETAILED'], [PRODUCT.id]]);
+  });
+
+  it('a new capture of the product opens on the default engine again', async () => {
+    offerBoth();
+    const { screen } = await toGrid();
+    await fireEvent.press(screen.getByTestId('photo-engine-FAST'));
+    expect(screen.getByTestId('photo-engine-FAST').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId('guided-start'));
+    await waitFor(() => expect(jest.mocked(requireOptionalNativeModule).mock.results.length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByTestId('photo-engine-DETAILED').props.accessibilityState).toMatchObject({ selected: true }));
+  });
+
+  describe('restarts without the grid', () => {
+    const finishedRow = { captureId: CAPTURE_ID, createdAt: '2026-12-13T10:00:00.000Z', frameCount: 4, status: 'finished', templateId: 'armchair', productId: PRODUCT.id };
+    const OUR_SET = { id: 'set-1', createdAt: null, photoCount: 4, missing: [] };
+    const bind = async (patch: Record<string, unknown>) => AsyncStorage.setItem(captureProductKey(OWNER), JSON.stringify({ [CAPTURE_ID]: {
+      productId: PRODUCT.id, productName: 'Koltuk', boundAt: '2026-12-13T10:00:00.000Z', setUploadedAt: '2026-12-13T10:05:00.000Z', setId: 'set-1', startedAt: null, ...patch } }));
+    const show = async () => {
+      jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ listProductDepthCaptures: jest.fn(async () => [finishedRow]) }) as never);
+      return wrap();
+    };
+
+    it.each([
+      ['FAST kept, both offered', 'FAST', BOTH, [PRODUCT.id, 'FAST']],
+      ['DETAILED kept, both offered', 'DETAILED', BOTH, [PRODUCT.id, 'DETAILED']],
+      ['FAST kept, only FAST offered now', 'FAST', ['FAST'], [PRODUCT.id]],
+      ['no choice kept (before B3), both offered', undefined, BOTH, [PRODUCT.id]],
+    ] as const)('the pending row after the app was closed: %s', async (_name, engine, engines, expected) => {
+      await bind(engine ? { engine } : {});
+      jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(null, [...engines]) });
+      jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: OUR_SET });
+      const screen = await show();
+      await waitFor(() => expect(screen.getByTestId(`guided-pending-${CAPTURE_ID}`)).toBeTruthy());
+      await fireEvent.press(screen.getByTestId(`guided-pending-${CAPTURE_ID}`));
+      await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
+      expect(startArgs()).toEqual([[...expected]]);
+    });
+
+    it('a failed DETAILED run\'s "Tekrar dene" asks for DETAILED again while it is offered', async () => {
+      await bind({ startedAt: '2026-12-13T10:06:00.000Z', runId: RUN_ID });
+      const failed = state(run({ status: 'FAILED', step: null, canCancel: false, reason: 'SERVICE_UNAVAILABLE', createdAt: '2026-12-13T10:06:00.000Z', engine: 'DETAILED' }), BOTH);
+      jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: failed });
+      jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: OUR_SET });
+      const screen = await show();
+      await waitFor(() => expect(screen.getByTestId(`guided-failed-retry-${CAPTURE_ID}`)).toBeTruthy());
+      await fireEvent.press(screen.getByTestId(`guided-failed-retry-${CAPTURE_ID}`));
+      await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
+      expect(startArgs()).toEqual([[PRODUCT.id, 'DETAILED']]);
+    });
+  });
 });

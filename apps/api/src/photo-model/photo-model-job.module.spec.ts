@@ -2,7 +2,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ASSET_QUEUE } from '@keyif/jobs';
-import { PHOTO_MODEL_QUEUE } from '@keyif/jobs/photo-model';
+import { PHOTO_MODEL_QUEUE, PHOTO_MODEL_SCULPT_QUEUE } from '@keyif/jobs/photo-model';
 import { describe, expect, it, vi } from 'vitest';
 import { AiClient } from '../ai/ai.client';
 import { AiModule } from '../ai/ai.module';
@@ -18,7 +18,8 @@ import { TenantService } from '../tenancy/tenant.service';
 import { PhotoModelJobModule } from './photo-model-job.module';
 import { VendorPhotoModelController } from './photo-model.controller';
 import { PHOTO_MODEL_BUILDER, ThreadedPhotoModelBuilder } from './photo-model-builder';
-import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner } from './photo-model.runner';
+import { PHOTO_MODEL_SCULPT_JOBS } from './agent-loop';
+import { PHOTO_MODEL_JOBS, PhotoModelJobQueue, PhotoModelRunner, PhotoModelSculptJobQueue } from './photo-model.runner';
 import { PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelPurgeSweep } from './photo-model.sweep';
 import { PhotoSetRunGuard } from './photo-set-run.guard';
@@ -53,10 +54,12 @@ describe('PhotoModelJobModule', () => {
   it('resolves with the evidence module: runner, sweep, service, routes; the photo-set service asks the real seam; nothing starts under test', async () => {
     const add = vi.fn();
     const assetAdd = vi.fn();
+    const sculptAdd = vi.fn();
     const moduleRef = await Test.createTestingModule({ imports: [AppGlobals, PhotoModelJobModule, CaptureEvidenceModule] })
       .overrideModule(AiModule).useModule(AiStandIn)
       .overrideProvider(getQueueToken(ASSET_QUEUE)).useValue({ add: assetAdd })
       .overrideProvider(getQueueToken(PHOTO_MODEL_QUEUE)).useValue({ add })
+      .overrideProvider(getQueueToken(PHOTO_MODEL_SCULPT_QUEUE)).useValue({ add: sculptAdd })
       .compile();
     await moduleRef.init();
     try {
@@ -80,6 +83,15 @@ describe('PhotoModelJobModule', () => {
       expect(add).toHaveBeenCalledWith('photo-model-scan', expect.objectContaining({ type: 'photo-model-scan' }),
         expect.objectContaining({ jobId: 'pm-scan-11111111-2222-4333-8444-555555555555-abc-2' }));
       expect(assetAdd).not.toHaveBeenCalled();
+      // OC-17 part A2: the DETAILED engine's build job goes to the sculpt queue, never the photo-model one, under `pm-sculpt-<runId>-<wait>-<try>`.
+      const sculpt = moduleRef.get<PhotoModelSculptJobQueue>(PHOTO_MODEL_SCULPT_JOBS, { strict: false });
+      expect(sculpt).toBeInstanceOf(PhotoModelSculptJobQueue);
+      const waitMs = 1_800_000_000_000;
+      const job = { type: 'photo-model-sculpt' as const, runId: '11111111-2222-4333-8444-555555555555', roundId: '22222222-2222-4333-8444-555555555555', build: 3, wait: waitMs.toString(36), waitMs, tries: 2, language: 'python' as const };
+      await sculpt.enqueue(job);
+      expect(sculptAdd).toHaveBeenCalledWith('photo-model-sculpt', job, expect.objectContaining({ jobId: `pm-sculpt-11111111-2222-4333-8444-555555555555-${waitMs.toString(36)}-2`, attempts: 2 }));
+      expect(add).toHaveBeenCalledTimes(2);
+      await expect(sculpt.enqueue({ ...job, wait: 'zzz' })).rejects.toThrow();
       // The accept's process-asset still has the asset queue.
       expect(moduleRef.get(getQueueToken(ASSET_QUEUE), { strict: false })).toEqual({ add: assetAdd });
       // Switched off and under test: the gate is OFF and a run claims nothing.

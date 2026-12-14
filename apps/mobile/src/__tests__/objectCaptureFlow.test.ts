@@ -1,10 +1,12 @@
 import i18n from '../i18n';
 import { assetReasonText } from '../objectCapture/assetReason';
-import { canResumeCapture, canScanVendorProduct, currentModelState, isScannableProduct, type ScanAssetStatus } from '../objectCapture/model';
+import { canResumeCapture, canScanVendorProduct, currentModelState, isScannableProduct, objectCaptureScanEnabled, type ScanAssetStatus } from '../objectCapture/model';
 import { assetPollLimit, pollScanAsset } from '../objectCapture/polling';
 import type { StoredObjectCapture } from '../objectCapture/objectCapture';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
+// OC-19: the scan is behind its build flag (off by default); these tests run the test stack's build with it on.
+process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
 
 beforeEach(async () => { await i18n.changeLanguage('en'); });
 afterEach(() => jest.useRealTimers());
@@ -15,6 +17,15 @@ it.each([
   ['ios', 'supported', 'SUSPENDED', false], ['ios', 'supported', undefined, false],
 ] as const)('entry visibility: %s / %s / %s', (platform, support, status, expected) => {
   expect(canScanVendorProduct(platform, support, status)).toBe(expected);
+});
+it('OC-19: no entry anywhere while the scan build flag is off (only `1` turns it on)', () => {
+  for (const value of [undefined, '', '0', 'true']) {
+    if (value === undefined) delete process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN; else process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = value;
+    expect(objectCaptureScanEnabled()).toBe(false);
+    expect(canScanVendorProduct('ios', 'supported', 'APPROVED')).toBe(false);
+  }
+  process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
+  expect(objectCaptureScanEnabled()).toBe(true);
 });
 it('resumes photos or a completed model only for the current vendor; another account only discards', () => {
   for (const hasModel of [true, false]) {

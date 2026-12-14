@@ -50,6 +50,22 @@ export const PHOTO_FRAME_SENTENCES_RELEASED = false;
  */
 export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
 
+/**
+ * OC-17 part A6 (spec §9), the same rule 29 for the DETAILED engine's nine vendor sentences: `vendorPhotoModel.engine.title`,
+ * `.fast`, `.fastHint`, `.detailed`, `.detailedHint`, `vendorPhotoModel.revise.label`, `.placeholder`, `.send` and
+ * `vendorPhotoModel.working.detailed` (owner, 2026-12-13); and `vendorPhotoModel.version.preview.show3d`,
+ * `vendorPhotoModel.errors.VENDOR_SCAN_CREDITS_EXHAUSTED` and `.PHOTO_MODEL_ENGINE_UNAVAILABLE` (owner, 2026-12-14). Read and
+ * approved word for word by the owner. While this is false: the two refusals read the neutral line with the code; no
+ * engine choice is shown (a start sends no engine, so the server starts its default), a DETAILED run that works reads the
+ * ordinary working line, and a DETAILED version offers no revision box (accepting it stays possible). The GLB-first order
+ * and the hidden FAST-only controls do not wait for this.
+ * OC-24 adds two sentences behind this flag that the owner has NOT yet read: `vendorPhotoModel.hint.label` and
+ * `.placeholder` (the material-hint field on the start; the label also heads the run's hint, read-only). Since the flag is
+ * already true they show as soon as this ships: they need the owner's approval before release. While it is false no hint
+ * field and no hint line is shown, and a start sends no `hint`.
+ */
+export const DETAILED_ENGINE_SENTENCES_RELEASED = true;
+
 /** The re-check's own refusal codes, whose sentences waited for the owner's reading (released 2026-11-16, plan rule 31). */
 export const RECHECK_REFUSAL_CODES: readonly string[] = ['ASSET_RECHECK_BUSY', 'ASSET_RECHECK_FILE_GONE', 'ASSET_RECHECK_NOT_ALLOWED', 'QUEUE_UNAVAILABLE'];
 

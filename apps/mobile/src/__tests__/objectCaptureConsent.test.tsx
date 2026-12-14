@@ -21,6 +21,8 @@ import type { StoredObjectCapture } from '../objectCapture/objectCapture';
 import type { ScanProduct } from '../objectCapture/model';
 import { daysLeft, ObjectCaptureScanScreen } from '../objectCapture/ScanScreen';
 import { uploadObjectCapture } from '../objectCapture/upload';
+// OC-19: the scan is behind its build flag (off by default); these tests run the test stack's build with it on.
+process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
 
 // OC-06 06b: the consent text lookup and renderer, the consent step of the scan flow, and the withdrawal row of the More tab.
 

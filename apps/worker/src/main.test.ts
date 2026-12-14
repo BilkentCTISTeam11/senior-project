@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   end: vi.fn(),
   error: vi.fn(),
   warn: vi.fn(),
+  sculptRunner: vi.fn(),
+  sculptMode: undefined as undefined | 'off' | 'local' | 'runner',
   workers: [] as { name: string; processor: (job: { id?: string; data: unknown }) => Promise<unknown>; concurrency: number | undefined }[],
 }));
 vi.mock('./config.js', () => ({
@@ -27,6 +29,8 @@ vi.mock('./config.js', () => ({
     PHOTO_MODEL_WORKER_CONCURRENCY: 1,
     REPAIR_TASK_TIMEOUT_MS: 900_000,
     BLENDER_MODE: 'local',
+    PHOTO_MODEL_SCULPT_CONCURRENCY: 2,
+    get SCULPT_MODE() { return state.sculptMode; },
   },
 }));
 vi.mock('./convert.js', () => ({ BLENDER_LINE_WAIT_MS: 660_000 }));
@@ -46,7 +50,7 @@ vi.mock('./pipeline.js', () => ({
   enqueueRepairJob: state.enqueueRepairJob,
 }));
 vi.mock('./photo-model-jobs.js', () => ({ handlePhotoModelJob: vi.fn() }));
-vi.mock('./photo-model-wiring.js', () => ({ photoModelJobDeps: {} }));
+vi.mock('./photo-model-wiring.js', () => ({ photoModelJobDeps: {}, sculptJobDeps: () => ({ db: { query: state.query }, runner: state.sculptRunner }) }));
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('pino', () => ({
   default: () => {
@@ -83,6 +87,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   state.events.length = 0;
   state.workers.length = 0;
+  state.sculptMode = undefined;
+  state.sculptRunner.mockRejectedValue(new Error('the sandbox is not there'));
   state.producer = undefined;
   state.query.mockResolvedValue({ rows: [] });
   state.pendingRepairJobs.mockResolvedValue([]);
@@ -250,4 +256,32 @@ it('OC-10a: consumes the photo-model queue apart from the asset queue, each with
   await asset!.processor({ id: 'repair-child-heuristic-v1', data: repairJob });
   expect(handleJob).toHaveBeenCalledWith(repairJob, expect.anything());
   await stop();
+});
+
+it.each(['off', undefined] as const)('OC-17: with SCULPT_MODE %s the sculpt queue is not consumed and the other workers are as before', async (mode) => {
+  state.sculptMode = mode;
+  const stop = await startMain();
+  expect(state.workers.map(({ name, concurrency }) => [name, concurrency])).toEqual([['asset-pipeline', 1], ['photo-model', 1], ['room-capture', 2]]);
+  expect(state.sculptRunner).not.toHaveBeenCalled();
+  await stop();
+});
+
+it.each(['local', 'runner'] as const)('OC-17: with SCULPT_MODE %s the sculpt queue has a Worker of its own, which takes only its own job and is closed at shutdown', async (mode) => {
+  state.sculptMode = mode;
+  const stop = await startMain();
+  // Local mode runs one build at a time whatever PHOTO_MODEL_SCULPT_CONCURRENCY (2 here) says.
+  expect(state.workers.map(({ name, concurrency }) => [name, concurrency])).toEqual([['asset-pipeline', 1], ['photo-model', 1], ['photo-model-sculpt', mode === 'local' ? 1 : 2], ['room-capture', 2]]);
+  // The boot check ran at startup; its failure stopped nothing and was logged.
+  expect(state.sculptRunner).toHaveBeenCalledTimes(1);
+  expect(state.error).toHaveBeenCalledWith({ mode, err: 'the sandbox is not there' }, 'sculpt boot check failed; build jobs answer SCULPT_UNAVAILABLE');
+  const sculpt = state.workers[2]!;
+  await expect(sculpt.processor({ id: 'pm-render-1', data: { type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 } })).rejects.toThrow(/not a sculpt job/);
+  const waitMs = 1_800_000_000_000;
+  // A build job reaches its handler (the fake row is not waiting), while the photo-model queue still refuses it.
+  const build = { type: 'photo-model-sculpt', runId: '11111111-2222-4333-8444-555555555555', roundId: '11111111-2222-4333-8444-555555555556', build: 1, wait: waitMs.toString(36), waitMs, tries: 1, language: 'python' };
+  expect(await sculpt.processor({ id: 'pm-sculpt-1', data: build })).toMatchObject({ status: 'STALE', reason: 'RUN_NOT_WAITING' });
+  await expect(state.workers[1]!.processor({ id: 'pm-sculpt-1', data: build })).rejects.toThrow(/not a photo-model job/);
+  const closes = state.close.mock.calls.length;
+  await stop();
+  expect(state.close.mock.calls.length - closes).toBe(7);
 });

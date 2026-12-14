@@ -41,6 +41,8 @@ describe('OC-08c pre-check route', () => {
     (stored.id === where.id && (where.deletedAt !== null || stored.deletedAt === null) ? { ...stored } : null));
   const accessLog = vi.fn(async (_args: { data: Record<string, unknown> }) => ({}));
   const rate = { enabled: true };
+  // OC-19: the phone scan switch (on, except in its own test).
+  const scanConfig = { isProduction: false, get: () => rate.enabled, objectCaptureScanEnabled: true };
   const photo = Buffer.alloc(1024, 1);
 
   beforeAll(async () => {
@@ -57,7 +59,7 @@ describe('OC-08c pre-check route', () => {
         { provide: CaptureEvidenceService, useValue: { enabled: false } },
         // What @ThrottlePerUser's guard needs (global modules in the app).
         { provide: PerUserRateCounter, useValue: new PerUserRateCounter() },
-        { provide: AppConfigService, useValue: { isProduction: false, get: () => rate.enabled } },
+        { provide: AppConfigService, useValue: scanConfig },
       ],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
@@ -78,6 +80,7 @@ describe('OC-08c pre-check route', () => {
   beforeEach(() => {
     run.mockClear(); latest.mockClear(); findFirst.mockClear(); accessLog.mockClear();
     gate.off = false;
+    scanConfig.objectCaptureScanEnabled = true;
     // The per-user budget is switched off except in its own tests, so the others do not use it up.
     rate.enabled = false;
     Object.assign(stored, { id: productId, vendorId: 'v', kind: 'OBJECT', deletedAt: null, width: 1.2, depth: 0.5, height: 0.8, name: 'secret name' });
@@ -176,6 +179,14 @@ describe('OC-08c pre-check route', () => {
     await post(1, (r) => r.field('source', 'VIDEO')).expect(400);
     await post(1, (r) => r.field('assetId', randomUUID())).expect(400);
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('OC-19: 403 OBJECT_CAPTURE_SCAN_OFF while the phone scan is off, before the body or the product is read', async () => {
+    scanConfig.objectCaptureScanEnabled = false;
+    const res = await post(5).expect(403);
+    expect(res.body).toMatchObject({ code: 'OBJECT_CAPTURE_SCAN_OFF' });
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('503 CAPTURE_PRECHECK_UNAVAILABLE while off, before the body is read (even a body that would be refused)', async () => {

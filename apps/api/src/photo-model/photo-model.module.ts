@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PHOTO_SET_RUN_SEAM } from '../capture-evidence/photo-set-run.seam';
 import { ConsentPolicyModule } from '../users/consent-policy.module';
 import { PhotoModelAcceptStore } from './accept-store';
+import { NoCharge, PHOTO_MODEL_CHARGE } from './charge';
 import { PhotoModelAdminReview } from './photo-model-admin-review';
 import { PhotoModelPause } from './photo-model.pause';
 import { PhotoSetRunGuard } from './photo-set-run.guard';
@@ -28,7 +29,9 @@ import { PhotoModelRunStore } from './run-store';
     // Part 10: the admin's approve, reject and detail of an accepted photo model (`AdminModule` imports this module for it),
     // and (review) the accepts' statements.
     PhotoModelAdminReview, PhotoModelAcceptStore,
+    // OC-17 B4 (spec §4): the credits port. `NoCharge` until part P0b binds main's scan credits (`ScanCreditsCharge`).
+    { provide: PHOTO_MODEL_CHARGE, useClass: NoCharge },
   ],
-  exports: [PhotoModelRunStore, PhotoModelRoundStore, PhotoModelPause, PHOTO_SET_RUN_SEAM, PhotoModelAdminReview, PhotoModelAcceptStore],
+  exports: [PHOTO_MODEL_CHARGE, PhotoModelRunStore, PhotoModelRoundStore, PhotoModelPause, PHOTO_SET_RUN_SEAM, PhotoModelAdminReview, PhotoModelAcceptStore],
 })
 export class PhotoModelModule {}

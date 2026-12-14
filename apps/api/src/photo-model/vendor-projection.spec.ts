@@ -5,7 +5,7 @@ import { photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './stor
 import { sizeMismatchQuestion } from './correction';
 import { sizeQuestionParams } from './runner-rules';
 import {
-  ownEntryOf, turnedDownReasonOf, VENDOR_CHECK_ACTIONS, vendorBandOf, vendorCheckAction, vendorChecksOf, vendorFrameReasonOf, vendorLimitsOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS,
+  ownEntryOf, turnedDownReasonOf, VENDOR_CHECK_ACTIONS, vendorBandOf, vendorCheckAction, vendorChecksOf, vendorFrameReasonOf, vendorLimitsOf, vendorReasonOf, vendorRunOf, VENDOR_RUN_REASONS, VENDOR_RUN_STEPS,
 } from './vendor-projection';
 import { PHOTO_MODEL_END_CODES, PHOTO_MODEL_ROUND_FAILURE_CODES, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEPS, PHOTO_MODEL_WORKER_FAILURE_CODES, PHOTO_MODEL_AI_FAILURES } from './run-state';
 
@@ -150,6 +150,16 @@ describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
     expect(vendorRunOf(PRODUCT, run({ status: 'WAITING_WORKER', step: 'RENDER' }), [], [])).toMatchObject({ status: 'WORKING', step: 'RENDERING' });
     // A later round that failed while earlier versions stand: READY with the reason.
     expect(vendorRunOf(PRODUCT, run({ failureCode: 'WORKER_TIMEOUT' }), [version(1)], [])).toMatchObject({ status: 'READY', step: null, reason: 'COULD_NOT_RENDER' });
+  });
+
+  it('OC-17: the DETAILED steps read as the existing four vendor steps, the views say the engine, and the sculpt sandbox\'s failure has an existing reason', () => {
+    const stepOf = (step: (typeof PHOTO_MODEL_STEPS)[number]) => vendorRunOf(PRODUCT, run({ status: step === 'AGENT_BUILD' ? 'WAITING_WORKER' : 'RUNNING', step, engine: 'DETAILED' }), [], []).step;
+    expect((['CLASSIFY', 'AGENT', 'AGENT_BUILD', 'AGENT_CHECK', 'FINISH'] as const).map(stepOf)).toEqual(['PREPARING', 'DRAFTING', 'DRAFTING', 'DRAFTING', 'BUILDING']);
+    for (const step of PHOTO_MODEL_STEPS) expect([...VENDOR_RUN_STEPS, null]).toContain(stepOf(step));
+    expect(vendorRunOf(PRODUCT, run({ engine: 'DETAILED' }), [{ ...version(1), engine: 'DETAILED' }, version(2)], [])).toMatchObject({ engine: 'DETAILED', versions: [{ n: 2, engine: 'FAST' }, { n: 1, engine: 'DETAILED' }] });
+    // A row built without an engine (every run before OC-17) reads FAST.
+    expect(vendorRunOf(PRODUCT, run(), [version(1)], [])).toMatchObject({ engine: 'FAST', versions: [{ engine: 'FAST' }] });
+    expect(vendorReasonOf('SCULPT_UNAVAILABLE')).toBe('SERVICE_UNAVAILABLE');
   });
 
   it('every status and step of the state machine has a vendor word, and every stored code maps into the closed list of reasons', () => {

@@ -45,6 +45,23 @@ describe('captureProduct', () => {
     expect(await getCaptureProduct(owner, 'c1')).toEqual({ productId: 'p-2', productName: 'Masa', boundAt: '2026-12-13T11:00:00.000Z', setUploadedAt: null, setId: null, startedAt: null, runId: null });
   });
 
+  it('OC-17 B3: the grid\'s engine is kept with the set\'s mark and survives the start; a new upload replaces or drops it', async () => {
+    await setCaptureProduct(owner, 'c1', product, T0);
+    await markCaptureSetUploaded(owner, 'c1', 'set-1', new Date('2026-12-13T10:00:00Z'), 'FAST');
+    expect(await getCaptureProduct(owner, 'c1')).toMatchObject({ setId: 'set-1', engine: 'FAST' });
+    await markCaptureStarted(owner, 'c1', 'run-1', new Date('2026-12-13T10:01:00Z'));
+    expect(await getCaptureProduct(owner, 'c1')).toMatchObject({ runId: 'run-1', engine: 'FAST' });
+    await markCaptureSetUploaded(owner, 'c1', 'set-2', new Date('2026-12-13T11:00:00Z'), 'DETAILED');
+    expect(await getCaptureProduct(owner, 'c1')).toMatchObject({ setId: 'set-2', engine: 'DETAILED' });
+    await markCaptureSetUploaded(owner, 'c1', 'set-3', new Date('2026-12-13T12:00:00Z'));
+    expect(await getCaptureProduct(owner, 'c1')).not.toHaveProperty('engine');
+    // A stored engine this build does not know reads as absent and never drops the binding.
+    await AsyncStorage.setItem(captureProductKey(owner), JSON.stringify({ c2: { ...good, engine: 'TURBO' } }));
+    const read = await getCaptureProduct(owner, 'c2');
+    expect(read).toMatchObject({ productId: 'p' });
+    expect(read).not.toHaveProperty('engine');
+  });
+
   it('does not bind on a mark of an unknown capture', async () => {
     await markCaptureStarted(owner, 'nope', 'run-1');
     await markCaptureSetUploaded(owner, 'nope', 'set');

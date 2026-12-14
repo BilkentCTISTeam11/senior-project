@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, type CallHandler, Controller, type ExecutionContext, HttpCode, Injectable, type NestInterceptor, NotFoundException, Param,
-  ParseUUIDPipe, Post, Req, Res, UseFilters, UseInterceptors,
+  ParseUUIDPipe, Post, Req, Res, UseFilters, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -21,6 +21,7 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { CaptureLeaveCheckService } from './capture-leave-check.service';
 import type { LeaveCheckAdvice, VendorLeaveCheck } from './leave-check-rules';
+import { ObjectCaptureScanGuard } from '../assets/object-capture-scan';
 
 /** Per minute, per signed-in user and per address. */
 export const LEAVE_CHECK_PER_MINUTE = 5;
@@ -78,6 +79,8 @@ export class VendorCaptureLeaveCheckController {
   ) {}
 
   @Post()
+  // OC-19: a scan-only route; 403 OBJECT_CAPTURE_SCAN_OFF before the body is read while the scan is off.
+  @UseGuards(ObjectCaptureScanGuard)
   @HttpCode(200)
   // Per signed-in user, and the same per address on top (the global guard keys on the address only).
   @Throttle({ default: { limit: LEAVE_CHECK_PER_MINUTE, ttl: 60_000 } })

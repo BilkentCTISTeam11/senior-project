@@ -1,12 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config';
+import type { PhotoModelEngine } from './photoModel.api';
 
 /**
  * OC-15 P2 §2.4 with §14 B2 (docs/tasks/capture/OC-15-p2-capture-to-model-spec.md): which product a guided capture is for,
  * and how far its photos got. One AsyncStorage entry per API and phone owner holds `captureId → binding`:
  * - written when the native start resolves (and for a resume), with both marks null;
  * - `setUploadedAt` and `setId` at the photo-set 201, `startedAt` at the photo-model start's 201 (ISO dates of the phone);
- * - OC-16b §4: `runId` at the start's 201 (the run that start made); a new upload clears `startedAt` and `runId`.
+ * - OC-16b §4: `runId` at the start's 201 (the run that start made); a new upload clears `startedAt` and `runId`;
+ * - OC-17 B3: `engine`, the engine the vendor chose on the grid, with the set's mark (absent when no choice was offered).
  * A finished, bound capture without `startedAt` is the screen's "pending upload" row; the row asks the server first
  * (`pendingRowAction` in photoModel.api.ts). Reads never throw; writes reject on a storage failure.
  */
@@ -24,6 +26,11 @@ export type CaptureProductBinding = {
   startedAt: string | null;
   /** OC-16b §4: the run that start made (its id from the 201); null before a start and for bindings made before OC-16b. */
   runId: string | null;
+  /**
+   * OC-17 B3 (spec §9): the engine chosen on the grid for this set, so a pending row's start (after the app was closed)
+   * asks for the same one. Absent when the grid offered no choice; written only with the set's mark.
+   */
+  engine?: PhotoModelEngine;
 };
 
 export const captureProductKey = (ownerKey: string): string => `${CAPTURE_PRODUCT_KEY}:${API_URL.replace(/\/$/, '')}:${ownerKey}`;
@@ -32,6 +39,8 @@ export const captureProductCorruptKey = (ownerKey: string): string => `${capture
 
 const isDate = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+/** `PHOTO_MODEL_ENGINES` of photoModel.api.ts, repeated so this store imports no API code at run time. */
+const ENGINES: readonly PhotoModelEngine[] = ['FAST', 'DETAILED'];
 
 /** One stored entry, or null when it is not one. */
 function bindingOf(value: unknown): CaptureProductBinding | null {
@@ -45,7 +54,9 @@ function bindingOf(value: unknown): CaptureProductBinding | null {
   if (setUploadedAt === undefined || startedAt === undefined || setId === undefined) return null;
   // OC-16b: added later, so an absent or malformed run id reads as null and never drops (or flags) the binding.
   const runId = isText(entry.runId) ? entry.runId : null;
-  return { productId: entry.productId, productName: entry.productName, boundAt: entry.boundAt, setUploadedAt, setId, startedAt, runId };
+  // OC-17 B3: optional as well; anything but a known engine reads as absent.
+  const engine = ENGINES.find((known) => known === entry.engine);
+  return { productId: entry.productId, productName: entry.productName, boundAt: entry.boundAt, setUploadedAt, setId, startedAt, runId, ...(engine ? { engine } : {}) };
 }
 
 /**
@@ -116,14 +127,15 @@ export function setCaptureProduct(ownerKey: string, captureId: string, product: 
 
 /**
  * The photo-set 201: its set id and the time. A new upload starts the binding over (OC-16b §4.6): `startedAt` and `runId`
- * are cleared, so the capture is pending until this set's start. An unbound capture is left unbound. Rejects when storage
- * fails.
+ * are cleared, so the capture is pending until this set's start. OC-17 B3: the grid's engine choice for this set replaces
+ * the old one (none given: none kept). An unbound capture is left unbound. Rejects when storage fails.
  */
-export function markCaptureSetUploaded(ownerKey: string, captureId: string, setId: string, at: Date = new Date()): Promise<void> {
+export function markCaptureSetUploaded(ownerKey: string, captureId: string, setId: string, at: Date = new Date(), engine?: PhotoModelEngine | null): Promise<void> {
   return update(ownerKey, (all) => {
     const old = all[captureId];
     if (!old || !isText(setId)) return false;
-    all[captureId] = { ...old, setUploadedAt: at.toISOString(), setId, startedAt: null, runId: null };
+    const { engine: _previous, ...rest } = old;
+    all[captureId] = { ...rest, setUploadedAt: at.toISOString(), setId, startedAt: null, runId: null, ...(engine ? { engine } : {}) };
     return true;
   });
 }

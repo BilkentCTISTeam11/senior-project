@@ -38,6 +38,12 @@ import { type Prisma } from '../generated/prisma/client';
 export interface PhotoSetRunSeam {
   mayReplace(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string }): Promise<void>;
   beforeReplace(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; replacedById: string }): Promise<void>;
+  /**
+   * OC-25 (F1 of the OC-17 end-to-end test): whether the run that uses the set refuses added photos whatever they are (a
+   * DETAILED run: 409 PHOTO_MODEL_ENGINE_NO_APPEND). Asked before the photos are read, so its answer comes before any answer
+   * about the photos themselves (409 PHOTO_DUPLICATE), and again under the locks before the duplicate check. Changes nothing.
+   */
+  refusesPhotos(db: Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>, set: { productId: string; evidenceId: string }): Promise<void>;
   /** `frameCount` is the set's size before the append. */
   mayAppend(tx: Prisma.TransactionClient, set: { productId: string; evidenceId: string; frameCount: number; added: number }): Promise<void>;
   /** `frameCount` is the set's size after the append; `addedById` the user who added the photos (part 9: the round's author). */
@@ -50,6 +56,7 @@ export const PHOTO_SET_RUN_SEAM = Symbol('PHOTO_SET_RUN_SEAM');
 export const NO_PHOTO_SET_RUNS: PhotoSetRunSeam = {
   mayReplace: async () => undefined,
   beforeReplace: async () => undefined,
+  refusesPhotos: async () => undefined,
   mayAppend: async () => undefined,
   onAppended: async () => undefined,
 };

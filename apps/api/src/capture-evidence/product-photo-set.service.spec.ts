@@ -510,6 +510,31 @@ describe('OC-10a product photo set: append (review M7)', () => {
     expect(runs.onAppended).toHaveBeenCalledTimes(1);
   });
 
+  it('OC-25 (F1): a run that refuses added photos answers before the duplicate check, unlocked and again under the locks; nothing is stored', async () => {
+    const noAppend = () => new ConflictException({ code: 'PHOTO_MODEL_ENGINE_NO_APPEND', message: 'x' });
+    const refusesPhotos = vi.fn(async () => { throw noAppend(); });
+    const f = setup({ runs: { refusesPhotos } });
+    const set = await f.create();
+    const before = structuredClone(f.db.evidence[0]!);
+    // A photo already in the set (the end-to-end case) and a new one: both get the engine's answer, not PHOTO_DUPLICATE.
+    expect(await rejection(f.append({ photos: [photos[2]!], slots: 'CLOSEUP' }))).toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_ENGINE_NO_APPEND' } });
+    expect(await rejection(f.append({ photos: [photos[5]!], slots: 'CLOSEUP' }))).toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_ENGINE_NO_APPEND' } });
+    expect(refusesPhotos).toHaveBeenCalledWith(expect.anything(), { productId: f.base.productId, evidenceId: set.id });
+    expect(f.db.evidence[0]).toEqual(before);
+    expect(f.storage.putEvidence).toHaveBeenCalledTimes(3);
+    // Asked again in the lease transaction, before the duplicate check (an engine that changed in between still answers first).
+    const later = vi.fn().mockResolvedValueOnce(undefined).mockImplementationOnce(async () => { throw noAppend(); });
+    const g = setup({ runs: { refusesPhotos: later } });
+    await g.create();
+    expect(await rejection(g.append({ photos: [photos[2]!], slots: 'CLOSEUP' }))).toMatchObject({ status: 409, response: { code: 'PHOTO_DUPLICATE' } });
+    expect(later).toHaveBeenCalledTimes(1);
+    const again = vi.fn().mockResolvedValueOnce(undefined).mockImplementationOnce(async () => { throw noAppend(); });
+    const h = setup({ runs: { refusesPhotos: again } });
+    await h.create();
+    expect(await rejection(h.append({ photos: [photos[5]!], slots: 'CLOSEUP' }))).toMatchObject({ status: 409, response: { code: 'PHOTO_MODEL_ENGINE_NO_APPEND' } });
+    expect(again).toHaveBeenCalledTimes(2);
+  });
+
   it('404 without a live set; 403 for another member of the vendor; 409 when it would pass 12, while another append writes, and for a photo already in the set', async () => {
     const f = setup();
     expect(await rejection(f.append())).toMatchObject({ status: 404, response: { code: 'PHOTO_SET_NOT_FOUND' } });

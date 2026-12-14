@@ -71,6 +71,7 @@ import { PhotoSetRunGuard } from '../src/photo-model/photo-set-run.guard';
 import { PhotoModelRoundStore } from '../src/photo-model/round-store';
 import { hasScoreKey } from '../src/photo-model/run-state';
 import { PhotoModelRunStore } from '../src/photo-model/run-store';
+import { NoCharge } from '../src/photo-model/charge';
 import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from '../src/photo-model/storage-keys';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { EvidenceStorage } from '../src/storage/evidence-storage.service';
@@ -244,7 +245,7 @@ beforeAll(async () => {
 
   prisma = new PrismaService({ get: () => url.href, isProduction: true, isTest: true } as unknown as AppConfigService);
   await prisma.$connect();
-  runs = new PhotoModelRunStore(prisma);
+  runs = new PhotoModelRunStore(prisma, new NoCharge());
   rounds = new PhotoModelRoundStore(prisma, runs);
   audit = new AuditService(prisma);
   // The evidence bucket in memory: frame n of every set of this check is photo n (frame 3 the extra photo). The readers around it are the real ones.

@@ -108,6 +108,14 @@ export type PhotoModelStatus = (typeof PHOTO_MODEL_STATUSES)[number];
 export const PHOTO_MODEL_STEPS = ['PREPARING', 'DRAFTING', 'BUILDING', 'RENDERING'] as const;
 export type PhotoModelStep = (typeof PHOTO_MODEL_STEPS)[number];
 /** The six views a version is rendered from (`@keyif/jobs` `PHOTO_MODEL_VIEWS`), in the worker's order. */
+/**
+ * OC-17 (spec §4): the engine a run (and each of its versions) was made with. FAST: the parts list; DETAILED: the script
+ * agent. A value this build does not know reads as FAST (the engine every server before OC-17 ran).
+ */
+export const PHOTO_MODEL_ENGINES = ['FAST', 'DETAILED'] as const;
+export type PhotoModelEngine = (typeof PHOTO_MODEL_ENGINES)[number];
+const engineOf = (value: unknown): PhotoModelEngine => member(PHOTO_MODEL_ENGINES, value) ?? 'FAST';
+
 export const PHOTO_MODEL_VIEWS = ['front', 'front_left', 'front_right', 'left', 'top_front', 'back_left'] as const;
 export type PhotoModelView = (typeof PHOTO_MODEL_VIEWS)[number];
 export const PHOTO_MODEL_CHECK_LEVELS = ['FAIL', 'FLAG', 'OK', 'NOT_CHECKED'] as const;
@@ -173,6 +181,8 @@ export interface PhotoModelRender {
 export interface PhotoModelVersion {
   id: string;
   n: number;
+  /** OC-17: the engine that made the version; FAST when not sent. */
+  engine: PhotoModelEngine;
   /** The version this one was made from (part 9); null for the first model. For "old beside new". */
   parentVersionId: string | null;
   /** FIRST, CORRECTION, ANSWER or PHOTOS_ADDED as a word; null when not sent. */
@@ -213,6 +223,10 @@ export interface PhotoModelQuestion {
 export interface PhotoModelRun {
   id: string;
   status: PhotoModelStatus;
+  /** OC-17: the run's engine, chosen at its start; FAST when not sent. */
+  engine: PhotoModelEngine;
+  /** OC-24 (OC-21's `run.hint`): the material hint given at the start, as untrusted plain text; null without one. */
+  hint: string | null;
   step: PhotoModelStep | null;
   /** A word of the API's closed list, or null. A word this build has no sentence for gets the neutral sentence. */
   reason: string | null;
@@ -312,6 +326,11 @@ export interface PhotoModelLimits {
 
 export interface PhotoModelState {
   run: PhotoModelRun | null;
+  /**
+   * OC-17 (spec §4): the engines a new run may start with now, the default first. `['FAST']` from a server that does not
+   * send it, or sends nothing this build knows.
+   */
+  engines: PhotoModelEngine[];
   /** Correction rounds the product may still start (parts 12 and 13 show it). */
   roundsLeft: number | null;
   /** No run of the product is live: a start would not be refused for that reason. */
@@ -369,7 +388,7 @@ function versionOf(value: unknown): PhotoModelVersion | null {
     if (view && apiPath && !renders.some((known) => known.view === view)) renders.push({ view, apiPath });
   }
   return {
-    id, n, parentVersionId: text(version.parentVersionId), origin: word(version.origin), layer: word(version.layer),
+    id, n, engine: engineOf(version.engine), parentVersionId: text(version.parentVersionId), origin: word(version.origin), layer: word(version.layer),
     createdAt: date(version.createdAt), band: typeof version.band === 'string' ? version.band : null, checks,
     uncheckedLayers: (Array.isArray(version.uncheckedLayers) ? version.uncheckedLayers : []).flatMap((layer) => word(layer) ?? []),
     renders: PHOTO_MODEL_VIEWS.flatMap((view) => renders.find((render) => render.view === view) ?? []),
@@ -515,7 +534,7 @@ function runOf(value: unknown): PhotoModelRun | null {
   const status = member(PHOTO_MODEL_STATUSES, run?.status);
   if (!run || !id || !status) return null;
   return {
-    id, status, step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason),
+    id, status, engine: engineOf(run.engine), hint: plainModelText(run.hint, PHOTO_MODEL_HINT_MAX), step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason),
     resumeAt: date(run.resumeAt), createdAt: date(run.createdAt), finishedAt: date(run.finishedAt), expiresAt: date(run.expiresAt),
     filesPurged: run.filesPurged === true, canCancel: run.canCancel === true, inReview: run.inReview === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),
@@ -527,7 +546,8 @@ function runOf(value: unknown): PhotoModelRun | null {
 /** `GET vendor/products/:id/photo-model` as it came over the wire. A run this build cannot read is no run. */
 export function photoModelOf(value: unknown): PhotoModelState {
   const view = record(value);
-  return { run: runOf(view?.run), roundsLeft: count(view?.roundsLeft), canStart: view?.canStart === true, limits: limitsOf(view?.limits) };
+  const engines = [...new Set((Array.isArray(view?.engines) ? view.engines : []).flatMap((engine) => member(PHOTO_MODEL_ENGINES, engine) ?? []))];
+  return { run: runOf(view?.run), engines: engines.length > 0 ? engines : ['FAST'], roundsLeft: count(view?.roundsLeft), canStart: view?.canStart === true, limits: limitsOf(view?.limits) };
 }
 
 // ── Whether the feature is there at all ─────────────────────────────────────────────────────────────────────────────
@@ -598,10 +618,42 @@ export function usePhotoModel(productId: string | undefined, { watch = true, ena
   });
 }
 
+/**
+ * OC-17 (spec §4): the start's body. An engine is named only when the vendor was offered a choice (`engines` holds more than
+ * one); otherwise the body stays `{}` as before, and the server starts its default (`engines[0]`). OC-24: the vendor's
+ * material hint (`startHintOf`) is added as `hint` only when something is left of it, with either engine.
+ */
+export const startBodyOf = (engine?: PhotoModelEngine | null, hint?: string | null): { engine?: PhotoModelEngine; hint?: string } => {
+  const line = startHintOf(hint);
+  return { ...(engine ? { engine } : {}), ...(line ? { hint: line } : {}) };
+};
+
+/** OC-21 (the API's `PHOTO_MODEL_HINT_MAX`): the vendor's material hint is one line of at most 200 characters. */
+export const PHOTO_MODEL_HINT_MAX = 200;
+/**
+ * OC-24: the material hint as the start sends it: control and invisible characters out, one line, trimmed, at most
+ * `PHOTO_MODEL_HINT_MAX` characters (code points, as the API counts); null when nothing is left (then no `hint` is sent,
+ * so a blank field never reaches the API's 400).
+ */
+export function startHintOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return clean === '' ? null : [...clean].slice(0, PHOTO_MODEL_HINT_MAX).join('').trim();
+}
+
+/** What a start sends: the engine when a choice was shown (else null), and the vendor's material hint when given. */
+export interface StartPhotoModelInput {
+  engine?: PhotoModelEngine | null;
+  hint?: string | null;
+}
+
 export function useStartPhotoModel(productId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api<unknown>(`/vendor/products/${productId}/photo-model`, { method: 'POST', body: {} }),
+    mutationFn: (input?: PhotoModelEngine | null | StartPhotoModelInput) => {
+      const { engine, hint } = input !== null && typeof input === 'object' ? input : { engine: input, hint: null };
+      return api<unknown>(`/vendor/products/${productId}/photo-model`, { method: 'POST', body: startBodyOf(engine, hint) });
+    },
     onError: (error) => refreshConsentOn(queryClient, error),
     // Whatever the answer: the run on the page is the server's (a refused start may mean another member started one).
     onSettled: () => void queryClient.invalidateQueries({ queryKey: photoModelKey(productId ?? '') }),

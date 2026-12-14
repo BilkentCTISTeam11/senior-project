@@ -23,7 +23,7 @@ vi.mock('./config.js', () => ({ config: { BLENDER_MODE: 'runner', BLENDER_SOCKET
 import { VIEW_NAMES } from '@keyif/photo-model';
 import { BlenderInfrastructureError, BLENDER_PNG_SIZES, blenderWorkspace, ConversionError, startBlenderRunner, validateBlenderOutput } from './convert.js';
 import { assertRunnerJob, encodeFrame, FrameReader, RUNNER_LIMITS, RUNNER_OUTPUTS, RUNNER_PNG_BYTES, RUNNER_PREVIEW_PNG_BYTES, RUNNER_VIEW_OUTPUTS, runnerOutputCap } from './blender-runner/runner-link.js';
-import { PHOTO_MODEL_RENDER, PHOTO_MODEL_RENDER_OUTPUTS, photoModelRenderFailure, renderPhotoModelViews } from './photo-model-render.js';
+import { PHOTO_MODEL_DETAILED_LOOK, PHOTO_MODEL_RENDER, PHOTO_MODEL_RENDER_OUTPUTS, photoModelRenderFailure, renderPhotoModelViews } from './photo-model-render.js';
 
 interface Job { header: Record<string, unknown>; script: string; data: Buffer }
 let socket: Socket;
@@ -90,6 +90,28 @@ describe('the photo model\'s views through the runner', () => {
     const out = await pending;
     expect(Object.keys(out)).toEqual([...VIEW_NAMES]);
     VIEW_NAMES.forEach((view, i) => expect(out[view]).toEqual(files[i]));
+  });
+
+  it('OC-22: a DETAILED version adds its look\'s fixed token, the seventh argument (a FAST one sends the six above)', async () => {
+    const pending = renderPhotoModelViews(glb, SIZE, undefined, 'DETAILED');
+    const job = await nextJob();
+    expect(job.header.args).toEqual(['views', '768', '48', '0.82', '0.7', '0.8', 'look=detailed']);
+    expect(PHOTO_MODEL_DETAILED_LOOK).toBe('look=detailed');
+    expect(() => assertRunnerJob({ input: 'model.glb', outputs: PHOTO_MODEL_RENDER_OUTPUTS, args: job.header.args as string[],
+      timeoutSeconds: PHOTO_MODEL_RENDER.timeoutSeconds, threads: 2, script: Buffer.from('x'), data: glb })).not.toThrow();
+    views(VIEW_NAMES.map(() => png(768)));
+    await pending;
+    const fast = renderPhotoModelViews(glb, SIZE, undefined, 'FAST');
+    expect((await nextJob()).header.args).toEqual(['views', '768', '48', '0.82', '0.7', '0.8']);
+    views(VIEW_NAMES.map(() => png(768)));
+    await fast;
+  });
+
+  it('OC-22: render.py reads the look only as that token after the size, and keeps the close-up list the seventh argument', async () => {
+    const script = await readFile(new URL('./photo-model/render.py', import.meta.url), 'utf8');
+    expect(script).toContain(`DETAILED_LOOK = '${PHOTO_MODEL_DETAILED_LOOK}'`);
+    expect(script).toContain("detailed = mode == 'views' and DETAILED_LOOK in argv[6:]");
+    expect(script).toContain('argv = argv[:6] + [value for value in argv[6:] if value != DETAILED_LOOK]');
   });
 
   it('is a job the runner\'s contract accepts, within its limits', () => {

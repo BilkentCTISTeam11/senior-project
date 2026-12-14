@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   createRepairChild: vi.fn(), createPartialScanChild: vi.fn(), getRepairTarget: vi.fn(), claimRepair: vi.fn(), heartbeatRepair: vi.fn(),
   finishRepair: vi.fn(), markRepairEnqueued: vi.fn(), markRepairUnavailable: vi.fn(), promoteAsset: vi.fn(), query: vi.fn(),
   getObject: vi.fn(), putObject: vi.fn(), putReviewObject: vi.fn(), analyseScan: vi.fn(), analyseScanV2: vi.fn(),
-  repairScan: vi.fn(), repairScanV2: vi.fn(), renderScan: vi.fn(), prepareRefine: vi.fn(),
+  repairScan: vi.fn(), repairScanV2: vi.fn(), renderScan: vi.fn(), prepareRefine: vi.fn(), hasCaptureEvidence: vi.fn(),
   readGlb: vi.fn(), normalizeGlb: vi.fn(), writeGlb: vi.fn(), inspectGlb: vi.fn(), validateGlb: vi.fn(),
   computeHeightMap: vi.fn(), buildMobileDerivative: vi.fn(), glbToUsdz: vi.fn(), blenderLineIdle: vi.fn(),
   config: { BLENDER_MODE: 'local', SCAN_REPAIR_VERSION: 'v2', SCAN_REPAIR_FLOOR_REMOVAL: 'off', SCAN_REFINE_ENABLED: true, ASSET_MAX_TRIANGLES: 50000,
@@ -52,7 +52,8 @@ const enqueue = vi.fn();
 beforeEach(() => {
   vi.resetAllMocks();
   Object.assign(mocks.config, { BLENDER_MODE: 'local', SCAN_REPAIR_VERSION: 'v2', SCAN_REFINE_ENABLED: true });
-  mocks.getScanTarget.mockResolvedValue({ tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null, declared });
+  mocks.getScanTarget.mockResolvedValue({ tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null, declared, captureFacts: { schemaVersion: 1 } });
+  mocks.hasCaptureEvidence.mockResolvedValue(false);
   mocks.getObject.mockResolvedValue(input);
   mocks.readGlb.mockResolvedValue({}); mocks.normalizeGlb.mockResolvedValue({}); mocks.writeGlb.mockResolvedValue(input);
   mocks.inspectGlb.mockResolvedValue({ size: declared, triangleCount: 10, hasDefaultScene: true, primitivesWithoutNormals: 0 });
@@ -74,6 +75,35 @@ describe('OC-11 slice 2a: the refined child at the checkpoint', () => {
     expect(mocks.createRepairChild).toHaveBeenCalledWith(expect.objectContaining({ algorithmVersion: 'refine-v1', analysis: v2None() }));
     expect(enqueue).toHaveBeenCalledWith(refineJob);
     expect(mocks.createRepairChild.mock.invocationCallOrder[0]!).toBeLessThan(mocks.glbToUsdz.mock.invocationCallOrder[0]!);
+  });
+  it('OC-25 (F3): a ready model file (no capture facts, no photo set) gets no refine child; v2\'s own rule applies', async () => {
+    mocks.getScanTarget.mockResolvedValue({ tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null, declared, captureFacts: null });
+    const result = await handleJob(sourceJob, log as never);
+    expect(result).toMatchObject({ status: 'ADMIN_REVIEW' });
+    expect(result.repairedAssetId).toBeUndefined();
+    expect(mocks.hasCaptureEvidence).toHaveBeenCalledWith('source');
+    expect(mocks.createRepairChild).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    // With something for v2 to do, the v2 child is made as before the layer.
+    mocks.analyseScanV2.mockImplementation(async (bytes: Buffer) => ({ ...v2None(bytes), strategy: { strategy: 'fill_holes' } }));
+    await handleJob(sourceJob, log as never);
+    expect(mocks.createRepairChild).toHaveBeenCalledWith(expect.objectContaining({ algorithmVersion: 'heuristic-v2' }));
+  });
+  it('OC-25 (F3): without capture facts but with a live photo set beside the asset, the refine child is made', async () => {
+    mocks.getScanTarget.mockResolvedValue({ tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null, declared, captureFacts: null });
+    mocks.hasCaptureEvidence.mockResolvedValue(true);
+    expect(await handleJob(sourceJob, log as never)).toMatchObject({ repairedAssetId: 'child' });
+    expect(mocks.createRepairChild).toHaveBeenCalledWith(expect.objectContaining({ algorithmVersion: 'refine-v1' }));
+  });
+  it('OC-25 (F3): capture facts are enough (the photos come after the upload); a failed evidence lookup refines nothing', async () => {
+    await handleJob(sourceJob, log as never);
+    expect(mocks.hasCaptureEvidence).not.toHaveBeenCalled();
+    expect(mocks.createRepairChild).toHaveBeenCalledWith(expect.objectContaining({ algorithmVersion: 'refine-v1' }));
+    mocks.createRepairChild.mockClear();
+    mocks.getScanTarget.mockResolvedValue({ tier: 'TIER3_VENDOR_SCAN', repairSourceAssetId: null, declared, captureFacts: null });
+    mocks.hasCaptureEvidence.mockRejectedValue(new Error('db down'));
+    expect(await handleJob(sourceJob, log as never)).toMatchObject({ status: 'ADMIN_REVIEW' });
+    expect(mocks.createRepairChild).not.toHaveBeenCalled();
   });
   it('off: today\'s v2 rule (no child for strategy none)', async () => {
     mocks.config.SCAN_REFINE_ENABLED = false;

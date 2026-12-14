@@ -5,6 +5,7 @@ import { CaptureBandChip } from '../../../components/capture/CaptureBandChip';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../lib/cn';
 import { useHeldBlob } from '../../../lib/heldBlob';
+import { useMediaQuery } from '../../../lib/useMediaQuery';
 import { type PhotoModelCheck, type PhotoModelQuestion, type PhotoModelVersion, type PhotoModelView } from '../../../vendor/photoModel.api';
 import {
   checkRowSentence, correctionCheckLayer, fileGone, photoModelErrorText, type PhotoModelText, usePhotoModelText, useRetryWait, versionOriginLine, versionRanAsLine,
@@ -203,12 +204,27 @@ function Renders({ version }: { version: PhotoModelVersion }) {
 
 /**
  * The 3D preview from the version's GLB, with the model page's own viewer (`ModelCanvas`). The file (up to 6 MB) is
- * fetched only when the vendor opens the preview, as a blob held by the version; without a file the card says so and
+ * fetched only when the vendor opens the preview (GLB-first: the newest DETAILED version opens it at once on a wide screen,
+ * see `previewOpensItself`), as a blob held by the version; without a file the card says so and
  * the renders stay.
  */
-function Preview({ version }: { version: PhotoModelVersion }) {
+/**
+ * OC-17 (spec §9; owner, 2026-12-14): whether the 3D view of a DETAILED version loads by itself. Only the newest version, on a
+ * wide screen, outside the phone's WebView (`window.ReactNativeWebView`, which react-native-webview injects into every page
+ * it shows) and without the browser's data saver; otherwise (a phone, an earlier version) it waits for "Show 3D".
+ */
+export function previewOpensItself(version: Pick<PhotoModelVersion, 'engine'>, newest: boolean, narrow: boolean): boolean {
+  if (version.engine !== 'DETAILED' || !newest || narrow || typeof window === 'undefined') return false;
+  const host = window as { ReactNativeWebView?: unknown };
+  const connection = (navigator as { connection?: { saveData?: boolean } }).connection;
+  return !host.ReactNativeWebView && connection?.saveData !== true;
+}
+
+function Preview({ version, newest }: { version: PhotoModelVersion; newest: boolean }) {
   const text = usePhotoModelText();
-  const [open, setOpen] = useState(false);
+  const narrow = useMediaQuery('(max-width: 767px)');
+  const [opened, setOpen] = useState(false);
+  const open = opened || previewOpensItself(version, newest, narrow);
   const [broken, setBroken] = useState(false);
   const { i18n } = useTranslation();
   const held = useHeldBlob(`${version.id}:glb`, version.glbApiPath, { enabled: open });
@@ -223,7 +239,7 @@ function Preview({ version }: { version: PhotoModelVersion }) {
       {title && <h4 className="text-sm font-semibold text-ink-950">{title}</h4>}
       {!open ? (
         <Button variant="secondary" className="min-h-11" onClick={() => setOpen(true)}>
-          {text('version.preview.open')}
+          {text(version.engine === 'DETAILED' ? 'version.preview.show3d' : 'version.preview.open')}
         </Button>
       ) : gone ? (
         <p role="status" className="text-sm text-ink-700">{text('version.fileGone')}</p>
@@ -279,6 +295,7 @@ export function PhotoModelVersionCard({
   onConfirm,
   excludeQuestionIds = [],
   note,
+  newest = false,
 }: {
   version: PhotoModelVersion;
   /** The run's open questions; the ones of this version and of the run itself are listed. */
@@ -297,6 +314,8 @@ export function PhotoModelVersionCard({
   excludeQuestionIds?: readonly string[];
   /** A line under the title (an earlier version is shown). */
   note?: ReactNode;
+  /** OC-17: the version is the run's newest (only that one's 3D view may load by itself). */
+  newest?: boolean;
 }) {
   const text = usePhotoModelText();
   const title = text('version.title', { n: version.n });
@@ -321,8 +340,10 @@ export function PhotoModelVersionCard({
       {ranAs && <p data-testid="photo-model-version-ran-as" className="text-sm text-ink-900">{ranAs}</p>}
       {note}
 
+      {/* OC-17 (spec §9): GLB-first for a DETAILED version (the 3D view above the renders); a FAST version as before. */}
+      {version.engine === 'DETAILED' && <Preview version={version} newest={newest} />}
       {compare ?? <Renders version={version} />}
-      <Preview version={version} />
+      {version.engine !== 'DETAILED' && <Preview version={version} newest={newest} />}
 
       <div className="space-y-2" data-testid="photo-model-checks">
         <h3 className="text-sm font-semibold text-ink-950">{text('version.checks.title')}</h3>

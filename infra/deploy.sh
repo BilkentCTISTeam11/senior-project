@@ -4,7 +4,7 @@
 #   infra/deploy.sh v0.2.0     # a tag (preferred), a branch such as origin/main, or a commit
 #
 # Run it from the deployment checkout as a member of the docker group. It refuses to run on a
-# checkout with local edits, builds the images for the chosen commit (api, web, postgres and blender), applies migrations (the
+# checkout with local edits, builds the images for the chosen commit (api, web, postgres, blender and sculpt), applies migrations (the
 # migrate service), restarts the stack and waits until the API reports healthy.
 set -euo pipefail
 
@@ -56,7 +56,7 @@ main() {
 
   # Keep the three newest builds of each image for a quick rollback; drop the rest.
   local repo
-  for repo in renoda/api renoda/web renoda/blender; do
+  for repo in renoda/api renoda/web renoda/blender renoda/sculpt; do
     docker image ls "$repo" --format '{{.Tag}}' | grep -vx local | tail -n +4 \
       | xargs -r -I{} docker image rm "$repo:{}" >/dev/null 2>&1 || true
   done

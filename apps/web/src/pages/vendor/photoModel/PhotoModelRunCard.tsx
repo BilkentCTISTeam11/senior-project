@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
-import { type PhotoModelRun, type PhotoModelState } from '../../../vendor/photoModel.api';
+import { DETAILED_ENGINE_SENTENCES_RELEASED } from '../../../lib/unreadSentences';
+import { PHOTO_MODEL_HINT_MAX, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, startHintOf } from '../../../vendor/photoModel.api';
 import { ConfirmBox } from './ConfirmBox';
 import { dateText, dateTimeText, type PhotoModelText, usePhotoModelText } from './photoModelText';
 
@@ -57,7 +58,8 @@ function RunStatus({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
     case 'WORKING':
       return (
         <div role="status" data-testid="photo-model-working" className="space-y-1">
-          <p className="text-sm font-semibold text-ink-950">{text('run.working')}</p>
+          {/* OC-17 (spec §9): a DETAILED run says that its model is being made and where it will show. */}
+          <p className="text-sm font-semibold text-ink-950">{(run.engine === 'DETAILED' && DETAILED_ENGINE_SENTENCES_RELEASED ? text('working.detailed') : null) ?? text('run.working')}</p>
           {/* The step in the vendor's words; a step this build does not know shows the line above alone. */}
           {run.step && <p data-run-step={run.step} className="text-sm text-ink-900">{text(`run.step.${run.step}`)}</p>}
           <p className="text-xs text-ink-500">{text('run.workingNote')}</p>
@@ -97,6 +99,84 @@ function RunStatus({ run, photos }: { run: PhotoModelRun; photos: RunPhotos }) {
 }
 
 /**
+ * OC-17 part A6 (spec §9): the engine of the run a start makes, as two radio cards (the owner's sentences), shown only when
+ * the server offers more than one engine. The server's default (`engines[0]`) is chosen until the vendor picks another.
+ */
+export function engineChoiceOf(engines: readonly PhotoModelEngine[], picked: PhotoModelEngine | null): PhotoModelEngine | null {
+  if (!DETAILED_ENGINE_SENTENCES_RELEASED || engines.length < 2) return null;
+  return picked && engines.includes(picked) ? picked : engines[0]!;
+}
+
+function EngineChoice({ engines, value, disabled, onChange }: { engines: readonly PhotoModelEngine[]; value: PhotoModelEngine; disabled: boolean; onChange: (engine: PhotoModelEngine) => void }) {
+  const text = usePhotoModelText();
+  const ids = useId();
+  // Every card needs its two sentences; an engine this build has no words for is not offered.
+  const cards = engines.flatMap((engine) => {
+    const key = engine === 'DETAILED' ? 'detailed' : 'fast';
+    const title = text(`engine.${key}`);
+    const hint = text(`engine.${key}Hint`);
+    return title && hint ? [{ engine, title, hint }] : [];
+  });
+  if (cards.length < 2) return null;
+  return (
+    <fieldset className="space-y-2" data-testid="photo-model-engine">
+      <legend className="mb-1 text-sm font-semibold text-ink-950">{text('engine.title')}</legend>
+      {cards.map(({ engine, title, hint }) => (
+        <label key={engine} data-engine={engine} className={'flex min-h-11 cursor-pointer items-start gap-3 rounded-[9px] border p-3 ' + (value === engine ? 'border-ink-950' : 'border-ink-200')}>
+          <input type="radio" name={`${ids}-engine`} value={engine} checked={value === engine} disabled={disabled} onChange={() => onChange(engine)} className="mt-1 size-4" />
+          <span>
+            <span className="block text-sm font-semibold text-ink-950">{title}</span>
+            <span className="block text-sm text-ink-700">{hint}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/**
+ * OC-24 (OC-21's material hint): one optional line for the start, with either engine; the DETAILED engine reads exact
+ * colours (#RRGGBB) and finish words from it. At most `PHOTO_MODEL_HINT_MAX` characters, with a counter. Shown only once
+ * its two sentences are released (`DETAILED_ENGINE_SENTENCES_RELEASED`) and this build holds them.
+ */
+function HintField({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (value: string) => void }) {
+  const text = usePhotoModelText();
+  const id = useId();
+  const label = text('hint.label');
+  if (!DETAILED_ENGINE_SENTENCES_RELEASED || !label) return null;
+  const used = [...value].length;
+  return (
+    <div className="space-y-1" data-testid="photo-model-hint-field">
+      <label htmlFor={id} className="block text-sm font-semibold text-ink-950">{label}</label>
+      <input
+        id={id}
+        type="text"
+        value={value}
+        maxLength={PHOTO_MODEL_HINT_MAX}
+        disabled={disabled}
+        placeholder={text('hint.placeholder') ?? undefined}
+        aria-describedby={`${id}-count`}
+        onChange={(event) => onChange(event.target.value.replace(/[\r\n]+/g, ' '))}
+        className="min-h-11 w-full rounded-[9px] border border-ink-200 px-3 text-sm text-ink-950"
+      />
+      <p id={`${id}-count`} data-testid="photo-model-hint-count" aria-live="polite" className="text-right text-xs text-ink-500">{used}/{PHOTO_MODEL_HINT_MAX}</p>
+    </div>
+  );
+}
+
+/** OC-24: the run's material hint, read-only, as plain text (the API's `run.hint` is the vendor's own untrusted words). */
+function RunHint({ hint }: { hint: string }) {
+  const text = usePhotoModelText();
+  const label = text('hint.label');
+  if (!DETAILED_ENGINE_SENTENCES_RELEASED || !label) return null;
+  return (
+    <p data-testid="photo-model-hint" className="text-sm text-ink-700">
+      <span className="font-semibold text-ink-900">{label}:</span> <span className="break-words">{hint}</span>
+    </p>
+  );
+}
+
+/**
  * OC-10a part 11: "Modelimi oluştur" and the run it starts, in the vendor's terms (spec D1, D10; OC-00 rules 12 and
  * 19). Nothing starts by itself: the button is the start (owner answer 1), and while something is missing it is
  * disabled and the reasons are listed. A live run shows where it is, when its files are deleted at the latest, and a
@@ -125,7 +205,11 @@ export function PhotoModelRunCard({
   needs: readonly string[];
   starting: boolean;
   startError: string | null;
-  onStart: () => void;
+  /**
+   * OC-17: called with the engine chosen when a choice was shown, else with null (the server's default). OC-24: the
+   * vendor's material hint (one line, at most 200 characters) comes second, and only when one was written.
+   */
+  onStart: (engine: PhotoModelEngine | null, hint?: string) => void;
   cancelling: boolean;
   cancelError: string | null;
   onCancel: () => void;
@@ -133,6 +217,11 @@ export function PhotoModelRunCard({
   const { i18n } = useTranslation();
   const text = usePhotoModelText();
   const [confirming, setConfirming] = useState(false);
+  // OC-17: the vendor's pick; a refetch that no longer offers it falls back to the server's default.
+  const [picked, setPicked] = useState<PhotoModelEngine | null>(null);
+  const engine = engineChoiceOf(state.engines, picked);
+  // OC-24: the material hint of the next start (kept while the page stays open, e.g. after a refused start).
+  const [hint, setHint] = useState('');
   // The question replaces the cancel button: when it closes, the focus goes back to that button (review minor).
   const opener = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
@@ -147,6 +236,7 @@ export function PhotoModelRunCard({
     <section aria-label={title ?? undefined} data-testid="photo-model-run" data-run-status={run?.status ?? 'NONE'} className="space-y-4 rounded-[14px] border border-ink-200 bg-white p-4 sm:p-5">
       {title && <h2 className="text-lg font-semibold text-ink-950">{title}</h2>}
       {run && <RunStatus run={run} photos={photos} />}
+      {run?.hint && <RunHint hint={run.hint} />}
       {run?.filesPurged && <p className="text-sm text-ink-700">{text('run.purged')}</p>}
       {expires && <p data-testid="photo-model-expires" className="text-sm text-ink-700">{text('run.expires', { date: expires })}</p>}
 
@@ -165,8 +255,13 @@ export function PhotoModelRunCard({
               </ul>
             </div>
           )}
+          {engine && <EngineChoice engines={state.engines} value={engine} disabled={starting || startWaiting} onChange={setPicked} />}
+          <HintField value={hint} disabled={starting || startWaiting} onChange={setHint} />
           {startError && <Alert tone="danger">{startError}</Alert>}
-          <Button className="min-h-11" disabled={needs.length > 0 || startWaiting} loading={starting} onClick={onStart} aria-describedby={needs.length > 0 ? 'photo-model-needs' : undefined}>
+          <Button className="min-h-11" disabled={needs.length > 0 || startWaiting} loading={starting} onClick={() => {
+            const line = DETAILED_ENGINE_SENTENCES_RELEASED ? startHintOf(hint) : null;
+            if (line) onStart(engine, line); else onStart(engine);
+          }} aria-describedby={needs.length > 0 ? 'photo-model-needs' : undefined}>
             {text('start.button')}
           </Button>
         </div>

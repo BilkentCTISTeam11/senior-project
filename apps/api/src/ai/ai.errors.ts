@@ -19,6 +19,14 @@ export class AiRefusalError extends AiError {
 export class AiTruncatedError extends AiError {
   constructor() { super('AI_MAX_TOKENS'); }
 }
+/**
+ * OC-21b: a request the client refused before sending anything, with WHY: a field path and a code (zod's issue code or a
+ * fixed tag such as `messages.images`), never a value, a text or an image. For internal logs only; an HTTP response maps
+ * the code alone (`toAiHttpException`).
+ */
+export class AiRequestInvalidError extends AiError {
+  constructor(readonly reason: string) { super('AI_REQUEST_INVALID'); }
+}
 export class AiInvalidOutputError extends AiError {
   /**
    * Privacy-safe parse diagnostics (`ai-parse-diagnostics.ts`: schema paths and issue codes only, never values) for internal

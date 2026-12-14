@@ -5,11 +5,15 @@ import {
   PhotoModelBuildError, photoModelBuildQueue, type CheckTable, type PhotoModelBuildInput, type PhotoModelBuildQueue, type PhotoModelDraftOutput,
   type VersionCheckInput,
 } from '@keyif/photo-model';
+import type { AgentFinishInput, AgentFinishOutput } from './agent-finish';
 import type { CheckThreadReply } from './check-thread';
+import type { FinishThreadReply } from './finish-thread';
 
 /** D1: a build, and the checks of one version, each get this long in their thread. */
 export const PHOTO_MODEL_BUILD_TIMEOUT_MS = 30_000;
 export const PHOTO_MODEL_CHECK_TIMEOUT_MS = 30_000;
+/** OC-17 A4: the finish of a DETAILED build's GLB (clearcoat, swatch tiles, box UVs) gets this long in its thread. */
+export const PHOTO_MODEL_FINISH_TIMEOUT_MS = 30_000;
 /** V8 heap of either thread in MB; decoded pixels live outside it and are bounded by the photo set (12 photos of at most 2048 px). */
 const THREAD_HEAP_MB = 256;
 
@@ -20,6 +24,8 @@ const THREAD_HEAP_MB = 256;
 export interface PhotoModelBuilder {
   build(input: PhotoModelBuildInput, signal?: AbortSignal): Promise<PhotoModelDraftOutput>;
   check(input: VersionCheckInput, signal?: AbortSignal): Promise<CheckTable>;
+  /** OC-17 A4: a DETAILED build's GLB finished for its version (`finishAgentGlb`). */
+  finish(input: AgentFinishInput, signal?: AbortSignal): Promise<AgentFinishOutput>;
 }
 export const PHOTO_MODEL_BUILDER = Symbol('PHOTO_MODEL_BUILDER');
 
@@ -77,6 +83,60 @@ export function runPhotoModelChecks(
 }
 
 /**
+ * OC-17 A4: `finishAgentGlb` in a thread of its own, as the checks (`runPhotoModelChecks`): the GLB and the photos are copied
+ * and handed over, the thread is ended with its answer, at its time limit or on abort, and the promise settles only after
+ * the thread is gone. Errors are `PhotoModelBuildError` (`TIMEOUT`, `MEMORY`, `ABORTED`, `FAILED`, `INPUT`).
+ */
+export function runAgentFinish(
+  input: AgentFinishInput,
+  limits: { timeoutMs?: number; maxHeapMb?: number; signal?: AbortSignal; entry?: string } = {},
+): Promise<AgentFinishOutput> {
+  const timeoutMs = limits.timeoutMs ?? PHOTO_MODEL_FINISH_TIMEOUT_MS;
+  if (limits.signal?.aborted) return Promise.reject(new PhotoModelBuildError('ABORTED', 'The finish was aborted'));
+  const entry = limits.entry ?? join(__dirname, `finish-thread${extname(__filename)}`);
+  return new Promise<AgentFinishOutput>((resolve, reject) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(entry, {
+        execArgv: entry.endsWith('.ts') ? ['--import', 'tsx'] : [],
+        resourceLimits: { maxOldGenerationSizeMb: limits.maxHeapMb ?? THREAD_HEAP_MB },
+        stdout: false,
+        stderr: false,
+      });
+    } catch (error) {
+      reject(new PhotoModelBuildError('FAILED', `The finish thread could not be started: ${error instanceof Error ? error.message : String(error)}`));
+      return;
+    }
+    let settled = false;
+    const finish = (error: PhotoModelBuildError | null, output?: AgentFinishOutput) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      limits.signal?.removeEventListener('abort', onAbort);
+      const settle = () => (error ? reject(error) : resolve(output!));
+      worker.terminate().then(settle, settle);
+    };
+    const onAbort = () => finish(new PhotoModelBuildError('ABORTED', 'The finish was aborted'));
+    const timer = setTimeout(() => finish(new PhotoModelBuildError('TIMEOUT', `The finish did not end within ${timeoutMs} ms`)), timeoutMs);
+    limits.signal?.addEventListener('abort', onAbort, { once: true });
+    worker.once('message', (reply: FinishThreadReply) => (reply.ok
+      ? finish(null, { glb: new Uint8Array(reply.output.glb), report: reply.output.report })
+      : finish(new PhotoModelBuildError('FAILED', reply.message))));
+    worker.once('error', (error: Error & { code?: string }) => finish(new PhotoModelBuildError(error.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'MEMORY' : 'FAILED', error.message)));
+    worker.once('exit', (code) => finish(new PhotoModelBuildError('FAILED', `The finish thread ended without an answer (exit ${code})`)));
+    try {
+      // Copies (each its own buffer), handed over rather than cloned.
+      const glb = new Uint8Array(input.glb);
+      const swatches = input.swatches.map((swatch) => ({ ...swatch, photo: swatch.photo ? new Uint8Array(swatch.photo) : null }));
+      const buffers: ArrayBuffer[] = [glb.buffer, ...swatches.flatMap((swatch) => (swatch.photo ? [swatch.photo.buffer] : []))];
+      worker.postMessage({ ...input, glb, swatches } satisfies AgentFinishInput, buffers);
+    } catch (error) {
+      finish(new PhotoModelBuildError('INPUT', `The finish's input could not be handed to its thread: ${error instanceof Error ? error.message : String(error)}`));
+    }
+  });
+}
+
+/**
  * The build (`runPhotoModelBuild` behind a queue of one: a build at a time, 30 s, a memory ceiling) and the checks, each in
  * a `worker_threads` thread: never on the API's event loop (spec D1).
  */
@@ -90,5 +150,9 @@ export class ThreadedPhotoModelBuilder implements PhotoModelBuilder {
 
   check(input: VersionCheckInput, signal?: AbortSignal): Promise<CheckTable> {
     return runPhotoModelChecks(input, signal ? { signal } : {});
+  }
+
+  finish(input: AgentFinishInput, signal?: AbortSignal): Promise<AgentFinishOutput> {
+    return runAgentFinish(input, signal ? { signal } : {});
   }
 }

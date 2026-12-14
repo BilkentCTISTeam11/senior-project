@@ -3,7 +3,8 @@ const { send } = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock('./config.js', () => ({ config: { S3_BUCKET: 'public', S3_ENDPOINT: 'https://s3.test', S3_REGION: 'auto', S3_ACCESS_KEY_ID: 'test', S3_SECRET_ACCESS_KEY: 'test', ASSET_PUBLIC_URL: 'https://cdn.test' } }));
 vi.mock('@aws-sdk/client-s3', () => ({ S3Client: class { send = send; }, PutObjectCommand: class { constructor(readonly input: unknown) {} }, GetObjectCommand: class { constructor(readonly input: unknown) {} } }));
 import { createHash } from 'node:crypto';
-import { getObjectCapped, getPhotoModelBuild, putPhotoModelObject, putReviewObject } from './storage.js';
+import { photoModelBuildKey, photoModelSculptOutputKey, photoModelSculptSourceKey, photoModelTranscriptKey } from '@keyif/jobs/photo-model';
+import { getObjectCapped, getPhotoModelBuild, getSculptSource, putPhotoModelObject, putReviewObject, putSculptOutput } from './storage.js';
 const key = `review/scan-repair/asset/before/${'a'.repeat(64)}-front.png`;
 beforeEach(() => { send.mockReset(); });
 afterEach(() => vi.unstubAllEnvs());
@@ -139,5 +140,35 @@ describe('photo-model objects (OC-10a part 3c, D8)', () => {
     // A stream that fails for its own reason is thrown as that.
     send.mockResolvedValueOnce({ Body: { async *[Symbol.asyncIterator]() { yield Buffer.from('a'); throw new Error('socket hang up'); } } });
     await expect(getObjectCapped('products/p/raw/scan.glb', 100)).rejects.toThrow('socket hang up');
+  });
+});
+
+describe('sculpt objects (OC-17 part B1)', () => {
+  const RUN_ID = '0b8f6d0e-6c1e-4d0a-9d55-0c5a3f1f2a01';
+  const ROUND_ID = '7a4d1c22-93b5-4a59-8f0e-5b1d6e7c8f02';
+  const attempt = { build: 2, wait: 'mh2k7x1a', tries: 1 };
+  const source = photoModelSculptSourceKey(RUN_ID, ROUND_ID, 2, 'source.py');
+  const output = photoModelSculptOutputKey(RUN_ID, ROUND_ID, attempt, 'report.json');
+  beforeEach(() => { vi.stubEnv('S3_REVIEW_BUCKET', 'private-review'); });
+
+  it('reads only a build source, from the private bucket, capped by its name', async () => {
+    send.mockResolvedValueOnce({ ContentLength: 64 * 1024 + 1, Body: { destroy: vi.fn() } });
+    expect(await getSculptSource(source)).toBe('TOO_LARGE');
+    expect(send.mock.calls[0]?.[0].input).toEqual({ Bucket: 'private-review', Key: source });
+    for (const key of [output, photoModelBuildKey(RUN_ID, 1), photoModelTranscriptKey(RUN_ID, ROUND_ID, 0, { callId: RUN_ID }), `${source}/../x`, 'products/p/raw/x.glb']) {
+      await expect(getSculptSource(key)).rejects.toThrow('refused');
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes only into a try\'s own directory, within the file\'s cap, private and uncached', async () => {
+    await putSculptOutput(output, Buffer.from('{}'));
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({ Bucket: 'private-review', Key: output, ContentType: 'application/json', CacheControl: 'private, no-store' });
+    for (const key of [source, photoModelBuildKey(RUN_ID, 1), `${output}x`, output.replace('/b2/', '/b2/../b3/'), 'report.json']) {
+      await expect(putSculptOutput(key, Buffer.from('{}'))).rejects.toThrow('refused');
+    }
+    await expect(putSculptOutput(output, Buffer.alloc(256 * 1024 + 1))).rejects.toThrow('size');
+    await expect(putSculptOutput(output, Buffer.alloc(0))).rejects.toThrow('size');
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

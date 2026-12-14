@@ -20,9 +20,11 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AppConfigService } from '../src/config/app-config.service';
+import { Prisma } from '../src/generated/prisma/client';
+import { NoCharge, PhotoModelCreditsExhausted, type PhotoModelCharge, type PhotoModelChargeRequest } from '../src/photo-model/charge';
 import { parseCorrectionRound } from '../src/photo-model/correction';
 import { PhotoModelRoundStore } from '../src/photo-model/round-store';
-import { PhotoModelRunStore, type ClaimedRun, type NewVersion } from '../src/photo-model/run-store';
+import { PhotoModelRunStore, type ClaimedRun, type NewVersion, type PhotoModelDb } from '../src/photo-model/run-store';
 import { PHOTO_MODEL_VIEWS, photoModelGlbKey, photoModelRenderKey } from '../src/photo-model/storage-keys';
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -206,7 +208,7 @@ beforeAll(async () => {
     const prisma = new PrismaService(config);
     await prisma.$connect();
     pools.push(prisma);
-    const runStore = new PhotoModelRunStore(prisma);
+    const runStore = new PhotoModelRunStore(prisma, new NoCharge());
     stores.push({ runs: runStore, rounds: new PhotoModelRoundStore(prisma, runStore) });
   }
   ({ runs, rounds } = stores[0]!);
@@ -1739,5 +1741,179 @@ describe('OC-10a part 8: the frame layer\'s steps and rows on the real store', (
     expect(await runs.advance({ ...claimed, step: 'REVISE' }, 'BUILD', { draft: { boxes: [] }, frameSkip: 'NO_SCAN' })).toBe(true);
     const made = await runs.recordVersion({ ...claimed, step: 'BUILD' }, newVersion({ frame: { schemaVersion: 1, applied: false, why: 'NO_SCAN', ranAs: 'PARTS' } }));
     expect(await versionRow(made!.id)).toMatchObject({ layer: 'FRAME', frame: { applied: false, why: 'NO_SCAN', ranAs: 'PARTS' } });
+  });
+});
+
+/**
+ * OC-17 part B4 (spec §4): the credits port on the real stores. `TableCharge` keeps its charges in a table of this
+ * disposable database and writes them in the transaction it is given, so what a rollback undoes is visible: a refused start
+ * or revision leaves neither a run nor a charge; a refund commits with the statement that ended the round.
+ */
+describe('OC-17 B4: charges and refunds in the queueing and ending transactions', () => {
+  const TABLE = `oc17_b4_charges_${tag}`;
+  class TableCharge implements PhotoModelCharge {
+    constructor(readonly allowance: Map<string, number>) {}
+    async charge(vendorId: string, request: PhotoModelChargeRequest, db: PhotoModelDb): Promise<'OK' | 'EXHAUSTED'> {
+      const [held] = await db.$queryRaw<{ id: string }[]>`SELECT key AS id FROM ${Prisma.raw(TABLE)} WHERE vendor_id = ${vendorId} AND key = ${request.operationKey}`;
+      if (held) return 'OK';
+      const [spent] = await db.$queryRaw<{ n: number }[]>`SELECT coalesce(sum(credits), 0)::int AS n FROM ${Prisma.raw(TABLE)} WHERE vendor_id = ${vendorId} AND NOT refunded`;
+      if ((this.allowance.get(vendorId) ?? 0) - Number(spent?.n ?? 0) < request.credits) return 'EXHAUSTED';
+      await db.$executeRaw`INSERT INTO ${Prisma.raw(TABLE)} (vendor_id, key, kind, credits) VALUES (${vendorId}, ${request.operationKey}, ${request.kind}, ${request.credits}::int)`;
+      return 'OK';
+    }
+    async refund(vendorId: string, operationKey: string, db: PhotoModelDb): Promise<void> {
+      await db.$executeRaw`UPDATE ${Prisma.raw(TABLE)} SET refunded = true WHERE vendor_id = ${vendorId} AND key = ${operationKey}`;
+    }
+  }
+  const allowance = new Map<string, number>();
+  let charged: PhotoModelRunStore;
+  let chargedRounds: PhotoModelRoundStore;
+  const charges = (vendorId: string) => q(`SELECT key, kind, credits, refunded FROM ${TABLE} WHERE vendor_id = $1 ORDER BY created_at, key`, [vendorId]);
+  const enrolCharged = async (f: Awaited<ReturnType<typeof fixture>>, engine: 'FAST' | 'DETAILED' = 'FAST') => {
+    const outcome = await charged.enrol({ ...enrolInput(f), engine });
+    if (outcome.kind === 'INSERTED') ids.runs.push(outcome.id);
+    return outcome;
+  };
+
+  beforeAll(async () => {
+    await q(`CREATE TABLE ${TABLE} (vendor_id text NOT NULL, key text NOT NULL, kind text NOT NULL, credits int NOT NULL, refunded boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY (vendor_id, key))`);
+    const charge = new TableCharge(allowance);
+    charged = new PhotoModelRunStore(pools[0]!, charge);
+    chargedRounds = new PhotoModelRoundStore(pools[0]!, charged);
+  });
+  afterAll(async () => { await q(`DROP TABLE IF EXISTS ${TABLE}`); });
+
+  it('a start is charged with its run (FAST 10 under pm-<runId>-<roundId>); one the credits cannot pay leaves neither a run nor a charge', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 15);
+    // DETAILED costs 20: refused in the store's own transaction ...
+    expect(await enrolCharged(f, 'DETAILED')).toEqual({ kind: 'CREDITS_EXHAUSTED', credits: 20 });
+    // ... and in a caller's (the start route's), which is rolled back by the throw.
+    await expect(pools[0]!.$transaction((tx) => charged.enrol({ ...enrolInput(f), engine: 'DETAILED' }, tx))).rejects.toBeInstanceOf(PhotoModelCreditsExhausted);
+    expect(await count('photo_model_runs', 'product_id = $1', [f.productId])).toBe(0);
+    expect(await charges(f.vendorId)).toEqual([]);
+    const started = await enrolCharged(f, 'FAST');
+    expect(started.kind).toBe('INSERTED');
+    const row = await run((started as { id: string }).id);
+    expect(await charges(f.vendorId)).toEqual([{ key: `pm-${row.id}-${row.round_id}`, kind: 'photo_model_fast', credits: 10, refunded: false }]);
+    // Working the round (claims, a resume after a lapsed lease) never charges again: only queueing does.
+    const claimed = await claimOf(row.id, charged);
+    await setRun(row.id, { lease_until: PAST });
+    await claimOf(row.id, charged);
+    expect(claimed.round.id).toBe(row.round_id);
+    expect((await charges(f.vendorId)).length).toBe(1);
+  });
+
+  it('a failed first round is refunded with the failure, once; a later failRound on the lost lease gives nothing back again', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 100);
+    const id = ((await enrolCharged(f, 'DETAILED')) as { id: string }).id;
+    const claimed = await claimOf(id, charged);
+    expect(await charged.failRound(claimed, 'INTERNAL')).toBe(true);
+    expect(await run(id)).toMatchObject({ status: 'FAILED', round_id: null });
+    expect(await charges(f.vendorId)).toEqual([{ key: `pm-${id}-${claimed.round.id}`, kind: 'photo_model_detailed', credits: 20, refunded: true }]);
+    expect(await charged.failRound(claimed, 'INTERNAL')).toBe(false);
+  });
+
+  it('revisions: the first is free and stays free while revisions end without a version; a later one costs 5; one the credits cannot pay writes nothing', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 10);
+    const id = ((await enrolCharged(f)) as { id: string }).id;
+    const v1 = await firstVersion(id);
+    // The first revision is free; it fails, so it made no version ...
+    const free = await chargedRounds.queueRound({ vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: correction(v1, 1) });
+    expect(free.kind).toBe('QUEUED');
+    expect(await charged.failRound(await claimOf(id, charged), 'INTERNAL')).toBe(true);
+    // ... so the next one is still the free one. It makes version 2.
+    expect((await chargedRounds.queueRound({ vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: correction(v1, 1) })).kind).toBe('QUEUED');
+    const claimed = await claimOf(id, charged);
+    await charged.advance(claimed, 'REVISE');
+    await charged.advance({ ...claimed, step: 'REVISE' }, 'BUILD');
+    const made = (await charged.recordVersion({ ...claimed, step: 'BUILD' }, newVersion()))!;
+    await renderAndFinish(id, made.id, made.n);
+    expect((await charges(f.vendorId)).map((row) => row.credits)).toEqual([10]);
+    // The allowance is used up by the start (10 of 10): the paid revision is refused and nothing is written.
+    const before = await run(id);
+    expect(await chargedRounds.queueRound({ vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: correction(v1, 1) })).toEqual({ kind: 'CREDITS_EXHAUSTED', credits: 5 });
+    expect(await run(id)).toMatchObject({ status: 'READY', round_id: null, rounds_used: before.rounds_used });
+    expect(await count('photo_model_corrections', 'run_id = $1', [id])).toBe(2);
+    allowance.set(f.vendorId, 15);
+    const paid = await chargedRounds.queueRound({ vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: correction(v1, 1) });
+    expect(paid.kind).toBe('QUEUED');
+    expect((await charges(f.vendorId)).at(-1)).toEqual({ key: `pm-${id}-${(paid as { roundId: string }).roundId}`, kind: 'photo_model_revision', credits: 5, refunded: false });
+    // A cancel while the paid revision is queued gives its 5 back; the start's 10 stays (its round made version 1).
+    expect(await charged.cancelForVendor(f.vendorId, id)).toBe(true);
+    expect((await charges(f.vendorId)).map((row) => [row.credits, row.refunded])).toEqual([[10, false], [5, true]]);
+  });
+
+  it('a run interrupted mid-round (its third claim used) is refunded by failInterrupted; the approve\'s end refunds a round in progress', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 100);
+    const id = ((await enrolCharged(f)) as { id: string }).id;
+    await setRun(id, { attempts: 3 });
+    expect(await charged.failInterrupted()).toBeGreaterThanOrEqual(1);
+    expect(await run(id)).toMatchObject({ status: 'FAILED', failure_code: 'INTERRUPTED' });
+    expect((await charges(f.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_fast', true]]);
+    expect(await charged.failInterrupted()).toBe(0);
+
+    const g = await fixture();
+    allowance.set(g.vendorId, 100);
+    const approved = ((await enrolCharged(g, 'DETAILED')) as { id: string }).id;
+    expect(await pools[0]!.$transaction((tx) => charged.endAfterApproval(approved, tx))).toBe(true);
+    expect(await run(approved)).toMatchObject({ status: 'EXPIRED', failure_code: 'MODEL_APPROVED', round_id: null });
+    expect((await charges(g.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_detailed', true]]);
+  });
+
+  it('owner 2026-12-14: the vendor\'s own cancel gives back only a round that started no paid call; a system cancel still does', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 100);
+    const fast = ((await enrolCharged(f)) as { id: string }).id;
+    await setRun(fast, { round_tasks: JSON.stringify(['draft']) });
+    expect(await charged.cancelForVendor(f.vendorId, fast)).toBe(true);
+    expect((await charges(f.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_fast', false]]);
+
+    const g = await fixture();
+    allowance.set(g.vendorId, 100);
+    const detailed = ((await enrolCharged(g, 'DETAILED')) as { id: string }).id;
+    await setRun(detailed, { round_calls: 1 });
+    expect(await charged.cancelForVendor(g.vendorId, detailed)).toBe(true);
+    expect((await charges(g.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_detailed', false]]);
+
+    const h = await fixture();
+    allowance.set(h.vendorId, 100);
+    const system = ((await enrolCharged(h, 'DETAILED')) as { id: string }).id;
+    await setRun(system, { round_calls: 2 });
+    expect(await charged.cancelUnscoped({ runId: system }, 'CONSENT_WITHDRAWN')).toEqual([system]);
+    expect((await charges(h.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_detailed', true]]);
+  });
+
+  it('a FAST ANSWER round that is the run\'s first revision is free, even with no credits left (owner 2026-12-14: later ones cost 5)', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 10);
+    const id = ((await enrolCharged(f)) as { id: string }).id;
+    const v1 = await firstVersion(id, { questions: [{ source: 'CHECK', code: 'LEG_COUNT', kind: 'COUNT' }] });
+    const [legs] = await rounds.questionsOfRunUnscoped(id, 'OPEN');
+    const queued = await chargedRounds.queueRound({
+      vendorId: f.vendorId, runId: id, createdById: f.userId, caps, round: { origin: 'ANSWER', baseVersionId: v1, answers: [{ questionId: legs!.id, answer: { count: 3 } }] },
+    });
+    expect(queued.kind).toBe('QUEUED');
+    expect((await charges(f.vendorId)).map((row) => row.kind)).toEqual(['photo_model_fast']);
+  });
+
+  it('a run that expires mid-round has that round refunded; an idle run that expires or is cancelled gives nothing back', async () => {
+    const f = await fixture();
+    allowance.set(f.vendorId, 100);
+    const id = ((await enrolCharged(f)) as { id: string }).id;
+    await q(`UPDATE capture_evidence SET expires_at = ${EXPIRED_NOW} WHERE id = $1`, [f.evidenceId]);
+    expect(await charged.endDueRuns(50)).toEqual([{ id }]);
+    expect((await charges(f.vendorId)).map((row) => [row.kind, row.refunded])).toEqual([['photo_model_fast', true]]);
+
+    const g = await fixture();
+    allowance.set(g.vendorId, 100);
+    const idle = ((await enrolCharged(g)) as { id: string }).id;
+    await firstVersion(idle);
+    expect(await charged.cancelForVendor(g.vendorId, idle)).toBe(true);
+    expect((await charges(g.vendorId)).map((row) => [row.credits, row.refunded])).toEqual([[10, false]]);
   });
 });

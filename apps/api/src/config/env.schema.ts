@@ -427,6 +427,14 @@ export const envSchema = z.object({
    */
   PRODUCT_DEPTH_CAPTURE_API_ENABLED: bool.default(false),
   /**
+   * OC-19 (owner 2026-12-14): the iPhone Object Capture scan's write routes. While false (the default; the live launch keeps
+   * it off) the API refuses with 403 OBJECT_CAPTURE_SCAN_OFF: a phone scan's model upload (`assets/upload` with
+   * `captureFacts`, or the old app's fixed `model.usdz` upload from a native client), `POST capture-evidence`, `POST
+   * capture-precheck` and `POST capture-leave-check`. A ready model file uploaded from the web panel, the photo model, reads,
+   * withdrawals and the admin review stay open. The test stack may set it true.
+   */
+  OBJECT_CAPTURE_SCAN_ENABLED: bool.default(false),
+  /**
    * OC-12 "Onaya gönder", TEST ONLY (owner 2026-11-26; CLO NO-GO for real vendors stays: docs/tasks/capture/OC-12-clo-opinion.md):
    * stores a guided capture for review, for the accounts in PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS only, on the API machine's
    * disk (PRODUCT_CAPTURE_SUBMIT_TEST_DIR), 30 days at most, deleted when the OBJECT_CAPTURE consent is withdrawn. False by
@@ -463,6 +471,24 @@ export const envSchema = z.object({
    * is not a list of UUIDs refuses the start.
    */
   PHOTO_MODEL_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
+  /**
+   * OC-17 (spec §4): the DETAILED engine (the script agent) of the photo model job. While false (the default) every run is
+   * FAST, whatever a start asks for. It needs PHOTO_MODEL_ENABLED and the worker's sculpt sandbox.
+   */
+  PHOTO_MODEL_DETAILED_ENABLED: bool.default(false),
+  /**
+   * OC-17 (spec §4): the VendorProfile ids that may start a DETAILED run, comma-separated; for them a start that names no
+   * engine is DETAILED. Empty (the default) = nobody, whatever PHOTO_MODEL_DETAILED_ENABLED says. A vendor must also be in
+   * PHOTO_MODEL_VENDOR_IDS to reach the route at all. A value that is not a list of UUIDs refuses the start.
+   */
+  PHOTO_MODEL_DETAILED_VENDOR_IDS: z.string().optional().default('').refine((value) => photoModelVendorIdsOf(value) !== null, { message: 'a comma-separated list of vendor profile ids (UUIDs)' }),
+  /**
+   * OC-17 part A2 (spec §5.3): the absolute path of the forma language reference the DETAILED agent's system prompt ends
+   * with: the output of the pinned binary's own `forma spec` (and its topics), as a UTF-8 text file. It is GPL text, so it
+   * is not part of this code: the deployment keeps it beside the binary (`infra/vendor/forma/spec-0.4.6.txt` once part B2
+   * vendors it). Unset, unreadable or empty: no vendor is offered DETAILED, whatever the switch says.
+   */
+  PHOTO_MODEL_FORMA_SPEC_PATH: optionalString.pipe(z.string().startsWith('/').optional()),
   /** OC-10a (owner answer 2): correction rounds per product over all of its runs (corrections, answers, added photos). */
   PHOTO_MODEL_MAX_ROUNDS: z.coerce.number().int().min(0).max(100).default(6),
   /** OC-10a (owner answer 2): USD per product over all of its runs, read from the ledger (`operationId = pm-<runId>`). */

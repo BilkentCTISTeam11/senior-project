@@ -8,6 +8,7 @@
  * "best", no score and no function that compares two versions.
  */
 import type { AiErrorCode } from '../ai/ai.errors';
+import { AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, AGENT_TIERS } from './agent-tier';
 import type { PhotoModelTask } from './call-limits';
 
 // --------------------------------------------------------------------------------------------------------------- statuses
@@ -72,8 +73,28 @@ export const PHOTO_MODEL_CLAIMABLE_STATUSES = ['PENDING', 'RUNNING', 'WAITING_WO
  * stay as values only so that a run stored before it still parses (the database CHECK lists them; no migration): no round
  * enters them now, and a run found at either goes on to DRAFT.
  */
-export const PHOTO_MODEL_STEPS = ['PREPARE', 'SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME', 'RENDER', 'READY'] as const;
+export const PHOTO_MODEL_STEPS = [
+  'PREPARE', 'SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT', 'REVISE', 'BUILD', 'FIX', 'FRAME', 'RENDER', 'READY',
+  // OC-17 (spec §3): the DETAILED engine's own steps (`PHOTO_MODEL_DETAILED_STEPS`); PREPARE, RENDER and READY are shared.
+  'CLASSIFY', 'AGENT', 'AGENT_BUILD', 'AGENT_CHECK', 'FINISH',
+] as const;
 export type PhotoModelStep = (typeof PHOTO_MODEL_STEPS)[number];
+
+/**
+ * OC-17 (spec §2.3, §3): how a run builds its model, chosen at enrolment and never changed. FAST is the parts list of
+ * OC-10a (every row stored before OC-17 is FAST: the column's default). DETAILED is the script agent: a tool-use
+ * conversation that writes a forma script, with steps, a call counter and a reserve of its own.
+ */
+export const PHOTO_MODEL_ENGINES = ['FAST', 'DETAILED'] as const;
+export type PhotoModelEngine = (typeof PHOTO_MODEL_ENGINES)[number];
+export const isPhotoModelEngine = (value: unknown): value is PhotoModelEngine => typeof value === 'string' && among(PHOTO_MODEL_ENGINES, value);
+
+/**
+ * The steps only a DETAILED round takes: CLASSIFY (one classifier call), AGENT (one paid call of the agent and its inline
+ * zooms), AGENT_BUILD (the worker's sculpt job), AGENT_CHECK (the reviewer's calls), FINISH (materials, checks and the
+ * version; then the shared RENDER).
+ */
+export const PHOTO_MODEL_DETAILED_STEPS = ['CLASSIFY', 'AGENT', 'AGENT_BUILD', 'AGENT_CHECK', 'FINISH'] as const satisfies readonly PhotoModelStep[];
 
 /** What makes a round: the first model, a correction, the answers of one sitting, photos added to the set. */
 export const PHOTO_MODEL_ROUND_ORIGINS = ['FIRST', 'CORRECTION', 'ANSWER', 'PHOTOS_ADDED'] as const;
@@ -83,10 +104,11 @@ export type PhotoModelRoundOrigin = (typeof PHOTO_MODEL_ROUND_ORIGINS)[number];
 export const PHOTO_MODEL_LAYERS = ['FRAME', 'PARTS', 'SURFACE'] as const;
 export type PhotoModelLayer = (typeof PHOTO_MODEL_LAYERS)[number];
 
-/** A round as the state machine sees it. `layer` is set exactly for a CORRECTION. */
+/** A round as the state machine sees it. `layer` is set exactly for a CORRECTION. `engine` is the run's; left out, FAST. */
 export interface PhotoModelRound {
   origin: PhotoModelRoundOrigin;
   layer: PhotoModelLayer | null;
+  engine?: PhotoModelEngine;
 }
 
 const STEP_NEXT = {
@@ -103,8 +125,40 @@ const STEP_NEXT = {
   FRAME: ['RENDER'],
   RENDER: ['READY'],
   READY: [],
+  // OC-17: no FAST round enters or leaves a DETAILED step (`PHOTO_MODEL_DETAILED_STEP_NEXT` is the other engine's table).
+  CLASSIFY: [],
+  AGENT: [],
+  AGENT_BUILD: [],
+  AGENT_CHECK: [],
+  FINISH: [],
 } as const satisfies Record<PhotoModelStep, readonly PhotoModelStep[]>;
 export const PHOTO_MODEL_STEP_NEXT: Record<PhotoModelStep, readonly PhotoModelStep[]> = STEP_NEXT;
+
+/**
+ * OC-17 (spec §3, §5.1): the order of a DETAILED round. PREPARE -> CLASSIFY -> AGENT for a first round; PREPARE -> AGENT
+ * where the tier is already known (a revision round, §5.6, and a round run at a fixed tier). AGENT is the loop: after one
+ * paid call it stays (zooms only: an advance to the same step, which starts the step's claims again), hands a build to
+ * the worker, runs the reviewer, or finishes; a build and a check come back to AGENT. FINISH makes the version, and the
+ * shared RENDER and READY follow. No FAST step is reachable.
+ */
+const DETAILED_STEP_NEXT = {
+  PREPARE: ['CLASSIFY', 'AGENT'],
+  CLASSIFY: ['AGENT'],
+  AGENT: ['AGENT', 'AGENT_BUILD', 'AGENT_CHECK', 'FINISH'],
+  AGENT_BUILD: ['AGENT'],
+  AGENT_CHECK: ['AGENT'],
+  FINISH: ['RENDER'],
+  RENDER: ['READY'],
+  READY: [],
+  SCAN_MEASURE: [],
+  SIZE_QUESTION: [],
+  DRAFT: [],
+  REVISE: [],
+  BUILD: [],
+  FIX: [],
+  FRAME: [],
+} as const satisfies Record<PhotoModelStep, readonly PhotoModelStep[]>;
+export const PHOTO_MODEL_DETAILED_STEP_NEXT: Record<PhotoModelStep, readonly PhotoModelStep[]> = DETAILED_STEP_NEXT;
 
 /** Steps of the first round only: a draft is written once (D1); the two legacy steps of rule 32(f) belonged to it too. */
 const FIRST_ONLY: readonly PhotoModelStep[] = ['SCAN_MEASURE', 'SIZE_QUESTION', 'DRAFT'];
@@ -119,6 +173,11 @@ const FIRST_ONLY: readonly PhotoModelStep[] = ['SCAN_MEASURE', 'SIZE_QUESTION', 
  *    32(f) the condition never holds (it needs a scan's landmarks), so every FRAME correction runs as PARTS.
  */
 export function mayStep(round: PhotoModelRound, from: PhotoModelStep, to: PhotoModelStep): boolean {
+  // OC-17: a DETAILED round follows its own table, so neither engine can take a step of the other. Only a first round is
+  // classified (a revision keeps its base version's tier, spec §5.6).
+  if ((round.engine ?? 'FAST') === 'DETAILED') {
+    return among(PHOTO_MODEL_DETAILED_STEP_NEXT[from], to) && !(to === 'CLASSIFY' && round.origin !== 'FIRST');
+  }
   if (!among(PHOTO_MODEL_STEP_NEXT[from], to)) return false;
   const first = round.origin === 'FIRST';
   if (among(FIRST_ONLY, to) && !first) return false;
@@ -132,13 +191,13 @@ export const PHOTO_MODEL_FIRST_STEP: PhotoModelStep = 'PREPARE';
 
 /** The status a run has while it is at a step and nobody holds its lease: the two worker steps and the one question wait. */
 export function waitingStatusOf(step: PhotoModelStep): 'WAITING_WORKER' | 'WAITING_VENDOR' | null {
-  if (step === 'SCAN_MEASURE' || step === 'RENDER') return 'WAITING_WORKER';
+  if (step === 'SCAN_MEASURE' || step === 'RENDER' || step === 'AGENT_BUILD') return 'WAITING_WORKER';
   if (step === 'SIZE_QUESTION') return 'WAITING_VENDOR';
   return null;
 }
 
-/** The steps a worker job belongs to (D1): `photo-model-scan` and `photo-model-render`. */
-export const PHOTO_MODEL_WORKER_STEPS = ['SCAN_MEASURE', 'RENDER'] as const;
+/** The steps a worker job belongs to (D1): `photo-model-scan` and `photo-model-render`; OC-17: `photo-model-sculpt` at AGENT_BUILD. */
+export const PHOTO_MODEL_WORKER_STEPS = ['SCAN_MEASURE', 'RENDER', 'AGENT_BUILD'] as const;
 export type PhotoModelWorkerStep = (typeof PHOTO_MODEL_WORKER_STEPS)[number];
 
 /**
@@ -195,10 +254,25 @@ export function mayCall(kind: PhotoModelRoundKind, started: readonly string[], t
   return options.retry ? starts === 1 : starts === 0;
 }
 
+/**
+ * OC-17 (spec §2.5, §3): a DETAILED round has no tasks. Its paid calls (the classifier, the agent's, the reviewer's; a
+ * transient retry is one more) are counted in the row's `round_calls`, written before each call is sent
+ * (`PhotoModelRunStore.noteAgentCall`); `round_tasks` stays empty and `mayCall` / `noteCall` are never asked.
+ *  - `PHOTO_MODEL_ROUND_CALLS_MAX` is the backstop the database CHECK repeats; the tier's own cap (24 to 40) is the working bound.
+ *  - `PHOTO_MODEL_AGENT_CALL_STEPS`: the steps a call may be counted at.
+ */
+export const PHOTO_MODEL_ROUND_CALLS_MAX = 64;
+export const PHOTO_MODEL_AGENT_CALL_STEPS = ['CLASSIFY', 'AGENT', 'AGENT_CHECK'] as const satisfies readonly PhotoModelStep[];
+
+/** Whether a DETAILED round that has started `calls` calls may start one more under `cap` (never above the backstop). */
+export function mayAgentCall(calls: number, cap: number): boolean {
+  return Number.isInteger(cap) && cap >= 1 && Number.isInteger(calls) && calls >= 0 && calls < Math.min(cap, PHOTO_MODEL_ROUND_CALLS_MAX);
+}
+
 // --------------------------------------------------------------------------------------------------------------- failures
 
 /** What a worker job writes instead of a result (D1). */
-export const PHOTO_MODEL_WORKER_FAILURE_CODES = ['BLENDER_UNAVAILABLE', 'RENDER_FAILED', 'VALIDATION', 'SCAN_UNREADABLE'] as const;
+export const PHOTO_MODEL_WORKER_FAILURE_CODES = ['BLENDER_UNAVAILABLE', 'RENDER_FAILED', 'VALIDATION', 'SCAN_UNREADABLE', 'SCULPT_UNAVAILABLE'] as const;
 export type PhotoModelWorkerFailureCode = (typeof PHOTO_MODEL_WORKER_FAILURE_CODES)[number];
 
 /**
@@ -258,6 +332,8 @@ export const PHOTO_MODEL_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,63}$/;
 export const PHOTO_MODEL_WORKER_MAX_TRIES = 2;
 /** D1: an unavailable Blender at a render pauses enrolment (the runner keeps the pause in memory, as the judge keeps its own). */
 export const PHOTO_MODEL_BLENDER_PAUSE_MS = 30 * 60_000;
+/** OC-17 (spec §5.7): an unavailable sculpt sandbox pauses DETAILED starts only (`PhotoModelPause.pauseDetailedStarts`); FAST goes on. */
+export const PHOTO_MODEL_SCULPT_PAUSE_MS = 30 * 60_000;
 export const PHOTO_MODEL_BUSY_RETRY_MS = 60_000;
 export const PHOTO_MODEL_TRANSIENT_RETRY_MS = 15 * 60_000;
 export const PHOTO_MODEL_CONFIG_PAUSE_MS = 30 * 60_000;
@@ -282,7 +358,13 @@ export type PhotoModelFailureEffect =
   | { kind: 'KEEP_PREVIOUS' }
   | { kind: 'RELEASE'; afterMs: number; countAttempt: boolean }
   | { kind: 'WAIT_BUDGET' }
-  | { kind: 'FAIL_ROUND'; code: string; pauseEnrolmentMs?: number };
+  | { kind: 'FAIL_ROUND'; code: string; pauseEnrolmentMs?: number; /** OC-17: pause DETAILED starts only. */ pauseDetailedMs?: number };
+
+/**
+ * OC-17 (spec §5.7): what a sculpt job's second deadline does. Not a failure of the round: the agent is told
+ * "build timed out" as the build's tool result and the loop goes on.
+ */
+export type PhotoModelWorkerDeadlineEffect = PhotoModelFailureEffect | { kind: 'BUILD_TIMED_OUT' };
 
 /**
  * A worker job's failure code, read by the runner when it claims the waiting run (D1).
@@ -295,6 +377,11 @@ export type PhotoModelFailureEffect =
  */
 export function workerFailureEffect(step: PhotoModelWorkerStep, code: string): PhotoModelFailureEffect {
   if (step === 'SCAN_MEASURE') return { kind: 'CONTINUE_UNMEASURED' };
+  // OC-17 (spec §5.7): a sculpt job writes a code only when its sandbox is unavailable (a failed build is a report, never a
+  // code). The round fails, or the runner finishes with the last passing build, and DETAILED starts pause; enrolment does not.
+  if (step === 'AGENT_BUILD') {
+    return code === 'SCULPT_UNAVAILABLE' ? { kind: 'FAIL_ROUND', code, pauseDetailedMs: PHOTO_MODEL_SCULPT_PAUSE_MS } : { kind: 'FAIL_ROUND', code };
+  }
   return code === 'BLENDER_UNAVAILABLE' ? { kind: 'FAIL_ROUND', code, pauseEnrolmentMs: PHOTO_MODEL_BLENDER_PAUSE_MS } : { kind: 'FAIL_ROUND', code };
 }
 
@@ -306,8 +393,12 @@ export function workerFailureEffect(step: PhotoModelWorkerStep, code: string): P
  *    for a render"): the measure is optional, as after any failure code of a scan job (`workerFailureEffect`). Downstream
  *    the frame is FRAME_UNMEASURED and the size SIZE_UNCHECKED.
  */
-export function workerDeadlineEffect(step: PhotoModelWorkerStep, tries: number): PhotoModelFailureEffect {
+export function workerDeadlineEffect(step: 'SCAN_MEASURE' | 'RENDER', tries: number): PhotoModelFailureEffect;
+export function workerDeadlineEffect(step: PhotoModelWorkerStep, tries: number): PhotoModelWorkerDeadlineEffect;
+export function workerDeadlineEffect(step: PhotoModelWorkerStep, tries: number): PhotoModelWorkerDeadlineEffect {
   if (tries < PHOTO_MODEL_WORKER_MAX_TRIES) return { kind: 'REENQUEUE' };
+  // OC-17 (spec §5.7): a build that timed out twice is the agent's to hear about, not the round's end.
+  if (step === 'AGENT_BUILD') return { kind: 'BUILD_TIMED_OUT' };
   return step === 'SCAN_MEASURE' ? { kind: 'CONTINUE_UNMEASURED' } : { kind: 'FAIL_ROUND', code: 'WORKER_TIMEOUT' };
 }
 
@@ -389,6 +480,53 @@ export function aiFailureEffect(
 }
 
 /**
+ * OC-17 (spec §5.4): what a failed call of a DETAILED round does: the agent's (`capture-build`) and the reviewer's
+ * (`capture-review`). One row per `AiErrorCode` through `PHOTO_MODEL_AI_FAILURES` (a new code fails to compile until it has
+ * a row there). `cutOffs` and `transients` are what the round has already had of each (`work.cutOffs`, `work.transients`).
+ *  - `CUT_OFF` (a truncated answer, or one with a bad block shape; billed): nothing is appended; the agent is told its
+ *    answer was cut off and the next call follows. The second time the round ends as `FINISH_OR_FAIL`.
+ *  - `FINISH_OR_FAIL`: the round finishes with its last passing build, or fails with `code` when it has none.
+ *  - transient: the 15-minute retry once (the cache goes cold); the second ends the round as `FINISH_OR_FAIL`.
+ *  - budget and busy: as a FAST call (wait, a 60 s uncounted release).
+ *  - a request the client or the provider refused (AI_REQUEST_INVALID, AI_PROVIDER_REQUEST): `FINISH_OR_FAIL`, with no pause.
+ *    The conversation is the model's own text and tool inputs, so a refused request is this round's, not the deployment's;
+ *    pausing every claim (FAST included) for one conversation would be wrong.
+ *  - the other configuration faults (auth, no key, an unpriced model, a slot): the round fails and claims pause, as FAST.
+ */
+export type PhotoModelDetailedFailureEffect =
+  | { kind: 'CUT_OFF' }
+  | { kind: 'FINISH_OR_FAIL'; code: string }
+  | { kind: 'RELEASE'; afterMs: number; countAttempt: boolean; transient: boolean }
+  | { kind: 'WAIT_BUDGET' }
+  | { kind: 'FAIL_ROUND'; code: string; pauseEnrolmentMs: number };
+
+export const PHOTO_MODEL_DETAILED_MAX_CUT_OFFS = 1;
+export const PHOTO_MODEL_DETAILED_MAX_TRANSIENTS = 1;
+
+export function detailedAiFailureEffect(code: AiErrorCode, round: { cutOffs: number; transients: number; retryAfterSeconds?: number }): PhotoModelDetailedFailureEffect {
+  const row: AiRow = PHOTO_MODEL_AI_FAILURES[code];
+  switch (row) {
+    case 'BUDGET':
+      return { kind: 'WAIT_BUDGET' };
+    case 'BUSY':
+      return { kind: 'RELEASE', afterMs: Math.max(PHOTO_MODEL_BUSY_RETRY_MS, (round.retryAfterSeconds ?? 0) * 1000), countAttempt: false, transient: false };
+    case 'TRANSIENT':
+      return round.transients < PHOTO_MODEL_DETAILED_MAX_TRANSIENTS
+        ? { kind: 'RELEASE', afterMs: PHOTO_MODEL_TRANSIENT_RETRY_MS, countAttempt: true, transient: true }
+        : { kind: 'FINISH_OR_FAIL', code };
+    case 'UNUSABLE':
+      return round.cutOffs < PHOTO_MODEL_DETAILED_MAX_CUT_OFFS ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
+    case 'FAIL':
+      // A truncated answer is treated as an unusable one (spec §5.4); a refusal and too large an input end the round.
+      if (code === 'AI_MAX_TOKENS') return round.cutOffs < PHOTO_MODEL_DETAILED_MAX_CUT_OFFS ? { kind: 'CUT_OFF' } : { kind: 'FINISH_OR_FAIL', code: 'DRAFT_UNUSABLE' };
+      return { kind: 'FINISH_OR_FAIL', code };
+    case 'CONFIGURATION':
+      if (code === 'AI_REQUEST_INVALID' || code === 'AI_PROVIDER_REQUEST') return { kind: 'FINISH_OR_FAIL', code };
+      return { kind: 'FAIL_ROUND', code, pauseEnrolmentMs: PHOTO_MODEL_CONFIG_PAUSE_MS };
+  }
+}
+
+/**
  * Where a run goes when its round fails. A run that already has a rendered version goes back to READY: the versions the
  * vendor paid rounds for stay correctable and acceptable, the row keeps the failure's code and the round stays counted
  * (orchestrator's choice, 2026-11-15; the spec's D1 said FAILED). A run without one (its first round failed) is FAILED. The store's SQL follows this function (`FAIL_ROUND_TARGET`).
@@ -401,6 +539,34 @@ export function roundFailureTarget(hasReadyVersion: boolean): 'READY' | 'FAILED'
 
 /** One measured revise call (part 0: 0.66 USD): what must still fit under the product cap when a round starts (D11). */
 export const PHOTO_MODEL_ROUND_RESERVE_MICRO_USD = 660_000n;
+/**
+ * OC-17 (spec §4, §5.2): what must still fit under the product cap when a DETAILED round starts: one `converse` call at
+ * its worst case, 100 000 prompt tokens written to the cache and 16 000 output tokens on Opus (0.50 + 0.32 USD). An
+ * `ai.client.converse.spec.ts` test ties this number to the client's own limits and prices.
+ */
+export const PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD = 820_000n;
+/**
+ * OC-17 part A3: what must still fit under the product cap when a DETAILED round STARTS: the largest round budget of the
+ * tier table (the escalated MODERATE, 3.20 USD), so that no round starts that would surely stop at PRODUCT_CAPPED midway.
+ * The tier is chosen only after the start, so the largest one is held back.
+ */
+export const PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD: bigint = [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]
+  .reduce((most, tier) => (tier.budgetMicroUsd > most ? tier.budgetMicroUsd : most), PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
+/**
+ * OC-17 part A5: what must still fit under the product cap when a DETAILED REVISION round starts: the larger of the two
+ * REVISE budgets (1.60 USD, an escalated MODERATE revision), never less than one call's worst case. A revision after a
+ * costly first round is not refused for the first round's 3.20 USD reserve.
+ */
+export const PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD: bigint = [AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS]
+  .reduce((most, caps) => (caps.budgetMicroUsd > most ? caps.budgetMicroUsd : most), PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
+/**
+ * The reserve of a round by its run's engine; on DETAILED, a revision (any round after the first, part A5) holds back the
+ * REVISE reserve and a start the largest tier budget. FAST holds back one revise call either way.
+ */
+export function roundReserveMicroUsd(engine: PhotoModelEngine = 'FAST', revision = false): bigint {
+  if (engine !== 'DETAILED') return PHOTO_MODEL_ROUND_RESERVE_MICRO_USD;
+  return revision ? PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD : PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD;
+}
 /** One call at its worst case (spec part 0: 80 000 prompt tokens written to cache and 32 000 output tokens on Opus). */
 export const PHOTO_MODEL_CALL_WORST_MICRO_USD = 1_040_000n;
 /**
@@ -433,9 +599,14 @@ export type RoundStart = { ok: true } | { ok: false; reason: 'ROUNDS' | 'SPEND' 
  *    what the ledger holds, failed and timed-out calls included. A product can so end up to one round over its cap; the
  *    hard ceilings (vendor, capture, app) stay worst-case guarded by `AiClient`.
  *  - Rounds: corrections, answers and added photos count; the first model counts in USD only.
+ *  - OC-17: the reserve is the engine's (`roundReserveMicroUsd`): for a DETAILED first round the largest tier budget (3.20
+ *    USD, part A3), for a DETAILED revision the larger REVISE budget (1.60 USD, part A5; `revision` defaults to "a round
+ *    after the first"). Left out, FAST.
  */
-export function mayStartRound(origin: PhotoModelRoundOrigin, usage: PhotoModelProductUsage, caps: PhotoModelCaps): RoundStart {
-  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD) return { ok: false, reason: 'SPEND' };
+export function mayStartRound(
+  origin: PhotoModelRoundOrigin, usage: PhotoModelProductUsage, caps: PhotoModelCaps, engine: PhotoModelEngine = 'FAST', revision: boolean = origin !== 'FIRST',
+): RoundStart {
+  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - roundReserveMicroUsd(engine, revision)) return { ok: false, reason: 'SPEND' };
   if (origin !== 'FIRST' && usage.roundsUsed >= caps.maxRounds) return { ok: false, reason: 'ROUNDS' };
   return { ok: true };
 }
@@ -452,8 +623,8 @@ export function mayRetryUnderCap(usage: PhotoModelProductUsage, caps: PhotoModel
 }
 
 /** Rounds the vendor may still start, never below zero (shown by `GET photo-model`; an amount is never shown). */
-export function roundsLeft(usage: PhotoModelProductUsage, caps: PhotoModelCaps): number {
-  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - PHOTO_MODEL_ROUND_RESERVE_MICRO_USD) return 0;
+export function roundsLeft(usage: PhotoModelProductUsage, caps: PhotoModelCaps, engine: PhotoModelEngine = 'FAST', revision = false): number {
+  if (usage.spentMicroUsd > caps.productBudgetMicroUsd - roundReserveMicroUsd(engine, revision)) return 0;
   return Math.max(0, caps.maxRounds - usage.roundsUsed);
 }
 
@@ -474,7 +645,7 @@ export type PhotoModelVersionStatus = (typeof PHOTO_MODEL_VERSION_STATUSES)[numb
  */
 export const PHOTO_MODEL_VERSION_FIELDS = {
   /** Written by the API when the version is created; never again. */
-  atCreation: ['id', 'runId', 'n', 'roundId', 'parentVersionId', 'origin', 'layer', 'draft', 'frame', 'buildReport', 'checks', 'frameShas', 'createdAt'],
+  atCreation: ['id', 'runId', 'n', 'roundId', 'parentVersionId', 'origin', 'layer', 'draft', 'frame', 'buildReport', 'checks', 'frameShas', 'createdAt', 'engine', 'script'],
   /** Written once, while the version is RENDERING (the worker's result, or the runner ending it). */
   byWorkerOnce: ['status', 'failureCode', 'glbKey', 'renders', 'validation', 'renderedAt'],
   /** Written by accept (part 10), once; cleared together before a version can be accepted again (a failed or rejected asset). */

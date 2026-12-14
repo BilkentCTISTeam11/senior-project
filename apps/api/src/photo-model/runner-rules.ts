@@ -42,6 +42,25 @@ export const PHOTO_MODEL_PROMPT_VERSION = 'pm-4';
 export const PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS = 'pm-8';
 /** The prompt version a run is enrolled with: `pm-8` while the frame layer is measured against the photos, else `pm-4`. */
 export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (frameFromPhotos ? PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS : PHOTO_MODEL_PROMPT_VERSION);
+/**
+ * OC-17 (spec §4): the prompt version a DETAILED run is enrolled with: the script agent's system prompt (F0 v3's, with the
+ * vendored forma spec text). FAST runs keep `photoModelPromptVersion`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
+/**
+ * The DETAILED versions before it, whose runs keep their texts and behaviour: `sc-2` (the texture fixes and the coordinate
+ * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
+/** OC-20's version as a literal: the loop gates its steps on exactly this version, never on the moving current one. */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
+/**
+ * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
+ * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch
+ * and the vendor list said). It stays the one place to take DETAILED out of a build; the deployment's own conditions are
+ * the switch, the vendor list and the forma reference (`PhotoModelService.detailedRunnerReady`).
+ */
+export const PHOTO_MODEL_DETAILED_RUNNER_READY: boolean = true;
 /** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
 const LEASE_MARGIN_MS = 5_000;
 

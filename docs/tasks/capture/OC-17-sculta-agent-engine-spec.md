@@ -1,6 +1,9 @@
 # OC-17: the DETAILED engine, a Sculta-script agent beside the parts list (spec, draft)
 
 Date 2026-12-13. Status: **revision 3.1** (the architect's rev-3 review, APPROVE WITH CHANGES, applied; §17 items 19–30).
+Part A1 as built is recorded in §17 "Revision 3.2" (items 31–39, 2026-12-14); where it differs from §3–§5, it is what the code does.
+Part A5 (revision rounds) as built, with its review and the owner's decisions of 2026-12-14: §17 items 78–92.
+Texture fixes after the first real DETAILED run (colour and lightness guards, swatches checked at `finish`, glossy wood, one coordinate frame, two forma rules): §17 items 93–100.
 Revision 3 was written after F0 passed (owner verdict 2026-12-13, `OC-17-F0-results.md`) and the owner's
 decisions of the same day. Revision 3 changes are listed in §17; revision 2's (architect review, APPROVE WITH CHANGES
 conditional on F0) in §16. §2–§15 are rewritten for revision 3; where a rev-2 item is withdrawn, §17 says so. This spec
@@ -467,6 +470,9 @@ ALTER TABLE photo_model_versions ADD COLUMN engine TEXT NOT NULL DEFAULT 'FAST'
 ```
 
 - **`round_calls`** is reset to 0 in `CLEAR_ROUND` (`run-store.ts:222`) and at every round start.
+  - **As built in A1:** the method is `noteAgentCall(run, {cap, roundBudgetMicroUsd, roundStartedAt, caps})`. It checks the
+    round budget (`roundSpend`, from the ledger) and then the product cap, and only then counts (§5.4 order). It answers
+    `NOTED | ROUND_BUDGET | PRODUCT_CAPPED | REFUSED`. Nothing gives a count back.
   - New store method `noteAgentCall(run, cap)` runs `UPDATE … SET round_calls = round_calls + 1, lease_until = now() +
     interval '480 seconds' WHERE <held> AND engine = 'DETAILED' AND step IN ('CLASSIFY','AGENT','AGENT_CHECK') AND
     round_calls < $cap RETURNING round_calls`.
@@ -492,13 +498,29 @@ ALTER TABLE photo_model_versions ADD COLUMN engine TEXT NOT NULL DEFAULT 'FAST'
   tool names), the builds (per build: exit codes, parts, triangles, size deltas, union result), the escalations and the
   admin notes.
 - **Storage keys** (`photo-model-keys.ts` and the API copy `storage-keys.ts`), all under the run prefix so the purge takes
-  them. `parsePhotoModelKey` (`:68`) gains these forms:
-  - `review/photo-model/<runId>/a/<roundId>/t-<seq>.json`: the transcript, write-once per seq (§5.3);
+  them. **As built in S0:** these forms have their own validator, `parsePhotoModelAgentKey`. `parsePhotoModelKey` (`:68`)
+  keeps exactly its three forms, because the worker's `putPhotoModelObject` (`apps/worker/src/storage.ts:166`) and the API's
+  `getPhotoModelObject` (`storage.service.ts:305`) read a `sha256` off every non-build key.
+  - `review/photo-model/<runId>/a/<roundId>/t-<seq>-<callId>.json`: the agent's transcript after a paid call (§5.3);
+  - `…/a/<roundId>/t-<seq>-r<toolUseId>-<writer>.json`: the transcript after tool results. `<writer>` is a UUID the writing
+    claim makes, so two claims after a lease loss never write one object. The review bucket's storage has no conditional
+    put, so the nonce and the CAS on `work.seq`/`work.transcriptSha` are what make a seq write-once. The round's opening
+    message (seq 0) has no tool use and takes a fixed word in its place (A2 chooses it);
+  - `…/a/<roundId>/c<j>-<seq>-…json`: the reviewer's transcript of check j, with the same two suffixes;
+  - bounds: seq 0–999, check 1–9, build 1–64, tool-use id `[0-9A-Za-z_]{1,64}`, key length ≤ 256;
   - (rev 3.1) **no zoom or overview objects are stored.** Photo-derived bytes never go to the review prefix, which the worker
     can read.
   - `…/a/<roundId>/b<k>/{source.py|script.forma}`, written by the API;
-  - `…/a/<roundId>/b<k>/{script.forma,out.glb,front.png,left.png,iso.png,report.json}`, written by the worker (for a Python
-    build, `script.forma` is the program's output);
+  - `…/a/<roundId>/b<k>/w<wait>-<try>/{script.forma,out.glb,front.png,left.png,iso.png,report.json}`, written by the worker:
+    one directory per wait and try, so a late try 1 cannot overwrite try 2's files, nor build k−1's job build k's. The
+    `script.forma` there is the script that was evaluated (for a Python build, the program's output).
+  - `report.json` also carries `build`, `wait` and `tries`. `parsePhotoModelSculptReport(value, {build, wait, tries})`
+    returns null on any mismatch. The API reads the directory of the wait and try the row answered with, so
+    `work.lastBuild` keeps `{build, waitMs, tries}`.
+  - **As built in A1:** the store writes `lastBuild` itself, in the UPDATE that starts the wait.
+    `waitForWorker(run, 'AGENT_BUILD', seconds, {build, work})` stores `work || {lastBuild: {build, tries: 1, waitMs}}`, where
+    `waitMs` is the deadline that same statement writes. `enqueueAgain` moves `lastBuild.tries` and `lastBuild.waitMs` to the
+    new wait. The nonce is `waitNonce(waitMs)`; `waitMsOf(wait)` is the inverse. No base-36 text is kept in `work`.
   - `…/<n>/build.glb` (existing), `…/<n>/script.forma` and `…/<n>/source.py`.
   - The renders keep today's `…/<n>/<sha>-<view>.png` with `PHOTO_MODEL_VIEWS`, so `parseRenders` is unchanged.
 
@@ -593,7 +615,8 @@ the engine first):
 - **Yield rule (rev 3.1; replaces "after 8 hops").** A DETAILED claim yields after **3 paid calls** (classifier, agent and
   reviewer calls all count) **or 120 s of wall time** in that claim, whichever comes first. Both are checked before the next
   call or zoom.
-  - The yield is `release(run, {afterMs: 0, countAttempt: false, code: 'YIELD'})` (`run-store.ts:713`).
+  - The yield is `release(run, {afterMs: PHOTO_MODEL_TICK_MS, countAttempt: false, code: 'YIELD'})` (15 s, one runner tick;
+    A2 review S1, replacing `afterMs: 0`), and the runner never claims a row it gave back in the same run (below).
   - A reviewer conversation in progress also yields between its calls (its state is in `work.check`).
   - So one claim is at most 120 s plus one call (≤ 240 s), and `MAX_HOPS` = 10 is never reached (3 calls plus zooms is
     fewer than 10 hops).
@@ -604,13 +627,22 @@ the engine first):
     proceed side by side.
   - With slots = 1, the yield rule alone keeps FAST from starving, but two DETAILED vendors would roughly double each
     other's wall time.
-- **Fairness.** The order is oldest-created first. A yielded row keeps its `created_at`, so within one tick it is claimed
-  before younger rows. Between ticks every due row is reached, because each tick claims up to 3 and each claim is bounded
-  as above. A young FAST row waits at most about one tick plus one bounded claim per slot.
+- **Fairness (A2 review S1).** The order is oldest-created first, and a yielded row keeps its `created_at`. Two rules keep
+  an older DETAILED row from taking every claim of a run:
+  - the yield's release waits one tick (15 s), so a yielded row is not due again at once;
+  - one run of the runner can last minutes (3 bounded claims), so that wait alone is not enough: `run()` passes the ids of
+    the DETAILED rows it gave back (`delayed`) to `claim(exclude)`, which passes them over
+    (`AND id <> ALL($exclude::text[])`; an empty list leaves the statement as it was).
+  - So in one run each DETAILED row is claimed at most once, and the next oldest due row (a FAST run, say) gets the next
+    claim. With two yielding DETAILED rows ahead of it, a FAST row is the third claim of the first run. A young FAST row
+    waits at most about one tick plus one bounded claim per older DETAILED row (3 rows a run).
+  - Test: `photo-model.runner.detailed.spec.ts`, "two DETAILED rows that yield and one younger FAST row"; the SQL is in
+    the probe (`test/photo-model-agent-sql.probe.ts`).
 - AGENT→AGENT is an `advance` to the same step (allowed in `STEP_NEXT`,
   §3). `advance` resets `attempts` to 0 (`run-store.ts:444`), so the claim's `attempts + 1` (`:404`) can never reach
   `PHOTO_MODEL_MAX_ATTEMPTS` = 3 (`run-state.ts:265`; sweep `run-store.ts:801`) during a healthy loop.
-- A yield costs ≤ 15 s (the next tick). At about 20 calls per round that is about 7 yields, ≤ 105 s.
+- A yield costs 15–30 s (due after one tick, claimed at the next tick after that). At about 20 calls per round that is
+  about 7 yields, ≤ 210 s.
 - The FAST path keeps `MAX_HOPS` unchanged.
 
 **Wall time.**
@@ -621,6 +653,8 @@ the engine first):
 - Then FINISH plus the Blender render (deadline 1500 s, `packages/jobs/src/photo-model.ts:86`; measured on FAST, **to
   verify** for DETAILED GLBs).
 - With the yield waits: about **9–16 minutes** per round for one DETAILED vendor.
+  (A2 review S1: a yield now waits one tick before it is due, 15–30 s instead of ≤ 15 s, which adds up to about
+  2 minutes at the top of this range.)
 - **Two DETAILED vendors at once (rev 3.1 check):**
   - with 2 slots, about the same 9–16 minutes each, plus the AI-ceiling reserves running in parallel;
   - with 1 slot, about 16–28 minutes each.
@@ -724,6 +758,8 @@ lastPassingBuild, checksUsed, check?: {j, seq}}`. On the next claim:
      with `operation_id = 'pm-<runId>'` and `created_at >= work.roundStartedAt` (`schema.prisma:348-363`: `id`,
      `operation_id`, `created_at`). One run has one round at a time, so this is exact, and it includes worst-case bookings
      of calls whose answer was lost. `work.roundStartedAt` is set once at PREPARE.
+     **As built in A1:** it is the PREPARE claim's `ClaimedRun.claimedAt`, the database's `now()` of the claim statement
+     (cut to the millisecond), so the sum compares the database's clock with itself, never the API's.
   3. the product cap (`productUsage` < cap, the `mayRetryUnderCap` rule, `run-state.ts:450-452`);
   4. only then `noteAgentCall(cap)`.
   - `work.spentMicroUsd` is removed.
@@ -747,6 +783,7 @@ lastPassingBuild, checksUsed, check?: {j, seq}}`. On the next claim:
   | `AI_REFUSAL`, `AI_INPUT_TOO_LARGE` | FINISH with the last passing build, else fail with the code |
   | `TRANSIENT` | the existing 15-minute retry (`run-state.ts:262`); the cache goes cold (+~0.25 USD). The second → FINISH or fail. |
   | `BUDGET`, `BUSY`, `CONFIGURATION` | as today (wait, 60 s uncounted release, fail) |
+  | `AI_REQUEST_INVALID`, `AI_PROVIDER_REQUEST` (A2 review S2) | FINISH with the last passing build, else fail with the code; **no claim pause**. The request is the model's own conversation, so a refusal is this round's, not the deployment's. `AI_PROVIDER_AUTH`, `AI_NOT_CONFIGURED`, `AI_MODEL_UNPRICED` and `AI_SLOT_INVALID` stay configuration faults (fail and pause claims). |
 
   - A reviewer failure never fails the round. The `check` tool result says "review unavailable; continue", and the check
     still counts.
@@ -826,8 +863,8 @@ lastPassingBuild, checksUsed, check?: {j, seq}}`. On the next claim:
 - **Fix:** the sculpt write-back and the sculpt `expireWorkerDeadline` also match the wait:
   `(EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint = $waitMs`. That is the nonce `waitNonce` already derives from
   (`run-store.ts:225`), so no new column is needed.
-- The S0 job payload carries `{wait, waitMs, build}`. The worker writes its outputs under `b<build>/`, and the API reads
-  only the `b<k>` named in `work.lastBuild`.
+- The S0 job payload carries `{wait, waitMs, build}`. The worker writes its outputs under `b<build>/w<wait>-<try>/` (§3), and
+  the API reads only the build, wait and try named in `work.lastBuild`; the report names the three once more.
 - **Unit test:** start build k's wait, then deliver a write-back carrying build k−1's `waitMs` with try 1 → 0 rows, and no
   `report.json` is read for k.
 
@@ -897,8 +934,9 @@ version, `apps/worker/package.json:35`).
    - **Glare guard:** if more than 8 % of the patch pixels have luminance > 0.92 and saturation < 0.08, skip the swatch and
      keep the `mat()` colour (admin note `SWATCH_GLARE`).
    - **To verify** on the F0 console top, which shows the diamond today.
-4. **UVs, box-projected** per triangle by the dominant normal axis, in world millimetres divided by `width_mm` of the patch
-   (one tile = the real patch width).
+4. **UVs, box-projected** per triangle by the dominant normal axis, in world millimetres divided by the **tile's** real size
+   (`width_mm` × tile px / patch px; the tile is the patch less the cross-fade band), so one repeat of the texture is one
+   tile on the product (A4 as built, §17 item 65).
    - Only the primitives of a swatched material get them.
    - The vertices are un-welded where a vertex's triangles pick different axes. That is done with `@gltf-transform/core`
      accessors only; `functions` is not needed.
@@ -1406,6 +1444,640 @@ over.
 18. **Open decisions** replaced (§14): render path, credit unit, P0 owner, size tick, measurement go, AGENTS wording, test-stack
     env and docker, mobile build path.
 
+### Revision 3.2 (part A1 as built, and its review, 2026-12-14)
+
+What A1 built where the text above was open, or differs from it. Where they differ, this list is what the code does.
+
+31. **`round_tasks`.** Its CHECK stays 10 (item 3). The only new CHECK on the counter is `round_calls` 0–64, and 0 on FAST.
+32. **Sonnet (owner, 2026-12-13; supersedes §2.6 "Sonnet stays off" and item 7's last line).** `claude-sonnet-5-5` is
+    approved per feature, for `capture-build` and `capture-review` only (`AI_MODEL_APPROVED_FEATURES`), and only
+    `converse` asks with the feature.
+    - `converse` takes an optional per-call `model` (`AI_CONVERSE_MODELS`: Opus or Sonnet) for the tier table. Without it
+      the call runs on `AI_CAPTURE_BUILD_MODEL`.
+    - `generate`, every model setting and the existing features are unchanged. A Sonnet model setting still fails closed.
+    - `aiCostMicroUsd` prices any priced model, so a Sonnet call always gets its ledger row.
+33. **`converse` limits beside §5.2.** Its own `maxTokens` cap is 16 000 (`AI_CONVERSE_LIMITS`), not `AI_TOKEN_CAPS`'
+    32 000, so the worst case is the 0.82 USD of §4 (a test ties the two).
+    - Cache marks go on user `text`, `image` and `tool_result` blocks (`cache: true`), at most two beside the system's.
+    - A stored assistant block that carries `cache_control` is refused, so the breakpoints cannot pass the limit.
+    - `cacheTtl: '5m' | '1h'` is in the request shape, but `'1h'` is refused (`AI_REQUEST_INVALID`) until a one-hour
+      cache-write rate and its ledger column exist (item 28).
+    - The answer's blocks come back as plain JSON values. An unknown block type, a tool that was not offered, or a stop
+      reason other than `end_turn`/`tool_use` is `AI_INVALID_OUTPUT`, booked.
+34. **Start (§4).** A body that is not `{engine?}` is 400 `PHOTO_MODEL_START_INVALID` (`details.field = engine`).
+    - A named DETAILED that is not open is 409 `PHOTO_MODEL_ENGINE_UNAVAILABLE`; while only the pause stands in the way it
+      is 503 `PHOTO_MODEL_PAUSED`.
+    - **No DETAILED runner yet.** `PHOTO_MODEL_DETAILED_RUNNER_READY` (`runner-rules.ts`) is `false` until A2 flips it.
+      While false, `enginesFor` answers `['FAST']` for everybody, whatever the flag and the list say, and the runner's
+      `step()` fails a non-FAST run with `ROUND_NOT_SUPPORTED`. A2 replaces that line with its dispatch.
+    - The GET's caps for a product without a run use the reserve of `engines[0]`.
+35. **Refusals on a DETAILED run (§4), built in A1:** `PHOTO_MODEL_ENGINE_NO_ANSWERS` (409, answers),
+    `PHOTO_MODEL_ENGINE_NO_APPEND` (409, both seam calls of the photo-set append), and `CORRECTION_DETAILED_TEXT_ONLY`
+    (400: layer PARTS, one point, no photo or render mark, no counts).
+    - The DETAILED pause also refuses a round of a DETAILED run (503 `PHOTO_MODEL_PAUSED`). FAST runs are not paused by it.
+36. **Worker effects (§5.7).** `workerFailureEffect('AGENT_BUILD', 'SCULPT_UNAVAILABLE')` is `FAIL_ROUND` with
+    `pauseDetailedMs` (30 minutes). `workerDeadlineEffect('AGENT_BUILD', 2)` is a new `BUILD_TIMED_OUT`. A2 applies both
+    (`PhotoModelPause.pauseDetailedStarts` has no caller yet).
+    - `SCULPT_UNAVAILABLE` reads `SERVICE_UNAVAILABLE` to the vendor (an existing reason; no new sentence).
+37. **Round give-back.** A later round that fails before any paid call is given back (`rounds_used − 1`). On DETAILED
+    "no paid call" also means `round_calls = 0`, because `round_tasks` is always empty there.
+38. **Step table.** As §3 lists it. `AGENT_CHECK → FINISH` and `AGENT_BUILD → FINISH` are not steps: a finish decided
+    there goes through AGENT. Only a FIRST round may enter CLASSIFY.
+39. **Left to A2:** the DETAILED AI-failure table of §5.4, and the sculpt write-back mirror in the API store (B1 owns the
+    worker's statements).
+
+### Revision 3.2 (part A2 as built, 2026-12-14)
+
+What A2 built where the text above was open, or differs from it. Where they differ, this list is what the code does.
+
+40. **Files.** The loop is `agent-loop.ts` (class `PhotoModelAgentLoop`, called from the runner's `step()` for a DETAILED
+    run; the FAST steps are untouched), with `agent-prompts.ts`, `agent-tools.ts` (zoom, overviews), `agent-transcript.ts`
+    and `agent-checks.ts`. `PHOTO_MODEL_DETAILED_RUNNER_READY` is `true`.
+41. **Forma reference.** The `forma spec` text is GPL and not in the repository until B2 vendors it. The API reads it from
+    `PHOTO_MODEL_FORMA_SPEC_PATH` (an absolute path, read once). Unset, unreadable, under 200 bytes or over 64 KiB: no
+    vendor is offered DETAILED, and a DETAILED run found anyway fails `SCULPT_UNAVAILABLE` before any call. A failed read
+    is remembered for a minute (`FORMA_SPEC_RETRY_MS`, A2 review N1), because every product view asks; a success is kept.
+42. **CLASSIFY** makes no call at A2: it sets the fixed tier `MODERATE` (the feature's model, Opus; effort high; 32 calls;
+    2 checks; 1.80 USD; 16 000 tokens; 240 s). The classifier, the other tiers and escalation E1–E3 are A3's (`classify`,
+    `AGENT_TIERS`). E4's line ("finish with your best build now") is in: it is added with three calls left.
+43. **Transcript.** One JSON object per seq holds the whole conversation with images by reference. Seq 0 takes the word
+    `start` (`t-0-rstart-<writer>`); a turn without a tool use takes `continue`, a truncated answer `cutoff`, a pruned
+    conversation `prune`. `work.after` names the object the row committed.
+    - The compare-and-set (`WorkGuard`) is an optional argument of `saveWork`, `advance` and a build's `waitForWorker`:
+      `work.seq` and `work.transcriptSha`, and the reviewer's own two under `work.check`.
+    - A turn's tool results are written together when the turn is complete. A turn that builds or checks re-crops its
+      zooms when the build or the review is back, so nothing half-done is stored.
+    - A transcript that is missing or does not hash to the row's sha fails the round `INTERRUPTED`; a storage fault is
+      retried (counted) as `STORAGE_UNAVAILABLE`.
+44. **Tools in one answer.** Zooms (at most 12 a turn) and then one of build, check, finish, in that priority; any other
+    one is answered "one build, check or finish per turn". A tool input that does not read is an `is_error` answer.
+45. **Yield.** After 3 calls sent in the claim (a failed call counts), 120 s, or 8 steps; checked before every call and
+    before a turn's tools. `runOnce` stays sequential: **the parallel claim slots of §5.1 are not built** (they change FAST
+    scheduling; left for a part of their own). The release waits one tick, and a row given back is not claimed again in
+    the same run (§5.1 "Fairness", A2 review S1).
+    - A BUSY release (`AI_BUSY`, `AI_RATE_LIMITED`: 60 s, uncounted) keeps the round's `round_calls`, the call that was
+      refused included (A2 review S5): nothing gives a count back. With one slot a vendor's own lease is rarely busy, so
+      the cost is small; **to revisit with the parallel claim slots**, where two claims of one vendor can collide.
+46. **Passing build.** A build is "passing" when its report is `BUILT` and `geometryCheck` holds on its `out.glb`: size,
+    floor, centre, triangles, parts, materials. The size is read from the GLB's own POSITION bounds in **metres** (X width,
+    Y height, Z depth) against the declared metres, never from the report's millimetres. A model 10, 100 or 1000 times off
+    is named as a unit fault. A GLB with a node transform is not measured (forma writes none). A GLB over 6 MiB
+    (`PHOTO_MODEL_GLB_MAX_BYTES`, FINISH's `BUILD_TOO_LARGE`) is not a passing build either, and the agent is told so
+    (A2 review N3).
+    - The declared size is frozen into `work.size` at PREPARE (A2 review S4). Every check and FINISH use it, not the
+      product's size at the time: the product form (`PATCH /vendor/products/:id`) does **not** refuse a size edit while a
+      run is live, and the agent was told the PREPARE size. A row without `work.size` is not a DETAILED round's state.
+    - `finish` runs on the newest `BUILT` build. A forced finish (budget, call cap, `SCULPT_UNAVAILABLE`, a second cut-off
+      or transient fault, two answers without a tool) uses the newest passing build, with no evidence and no swatches;
+      `build_report.forced` says why. Without a passing build the round fails (`PRODUCT_CAPPED` for the product cap, the
+      AI or worker code where there is one, else `DRAFT_UNUSABLE`).
+47. **Pruning** uses the previous call's usage (the runner never sees the count step): above 90 k prompt tokens, above 56
+    images or above 11 MiB of image data, the oldest tool-result images become a line of text. A conversation that still
+    does not fit the client's limits is not sent (the round ends as `AI_INPUT_TOO_LARGE`) rather than refused after the
+    call was counted (a refused request now ends the round without a claim pause, A2 review S2).
+48. **Version rows** (§6.3): `SIZE_MEASURED` OK (`independent: 'no'`), `SIZE_UNCHECKED` NOT_CHECKED (the size tick stays,
+    open decision 4), `WATERTIGHT` OK, `TRIANGLE_BUDGET` OK, `GLB_VALIDATION` NOT_CHECKED. No FLAG or FAIL row.
+    `PART_FLOATS` is not written (the findings reach the agent in the build's result only).
+49. **FINISH** writes `build.glb` (the forma GLB as is, at most 6 MiB), `<n>/script.forma` (the evaluated script, the union
+    applied) and `<n>/source.py` for a Python build, then the version and the existing render job. Clearcoat, swatches and
+    UVs are A4's (`finishGlb`); `finish`'s swatches are stored in the draft and not applied.
+50. **Later rounds** on a DETAILED run fail `ROUND_NOT_SUPPORTED` at PREPARE until A5.
+51. **Store.** `recordSculptResult` mirrors the worker's write-back (round, try and `waitMs`). The new statements were run
+    on a throwaway PostgreSQL database with a table of the columns they touch (`test/photo-model-agent-sql.probe.ts`,
+    34 checks, `claim(exclude)` included), not on the full schema.
+    - The transcript object written after a paid call (the agent's and the reviewer's) is written once more when its
+      write fails (`twice`, A2 review S3); the same bytes under the same name.
+52. **Left open.** The Redis wake-up; `PHOTO_MODEL_DETAILED_TIERS`; whether a forma GLB passes the render job's normalise and validation
+    (the skeleton E2E shows it).
+53. **The worker's `TODO(A2)` is closed without a worker change** (A2 review N4). The TODO in `sculpt-job.ts` asked the
+    target read to also match `work.lastBuild.build`. It is not needed for correctness:
+    - every build gets a new wait, and the worker's target read, upload check, write-back and give-back all match the
+      row's round and that wait (`waitMs`), so a late job of build k-1 matches no row once build k is waiting;
+    - such a job writes only under its own `b<k-1>/w<wait>-<try>/` directory, and the API reads only the build, wait and
+      try the row names (`work.lastBuild`), holding `report.json` to them (`parsePhotoModelSculptReport`).
+    - Matching the build in the worker as well would be defence in depth only; the comment is left for B-side cleanup.
+
+### Revision 3.2 (part A3 as built, 2026-12-14)
+
+What A3 built where the text above was open, or differs from it. Where they differ, this list is what the code does. The
+owner's tier table of 2026-12-13 (measured on three products) supersedes §5.5's Opus-only table and its E1-E3.
+
+54. **Files.** `agent-tier.ts` holds the tier table, the classifier's prompt, schema and parser, the code rules and the
+    escalation rules, all pure; `agent-loop.ts` makes the call (`classify`) and decides escalation in `commitTurn`.
+    `AGENT_FIXED_TIER` is gone; `AGENT_TIERS` is re-exported from `agent-loop.ts`.
+55. **Tier table (owner, 2026-12-13).** Agent and reviewer run on the tier's model, always named in the `converse` request:
+
+    | Tier | Model, effort | Call cap | Checks | Round budget | `maxTokens` / timeout |
+    |---|---|---|---|---|---|
+    | SIMPLE (box: cabinet, sideboard) | Sonnet 5.5 high | 24 | 1 | 0.80 USD | 16 k / 240 s |
+    | MODERATE (table) | Sonnet 5.5 high | 32 | 2 | 1.20 USD | 16 k / 240 s |
+    | COMPLEX (curved, upholstered: armchair) | Opus 5.5 high | 40 | 2 | 3.00 USD | 16 k / 240 s |
+    | MODERATE after its escalation | Opus 5.5 high | 44 | 3 | 3.20 USD | 16 k / 240 s |
+
+    - Measured: Sonnet about 0.2 USD a product, Opus high 0.8-1.5 USD (the armchair needed more than 1.4 USD). Budgets
+      compare spend so far (§5.4), so a round can end one call over; every budget is under the test stack's 6 USD product
+      budget, which stays the binding cap (`noteAgentCall`'s product check).
+    - The escalated budget is the round's whole budget (the Sonnet calls before it are in the same ledger sum) and absorbs one
+      cold cache write at Opus rates: caches are per model. It has one check more than MODERATE, so a round that escalates
+      after its second check still has one.
+    - REVISE (A5) is not built here.
+    - **Start reserve (A3 review 1).** A DETAILED round starts only while the product's booked spend is at most the cap less
+      the largest round budget of the table (`PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD` = 3.20 USD, the escalated
+      MODERATE), since the tier is chosen after the start: no round starts that would surely stop at PRODUCT_CAPPED midway.
+      At the 6 USD test-stack budget a DETAILED round starts up to 2.80 USD spent (FAST still to 5.34). The 0.82 USD
+      `PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD` stays the one-call worst case the client test ties to.
+56. **Classifier.** One `capture-precheck` call through `generate`, at CLASSIFY, in the order of every paid call: the yield
+    rule, the look-ahead (`captureCeilings('capture-precheck', …, 2048)`), `setStillHolds` (before any photo is read), the
+    768 px photos, **the plain vendor lease** (`AiClient.acquireVendorLease`, A3 review 3), `setStillHolds` again inside the
+    note, `noteAgentCall` (against
+    MODERATE's budget and COMPLEX's cap of 40, since no tier is chosen yet), `paidCalls + 1`, the call.
+    - Effort `low`, `maxTokens` 2 048 (the feature's cap), a structured schema, `operationId = pm-<runId>` (so its ledger row
+      is in the round's sum and the product's), and **no `leaseScope`**: the plain `vendor:<id>` lease. The deadline is
+      `min(60 s, AI_LEASE_TTL_SECONDS - 5 s)` (the host's `aiLeaseTtlSeconds()`; 60 s, not the pre-check's 20 s, for up to
+      12 images).
+    - Input: the set's photos re-encoded at 768 px (at most 12, spread evenly over the set), the product's name and category
+      quoted as data, and the declared W × D × H in mm. The vendor's materials hints and the earlier FAST version's FAIL rows
+      (§5.5) are not sent: the owner's brief named photos, name, category and size.
+    - Output (closed): `{tier, features[], reason}`; an answer that does not read is `AI_INVALID_OUTPUT`, booked by the client.
+      The code rules of §5.5 apply on top.
+    - **Model gate:** none changed. The model is `AI_CAPTURE_PRECHECK_MODEL` (Haiku 5.5 by default, approved for the
+      existing features and so for `capture-precheck`).
+    - **Failures:** a ledger ceiling waits for the budget. A busy lease (the vendor's own pre-check) is found BEFORE the note:
+      the 60 s uncounted release with **no call counted**, and the held lease is passed to `generate` (`lease`) and released
+      after it. A lease lost during the call, or a rate limit, is the same release, and that call stays counted (A2 item 45).
+      An abort while the process stops is a release. Every other error (refusal, invalid
+      output, timeout, configuration) and a round or product budget that stops the note mean **MODERATE**: the classifier never
+      fails a round, and never retries in the same claim.
+    - `work.classification = {by: 'CLASSIFIER'|'DEFAULT', answered, features, code}` (closed values; the model's `reason` is
+      never stored or logged), copied into `build_report.classification`. `work.tier` stays the classified name (A5 reads
+      `draft.tier`).
+    - The classifier is one of the claim's three paid calls for the yield rule (§5.1), so the first claim of a round now
+      holds the classifier and two agent calls.
+57. **Escalation (owner: only MODERATE, once, to Opus high).** Decided in `commitTurn`, when a turn's results are all in and
+    before the E4 line (so the agent is never told to finish and then given a larger cap). Triggers, first match:
+    - `REVIEW_DIFFERENCES`: a check whose answer (`{"differences":[…]}`, read leniently) lists 3 or more, or the tier's last
+      check that still lists 2 or more (A3 review 2);
+    - `BUILD_FAILURES`: the last two builds refused by the script or forma (not `BUILT`, `TIMED_OUT` or `NO_RESULT`);
+    - `BUDGET`: round spend from the ledger (`roundSpend`, read only when a rule needs it) at 75 % of the tier's budget, with
+      no passing build;
+    - `CALLS`: `round_calls` at 75 % of the tier's call cap (24 of 32), with no passing build.
+    - `BUILD_FAILURES` and `REVIEW_DIFFERENCES` fire with a passing build too, by intent (the passing build stays the forced
+      finish's fallback).
+    - **Never after "finish now" (A3 review 4):** once an earlier user message told the agent to finish now (E4's line, or
+      the budget line), the round never escalates, so a cap is never raised after the agent was told it is nearly used.
+    - `work.escalation = {from, to: 'OPUS_HIGH', trigger, roundCalls}`; `effectiveTier(work)` then returns the escalated row
+      for every agent and reviewer call, the look-ahead, the note and E4. `detailedWorkOf` keeps the field and refuses a row
+      whose escalation does not read, so it can never fire twice. `build_report.escalations` holds it (`[]` otherwise), and
+      one log line names the trigger.
+    - **The spec's E1/E2 step from SIMPLE to MODERATE is not built:** both rows are now the same model, and the owner's table
+      escalates only MODERATE. SIMPLE and COMPLEX never escalate.
+    - **E3 with a passing build** (any tier, no escalation): at 75 % of the budget the agent is told once "Budget nearly used:
+      finish with your best build now." (`work.budgetWarned`). E4 is unchanged, on the effective cap.
+    - **The tools never change mid-round.** A thinking block's signature covers the tool definitions; a changed `check`
+      description would invalidate every earlier block (a 400 in the API's `"error"` mode). So the agent's tools name the
+      classified tier's checks for the whole round, and an escalation that adds a check says so in that turn's message
+      ("You may now call check up to 3 times in all this round."). The system prompt is unchanged too.
+    - **Model switch mid-conversation:** the Sonnet transcript, thinking blocks and signatures included, is sent unchanged to
+      Opus. Per the API's preserved-thinking notes (observed 2026-10-14) a model switch does not fail a request, and Opus 5.5
+      reads Sonnet 5.5's thinking blocks. **Verified by the orchestrator with a paid call (2026-12-14):** a Sonnet → Opus
+      switch mid-conversation with a tool call works. Caches are per model, so the first Opus call writes the cache again.
+58. **Recorded, not changed.**
+    - Classifier rows are `capture-precheck` ledger rows, so they count toward the vendor's 30-a-day pre-check limit
+      (`precheck-store.callsSince` counts every such row with a cost), one per DETAILED round.
+    - The reviewer runs on the tier's (effective) model, Sonnet included.
+    - `PHOTO_MODEL_DETAILED_TIERS` (env overrides) stays open; the table is code.
+    - A3 is the first code to release, yield and wait for budget at step `CLASSIFY`. The real store's `release`,
+      `waitForBudget` and `claim` statements name no step, `noteAgentCall` already allows `CLASSIFY`, and the only CHECK on
+      `WAITING_BUDGET` is `resume_at` being set: no store change was needed (checked by reading, not on a database).
+    - Tests: scripted `generate`/`converse` only (`agent-tier.spec.ts`; `photo-model.runner.detailed.spec.ts`, "part A3").
+      The classifier's exact request goes through the real `AiClient.generate` with a mocked SDK
+      (`ai.client.capture.spec.ts`, "part A3"): accepted on Haiku with the schema and effort low, under the plain vendor lease,
+      and recorded as one `capture-precheck` ledger row under `pm-<runId>`. The loop test shows the request, its note and its
+      cost in the round's sum. The A2 tests were moved by one call where the classifier now counts.
+
+### Revision 3.2 (part A4 as built, 2026-12-14)
+
+What A4 built where §7 was open, or differs from it. Where they differ, this list is what the code does.
+
+59. **Files.** `agent-finish.ts` (`finishAgentGlb`: clearcoat, swatches, box UVs, the size cap), `swatch-tile.ts` (crop,
+    guards, flattened light, seamless tile, JPEG), `finish-thread.ts` (the thread entry). `photo-model-builder.ts` gains
+    `PhotoModelBuilder.finish` and `runAgentFinish` (the check thread's pattern: copies handed over, 30 s, 256 MB heap, ended
+    with its answer or on abort; D1, nothing on the event loop). `AgentHost.finishGlb` is wired to `builder.finish`; A2's
+    identity `finishGlb` is gone. The test `fakeBuilder` runs the real `finishAgentGlb` in process.
+60. **Dependencies.** `@gltf-transform/core` moves from `devDependencies` to `dependencies` of `apps/api` (the API image runs
+    `pnpm deploy --prod`, so a devDependency would be missing in production) and `@gltf-transform/extensions` 4.5.0 is added
+    (MIT, the worker's version, already in the store). The lockfile's `apps/api` importer is edited by hand to match. Evidence
+    so far: `pnpm install --frozen-lockfile --offline` on a copy of the manifests printed "Lockfile is up to date, resolution
+    step is skipped" (no outdated-lockfile error) and then stopped at `ERR_PNPM_NO_OFFLINE_META` for an expo package (no
+    offline metadata); a full online install was not run. The checkout needs
+    `apps/api/node_modules/@gltf-transform/extensions` **before** the code is loaded: an install, or by hand a link to
+    `node_modules/.pnpm/@gltf-transform+extensions@4.5.0/node_modules/@gltf-transform/extensions`.
+61. **FINISH order.** After the build's files are read: when there are swatches, `setStillHolds`, then the stored set photos
+    (`framesOf`, the plan's order, as `zoom` reads them), then `host.finishGlb`, then the existing size check, the second
+    `setStillHolds`, the writes and the version. A forced finish has no swatches but still gets clearcoat. A finish that
+    fails or times out keeps the build's own GLB (the round still makes its version) with `buildReport.finish.error` set
+    (`TIMEOUT`, `MEMORY`, `FAILED`); `ABORTED` (shutdown) ends the step.
+62. **Clearcoat** exactly as §7.2 (`CLEARCOAT_*`): roughness ≤ 0.12 → `KHR_materials_clearcoat` factor 1, coat roughness
+    0.03, base roughness max(r, 0.15). Not marked required (a viewer without it shows the plain material).
+63. **Swatch tile (§7.3).**
+    - The crop is the region in original photo pixels, rounded, from the stored photo, scaled (never enlarged) so the tile
+      is at most 1024 px; the photo's own colour is kept (the colour factor becomes white, alpha kept), unlike FAST's
+      swatch, which recolours to the declared colour.
+    - The light: divided by a Gaussian blur of σ = ¼ of the short side, rescaled to the patch mean per channel. Above σ 8 px
+      the blur is made on a copy scaled to σ 8 px and scaled back (`lightOf`): a direct σ of 300 px took seconds.
+    - **Seamless by offset cross-fade, no mirror**: the tile is the patch less a 20 % band across and then down; its first
+      band columns fade linearly from the columns just past the tile's right edge (which follow its last column in the photo)
+      into the patch's own, likewise for rows. Everything past the band is the patch itself, so the grain keeps its direction.
+      Measured on a slanted synthetic grain (`seamRatio`, step across the seam over the mean neighbour step): plain crop
+      above 2.5, the tile 1.00–1.08 raw; after JPEG under half the plain crop's (block edges add to any column step).
+    - JPEG q85, `image/jpeg`, sampler REPEAT, LINEAR / LINEAR_MIPMAP_LINEAR. No WebP in the API: the worker's normalise
+      (`apps/worker/src/glb.ts`) already re-encodes textures to WebP for the editor.
+64. **Guards (owner-approved after the measurement).** A refused swatch keeps the flat colour; the report says why.
+    - `SWATCH_COLOUR`: CIEDE2000 with kL = 2 (exposure counts half) between the region's mean (sRGB) and the material's
+      `baseColorFactor` (linear, converted to sRGB) above **20** (`SWATCH_MAX_DELTA_E`; **12** and a lightness bound since item 93). A walnut patch lit brighter than
+      declared is about 5; a blue sofa against a cream chair about 60.
+    - `SWATCH_GLARE`: §7's rule (more than 8 % of the pixels with luminance > 0.92 and saturation < 0.08), **or** the
+      reflection rule: more than 8 % of the pixels brighter than the region's median luminance by 0.25 and under half its
+      median saturation. The second catches a reflection that is not blown (a window on dark lacquer at luminance about
+      0.75), which §7's rule alone misses (fixture in `swatch-tile.spec.ts`).
+    - The reflection rule reads a low-pass copy of the region (short side 64 px, blur σ 1.6 there, about 1/40 of the region's
+      short side), so a fine light pattern on a dark saturated ground (pinstripes or checks at 8–40 px periods on a 1280 px
+      region) is not refused, while a broad reflection is (fixtures in `swatch-tile.spec.ts`).
+    - **Finding for the owner:** §7's blown-highlight rule, per pixel, refuses a near-white material whose texture reaches
+      white (a cream fabric fixture whose weave peaks clip): such a material keeps its flat colour. Kept as §7 wrote it.
+    - **The cream/white boundary:** a uniform material whose pixels have luminance > 0.92 and saturation < 0.08 (white,
+      off-white, pale cream when lit to near white) never gets a texture: §7's rule refuses its swatch, and such a material
+      keeps its flat colour, which is right for a plain white surface (it has no pattern a texture would add).
+    - The reflection rule has a saturation floor: a pixel counts when its saturation is under max(½ × the median,
+      `SWATCH_GLARE_SATURATION` 0.08). Without it a neutral material (black or grey lacquer, median saturation ≈ 0) never
+      counted a grey reflection band (A4 review 1; black lacquer + grey band refused, a fine grey pinstripe on black not).
+    - **Declared colour:** the guard always compares with the material's declared `baseColorFactor`. The agent's prompt
+      requires a colour for every material (`mat(..., color=...)`), so a factor left white is the agent's omission, and its
+      swatch is held to white like any other declared colour (A4 review 2: no special case).
+    - Also recorded: `SWATCH_NO_MATERIAL`, `SWATCH_DUPLICATE` (a second swatch of one material; the first counts),
+      `SWATCH_UNREADABLE`, `SWATCH_TOO_LARGE`.
+65. **Box UVs (§7.4).** Per triangle, the axis of the largest component of its geometric normal, in world millimetres (the
+    node's world matrix; a mesh placed by several nodes takes the first, forma writes one node per mesh): a top or bottom
+    takes x across and z down, a front or back x across and −y down, a side z across and −y down. One repeat is the
+    **tile's** real size (`width_mm` × tile px / patch px across, the same mm per px down), not `width_mm`. Vertices are split
+    by (vertex, axis) only (a welded box: 8 → 24 vertices, not 36); every attribute is copied; indices become 16-bit when
+    they fit; the replaced accessors are disposed. Only the swatched material's triangle primitives without morph targets.
+66. **Size cap.** Written at 1024 px; over `PHOTO_MODEL_GLB_MAX_BYTES` (6 MiB) again at 512 px; still over, without textures
+    (`SWATCH_TOO_LARGE`, clearcoat kept); still over even then, the build's own bytes (`error: GLB_TOO_LARGE`), never a larger
+    file that FINISH would refuse as `BUILD_TOO_LARGE` (with the real cap this cannot happen: the build is held to it). The
+    textureless pass rewrites the build's own geometry, so with 32-bit indices it can be larger than the textured pass (which
+    writes 16-bit ones when they fit). A GLB that needs nothing (no glossy material, no accepted swatch) is returned as the
+    build's own bytes. The same input gives the same bytes (FINISH can run again after a lost lease).
+67. **Build report.** `buildReport.finish` (closed keys): `clearcoat` (material names), `swatches` (per swatch: material,
+    code, `deltaE`, `glare`/`reflection` shares, texture edge, `repeatMm`, texture bytes, primitives given UVs),
+    `textureEdge`, `changed`, `error` (a closed code, `AgentFinishError`: `GLB_UNREADABLE`, `GLB_TOO_LARGE`, `TIMEOUT`,
+    `MEMORY`, `INPUT`, `FAILED`; never an error's text). `deltaE` and the `glare`/`reflection` shares **are photo-derived
+    scalars, kept on purpose**: they explain a refusal to the admin and tune the thresholds; they cannot rebuild any part of
+    the photo. No colour or pixel of the photo is stored; the crop is made again from the stored photo whenever it is
+    needed, and the texture in `build.glb` is the only photo-derived file.
+    - Two materials of one name: the first is the one a swatch names, and the only one `applySwatch` and the clearcoat touch
+      (one rule throughout).
+68. **Verified downstream (offline).** On a real forma 0.4.6 GLB (`oc17-b2-sculpt:it`, `--network none`; a top
+    `mat("walnut_gloss", color=(0.49,0.32,0.2), roughness=0.08)` and a metallic body): forma writes `mat()`'s colour as the
+    linear `baseColorFactor` (0.49 → 0.205), the roughness as `roughnessFactor`, the material names as the script's, and
+    boxes already split per face (24 vertices, so the split adds none). `finishAgentGlb` with a synthetic walnut swatch:
+    `APPLIED` (deltaE 0.21, 1 primitive), clearcoat on `walnut_gloss`. Then the worker's `readGlb → normalizeGlb → writeGlb`
+    (the render job's path) and `buildMobileDerivative` (25 000 triangles, 1024 px: the texture becomes WebP, `TEXCOORD_0`
+    is kept unquantised, out of [0,1]) both keep the texture, the UVs and the clearcoat. Blender (`renoda/blender`,
+    `--network none`) imports the normalised file with Coat Weight 1.0 / Coat Roughness 0.03 / Roughness 0.15 on the glossy
+    material, an Image Texture into Base Color and a `UVMap` on the swatched mesh only, and renders it (grain, no diamond,
+    no seam lines). Not checked: a real product photo (P8 / the skeleton E2E with the owner).
+69. **Tests.** `swatch-tile.spec.ts` (seam metric against a plain crop, no mirror symmetry, the band keeps the patch,
+    CIEDE2000 against Sharma's pairs, both guards with fixtures, determinism, repeat scale), `agent-finish.spec.ts`
+    (clearcoat present and not required, texture and white factor, UVs on the swatched primitive only, 8 → 24 split, UV span
+    = size / repeat, the guards leave the bytes unchanged, the 1024 → 512 → none cap on a 49 928-triangle top, the thread's
+    hand-over and timeout with stand-in entries, duplicate material names), and runner cases in
+    `photo-model.runner.detailed.spec.ts` ("part A4": a refused swatch, the **APPLIED path** with a real GLB whose version
+    `build.glb` carries the JPEG texture, UVs and clearcoat, a failed finish with closed codes).
+    - **The real thread entry** is covered by a smoke test that compiles `finish-thread.ts`, `agent-finish.ts` and
+      `swatch-tile.ts` with swc to CommonJS (as the API is built) under `node_modules/.cache`, and drives it from a Worker
+      through `runAgentFinish`: a broken entry fails the test (checked by breaking the import). The TypeScript entry through
+      tsx still fails in this environment, as for every existing thread test (known baseline).
+
+### Revision 3.2 (part B4 as built, 2026-12-14)
+
+What B4 built where §4's credits port was open, or differs from it. Where they differ, this list is what the code does.
+
+70. **Port shape (deviation from §4's `charge(vendorId, operationKey, engine)`).** `apps/api/src/photo-model/charge.ts`:
+    `PhotoModelCharge { charge(vendorId, { kind, operationKey, credits }, db): 'OK' | 'EXHAUSTED'; refund(vendorId,
+    operationKey, db) }`, token `PHOTO_MODEL_CHARGE`. An engine alone cannot express a revision's price, and both calls must
+    run in the caller's transaction (`db`), as main's `spend/refund` take one. The kinds are named as main's
+    `VENDOR_SCAN_KINDS` will name them: `photo_model_fast`, `photo_model_detailed`, `photo_model_revision`.
+71. **Costs.** `PHOTO_MODEL_CREDIT_COST = { FAST: 10, DETAILED: 20, REVISION: 5, FIRST_REVISION: 0 }`; the pure
+    `photoModelRoundCost({ origin, engine, priorRevisions })` returns the kind and credits, or null for a free round (a free
+    round is not charged at all, so main never sees a zero-credit spend). One rule for both engines (owner, 2026-12-14:
+    closes §4's "to confirm").
+    - A revision is a CORRECTION round. It is free while the run has **no READY version with origin CORRECTION**
+      (`queueRound` counts them under the run's lock). So a revision that ended without a version (refunded) never used the
+      free one, as §4 requires, and no new column is needed.
+    - **Decision (B4, to confirm with the owner):** ANSWER and PHOTOS_ADDED rounds (FAST only; a DETAILED run refuses both)
+      cost nothing. The model asked the questions, and photos added to the set are not a new model. A side effect is that the
+      seam's PHOTOS_ADDED transaction (`photo-set-run.guard.ts`, the caller's transaction that adds the frames) is never
+      refused for credits.
+72. **Call sites.** The key is `pm-<runId>-<roundId>` (`photoModelChargeKey`, 76 characters, within main's 200).
+    - `enrol`: the first round's id is minted before the INSERT. The charge runs **after** a successful INSERT, so a start
+      refused as CONFLICT, NO_SET, a cap or NO_PRODUCT is never charged.
+    - `queueRound`: the charge runs after every check and before the first write.
+    - Runner claims, resumes after a lapsed lease and retries of steps never charge: only queueing does (db-check). A
+      deadlock retry of the whole transaction mints a new round id, but the earlier attempt's charge was rolled back with it.
+      Idempotency per key is the adapter's contract (main's `spend` answers a repeated key without charging again).
+73. **Refusal (§4's "to verify", settled).** Main already has the vendor sentence: `VendorScanCreditsExhaustedException`,
+    403 **`VENDOR_SCAN_CREDITS_EXHAUSTED`** (not §4's `SCAN_CREDITS_EXHAUSTED`), "Your scan credits are used up for now.".
+    This branch throws a local `PhotoModelCreditsExhaustedException` with the same code and sentence and `details.needed`.
+    P0b swaps in main's exception, which adds `balance`. Nothing is charged and nothing is written:
+    - a start refused in the route's transaction throws `PhotoModelCreditsExhausted`, which rolls back the inserted run (and
+      the run that `enrol` ended as due in that transaction; `start` has already ended it in a statement that committed);
+    - from `enrol`'s own transaction the outcome is `CREDITS_EXHAUSTED`;
+    - `queueRound` answers `CREDITS_EXHAUSTED` before any write.
+74. **Refunds**, in the same transaction as the statement that ends the round, for a round that made no READY version. The
+    statements now return the round that was ended:
+    - `failRound` and `failInterrupted` (`failRounds`, now `$queryRaw` in a transaction; the refund flag is
+      `target.done_version IS NULL`, so a round finished instead is not refunded);
+    - the vendor's and the system's cancel (`cancelRuns`: a `prior` CTE locks the rows and keeps the round id before
+      `CLEAR_ROUND`);
+    - expiry by the purge, by the start's due-run end and by the approve (`endRuns`: `due` also selects `vendor_id`,
+      `round_id`).
+    - **Decision (B4):** an EXPIRED run is refunded too, not only a FAILED or CANCELLED one, because it also ended without a
+      version.
+    - An idle run (READY or ACCEPTED: no round) and a run without a vendor give nothing back. A refund of a free round's key
+      is the adapter's no-op (main's `refund` of an unknown key changes nothing). A failRound on a lost lease matches no row,
+      so it refunds nothing again.
+75. **Adapter on this branch.** `NoCharge`, bound in `PhotoModelModule` and exported. It answers OK and logs the would-be
+    charge or refund. **Fail closed (B4 review):** `PhotoModelRunStore` requires the port (`@Inject(PHOTO_MODEL_CHARGE)`, no
+    `@Optional`, no default), so a module that provides the store without binding the token is a Nest DI error at boot;
+    tests pass `new NoCharge()` (or a stand-in) explicitly. `PhotoModelRoundStore` uses `runs.charge`. Whether the end
+    statement runs in the caller's transaction is explicit (`db` given or not), not `db === this.prisma`. The unreachable
+    "charged but not queued" branch of `queueRound` throws `PhotoModelStoreError('INVARIANT')`, which rolls the charge back.
+76. **For P0b.** `ScanCreditsCharge` maps:
+    - `charge` to `spend(vendorId, { kind, operationKey }, db)`, catching `VendorScanCreditsExhaustedException` as
+      EXHAUSTED. Main's `spend` throws rather than answering, and takes its cost from `VENDOR_SCAN_COSTS[kind]`, so the
+      three kinds go into main's catalogue at 10/20/5 and the CHECK by migration.
+    - `refund` to `refund(vendorId, operationKey, db)`.
+    - Things to settle in P0b:
+      - main's `spend` throws 403 `VENDOR_NOT_APPROVED` for a vendor that is not approved;
+      - a repeated key that was refunded is a 409 there (cannot happen here: a refunded round's id is never queued again);
+      - `spend` takes the vendor row lock (`FOR NO KEY UPDATE`), which here comes after the product lock and the global
+        enrol advisory lock (and, in `queueRound`, the run row lock). That lock order must stay the same everywhere.
+      - **Batch refunds:** `failInterrupted` and `endDueRuns(50)` refund several vendors in one transaction, in statement
+        order. Under main's vendor row lock, two such batches can deadlock, and a refund that throws rolls back the whole
+        batch of ends. P0b sorts the batch's refunds by `vendor_id`, or ends the runs one by one, each under
+        `retryOnDeadlock`.
+      - **Main's spend errors:** map them, not only EXHAUSTED. 403 `VENDOR_NOT_APPROVED` becomes a refusal of the start or
+        round with its own code. 409 `SCAN_OPERATION_REFUNDED` and `SCAN_OPERATION_CONFLICT` cannot happen here (a round id
+        is never queued twice, one kind per key), so they surface as internal errors, logged.
+      - **Lock order, everywhere:** product lock → enrol advisory lock → run row → vendor row (main's `withVendorLock`, taken
+        inside `spend`/`refund`). Ending paths take the run rows first, then the vendor row in the refund.
+      - **Boot log:** log the bound adapter's name once at start-up (`PhotoModelCharge: ScanCreditsCharge`), so a deploy
+        that still runs `NoCharge` is visible.
+77. **Tests.**
+    - `charge.spec.ts` (20): the costs per engine and revision index, the free first revision, free ANSWER and
+      PHOTOS_ADDED, the key, `NoCharge` and its module binding, Nest injecting the bound port (and failing to compile
+      without one), the stand-in's contract, the charge after the insert, the
+      EXHAUSTED paths, and the refund flags and keys of every end path.
+    - `__fixtures__/memory-charge.ts`: a stand-in with main's contract.
+    - Controller: 403 `VENDOR_SCAN_CREDITS_EXHAUSTED` for a start, thrown and as an outcome, and for a revision.
+    - `stores.spec.ts`: the changed statement shapes.
+    - db-check "OC-17 B4" (6) on a disposable database, with a charge table written in the given transaction:
+      - a refused start leaves neither a run nor a charge, in both transactions;
+      - claims and a resume do not charge;
+      - a failed first round is refunded once;
+      - a free revision that fails keeps the next one free, a paid revision costs 5, and one refused for credits writes
+        nothing;
+      - cancel and expiry refund a round in progress and nothing for an idle run;
+      - `failInterrupted` and the approve's `endAfterApproval` refund a round in progress (and only once);
+      - a FAST ANSWER round is never charged, even with no credits left.
+    - Results: the full db-check passed 65 of 65. `tsc` is clean. `vitest src/photo-model src/ai`: 2280 passed and 12
+      failed, the same 12 known failures as the baseline.
+
+### Revision 3.2 (part A5 as built, 2026-12-14)
+
+What A5 built where §5.6 was open, or differs from it. Where they differ, this list is what the code does.
+
+78. **Route.** Unchanged from A1: `POST …/corrections` with `{layer: 'PARTS', points: [{text}], baseVersionId?}`. The sentence
+    cap is the existing `cleanSentence` 300 characters (`CORRECTION_TEXT_MAX`); no other cap. Marks, counts, other layers
+    and two points stay 400 `CORRECTION_DETAILED_TEXT_ONLY`; answers 409 `PHOTO_MODEL_ENGINE_NO_ANSWERS`; photos added 409
+    `PHOTO_MODEL_ENGINE_NO_APPEND` (A1 tests kept). The base is the given READY version, or the newest; an older version may be
+    named (going back), and the new version's parent is that base.
+79. **PREPARE of a revision** (`agent-loop.ts`, `prepareRevision`). Only `CORRECTION` with layer `PARTS` enters; any other
+    later round fails `ROUND_NOT_SUPPORTED` before anything is read (the route never queues one). The base (the runner's guard
+    reads it and holds it to the set's frames) must be DETAILED with a script, a `draft.tier` and a report, else `INTERNAL`.
+    The round must hold exactly the one sentence row, else `INTERNAL`; its author must hold the OBJECT_CAPTURE consent, else
+    `CONSENT_WITHDRAWN`. Then PREPARE → AGENT, no classifier. `work.revision = {baseVersionId, baseN, authorId, drift,
+    swatches}` (ids and closed shapes; the sentence is only in the transcript).
+80. **First message (§5.6).** The overviews as in a first round; the base build's three forma previews (refs to the base
+    round's `b<k>/w<wait>-<try>/` files under the same run: the preview ref gained an optional `round`); then three text
+    blocks (`revisionOpeningTexts`; a converse text block holds at most 100 000 characters): the size, hint and the base's
+    parts with their boxes; the base's program in a block of its own (its `source.py` when the version kept one, else the
+    version's forma script; over 64 KiB, the build tool's Python cap, → `BUILD_TOO_LARGE` before any call, since every
+    rebuild echoes an edited copy and the counted prompt is at most 100 000 tokens); then the agent's own `draft.summary` of the base
+    quoted as data (the only "transcript summary" there is; nothing else of the base round's conversation is carried), the
+    base's swatches and evidence to give again, then the sentence in a `<vendor_request>` block escaped with FAST's
+    `escapeData`, and the instructions after it: change only that, edit the program, do not re-measure, the request
+    outweighs the photos and the reviewer, build, check once if useful, finish with `changed`. Model-written texts in the
+    message cannot spell the marker (`vendor_request` becomes `vendor-request`).
+81. **Tier and caps (coordinator: keep; owner approved 2026-12-14).** The base's tier (`draft.tier`: its model, effort, `maxTokens`,
+    timeout) with §5.5's REVISE row: **16 calls, 1 check, 1.00 USD** (`AGENT_REVISE_CAPS`). Escalation rules are A3's
+    (MODERATE only, once): with one check, a check that lists 2 or more differences is the last check's and escalates. The
+    escalated revision runs on Opus high with **20 calls, 2 checks, 1.60 USD** (`AGENT_REVISE_ESCALATED_CAPS`, new; owner
+    decision pending). A base round that escalated does not start its revision on Opus (the revision starts at `draft.tier`).
+    `effectiveTier` returns the REVISE row from the first call, so the tools (finish's `changed`, check's count) are fixed for
+    the round.
+82. **Start reserve (coordinator: keep; owner approved 2026-12-14).** A DETAILED revision holds back `PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD` = 1.60
+    USD (the larger REVISE budget), not the first round's 3.20: at the 6 USD test-stack budget a revision starts up to 4.40
+    USD spent. `mayStartRound(…, revision = origin !== 'FIRST')`; the vendor view uses the revision reserve when the product
+    has a **live** run (`roundsLeft`, `spendUsedUp`); after an ended run the next round is a start, held to 3.20 USD.
+83. **Drift check** (`agent-checks.ts`: `revisionDrift`, `driftFailures`, pure). The baseline is frozen at PREPARE from the
+    base's `buildReport.partBoxes` (name, material, box in mm on the script's axes; recorded by every FINISH from A5 on). A part
+    differs when any face of its box moved by more than max(2 mm, 1 % of the product's side on that axis), or its material
+    changed; parts that appear or disappear are named. Overall size is still `geometryCheck`'s.
+    - The bound: at most max(4, ⌈base parts / 2⌉) parts may differ. A build over it is **never a passing build** (so a forced
+      finish never falls back to it); its result says so.
+    - `finish` of a revision needs `changed` (a required field of the revision's own `finish` tool); every differing part
+      must be named there, else finish is refused with the names. FINISH checks both again on the chosen build
+      (`DRAFT_UNUSABLE` if not).
+    - **Count-only baseline:** a base without `partBoxes` (made before A5: `BASE_UNRECORDED`) compares only the number of
+      parts against the bound.
+    - **Size edited since the base (A5 review 1, 4):** FINISH records the round's declared size (`buildReport.declaredSize`,
+      metres); PREPARE compares it with the product's declared size as a declared size (to 0.1 mm, `sameDeclaredSize`), not
+      with the size check's tolerance, so an 8 mm edit on a 500 mm side is found. A base without it falls back to its parts'
+      box with the size check's tolerance. On a change the agent is told the old size and the base's boxes are scaled per
+      axis by new over old (`scaleParts`: x, y about the centre, z from the floor), so `changed` stays enforced
+      (`drift.scaled: true`).
+    - Every build's result says what differs ("Against the current model (1 of at most 4 parts differ): …").
+84. **Forced finish** (budget, call cap, …) keeps the base's swatches (a refused one keeps the flat colour, as at any
+    finish), no evidence, `changed: null`. It never uses the base itself: without a passing build of the round, the round
+    fails as before (and B4 refunds it). **Recorded risk:** a forced finish has no `changed` list, so it is held to the bound
+    only: up to max(4, ⌈parts / 2⌉) parts may differ without being named (the asked change itself is one of them, so zero
+    undeclared drift would refuse nearly every forced revision). `buildReport.revision.drift` lists them, and **A5 review (3)**:
+    when a forced finish has more than one differing part, `buildReport.revision.unnamedDrift` is true, read by the version
+    statements as one closed value (`unnamed_drift`) and shown to the admin only (`AdminPhotoModelVersionView.unnamedDrift`;
+    never in a vendor projection, no check row, no vendor sentence).
+85. **Consent.** `note()` asks the sentence author's consent before every paid call of a revision (agent and reviewer);
+    withdrawn → `CONSENT_WITHDRAWN`, nothing more is sent. The set and the uploader's consent are `setStillHolds` as before.
+86. **FINISH.** Origin, layer and parent come from the round (`recordVersion`, unchanged): origin `CORRECTION`, n+1.
+    `buildReport` gains `wait`, `partBoxes` and `declaredSize` (every DETAILED version) and `revision: {baseVersionId, baseN,
+    changed, unnamedDrift, drift: {changed, added, removed, differing, limit, countOnly, scaled}}` (null on a first round). No new check row; the draft's
+    keys are unchanged (`tier` is the base's).
+87. **Credits.** `queueRound` charges a CORRECTION round of a DETAILED run as for FAST: free while the run has no READY
+    CORRECTION or ANSWER version (item 91), then 5. A revision refused by the reserve is CAPPED before any charge.
+88. **Reviewer and prompt version.**
+    - **A5 review (2):** the reviewer never sees the vendor's sentence. In a revision its task ends with one neutral line
+      naming the parts the checked build changes against the base on purpose (the drift's names: changed, added, removed),
+      and `REVIEW_DIFFERENCES` counts only differences whose `part` is not one of them (`reviewDifferences(answer,
+      onPurpose)`, kept in `work.check.onPurpose`), so the asked change alone does not escalate a MODERATE revision to Opus.
+      A first round's reviewer text is unchanged.
+    - Prompt version: a first round's texts and tools are byte-identical to A4's (a test pins that its tools carry no
+      `changed`); the revision texts are new under `sc-1`, so `promptVersion` is not raised.
+89. **Files.** `agent-loop.ts`, `agent-prompts.ts` (`revisionOpeningTexts`, `agentTools(checks, revision)`), `agent-checks.ts`,
+    `agent-tier.ts`, `agent-transcript.ts`, `run-state.ts`, `photo-model.service.ts` (view only), `photo-model.runner.ts`
+    (host: `roundCorrections`, `authorConsentHolds`), `run-store.ts` and `admin-projection.ts` (the admin flag, item 84),
+    `charge.ts`, `round-store.ts`, `run-store.ts` (items 91–92). No migration, no worker change; no vendor sentence (A6).
+    Nits (A5 review 5): `</program` in the program block is written `<\/program`; the base's evidence is read as `{part,
+    photos: int[]}`; the 64-part slice of `partBoxesOf` is commented (a build with more is never passing).
+90. **Tests** (scripted `converse`, no paid call, no database): `photo-model.runner.detailed.spec.ts` "part A5" (a whole
+    revision from a real first round to version 2 with origin CORRECTION; going back to version 1 for version 3; drift
+    refused for an unnamed part and over the bound; `changed` required; the author's consent before every call; escalation
+    to the escalated REVISE caps; the REVISE call cap and a forced finish; a pre-A5 base; a size edited since the base; later
+    rounds that are not a PARTS sentence), `agent-units.spec.ts` (drift tolerances, bound, closed shapes, tools, the fenced
+    sentence), `run-state.spec.ts` and `stores.spec.ts` (the revision reserve; A3's expectation for a later round moved from
+    2.80 to 4.40 USD on purpose), `charge.spec.ts` "part A5" (free, then 5, CAPPED before any charge),
+    `photo-model.controller.spec.ts` (the view's reserve for a live and an ended run), and `ai.client.converse.spec.ts` "part
+    A5" (the revision's first request, with the real revision tools and a 64 KiB program, accepted by the real client
+    against a mocked SDK). The marks, counts, answers and append refusals are A1's tests, unchanged and passing. The real
+    `versionForRunner` returns `engine`, `script`, `draft`, `build_report` and `round_id` (read, not run on a database).
+    A5 review tests: an 8 mm edit on a 500 mm side found and an unnamed part refused against the scaled base; the reviewer's
+    on-purpose line (no sentence) and a difference on the changed part not escalating; a forced finish with two unnamed
+    parts flagged (`unnamedDrift`) and shown to the admin only (`photo-model-admin.spec.ts`); scaling, declared-size
+    comparison and the filtered count (`agent-units.spec.ts`); `</program` escaped.
+
+91. **Owner decision 2026-12-14: ANSWER rounds are charged (supersedes B4 item 71's decision for ANSWER).** A FAST ANSWER
+    round is a revision: `photoModelRoundCost` treats ANSWER as CORRECTION, and the two share one counter
+    (`queueRound` counts READY versions with `origin IN ('CORRECTION', 'ANSWER')`), so "the first revision free" is the
+    first CORRECTION or ANSWER round of a run; later ones cost 5 (`photo_model_revision`). PHOTOS_ADDED stays free, so the
+    seam's own transaction is never refused for credits.
+92. **Owner decision 2026-12-14: the vendor's cancel refunds only an unstarted round (narrows B4 item 74).**
+    `cancelForVendor` refunds the round in progress only while it has started no paid call: `round_tasks` empty (FAST) and
+    `round_calls = 0` (DETAILED), read in the cancel's own locked `prior` row. A cancel by the system or an admin
+    (`cancelUnscoped`: a replaced set, a withdrawn consent), failures, `failInterrupted`, expiry and the approve's end refund
+    as before. Tests: `charge.spec.ts` (costs, the shared counter, an ANSWER charged and refused for credits, the vendor
+    cancel's statement and both outcomes) and a new db-check case in `test/photo-model-runs.db-check.ts` (FAST with a task,
+    DETAILED with a call: not refunded; a system cancel of a started round: refunded). The full db-check passed 66 of 66 on a
+    throwaway database (created, migrated to head, dropped).
+
+### Revision 3.2 (texture fixes after the first real DETAILED run, 2026-12-14)
+
+The first real run on the test stack (run `808bfdf8…`, the coffee table, versions 1 and 2) had three texture faults. The
+owner's verdict: the top's size is right; the pedestal must be the light champagne beige of the photos, not dark; the top
+must show real wood grain, not a flat colour that reads as bronze. What changed (supersedes item 64 where they differ):
+
+93. **Colour guard tightened, lightness guard added** (`swatch-tile.ts`). Measured with the stored photos and the declared
+    `mat()` colours (forma's colour is sRGB; the GLB's factor is its linear form, which the guard converts back, item 68):
+    - Wrong swatches: the run's pedestal patch, a dim photo of a light paint, ΔE (CIEDE2000, kL 2) 17.2 in version 1
+      (accepted under 20) and 19.7 after the "lighter" revision, L* 32.8 / 40.3 darker; F0's champagne declared colour
+      16.0; F0's armchair patch half on the floor 10.9 but L* 30.2 darker; F0's blue sofa for the cream chair 29.8.
+    - Good swatches (F0's oak and walnut tops, every run that gave one, and the coffee table's walnut close-up of photo 9
+      against the run's darker declared colour): ΔE 2.8–8.9, |ΔL*| 3.7–15.1.
+    - `SWATCH_MAX_DELTA_E` is now **12** (between 8.9 and 16.0) and `SWATCH_MAX_DELTA_L` **22** (|L*| apart, either way,
+      between 15.1 and 30.2): both must pass. A refusal of either is `SWATCH_COLOUR`; the report adds `deltaL`.
+    - Why the lightness bound: an accepted swatch replaces the material's colour (the factor becomes white), so a dim
+      photo made the light pedestal dark, and a revision asking for a lighter colour changed nothing visible.
+94. **Swatches are checked at the `finish` call, with feedback (OC-18 C9; also re-validates a revision's kept swatches).**
+    The base's swatches are handed to a revision's agent "to give again" (item 79), so a kept swatch could hide a colour
+    change; and in any round a refused swatch used to keep the flat colour silently at FINISH. Now every `finish` (first
+    round and revision, after its other checks pass) runs its swatches through the builder thread's finish on the build's
+    own GLB (the result is dropped; `host.finishGlb`, no paid call, nothing on the event loop; measured worst case about
+    0.9 s per material with 3 glare-refused 1280 px candidates, inside the thread's 30 s). A material whose candidates are
+    all refused is named in the tool result, in words only (`much darker` / `much lighter` / `a different colour` /
+    `reflections`; no measured number, because the transcript is stored: OC-18 C9 asked for the values, kept out on
+    purpose), with the advice to give another swatch or leave it out. **Each material is refused at most twice in a round**
+    (`work.swatchWarned`, one entry per refusal, at most 32), whatever its regions, so a run of bad re-picks cannot eat the
+    call cap; after that its swatches go to FINISH, which leaves the flat colour if they fail. FINISH itself always holds the
+    swatch to the build's colour, so a forced finish (which keeps the base's swatches) also falls back to the flat colour.
+    The revision's opening text says a swatch is the photo's colour and must match a changed colour. **Owner approved
+    (OC-18 accepted in full, 2026-12-14).**
+    - **Review fixes:** no refusal near the round's end: when the agent was already told to finish (E4 or the budget line),
+      when `budgetWarned` is set, or when `callCap − roundCalls ≤ AGENT_FINISH_NOW_CALLS`, the finish is taken as it is and
+      FINISH keeps the flat colour for a refused swatch, so the agent's own summary, evidence and swatches are never lost
+      to a forced finish. The frame refusal (item 99) has its own key, `frame:<material>`, once per material, and the
+      guards of the other materials run in the same answer. The cost bound: at most two guard refusals and one frame
+      refusal per material (4 materials), each one agent call; **the round's call cap is the real limit** on what they
+      can cost, and the end-of-round rule above keeps them from reaching it.
+95. **Glossy wood: candidates and the window search** (`swatchTextureOf`). The run's lacquer swatch (photo 9, x 300–700,
+    y 250–650) was refused for "reflection" 0.178; viewed, its left half was the rug and floor beside the table, not a
+    window reflection. Now:
+    - Up to **3 swatches of one material** are its candidates, in the agent's order (`finish` takes swatches for at most 4
+      materials, 3 each: `AGENT_MAX_SWATCH_MATERIALS`, `AGENT_MAX_SWATCH_CANDIDATES`; a fourth is `SWATCH_DUPLICATE`).
+      No new field: the draft keeps the list as before, so stored drafts still read.
+    - The first candidate whose whole region passes both guards is used. When none does, every candidate the **glare**
+      guard refused is searched: windows of 0.75 and 0.5 of each side, every 0.125 of the side, at least 64 photo px a
+      side; each is held to both guards on its own (its own median for the reflection rule), and the passing window with
+      the fewest glare and reflection pixels is used (ties: the nearest colour, then the larger, then the earlier
+      candidate). The ranking prefers a clean window over a larger one on purpose: a smaller clean window gives a
+      smaller repeat, a larger one with some reflection would put the reflection into every repeat. A window wholly inside a reflection or the rug fails the lightness bound, so it is never picked for
+      being uniform. The window keeps the candidate's mm per pixel. A candidate refused for its **colour** is not searched
+      (a wrong patch has no right window), and a reflection across the middle of a region leaves no window (the guard
+      stays for genuinely reflective picks).
+    - The report per material adds `candidates`, `candidate` (the one used), `window` and `region` (the region used, photo
+      pixels: coordinates, not pixels). One report per material; `SWATCH_NO_MATERIAL` and `SWATCH_DUPLICATE` per swatch.
+    - The `finish` tool's text now asks for a patch of only that material, with no window or light reflections (a side
+      face or the apron of a gloss top often has none), whose colour matches the material, and allows 3 candidates.
+      **Prompt version `sc-2`** (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`; a run enrolled with `sc-1` keeps its record).
+96. **Checked on the real photos** (a throwaway script on the stored coffee-table photos and F0's originals; no photo in
+    the repository): the run's pedestal swatch is now `SWATCH_COLOUR` (versions 1 and 2); the run's lacquer rectangle
+    gives a window on the table top (x 500–700, y 450–650, ΔE 7.1, ΔL* 17.6, no reflection pixels), but it is a 200 px
+    corner with a 48 mm repeat (the agent's 120 mm width) and shows little grain; the photo-9 close-up
+    (x 570–1270, y 620–1320) passes whole (ΔE 6.0, ΔL* 15.1) with visible grain; all of F0's oak and walnut swatches pass
+    as before; both of F0's armchair swatches are refused. Real grain on this table therefore depends on the agent picking
+    the close-up under `sc-2` (rulers, the new finish text, the feedback): not checked, a full DETAILED run is a paid run,
+    the owner's call.
+97. **Residual (not fixed):** an accepted swatch still replaces the material's colour, so a small colour change inside the
+    bounds (under 22 L* apart) asked by a revision still changes nothing visible unless the agent gives a new swatch.
+98. **Tests.** `swatch-tile.spec.ts` (the measured cases as region means against both bounds; a dim patch of the right hue
+    refused; the window search on a reflection beside wood, with its mm per pixel; a reflection across the middle still
+    refused; candidates in order, an unreadable one skipped, a colour refusal not searched; the least reflective window
+    across candidates), `agent-finish.spec.ts` (3 candidates and a duplicate; the coffee table's pedestal kept flat while
+    its gloss top takes a window beside a rug), `agent-units.spec.ts` (3 per material, 4 materials), and
+    `photo-model.runner.detailed.spec.ts` "texture fixes" (a revision that lightens the walnut: its kept dark swatch is
+    named in the tool result without a number, re-picked, version 2 `APPLIED`; sent again unchanged, version 2 keeps the
+    flat colour, `SWATCH_COLOUR`), and the A4 runner case now refused twice at the finish call before FINISH. OC-18:
+    `agent-units.spec.ts` (the ruled overview's size, a tick's pixel, the same bytes; the classifier's overview unchanged;
+    the frame detector on run 808bfdf8's swatch and the factor line; the prompt's frame and forma lines). The controller's
+    `sc-1` expectations moved to `sc-2` on purpose. Review tests (`photo-model.runner.detailed.spec.ts`): a refusal four calls
+    before the cap, then the next finish taken as it is (summary kept, `forced` null, the flat colour); an `sc-1` run with
+    no rulers, `sc-1` texts and no finish-time check beside an `sc-2` one; a swatch read off the overview refused once
+    with the factor while the other material's guard answers in the same result. `swatch-tile.spec.ts`: windows inside a
+    broad even reflection (no reflection pixels) refused by the colour and lightness guards.
+
+99. **One coordinate frame (OC-18 C1).** The overviews are 1024 px, `zoom` and `finish` take original pixels, and run
+    808bfdf8 sent 3 of 7 zooms and both swatches in overview-frame numbers (OC-18 §2.2).
+    - The agent's and the reviewer's overviews (`overviewPhoto(..., rulers = true)`; the classifier's are unchanged) are
+      the photo drawn at `overviewScale` inside white margins (44 px left, 24 px top, so a 1536 x 2048 photo is 794 x 1024)
+      with rulers in **original pixels**: a tick and a label every 200 px and a faint yellow guide line across the photo.
+      The digits are drawn as seven-segment lines (no font: the same bytes wherever the API runs; replayable, item 22).
+    - The system prompt lists each photo's downscale factor ("1536x2048 (overview x2)") and says every coordinate is in
+      original pixels, read from the rulers; the zoom and finish tools and the reviewer's task say the same.
+    - **Detector** (`overviewFrameSuspect`): a region lies wholly inside the overview's photo size while the photo is drawn
+      at 3/4 or less. A zoom gets its crop plus a line naming the frame, with the region multiplied by the factor; a
+      material whose swatch regions all look so is refused at the finish call (one of its two refusals, item 94) with the
+      same line. A real region in a photo's top-left corner is possible, so the zoom is never refused and the swatch is
+      let through after the refusals. "Misses the product" is not tested: the API has no product mask.
+    - Finding: run 808bfdf8's pedestal swatch (photo 10, 300..600 x 300..800) lies on the pedestal in both frames; its
+      darkness is the photo's exposure, which the lightness bound (item 93) now catches.
+    - **Prompt-version gate (review):** everything of `sc-2` (the system prompt's frame and forma lines, the zoom, finish and
+      reviewer texts, the revision line, the rulered overviews, the zoom's frame line and the finish-time swatch check) runs
+      only for a run enrolled with `sc-2` (`run.promptVersion`, as `photoFrames()` does for FAST). An `sc-1` run keeps
+      `sc-1`'s texts and overviews byte for byte (checked against HEAD 0b0bbb27f's `agent-prompts.ts` by a throwaway
+      script: system prompt, both tool sets, reviewer tools and task, revision texts identical); the FINISH guards (items
+      93, 95) apply to every run. The overview's photo is resized to raw pixels, so it is JPEG-encoded once.
+100. **Two forma rules (OC-18 C6)** in the system prompt's modelling rules: `mat()` is only a pipe stage
+    (`top = box(...) | mat("walnut", ...)`), never a line of its own; a cutter passes through the body by at least 1 mm
+    on every side, no coplanar faces. Same prompt version `sc-2`.
+
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 
 Each point was checked against the code at aa12ec269 before it was written down.
@@ -1459,3 +2131,77 @@ Each point was checked against the code at aa12ec269 before it was written down.
     - order over dates (§13);
     - development builds for the phone (§9);
     - Blender for the 6 vendor images, pending owner confirmation, default Blender (§2.8, §14).
+
+### Revision 3.2 notes (B1 implementation, 2026-12-14)
+
+- §8 union epilogue: when the union cannot start or runs out of time, the valid un-joined build is kept as `BUILT`
+  with `union: KEPT_SEPARATE` and the overlap note (code review item 4), instead of `TOO_SLOW`.
+- A job picked up with under 6 s left gives its try back (`NO_RESULT`, `PICKED_UP_TOO_LATE`); the API re-enqueues once.
+- Step clocks start when the step gets the sandbox (`SculptRunner.run(..., onStart)`); local mode forces concurrency 1.
+- Local mode needs `SCULPT_LOCAL_ALLOW=1` and is refused in production regardless; the forma pin is the code constant,
+  re-checked inside the container (`sha256sum /forma`) before exec; previews must be 768×768 PNGs; GLBs with any
+  external `uri` or more than one buffer are refused; labelled leftover containers are swept at prepare.
+- Accepted risk (pending owner confirmation): the test-stack worker has docker access (host-root equivalent). Only the
+  owner's allow-listed test vendor may use DETAILED until B2's sidecar meets the security review's eight requirements.
+
+### Revision 3.2 notes (B2 implementation, 2026-12-14)
+
+What B2 built where §8 and §10 were open, or differs from them. Where they differ, this list is what the code does.
+
+- **Channel.** The sidecar listens on `/run/keyif-sculpt/sculpt.sock` in the tmpfs volume `sculpt-socket` (uid 10003, gid
+  10001 = the worker's group, 0750); the worker connects. Reasons: the review's "token checked before any input is read"
+  holds literally on the side that runs hostile code (the runner reads the `H` frame, at most 256 bytes, compares it in
+  constant time and reads nothing else before); only the runner's uid can bind in that directory, and the step uid cannot
+  even traverse it (no way to reach, replace or squat the socket); one connection carries one step and the runner accepts
+  one connection at a time (the next waits in the backlog), so "1 connection" needs no state; an aborted step is a closed
+  connection. Frames: `H` token → `V` `{protocol, forma: {version, sha256}, python}` (the sha as hashed for this
+  connection; the worker refuses anything but the pin) → `J` `{kind, wallMs[, view]}` + `S` input (≤ 256 KiB) → `R`
+  `{exit, killed, stdout, file, stderrTail}` + `O` stdout + `O` file. The worker types `R` field by field, requires the `O`
+  lengths to equal the header, no payload with `killed`, and hands on a file only as a GLB (magic, version, length) or a
+  768×768 PNG; any protocol fault is `SCULPT_UNAVAILABLE` (`apps/worker/src/photo-model/sculpt-runner-adapter.ts`).
+- **Three uids (deviation from "user 10003", review items 2 and 4).** A non-root container process gets no capability
+  (probed: `CapEff 0` with `--user 10003 --cap-add SETUID`), so it cannot start a child under another uid, and
+  no-new-privileges rules out a setuid helper. The container therefore starts as `user: '0:0'` with `cap_drop: ALL` plus
+  exactly `SETUID`, `SETGID`, `KILL`; before reading its token the runner becomes uid/gid 10003 keeping only those three
+  (PR_SET_KEEPCAPS + capset; checked against `/proc/self/status`) and makes itself non-dumpable. Every step and the sweep
+  run as uid/gid **10031** with no groups and no capability (they end at execve). 10031 rather than 10004: uids 10003 and
+  10004 are already used by other containers on the ai-server, and RLIMIT_NPROC counts per uid host-wide.
+- **Writable places.** Only `/work` (tmpfs 256 MiB, uid 10003, gid 10031, 0770, noexec/nosuid/nodev): the step's cwd and
+  forma's `--out`. No writable `/tmp`; `ipc: none` (no `/dev/shm`) instead of `ipc: private`.
+- **Limits.** As §8's table (a unit test compares the runner's table with `SCULPT_LIMITS`), plus NOFILE 32, CORE 0,
+  MEMLOCK 0, MSGQUEUE 0, NPROC 16 (python) / 32 (forma). RLIMIT_CPU is the table's value **+ 5 s** so that a single-threaded
+  loop always ends as `TIMEOUT` at the wall (no race between the two clocks); a process burning several cores still meets
+  the CPU limit first. `killed` is `RLIMIT` only for SIGKILL (memory cgroup), SIGXCPU and SIGXFSZ; another signal is exit
+  `128 + n` (as docker reports it in local mode). Python over its address space raises `MemoryError` and exits 1: a failed
+  build, not `RLIMIT` (B1's docker memory cgroup killed it instead).
+- **Security review fixes (B2 review, 2026-12-14).** The OOM score (1000) is written in the child before its uid change
+  (the child is made dumpable for that moment, as uid 10003, because the inherited non-dumpable flag makes `/proc/self`
+  root's); a failed write stops the step from starting (`SCULPT_UNAVAILABLE`), and a step test reads 1000 (the runner 0).
+  A step can set its score back to 0, level with the runner, not below. Every input frame (`H`, `J`, `S`) has one total
+  deadline (5 s for the hello, 15 s each for the others), not a per-recv timeout.
+- **Cleanup before the answer.** After a step: kill(-1) and reap until `/proc` shows only PID 1 (the output is read after
+  that), then the sweep (`sculpt-runner.py --sweep`, uid 10031: every entry of `/work`, POSIX queues, System V objects),
+  then the runner checks; anything left → exit 70 and Docker restarts the container. The answer is sent only after this, so
+  nothing of a step outlives its answer; a cancelled step is cleaned up before the next accept.
+- **Allow-list in production.** The provider answers `SCULPT_UNAVAILABLE` for anything but `runner` with
+  `NODE_ENV=production`; the compose file sets `SCULPT_MODE: runner` for the worker, and
+  `sculpt-compose.test.ts` pins the file (no `docker.sock`, no `SCULPT_MODE: local`, the sidecar's hardening). The adapter is
+  the only photo-model file allowed `node:net` (eslint), for the Unix socket only.
+- **Deploy prerequisite.** `SCULPT_RUNNER_TOKEN` is required by the prod compose file (like `BLENDER_RUNNER_TOKEN`): it
+  must be in `infra/.env.production` before the first deploy of B2 (`docs/ops/deploy-ai-server.md`).
+- **Not done (recommended, review item 8):** a seccomp profile tighter than Docker's default (it means carrying a full
+  copy of the default profile); userns-remap / rootless Docker on the host is recommended in the deploy doc.
+- **Licence (§10).** `infra/vendor/forma/`: the release tarball (1.5 MB), the v0.4.6 source tarball (5.86 MB, commit
+  `48d3a987…`; the largest file in the repository, about 7.4 MB together, committed with `-text`), `LICENSE` (from the source
+  tarball), `spec-0.4.6.txt` (header line + `forma spec`, checked against the binary at image build) and `SOURCE.md` with
+  every sha. If the owner prefers the archives out of git, the alternative is a private bucket object per file, with the
+  shas in `SOURCE.md` and the Dockerfile fetching and checking them; the image must still carry the source beside the binary.
+
+**AGENTS.md carve-out (draft, for the owner to confirm; not applied):** directly under the rule "No GPL/AGPL dependencies in
+the shipped app" (`AGENTS.md`, "Server and data rules"):
+
+> - Exception (owner, 2026-12-13): GPL programs may run server-side as separate, unmodified, sha-pinned processes in their
+>   own container — never linked, imported or shipped to users' devices or browsers — when recorded in
+>   `THIRD_PARTY_NOTICES.md` ("Server-side programs") with their corresponding source available: kept under `infra/vendor/`
+>   or named by its upstream tag. Covered today: Sculta `forma` 0.4.6 (OC-17 `sculpt` sidecar, GPL-3.0-or-later, source in
+>   `infra/vendor/forma/`) and Blender 5.2.2 (`blender` service, GPL-2.0-or-later, upstream tag v5.2.2).

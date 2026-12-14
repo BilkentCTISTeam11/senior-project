@@ -1822,6 +1822,7 @@
         "versionN": "Version {{n}}",
         "fromVersion": "from version {{n}}",
         "fromGone": "the earlier version's record is gone",
+        "unnamedDrift": "forced finish: parts changed without being named",
         "acceptedOn": "accepted: {{date}}",
         "origin": {
           "FIRST": "First model",
@@ -10712,6 +10713,25 @@
       "cancelConfirm": "Yes, cancel",
       "cancelKeep": "Keep it"
     },
+    "engine": {
+      "title": "Model type",
+      "fast": "Fast",
+      "fastHint": "Ready in a few minutes, with simple lines.",
+      "detailed": "Detailed",
+      "detailedHint": "Takes a little longer; also draws carvings, curves and profiles."
+    },
+    "hint": {
+      "label": "Material and colour (optional)",
+      "placeholder": "Example: walnut top, champagne-gold legs #CDB696"
+    },
+    "revise": {
+      "label": "What should we change?",
+      "placeholder": "Example: The top's edges should be rounder.",
+      "send": "Send the change"
+    },
+    "working": {
+      "detailed": "The detailed model is being made. It will appear here when ready."
+    },
     "version": {
       "title": "Model, version {{n}}",
       "accepted": "Accepted",
@@ -10733,6 +10753,7 @@
       "preview": {
         "title": "3D preview",
         "open": "Open the 3D preview",
+        "show3d": "Show 3D",
         "loading": "Loading the 3D model.",
         "failed": "The 3D model could not be loaded.",
         "none": "This version has no 3D preview; look at the images above.",
@@ -11126,6 +11147,8 @@
       "PHOTO_MODEL_PREVIOUS_RUN_ENDING": "The product's previous model run is still closing. Try again in a few minutes.",
       "PHOTO_MODEL_PREVIOUS_RUN_ENDING_at": "The product's previous model run is still closing. Try again after {{time}}.",
       "PHOTO_MODEL_PAUSED": "Model building is paused right now. Try again later.",
+      "PHOTO_MODEL_ENGINE_UNAVAILABLE": "The detailed model can't be made right now. You can choose the fast model.",
+      "VENDOR_SCAN_CREDITS_EXHAUSTED": "Your credits are used up. Contact us for new credits.",
       "PHOTO_MODEL_NO_RUN": "There is no model run to cancel.",
       "CONSENT_OUTDATED": "The consent text was renewed. Reload the page and read the new text.",
       "CONSENT_TEXT_NOT_APPROVED": "The consent text is not published yet; this feature opens soon.",

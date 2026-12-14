@@ -20,10 +20,11 @@ const mocks = vi.hoisted(() => ({
   productError: false,
   refetch: vi.fn(),
   fetchedAt: 0,
+  embedded: false,
   options: undefined as { tips?: boolean } | undefined,
   recheck: { mutate: vi.fn(), isPending: false, isError: false, error: null as unknown, variables: undefined as { assetId: string } | undefined },
 }));
-vi.mock('../../embed/host', () => ({ isEmbedded: () => false, postToHost: vi.fn() }));
+vi.mock('../../embed/host', () => ({ isEmbedded: () => mocks.embedded, postToHost: vi.fn() }));
 vi.mock('../../vendor/access', () => ({ useVendorAccess: () => ({ canPublish: true, canWrite: true }) }));
 vi.mock('../../vendor/products.api', () => ({
   useVendorProduct: () => ({ data: { id: 'p', name: 'Sandalye', width: 0.5, depth: 0.5, height: 0.9 }, isPending: false, isError: mocks.productError }),
@@ -299,6 +300,15 @@ describe('OC-11 A: a scan the score gate holds, its sentences released (rule 31)
     } finally {
       i18n = english;
     }
+  });
+  it.each([['1', true], ['', false]] as const)('OC-19: inside the app, "shoot again" shows only with the scan build flag on (VITE_OBJECT_CAPTURE_SCAN=%j)', async (flag, shown) => {
+    vi.stubEnv('VITE_OBJECT_CAPTURE_SCAN', flag);
+    mocks.embedded = true;
+    try {
+      await render([asset({ aiReview: held })]);
+      expect(host.querySelector('[data-testid="capture-hold"]')).not.toBeNull();
+      expect((host.textContent ?? '').includes(en.vendorModel.hold.reshoot)).toBe(shown);
+    } finally { mocks.embedded = false; vi.unstubAllEnvs(); }
   });
   it('an unheld scan in review is shown as before', async () => {
     await render([asset({ aiReview: { status: 'DONE', advice: held.advice } })]);

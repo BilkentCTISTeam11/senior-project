@@ -1,6 +1,9 @@
 import { BadRequestException, type INestApplication, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CaptureEvidenceService } from '../capture-evidence/capture-evidence.service';
@@ -18,12 +21,13 @@ import { ADMIN_AREA_KEY, adminMay } from '../admin/admin-access';
 import { AuditService } from '../audit/audit.service';
 import { AdminRole } from '../generated/prisma/client';
 import { AdminPhotoModelController } from './admin-photo-model.controller';
+import { PhotoModelCreditsExhausted } from './charge';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { ACCEPTS_PER_MINUTE, GLBS_PER_MINUTE, RENDERS_PER_MINUTE, ROUNDS_PER_MINUTE, STARTS_PER_MINUTE, VendorPhotoModelController } from './photo-model.controller';
 import { PhotoModelAcceptService } from './photo-model-accept.service';
 import { PhotoModelAcceptStore } from './accept-store';
-import { PhotoModelPause, PhotoModelService } from './photo-model.service';
+import { FORMA_SPEC_RETRY_MS, PhotoModelPause, PhotoModelService } from './photo-model.service';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow, type QueueRoundOutcome } from './round-store';
 import { PhotoModelRunStore, type PhotoModelRunRow, type PhotoModelVersionRow } from './run-store';
 import { photoModelBuildKey, photoModelGlbKey, photoModelRenderKey, PHOTO_MODEL_VIEWS } from './storage-keys';
@@ -40,6 +44,8 @@ describe('OC-10a photo-model routes', () => {
   let pause: PhotoModelPause;
   let service: PhotoModelService;
   let uncalibrated: () => boolean;
+  /** OC-17 part A1: the build's own answer to "is there a DETAILED runner" (false until part A2), restored before every test. */
+  let runnerReady: () => boolean;
   const VENDOR = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
   const OTHER_VENDOR = '0192f3a4-5b6c-7d8e-9f01-23456789abce';
   const productId = randomUUID();
@@ -53,7 +59,7 @@ describe('OC-10a photo-model routes', () => {
   const at = new Date('2026-11-15T10:00:00Z');
 
   const initial = () => ({
-    enabled: true, allowed: [VENDOR] as string[], caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
+    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
     review: true, evidence: true, capture: 200_000_000n, vendorBudget: 20_000_000n, build: 160_000_000n, v2: true,
     set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false, frameCount: 4 } as Record<string, unknown> | null,
     callerConsent: true, uploaderConsent: true, realRows: null as Record<string, FixtureConsentRow[]> | null, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
@@ -184,7 +190,7 @@ describe('OC-10a photo-model routes', () => {
         {
           provide: AppConfigService,
           useValue: {
-            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed }; },
+            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed, detailedEnabled: state.detailed, detailedVendorIds: state.detailedAllowed, formaSpecPath: state.formaSpecPath }; },
             get aiCapture() { return { monthlyBudgetMicroUsd: state.capture, vendorMonthlyBudgetMicroUsd: state.vendorBudget, buildMonthlyBudgetMicroUsd: state.build }; },
             get ai() { return { key: state.aiKey }; },
             isProduction: true,
@@ -198,6 +204,7 @@ describe('OC-10a photo-model routes', () => {
     pause = moduleRef.get(PhotoModelPause);
     service = moduleRef.get(PhotoModelService);
     uncalibrated = service.sizeQuestionCalibrated;
+    runnerReady = service.detailedRunnerReady;
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
@@ -216,7 +223,11 @@ describe('OC-10a photo-model routes', () => {
     // unconsumed (a test that failed or stopped early), which would otherwise answer a call of the NEXT test. Each mock goes
     // back to the implementation it was made with.
     for (const mock of [...Object.values(runs), ...Object.values(rounds), getObject, assertOwned, consent, productUpdate, auditRecord, newKey, put, deleteObject, assetCreate, assetFail, queueAdd, ...Object.values(acceptStore)]) mock.mockReset();
-    (pause as unknown as { starts: number; claims: number }).starts = 0;
+    (pause as unknown as { starts: number; claims: number; detailedStarts: number }).starts = 0;
+    (pause as unknown as { detailedStarts: number }).detailedStarts = 0; // every test starts unpaused
+    service.detailedRunnerReady = runnerReady;
+    (service as unknown as { formaSpecText: string | null }).formaSpecText = null;
+    (service as unknown as { formaSpecFailedAt: number | null }).formaSpecFailedAt = null;
   });
 
   const base = `/vendor/products/${productId}/photo-model`;
@@ -291,10 +302,207 @@ describe('OC-10a photo-model routes', () => {
       expect(runs.enrol).toHaveBeenCalledTimes(1);
       expect((runs.enrol.mock.calls[0] as unknown[])[0]).toEqual({
         productId, vendorId: VENDOR, evidenceId: 'set-1', startedById: 'caller', scanAssetId: null, promptVersion: 'pm-4', caps: { maxRounds: 6, productBudgetMicroUsd: 6_000_000n },
+        // OC-17: DETAILED is off here, so the run is FAST, as every run before it. OC-21: no hint was given.
+        engine: 'FAST', materialHint: null,
       });
       expect(res.body).toEqual({
-        run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', versions: [], questions: [], canCancel: true, rounds: [] }), roundsLeft: 4, canStart: false,
+        run: expect.objectContaining({ id: RUN, status: 'WORKING', step: 'PREPARING', engine: 'FAST', versions: [], questions: [], canCancel: true, rounds: [] }), engines: ['FAST'], roundsLeft: 4, canStart: false,
         limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] },
+      });
+    });
+
+    describe('OC-17: the start\'s body and the engine (spec §4)', () => {
+      const started = () => (runs.enrol.mock.calls.at(-1) as unknown[])[0] as { engine: string; promptVersion: string };
+      // The DETAILED routes are exercised as part A2 will open them: with a runner.
+      const open = () => { service.detailedRunnerReady = () => true; Object.assign(state, { detailed: true, detailedAllowed: [VENDOR] }); };
+
+      it('part A2: the forma reference is the deployment\'s file (PHOTO_MODEL_FORMA_SPEC_PATH); with it, the switch and the list, DETAILED is offered and is the default', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'oc17-forma-spec-'));
+        try {
+          const spec = join(dir, 'spec.txt');
+          const good = `Forma-Pipe 0.4.6 reference (test text)\n${'box(w, d, h) | cyl(r, h) | add(a) | sub(b)\n'.repeat(8)}`;
+          writeFileSync(spec, good);
+          Object.assign(state, { detailed: true, detailedAllowed: [VENDOR], formaSpecPath: spec });
+          expect(runnerReady()).toBe(true);
+          expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
+          expect((await http().get(base)).body.engines).toEqual(['DETAILED', 'FAST']);
+          expect((await http().post(base)).status).toBe(201);
+          expect((runs.enrol.mock.calls[0] as unknown[])[0]).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
+          // Read once: every call of every round carries the same bytes, whatever happens to the file afterwards.
+          writeFileSync(spec, 'x'.repeat(300));
+          expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
+          // An empty, tiny, oversized or unreadable file is "no reference".
+          const failedAt = service as unknown as { formaSpecFailedAt: number | null };
+          for (const content of ['', 'too short', 'x'.repeat(64 * 1024 + 1)]) {
+            (service as unknown as { formaSpecText: string | null }).formaSpecText = null;
+            failedAt.formaSpecFailedAt = null;
+            writeFileSync(spec, content);
+            expect(service.formaSpec()).toBeNull();
+            expect(runnerReady()).toBe(false);
+          }
+          (service as unknown as { formaSpecText: string | null }).formaSpecText = null;
+          failedAt.formaSpecFailedAt = null;
+          state.formaSpecPath = join(dir, 'missing.txt');
+          expect(service.formaSpec()).toBeNull();
+          // A failed read is remembered for a minute (every product view asks), then the file is read again.
+          writeFileSync(spec, good);
+          state.formaSpecPath = spec;
+          expect(service.formaSpec()).toBeNull();
+          failedAt.formaSpecFailedAt = Date.now() - FORMA_SPEC_RETRY_MS;
+          expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+
+      it('part A2 (no forma reference in this deployment): nobody is offered DETAILED, whatever the switch and the vendor list say; a start is FAST and a named DETAILED is 409', async () => {
+        expect(runnerReady()).toBe(false);
+        Object.assign(state, { detailed: true, detailedAllowed: [VENDOR] });
+        expect((await http().get(base)).body.engines).toEqual(['FAST']);
+        const named = await http().post(base).send({ engine: 'DETAILED' });
+        expect([named.status, named.body.code]).toEqual([409, 'PHOTO_MODEL_ENGINE_UNAVAILABLE']);
+        expect(runs.enrol).not.toHaveBeenCalled();
+        expect((await http().post(base)).status).toBe(201);
+        expect((runs.enrol.mock.calls[0] as unknown[])[0]).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
+      });
+
+      it('without a run the caps are read with the reserve of the engine a start would get: 0.82 USD where DETAILED is the default, else 0.66', async () => {
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 5_200_000n }));
+        expect((await http().get(base)).body).toMatchObject({ run: null, engines: ['FAST'], roundsLeft: 6, limits: { allowance: 'AVAILABLE', reached: null } });
+        open();
+        expect((await http().get(base)).body).toMatchObject({ run: null, engines: ['DETAILED', 'FAST'], roundsLeft: 0, limits: { allowance: 'USED_UP', reached: 'SPEND' } });
+        pause.pauseDetailedStarts(60_000);
+        expect((await http().get(base)).body).toMatchObject({ run: null, engines: ['FAST'], roundsLeft: 6, limits: { allowance: 'AVAILABLE' } });
+      });
+
+      beforeEach(() => {
+        runs.enrol.mockImplementation((async (input: { engine?: 'FAST' | 'DETAILED' }) => { state.run = runRow({ status: 'PENDING', step: 'PREPARE', engine: input.engine }); return state.enrol; }) as never);
+      });
+
+      it('no body at all (the phone: no content type), an empty JSON body and {} all mean "no engine": FAST while DETAILED is not open', async () => {
+        const none = await http().post(base);
+        expect(none.request.getHeader('Content-Type')).toBeUndefined();
+        const empty = await http().post(base).set('Content-Type', 'application/json').send('');
+        const braces = await http().post(base).send({});
+        for (const res of [none, empty, braces]) {
+          expect(res.status).toBe(201);
+          expect(res.body.engines).toEqual(['FAST']);
+          expect(res.body.run.engine).toBe('FAST');
+        }
+        expect(runs.enrol).toHaveBeenCalledTimes(3);
+        for (const call of runs.enrol.mock.calls) expect((call as unknown[])[0]).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
+      });
+
+      it('the same three starts are DETAILED (prompt sc-3) for a vendor DETAILED is open for: the phone needs no change', async () => {
+        open();
+        for (const start of [() => http().post(base), () => http().post(base).set('Content-Type', 'application/json').send(''), () => http().post(base).send({})]) {
+          const res = await start();
+          expect(res.status).toBe(201);
+          expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
+          expect(res.body.engines).toEqual(['DETAILED', 'FAST']);
+          expect(res.body.run).toMatchObject({ engine: 'DETAILED', status: 'WORKING', step: 'PREPARING' });
+        }
+      });
+
+      it('a named engine is taken: FAST always, DETAILED when it is open', async () => {
+        open();
+        expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
+        Object.assign(state, { detailed: false });
+        expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
+        expect(started().engine).toBe('FAST');
+      });
+
+      it('a named DETAILED that may not start is 409 PHOTO_MODEL_ENGINE_UNAVAILABLE: switched off, or not opened for this vendor; nothing is enrolled', async () => {
+        service.detailedRunnerReady = () => true;
+        for (const change of [{ detailed: false, detailedAllowed: [VENDOR] }, { detailed: true, detailedAllowed: [] }, { detailed: true, detailedAllowed: [OTHER_VENDOR] }]) {
+          Object.assign(state, initial(), change);
+          const res = await http().post(base).send({ engine: 'DETAILED' });
+          expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_ENGINE_UNAVAILABLE']);
+          // The same vendor's start without an engine is FAST, and the GET offers FAST only.
+          expect((await http().get(base)).body.engines).toEqual(['FAST']);
+        }
+        expect(runs.enrol).not.toHaveBeenCalled();
+      });
+
+      it('while DETAILED is paused (an unavailable sculpt sandbox): a named DETAILED is 503, a start without an engine is FAST, and FAST is not paused', async () => {
+        open();
+        pause.pauseDetailedStarts(60_000);
+        expect((await http().get(base)).body.engines).toEqual(['FAST']);
+        const named = await http().post(base).send({ engine: 'DETAILED' });
+        expect([named.status, named.body.code]).toEqual([503, 'PHOTO_MODEL_PAUSED']);
+        expect(runs.enrol).not.toHaveBeenCalled();
+        expect((await http().post(base)).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
+        expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
+        // A pause of every start (Blender, configuration) pauses DETAILED too.
+        (pause as unknown as { detailedStarts: number }).detailedStarts = 0;
+        pause.pauseStarts(60_000);
+        expect(pause.detailedStartsPausedUntil).toBe(pause.startsPausedUntil);
+        expect((await http().post(base).send({ engine: 'DETAILED' })).body.code).toBe('PHOTO_MODEL_PAUSED');
+      });
+
+      it('anything else in the body is 400 PHOTO_MODEL_START_INVALID (details.field engine): an unknown key, an unknown engine, a body that is not an object', async () => {
+        open();
+        for (const body of [{ engine: 'DETAILED', fast: true }, { Engine: 'FAST' }, { engine: 'detailed' }, { engine: 'SCULPT' }, { engine: null }, { engine: ['FAST'] }, { scanAssetId: 'x' }, ['FAST'], [] as unknown[]]) {
+          const res = await http().post(base).send(body as object);
+          expect([JSON.stringify(body), res.status, res.body.code, res.body.details?.field]).toEqual([JSON.stringify(body), 400, 'PHOTO_MODEL_START_INVALID', 'engine']);
+        }
+        expect(runs.enrol).not.toHaveBeenCalled();
+      });
+
+      it('OC-21: an optional hint (one line, at most 200 characters) is stored with the run and shown back; anything else is 400 (details.field hint)', async () => {
+        open();
+        for (const hint of [42, 'x'.repeat(201), ['a']]) {
+          const res = await http().post(base).send({ hint });
+          expect([JSON.stringify(hint).slice(0, 20), res.status, res.body.code, res.body.details?.field]).toEqual([JSON.stringify(hint).slice(0, 20), 400, 'PHOTO_MODEL_START_INVALID', 'hint']);
+        }
+        expect(runs.enrol).not.toHaveBeenCalled();
+        runs.enrol.mockImplementationOnce(async () => { state.run = runRow({ status: 'PENDING', step: 'PREPARE', materialHint: 'ayak şampanya altını #CDB696' }); return state.enrol; });
+        const res = await http().post(base).send({ hint: '  ayak şampanya\naltını  #CDB696 ' });
+        expect(res.status).toBe(201);
+        expect(((runs.enrol.mock.calls.at(-1) as unknown[])[0] as { materialHint: unknown }).materialHint).toBe('ayak şampanya altını #CDB696');
+        expect(res.body.run.hint).toBe('ayak şampanya altını #CDB696');
+        // Blank is no hint.
+        await http().post(base).send({ hint: '   ' });
+        expect(((runs.enrol.mock.calls.at(-1) as unknown[])[0] as { materialHint: unknown }).materialHint).toBeNull();
+      });
+
+      it('the GET says which engines the vendor may start, the default first, and each run and version says its own', async () => {
+        open();
+        state.run = runRow({ engine: 'DETAILED' });
+        state.versions = [versionRow({ engine: 'DETAILED' }), versionRow({ id: VERSION_2, n: 2, roundId: 'r2' })];
+        const res = await http().get(base);
+        expect(res.body.engines).toEqual(['DETAILED', 'FAST']);
+        expect(res.body.run.engine).toBe('DETAILED');
+        expect(res.body.run.versions.map((version: { n: number; engine: string }) => [version.n, version.engine])).toEqual([[2, 'FAST'], [1, 'DETAILED']]);
+        // Never a model, a prompt or a script.
+        expect(JSON.stringify(res.body)).not.toMatch(/claude|opus|sonnet|haiku|sc-\d|pm-4|script/i);
+      });
+
+      it('a DETAILED run\'s rounds stop 0.82 USD under the product cap, a FAST run\'s 0.66 as before', async () => {
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 5_200_000n }));
+        state.run = runRow({ engine: 'DETAILED' });
+        state.versions = [versionRow({ engine: 'DETAILED' })];
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 0, limits: { allowance: 'USED_UP', reached: 'SPEND', canCorrect: false } });
+        state.run = runRow();
+        state.versions = [versionRow()];
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 6, limits: { allowance: 'AVAILABLE', reached: null, canCorrect: true } });
+      });
+
+      it('part A5: a live DETAILED run\'s revisions hold back 1.60 USD (they start up to 4.40 USD spent); after an ended run the next round is a start (3.20 USD)', async () => {
+        state.run = runRow({ engine: 'DETAILED' });
+        state.versions = [versionRow({ engine: 'DETAILED' })];
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 4_400_000n }));
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 6, limits: { allowance: 'AVAILABLE', reached: null, canCorrect: true } });
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 4_400_001n }));
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 0, limits: { allowance: 'USED_UP', reached: 'SPEND' } });
+        // The run ended: what the vendor can do next is a new start, held to the first round's reserve.
+        state.run = runRow({ engine: 'DETAILED', status: 'CANCELLED' });
+        runs.productUsage.mockImplementation(async () => ({ roundsUsed: 0, spentMicroUsd: 2_900_000n }));
+        expect((await http().get(base)).body).toMatchObject({ roundsLeft: 0, limits: { allowance: 'USED_UP', reached: 'SPEND' } });
       });
     });
 
@@ -452,7 +660,7 @@ describe('OC-10a photo-model routes', () => {
   describe('GET', () => {
     it('`run: null` for a product without a run; the stores are asked with the session\'s vendor', async () => {
       const res = await http().get(base);
-      expect(res.body).toEqual({ run: null, roundsLeft: 4, canStart: true, limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] } });
+      expect(res.body).toEqual({ run: null, engines: ['FAST'], roundsLeft: 4, canStart: true, limits: { roundsLeft: 4, allowance: 'AVAILABLE', reached: null, whenReached: [], canCorrect: false, layers: ['PARTS', 'SURFACE', 'FRAME'] } });
       expect(runs.liveRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
       expect(runs.latestRunForVendor).toHaveBeenCalledWith(VENDOR, productId);
     });
@@ -539,6 +747,89 @@ describe('OC-10a photo-model routes', () => {
   const rect = { x: 0.1, y: 0.2, w: 0.3, h: 0.4 };
   const correct = (body: unknown) => http().post(`${base}/corrections`).send(body as object);
   const two = () => { state.run = runRow(); state.versions = [versionRow(), versionRow({ id: VERSION_2, n: 2, roundId: 'r2', parentVersionId: VERSION, origin: 'CORRECTION', layer: 'PARTS' })]; };
+
+  describe('OC-17 (spec §4): the rounds of a DETAILED run', () => {
+    const detailedRun = () => { state.run = runRow({ engine: 'DETAILED' }); state.versions = [versionRow({ engine: 'DETAILED' })]; };
+    const sentence = { layer: 'PARTS', points: [{ text: 'Tabla kenarları daha yuvarlak olmalı.' }] };
+
+    it('a revision is one sentence: layer PARTS, one point of text; it is queued as a CORRECTION round on the newest version', async () => {
+      detailedRun();
+      const res = await correct(sentence);
+      expect(res.status).toBe(201);
+      expect(rounds.queueRound.mock.calls[0]![0]).toMatchObject({
+        createdById: 'caller', round: { origin: 'CORRECTION', layer: 'PARTS', baseVersionId: VERSION, points: [{ text: 'Tabla kenarları daha yuvarlak olmalı.', photo: null, render: null, counts: null }] },
+      });
+      expect((await correct({ ...sentence, baseVersionId: VERSION })).status).toBe(201);
+    });
+
+    it('anything more is 400 CORRECTION_DETAILED_TEXT_ONLY and queues nothing: another layer, two points, a mark on a photo or a render, counts', async () => {
+      detailedRun();
+      const point = sentence.points[0]!;
+      const bodies: unknown[] = [
+        { layer: 'SURFACE', points: [point] },
+        { layer: 'FRAME', points: [point] },
+        { layer: 'PARTS', points: [point, { text: 'Ayaklar daha ince.' }] },
+        { layer: 'PARTS', points: [{ ...point, photo: { index: 0, rect } }] },
+        { layer: 'PARTS', points: [{ ...point, render: { versionId: VERSION, view: 'front', rect } }] },
+        { layer: 'PARTS', points: [{ ...point, counts: { LEGS: 4 } }] },
+      ];
+      for (const body of bodies) {
+        const res = await correct(body);
+        expect([JSON.stringify(body), res.status, res.body.code, res.body.details?.field]).toEqual([JSON.stringify(body), 400, 'CORRECTION_DETAILED_TEXT_ONLY', 'points']);
+      }
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+      // The same bodies are taken on a FAST run, as before (the first one is enough to show the gate is the engine).
+      state.run = runRow();
+      state.versions = [versionRow()];
+      expect((await correct(bodies[0])).status).toBe(201);
+      // A body that is not a correction at all keeps its own refusal on a DETAILED run.
+      detailedRun();
+      expect((await correct({ layer: 'PARTS', points: [] })).body.code).toBe('POINTS_COUNT');
+    });
+
+    it('answers are 409 PHOTO_MODEL_ENGINE_NO_ANSWERS: the DETAILED engine asks no questions', async () => {
+      detailedRun();
+      const res = await http().post(`${base}/answers`).send({ answers: [{ questionId: QUESTION, answer: { yes: true } }] });
+      expect([res.status, res.body.code]).toEqual([409, 'PHOTO_MODEL_ENGINE_NO_ANSWERS']);
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+    });
+
+    it('while DETAILED is paused (an unavailable sculpt sandbox) a DETAILED run takes no round (503 PHOTO_MODEL_PAUSED); a FAST run still does', async () => {
+      detailedRun();
+      pause.pauseDetailedStarts(60_000);
+      const res = await correct(sentence);
+      expect([res.status, res.body.code]).toEqual([503, 'PHOTO_MODEL_PAUSED']);
+      expect((await http().post(`${base}/answers`).send({ answers: [{ questionId: QUESTION, answer: { yes: true } }] })).body.code).toBe('PHOTO_MODEL_PAUSED');
+      expect(rounds.queueRound).not.toHaveBeenCalled();
+      state.run = runRow();
+      state.versions = [versionRow()];
+      expect((await correct(sentence)).status).toBe(201);
+      // The pause over, the DETAILED run takes its sentence again.
+      (pause as unknown as { detailedStarts: number }).detailedStarts = 0;
+      detailedRun();
+      expect((await correct(sentence)).status).toBe(201);
+    });
+  });
+
+  describe('OC-17 B4 (spec §4): a start or a revision the vendor\'s credits cannot pay', () => {
+    it('a start whose charge is refused is 403 VENDOR_SCAN_CREDITS_EXHAUSTED with main\'s sentence: thrown in the start\'s transaction, or as the store\'s outcome', async () => {
+      runs.enrol.mockImplementationOnce(async () => { throw new PhotoModelCreditsExhausted(20); });
+      const thrown = await http().post(base);
+      expect([thrown.status, thrown.body.code, thrown.body.message, thrown.body.details?.needed]).toEqual([403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', 'Your scan credits are used up for now.', 20]);
+      state.enrol = { kind: 'CREDITS_EXHAUSTED', credits: 10 };
+      const outcome = await http().post(base);
+      expect([outcome.status, outcome.body.code, outcome.body.details?.needed]).toEqual([403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', 10]);
+    });
+
+    it('a revision whose charge is refused is 403 VENDOR_SCAN_CREDITS_EXHAUSTED', async () => {
+      state.run = runRow();
+      state.versions = [versionRow()];
+      state.queued = { kind: 'CREDITS_EXHAUSTED', credits: 5 };
+      const res = await correct({ layer: 'PARTS', points: [{ text: 'Ayaklar daha ince.' }] });
+      expect([res.status, res.body.code, res.body.details?.needed]).toEqual([403, 'VENDOR_SCAN_CREDITS_EXHAUSTED', 5]);
+      expect(rounds.queueRound).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('part 9: POST corrections', () => {
     it('queues ONE round of the parsed points on the newest version, by the caller, with the caps; the store\'s own checks follow; answers the projection', async () => {

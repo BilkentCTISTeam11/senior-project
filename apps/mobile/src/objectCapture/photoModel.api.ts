@@ -21,6 +21,9 @@ export const PHOTO_MODEL_STATUSES = ['WORKING', 'WAITING_BUDGET', 'WAITING_ANSWE
 export type PhotoModelStatus = (typeof PHOTO_MODEL_STATUSES)[number];
 export const PHOTO_MODEL_STEPS = ['PREPARING', 'DRAFTING', 'BUILDING', 'RENDERING'] as const;
 export type PhotoModelStep = (typeof PHOTO_MODEL_STEPS)[number];
+/** OC-17 (spec §4, §9): the model engines. FAST is the parts list; DETAILED the script agent (the vendor's "Detaylı"). */
+export const PHOTO_MODEL_ENGINES = ['FAST', 'DETAILED'] as const;
+export type PhotoModelEngine = (typeof PHOTO_MODEL_ENGINES)[number];
 /** The run is still being worked on: the poll goes on (§6.3). */
 export const PHOTO_MODEL_POLL_STATUSES: readonly PhotoModelStatus[] = ['WORKING', 'WAITING_BUDGET'];
 /** The run has not ended (the server's live statuses as the vendor sees them). */
@@ -39,8 +42,11 @@ export type PhotoModelRun = {
   canCancel: boolean;
   inReview: boolean;
   versions: PhotoModelVersion[];
+  /** OC-17: the engine chosen at the run's start (FAST when the server sent none: a run made before OC-17). */
+  engine: PhotoModelEngine;
 };
-export type PhotoModelState = { run: PhotoModelRun | null; canStart: boolean };
+/** OC-17: `engines` are the engines this vendor may start a run with now, the default (a start without a body) first. */
+export type PhotoModelState = { run: PhotoModelRun | null; canStart: boolean; engines: PhotoModelEngine[] };
 export type PhotoSet = { id: string; createdAt: string | null; photoCount: number; missing: CapturePhotoSlot[][] };
 
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
@@ -74,13 +80,32 @@ export function photoModelRunOf(value: unknown): PhotoModelRun | null {
     id, status, step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason), resumeAt: date(run.resumeAt),
     createdAt: date(run.createdAt), canCancel: run.canCancel === true, inReview: run.inReview === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),
+    engine: member(PHOTO_MODEL_ENGINES, run.engine) ?? 'FAST',
   };
 }
 
-/** `GET …/photo-model` (and the start's 201) as it came over the wire. */
+/**
+ * `GET …/photo-model` (and the start's 201) as it came over the wire. OC-17: `engines` keeps the known engines in the
+ * server's order, once each; a server before OC-17 (no list, or none known) offers FAST only.
+ */
 export function photoModelStateOf(value: unknown): PhotoModelState {
   const view = record(value);
-  return { run: photoModelRunOf(view?.run), canStart: view?.canStart === true };
+  const engines = (Array.isArray(view?.engines) ? view.engines : [])
+    .flatMap((engine) => member(PHOTO_MODEL_ENGINES, engine) ?? [])
+    .filter((engine, index, all) => all.indexOf(engine) === index);
+  return { run: photoModelRunOf(view?.run), canStart: view?.canStart === true, engines: engines.length > 0 ? engines : ['FAST'] };
+}
+
+/** OC-17 (spec §9): the vendor has a choice only when the server offers more than one engine. */
+export const offersEngineChoice = (engines: readonly PhotoModelEngine[]): boolean => engines.length > 1;
+
+/**
+ * OC-17 B3: the engine a start asks for: `preferred` (the vendor's choice) when the server offers a choice that still lists
+ * it; otherwise none, so the start sends no body (the server's default, `engines[0]`), as a FAST-only vendor always does.
+ */
+export function startEngine(engines: readonly PhotoModelEngine[] | null | undefined, preferred: PhotoModelEngine | null | undefined): PhotoModelEngine | undefined {
+  if (!engines || !offersEngineChoice(engines) || !preferred) return undefined;
+  return engines.includes(preferred) ? preferred : undefined;
 }
 
 /** A photo set (the POST's 201 body, or `photoSet` of the GET); null for anything that is not one. */
@@ -288,10 +313,32 @@ export function startFailureOf(failure: Failure): Exclude<StartResult, { kind: '
   return { kind: 'failed', status, code };
 }
 
-/** "Build my model": `POST vendor/products/:id/photo-model` (typed client). The caller marks `startedAt` on `started`. */
-export async function startPhotoModel(productId: string): Promise<StartResult> {
+/** OC-21 (the API's `PHOTO_MODEL_HINT_MAX`): the vendor's material hint is one line of at most 200 characters. */
+export const PHOTO_MODEL_HINT_MAX = 200;
+/**
+ * OC-24: the material hint as the start sends it: control and invisible characters out, one line, trimmed, at most
+ * `PHOTO_MODEL_HINT_MAX` characters (code points, as the API counts); null when nothing is left (then no `hint` is sent).
+ */
+export function startHintOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return clean === '' ? null : [...clean].slice(0, PHOTO_MODEL_HINT_MAX).join('').trim();
+}
+
+/**
+ * "Build my model": `POST vendor/products/:id/photo-model` (typed client). The caller marks `startedAt` on `started`.
+ * OC-17 (spec §9): with `engine` the body carries `{engine}`; without engine and hint there is no body (the server's
+ * default, `engines[0]`), as before. OC-24: the capture's material hint is sent as `hint` (`startHintOf`) only when
+ * something is left of it. A refused engine (409 PHOTO_MODEL_ENGINE_UNAVAILABLE) reads as `failed` (the generic line).
+ */
+export async function startPhotoModel(productId: string, engine?: PhotoModelEngine, hint?: string | null): Promise<StartResult> {
   try {
-    const data = await unwrap<unknown>(client.POST('/api/v1/vendor/products/{productId}/photo-model', { params: { path: { productId } } }));
+    // The generated client predates OC-17's optional body (`requestBody?: never` in schema.d.ts, not regenerated since
+    // OC-12), so the one body it may carry is typed here; the API accepts no body or `{engine?, hint?}` and nothing else.
+    const init = { params: { path: { productId } } };
+    const line = startHintOf(hint);
+    const body = { ...(engine ? { engine } : {}), ...(line ? { hint: line } : {}) };
+    const data = await unwrap<unknown>(client.POST('/api/v1/vendor/products/{productId}/photo-model', engine || line ? { ...init, body } as typeof init : init));
     return { kind: 'started', state: photoModelStateOf(data) };
   } catch (error) { return startFailureOf(failureOf(error)); }
 }
@@ -301,11 +348,16 @@ export async function startPhotoModel(productId: string): Promise<StartResult> {
 /** §6.3: the web's pace while a run works, for at most 15 minutes; then the keep-going line and "Yenile". */
 export const PHOTO_MODEL_POLL_MS = 2_500;
 export const PHOTO_MODEL_POLL_LIMIT_MS = 15 * 60_000;
+/** OC-17 (spec §5.1 rev 3.1, §13 B3): a DETAILED run may take 9-28 minutes, so its poll goes on for up to 30 minutes. */
+export const PHOTO_MODEL_DETAILED_POLL_LIMIT_MS = 30 * 60_000;
+/** The poll's limit for the last good read: 30 minutes while it is a DETAILED run, else 15. */
+export const photoModelPollLimitMs = (state: PhotoModelState | null): number =>
+  (state?.run?.engine === 'DETAILED' ? PHOTO_MODEL_DETAILED_POLL_LIMIT_MS : PHOTO_MODEL_POLL_LIMIT_MS);
 
 export type PollEnd =
   /** The run left WORKING/WAITING_BUDGET, or there is none: `state` is the last read. */
   | { kind: 'stopped'; state: PhotoModelState }
-  /** 15 minutes passed while it still worked; `state` is the last good read, if any. */
+  /** 15 minutes (30 for a DETAILED run) passed while it still worked; `state` is the last good read, if any. */
   | { kind: 'timeout'; state: PhotoModelState | null }
   | { kind: 'closed'; code: string }
   /** A refusal that will not pass by itself (a 4xx other than 408/429). */
@@ -333,7 +385,8 @@ const transient = (status: number) => status === 0 || status === 408 || status =
 export const isPollingStatus = (state: PhotoModelState): boolean => !!state.run && PHOTO_MODEL_POLL_STATUSES.includes(state.run.status);
 
 /**
- * Reads the run at once and then every 2.5 s while it is WORKING or WAITING_BUDGET, giving each good read to `onState`.
+ * Reads the run at once and then every 2.5 s while it is WORKING or WAITING_BUDGET, giving each good read to `onState`,
+ * for up to `photoModelPollLimitMs` of the last good read (OC-17: 30 minutes for a DETAILED run).
  * A transient failure is skipped (the next read tries again). `cancel()` ends it (the screen loses focus or goes).
  */
 export function pollPhotoModel(productId: string, onState: (state: PhotoModelState) => void,
@@ -355,7 +408,7 @@ export function pollPhotoModel(productId: string, onState: (state: PhotoModelSta
         onState(result.value);
         if (!isPollingStatus(result.value)) return { kind: 'stopped', state: result.value };
       } else if (!transient(result.status)) return result;
-      if (now() - started >= PHOTO_MODEL_POLL_LIMIT_MS) return { kind: 'timeout', state: last };
+      if (now() - started >= photoModelPollLimitMs(last)) return { kind: 'timeout', state: last };
       await sleep(PHOTO_MODEL_POLL_MS, cancelled);
     }
   })();

@@ -1,16 +1,19 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { photoModelOperationId, type PhotoModelTask } from './call-limits';
+import {
+  PHOTO_MODEL_CHARGE, photoModelChargeKey, photoModelRoundCost, PhotoModelCreditsExhausted, type PhotoModelCharge,
+} from './charge';
 import { parseQuestions, sizeMismatchQuestion, type QuestionInput } from './correction';
 import {
-  budgetWaitOf, hasScoreKey, mayRetryUnderCap, mayStartRound, mayStep, mayWaitForVendor, PHOTO_MODEL_CODE_PATTERN, PHOTO_MODEL_UNBILLED_ROW_MICRO_USD,
-  PHOTO_MODEL_FIRST_STEP, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_WORKER_MAX_TRIES, underDailyRunCaps, workerFailureEndsVersion,
-  type PhotoModelCaps, type PhotoModelLayer, type PhotoModelProductUsage, type PhotoModelRoundKind, type PhotoModelRoundOrigin, type PhotoModelRunStatus,
-  type PhotoModelStep, type PhotoModelVersionStatus, type PhotoModelWorkerStep,
+  budgetWaitOf, hasScoreKey, mayAgentCall, mayRetryUnderCap, mayStartRound, mayStep, mayWaitForVendor, PHOTO_MODEL_CODE_PATTERN, PHOTO_MODEL_UNBILLED_ROW_MICRO_USD,
+  PHOTO_MODEL_FIRST_STEP, PHOTO_MODEL_ROUND_CALLS_MAX, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_WORKER_MAX_TRIES, underDailyRunCaps, workerFailureEndsVersion,
+  type PhotoModelCaps, type PhotoModelEngine, type PhotoModelLayer, type PhotoModelProductUsage, type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRoundOrigin,
+  type PhotoModelRunStatus, type PhotoModelStep, type PhotoModelVersionStatus, type PhotoModelWorkerStep,
 } from './run-state';
-import { isGlbKeyOf, parseRenders, PHOTO_MODEL_RUN_ID, type PhotoModelRender } from './storage-keys';
+import { isGlbKeyOf, parseRenders, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_MAX_BUILD, type PhotoModelRender } from './storage-keys';
 
 /** A Prisma client or a transaction of one: every method that the photo-set seam calls takes the caller's transaction. */
 export type PhotoModelDb = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>;
@@ -37,7 +40,7 @@ export const PHOTO_MODEL_RENDER_DEADLINE_SECONDS = 1500;
 
 /** A programming error of a caller (a step the state machine does not allow, JSON with a score key): thrown, never stored. */
 export class PhotoModelStoreError extends Error {
-  constructor(readonly code: 'STEP_NOT_ALLOWED' | 'SCORE_KEY' | 'CODE_INVALID' | 'INPUT_INVALID', detail: string) {
+  constructor(readonly code: 'STEP_NOT_ALLOWED' | 'SCORE_KEY' | 'CODE_INVALID' | 'INPUT_INVALID' | 'INVARIANT', detail: string) {
     super(`${code}: ${detail}`);
     this.name = 'PhotoModelStoreError';
   }
@@ -51,12 +54,16 @@ export interface ClaimedRun {
   evidenceId: string | null;
   scanAssetId: string | null;
   step: PhotoModelStep;
+  /** OC-17: the run's engine, as the row holds it. Every step and every count below is read with it. */
+  engine: PhotoModelEngine;
   /** Claims of this step since the last advance, this one included: 1 to 3. */
   attempts: number;
   leaseToken: string;
   round: { id: string; origin: PhotoModelRoundOrigin; layer: PhotoModelLayer | null; baseVersionId: string | null };
-  /** Every paid call the round has started (`mayCall`). */
+  /** Every paid call the round has started (`mayCall`). Always empty on a DETAILED round. */
   roundTasks: string[];
+  /** OC-17: the paid calls a DETAILED round has started (`noteAgentCall`), as the claim read it; 0 on FAST. */
+  roundCalls: number;
   work: Record<string, unknown> | null;
   scanMeasure: Record<string, unknown> | null;
   /** The worker job of this step, when the row was waiting for one: tries 1 or 2; 0 when it was not. */
@@ -65,6 +72,14 @@ export interface ClaimedRun {
   operationId: string;
   purgeDueAt: Date;
   createdAt: Date;
+  /** OC-21 B: the vendor's material hint given at the start (at most 200 characters); null without one. A hand-built row may leave it out. */
+  materialHint?: string | null;
+  /**
+   * OC-17 (spec §5.4): the moment of this claim on the DATABASE's clock (`now()` of the claim's statement, cut to the
+   * millisecond). The DETAILED runner stores the PREPARE claim's as `work.roundStartedAt`, so that the round's ledger sum
+   * (`roundSpend`: `ai_calls.created_at >= roundStartedAt`) compares the database's clock with itself, never the API's.
+   */
+  claimedAt: Date;
 }
 
 /** A run as the projections read it. Never holds `work` (drafts and build reports stay inside the runner). */
@@ -76,6 +91,10 @@ export interface PhotoModelRunRow {
   scanAssetId: string | null;
   status: PhotoModelRunStatus;
   step: PhotoModelStep;
+  /** OC-17: the run's engine. The store always sets it; a row built by hand without it reads FAST. */
+  engine?: PhotoModelEngine;
+  /** OC-21 B: the vendor's material hint given at the start; null without one (a row built by hand may leave it out). */
+  materialHint?: string | null;
   failureCode: string | null;
   roundOrigin: PhotoModelRoundOrigin | null;
   roundLayer: PhotoModelLayer | null;
@@ -98,6 +117,8 @@ export interface PhotoModelVersionRow {
   parentVersionId: string | null;
   origin: PhotoModelRoundOrigin;
   layer: PhotoModelLayer | null;
+  /** OC-17: the engine that made the version. The store always sets it; a row built by hand without it reads FAST. */
+  engine?: PhotoModelEngine;
   status: PhotoModelVersionStatus;
   failureCode: string | null;
   checks: unknown;
@@ -118,10 +139,17 @@ export interface PhotoModelVersionRow {
    * ran as a parts correction (`frame.ranAs`), else null. The record itself never leaves the runner.
    */
   frameRanAs?: 'PARTS' | null;
+  /**
+   * OC-17 part A5 review (3): a DETAILED revision ended by a forced finish (no "changed" list) with more than one part that
+   * differs from its base (`build_report.revision.unnamedDrift`). Admin only; never in a vendor projection.
+   */
+  unnamedDrift?: true;
 }
 
 /** A whole version, for the runner only (the next round's base). */
 export interface PhotoModelVersionFull extends PhotoModelVersionRow {
+  /** OC-17: the forma script of a DETAILED version; null for FAST. */
+  script: string | null;
   draft: unknown;
   frame: unknown;
   buildReport: unknown;
@@ -141,7 +169,47 @@ export interface NewVersion {
   questions?: unknown[];
   /** D1: how long the render job gets before it is sent once more. */
   renderDeadlineSeconds: number;
+  /**
+   * OC-17: the forma script the version's GLB was made from: required for a DETAILED run (at most 256 KiB as UTF-8, the
+   * column's CHECK) and refused for a FAST one. The version's engine is the run's, read from the row.
+   */
+  script?: string | null;
 }
+
+/**
+ * OC-17 (spec §3, §5.6b): what `waitForWorker` is told about a build: its number in the round (1 to 64) and the round's
+ * working state to store with the wait. The store adds `lastBuild = { build, waitMs, tries }` to that state itself.
+ */
+export interface SculptWait {
+  build: number;
+  work: Record<string, unknown>;
+  /** The transcript the wait was decided from (`WorkGuard`): the wait starts only while the row still holds it. */
+  expect?: WorkGuard;
+}
+
+/**
+ * OC-17 (spec §5.3, "Commit"): the compare-and-set of a DETAILED round's transcript. A write that carries it changes the
+ * row only while `work.seq` and `work.transcriptSha` are still the ones the writer read (and, with `check`, the reviewer
+ * conversation's own two under `work.check`; `check: null` means "no reviewer conversation is under way"). The review
+ * bucket has no conditional put, so this, with the lease guard, is what makes a transcript seq write-once: of two claims
+ * that wrote an object for the same seq, one commits and the other changes nothing (its object is an orphan nobody reads).
+ */
+export interface WorkGuard {
+  seq: number;
+  transcriptSha: string | null;
+  check?: { seq: number; transcriptSha: string | null } | null;
+}
+
+const workGuard = (expect: WorkGuard | undefined): Prisma.Sql => {
+  if (!expect) return Prisma.empty;
+  const main = Prisma.sql` AND (work ->> 'seq') IS NOT DISTINCT FROM ${String(expect.seq)}::text AND (work ->> 'transcriptSha') IS NOT DISTINCT FROM ${expect.transcriptSha}::text`;
+  if (expect.check === undefined) return main;
+  return Prisma.sql`${main} AND (work #>> '{check,seq}') IS NOT DISTINCT FROM ${expect.check === null ? null : String(expect.check.seq)}::text
+    AND (work #>> '{check,transcriptSha}') IS NOT DISTINCT FROM ${expect.check === null ? null : expect.check.transcriptSha}::text`;
+};
+
+/** OC-17: the largest forma script a version stores, in bytes of UTF-8 (the CHECK of `photo_model_versions.script`). */
+export const PHOTO_MODEL_SCRIPT_MAX_BYTES = 262_144;
 
 export type EnrolRunOutcome =
   | { kind: 'INSERTED'; id: string }
@@ -156,11 +224,13 @@ export type EnrolRunOutcome =
   /** The product is not this vendor's, or is deleted. */
   | { kind: 'NO_PRODUCT' }
   /** The scan named is not an asset of this product. */
-  | { kind: 'SCAN_INVALID' };
+  | { kind: 'SCAN_INVALID' }
+  /** OC-17 B4: the first round could not be paid (only from enrol's own transaction; nothing was written). */
+  | { kind: 'CREDITS_EXHAUSTED'; credits: number };
 
 interface RunDbRow {
   id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null;
-  status: PhotoModelRunStatus; step: PhotoModelStep; failure_code: string | null; round_origin: PhotoModelRoundOrigin | null;
+  status: PhotoModelRunStatus; step: PhotoModelStep; engine?: string | null; material_hint?: string | null; failure_code: string | null; round_origin: PhotoModelRoundOrigin | null;
   round_layer: PhotoModelLayer | null; round_id: string | null; rounds_used: number; resume_at: Date | null; purge_due_at: Date; purged_at: Date | null;
   created_at: Date; finished_at: Date | null;
 }
@@ -168,27 +238,31 @@ interface VersionDbRow {
   id: string; run_id: string; n: number; round_id: string; parent_version_id: string | null; origin: PhotoModelRoundOrigin; layer: PhotoModelLayer | null;
   status: PhotoModelVersionStatus; failure_code: string | null; checks: unknown; frame_count: number; glb_key: string | null; renders: unknown;
   asset_id: string | null; accepted_at: Date | null; accepted_by_id: string | null; acceptance: unknown; created_at: Date; rendered_at: Date | null; files_purged: boolean;
-  frame_ran_as: string | null;
+  frame_ran_as: string | null; engine?: string | null; unnamed_drift?: string | null;
 }
-interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown }
+interface VersionFullDbRow extends VersionDbRow { draft: unknown; frame: unknown; build_report: unknown; frame_shas: unknown; validation: unknown; script?: string | null }
 
-const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r.scan_asset_id, r.status, r.step, r.failure_code, r.round_origin, r.round_layer,
+const RUN_COLUMNS = Prisma.sql`r.id, r.product_id, r.vendor_id, r.evidence_id, r.scan_asset_id, r.status, r.step, r.engine, r.material_hint, r.failure_code, r.round_origin, r.round_layer,
   r.round_id, r.rounds_used, r.resume_at, r.purge_due_at, r.purged_at, r.created_at, r.finished_at`;
 /** No draft, frame or build report: they never leave the runner (D10). Expects `photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id`. */
 const VERSION_COLUMNS = Prisma.sql`v.id, v.run_id, v.n, v.round_id, v.parent_version_id, v.origin, v.layer, v.status, v.failure_code, v.checks,
   jsonb_array_length(v.frame_shas) AS frame_count, v.glb_key, v.renders, v.asset_id, v.accepted_at, v.accepted_by_id, v.acceptance, v.created_at, v.rendered_at,
-  (r.purged_at IS NOT NULL) AS files_purged, (v.frame ->> 'ranAs') AS frame_ran_as`;
+  (r.purged_at IS NOT NULL) AS files_purged, (v.frame ->> 'ranAs') AS frame_ran_as, v.engine,
+  (v.build_report -> 'revision' ->> 'unnamedDrift') AS unnamed_drift`;
+/** OC-17: the engine of a row; anything but DETAILED (a row read without the column, a fake) is FAST. */
+const engineOf = (value: unknown): PhotoModelEngine => (value === 'DETAILED' ? 'DETAILED' : 'FAST');
 
 const runOf = (row: RunDbRow): PhotoModelRunRow => ({
   id: row.id, productId: row.product_id, vendorId: row.vendor_id, evidenceId: row.evidence_id, scanAssetId: row.scan_asset_id, status: row.status,
-  step: row.step, failureCode: row.failure_code, roundOrigin: row.round_origin, roundLayer: row.round_layer, roundId: row.round_id ?? null, roundsUsed: row.rounds_used,
+  step: row.step, engine: engineOf(row.engine), materialHint: row.material_hint ?? null, failureCode: row.failure_code, roundOrigin: row.round_origin, roundLayer: row.round_layer, roundId: row.round_id ?? null, roundsUsed: row.rounds_used,
   resumeAt: row.resume_at, purgeDueAt: row.purge_due_at, purgedAt: row.purged_at, createdAt: row.created_at, finishedAt: row.finished_at,
 });
 const versionOf = (row: VersionDbRow): PhotoModelVersionRow => ({
   id: row.id, runId: row.run_id, n: row.n, roundId: row.round_id, parentVersionId: row.parent_version_id, origin: row.origin, layer: row.layer,
   status: row.status, failureCode: row.failure_code, checks: row.checks, frameCount: row.frame_count, glbKey: row.glb_key, renders: row.renders,
   assetId: row.asset_id, acceptedAt: row.accepted_at, acceptedById: row.accepted_by_id ?? null, acceptance: row.acceptance, createdAt: row.created_at, renderedAt: row.rendered_at,
-  filesPurged: row.files_purged === true, frameRanAs: row.frame_ran_as === 'PARTS' ? 'PARTS' : null,
+  filesPurged: row.files_purged === true, frameRanAs: row.frame_ran_as === 'PARTS' ? 'PARTS' : null, engine: engineOf(row.engine),
+  ...(row.unnamed_drift === 'true' ? { unnamedDrift: true as const } : {}),
 });
 
 /** The start of the current UTC day and of the next UTC month, as timestamptz (rows' times are written with `now()`). */
@@ -219,7 +293,7 @@ export const ASSET_ON_ITS_WAY = Prisma.sql`('PENDING', 'CONVERTING', 'VALIDATING
 /** Column lists that leave a row consistent with its CHECKs when it stops being RUNNING, working or waiting. */
 const CLEAR_LEASE = Prisma.sql`lease_until = NULL, lease_token = NULL`;
 const CLEAR_WORKER = Prisma.sql`worker_deadline_at = NULL, worker_tries = 0, worker_result_at = NULL, worker_failure_code = NULL`;
-const CLEAR_ROUND = Prisma.sql`round_id = NULL, round_origin = NULL, round_layer = NULL, round_base_version_id = NULL, round_tasks = '[]'::jsonb, work = NULL`;
+const CLEAR_ROUND = Prisma.sql`round_id = NULL, round_origin = NULL, round_layer = NULL, round_base_version_id = NULL, round_tasks = '[]'::jsonb, round_calls = 0, work = NULL`;
 const CLEAR_WAITS = Prisma.sql`attempts = 0, next_attempt_at = NULL, resume_at = NULL`;
 /** A wait's deadline in whole milliseconds, as the row holds it: what the wait's nonce is made of (`waitNonce`). */
 const WAIT_MS = Prisma.sql`(EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint AS wait_ms`;
@@ -228,6 +302,16 @@ const WAIT_MS = Prisma.sql`(EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigi
  * `PHOTO_MODEL_WAIT_NONCE` of `@keyif/jobs/photo-model`). It goes into the scan job's payload and id.
  */
 export const waitNonce = (waitMs: bigint | number | string): string => BigInt(waitMs).toString(36);
+/**
+ * OC-17 (spec §5.6b): the wait's deadline in whole milliseconds, back from its nonce: the `waitMs` of a sculpt job's
+ * payload (`photoModelSculptJobSchema` wants `wait === waitMs.toString(36)`), which the worker's writes match against
+ * `worker_deadline_at`. Null for a text that is not a nonce.
+ */
+export function waitMsOf(wait: string): number | null {
+  if (!/^[0-9a-z]{1,16}$/.test(wait)) return null;
+  const ms = parseInt(wait, 36);
+  return Number.isSafeInteger(ms) && ms > 0 && ms.toString(36) === wait ? ms : null;
+}
 
 /**
  * Spec D8: a live run's files are due for deletion, so the run is to be ended (`endDueRuns`). Expects `photo_model_runs r LEFT JOIN products p ON p.id = r.product_id LEFT
@@ -255,6 +339,9 @@ const seconds = (value: number): number => {
 const tasksOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((task): task is string => typeof task === 'string') : []);
 const plain = (value: unknown): Record<string, unknown> | null => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
+/** OC-17: the round as `mayStep` reads it: with the run's engine, so neither engine can take a step of the other. */
+const roundOf = (run: Pick<ClaimedRun, 'round' | 'engine'>): PhotoModelRound => ({ origin: run.round.origin, layer: run.round.layer, engine: run.engine });
+
 /** The lease guard of every write after a claim: this runner still holds the row. */
 const held = (run: Pick<ClaimedRun, 'id' | 'leaseToken'>): Prisma.Sql => Prisma.sql`id = ${run.id} AND lease_token = ${run.leaseToken} AND status = 'RUNNING' AND lease_until > now()`;
 
@@ -269,7 +356,15 @@ const held = (run: Pick<ClaimedRun, 'id' | 'leaseToken'>): Prisma.Sql => Prisma.
  */
 @Injectable()
 export class PhotoModelRunStore {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /**
+     * OC-17 B4: the credits port (spec §4), required: a module that provides the store without binding
+     * `PHOTO_MODEL_CHARGE` fails at boot (Nest cannot resolve it), so nothing runs uncharged by accident. `NoCharge` on
+     * this branch (`PhotoModelModule`); tests pass one explicitly.
+     */
+    @Inject(PHOTO_MODEL_CHARGE) readonly charge: PhotoModelCharge,
+  ) {}
 
   private inTransaction<T>(db: PhotoModelDb | undefined, work: (tx: PhotoModelDb) => Promise<T>): Promise<T> {
     return db ? work(db) : this.prisma.$transaction((tx) => work(tx));
@@ -329,43 +424,70 @@ export class PhotoModelRunStore {
    *  5. the scan, when one is named, must be an asset of this product (SCAN_INVALID);
    *  6. the insert, only for the product's live PRODUCT_PHOTOS set, with that set's expiry as the run's purge date. The
    *     partial unique index refuses a second live run of the product (CONFLICT).
+   *  7. OC-17 B4: the first round is charged (`photoModelRoundCost`: FAST 10, DETAILED 20) under the key
+   *     `pm-<runId>-<roundId>`, after the insert, so a refused start is never charged. EXHAUSTED rolls the transaction back:
+   *     in the caller's transaction `PhotoModelCreditsExhausted` is thrown (the caller maps it to 403
+   *     VENDOR_SCAN_CREDITS_EXHAUSTED); in its own, the outcome is CREDITS_EXHAUSTED with nothing written.
    * Whether the switch is on, the consent version, the slots and the size are the caller's to check (part 7).
    */
-  enrol(
-    input: { productId: string; vendorId: string; evidenceId: string; startedById: string; scanAssetId: string | null; promptVersion: string; caps: PhotoModelCaps },
+  async enrol(
+    input: {
+      productId: string; vendorId: string; evidenceId: string; startedById: string; scanAssetId: string | null; promptVersion: string; caps: PhotoModelCaps;
+      /** OC-17: the run's engine; left out, FAST. The spend cap holds back the engine's own reserve (`mayStartRound`). */
+      engine?: PhotoModelEngine;
+      /** OC-21 B: the vendor's material hint (`parseStartPhotoModelBody`: at most 200 characters); left out, none. */
+      materialHint?: string | null;
+    },
     db?: PhotoModelDb,
   ): Promise<EnrolRunOutcome> {
-    return this.inTransaction(db, async (tx) => {
-      const product = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM products WHERE id = ${input.productId} AND vendor_id = ${input.vendorId} AND deleted_at IS NULL FOR UPDATE`;
-      if (product.length === 0) return { kind: 'NO_PRODUCT' } as const;
-      await tx.$executeRaw(ENROL_LOCK);
-      await endDueRuns(tx, Prisma.sql`r.product_id = ${input.productId}`, null);
-      const [today] = await tx.$queryRaw<{ vendor: number; product: number }[]>`
-        SELECT count(*)::int AS vendor, count(*) FILTER (WHERE product_id = ${input.productId})::int AS product
-        FROM photo_model_runs WHERE vendor_id = ${input.vendorId} AND created_at >= ${UTC_DAY_START}`;
-      if (!underDailyRunCaps({ vendor: today?.vendor ?? 0, product: today?.product ?? 0 })) return { kind: 'DAY_CAPPED' } as const;
-      if (!mayStartRound('FIRST', await this.productUsage(input.productId, tx), input.caps).ok) return { kind: 'PRODUCT_CAPPED' } as const;
-      if (input.scanAssetId !== null) {
-        const scan = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM assets_3d WHERE id = ${input.scanAssetId} AND product_id = ${input.productId}`;
-        if (scan.length === 0) return { kind: 'SCAN_INVALID' } as const;
-      }
+    const engine: PhotoModelEngine = input.engine ?? 'FAST';
+    const cost = photoModelRoundCost({ origin: 'FIRST', engine });
+    try {
+      return await this.inTransaction(db, (tx) => this.enrolIn(tx, input, engine, cost));
+    } catch (error) {
+      if (db === undefined && error instanceof PhotoModelCreditsExhausted) return { kind: 'CREDITS_EXHAUSTED', credits: error.credits };
+      throw error;
+    }
+  }
 
-      const id = randomUUID();
-      const inserted = await tx.$queryRaw<{ id: string }[]>`
-        INSERT INTO photo_model_runs (id, product_id, vendor_id, evidence_id, started_by_id, scan_asset_id, status, step, prompt_version, operation_id,
-          round_id, round_origin, purge_due_at, created_at)
-        SELECT ${id}, e.product_id, e.vendor_id, e.id, ${input.startedById}, ${input.scanAssetId}, 'PENDING', ${PHOTO_MODEL_FIRST_STEP}, ${input.promptVersion},
-          ${photoModelOperationId(id)}, ${randomUUID()}, 'FIRST', e.expires_at, now()
-        FROM capture_evidence e
-        WHERE e.id = ${input.evidenceId} AND e.product_id = ${input.productId} AND e.vendor_id = ${input.vendorId} AND e.purpose = 'PRODUCT_PHOTOS'
-          AND e.purged_at IS NULL AND e.expires_at > now()
-        ON CONFLICT DO NOTHING
-        RETURNING id`;
-      if (inserted.length === 1) return { kind: 'INSERTED', id } as const;
-      const live = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM photo_model_runs WHERE product_id = ${input.productId} AND status IN ${LIVE_RUN} LIMIT 1`;
-      return live.length > 0 ? ({ kind: 'CONFLICT' } as const) : ({ kind: 'NO_SET' } as const);
-    });
+  private async enrolIn(
+    tx: PhotoModelDb, input: Parameters<PhotoModelRunStore['enrol']>[0], engine: PhotoModelEngine, cost: ReturnType<typeof photoModelRoundCost>,
+  ): Promise<EnrolRunOutcome> {
+    const product = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM products WHERE id = ${input.productId} AND vendor_id = ${input.vendorId} AND deleted_at IS NULL FOR UPDATE`;
+    if (product.length === 0) return { kind: 'NO_PRODUCT' } as const;
+    await tx.$executeRaw(ENROL_LOCK);
+    await endDueRuns(tx, Prisma.sql`r.product_id = ${input.productId}`, null, this.charge);
+    const [today] = await tx.$queryRaw<{ vendor: number; product: number }[]>`
+      SELECT count(*)::int AS vendor, count(*) FILTER (WHERE product_id = ${input.productId})::int AS product
+      FROM photo_model_runs WHERE vendor_id = ${input.vendorId} AND created_at >= ${UTC_DAY_START}`;
+    if (!underDailyRunCaps({ vendor: today?.vendor ?? 0, product: today?.product ?? 0 })) return { kind: 'DAY_CAPPED' } as const;
+    if (!mayStartRound('FIRST', await this.productUsage(input.productId, tx), input.caps, engine).ok) return { kind: 'PRODUCT_CAPPED' } as const;
+    if (input.scanAssetId !== null) {
+      const scan = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM assets_3d WHERE id = ${input.scanAssetId} AND product_id = ${input.productId}`;
+      if (scan.length === 0) return { kind: 'SCAN_INVALID' } as const;
+    }
+
+    const id = randomUUID();
+    const roundId = randomUUID();
+    const inserted = await tx.$queryRaw<{ id: string }[]>`
+      INSERT INTO photo_model_runs (id, product_id, vendor_id, evidence_id, started_by_id, scan_asset_id, status, step, engine, prompt_version, operation_id,
+        round_id, round_origin, purge_due_at, created_at, material_hint)
+      SELECT ${id}, e.product_id, e.vendor_id, e.id, ${input.startedById}, ${input.scanAssetId}, 'PENDING', ${PHOTO_MODEL_FIRST_STEP}, ${engine}, ${input.promptVersion},
+        ${photoModelOperationId(id)}, ${roundId}, 'FIRST', e.expires_at, now(), ${input.materialHint ?? null}
+      FROM capture_evidence e
+      WHERE e.id = ${input.evidenceId} AND e.product_id = ${input.productId} AND e.vendor_id = ${input.vendorId} AND e.purpose = 'PRODUCT_PHOTOS'
+        AND e.purged_at IS NULL AND e.expires_at > now()
+      ON CONFLICT DO NOTHING
+      RETURNING id`;
+    if (inserted.length === 1) {
+      if (cost && (await this.charge.charge(input.vendorId, { ...cost, operationKey: photoModelChargeKey(id, roundId) }, tx)) !== 'OK') {
+        throw new PhotoModelCreditsExhausted(cost.credits);
+      }
+      return { kind: 'INSERTED', id } as const;
+    }
+    const live = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM photo_model_runs WHERE product_id = ${input.productId} AND status IN ${LIVE_RUN} LIMIT 1`;
+    return live.length > 0 ? ({ kind: 'CONFLICT' } as const) : ({ kind: 'NO_SET' } as const);
   }
 
   // -------------------------------------------------------------------------------------------------------------- claim
@@ -382,14 +504,17 @@ export class PhotoModelRunStore {
    * The locking SELECT is a MATERIALIZED CTE, so it runs exactly once: as `id IN (SELECT … LIMIT 1 FOR UPDATE SKIP LOCKED)`
    * the planner may run it once per outer row, and each run can lock another row that the statement then never updates —
    * concurrent claims find every due row locked and take nothing (seen as one of six taken in the db-check).
+   * OC-17 (spec §5.1, fairness): `exclude` names rows this run of the runner has already given back (a DETAILED yield); they
+   * are not taken again in the same run, so a younger row is reached. Empty, the statement is the one it always was.
    */
-  async claim(): Promise<ClaimedRun | null> {
+  async claim(exclude: readonly string[] = []): Promise<ClaimedRun | null> {
     const token = randomUUID();
+    const notExcluded = exclude.length > 0 ? Prisma.sql`AND id <> ALL(${[...exclude]}::text[])` : Prisma.empty;
     const [row] = await this.prisma.$queryRaw<{
       id: string; product_id: string | null; vendor_id: string | null; evidence_id: string | null; scan_asset_id: string | null; step: PhotoModelStep;
-      attempts: number; round_id: string; round_origin: PhotoModelRoundOrigin; round_layer: PhotoModelLayer | null; round_base_version_id: string | null;
+      engine?: string | null; round_calls?: number | null; attempts: number; round_id: string; round_origin: PhotoModelRoundOrigin; round_layer: PhotoModelLayer | null; round_base_version_id: string | null;
       round_tasks: unknown; work: unknown; scan_measure: unknown; worker_tries: number; worker_done: boolean; worker_failure_code: string | null;
-      deadline_passed: boolean | null; prompt_version: string; operation_id: string; purge_due_at: Date; created_at: Date;
+      deadline_passed: boolean | null; prompt_version: string; operation_id: string; purge_due_at: Date; created_at: Date; claimed_at?: Date | null; material_hint?: string | null;
     }[]>`
       WITH due AS MATERIALIZED (
         SELECT id FROM photo_model_runs
@@ -398,6 +523,7 @@ export class PhotoModelRunStore {
           OR (status = 'RUNNING' AND lease_until < now())
           OR (status = 'WAITING_WORKER' AND (worker_result_at IS NOT NULL OR worker_deadline_at <= now()))
           OR (status = 'WAITING_BUDGET' AND resume_at <= now()))
+          ${notExcluded}
         ORDER BY created_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)
@@ -405,17 +531,18 @@ export class PhotoModelRunStore {
         next_attempt_at = NULL, resume_at = NULL
       FROM due
       WHERE r.id = due.id AND (r.lease_until IS NULL OR r.lease_until < now())
-      RETURNING r.id, product_id, vendor_id, evidence_id, scan_asset_id, step, attempts, round_id, round_origin, round_layer, round_base_version_id,
+      RETURNING r.id, product_id, vendor_id, evidence_id, scan_asset_id, step, engine, round_calls, attempts, round_id, round_origin, round_layer, round_base_version_id,
         round_tasks, work, scan_measure, worker_tries, (worker_result_at IS NOT NULL) AS worker_done, worker_failure_code,
-        (worker_deadline_at <= now()) AS deadline_passed, prompt_version, operation_id, purge_due_at, created_at`;
+        (worker_deadline_at <= now()) AS deadline_passed, prompt_version, operation_id, purge_due_at, created_at, ${NOW_MS} AS claimed_at, material_hint`;
     if (!row) return null;
     return {
       id: row.id, productId: row.product_id, vendorId: row.vendor_id, evidenceId: row.evidence_id, scanAssetId: row.scan_asset_id, step: row.step,
-      attempts: row.attempts, leaseToken: token,
+      engine: engineOf(row.engine), attempts: row.attempts, leaseToken: token, roundCalls: Number(row.round_calls ?? 0),
       round: { id: row.round_id, origin: row.round_origin, layer: row.round_layer, baseVersionId: row.round_base_version_id },
       roundTasks: tasksOf(row.round_tasks), work: plain(row.work), scanMeasure: plain(row.scan_measure),
       worker: { tries: row.worker_tries, done: row.worker_done === true, failureCode: row.worker_failure_code, deadlinePassed: row.deadline_passed === true },
       promptVersion: row.prompt_version, operationId: row.operation_id, purgeDueAt: row.purge_due_at, createdAt: row.created_at,
+      claimedAt: row.claimed_at instanceof Date ? row.claimed_at : new Date(), materialHint: row.material_hint ?? null,
     };
   }
 
@@ -434,15 +561,17 @@ export class PhotoModelRunStore {
    * still be at the claimed step (the SQL says so too); the claim's step count starts again and what a worker job left on
    * the row is cleared. READY is not a step to advance to (`finishRound`), nor are the worker steps and the size question
    * (`waitForWorker`, `recordVersion`, `waitForVendor`). False when the lease was lost.
+   * OC-17: the step is read with the run's engine. AGENT -> AGENT is an advance (a turn of zooms only); AGENT_BUILD is a
+   * worker step, reached through `waitForWorker`.
    */
-  async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null): Promise<boolean> {
-    if (to === 'READY' || to === 'RENDER' || to === 'SIZE_QUESTION' || to === 'SCAN_MEASURE' || !mayStep(run.round, run.step, to)) {
-      throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${to} for a ${run.round.origin} round`);
+  async advance(run: ClaimedRun, to: PhotoModelStep, work?: Record<string, unknown> | null, expect?: WorkGuard): Promise<boolean> {
+    if (to === 'READY' || to === 'RENDER' || to === 'SIZE_QUESTION' || to === 'SCAN_MEASURE' || to === 'AGENT_BUILD' || !mayStep(roundOf(run), run.step, to)) {
+      throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${to} for a ${run.round.origin} round of a ${run.engine} run`);
     }
     const workSql = work === undefined ? Prisma.empty : Prisma.sql`, work = ${work === null ? null : json(work, 'work')}::jsonb`;
     const count = await this.prisma.$executeRaw`
       UPDATE photo_model_runs SET step = ${to}, attempts = 0, lease_until = now() + interval '480 seconds', ${CLEAR_WORKER}${workSql}
-      WHERE ${held(run)} AND step = ${run.step}`;
+      WHERE ${held(run)} AND step = ${run.step}${workGuard(expect)}`;
     return count === 1;
   }
 
@@ -450,11 +579,12 @@ export class PhotoModelRunStore {
    * Keeps the round's working state without changing the step (a paid answer is stored before the next thing can fail).
    * `freshAttempts` (review of part 8, minor 1): the step's claims start again, as an advance does: a paid answer kept is
    * progress, so a later fault of the step does not inherit the claims spent before it.
+   * OC-17: `expect` makes the write a compare-and-set on the transcript the caller read (`WorkGuard`).
    */
-  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean } = {}): Promise<boolean> {
+  async saveWork(run: ClaimedRun, work: Record<string, unknown>, options: { freshAttempts?: boolean; expect?: WorkGuard } = {}): Promise<boolean> {
     const attempts = options.freshAttempts ? Prisma.sql`, attempts = 0` : Prisma.empty;
     const count = await this.prisma.$executeRaw`
-      UPDATE photo_model_runs SET work = ${json(work, 'work')}::jsonb, lease_until = now() + interval '480 seconds'${attempts} WHERE ${held(run)}`;
+      UPDATE photo_model_runs SET work = ${json(work, 'work')}::jsonb, lease_until = now() + interval '480 seconds'${attempts} WHERE ${held(run)}${workGuard(options.expect)}`;
     return count === 1;
   }
 
@@ -471,19 +601,21 @@ export class PhotoModelRunStore {
    *    caller cannot give a round another kind's tasks or bound.
    * NOTED returns the row's list after the write. REFUSED: the lease was lost or the bound was reached; the call must not
    * be sent either way.
+   * OC-17: a DETAILED run is always REFUSED, here and in the statement (`engine = 'FAST'`): its calls are counted by
+   * `noteAgentCall`, and `round_tasks` stays empty on it.
    */
   async noteCall(
     run: ClaimedRun, kind: PhotoModelRoundKind, task: PhotoModelTask, options: { retry?: boolean; caps?: PhotoModelCaps } = {},
   ): Promise<{ kind: 'NOTED'; started: string[] } | { kind: 'REFUSED' } | { kind: 'PRODUCT_CAPPED' }> {
     const tasks: readonly string[] = PHOTO_MODEL_ROUND_TASKS[kind];
-    if (!tasks.includes(task)) return { kind: 'REFUSED' };
+    if (!tasks.includes(task) || run.engine !== 'FAST') return { kind: 'REFUSED' };
     if (options.retry) {
       if (!options.caps || run.productId === null) throw new PhotoModelStoreError('INPUT_INVALID', 'a retry needs the caps and a run that has its product');
       if (!mayRetryUnderCap(await this.productUsage(run.productId), options.caps)) return { kind: 'PRODUCT_CAPPED' };
     }
     const rows = await this.prisma.$queryRaw<{ round_tasks: unknown }[]>`
       UPDATE photo_model_runs SET round_tasks = round_tasks || to_jsonb(${task}::text), lease_until = now() + interval '480 seconds'
-      WHERE ${held(run)}
+      WHERE ${held(run)} AND engine = 'FAST'
         AND (CASE WHEN round_origin = 'FIRST' THEN 'FIRST' WHEN round_origin = 'CORRECTION' AND round_layer = 'FRAME' AND step = 'FRAME' THEN 'FRAME' ELSE 'REVISE' END) = ${kind}
         AND jsonb_array_length(round_tasks) < ${tasks.length * PHOTO_MODEL_TASK_MAX_STARTS}::int
         AND (SELECT count(*) FROM jsonb_array_elements_text(round_tasks) AS started(task) WHERE started.task = ${task}) = ${options.retry ? 1 : 0}::int
@@ -505,6 +637,51 @@ export class PhotoModelRunStore {
     return rows[0] ? tasksOf(rows[0].round_tasks) : null;
   }
 
+  /**
+   * OC-17 (spec §5.4): what the round under way has booked in the ledger: the sum of the run's `ai_calls` rows
+   * (`operation_id = pm-<runId>`) created at or after `since`, the moment the round's PREPARE stored as
+   * `work.roundStartedAt` (the PREPARE claim's `claimedAt`: the database's own clock, as the rows' `created_at` is). A run has one round at a time, so this is the round's spend exactly; a call whose answer was
+   * lost is in it at its worst case, and a row without a cost adds nothing (as `productUsage`).
+   */
+  async roundSpend(run: Pick<ClaimedRun, 'operationId'>, since: Date, db: PhotoModelDb = this.prisma): Promise<bigint> {
+    if (!(since instanceof Date) || Number.isNaN(since.getTime())) throw new PhotoModelStoreError('INPUT_INVALID', 'the round\'s start is a date');
+    const [row] = await db.$queryRaw<{ spent: string }[]>`
+      SELECT COALESCE(sum(${LEDGER_COST}), 0)::bigint::text AS spent FROM ai_calls a WHERE a.operation_id = ${run.operationId} AND a.created_at >= ${since}::timestamptz`;
+    return BigInt(row?.spent ?? '0');
+  }
+
+  /**
+   * OC-17 (spec §3, §5.4): records that a DETAILED round starts a paid call (the classifier, one call of the agent or of
+   * the reviewer; a transient retry is one more), BEFORE it is sent, and renews the lease: a call that dies with its
+   * process is still counted. The budgets are looked at first, and the count is written only when both hold, in this order:
+   *  1. the round's budget: what the round has booked in the ledger since `roundStartedAt` (`roundSpend`) must be UNDER
+   *     `roundBudgetMicroUsd` (the tier's): ROUND_BUDGET;
+   *  2. the product's cap: its booked spend over all of its runs must be under the cap (`mayRetryUnderCap`): PRODUCT_CAPPED;
+   *  3. the count, on the row: `round_calls + 1` only while the run is held, DETAILED, at CLASSIFY, AGENT or AGENT_CHECK,
+   *     and under `cap` (the tier's; never above the backstop of 64, `PHOTO_MODEL_ROUND_CALLS_MAX`): else REFUSED.
+   * Both budgets compare spend so far, not spend plus a worst case, so a round or a product can end at most one call
+   * over (spec §5.4). The caller runs `setStillHolds` before this, and sends nothing unless the answer is NOTED.
+   * Nothing gives a count back: a call the client refused before sending (a budget, a busy lease) stays counted, and the
+   * tier's cap has the room for it.
+   */
+  async noteAgentCall(
+    run: ClaimedRun, input: { cap: number; roundBudgetMicroUsd: bigint; roundStartedAt: Date; caps: PhotoModelCaps },
+  ): Promise<{ kind: 'NOTED'; calls: number } | { kind: 'REFUSED' } | { kind: 'ROUND_BUDGET' } | { kind: 'PRODUCT_CAPPED' }> {
+    if (!Number.isInteger(input.cap) || input.cap < 1 || input.cap > PHOTO_MODEL_ROUND_CALLS_MAX) {
+      throw new PhotoModelStoreError('INPUT_INVALID', `a round's call cap is 1 to ${PHOTO_MODEL_ROUND_CALLS_MAX}`);
+    }
+    if (typeof input.roundBudgetMicroUsd !== 'bigint' || input.roundBudgetMicroUsd <= 0n) throw new PhotoModelStoreError('INPUT_INVALID', 'a round\'s budget is above zero');
+    if (run.productId === null) throw new PhotoModelStoreError('INPUT_INVALID', 'a paid call needs a run that has its product');
+    if (run.engine !== 'DETAILED' || !mayAgentCall(run.roundCalls, input.cap)) return { kind: 'REFUSED' };
+    if ((await this.roundSpend(run, input.roundStartedAt)) >= input.roundBudgetMicroUsd) return { kind: 'ROUND_BUDGET' };
+    if (!mayRetryUnderCap(await this.productUsage(run.productId), input.caps)) return { kind: 'PRODUCT_CAPPED' };
+    const rows = await this.prisma.$queryRaw<{ round_calls: number }[]>`
+      UPDATE photo_model_runs SET round_calls = round_calls + 1, lease_until = now() + interval '480 seconds'
+      WHERE ${held(run)} AND engine = 'DETAILED' AND step IN ('CLASSIFY', 'AGENT', 'AGENT_CHECK') AND round_calls < ${input.cap}::int
+      RETURNING round_calls`;
+    return rows[0] ? { kind: 'NOTED', calls: Number(rows[0].round_calls) } : { kind: 'REFUSED' };
+  }
+
   // ------------------------------------------------------------------------------------------------------------- worker
 
   /**
@@ -519,12 +696,30 @@ export class PhotoModelRunStore {
    * time. The nonce is the wait's own deadline as the row holds it, in milliseconds, in base 36 (`waitNonce`): no column is
    * needed, two waits of one run never share a deadline, and the worker's guard does not read it.
    */
-  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE', deadlineSeconds: number): Promise<string | null> {
-    if (run.step !== step && !mayStep(run.round, run.step, step)) throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${step}`);
+  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE', deadlineSeconds: number): Promise<string | null>;
+  async waitForWorker(run: ClaimedRun, step: 'AGENT_BUILD', deadlineSeconds: number, build: SculptWait): Promise<string | null>;
+  async waitForWorker(run: ClaimedRun, step: 'SCAN_MEASURE' | 'AGENT_BUILD', deadlineSeconds: number, build?: SculptWait): Promise<string | null> {
+    // OC-17: AGENT_BUILD (the sculpt job, `pm-sculpt-<runId>-<wait>-1`) is reached from AGENT only, on a DETAILED run.
+    if (step === 'AGENT_BUILD' ? !mayStep(roundOf(run), run.step, step) : run.step !== step && !mayStep(roundOf(run), run.step, step)) {
+      throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${step}`);
+    }
+    const deadline = seconds(deadlineSeconds);
+    // OC-17 (spec §3, §5.6b): a build's wait is recorded with the wait itself, in this one statement: the round's working
+    // state becomes `build.work` with `lastBuild = { build, waitMs, tries: 1 }`, where `waitMs` is the deadline this very
+    // UPDATE writes (the same expression, cut to the column's milliseconds). So the row can never wait for a build its
+    // `work` does not name, and a claim after a lost lease knows which `b<build>/w<wait>-<try>/` to read.
+    let workSql = Prisma.empty;
+    if (step === 'AGENT_BUILD') {
+      if (!build || !Number.isInteger(build.build) || build.build < 1 || build.build > PHOTO_MODEL_SCULPT_MAX_BUILD || plain(build.work) === null) {
+        throw new PhotoModelStoreError('INPUT_INVALID', `a build's wait names the build (1 to ${PHOTO_MODEL_SCULPT_MAX_BUILD}) and the round's working state`);
+      }
+      workSql = Prisma.sql`, work = ${json(build.work, 'work')}::jsonb || jsonb_build_object('lastBuild', jsonb_build_object('build', ${build.build}::int, 'tries', 1,
+        'waitMs', (EXTRACT(EPOCH FROM (now() + (${deadline}::int * interval '1 second'))::timestamp(3)) * 1000)::bigint))`;
+    }
     const rows = await this.prisma.$queryRaw<{ wait_ms: bigint | number | string }[]>`
       UPDATE photo_model_runs SET status = 'WAITING_WORKER', step = ${step}, worker_tries = 1, worker_result_at = NULL, worker_failure_code = NULL,
-        worker_deadline_at = now() + (${seconds(deadlineSeconds)}::int * interval '1 second'), ${CLEAR_LEASE}, ${CLEAR_WAITS}
-      WHERE ${held(run)} AND step = ${run.step}
+        worker_deadline_at = now() + (${deadline}::int * interval '1 second'), ${CLEAR_LEASE}, ${CLEAR_WAITS}${workSql}
+      WHERE ${held(run)} AND step = ${run.step}${workGuard(build?.expect)}
       RETURNING ${WAIT_MS}`;
     return rows[0] ? waitNonce(rows[0].wait_ms) : null;
   }
@@ -537,10 +732,17 @@ export class PhotoModelRunStore {
    * longer matches the try number and writes nothing.
    */
   async enqueueAgain(run: ClaimedRun, deadlineSeconds: number): Promise<{ tries: number; wait: string } | null> {
+    const deadline = seconds(deadlineSeconds);
+    // OC-17 (spec §5.6b): a build's second try is a new wait; `work.lastBuild` follows it in the same statement (its build
+    // number stays, `tries` and `waitMs` become the new wait's). Rows at the other worker steps keep their `work` as it is.
     const rows = await this.prisma.$queryRaw<{ worker_tries: number; wait_ms: bigint | number | string }[]>`
       UPDATE photo_model_runs SET status = 'WAITING_WORKER', worker_tries = worker_tries + 1, worker_result_at = NULL, worker_failure_code = NULL,
-        worker_deadline_at = now() + (${seconds(deadlineSeconds)}::int * interval '1 second'), ${CLEAR_LEASE}, ${CLEAR_WAITS}
-      WHERE ${held(run)} AND step = ${run.step} AND step IN ('SCAN_MEASURE', 'RENDER') AND worker_tries BETWEEN 1 AND ${PHOTO_MODEL_WORKER_MAX_TRIES - 1}::int
+        worker_deadline_at = now() + (${deadline}::int * interval '1 second'), ${CLEAR_LEASE}, ${CLEAR_WAITS},
+        work = CASE WHEN step = 'AGENT_BUILD' AND jsonb_typeof(work -> 'lastBuild') = 'object'
+          THEN jsonb_set(work, '{lastBuild}', (work -> 'lastBuild') || jsonb_build_object('tries', worker_tries + 1,
+            'waitMs', (EXTRACT(EPOCH FROM (now() + (${deadline}::int * interval '1 second'))::timestamp(3)) * 1000)::bigint))
+          ELSE work END
+      WHERE ${held(run)} AND step = ${run.step} AND step IN ('SCAN_MEASURE', 'RENDER', 'AGENT_BUILD') AND worker_tries BETWEEN 1 AND ${PHOTO_MODEL_WORKER_MAX_TRIES - 1}::int
       RETURNING worker_tries, ${WAIT_MS}`;
     return rows[0] ? { tries: rows[0].worker_tries, wait: waitNonce(rows[0].wait_ms) } : null;
   }
@@ -559,6 +761,22 @@ export class PhotoModelRunStore {
     const count = await this.prisma.$executeRaw`
       UPDATE photo_model_runs SET worker_deadline_at = date_trunc('milliseconds', now())
       WHERE id = ${job.runId} AND status = 'WAITING_WORKER' AND step = ${job.step} AND worker_tries = ${job.tries}::int AND worker_result_at IS NULL AND worker_deadline_at > now()`;
+    return count === 1;
+  }
+
+  /**
+   * OC-17 (spec §5.6b, §17 item 39): the sculpt job's write-back as the API's store states it. The worker runs its own
+   * statement (`RECORD_SCULPT_RESULT_SQL` of `apps/worker/src/photo-model/sculpt-job.ts`); this is its mirror, for the
+   * API's own checks. Every wait starts at try 1, so the try cannot tell build k from build k-1: the write also matches the
+   * round and the wait itself, the row's deadline in whole milliseconds (`waitMs`, what `work.lastBuild` holds and the
+   * wait's nonce is made of). A late result of an earlier build, or of an earlier try, changes no row.
+   */
+  async recordSculptResult(job: { runId: string; roundId: string; tries: number; waitMs: number; failureCode?: string | null }): Promise<boolean> {
+    const failure = job.failureCode == null ? null : code(job.failureCode);
+    const count = await this.prisma.$executeRaw`
+      UPDATE photo_model_runs SET worker_result_at = now(), worker_failure_code = ${failure}
+      WHERE id = ${job.runId} AND status = 'WAITING_WORKER' AND step = 'AGENT_BUILD' AND round_id = ${job.roundId} AND worker_tries = ${job.tries}::int
+        AND worker_result_at IS NULL AND (EXTRACT(EPOCH FROM worker_deadline_at) * 1000)::bigint = ${job.waitMs}::bigint`;
     return count === 1;
   }
 
@@ -650,7 +868,14 @@ export class PhotoModelRunStore {
    * when the lease was lost; a round makes one version (unique `round_id`).
    */
   async recordVersion(run: ClaimedRun, input: NewVersion): Promise<{ id: string; n: number } | null> {
-    if (!mayStep(run.round, run.step, 'RENDER')) throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> RENDER`);
+    if (!mayStep(roundOf(run), run.step, 'RENDER')) throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> RENDER`);
+    // OC-17: a DETAILED version carries its forma script, a FAST one never does (the column's CHECK says the same).
+    const script = input.script ?? null;
+    if (run.engine === 'DETAILED'
+      ? script === null || script.length === 0 || Buffer.byteLength(script, 'utf8') > PHOTO_MODEL_SCRIPT_MAX_BYTES
+      : script !== null) {
+      throw new PhotoModelStoreError('INPUT_INVALID', 'a DETAILED version has a forma script of at most 256 KiB; a FAST version has none');
+    }
     if (input.frameShas.length < 3 || input.frameShas.length > 12 || !input.frameShas.every((sha) => /^[0-9a-f]{64}$/.test(sha))) {
       throw new PhotoModelStoreError('INPUT_INVALID', 'frameShas is the sha256 of 3 to 12 frames');
     }
@@ -665,12 +890,13 @@ export class PhotoModelRunStore {
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM photo_model_runs WHERE ${held(run)} AND step = ${run.step} FOR UPDATE`;
       if (locked.length === 0) return null;
       const [version] = await tx.$queryRaw<{ id: string; n: number }[]>`
-        INSERT INTO photo_model_versions (id, run_id, n, round_id, parent_version_id, origin, layer, draft, frame, build_report, checks, frame_shas, status, created_at)
+        INSERT INTO photo_model_versions (id, run_id, n, round_id, parent_version_id, origin, layer, draft, frame, build_report, checks, frame_shas, status, created_at,
+          engine, script)
         SELECT ${id}, r.id, COALESCE((SELECT max(v.n) FROM photo_model_versions v WHERE v.run_id = r.id), 0) + 1, r.round_id, r.round_base_version_id,
           r.round_origin, r.round_layer, ${draft}::jsonb, ${frame}::jsonb, ${buildReport}::jsonb, ${checks}::jsonb, ${JSON.stringify(input.frameShas)}::jsonb,
-          'RENDERING', now()
+          'RENDERING', now(), r.engine, ${script}::text
         FROM photo_model_runs r
-        WHERE r.id = ${run.id} AND r.lease_token = ${run.leaseToken} AND r.status = 'RUNNING'
+        WHERE r.id = ${run.id} AND r.lease_token = ${run.leaseToken} AND r.status = 'RUNNING' AND r.engine = ${run.engine}
         RETURNING id, n`;
       if (!version) throw new PhotoModelStoreError('INPUT_INVALID', 'the locked run gave no version');
       await insertQuestions(tx, run.id, version.id, questions);
@@ -743,7 +969,7 @@ export class PhotoModelRunStore {
    */
   async waitForVendor(run: ClaimedRun, params: Record<string, unknown>): Promise<boolean> {
     const to: PhotoModelStep = 'SIZE_QUESTION';
-    if (!mayWaitForVendor(to) || !mayStep(run.round, run.step, to)) throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${to}`);
+    if (!mayWaitForVendor(to) || !mayStep(roundOf(run), run.step, to)) throw new PhotoModelStoreError('STEP_NOT_ALLOWED', `${run.step} -> ${to}`);
     const question = sizeMismatchQuestion(JSON.parse(json(params, 'params')) as Record<string, unknown>);
     return this.prisma.$transaction(async (tx) => {
       const count = await tx.$executeRaw`
@@ -805,9 +1031,14 @@ export class PhotoModelRunStore {
    * Review of part 9: (M5) a run with an accepted version whose asset is in review or approved goes back to ACCEPTED, not
    * READY; (minor 5) a later round that fails before any paid call was started (`round_tasks` empty: a refused FRAME round,
    * a withdrawn author, unreadable inputs) is given back (`rounds_used - 1`, never below what an admin forgave).
+   * OC-17: a DETAILED round never fills `round_tasks`, so "no paid call" also means `round_calls = 0`: a DETAILED
+   * revision that failed after its agent's calls stays counted. A FAST row's `round_calls` is always 0.
+   * OC-17 B4: a round that ends without a version (`done_version` null) is refunded (`pm-<runId>-<roundId>`) in the same
+   * transaction as the statement; a round finished instead is not.
    */
   private failRounds(guard: Prisma.Sql, failureCode: string): Promise<number> {
-    return this.prisma.$executeRaw`
+    return this.prisma.$transaction(async (tx) => {
+      const ended = await tx.$queryRaw<EndedRound[]>`
       WITH target AS (
         SELECT r.id, r.round_id,
           (SELECT v.id FROM photo_model_versions v WHERE v.run_id = r.id AND v.round_id = r.round_id AND v.status = 'READY') AS done_version,
@@ -833,12 +1064,17 @@ export class PhotoModelRunStore {
         RETURNING q.id)
       UPDATE photo_model_runs r SET status = target.status, step = CASE WHEN target.status IN ('READY', 'ACCEPTED') THEN 'READY' ELSE r.step END,
         rounds_used = CASE WHEN target.done_version IS NULL AND r.round_origin IN ('CORRECTION', 'ANSWER', 'PHOTOS_ADDED') AND jsonb_array_length(r.round_tasks) = 0
+            AND r.round_calls = 0
           THEN GREATEST(r.rounds_used - 1, r.rounds_forgiven) ELSE r.rounds_used END,
         failure_code = CASE WHEN target.done_version IS NOT NULL THEN NULL ELSE ${failureCode} END,
         finished_at = CASE WHEN target.status = 'FAILED' THEN now() END,
         purge_due_at = CASE WHEN target.status = 'FAILED' THEN LEAST(r.purge_due_at, ${NOW_MS}) ELSE r.purge_due_at END,
         ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
-      FROM target WHERE r.id = target.id`;
+      FROM target WHERE r.id = target.id
+      RETURNING r.id, r.vendor_id, target.round_id, (target.done_version IS NULL) AS refund`;
+      await refundEnded(this.charge, tx, ended);
+      return ended.length;
+    });
   }
 
   /**
@@ -851,7 +1087,8 @@ export class PhotoModelRunStore {
     // (`cancelUnscoped`: a replaced set, a withdrawn consent) must end the run whatever its asset does.
     const free = Prisma.sql`NOT EXISTS (SELECT 1 FROM photo_model_versions gv JOIN assets_3d ga ON ga.id = gv.asset_id
       WHERE gv.run_id = r.id AND (ga.status IN ${ASSET_ON_ITS_WAY} OR ga.status = 'VALIDATED'))`;
-    return (await this.cancelRuns(Prisma.sql`r.id = ${runId} AND r.vendor_id = ${vendorId} AND ${free}`, endCode, this.prisma)).length === 1;
+    // Owner 2026-12-14: the vendor's own cancel gives the round's charge back only while the round has started no paid call.
+    return (await this.cancelRuns(Prisma.sql`r.id = ${runId} AND r.vendor_id = ${vendorId} AND ${free}`, endCode, undefined, true)).length === 1;
   }
 
   /**
@@ -864,8 +1101,8 @@ export class PhotoModelRunStore {
    * it was not live any more).
    */
   async endAfterApproval(runId: string, db: PhotoModelDb): Promise<boolean> {
-    const due = Prisma.sql`SELECT r.id, 'MODEL_APPROVED'::text AS reason FROM photo_model_runs r WHERE r.id = ${runId} AND r.status IN ${LIVE_RUN} FOR UPDATE OF r`;
-    return (await endRuns(db, due)).length === 1;
+    const due = Prisma.sql`SELECT r.id, r.vendor_id, r.round_id, 'MODEL_APPROVED'::text AS reason FROM photo_model_runs r WHERE r.id = ${runId} AND r.status IN ${LIVE_RUN} FOR UPDATE OF r`;
+    return (await endRuns(db, due, this.charge)).length === 1;
   }
 
   /**
@@ -875,26 +1112,41 @@ export class PhotoModelRunStore {
    * its open questions are closed. Its files are NOT deleted at once: a worker job or a runner may be in the middle of a
    * write, so the purge takes the run only after its grace (`claimPurge`, review B1). Returns the cancelled runs' ids.
    */
-  cancelUnscoped(target: { runId: string } | { evidenceId: string }, endCode: string, db: PhotoModelDb = this.prisma): Promise<string[]> {
+  cancelUnscoped(target: { runId: string } | { evidenceId: string }, endCode: string, db?: PhotoModelDb): Promise<string[]> {
     return this.cancelRuns('runId' in target ? Prisma.sql`r.id = ${target.runId}` : Prisma.sql`r.evidence_id = ${target.evidenceId}`, endCode, db);
   }
 
-  private async cancelRuns(which: Prisma.Sql, endCode: string, db: PhotoModelDb): Promise<string[]> {
-    const rows = await db.$queryRaw<{ id: string }[]>`
-      WITH cancelled AS (
-        UPDATE photo_model_runs r SET status = 'CANCELLED', failure_code = ${code(endCode)}, finished_at = now(), purge_due_at = LEAST(r.purge_due_at, ${NOW_MS}),
-          ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
-        WHERE ${which} AND r.status IN ${LIVE_RUN}
-        RETURNING r.id),
-      versions AS (
-        UPDATE photo_model_versions v SET status = 'FAILED', failure_code = 'RUN_ENDED', rendered_at = now()
-        FROM cancelled WHERE v.run_id = cancelled.id AND v.status = 'RENDERING'
-        RETURNING v.id),
-      questions AS (
-        UPDATE photo_model_questions q SET status = 'CLOSED' FROM cancelled WHERE q.run_id = cancelled.id AND q.status = 'OPEN'
-        RETURNING q.id)
-      SELECT id FROM cancelled`;
-    return rows.map((row) => row.id);
+  /**
+   * OC-17 B4: the round a cancelled run was working on (`prior`, locked first) is refunded unless it already made a READY
+   * version. `db` is the caller's transaction; left out, the statement and its refunds run in a transaction of their own.
+   * Owner 2026-12-14 (`byVendor`): the vendor's own cancel refunds only a round that has started no paid call (no task of a
+   * FAST round, no agent call of a DETAILED one: `round_tasks` empty and `round_calls` 0); a cancel by the system (a
+   * replaced set, a withdrawn consent, an admin) refunds as before.
+   */
+  private cancelRuns(which: Prisma.Sql, endCode: string, db: PhotoModelDb | undefined, byVendor = false): Promise<string[]> {
+    const started = byVendor ? Prisma.sql` AND cancelled.unstarted` : Prisma.empty;
+    return this.inTransaction(db, async (tx) => {
+      const rows = await tx.$queryRaw<EndedRound[]>`
+        WITH prior AS (
+          SELECT r.id, r.vendor_id, r.round_id, (jsonb_array_length(r.round_tasks) = 0 AND r.round_calls = 0) AS unstarted
+          FROM photo_model_runs r WHERE ${which} AND r.status IN ${LIVE_RUN} FOR UPDATE OF r),
+        cancelled AS (
+          UPDATE photo_model_runs r SET status = 'CANCELLED', failure_code = ${code(endCode)}, finished_at = now(), purge_due_at = LEAST(r.purge_due_at, ${NOW_MS}),
+            ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
+          FROM prior
+          WHERE r.id = prior.id AND r.status IN ${LIVE_RUN}
+          RETURNING r.id, prior.vendor_id, prior.round_id, prior.unstarted),
+        versions AS (
+          UPDATE photo_model_versions v SET status = 'FAILED', failure_code = 'RUN_ENDED', rendered_at = now()
+          FROM cancelled WHERE v.run_id = cancelled.id AND v.status = 'RENDERING'
+          RETURNING v.id),
+        questions AS (
+          UPDATE photo_model_questions q SET status = 'CLOSED' FROM cancelled WHERE q.run_id = cancelled.id AND q.status = 'OPEN'
+          RETURNING q.id)
+        SELECT id, vendor_id, round_id, (${UNFINISHED_ROUND('cancelled')}${started}) AS refund FROM cancelled`;
+      await refundEnded(this.charge, tx, rows);
+      return rows.map((row) => row.id);
+    });
   }
 
   // -------------------------------------------------------------------------------------------------------------- purge
@@ -906,7 +1158,7 @@ export class PhotoModelRunStore {
    * its round, so the runner and the worker write nothing more to its rows. No file is deleted here. Returns the ids.
    */
   endDueRuns(limit: number): Promise<{ id: string }[]> {
-    return endDueRuns(this.prisma, Prisma.sql`true`, limit);
+    return this.prisma.$transaction((tx) => endDueRuns(tx, Prisma.sql`true`, limit, this.charge));
   }
 
   /**
@@ -917,7 +1169,7 @@ export class PhotoModelRunStore {
    * end stays, and the wait that follows it is counted from one moment. Waits for a row another transaction holds.
    */
   endDueRunsOfProduct(productId: string): Promise<{ id: string }[]> {
-    return endDueRuns(this.prisma, Prisma.sql`r.product_id = ${productId}`, null);
+    return this.prisma.$transaction((tx) => endDueRuns(tx, Prisma.sql`r.product_id = ${productId}`, null, this.charge));
   }
 
   /**
@@ -1177,11 +1429,11 @@ export class PhotoModelRunStore {
   /** A whole version of a run, for the runner only (the base of the next round): its draft, frame, build report and frame hashes. */
   async versionForRunner(runId: string, versionId: string): Promise<PhotoModelVersionFull | null> {
     const [row] = await this.prisma.$queryRaw<VersionFullDbRow[]>`
-      SELECT ${VERSION_COLUMNS}, v.draft, v.frame, v.build_report, v.frame_shas, v.validation
+      SELECT ${VERSION_COLUMNS}, v.draft, v.frame, v.build_report, v.frame_shas, v.validation, v.script
       FROM photo_model_versions v JOIN photo_model_runs r ON r.id = v.run_id WHERE v.id = ${versionId} AND v.run_id = ${runId}`;
     if (!row) return null;
     return {
-      ...versionOf(row), draft: row.draft, frame: row.frame, buildReport: row.build_report, validation: row.validation,
+      ...versionOf(row), script: typeof row.script === 'string' ? row.script : null, draft: row.draft, frame: row.frame, buildReport: row.build_report, validation: row.validation,
       frameShas: Array.isArray(row.frame_shas) ? row.frame_shas.filter((sha): sha is string => typeof sha === 'string') : [],
     };
   }
@@ -1221,9 +1473,9 @@ export class PhotoModelRunStore {
  * Ends live runs whose files are due (`DUE_RUN`) and that match `filter`. With a `limit` it skips rows another transaction
  * holds (the sweep); without one it waits for them (enrolment, which must not leave a dead run in the way).
  */
-async function endDueRuns(db: PhotoModelDb, filter: Prisma.Sql, limit: number | null): Promise<{ id: string }[]> {
+async function endDueRuns(db: PhotoModelDb, filter: Prisma.Sql, limit: number | null, charge: PhotoModelCharge): Promise<{ id: string }[]> {
   return endRuns(db, Prisma.sql`
-      SELECT r.id, CASE WHEN r.product_id IS NULL OR p.deleted_at IS NOT NULL THEN 'PRODUCT_GONE' WHEN r.vendor_id IS NULL THEN 'VENDOR_GONE'
+      SELECT r.id, r.vendor_id, r.round_id, CASE WHEN r.product_id IS NULL OR p.deleted_at IS NOT NULL THEN 'PRODUCT_GONE' WHEN r.vendor_id IS NULL THEN 'VENDOR_GONE'
                         -- Review minor 3: a run whose accepted model was approved ends because of that approval.
                         WHEN EXISTS (SELECT 1 FROM photo_model_versions av JOIN assets_3d aa ON aa.id = av.asset_id WHERE av.run_id = r.id AND aa.status = 'VALIDATED') THEN 'MODEL_APPROVED'
                         WHEN r.evidence_id IS NULL OR e.purged_at IS NOT NULL OR e.expires_at <= now() THEN 'EVIDENCE_GONE' ELSE 'PURGE_DUE' END AS reason
@@ -1232,18 +1484,22 @@ async function endDueRuns(db: PhotoModelDb, filter: Prisma.Sql, limit: number | 
       LEFT JOIN capture_evidence e ON e.id = r.evidence_id
       WHERE r.status IN ${LIVE_RUN} AND ${filter} AND ${DUE_RUN}
       ORDER BY r.created_at, r.id
-      ${limit === null ? Prisma.sql`FOR UPDATE OF r` : Prisma.sql`LIMIT ${limit} FOR UPDATE OF r SKIP LOCKED`}`);
+      ${limit === null ? Prisma.sql`FOR UPDATE OF r` : Prisma.sql`LIMIT ${limit} FOR UPDATE OF r SKIP LOCKED`}`, charge);
 }
 
-/** Ends the runs `due` selects (`id`, `reason`; rows locked FOR UPDATE by it): EXPIRED with the reason, and what goes with it. */
-async function endRuns(db: PhotoModelDb, due: Prisma.Sql): Promise<{ id: string }[]> {
-  return db.$queryRaw<{ id: string }[]>`
+/**
+ * Ends the runs `due` selects (`id`, `vendor_id`, `round_id`, `reason`; rows locked FOR UPDATE by it): EXPIRED with the
+ * reason, and what goes with it. OC-17 B4: the round an ended run was working on is refunded in `db` (the caller's
+ * transaction) unless it already made a READY version.
+ */
+async function endRuns(db: PhotoModelDb, due: Prisma.Sql, charge: PhotoModelCharge): Promise<{ id: string }[]> {
+  const rows = await db.$queryRaw<EndedRound[]>`
     WITH due AS (${due}),
     ended AS (
       UPDATE photo_model_runs r SET status = 'EXPIRED', failure_code = due.reason, finished_at = now(),
         ${CLEAR_LEASE}, ${CLEAR_WORKER}, ${CLEAR_ROUND}, ${CLEAR_WAITS}
       FROM due WHERE r.id = due.id
-      RETURNING r.id),
+      RETURNING r.id, due.vendor_id, due.round_id),
     versions AS (
       UPDATE photo_model_versions v SET status = 'FAILED', failure_code = 'RUN_ENDED', rendered_at = now()
       FROM ended WHERE v.run_id = ended.id AND v.status = 'RENDERING'
@@ -1251,7 +1507,23 @@ async function endRuns(db: PhotoModelDb, due: Prisma.Sql): Promise<{ id: string 
     questions AS (
       UPDATE photo_model_questions q SET status = 'CLOSED' FROM ended WHERE q.run_id = ended.id AND q.status = 'OPEN'
       RETURNING q.id)
-    SELECT id FROM ended`;
+    SELECT id, vendor_id, round_id, ${UNFINISHED_ROUND('ended')} AS refund FROM ended`;
+  await refundEnded(charge, db, rows);
+  return rows.map((row) => ({ id: row.id }));
+}
+
+/** OC-17 B4: a run that ended (or failed its round), with the round it was working on and whether that round is refunded. */
+interface EndedRound { id: string; vendor_id: string | null; round_id: string | null; refund: boolean | null }
+
+/** True when the round (`<alias>.round_id`) made no READY version: it ended without one, so its charge goes back. */
+const UNFINISHED_ROUND = (alias: 'ended' | 'cancelled'): Prisma.Sql => Prisma.sql`(${Prisma.raw(alias)}.round_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM photo_model_versions fv WHERE fv.run_id = ${Prisma.raw(alias)}.id AND fv.round_id = ${Prisma.raw(alias)}.round_id AND fv.status = 'READY'))`;
+
+/** Refunds, in `db`, each ended round marked `refund` (a run without a vendor, or a run with no round, has nothing to give back). */
+async function refundEnded(charge: PhotoModelCharge, db: PhotoModelDb, rows: readonly EndedRound[]): Promise<void> {
+  for (const row of rows) {
+    if (row.refund === true && row.vendor_id !== null && row.round_id !== null) await charge.refund(row.vendor_id, photoModelChargeKey(row.id, row.round_id), db);
+  }
 }
 
 /**

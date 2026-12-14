@@ -1,5 +1,5 @@
 import { AiError } from './ai.errors';
-import type { AiUsage } from './ai.types';
+import type { AiFeature, AiUsage } from './ai.types';
 
 /**
  * Names the price table the rates come from (not a model). Written to every ledger row; never read. Combined table after the
@@ -42,33 +42,57 @@ export const AI_PRICED_MODELS = Object.keys(AI_PRICES) as [AiPricedModel, ...AiP
 export const AI_EXISTING_FEATURE_MODELS: readonly AiPricedModel[] = ['claude-haiku-5-5'];
 
 /**
- * OC-12 (owner decision 2026-11-28): priced from the official table but not approved for any CAPTURE call yet: no capture
- * setting may name it until it is measured and the owner says so. P0 merge: main's AI chat runs on Sonnet 5.5 (its balanced
- * tier), so the rule binds the capture settings and capture calls only; chat and enrichment keep `isAiModelPriced`.
+/**
+ * OC-12 (owner decision 2026-11-28): priced from the official table but not approved for any CAPTURE call in general: no
+ * capture model setting may name it, and no capture call may run on it except for the features `AI_MODEL_APPROVED_FEATURES`
+ * lists for it. P0 merge: main's AI chat runs on Sonnet 5.5 (its balanced tier), so the rule binds the capture settings and
+ * capture calls only; chat and enrichment keep `assertAiModelPriced`.
  */
 export const AI_PRICED_NOT_APPROVED: readonly AiPricedModel[] = ['claude-sonnet-5-5'];
 
-/** Priced and approved for capture: what a capture model setting may name. */
-export function isAiModelUsable(model: string): model is AiPricedModel {
-  return isAiModelPriced(model) && !AI_PRICED_NOT_APPROVED.includes(model);
+/**
+ * OC-17 (owner decision 2026-12-13): Sonnet 5.5 is approved for the photo model's script agent and its reviewer, and for
+ * no other capture feature. The approval is per feature and is asked with the feature (`isAiModelUsable(model, feature)`);
+ * only `AiClient.converse` asks it that way, with a model named per call. A capture model SETTING is still asked without a
+ * feature, so `AI_CAPTURE_BUILD_MODEL` cannot name Sonnet and every capture `generate` call is exactly as before.
+ */
+export const AI_MODEL_APPROVED_FEATURES: Readonly<Partial<Record<AiPricedModel, readonly AiFeature[]>>> = {
+  'claude-sonnet-5-5': ['capture-build', 'capture-review'],
+};
+
+/**
+ * Priced and approved for capture use. Without a feature: what a capture model setting may name (approved in general).
+ * With one: also a model approved for that feature only (`AI_MODEL_APPROVED_FEATURES`).
+ */
+export function isAiModelUsable(model: string, feature?: AiFeature): model is AiPricedModel {
+  if (!isAiModelPriced(model)) return false;
+  if (!AI_PRICED_NOT_APPROVED.includes(model)) return true;
+  return feature !== undefined && (AI_MODEL_APPROVED_FEATURES[model] ?? []).includes(feature);
 }
 
 export function isAiModelPriced(model: string): model is AiPricedModel {
   return Object.hasOwn(AI_PRICES, model);
 }
 
+/** Priced at all (main's rule: chat and enrichment). Capture calls use `assertAiModelUsableForCapture` as well. */
 export function assertAiModelPriced(model: string): asserts model is AiPricedModel {
   if (!isAiModelPriced(model)) throw new AiError('AI_MODEL_UNPRICED');
 }
 
-/** OC-12: a capture call on a priced model that is not approved for capture (`AI_PRICED_NOT_APPROVED`) fails closed, before any reserve. */
-export function assertAiModelUsableForCapture(model: string): asserts model is AiPricedModel {
-  if (!isAiModelUsable(model)) throw new AiError('AI_MODEL_UNPRICED');
+/**
+ * OC-12: a capture call on a priced model that is not approved for capture (`AI_PRICED_NOT_APPROVED`) fails closed, before
+ * any reserve. OC-17: with `feature`, a model approved for that feature passes (`AI_MODEL_APPROVED_FEATURES`).
+ */
+export function assertAiModelUsableForCapture(model: string, feature?: AiFeature): asserts model is AiPricedModel {
+  if (!isAiModelUsable(model, feature)) throw new AiError('AI_MODEL_UNPRICED');
 }
 
-/** Round only the final total. */
+/**
+ * Round only the final total. OC-17: any PRICED model is priced here, approved or not: whether a call may run on a model
+ * is decided before the call (`assertAiModelPriced`), and a call that did run must always get its ledger row and its cost.
+ */
 export function aiCostMicroUsd(model: string, usage: AiUsage): bigint {
-  assertAiModelPriced(model);
+  if (!isAiModelPriced(model)) throw new AiError('AI_MODEL_UNPRICED');
   for (const value of Object.values(usage)) {
     if (!Number.isSafeInteger(value) || value < 0) throw new AiError('AI_ACCOUNTING_FAILED');
   }

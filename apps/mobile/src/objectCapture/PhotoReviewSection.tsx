@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 import { colors, spacing, typography } from '../theme';
 import { Button, Card, Chip } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
+import type { PhotoModelEngine } from './photoModel.api';
 import { PHOTO_UPLOAD_MAX, PHOTO_UPLOAD_MIN, photoUploadState, type PhotoChoice, type PhotoStill, type PhotoUploadState } from './photoSlots';
 
 /** The grid's thumbnail side (expo-image at a fixed small size, §14 item 8). */
@@ -40,11 +41,13 @@ export function uploadBlockedReason(choices: readonly PhotoChoice[], state: Phot
  * approved `captureAdvice.slot.*`) and "Kullanma"; a tile is selected exactly when it has a slot. The count ("N / 12"),
  * the reason "Yükle" is disabled,
  * "Yükle" (3-12 selected, every required group there), what "Yükle" sends (R8) and "Bir fotoğraf daha çek" (the append).
- * Nothing leaves the phone before "Yükle".
+ * Nothing leaves the phone before "Yükle". OC-17 B3 (spec §9): with `engine` (the product offers more than one) the
+ * engine chips ("Model türü", each with its hint) stand above "Yükle"; the selected one is what the start asks for.
  */
-export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore }: {
+export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore, engine }: {
   stills: readonly PhotoStill[]; choices: readonly PhotoChoice[]; busy: boolean;
   onChoose: (index: number, slot: CapturePhotoSlot | null) => void; onUpload: () => void; onMore?: () => void;
+  engine?: { engines: readonly PhotoModelEngine[]; chosen: PhotoModelEngine; onChoose: (engine: PhotoModelEngine) => void };
 }) {
   const { t } = useTranslation();
   const state = photoUploadState(choices);
@@ -71,6 +74,19 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
     })}
     <Text testID="photo-review-count" maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.review.count', { count: state.count })}</Text>
     {reason && <Text testID="photo-review-reason" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.danger }}>{reason}</Text>}
+    {engine && <View testID="photo-engine" style={{ gap: spacing[2] }}>
+      <Text accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t('objectCapture.photoModel.engine.title')}</Text>
+      {engine.engines.map((option) => {
+        const key = option === 'DETAILED' ? 'detailed' : 'fast';
+        return <View key={option} style={{ gap: spacing[1] }}>
+          <View style={{ flexDirection: 'row' }}>
+            <Chip testID={`photo-engine-${option}`} active={engine.chosen === option} disabled={busy}
+              onPress={() => engine.onChoose(option)}>{t(`objectCapture.photoModel.engine.${key}`)}</Chip>
+          </View>
+          <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(`objectCapture.photoModel.engine.${key}Hint`)}</Text>
+        </View>;
+      })}
+    </View>}
     <Button testID="photo-review-upload" accessibilityLabel={t('objectCapture.review.upload')} loading={busy} disabled={!state.canUpload || busy}
       onPress={onUpload}>{t('objectCapture.review.upload')}</Button>
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.review.sendNote')}</Text>

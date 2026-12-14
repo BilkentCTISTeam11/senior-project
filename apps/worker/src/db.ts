@@ -148,6 +148,17 @@ export async function getScanTarget(assetId: string, productId: string): Promise
   };
 }
 
+/**
+ * OC-25 (F3 of the OC-17 end-to-end test): whether a root scan has a complete, live photo set beside it (the phone sends its
+ * capture evidence after the upload, by the asset's id). The refinement layer reads nothing else, so without it a refine run
+ * can only wait and end EVIDENCE_MISSING.
+ */
+export async function hasCaptureEvidence(assetId: string): Promise<boolean> {
+  const { rows } = await pool.query<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM capture_evidence
+      WHERE asset_id = $1 AND purged_at IS NULL AND expires_at > now() AND jsonb_array_length(frames) = frame_count) AS ok`, [assetId]);
+  return rows[0]?.ok === true;
+}
+
 /** Only roots receive analysis metadata through this unfenced helper. */
 export async function saveRepairMetadata(id: string, metadata: Record<string, unknown>): Promise<void> {
   await pool.query(`UPDATE assets_3d SET repair_metadata = COALESCE(repair_metadata, '{}'::jsonb) || $2::jsonb,

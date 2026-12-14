@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { photoModelChargeKey, photoModelRoundCost } from './charge';
 import {
   CORRECTION_POINTS_MAX, parseAnswer, QUESTIONS_PER_VERSION_MAX, type CorrectionPoint, type QuestionKind, type QuestionSource, type QuestionStatus,
 } from './correction';
@@ -32,7 +33,9 @@ export type QueueRoundOutcome =
   /** A render mark names a version that is not a rendered version of this run. */
   | { kind: 'MARK_INVALID' }
   /** An answer names a question that is not an open question of the base version, or does not fit its kind. */
-  | { kind: 'ANSWERS_INVALID' };
+  | { kind: 'ANSWERS_INVALID' }
+  /** OC-17 B4: the round could not be paid (the route answers 403 VENDOR_SCAN_CREDITS_EXHAUSTED); nothing was written. */
+  | { kind: 'CREDITS_EXHAUSTED'; credits: number };
 
 /** One stored point of a correction round. */
 export interface CorrectionRow extends CorrectionPoint {
@@ -94,6 +97,11 @@ export class PhotoModelRoundStore {
    *  3. the base must be a rendered version of this run (any of them: that is how a vendor goes back);
    *  4. a CORRECTION's render marks must name rendered versions of this run; an ANSWER's answers must name open questions
    *     of the base version and fit their kind (`parseAnswer`);
+   *  4b. OC-17 B4: the round is charged (`photoModelRoundCost`) under `pm-<runId>-<roundId>`, after every check and before
+   *     the first write: a CORRECTION is free while the run has no READY version of an earlier CORRECTION or ANSWER, else 5 credits;
+   *     an ANSWER round is charged the same way, on the same counter (owner, 2026-12-14); PHOTOS_ADDED is free (never
+   *     charged, so the seam's own transaction is never refused). EXHAUSTED is
+   *     CREDITS_EXHAUSTED with nothing written;
    *  5. the run becomes PENDING at PREPARE with the round in its slot and `rounds_used + 1`; the points are inserted, or
    *     the questions are marked ANSWERED with this round's id.
    * Nothing is written unless every check passed. The points must come from `parseCorrectionRound`.
@@ -110,8 +118,8 @@ export class PhotoModelRoundStore {
       if (round.points.some((point) => hasScoreKey(point))) throw new PhotoModelStoreError('SCORE_KEY', 'a correction point holds a "score" key (plan rule 21)');
     }
     const work = async (tx: PhotoModelDb): Promise<QueueRoundOutcome> => {
-      const [run] = await tx.$queryRaw<{ product_id: string | null; status: PhotoModelRunStatus; due: boolean }[]>`
-        SELECT r.product_id, r.status, ${DUE_RUN} AS due
+      const [run] = await tx.$queryRaw<{ product_id: string | null; status: PhotoModelRunStatus; due: boolean; engine?: string | null }[]>`
+        SELECT r.product_id, r.status, ${DUE_RUN} AS due, r.engine
         FROM photo_model_runs r
         LEFT JOIN products p ON p.id = r.product_id
         LEFT JOIN capture_evidence e ON e.id = r.evidence_id
@@ -121,7 +129,8 @@ export class PhotoModelRoundStore {
       if (run.due) return { kind: 'RUN_ENDING' };
       // Review of part 9 (M5): nothing changes a run whose accepted model waits for an admin (as cancel and replace).
       if (await this.runs.hasAssetInReview(input.runId, tx)) return { kind: 'IN_REVIEW' };
-      const start = mayStartRound(round.origin, await this.runs.productUsage(run.product_id, tx), input.caps);
+      // OC-17: the reserve held back under the product cap is the run's engine's (0.82 USD for DETAILED).
+      const start = mayStartRound(round.origin, await this.runs.productUsage(run.product_id, tx), input.caps, run.engine === 'DETAILED' ? 'DETAILED' : 'FAST');
       if (!start.ok) return { kind: 'CAPPED', reason: start.reason };
 
       const ready = async (ids: readonly string[]): Promise<boolean> => {
@@ -153,13 +162,29 @@ export class PhotoModelRoundStore {
         }
       }
 
+      const engine = run.engine === 'DETAILED' ? 'DETAILED' : 'FAST';
+      let priorRevisions = 0;
+      if (round.origin === 'CORRECTION' || round.origin === 'ANSWER') {
+        const [prior] = await tx.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM photo_model_versions WHERE run_id = ${input.runId} AND origin IN ('CORRECTION', 'ANSWER') AND status = 'READY'`;
+        priorRevisions = Number(prior?.n ?? 0);
+      }
+      const cost = photoModelRoundCost({ origin: round.origin, engine, priorRevisions });
+      if (cost && (await this.runs.charge.charge(input.vendorId, { ...cost, operationKey: photoModelChargeKey(input.runId, roundId) }, tx)) !== 'OK') {
+        return { kind: 'CREDITS_EXHAUSTED', credits: cost.credits };
+      }
+
       const layer = round.origin === 'CORRECTION' ? round.layer : null;
       const queued = await tx.$executeRaw`
         UPDATE photo_model_runs SET status = 'PENDING', step = ${PHOTO_MODEL_FIRST_STEP}, round_id = ${roundId}, round_origin = ${round.origin}, round_layer = ${layer},
-          round_base_version_id = ${round.baseVersionId}, round_tasks = '[]'::jsonb, work = NULL, rounds_used = rounds_used + 1, failure_code = NULL,
+          round_base_version_id = ${round.baseVersionId}, round_tasks = '[]'::jsonb, round_calls = 0, work = NULL, rounds_used = rounds_used + 1, failure_code = NULL,
           attempts = 0, next_attempt_at = NULL
         WHERE id = ${input.runId} AND status IN ('READY', 'ACCEPTED')`;
-      if (queued !== 1) return { kind: 'NOT_IDLE', status: run.status };
+      if (queued !== 1) {
+        // The row is locked FOR UPDATE above, so this does not happen; if it did, a charge made in this transaction is undone.
+        if (cost) throw new PhotoModelStoreError('INVARIANT', 'the locked idle run could not be queued after its charge; the transaction (and the charge) is rolled back');
+        return { kind: 'NOT_IDLE', status: run.status };
+      }
 
       if (round.origin === 'CORRECTION') {
         for (const [position, point] of round.points.entries()) {

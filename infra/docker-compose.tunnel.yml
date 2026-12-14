@@ -9,7 +9,8 @@
 #  - Caddy listens on plain :80 inside the Docker network; Cloudflare terminates TLS and the
 #    tunnel carries the traffic, so no ports are opened on the host or the router;
 #  - Postgres is reachable from the host only (127.0.0.1) so the demo data can be seeded;
-#  - Blender runs in the locked-down `blender` service of the base file (OC-02), built here like the others.
+#  - Blender runs in the locked-down `blender` service of the base file (OC-02), built here like the others;
+#  - so does the `sculpt` sidecar (OC-17: forma and the DETAILED engine's Python).
 
 services:
   postgres:
@@ -60,6 +61,10 @@ services:
     image: renoda/blender:${IMAGE_TAG:-local}
     pull_policy: build
 
+  sculpt:
+    image: renoda/sculpt:${IMAGE_TAG:-local}
+    pull_policy: build
+
   web:
     image: renoda/web:${IMAGE_TAG:-local}
     pull_policy: build
@@ -83,6 +88,7 @@ services:
         # Prefixed in the env file so they cannot collide with any other service's settings.
         APP_URL: ${LANDING_APP_URL:-}
         PARTNER_URL: ${LANDING_PARTNER_URL:-}
+        VITE_OBJECT_CAPTURE_SCAN: ${VITE_OBJECT_CAPTURE_SCAN:-}
     environment:
       MOBILE_HOST: ${MOBILE_HOST:?set MOBILE_HOST}
       # Surface map and host rules in Caddyfile.tunnel (docs/architecture/subdomains-partner-admin.md 4.2, mobile-admin-vendor-access.md

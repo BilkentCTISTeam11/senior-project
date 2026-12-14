@@ -10,6 +10,7 @@ import { grantObjectCapture, OBJECT_CAPTURE_GRANT, OBJECT_CAPTURE_LATEST as OC, 
 vi.hoisted(() => {
   // OC-08 part 4 adds uploads to this file; the upload's 10-a-minute throttle is not what it tests (CI runs with this off too).
   process.env.RATE_LIMIT_ENABLED = 'false';
+  process.env.OBJECT_CAPTURE_SCAN_ENABLED = 'true'; // OC-19: these routes are the phone scan's (off by default).
 });
 
 /**

@@ -24,8 +24,19 @@ export function isScannableProduct(product: Pick<ScanProduct, 'kind'>): boolean 
 }
 export type ScanProductPage = { items: ScanProduct[]; page: number; pageSize: number; total: number };
 
+/**
+ * OC-19: the iPhone Object Capture scan's build flag (`EXPO_PUBLIC_OBJECT_CAPTURE_SCAN=1`; owner 2026-12-14: off for the live
+ * launch, the test stack may keep it on). Read inline so Expo inlines it; never `__DEV__`. Off unless set to `1`. Only the
+ * scan (`/vendor-scan`, its status screen and every entry to them); the guided photo capture (`/vendor-scan/guided`) has its
+ * own flags.
+ */
+export function objectCaptureScanEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN === '1';
+}
+
+/** The scan's single gate: the vendor home card, the panel's "3D tara", the panel's `scan` message and both scan screens. */
 export function canScanVendorProduct(platform: string, support: ObjectCaptureSupport, status: string | undefined): boolean {
-  return platform === 'ios' && support === 'supported' && status === 'APPROVED';
+  return objectCaptureScanEnabled() && platform === 'ios' && support === 'supported' && status === 'APPROVED';
 }
 export function canResumeCapture(capture: StoredObjectCapture, vendorId: string): boolean {
   return capture.meta.vendorId === vendorId;
