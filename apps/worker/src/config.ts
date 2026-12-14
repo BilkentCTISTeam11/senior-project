@@ -1,7 +1,8 @@
 import { config as loadEnv } from 'dotenv';
 import { z } from 'zod';
 
-loadEnv({ path: ['.env', '../../.env'], quiet: true });
+// KEYIF_NO_DOTENV=1 skips the files, as in the API (tests that build the config from a stubbed env set it).
+if (process.env.KEYIF_NO_DOTENV !== '1') loadEnv({ path: ['.env', '../../.env'], quiet: true });
 
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])

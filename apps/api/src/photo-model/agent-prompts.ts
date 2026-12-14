@@ -63,7 +63,9 @@ const MEASURE_TOOL: AiToolDefinition = {
     + 'panel, cushion) with its kind, its thickness in mm read edge-on at its own edge, the photo (zoomed for that part) and the method (edge_on, '
     + 'side_view, or hidden when no photo shows that edge); an apron or skirt is its own row of kind apron whose value is its height under the board. '
     + 'Plausible ranges are checked (top 15-60, glass 4-19, apron 20-250, seat 8-100, upholstered_seat 40-200, backrest 8-120, shelf 12-40, panel 3-50, '
-    + 'plate 3-20, cushion 30-200 mm). Checked in code; one measure per turn (it may come with a build, which then sees it).',
+    + 'plate 3-20, cushion 30-200 mm). A shaped edge of a symmetric product (a scalloped apron, an arched rail) is symmetric: true with its part, '
+    + 'and its points trace ONE half, from the edge\'s end (along 0) to its centre (along length_mm/2); mirror the other half in Python: every build\'s '
+    + 'part is checked for mirror symmetry. Checked in code; one measure per turn (it may come with a build, which then sees it).',
   input_schema: {
     type: 'object',
     properties: {
@@ -86,7 +88,10 @@ const MEASURE_TOOL: AiToolDefinition = {
         type: 'array',
         items: {
           type: 'object',
-          properties: { edge: { type: 'string' }, length_mm: { type: 'number' }, photos: { type: 'array', items: { type: 'integer' } }, points: { type: 'array', items: { type: 'array', items: { type: 'number' } } } },
+          properties: {
+            edge: { type: 'string' }, length_mm: { type: 'number' }, photos: { type: 'array', items: { type: 'integer' } }, points: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
+            symmetric: { type: 'boolean' }, part: { type: 'string' },
+          },
           required: ['edge', 'length_mm', 'photos', 'points'],
         },
       },
@@ -135,7 +140,8 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       + (sc3 && !revision ? ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. A material that looks like wood, '
         + 'fabric, leather or stone needs a swatch, or its name in plain to keep the flat colour on purpose. Evidence photos are photos you zoomed for that part. '
         + SWATCH_SIZE_RULE : '')
-      + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.' : ''),
+      + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.' : '')
+      + (sc3 && revision ? ' In symmetric, name each part whose shaped edge you built from one measured half mirrored in Python; it is checked for mirror symmetry.' : ''),
     input_schema: {
       type: 'object',
       properties: {
@@ -157,6 +163,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
         summary: { type: 'string' },
         ...(sc3 && !revision ? { plain: { type: 'array', items: { type: 'string' } } } : {}),
         ...(revision ? { changed: { type: 'array', items: { type: 'string' } } } : {}),
+        ...(sc3 && revision ? { symmetric: { type: 'array', items: { type: 'string' } } } : {}),
       },
       required: ['swatches', 'evidence', 'summary', ...(revision ? ['changed'] : [])],
     },
@@ -265,7 +272,13 @@ Modelling rules
   apron is a board plus a thin apron ring with an open underside unless a photo of the underside shows it solid. When no
   photo shows the edge, say so (method hidden) and use a typical value. Every build is measured through the material.
 - Exact colours: a hex colour (#RRGGBB) the vendor gives for a part is that part's material colour exactly (the first
-  message gives the color=(r,g,b) to write); a named metal finish takes the metallic and roughness given with it.` : ''}
+  message gives the color=(r,g,b) to write); a named metal finish takes the metallic and roughness given with it.
+- Symmetry: a shaped edge of a symmetric product (a scalloped apron, an arched rail, a symmetric profile) is measured on
+  ONE half, from its end to its centre, point by point in a straight-on zoom, and the other half is that half mirrored in
+  Python about the centre (never traced or drawn again). Within the half, keep each scallop's own measured start, end and
+  depth; scallops the photos show alike are made from one function with the same width and depth. ${first ? `In measure,
+  mark such a profile symmetric with its part and give the half's points.` : `In finish, name such parts in symmetric.`} The
+  part of every build is checked for mirror symmetry.` : ''}
 - Curves: 40-200 points. Under about 40 000 triangles.
 - One build, check or finish per turn${first ? ' (and at most one measure, which may come with a build)' : ''}; any number of zooms.
 ${frame}
@@ -312,6 +325,11 @@ const openingExtraText = (extra: OpeningExtra): string =>
 
 /** Part A5: what a revision round's first message says, after the overview photos and the current model's renders. */
 export interface RevisionOpening {
+  /**
+   * OC-22 (`sc-3`): the sentence asks for geometric precision (`geometryPrecisionWords`): the round runs on Opus high and is
+   * told how to work for it.
+   */
+  precision?: boolean;
   product: AgentProduct;
   /** The version being revised (its number, for the agent's orientation). */
   baseN: number;
@@ -374,6 +392,11 @@ export function revisionOpeningTexts(input: RevisionOpening): [string, string, s
       '- The request outweighs your own reading of the photos and the reviewer\'s remarks. Zoom only where the request needs a measurement.',
       '- Build, check once if useful, then finish. In finish, name in "changed" every part you changed, added or removed.',
       '- Every build is compared with the current model part by part. A part that moved, changed size or material, appeared or disappeared and is not in "changed" is refused at finish, and so is a build that changes more than a request needs.',
+      ...(input.precision ? [
+        '- The request asks for geometric precision (regular, symmetric, like the photo). Zoom the shape it names in a straight-on photo and measure it again point by point: '
+          + 'for a symmetric edge one half, from its end to its centre, and mirror it in Python for the other half; make the repeated elements the photo shows alike '
+          + 'identical (one function, the same width and depth). Name the mirrored parts in finish\'s symmetric: they are checked for mirror symmetry.',
+      ] : []),
     ].join('\n'),
   ].join('\n\n');
   return [intro, program, request];
@@ -469,6 +492,8 @@ export const GATE_TEXT = {
     + `(ORIGINAL pixels), too small to show the grain: take a region at least ${min.advised} x ${min.advised} px${closeUpHint(closeUps)}`,
   swatchCoarse: (material: string, closeUps: readonly number[]): string =>
     `swatch of ${material}: the texture made from it is too small to show the grain: take a larger flat region of the material${closeUpHint(closeUps)}`,
+  /** OC-22: parts named as mirrored whose build is not mirror-symmetric (`symmetryDeltas`'s lines). */
+  symmetry: (lines: readonly string[]): string => `mirror symmetry:\n  - ${lines.slice(0, 8).join('\n  - ')}`,
   /** OC-21 B: the vendor's exact colours at finish. */
   colour: (lines: readonly string[]): string => `exact colours the vendor gave:\n  - ${lines.slice(0, 4).join('\n  - ')}`,
 } as const;

@@ -89,3 +89,76 @@ sc-1/sc-2 are byte-identical even when slots are passed, the sc-3 texts and the 
 - Apply the migration before the code. The local DB was not touched.
 - A colour given as a code without a hex (e.g. RAL) is not read.
 - FAST §6 and WP0 are not part of this patch.
+
+## OC-22: symmetric edges, precision revisions, the DETAILED look (owner-approved 2026-12-14)
+
+Evidence: run 57f62c09. The revision "Etek dalgaları fotoğraftaki gibi düzenli ve simetrik olsun, tabla dokusu daha
+belirgin olsun." ran on Sonnet and left the scallops irregular. Its `source.py` was already mirrored (`if u>.5: u=1-u`).
+What it got wrong was the lobes inside each half: half a lobe was merged into a ramp. The mirror gate below would have
+passed that build. The prompt rule and Opus high target the lobes; the gate catches edges traced separately on each side.
+
+**1. Symmetry (`sc-3`)**
+- *Prompt rule (system prompt, both round kinds).* A shaped edge of a symmetric product is measured on ONE half, from
+  its end to its centre, and mirrored in Python. Scallops the photos show alike are made from one function with the
+  same width and depth.
+- *`measure` profile (first rounds).* `symmetric: true` and `part`; its points trace one half (along 0 to
+  length_mm/2, 80 % of the half covered, nothing past the centre plus 5 %). The part must be a row of the table. The
+  table keeps `symmetric`/`part` (a table stored earlier reads as none).
+- *Revision `finish`.* A revision's `finish` takes `symmetric` (part names). A revision also holds the base's mirrored
+  parts (`buildReport.symmetric`), always: drift compares boxes, and a profile reshaped inside the same box is not a
+  drift. A part whose own check failed in the base (`symmetry[].ok` false, its gate bypassed) is not held again.
+- *Check (`agent-symmetry.ts`).* The part's triangles come from the build GLB. At 24 mirrored stations along the
+  part's longer horizontal axis, the check compares:
+  - the lowest and highest surface on vertical lines at 11 depths;
+  - the nearest and farthest surface on lines across the part at 5 heights.
+  Outlines are compared, not vertices. Tolerance is max(2 mm, 0.5 % of the length). Material on one side only counts
+  only when no paired outline is already out of tolerance.
+- *Gate.* After a build: "Must be fixed before finish" lines. At finish: the new gate `symmetry`, at most 2 refusals.
+  The total stays 8 (not raised).
+- *Report.* FINISH records `symmetric` (the held parts) and `symmetry` (per part: axis, worstMm, toleranceMm, ok).
+- *v2's real build.* Run on v2's build GLB, `top_board` (apron joined) measures 0 mm.
+
+**2. Precision revisions (`sc-3`)**
+- *Detection.* `geometryPrecisionWords` runs on the sentence after Turkish folding (I→ı, İ→i, accents dropped). Its
+  closed keys: düzenli, simetri*, fotoğraftaki gibi, aynı, eşit, hizal*, regular, symmetr*, like the photo, even(ly),
+  aligned.
+- *Tier.* A match puts `revision.precision` (keys only) in `work`. `effectiveTier` then uses the escalated row's
+  model, effort and reviewer (Opus high). The round never escalates. The classified `tier` stays in `draft.tier`.
+- *Caps raised.* A precision revision runs with the existing escalated REVISE caps (20 calls, 2 checks, 1.60 USD)
+  instead of 16 / 1 / 1.00. The reason is the reviewer's reserve at Opus rates: a 0.30 USD finish reserve plus a 0.20
+  USD first review leave a 1.00 USD round no check once it has spent 0.50 USD. That is about six Opus agent calls:
+  v2's five Sonnet calls repriced at Opus rates come to about 0.34 USD, before any extra thinking or re-measuring. The
+  only Opus calls the test DB records are three reviewer calls, at about 0.06 USD each.
+- *Report and prompt.* FINISH records `tierOverride: {reason: GEOMETRY_PRECISION, model, effort, words}`. The
+  opening text adds the precision instruction.
+
+**3. Texture visibility**
+- *Clearcoat.* The base-roughness floor under the coat moves from 0.15 to 0.18 (`CLEARCOAT_BASE_MIN_ROUGHNESS`, the
+  reference value). Coat roughness stays 0.03, as in the reference.
+- *Engine flag.* The render job reads `v.engine`. For a DETAILED version, `renderPhotoModelViews` adds the fixed
+  token `look=detailed`: seven runner arguments of eight. A FAST version sends exactly the six arguments it always did.
+- *DETAILED look (`render.py`).*
+  - The world is dim and even (0.8 grey, strength 0.25), and it is all the coat reflects. There is no bright
+    interior room.
+  - The reference's three area lights (140/45/60 W), scaled with the product radius.
+  - The same backdrop, floor, cameras and 'Standard' view transform as before.
+- *FAST unchanged.* Rendering v2's GLB on the FAST path with the old and the new `render.py` gives identical pixels in
+  all six views. (The PNG bytes differ only in Blender's date text chunk, as two old renders already do.)
+- *Before/after renders.* Saved under the scratchpad `vis/` folder: `before_*` is the old look with the 0.15 floor;
+  `after_*` is the DETAILED look with the 0.18 floor. Rendered with `renoda-staging/blender:staging-22f6b4ed1ae5`, the
+  locally available tag of 22f6b4ed1ae5.
+
+**Tests**
+- `agent-symmetry.spec.ts`: the check, the profile, the precision words, the tier and the texts.
+- `photo-model.runner.detailed.spec.ts` (OC-22 block):
+  - refused twice, then bypassed;
+  - a mirrored build that passes;
+  - a precision revision whose finish names an unmirrored part: refused twice, then bypassed;
+  - the 57f62c09 sentence on Opus high for agent and reviewer, with the override recorded; the next ordinary revision
+    runs on Sonnet and holds `top`.
+- Worker: the DETAILED arguments, the FAST arguments unchanged, the engine passed by the render job.
+- `agent-finish.spec.ts`: the 0.18 floor.
+
+**Not done**
+- The gate checks mirror symmetry, not that alike lobes are equal. Lobe equality is left to the prompt and to Opus high.
+- A product rendered before this change keeps its renders until it is rendered again.

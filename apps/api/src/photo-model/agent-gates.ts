@@ -9,7 +9,9 @@
  *  - C9 a patterned material without a swatch; C10 the forma error class; C11 the stability check;
  *  - OC-21: the thickness rows of `measure` (every flat part, edge-on, within its kind's range), and the gates' names of the
  *    stretch guard and the exact-colour check (`agent-thickness.ts`, `agent-colour.ts`);
- *  - OC-21c: the swatch size rule (a region large enough, a texture edge large enough) and the round's close-up photos.
+ *  - OC-21c: the swatch size rule (a region large enough, a texture edge large enough) and the round's close-up photos;
+ *  - OC-22: a symmetric profile of `measure` (one half traced, its part named) and the parts a finish names as mirrored;
+ *    the mirror check itself is `agent-symmetry.ts`.
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
@@ -26,13 +28,14 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 /** How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed. */
-export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2 };
+export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = { coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2 };
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
- * stretch and colour gates (two each), so they do not crowd out the OC-20 gates. Owner-approved 2026-12-14.
+ * stretch and colour gates (two each), so they do not crowd out the OC-20 gates. Owner-approved 2026-12-14. OC-22's symmetry
+ * gate (two) shares the same total: it is not raised.
  */
 export const AGENT_GATE_TOTAL_REFUSALS = 8;
 
@@ -48,10 +51,15 @@ export interface GateZooms {
 }
 export interface MeasureScale { photo: number; known: 'W' | 'D' | 'H'; px: number; mmPerPx: number }
 export interface MeasureRow { part: string; topMm: number; bottomMm: number; heightMm: number; z0Mm: number; photos: number[]; single: boolean }
+/**
+ * A shaped edge of the table. OC-22: `symmetric` (with its `part`): the edge is mirror-symmetric, its points trace one half
+ * (from the edge's end, along 0, to its centre, along length/2), and every build's `part` is checked for mirror symmetry.
+ */
+export interface MeasureProfile { edge: string; points: number; photos: number[]; symmetric?: true; part?: string }
 export interface MeasureTable {
   scales: MeasureScale[];
   parts: MeasureRow[];
-  profiles: { edge: string; points: number; photos: number[] }[];
+  profiles: MeasureProfile[];
   /** OC-21: the thickness of each flat part, measured edge-on (a table stored before OC-21 reads as none). */
   thickness: ThicknessRow[];
 }
@@ -69,6 +77,8 @@ export interface GateState {
   bypassed: Partial<Record<AgentGateName, number>>;
   /** C10: the split-solids line was given (once per round). */
   splitHinted: boolean;
+  /** OC-22: the parts a finish call named as mirrored (`symmetric`, a revision's finish); held to the mirror check. */
+  symmetric?: string[];
 }
 
 export const emptyGates = (): GateState => ({ zooms: { n: 0, photos: [], parts: [] , after: 0 }, table: null, checkedBuild: null, claims: null, refusals: {}, bypassed: {}, splitHinted: false });
@@ -99,6 +109,8 @@ export function gateStateOf(value: unknown): GateState {
     for (const gate of AGENT_GATE_NAMES) if (int(value.bypassed[gate], 0, 1000)) state.bypassed[gate] = value.bypassed[gate] as number;
   }
   if (value.splitHinted === true) state.splitHinted = true;
+  const symmetric = namesOf(value.symmetric);
+  if (symmetric.length > 0) state.symmetric = symmetric;
   return state;
 }
 
@@ -107,8 +119,8 @@ function tableOf(value: Record<string, unknown>): MeasureTable | null {
     ? [{ photo: raw.photo, known: raw.known, px: raw.px, mmPerPx: raw.mmPerPx } as MeasureScale] : [])).slice(0, 64) : [];
   const parts = Array.isArray(value.parts) ? value.parts.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && [raw.topMm, raw.bottomMm, raw.heightMm, raw.z0Mm].every(finite)
     ? [{ part: raw.part, topMm: raw.topMm as number, bottomMm: raw.bottomMm as number, heightMm: raw.heightMm as number, z0Mm: raw.z0Mm as number, photos: photoList(raw.photos, MAX_PHOTOS), single: raw.single === true }] : [])).slice(0, 64) : [];
-  const profiles = Array.isArray(value.profiles) ? value.profiles.flatMap((raw) => (isRecord(raw) && typeof raw.edge === 'string' && NAME.test(raw.edge) && int(raw.points, 0, 200)
-    ? [{ edge: raw.edge, points: raw.points, photos: photoList(raw.photos, MAX_PHOTOS) }] : [])).slice(0, 16) : [];
+  const profiles = Array.isArray(value.profiles) ? value.profiles.flatMap((raw): MeasureProfile[] => (isRecord(raw) && typeof raw.edge === 'string' && NAME.test(raw.edge) && int(raw.points, 0, 200)
+    ? [{ edge: raw.edge, points: raw.points, photos: photoList(raw.photos, MAX_PHOTOS), ...(raw.symmetric === true && typeof raw.part === 'string' && NAME.test(raw.part) ? { symmetric: true as const, part: raw.part } : {}) }] : [])).slice(0, 16) : [];
   const thickness = Array.isArray(value.thickness) ? value.thickness.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && isThicknessKind(raw.kind)
     && finite(raw.thicknessMm) && int(raw.photo, 0, 63) && isThicknessMethod(raw.method)
     ? [{ part: raw.part, kind: raw.kind, thicknessMm: raw.thicknessMm, photo: raw.photo, method: raw.method } as ThicknessRow] : [])).slice(0, MEASURE_MAX_PARTS) : [];
@@ -259,20 +271,32 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
       photos: photoList(raw.photos, count), single: raw.single === true,
     });
   }
-  const profiles: { edge: string; points: number; photos: number[] }[] = [];
+  const profiles: MeasureProfile[] = [];
   for (const raw of Array.isArray(input.profiles) ? input.profiles : []) {
     if (!isRecord(raw) || typeof raw.edge !== 'string' || !NAME.test(raw.edge) || !finite(raw.length_mm) || !Array.isArray(raw.points) || !Array.isArray(raw.photos)) {
       return no('each profile needs edge (its name), length_mm, photos and points ([along_mm, depth_mm] pairs).');
     }
+    // OC-22: a symmetric profile names its part and traces one half (the part's build is checked for mirror symmetry).
+    const symmetric = raw.symmetric === true;
+    if (raw.symmetric !== undefined && typeof raw.symmetric !== 'boolean') return no(`profile ${raw.edge}: symmetric is true or false.`);
+    if (symmetric && (typeof raw.part !== 'string' || !NAME.test(raw.part))) return no(`profile ${raw.edge}: a symmetric profile needs part (the name of the part whose edge it is).`);
     const points = raw.points.filter((point): point is [number, number] => Array.isArray(point) && point.length === 2 && point.every(finite));
     if (points.length !== raw.points.length) return no(`profile ${raw.edge}: every point is a pair of numbers [along_mm, depth_mm].`);
     if (points.length < MEASURE_MIN_POINTS || points.length > MEASURE_MAX_POINTS) errors.push(`profile ${raw.edge}: ${points.length} points; trace it with ${MEASURE_MIN_POINTS} to ${MEASURE_MAX_POINTS}`);
     else {
       const along = points.map((point) => point[0]);
       const covered = Math.max(...along) - Math.min(...along);
-      if (!(raw.length_mm > 0) || covered < MEASURE_PROFILE_COVER * raw.length_mm) errors.push(`profile ${raw.edge}: the points cover ${mm(covered)} of its ${mm(raw.length_mm)} mm; trace at least ${Math.round(MEASURE_PROFILE_COVER * 100)} % of the edge`);
+      // A symmetric profile's points cover its half: from the end (along 0) to the centre (along length/2).
+      const traced = symmetric ? raw.length_mm / 2 : raw.length_mm;
+      if (!(raw.length_mm > 0) || covered < MEASURE_PROFILE_COVER * traced) {
+        errors.push(`profile ${raw.edge}: the points cover ${mm(covered)} of its ${symmetric ? `half of ${mm(traced)}` : mm(raw.length_mm)} mm; trace at least ${Math.round(MEASURE_PROFILE_COVER * 100)} % of the ${symmetric ? 'half' : 'edge'}`);
+      } else if (symmetric && (Math.min(...along) < -tolerance(traced, 0.05) || Math.max(...along) > traced + tolerance(traced, 0.05))) {
+        errors.push(`profile ${raw.edge}: a symmetric profile traces one half only, along 0 (the edge's end) to ${mm(traced)} (its centre); mirror the other half in Python`);
+      }
     }
-    profiles.push({ edge: raw.edge, points: points.length, photos: photoList(raw.photos, count) });
+    const part = symmetric ? raw.part as string : null;
+    if (part !== null && !parts.some((row) => sameLoosely(row.part, part))) errors.push(`profile ${raw.edge}: its part ${part} is not a part of the table; name the part (as in parts) whose edge it is`);
+    profiles.push({ edge: raw.edge, points: points.length, photos: photoList(raw.photos, count), ...(part !== null ? { symmetric: true as const, part } : {}) });
   }
   if (parts.length === 0) errors.push('no parts: give a row for every visible part');
 
@@ -337,10 +361,12 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   }
   if (errors.length > 0) return { table: null, text: `Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}` };
   const single = parts.filter((part) => part.single).map((part) => part.part);
+  const mirrored = [...new Set(profiles.flatMap((profile) => (profile.part ? [profile.part] : [])))];
   return {
     table: { scales, parts, profiles, thickness },
     text: `Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
-      + 'Build to them; every build is compared with this table.',
+      + 'Build to them; every build is compared with this table.'
+      + (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : ''),
   };
 }
 
@@ -530,6 +556,12 @@ export function smallSwatchRegions<T extends { photo: number; x0: number; y0: nu
 }
 /** The photos of the round (by index) whose slot is CLOSEUP. */
 export const closeUpPhotos = (slots: readonly (string | null | undefined)[]): number[] => slots.flatMap((slot, index) => (slot === 'CLOSEUP' ? [index] : []));
+
+const namesOf = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((name): name is string => typeof name === 'string' && NAME.test(name)))].slice(0, 16) : []);
+/** OC-22: a revision's `finish` names the parts it mirrored (`symmetric`), read loosely: names only. */
+export const symmetricOf = (input: unknown): string[] => (isRecord(input) ? namesOf(input.symmetric) : []);
+/** OC-22: the parts of the table's symmetric profiles. */
+export const tableSymmetricParts = (table: MeasureTable | null): string[] => [...new Set((table?.profiles ?? []).flatMap((profile) => (profile.symmetric && profile.part ? [profile.part] : [])))];
 
 /** C9: `finish`'s optional `plain` list (`sc-3`), read loosely: names only. */
 export function plainOf(input: unknown): string[] {

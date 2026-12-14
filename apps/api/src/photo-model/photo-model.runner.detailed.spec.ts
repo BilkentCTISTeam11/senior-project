@@ -2065,6 +2065,87 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(t.store.versions[0]!.input.buildReport).toMatchObject({ colours: [{ hex: '#C0C0C0', part: 'legs', metal: 'chrome', source: 'hint' }], pinned: [{ material: 'steel', applied: true }] });
   });
 
+  describe('OC-22: symmetric profiles and precision revisions', () => {
+    /** The 800 x 300 x 500 box: a 30 mm top with a 30 mm scallop under its front edge on the right (`both`: on the left too), and the legs. */
+    const scalloped = (both: boolean) => boxesGlb([
+      { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 470], max: [400, 150, 500] }, { min: [250, -150, 440], max: [350, -140, 470] },
+        ...(both ? [{ min: [-350, -150, 440], max: [-250, -140, 470] } as const] : [])].map((box) => ({ min: [...box.min] as [number, number, number], max: [...box.max] as [number, number, number] })) },
+      { name: 'legs', material: 'steel', boxes: [{ min: [-20, -20, 0], max: [20, 20, 470] }] },
+    ]);
+    const half = Array.from({ length: 9 }, (_v, i) => [i * 50, i % 2 === 0 ? 0 : 30]);
+    const SYMMETRIC = { ...TABLE, profiles: [{ edge: 'top_front_edge', length_mm: 800, photos: [0, 1], points: half, symmetric: true, part: 'top' }] };
+    const round = (finishes: number, built = BUILD()): ConverseStep[] => [[...tenZooms()], [toolUse('measure', SYMMETRIC), built], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)],
+      ...Array.from({ length: finishes }, (): ConverseStep => [toolUse('finish', FINISH3)])];
+
+    it('a build whose symmetric part is not mirrored is told after the build and refused at finish twice (bounded), then let through; the report says so', async () => {
+      const built = BUILD();
+      const t = setup(round(3, built), SC3);
+      await driveGlb(t, scalloped(false));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[2]!, built.id)).toContain('Must be fixed before finish:\n- mirror symmetry:\n  - top: not mirror-symmetric: its bottom outline');
+      for (const call of t.ai.converseCalls.slice(-2)) expect(resultText(call)).toContain('mirror symmetry:\n  - top: not mirror-symmetric');
+      const report = t.store.versions[0]!.input.buildReport;
+      expect(report).toMatchObject({ gates: { refusals: { symmetry: 2 }, bypassed: { symmetry: 1 } }, symmetric: ['top'], symmetry: [{ part: 'top', axis: 'x', worstMm: 30, ok: false }], tierOverride: null });
+    });
+
+    it('a mirrored build passes at its first finish', async () => {
+      const built = BUILD();
+      const t = setup(round(1, built), SC3);
+      await driveGlb(t, scalloped(true));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[2]!, built.id)).toContain('forma OK');
+      expect(resultText(t.ai.converseCalls[2]!, built.id)).not.toContain('mirror symmetry');
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: {} }, symmetric: ['top'], symmetry: [{ part: 'top', worstMm: 0, ok: true }] });
+    });
+
+    it('a precision revision whose finish names a part mirrored that is not is refused twice at finish (bounded), then let through', async () => {
+      const named = () => [toolUse('finish', { ...FINISH, changed: ['top'], symmetric: ['top'] })] as ConverseStep;
+      const t = setup([...gatedRound(), [BUILD()], named(), named(), named()], SC3);
+      await driveGlb(t, scalloped(true));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Etek simetrik olsun.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, scalloped(false));
+      expect(t.store.versions).toHaveLength(2);
+      for (const call of t.ai.converseCalls.slice(-2)) expect(resultText(call)).toContain('mirror symmetry:\n  - top: not mirror-symmetric');
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({
+        gates: { refusals: { symmetry: 2 }, bypassed: { symmetry: 1 } }, symmetric: ['top'], symmetry: [{ part: 'top', ok: false }], tierOverride: { words: ['simetrik'] },
+      });
+    });
+
+    it('the run 57f62c09 sentence runs its revision on Opus high (agent and reviewer), told how to work; the override is recorded; the next ordinary revision is Sonnet and holds the mirrored part', async () => {
+      const t = setup([...gatedRound(), [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', { ...FINISH, changed: ['top'], symmetric: ['top'] })],
+        [BUILD()], [toolUse('finish', { ...FINISH, changed: [] })], [BUILD()], [toolUse('finish', { ...FINISH, changed: ['top'] })]], SC3);
+      await drive(t);
+      const v1 = t.store.versions[0]!;
+      const at = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: v1.id, points: [{ text: 'Etek dalgaları fotoğraftaki gibi düzenli ve simetrik olsun, tabla dokusu daha belirgin olsun.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await drive(t);
+      expect(t.store.versions).toHaveLength(2);
+      const calls = t.ai.converseCalls.slice(at);
+      expect(calls.map((call) => `${call.feature}:${call.model}:${call.effort}`)).toEqual([
+        'capture-build:claude-opus-5-5:high', 'capture-build:claude-opus-5-5:high', 'capture-review:claude-opus-5-5:high', 'capture-review:claude-opus-5-5:high', 'capture-build:claude-opus-5-5:high',
+      ]);
+      const opening = (calls[0]!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
+      expect(opening).toContain('The request asks for geometric precision (regular, symmetric, like the photo).');
+      expect(calls[0]!.tools.find((tool) => tool.name === 'finish')!.input_schema.properties).toHaveProperty('symmetric');
+      const v2 = t.store.versions[1]!;
+      expect(v2.input.buildReport).toMatchObject({
+        tier: 'MODERATE', escalations: [], symmetric: ['top'],
+        tierOverride: { reason: 'GEOMETRY_PRECISION', model: 'claude-opus-5-5', effort: 'high', words: ['duzenli', 'simetrik', 'fotograftaki gibi'] },
+      });
+      expect((v2.input.draft as { tier: unknown }).tier).toBe('MODERATE');
+      // An ordinary revision of version 2: Sonnet, no override; the base's mirrored part is carried (held where it changes).
+      const at3 = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: v2.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await drive(t, [], () => t.store.versions.length === 3 || t.ai.converseCalls.length > at3);
+      expect(t.ai.converseCalls[at3]!.model).toBe('claude-sonnet-5-5');
+      expect(t.work().revision).toMatchObject({ symmetric: ['top'] });
+      expect(t.work().revision!.precision).toBeUndefined();
+      await drive(t);
+      expect(t.store.versions[2]!.input.buildReport).toMatchObject({ tierOverride: null, symmetric: ['top'] });
+    });
+  });
+
   it('sc-2 is unchanged beside sc-3: no measure tool, the build and the finish need nothing, the reviewer runs on Sonnet high, no gates in work or the report', async () => {
     const script = (): ConverseStep[] => [[BUILD()], [toolUse('check')], [say('{"differences":[]}')], [toolUse('finish', FINISH)]];
     const old = setup(script(), { promptVersion: 'sc-2' });

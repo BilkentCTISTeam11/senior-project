@@ -227,8 +227,11 @@ const AXES = ['x', 'y', 'z'] as const;
 const SAMPLES: readonly [number, number][] = [[0.503, 0.497], [0.27, 0.51], [0.73, 0.49], [0.49, 0.27], [0.51, 0.73]];
 const HIT_EPSILON = 0.01;
 
-/** The material along one axis-aligned line through `point` (on axes `a`, `b`): the longest inside interval, or null (an odd crossing count). */
-function materialAlong(mesh: PartMesh, axis: 0 | 1 | 2, a: 0 | 1 | 2, b: 0 | 1 | 2, pa: number, pb: number): number | null {
+/**
+ * Where one axis-aligned line through the point (`pa` on axis `a`, `pb` on axis `b`) crosses the mesh's surface along
+ * `axis`: sorted, a crossing met twice (on a shared edge) once. OC-22's symmetry check reads the first and the last.
+ */
+export function hitsAlong(mesh: PartMesh, axis: 0 | 1 | 2, a: 0 | 1 | 2, b: 0 | 1 | 2, pa: number, pb: number): number[] {
   const hits: number[] = [];
   const t = mesh.tri;
   for (let i = 0; i < t.length; i += 9) {
@@ -244,6 +247,12 @@ function materialAlong(mesh: PartMesh, axis: 0 | 1 | 2, a: 0 | 1 | 2, b: 0 | 1 |
   hits.sort((x, y) => x - y);
   const unique: number[] = [];
   for (const hit of hits) if (unique.length === 0 || hit - unique[unique.length - 1]! > HIT_EPSILON) unique.push(hit);
+  return unique;
+}
+
+/** The material along one axis-aligned line through `point` (on axes `a`, `b`): the longest inside interval, or null (an odd crossing count). */
+function materialAlong(mesh: PartMesh, axis: 0 | 1 | 2, a: 0 | 1 | 2, b: 0 | 1 | 2, pa: number, pb: number): number | null {
+  const unique = hitsAlong(mesh, axis, a, b, pa, pb);
   if (unique.length === 0 || unique.length % 2 !== 0) return null;
   let longest = 0;
   for (let i = 0; i < unique.length; i += 2) longest = Math.max(longest, unique[i + 1]! - unique[i]!);

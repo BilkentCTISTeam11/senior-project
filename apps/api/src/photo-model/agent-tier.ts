@@ -107,14 +107,48 @@ export const AGENT_REVISE_ESCALATED_CAPS: Readonly<Pick<AgentTier, 'callCap' | '
 
 /**
  * The tier a round's calls run at now: the classified one, or the escalated one after its escalation. A revision round
- * (`revision` set, part A5) keeps that row's model and effort with the REVISE caps.
+ * (`revision` set, part A5) keeps that row's model and effort with the REVISE caps. OC-22: a revision whose sentence asks
+ * for geometric precision (`revision.precision`, `geometryPrecisionWords`) runs on the escalated row's model and effort
+ * (Opus high, its reviewer Opus high) from its first call, with the escalated REVISE caps (20 calls, 2 checks, 1.60 USD: the
+ * REVISE caps were sized for Sonnet, and at Opus rates the reviewer's reserve would leave a 1.00 USD round no check after
+ * about 0.50 USD); it never escalates.
  */
 export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown }): AgentTier | null {
   if (!work.tier) return null;
-  const row = work.escalation ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
+  const row = work.escalation || isPrecisionRevision(work.revision) ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
   if (!work.revision) return row;
-  return { ...row, ...(work.escalation ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS) };
+  return { ...row, ...(work.escalation || isPrecisionRevision(work.revision) ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS) };
 }
+
+// ------------------------------------------------------------------------------------------------- geometric precision
+
+/**
+ * OC-22 (owner 2026-12-14): the words of a revision sentence that ask for geometric precision, Turkish and English. Each is a
+ * closed key (what `work` and the build report keep, never the vendor's words) and its pattern on the folded sentence.
+ */
+export const GEOMETRY_PRECISION_WORDS = [
+  ['duzenli', /\bduzenli/], ['simetrik', /\bsimetri/], ['fotograftaki gibi', /\bfotograf(?:taki|lardaki)\s+gibi\b/], ['ayni', /\bayni/], ['esit', /\besit/], ['hizali', /\bhizal/],
+  ['regular', /\bregular/], ['symmetric', /\bsymmetr/], ['like the photo', /\blike (?:in )?the (?:photos?|pictures?)\b/], ['even', /\beven(?:ly)?\b/], ['aligned', /\baligned\b/],
+] as const satisfies readonly (readonly [string, RegExp])[];
+export type GeometryPrecisionWord = (typeof GEOMETRY_PRECISION_WORDS)[number][0];
+const PRECISION_KEYS: readonly string[] = GEOMETRY_PRECISION_WORDS.map(([key]) => key);
+
+/** Lower case the Turkish way (I to ı, İ to i), then without accents and dotless i: `Düzenli`, `AYNI`, `HİZALI` read `duzenli`, `ayni`, `hizali`. */
+export const foldTurkish = (text: string): string => text.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+
+/** The precision words a sentence uses (closed keys, in the list's order); empty when it asks for none. */
+export function geometryPrecisionWords(sentence: string): GeometryPrecisionWord[] {
+  const folded = foldTurkish(sentence);
+  return GEOMETRY_PRECISION_WORDS.filter(([, pattern]) => pattern.test(folded)).map(([key]) => key);
+}
+
+/** A stored list of precision words, read back: closed keys only. */
+export const precisionWordsOf = (value: unknown): GeometryPrecisionWord[] =>
+  (Array.isArray(value) ? [...new Set(value.filter((key): key is GeometryPrecisionWord => typeof key === 'string' && PRECISION_KEYS.includes(key)))] : []);
+
+/** Whether a round's `revision` is a precision revision (OC-22). */
+export const isPrecisionRevision = (revision: unknown): boolean =>
+  typeof revision === 'object' && revision !== null && precisionWordsOf((revision as { precision?: unknown }).precision).length > 0;
 
 // -------------------------------------------------------------------------------------------------------- the classifier
 

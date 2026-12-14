@@ -127,7 +127,8 @@ describe('OC-17 A4: finishAgentGlb', () => {
     const coat = byName.get('lacquer')!.getExtension<Clearcoat>('KHR_materials_clearcoat')!;
     expect(coat.getClearcoatFactor()).toBe(1);
     expect(coat.getClearcoatRoughnessFactor()).toBeCloseTo(0.03, 6);
-    expect(byName.get('lacquer')!.getRoughnessFactor()).toBeCloseTo(0.15, 6);
+    // OC-22: the base under the coat is at least 0.18 (the owner's reference render).
+    expect(byName.get('lacquer')!.getRoughnessFactor()).toBeCloseTo(0.18, 6);
     expect(byName.get('steel')!.getExtension('KHR_materials_clearcoat')).toBeNull();
     expect(byName.get('steel')!.getRoughnessFactor()).toBeCloseTo(0.4, 6);
     const json = JSON.parse(Buffer.from(out.glb.subarray(20, 20 + Buffer.from(out.glb).readUInt32LE(12))).toString('utf8'));

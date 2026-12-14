@@ -53,7 +53,7 @@ function world(step: 'SCAN_MEASURE' | 'RENDER' = 'RENDER') {
     /** As the database gives it: the time left NOW, so it shrinks while a job works and is negative after the deadline. */
     get deadline_ms(): number { return this.deadline_at - Date.now(); },
     set deadline_ms(left: number) { this.deadline_at = Date.now() + left; } };
-  const version = { id: VERSION, run_id: RUN, n: 1, status: 'RENDERING', round_id: 'round-1', failure_code: null as string | null, glb_key: null as string | null,
+  const version = { id: VERSION, run_id: RUN, n: 1, status: 'RENDERING', round_id: 'round-1', engine: 'FAST' as string, failure_code: null as string | null, glb_key: null as string | null,
     renders: null as unknown, validation: null as unknown };
   const product: { kind: string; width: number | null; depth: number | null; height: number | null; deleted?: boolean } | null = { kind: 'OBJECT', ...declared };
   const asset: Record<string, unknown> | null = { asset_id: ASSET, tier: 'TIER3_VENDOR_SCAN', source_format: 'GLB', raw_object_key: RAW_KEY, repair_source_asset_id: null };
@@ -89,7 +89,7 @@ function world(step: 'SCAN_MEASURE' | 'RENDER' = 'RENDER') {
       if (text === RENDER_TARGET_SQL) {
         if (values[0] !== state.version.id) return { rows: [] };
         return { rows: [{ version_id: state.version.id, run_id: state.version.run_id, n: state.version.n, version_status: state.version.status,
-          current_round: state.run.round_id === null ? null : state.version.round_id === state.run.round_id, ...target }] };
+          current_round: state.run.round_id === null ? null : state.version.round_id === state.run.round_id, engine: state.version.engine, ...target }] };
       }
       if (text === WORKER_MAY_WRITE_SQL) {
         const [runId, wanted, tries] = values;
@@ -164,7 +164,18 @@ describe('photo-model-render', () => {
     // Asked again before every single upload.
     expect(w.statements.filter((text) => text === WORKER_MAY_WRITE_SQL)).toHaveLength(7);
     // Blender was given the normalised bytes, the declared size, and a signal.
-    expect(w.deps.render).toHaveBeenCalledWith(stored, declared, expect.any(AbortSignal));
+    expect(w.deps.render).toHaveBeenCalledWith(stored, declared, expect.any(AbortSignal), 'FAST');
+  });
+
+  it('OC-22: a DETAILED version is rendered in its own look; any other engine in the FAST one', async () => {
+    const detailed = world();
+    detailed.state.version.engine = 'DETAILED';
+    expect(await detailed.render()).toMatchObject({ status: 'WRITTEN' });
+    expect(detailed.deps.render).toHaveBeenCalledWith(expect.any(Buffer), declared, expect.any(AbortSignal), 'DETAILED');
+    const other = world();
+    other.state.version.engine = 'SOMETHING';
+    await other.render();
+    expect(other.deps.render).toHaveBeenCalledWith(expect.any(Buffer), declared, expect.any(AbortSignal), 'FAST');
   });
 
   it('a second delivery after the first has written does nothing', async () => {

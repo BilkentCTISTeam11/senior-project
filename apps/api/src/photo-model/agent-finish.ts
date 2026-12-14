@@ -2,7 +2,8 @@
  * OC-17 part A4 (spec §7): what FINISH does to the chosen build's GLB before it becomes the version's `build.glb`.
  *
  *  1. Clearcoat by the F0 rule (`final_render.py:19-24`): a material with roughness ≤ 0.12 gets `KHR_materials_clearcoat`
- *     (factor 1, coat roughness 0.03) and its own roughness becomes max(r, 0.15).
+ *     (factor 1, coat roughness 0.03) and its own roughness becomes max(r, 0.18) (OC-22: 0.15 before, the owner's
+ *     reference render's 0.18, so the grain of a swatch under the coat is not mirrored away).
  *  2. Photo swatches (`swatch-tile.ts`): up to `AGENT_FINISH_MAX_CANDIDATES` swatches of one material are its candidates,
  *     in the agent's order (`swatchTextureOf`: the first that passes, else the best window inside a reflective one). For an
  *     accepted swatch the material's base colour texture is the seamless tile (JPEG), the colour factor white, and every
@@ -24,7 +25,8 @@ import { linearToSrgb255, swatchTextureOf, SWATCH_MAX_EDGE, type SwatchRegion } 
 export const CLEARCOAT_MAX_ROUGHNESS = 0.12;
 export const CLEARCOAT_FACTOR = 1;
 export const CLEARCOAT_ROUGHNESS = 0.03;
-export const CLEARCOAT_BASE_MIN_ROUGHNESS = 0.15;
+/** OC-22: the base under the coat at least this rough (0.15 before; the owner's reference render, `combo.py`, used 0.18). */
+export const CLEARCOAT_BASE_MIN_ROUGHNESS = 0.18;
 /** Swatches of one material past this many are recorded as `SWATCH_DUPLICATE` and not read. */
 export const AGENT_FINISH_MAX_CANDIDATES = 3;
 /** The edges a texture is tried at before it is dropped for the size cap. */

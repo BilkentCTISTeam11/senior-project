@@ -5,7 +5,7 @@ const base = { DATABASE_URL: 'postgresql://x:x@localhost:5432/x', S3_ENDPOINT: '
   S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', ASSET_PUBLIC_URL: 'http://localhost:9000/b' };
 async function load(env: Record<string, string>) {
   vi.resetModules();
-  for (const [key, value] of Object.entries({ ...base, ...env })) vi.stubEnv(key, value);
+  for (const [key, value] of Object.entries({ KEYIF_NO_DOTENV: '1', ...base, ...env })) vi.stubEnv(key, value);
   return (await import('./config.js')).config;
 }
 afterEach(() => { vi.unstubAllEnvs(); });

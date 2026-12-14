@@ -53,14 +53,16 @@ import {
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
-  closeUpPhotos, reviewCount, reviewerAnswerGaps, smallSwatchRegions, stabilityCheck, swatchMinimums, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName, type FormaErrorClass, type GateState,
+  closeUpPhotos, reviewCount, reviewerAnswerGaps, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
+  type FormaErrorClass, type GateState,
 } from './agent-gates';
+import { symmetryDeltas } from './agent-symmetry';
 import { colourDemandOf, colourDemandsOf, colourDemandsText, colourFailures, colourPins, glbMaterialColours, mergeDemands, textureRequestMaterials, type ColourDemand, type ColourPin } from './agent-colour';
 import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
-  classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, isAgentTierName, nearlyUsedBudget, reviewDifferences, tierFromClassifier,
-  type AgentClassification, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
+  reviewDifferences, tierFromClassifier, AGENT_ESCALATED_TIER, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport } from './agent-finish';
 import { SWATCH_MAX_DELTA_L } from './swatch-tile';
@@ -191,6 +193,13 @@ interface RevisionWork {
    * sentence asks about their texture, or the base's swatch of them was too small. Absent: none (the base's swatches stand).
    */
   held?: string[];
+  /**
+   * OC-22 (`sc-3`): the precision words of the sentence (closed keys, `geometryPrecisionWords`): the round runs on Opus high
+   * (`effectiveTier`) and never escalates. Absent: an ordinary revision.
+   */
+  precision?: GeometryPrecisionWord[];
+  /** OC-22 (`sc-3`): the base version's mirrored parts (its `buildReport.symmetric`, less any its own check found not mirrored): held to the mirror check. */
+  symmetric?: string[];
 }
 
 /** `work` of a DETAILED round. Never leaves the runner. */
@@ -347,6 +356,9 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   return work;
 }
 
+/** OC-22: a stored list of part names (the report's NAME pattern), at most 16. */
+const partNamesOf = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((name): name is string => typeof name === 'string' && /^[\x20-\x7e]{1,64}$/.test(name)))].slice(0, 16) : []);
+
 function revisionWorkOf(value: unknown): RevisionWork | null {
   if (!isRecord(value) || typeof value.baseVersionId !== 'string' || !PHOTO_MODEL_RUN_ID.test(value.baseVersionId) || !int(value.baseN, 1, 10_000)
     || typeof value.authorId !== 'string' || value.authorId.length < 1 || value.authorId.length > 64 || !isRecord(value.drift)) return null;
@@ -357,7 +369,12 @@ function revisionWorkOf(value: unknown): RevisionWork | null {
   if ((parts === null) !== (countOnly !== null)) return null;
   const swatches = Array.isArray(value.swatches) ? (value.swatches.filter(isRecord) as unknown as FinishSwatch[]).slice(0, AGENT_MAX_SWATCHES) : [];
   const held = Array.isArray(value.held) ? value.held.filter((name): name is string => typeof name === 'string' && name.length >= 1 && name.length <= 64).slice(0, AGENT_MAX_PARTS) : [];
-  return { baseVersionId: value.baseVersionId, baseN: value.baseN, authorId: value.authorId, drift: { parts, count: drift.count, countOnly, ...(drift.scaled === true ? { scaled: true } : {}) }, swatches, ...(held.length > 0 ? { held } : {}) };
+  const precision = precisionWordsOf(value.precision);
+  const symmetric = partNamesOf(value.symmetric);
+  return {
+    baseVersionId: value.baseVersionId, baseN: value.baseN, authorId: value.authorId, drift: { parts, count: drift.count, countOnly, ...(drift.scaled === true ? { scaled: true } : {}) }, swatches,
+    ...(held.length > 0 ? { held } : {}), ...(precision.length > 0 ? { precision } : {}), ...(symmetric.length > 0 ? { symmetric } : {}),
+  };
 }
 
 // --------------------------------------------------------------------------------------------------- the runner's side
@@ -714,7 +731,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // The base's own demands first (FINISH may have set a colour its program does not write), then the words, the sentence last.
     const inherited = Array.isArray(report.colours) ? report.colours.map(colourDemandOf).filter((demand): demand is ColourDemand => demand !== null) : [];
     const colours = sc3(run) ? mergeDemands(inherited, colourDemandsOf([{ text: claim.product.name, source: 'product' }, { text: claim.product.category, source: 'product' }, { text: hint, source: 'hint' }, { text: request, source: 'request' }])) : [];
+    // OC-22 (`sc-3`): a sentence that asks for geometric precision runs this round on Opus high; the base's mirrored parts stay held.
+    const precision = sc3(run) ? geometryPrecisionWords(request) : [];
+    // A base part whose own check failed (its gate was bypassed) is not held again: the vendor accepted it as it is.
+    const failedBefore = new Set(Array.isArray(report.symmetry) ? report.symmetry.flatMap((entry) => (isRecord(entry) && entry.ok === false && typeof entry.part === 'string' ? [entry.part] : [])) : []);
+    const symmetric = sc3(run) ? partNamesOf(report.symmetric).filter((name) => !failedBefore.has(name)) : [];
     const texts = revisionOpeningTexts({
+      ...(precision.length > 0 ? { precision: true } : {}),
       product: { name: claim.product.name, category: claim.product.category, ...size }, baseN: base.n, previousSize: sizeChanged ? before : null, previews, language, source,
       parts: drift.parts, summary: typeof draft.summary === 'string' ? draft.summary : '',
       swatches: swatches.map((swatch) => ({ material: swatch.material, photo: swatch.photo, x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1, width_mm: swatch.widthMm })),
@@ -723,10 +746,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     for (const text of texts) content.push({ type: 'text', text });
     // OC-21c (`sc-3`): the materials this revision holds to the swatch size rule.
     const held = sc3(run) ? revisionHeldMaterials(request, recorded ?? [], swatches, report.finish, plan.photos.map((index) => claim.set.frames[index] ?? { width: 0, height: 0 })) : [];
-    this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} revises version ${base.n} (tier ${draft.tier}, ${language}, baseline ${drift.countOnly ?? `${drift.count} parts`}).`);
+    this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} revises version ${base.n} (tier ${draft.tier}${precision.length > 0 ? `, on Opus high for precision [${precision.join(',')}]` : ''}, ${language}, `
+      + `baseline ${drift.countOnly ?? `${drift.count} parts`}).`);
     return this.open(run, claim, {
       photos: plan.photos, shas: plan.shas, size, content, tier: draft.tier,
-      revision: { baseVersionId: base.id, baseN: base.n, authorId: row.createdById, drift, swatches, ...(held.length > 0 ? { held } : {}) }, colours,
+      revision: {
+        baseVersionId: base.id, baseN: base.n, authorId: row.createdById, drift, swatches, ...(held.length > 0 ? { held } : {}), ...(precision.length > 0 ? { precision } : {}),
+        ...(symmetric.length > 0 ? { symmetric } : {}),
+      },
+      colours,
     });
   }
 
@@ -1016,6 +1044,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (k !== null && refuse('stretch')) lines.push(GATE_TEXT.stretchTable(k));
             const wrong = work.colours && work.colours.length > 0 ? colourFailures(work.colours, build.report, glbMaterialColours(build.glb)) : [];
             if (wrong.length > 0 && refuse('colour')) lines.push(GATE_TEXT.colour(wrong));
+            // OC-22: the parts built from one mirrored half (the table's symmetric profiles; a revision's named and inherited ones).
+            const declared = firstRound ? [] : symmetricOf(major.input);
+            if (declared.length > 0) gates = { ...gates, symmetric: declared };
+            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), build.glb, build.report);
+            if (mirrored && mirrored.lines.length > 0 && refuse('symmetry')) lines.push(GATE_TEXT.symmetry(mirrored.lines));
             failures.push(...lines);
           }
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
@@ -1135,12 +1168,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const extra: StoredUserBlock[] = [];
     const turn: Partial<DetailedWork> = {};
     if (merged.tier) {
-      const mayStillEscalate = !merged.escalation && mayEscalate(merged.tier) && !merged.lastPassing;
+      // OC-22: a precision revision runs on Opus high from its start and never escalates (its caps stay the REVISE ones).
+      const precise = isPrecisionRevision(merged.revision);
+      const mayStillEscalate = !merged.escalation && !precise && mayEscalate(merged.tier) && !merged.lastPassing;
       const mayWarn = merged.lastPassing !== null && !merged.budgetWarned;
       // The round's ledger spend, only when a rule looks at it; a read that fails only skips the budget rules this turn.
       const spent = mayStillEscalate || mayWarn ? await this.host.store.roundSpend(run, new Date(work.roundStartedAt)).catch(() => null) : null;
       const trigger = escalationTrigger({
-        tier: merged.tier, escalated: merged.escalation !== undefined, current: tier, builds: merged.buildLog.map((entry) => entry.status), hasPassingBuild: merged.lastPassing !== null,
+        tier: merged.tier, escalated: merged.escalation !== undefined || precise, current: tier, builds: merged.buildLog.map((entry) => entry.status), hasPassingBuild: merged.lastPassing !== null,
         check: checked, roundCalls: run.roundCalls, spentMicroUsd: spent, toldToFinish: toldToFinish(transcript),
       });
       if (trigger) {
@@ -1251,6 +1286,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (thick && thick.lines.length > 0) extra.push(GATE_TEXT.thicknessRows(thick.lines));
             const k = gates.table && !work.revision ? stretchAgainstTable(gates.table.parts, report) : null;
             if (k !== null) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.stretchTable(k)}`);
+            // OC-22: the parts built from one mirrored half, checked for mirror symmetry.
+            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), glb, report);
+            if (mirrored && mirrored.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.symmetry(mirrored.lines)}`);
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
           }
@@ -1282,7 +1320,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (pending.responses) entry = { ...entry, responses: pending.responses };
       // OC-20 C10: two builds in a row failed the same way in a round that cannot escalate: one line, once per round.
       const before = work.buildLog.at(-1);
-      if (entry.errorClass && before?.errorClass === entry.errorClass && (!mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation) && !gates.splitHinted && block.type === 'tool_result') {
+      if (entry.errorClass && before?.errorClass === entry.errorClass && (!mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation || isPrecisionRevision(work.revision)) && !gates.splitHinted && block.type === 'tool_result') {
         block = { ...block, content: [...block.content, { type: 'text', text: GATE_TEXT.splitSolids }] };
         gates = { ...gates, splitHinted: true };
       }
@@ -1587,6 +1625,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const { glb, report: finishReport } = finished;
     if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
     const n = 1 + Math.max(0, ...(await this.host.store.versionsOfRunUnscoped(run.id)).map((version) => version.n));
+    // OC-22: the parts held to the mirror check (a later revision holds them too).
+    const mirroredParts = sc3(run) ? this.symmetricNames(work, work.gates ?? emptyGates()) : [];
     // The set and the consent once more, and the lease, immediately before the files the API writes.
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
@@ -1628,6 +1668,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           colours: (work.colours ?? []).map((demand) => ({ hex: demand.hex, part: demand.part, metal: demand.metal, source: demand.source })),
           pinned: pins.map((pin) => ({ material: pin.material, parts: [...pin.parts], hex: pin.hex, applied: finishReport.pinned?.includes(pin.material) === true })),
           pinSplit: [...(finishReport.split ?? [])],
+          // OC-22: the parts held to the mirror check (a later revision holds them too), as measured on the chosen build, and
+          // a precision revision's model (the tier stays the classified one: a later revision reads `draft.tier`).
+          symmetric: mirroredParts,
+          symmetry: (symmetryDeltas(mirroredParts, read.glb, report)?.results ?? [])
+            .map((result) => ({ part: result.part, axis: result.axis, worstMm: result.worstMm, toleranceMm: result.toleranceMm, ok: result.ok })),
+          tierOverride: isPrecisionRevision(work.revision)
+            ? { reason: 'GEOMETRY_PRECISION', model: AGENT_ESCALATED_TIER.model, effort: AGENT_ESCALATED_TIER.effort, words: [...(work.revision?.precision ?? [])] } : null,
         } : {}),
         revision: work.revision && drift ? {
           baseVersionId: work.revision.baseVersionId, baseN: work.revision.baseN, changed: chosen.forced ? null : chosen.changed ?? [],
@@ -1654,6 +1701,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** Part A5: what a built report changed against the revision's base; null outside a revision round. */
   private driftOf(work: DetailedWork, report: PhotoModelSculptReport): RevisionDrift | null {
     return work.revision ? revisionDrift(work.revision.drift, partBoxesOf(report), work.size) : null;
+  }
+
+  /**
+   * OC-22: the parts held to the mirror check: a first round's symmetric profiles; in a revision, the parts its finish named
+   * and the base's mirrored parts (always: a profile reshaped inside the same box is not a drift; they were mirrored before).
+   */
+  private symmetricNames(work: DetailedWork, gates: GateState): string[] {
+    if (!work.revision) return tableSymmetricParts(gates.table);
+    return [...new Set([...(gates.symmetric ?? []), ...(work.revision.symmetric ?? [])])].slice(0, 16);
   }
 
   /** Part A5: what `finish` of a revision round is refused for: no `changed` list, or a drift the list does not cover or the bound refuses. */
