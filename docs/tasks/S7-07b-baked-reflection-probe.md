@@ -106,3 +106,108 @@ Manual (owner, after deploy):
 - Probe faces at 128 px are soft. Mirrors and very glossy floors need the planar option.
 - Patching three's shader chunks ties us to r186's chunk text. A test asserts that the patched anchors exist, so an upgrade
   fails loudly.
+
+## 8. Architect review (2026-12-14): approve with changes. These decisions override §1–§7
+
+Corrections to the facts in §2:
+- **The editor environment is not only on metals.** Every cabinet and storage finish has it
+  (`three/cabinetMaterials.ts:262-277`), and so do instanced fills (`three/instancedBoxes.ts:44-48`). Cabinet glass also
+  carries a Fresnel patch (`three/glassMaterial.ts:93-97`).
+- **The bake tracer cannot render perspective views.** `BakeTracerApi` has `build(scene, atlas)`, `setAtlas` and a
+  denoise that needs UV2 guides. `build(scene, camera)` belongs to the render tracer.
+- **Free atlas space is not a fit test for a shelf packer.** The reference room reaches the full 84 tpm on the first pass
+  (the plan prints 84.0, no binary search). Free shelf space at that density is unverified; B4 decides it.
+- Environment-map diffuse double-lighting on lightmapped meshes: confirmed. `iblIrradiance` also feeds the multiscatter
+  specular.
+
+B1. **`envMapIntensity` arbitration.**
+- Today SUN/MOON writes `envMapIntensity` on metals and cabinets (`PlacedItemMesh.tsx:972-975`,
+  `cabinetMaterials.ts:314-328`). The bake stays applied across a SUN/MOON change, because `exterior.mode` is not part of the
+  signature.
+- Those writers skip probe-bound materials.
+- Restore recomputes each owner's value (`editorMetalEnvIntensity(mode)`, `cabinetEnvStrength(...)`) instead of putting back
+  a saved number.
+- The editor environment is restored symbolically (`editorEnvironment(gl)` at restore time), so a context restore cannot
+  leave a dead texture.
+
+B2. **Compose with the existing shader patches.**
+- The hook is installed once per material and never removed. It reads a module `WeakMap<Material, ProbeBinding>` gate.
+- Its `customProgramCacheKey` is `${previousKey}|baked-probe-v1` only while the material is bound; otherwise it returns the
+  previous key unchanged.
+- It wraps the existing `onBeforeCompile` and `customProgramCacheKey` (edge band, glass Fresnel, recess, LED glow, storage
+  light) instead of replacing them.
+- Bind and unbind only flip the gate and set `needsUpdate`. The flag never lives in `userData` (`Material.copy` copies it).
+
+B3. **Capture: option (b).**
+- Six `PerspectiveCamera` views per time of day, on the bake BVH, through a new tracer entry point (e.g. `setView(camera, w,
+  h)`). Denoise with `OIDNDenoiser` the way the render tracer does (lights lifted out).
+- The probe pass runs last in each time of day, and `setAtlas` restores the atlas size.
+- Mirror the Y flip and keep the raw-readback fallback.
+- Cost at 32 spp: about 3.1M paths per time of day (about 16 % of a 1024² shell pass at 58 % fill), plus six small denoises.
+
+B4. **Atlas reservation policy.**
+- The probe gets a fixed-pixel box of `3P × 2P` that density scaling does not shrink.
+- Pack at the no-probe plan's density, allowing at most 5 % density loss. If it does not fit, try P = 64, then no probe.
+- The atlas never grows from 512 to 1024 for the probe.
+- P = 128 on 1024 and 2048 atlases, 64 on 512, none on 256.
+- The probe block is written after `encodeLightmap`, which dilates 4 px into every empty texel.
+- One `probe` record per manifest (day and night share the plan).
+- Product consequence, to tell the owner: plans capped at 512, and large rooms, will often get no probe.
+
+B5. **The probe's own encoding.**
+- Per-channel log: `v = log2(1 + x/c) / log2(1 + Hp/c)` with c = 0.05 and Hp = 64, no shoulder. `x` is the display radiance
+  after the mode's k and white-balance gains.
+- This gives 8× the lightmap's headroom: a daylight window in a reflection is not cut to grey.
+- Decode on the CPU into HalfFloat `DataTexture` faces. Record `probe.encoding = { kind: 'log2', c, hp }`; the format is
+  persistent once bakes ship.
+
+B6. **Lifetime and sequencing.**
+- The probe binds inside `createBakeBinding` (sync, setMode, restore, late GLBs), before `setLightmapApplied(true)`, after
+  the decode has been awaited. The one S7-07a `compileAsync` hold then covers both ACES and the probe.
+- The separate "within the active state" condition is dropped.
+
+Should-fix, adopted:
+- **S1. Diffuse reset.** Append after the `#include <lights_fragment_maps>` token:
+  `#ifdef USE_LIGHTMAP iblIrradiance *= material.metalness; #endif`. Zeroing it would also kill the multiscatter on rough
+  metals.
+- **S2. Glass and transmissive materials** are never lightmapped. They get a specular-only define (its own key suffix), so
+  they do not turn milky.
+- **S3. Box projection without a new varying.**
+  - World position = `cameraPosition + (vec4(-vViewPosition, 0.0) * viewMatrix).xyz`.
+  - Insert one line after the unique anchor `reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );`
+    in `envmap_physical_pars_fragment`.
+  - Guard near-zero ray components. The inside test uses a 5 cm epsilon.
+- **S4. Oriented box.**
+  - The yaw comes from `ringsViewAngle([floorPolygon])` (`scene-engine/src/homeView.ts`), and is rotated in the shader.
+  - The probe position is an interior point of the polygon (grid-search pole of inaccessibility) at 1.5 m, pushed out of item
+    bounds.
+  - The editor is single-room, so one probe per bake is enough. Record the polygon/OBB fill ratio; L-shaped rooms are a
+    documented limit.
+- **S5. Let three make the PMREM.** Assign a `CubeTexture` to `envMap`; three's `WebGLEnvironments` builds the PMREM inside
+  `compileAsync` and rebuilds it after a context restore.
+- **S6. Context restore:** see B1.
+- **S7. Day/night never changes the program.** Both modes use the same P. A night with no lit fixture uses
+  `envMapIntensity = 0` on a probe of the same size, never `envMap = null`.
+- **S8. The capture sees the bake's clay materials** (roughness 1, flattened maps), so chrome reflects an untextured room.
+  First pass: documented limit. Follow-up: swap the full materials back and call `updateMaterials()` before the probe pass.
+- **S9. Acceptance rewritten.** Walls will gain about +4–10/255, because the specular comes back that the diffuse already
+  gives up. The check is patch on vs. patch off: off must be far brighter (+60–100 %, the double light).
+- **S10. GPU-free orientation test.** A TypeScript test of the face/texel → direction mapping against the GL cube-face table
+  and three's `flipEnvMap = -1`. The coloured-walls check is manual, after deploy.
+- **S11. Targets:**
+  - included: `isMeshStandardMaterial` receivers, materials whose `envMap` is the editor environment, glass (specular-only);
+  - excluded: glow, shades, LED wash, `renderTag === 'exclude'`.
+- **S12. Cost** is stated in paths (B3), not seconds. Memory: about 1.5 MB per PMREM at P = 128 (about 3 MB for day and
+  night). Fragment cost: a few % up to about 10–15 % on phones. Measure fps before and after; on weak phones fall back to
+  P = 64 or no box projection.
+
+Nits, adopted:
+- Render clones strip the probe `envMap`.
+- The binder checks that the probe block lies inside the texture, and decodes with
+  `createImageBitmap(..., { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })`.
+- Pre-existing gap, fixed with the probe: when a mesh's material object changes (`RoomShell` `key` switch), the binding
+  rebinds.
+
+**Implementation order:** live shader module and its tests → `envMapIntensity` arbitration → binder integration with a
+synthetic probe → scene-engine (position, OBB, reservation, manifest type) → bake side (tracer view, probe pass, log encoder,
+orientation test) → owner checks after deploy.
