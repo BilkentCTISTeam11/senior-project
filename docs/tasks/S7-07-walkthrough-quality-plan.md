@@ -58,6 +58,9 @@ quality (step 5). Reflections stay approximate while moving.
    - a. Render's camera only when a bake is applied, or also in an unbaked walkthrough (which uses the legibility display rig)?
    - b. Night: keep the bake's partial adaptation (a night room stays darker than day) in the walkthrough. Should Render's
      automatic exposure also adapt only partly at night, so the two match?
-   - c. Walkthrough only, or also ORBIT/DOLLHOUSE while a bake is applied?
+   - c. Walkthrough only, or also ORBIT/DOLLHOUSE while a bake is applied? (Render's baked snapshot copies the live canvas,
+     so its look follows this choice.)
+   - d. White balance baked into the lightmap texels like Render's (also visible in ORBIT while a bake is applied)?
+   - e. Raise the bake headroom (H 8 → 12–16) so highlights roll off like Render's, at some precision cost in the darks?
 
 Suggested order (from the plan): 0 → 1 → 2 → 3, then measure and decide on 5. Specs for 0 and 1 can start now.

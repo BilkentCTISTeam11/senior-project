@@ -1,6 +1,7 @@
 # S7-07a — Render's camera in the baked walkthrough (step 1)
 
-Status: spec, awaiting architect review and the owner's decisions (S7-07 §"Owner decisions" 3a–3d).
+Status: spec, architect-reviewed (approve with changes; §9 overrides the sections above where they differ). Awaiting the owner's
+decisions (S7-07 §"Owner decisions" 3a–3d).
 Parent: `S7-07-walkthrough-quality-plan.md`. Depends on S7-06 (manifest v2), not yet deployed.
 
 ## 1. Goal
@@ -10,8 +11,8 @@ While a bake is applied, the walkthrough uses the same camera model as Render:
 - automatic exposure to the same key (0.18), computed once at bake time instead of per frame,
 - partial white balance like Render's.
 
-A baked walkthrough and a Render of the same view should then read alike: similar brightness, highlight roll-off and
-warmth. Edit modes (the legibility display rig, owner decision S1-03a) are not changed.
+A baked walkthrough and a Render of the same view should then read alike: similar brightness, tone curve and warmth. Highlight
+roll-off above the bake's shoulder (knee 4, headroom 8) will not match; see §9 item 7. Edit modes (the legibility display rig, owner decision S1-03a) are not changed.
 
 Non-goals: reflections, AO and bloom (steps 2–4); an exposure slider in the walkthrough; per-frame eye adaptation.
 
@@ -123,3 +124,69 @@ Manual (owner, after deploy; WebGPU bakes cannot run in this container, see S7-0
 
 No API change: the API stores the manifest as JSON. Verify this in the implementation; if the API validates the manifest
 shape, extend that validation too.
+
+## 9. Architect review (2026-12-14) — decisions (these override §3–§8)
+
+Verified by the reviewer:
+- ACES at 1.21 gives 0.71/255 RMS and 1.13/255 max on greys.
+- Programs are keyed on tone mapping only for `toneMapped` materials drawn to the screen.
+- `toneMappingExposure` is a uniform.
+- A Color background is not tone-mapped.
+- The lightmap reaches radiance as albedo·E/π, less 4–10 % to the specular lobe.
+- The API checks only that the manifest is an object and under its 256 KB cap.
+
+1. **Blocker: R3F re-applies the `gl` prop.** On every Canvas render, `root.configure` runs
+   `applyProps(gl, glConfig)` whenever `gl` differs from the prop (`@react-three/fiber` `events-*.esm.js:15918`). Viewport
+   re-renders on `cameraMode`, resize, `presenting`, the loop flags, and the hold flag this spec adds. That would put Neutral
+   back silently.
+   - Fix (b): a small `useLiveCameraStore` holds `{ toneMapping, exposure, hold }`. `Viewport` builds the `gl` prop from it.
+   - `WalkthroughCamera` sets the renderer **and** the store in the same step, so the prop always equals the live state.
+   - Regression test: re-rendering or resizing the Viewport while active keeps ACES.
+2. **Record the adaptation share instead of rebuilding it from k.** k can be clamped (`BAKE_K_MIN/MAX`), so the
+   reconstruction breaks. `computeBakeExposure` returns `adaptation = displayedKey / BAKE_DISPLAY_TARGET`: 1 by day, the
+   night factor at night. The manifest stores it per time of day. `walkthroughExposure` uses it clamped to [0, 1].
+3. **Null night.** A night with no lit fixtures (`k = 1`, `keyIrradiance = 0`) must not fall back to Neutral; that would
+   recompile on every toggle. It stays on ACES with the **day's** e. Fall back to Neutral only when the day is null.
+4. **The log-average is over room-facing shell texels only**, with the same chart-area/valid-texel weights and the same
+   occlusion test on **irradiance** (the texels k uses), not on radiance. §5's "1/tpm²" text is stale. Items are left out:
+   their undersides and the backs against walls are never seen, and would over-expose the walls.
+5. **Bias, documented.** The shell irradiance log-average is pinned near `2·adaptation`, so e ≈ 0.18·π/(2·ρ̄) ≈ 0.4–0.6, and
+   walls read about 170–180/255, not about 190 as under Neutral. The residual display rig (0.08× base, 0.15× key, about 0.2 of
+   display irradiance) is not counted and brightens by about +4/255. That is acceptable for "comparable, not identical".
+6. **Fixture glow under ACES.** At e ≈ 0.5, a lamp's emissive part (strength ≤ 1, `fixtureEmission.ts`) drops from about
+   243 to about 197/255, while `toneMapped = false` halos, the downlight disc, the LED wash and the night window keep their
+   brightness. While active, `WalkthroughCamera` multiplies the emissive intensity of fixture glow materials (those from
+   `fixtureEmission.ts`) by `1/e`, capped at 4, and restores it on exit. Test: restore, and no double scaling on re-entry.
+7. **Highlights.** The bake's shoulder runs before ACES, so a 10× spot scallop reads about 234 instead of Render's about 249.
+   Raising H (12–16) for the ACES path would fix it, at the cost of dark-end precision (the key at 2/16 is sRGB 99). Not in
+   07a: the §1 goal no longer promises highlight parity. It is listed for the owner.
+8. **Overlays, by name.** Only visible UI overlays drawn in WALKTHROUGH get `toneMapped = false`. Confirmed so far:
+   `SelectionRing` (`PlacedItemMesh.tsx:1205-1212`, shown for selected, blocked or warned items outside presentation mode).
+   The implementation lists every other overlay it checks. Not a blanket rule on `renderTag === 'exclude'`: that would catch
+   the shell's `leaving` ghost meshes, pick boxes and drei `Edges`.
+9. **Frame-loop hold.**
+   - The hold flag lives in the store from item 1. The prop becomes `frameloop = liveLoopPaused || hold ? 'never' : 'always'`.
+   - After releasing the hold, call `invalidate()` (precedent `RenderBridge.tsx`).
+   - Only the first ACES entry per material compiles. three keeps a program per variant, so leaving needs no hold and
+     re-entry is cheap. The cost is that per-material program objects double; check memory on a phone.
+   - Materials that appear later (a GLB that loads during the walkthrough) compile synchronously on first draw, as they do
+     today. That is not a regression.
+   - The 3 s guard covers a timeout or a context loss; `compileAsync` does not reject.
+10. **Phones.** Without `KHR_parallel_shader_compile`, `compileAsync` resolves almost at once, and the stall moves to the
+    first frame after the hold. Record whether iOS WebKit (and the app's WebView) exposes the extension. Phone acceptance:
+    the hitch when entering is ≤ 300 ms, or a short "hazırlanıyor" state is shown while the hold lasts longer than 300 ms.
+11. **One mode selector.** Export `useBakeViewMode()` from `BakeLightmapLayer.tsx` (`viewMode ?? (MOON ? 'night' : 'day')`)
+    and use it in both places.
+12. **White balance order:** `x = gains ⊙ (k·E)`, then the shoulder T on luminance, then the per-channel clamp to H.
+    - It is applied after the albedo recovery.
+    - There is no double balance: Render strips the lightmap (`renderMaterials.ts:139`) and applies its own gains.
+    - LED-only nights get a neutral illuminant, as in Render.
+    - The baked snapshot (`RenderView.tsx:175-192`) copies the live canvas, so its look now depends on the camera mode. This
+      is added to decision 3c.
+13. **Tests.**
+    - Replace the "ACES port" test with an assertion that three's `ShaderChunk.tonemapping_pars_fragment` contains the pinned
+      `ACESFilmicToneMapping` body (`/ 0.6`, the matrices), so a three upgrade fails it.
+    - Add the configure-reset regression test (item 1).
+    - Extend the `light-walkthrough.spec.ts` e2e with a v2 fixture carrying the new fields: `gl.toneMapping` is ACES in the
+      walkthrough and is restored on exit.
+14. **Nits:** reuse `BAKE_LOG_DELTA` and `BAKE_BLACK_LEVEL` (`atlasRasterizer.ts`); decision 3d is added to S7-07.
