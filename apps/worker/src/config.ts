@@ -7,6 +7,9 @@ const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
 
+/** The sha256 of the pinned forma binary; the same constant as `FORMA_BINARY_SHA256` of `photo-model/sculpt-local.ts` (a test compares them). */
+export const FORMA_PINNED_SHA256 = 'e6d845b1abe43d9f451cdbc8d310b336783b13895e4e7dd2a5cb284b6d88067b';
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.string().default('info'),
@@ -69,6 +72,30 @@ const schema = z.object({
    * Blender line; 2 lets a GLB scan be measured (no Blender) while a render waits. More would only queue renders in memory.
    */
   PHOTO_MODEL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
+  /**
+   * OC-17 (spec §8): where the DETAILED engine's build job runs forma and the agent's Python, which is model-written code.
+   * `off` (the default): the sculpt queue is not consumed. `local`: one locked-down docker container per step, for the test
+   * stack only, REFUSED with NODE_ENV=production (below). `runner`: the `sculpt` sidecar (part B2), mandatory in production.
+   */
+  SCULPT_MODE: z.enum(['off', 'local', 'runner']).default('off'),
+  /** Local mode needs this explicit yes besides the mode (an allow-list): it runs model-written code in this host's docker. */
+  SCULPT_LOCAL_ALLOW: bool.default(false),
+  /**
+   * Local mode: the forma binary (v0.4.6, linux x86_64 musl). The sha256 it must have is a constant of the code
+   * (`FORMA_BINARY_SHA256`); FORMA_SHA256 cannot move the pin, it can only state it, and any other value is refused.
+   */
+  FORMA_BIN: z.string().startsWith('/').optional(),
+  FORMA_SHA256: z.literal(FORMA_PINNED_SHA256).default(FORMA_PINNED_SHA256),
+  /** Local mode: the two sandbox images, by digest only (`python@sha256:…`, `busybox@sha256:…`), present locally (never pulled). */
+  SCULPT_PYTHON_IMAGE: z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,199}@sha256:[0-9a-f]{64}$/).optional(),
+  SCULPT_FORMA_IMAGE: z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,199}@sha256:[0-9a-f]{64}$/).optional(),
+  /** Local mode: the docker CLI. */
+  SCULPT_DOCKER_BIN: z.string().startsWith('/').default('/usr/bin/docker'),
+  /** Runner mode (part B2): the sidecar's socket and the secret it presents (32 to 256 characters). */
+  SCULPT_SOCKET_PATH: z.string().startsWith('/').default('/run/keyif-sculpt/sculpt.sock'),
+  SCULPT_RUNNER_TOKEN: z.string().optional(),
+  /** OC-17: jobs at a time on the sculpt queue. Local mode runs one whatever this says (its sandbox takes one step at a time). */
+  PHOTO_MODEL_SCULPT_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
   ROOM_CAPTURE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   WORKER_TMP_DIR: z.string().default('./tmp'),
 }).superRefine((env, ctx) => {
@@ -78,6 +105,22 @@ const schema = z.object({
   if (env.BLENDER_MODE === 'runner' && (length < 32 || length > 256)) {
     ctx.addIssue({ code: 'custom', path: ['BLENDER_RUNNER_TOKEN'],
       message: 'must be set to 32 to 256 characters when BLENDER_MODE is runner (make one with: openssl rand -hex 32)' });
+  }
+  // OC-17: the local sandbox is a developer's docker on the test stack. Production runs model-written code only in the
+  // sidecar, so the worker does not start with the local mode there.
+  if (env.SCULPT_MODE === 'local') {
+    if (env.NODE_ENV === 'production') {
+      ctx.addIssue({ code: 'custom', path: ['SCULPT_MODE'], message: 'local is refused with NODE_ENV=production (production needs the sculpt sidecar: SCULPT_MODE=runner)' });
+    }
+    if (!env.SCULPT_LOCAL_ALLOW) ctx.addIssue({ code: 'custom', path: ['SCULPT_LOCAL_ALLOW'], message: 'must be 1 when SCULPT_MODE is local (it runs model-written code in this host\'s docker)' });
+    for (const name of ['FORMA_BIN', 'SCULPT_PYTHON_IMAGE', 'SCULPT_FORMA_IMAGE'] as const) {
+      if (!env[name]) ctx.addIssue({ code: 'custom', path: [name], message: 'must be set when SCULPT_MODE is local' });
+    }
+  }
+  const sculptToken = Buffer.byteLength(env.SCULPT_RUNNER_TOKEN ?? '', 'utf8');
+  if (env.SCULPT_MODE === 'runner' && (sculptToken < 32 || sculptToken > 256)) {
+    ctx.addIssue({ code: 'custom', path: ['SCULPT_RUNNER_TOKEN'],
+      message: 'must be set to 32 to 256 characters when SCULPT_MODE is runner (make one with: openssl rand -hex 32)' });
   }
 });
 

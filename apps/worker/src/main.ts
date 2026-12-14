@@ -1,5 +1,5 @@
 import { ASSET_QUEUE, ASSET_JOB_OPTIONS, repairJobId, ROOM_CAPTURE_QUEUE, type ValidateRoomCaptureJob, type AssetJob } from '@keyif/jobs';
-import { PHOTO_MODEL_QUEUE, REFINE_JOB_OPTIONS, refineJobId, type PhotoModelJob } from '@keyif/jobs/photo-model';
+import { PHOTO_MODEL_QUEUE, PHOTO_MODEL_SCULPT_QUEUE, REFINE_JOB_OPTIONS, refineJobId, type PhotoModelJob } from '@keyif/jobs/photo-model';
 import { handleRefineJob } from './refine-jobs.js';
 import { markRefineEnqueued, staleRefineRuns } from './refine-store.js';
 import { Queue, Worker } from 'bullmq';
@@ -13,7 +13,8 @@ import { pool, pendingRepairJobs } from './db.js';
 import { ROOM_CAPTURE_SWEEP_MS, sweepPendingCaptures, validateRoomCapture } from './room-capture.js';
 import { handleJob, enqueueRepairJob, setRepairEnqueuer } from './pipeline.js';
 import { handlePhotoModelJob } from './photo-model-jobs.js';
-import { photoModelJobDeps } from './photo-model-wiring.js';
+import { photoModelJobDeps, sculptJobDeps } from './photo-model-wiring.js';
+import { sculptQueueProcessor } from './photo-model-sculpt-queue.js';
 import { assetQueueProcessor, photoModelQueueProcessor, QueueGate } from './photo-model-queue.js';
 import { BLENDER_LINE_WAIT_MS } from './convert.js';
 import { reviewBucket } from './storage.js';
@@ -106,6 +107,24 @@ function observe(consumer: Worker, queue: string, concurrency: number): void {
 observe(worker, ASSET_QUEUE, config.WORKER_CONCURRENCY);
 observe(photoModelWorker, PHOTO_MODEL_QUEUE, config.PHOTO_MODEL_WORKER_CONCURRENCY);
 
+// OC-17: the DETAILED engine's build job, on a queue and a Worker of its own. It takes no part in the gate above: it runs no
+// Blender, so a build never waits behind a conversion or a render, and neither waits behind it. With SCULPT_MODE=off (the
+// default) the queue is not consumed at all.
+const sculptStop = new AbortController();
+// Local mode runs one job at a time: its sandbox takes one step at a time, and a second job would only wait in it.
+const sculptConcurrency = config.SCULPT_MODE === 'local' ? 1 : config.PHOTO_MODEL_SCULPT_CONCURRENCY;
+const sculptDeps = config.SCULPT_MODE !== 'local' && config.SCULPT_MODE !== 'runner' ? undefined : sculptJobDeps(log);
+const sculptWorker = !sculptDeps ? undefined
+  : new Worker(PHOTO_MODEL_SCULPT_QUEUE, sculptQueueProcessor({ log, deps: sculptDeps, signal: sculptStop.signal }, PHOTO_MODEL_SCULPT_QUEUE),
+    { connection, concurrency: sculptConcurrency });
+// The boot check (the pinned forma binary, docker, the pinned images, one test build), now and not at the first job. It never
+// stops the process: a sandbox that is not there makes the build jobs answer SCULPT_UNAVAILABLE, and every other queue runs.
+if (sculptDeps) {
+  void sculptDeps.runner(sculptStop.signal).then(() => log.info({ mode: config.SCULPT_MODE }, 'sculpt boot check passed'),
+    (err: unknown) => log.error({ mode: config.SCULPT_MODE, err: (err as Error).message }, 'sculpt boot check failed; build jobs answer SCULPT_UNAVAILABLE'));
+}
+if (sculptWorker) observe(sculptWorker, PHOTO_MODEL_SCULPT_QUEUE, sculptConcurrency);
+
 const captureQueue = new Queue<ValidateRoomCaptureJob>(ROOM_CAPTURE_QUEUE, { connection });
 const captureWorker = new Worker<ValidateRoomCaptureJob>(ROOM_CAPTURE_QUEUE,
   job => validateRoomCapture(job.data, pool, log),
@@ -132,11 +151,13 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(sweepTimer);
   clearInterval(repairSweepTimer);
   log.info({ signal }, 'shutting down');
+  // A sculpt step in flight is stopped now, so its container is killed and removed inside the shutdown's bound.
+  sculptStop.abort(new Error('the worker is shutting down'));
   // Redis can also stall close()/quit(), so bound the whole shutdown as well as the sweep wait.
   const deadline = setTimeout(() => { connection.disconnect(); process.exit(0); }, 4_000);
   try {
     await withTimeout(sweeping ?? Promise.resolve(), 1_000).catch(() => {});
-    await withTimeout(Promise.all([worker.close(), photoModelWorker.close(), captureWorker.close(), captureQueue.close(), assetQueue.close(), photoModelQueue.close()]), 2_000)
+    await withTimeout(Promise.all([worker.close(), photoModelWorker.close(), sculptWorker?.close(), captureWorker.close(), captureQueue.close(), assetQueue.close(), photoModelQueue.close()]), 2_000)
       .catch(() => { log.error('worker close timed out; disconnecting'); });
     connection.disconnect();
     await withTimeout(pool.end(), 500).catch(() => {});

@@ -34,9 +34,11 @@ export interface SculptResult {
 export interface SculptRunner {
   /**
    * Runs one job to its end. Rejects only when the sandbox itself is unavailable (the job's `SCULPT_UNAVAILABLE`); a
-   * failing, killed or oversized process is a result.
+   * failing, killed or oversized process is a result. `onStart` (part B1) is called once, when the step has the sandbox to
+   * itself and is about to start: a caller's clock for the step begins there, so time spent waiting for another job's
+   * step is never blamed on this one's script.
    */
-  run(job: SculptJob, signal: AbortSignal): Promise<SculptResult>;
+  run(job: SculptJob, signal: AbortSignal, onStart?: () => void): Promise<SculptResult>;
 }
 
 /** The modes of the worker's `SCULPT_MODE`. `local` is refused with `NODE_ENV=production`. */
@@ -70,3 +72,13 @@ export const SCULPT_STDERR_MAX_BYTES = 64 * KIB;
 export const SCULPT_UNION_WALL_MS = 30_000;
 /** The side of a preview in pixels (`forma render --size`). */
 export const SCULPT_PREVIEW_SIZE = 768;
+
+/**
+ * OC-17 part B1: the sandbox itself cannot do the work (no docker, a forma binary that is not the pinned one, a sidecar
+ * that is not there). The only thing a `SculptRunner` rejects with besides the caller's own stop, and the only thing
+ * the build job writes as a failure code (`SCULPT_UNAVAILABLE`). Never caused by what the sandboxed process does: its
+ * exit code, its output and its death are a `SculptResult`. The message names no path, no secret and no model text.
+ */
+export class SculptUnavailableError extends Error {
+  constructor(message: string) { super(message); this.name = 'SculptUnavailableError'; }
+}

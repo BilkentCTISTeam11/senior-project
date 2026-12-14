@@ -1471,3 +1471,15 @@ Each point was checked against the code at aa12ec269 before it was written down.
     - order over dates (§13);
     - development builds for the phone (§9);
     - Blender for the 6 vendor images, pending owner confirmation, default Blender (§2.8, §14).
+
+### Revision 3.2 notes (B1 implementation, 2026-12-14)
+
+- §8 union epilogue: when the union cannot start or runs out of time, the valid un-joined build is kept as `BUILT`
+  with `union: KEPT_SEPARATE` and the overlap note (code review item 4), instead of `TOO_SLOW`.
+- A job picked up with under 6 s left gives its try back (`NO_RESULT`, `PICKED_UP_TOO_LATE`); the API re-enqueues once.
+- Step clocks start when the step gets the sandbox (`SculptRunner.run(..., onStart)`); local mode forces concurrency 1.
+- Local mode needs `SCULPT_LOCAL_ALLOW=1` and is refused in production regardless; the forma pin is the code constant,
+  re-checked inside the container (`sha256sum /forma`) before exec; previews must be 768×768 PNGs; GLBs with any
+  external `uri` or more than one buffer are refused; labelled leftover containers are swept at prepare.
+- Accepted risk (pending owner confirmation): the test-stack worker has docker access (host-root equivalent). Only the
+  owner's allow-listed test vendor may use DETAILED until B2's sidecar meets the security review's eight requirements.

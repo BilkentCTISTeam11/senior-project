@@ -1,6 +1,9 @@
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
-import { PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_RENDER_MAX_BYTES, parsePhotoModelKey } from '@keyif/jobs/photo-model';
+import {
+  PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_RENDER_MAX_BYTES, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, parsePhotoModelAgentKey, parsePhotoModelKey,
+  type PhotoModelSculptOutputFile,
+} from '@keyif/jobs/photo-model';
 import { config } from './config.js';
 
 export const s3 = new S3Client({
@@ -170,4 +173,31 @@ export async function putPhotoModelObject(key: string, body: Buffer, signal?: Ab
   if (body.length < 1 || body.length > cap) throw new Error('Photo-model write refused: size');
   await s3.send(new PutObjectCommand({ Bucket: photoModelBucket(), Key: key, Body: body,
     ContentType: parsed.kind === 'glb' ? 'model/gltf-binary' : 'image/png', CacheControl: 'private, no-store' }), signal ? { abortSignal: signal } : undefined);
+}
+
+/**
+ * OC-17 part B1: the one object a build job reads, the source of its build (`b<k>/source.py` or `b<k>/script.forma`,
+ * written by the API). Any other key is refused, a transcript and another try's output included.
+ */
+export async function getSculptSource(key: string, signal?: AbortSignal): Promise<GuardedObject> {
+  const parsed = parsePhotoModelAgentKey(key);
+  if (parsed?.kind !== 'sculpt-source') throw new Error('Sculpt read refused: not a build source key');
+  return readCapped(photoModelBucket(), key, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES[parsed.file], signal);
+}
+
+const SCULPT_OUTPUT_TYPES: Readonly<Record<PhotoModelSculptOutputFile, string>> = {
+  'script.forma': 'text/plain; charset=utf-8', 'out.glb': 'model/gltf-binary', 'front.png': 'image/png', 'left.png': 'image/png', 'iso.png': 'image/png',
+  'report.json': 'application/json',
+};
+
+/**
+ * OC-17 part B1: one file of a build job's own directory (`b<k>/w<wait>-<try>/…`), within its name's cap. The key must
+ * be that form: the job cannot write a source, a transcript, a version's file or anything outside the run's prefix.
+ */
+export async function putSculptOutput(key: string, body: Buffer, signal?: AbortSignal): Promise<void> {
+  const parsed = parsePhotoModelAgentKey(key);
+  if (parsed?.kind !== 'sculpt-output') throw new Error('Sculpt write refused: not a build output key');
+  if (body.length < 1 || body.length > PHOTO_MODEL_SCULPT_FILE_MAX_BYTES[parsed.file]) throw new Error('Sculpt write refused: size');
+  await s3.send(new PutObjectCommand({ Bucket: photoModelBucket(), Key: key, Body: body, ContentType: SCULPT_OUTPUT_TYPES[parsed.file], CacheControl: 'private, no-store' }),
+    signal ? { abortSignal: signal } : undefined);
 }
