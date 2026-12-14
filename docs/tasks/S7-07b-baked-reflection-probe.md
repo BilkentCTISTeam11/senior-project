@@ -1,6 +1,6 @@
 # S7-07b — Baked reflection probe (step 2)
 
-Status: draft spec. Waits for the S7-07a implementation to land, then an architect review and one owner decision (§4).
+Status: draft spec. Waits for the S7-07a implementation to land, then an architect review and the owner's storage decision (§4: (a) chosen).
 Parent: `S7-07-walkthrough-quality-plan.md`. The owner relaxed the "zero custom shader" rule for the live baked view on
 2026-12-14.
 
@@ -45,7 +45,7 @@ Non-goals:
 - **Cost:** 12 extra small renders per bake (6 faces × day and night). Measure on a real bake; the estimate is +10–30 s on
   desktop.
 
-## 4. Storage — owner decision
+## 4. Storage — owner decision: (a), pack into the shell atlas (2026-12-14)
 
 - **(a) Pack into the shell atlas (recommended).** After S7-06 the reference room's shell atlas is 58 % used, and six faces
   of 128² are about 9 % of 1024². The packer reserves a `3P × 2P` block per mode in the shell atlas. The manifest records
