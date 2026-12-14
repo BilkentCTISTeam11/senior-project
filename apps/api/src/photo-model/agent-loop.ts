@@ -48,7 +48,7 @@ import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature,
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
-  AGENT_MAX_PARTS, detailedCheckRows, driftFailures, driftText, driftWithinLimit, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize,
+  AGENT_MAX_PARTS, AGENT_MAX_SWATCHES, detailedCheckRows, driftFailures, driftText, driftWithinLimit, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize,
   scaleParts, sizeOfParts, type DriftBase, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
 import {
@@ -57,12 +57,13 @@ import {
   type AgentClassification, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport } from './agent-finish';
+import { SWATCH_MAX_DELTA_L } from './swatch-tile';
 import {
-  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, mm, REVIEWER_SYSTEM, REVIEWER_TOOLS, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
+  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
-import { AGENT_OVERVIEW_EDGE, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
+import { AGENT_OVERVIEW_EDGE, overviewFrameSuspect, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
 import {
   decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
   withUserNote, type ImageRef, type ResolvedImage, type StoredMessage, type StoredResultPart, type StoredUserBlock, type ToolUse, type Transcript,
@@ -72,7 +73,7 @@ import type { PhotoModelProduct } from './photo-model.service';
 import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
-import { PHOTO_MODEL_TICK_MS } from './runner-rules';
+import { PHOTO_MODEL_PROMPT_VERSION_DETAILED, PHOTO_MODEL_TICK_MS } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
   PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_MAX_CHECK, PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_MAX_BUILD,
@@ -206,6 +207,11 @@ export interface DetailedWork {
   finish?: FinishState;
   /** Set where a finish is decided outside AGENT (a build's or the reviewer's step): AGENT then goes to FINISH. */
   forceFinish?: string;
+  /**
+   * The texture fixes (§17): one entry per time a material's swatches were refused at the finish call (its name, or `frame:<name>` once for the coordinate frame), at most
+   * `SWATCH_MAX_REFUSALS` per material; after that they go to FINISH, which leaves the flat colour if they fail.
+   */
+  swatchWarned?: string[];
   noToolTurns: number;
   cutOffs: number;
   transients: number;
@@ -289,6 +295,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     };
   }
   if (typeof value.forceFinish === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value.forceFinish)) work.forceFinish = value.forceFinish;
+  if (Array.isArray(value.swatchWarned)) work.swatchWarned = value.swatchWarned.filter((key): key is string => typeof key === 'string' && key.length <= 80).slice(-SWATCH_WARNED_MAX);
   const classification = classificationOf(value.classification);
   if (classification) work.classification = classification;
   if (escalation) work.escalation = escalation;
@@ -310,7 +317,7 @@ function revisionWorkOf(value: unknown): RevisionWork | null {
   if (countOnly === undefined || !int(drift.count, 0, AGENT_MAX_PARTS)) return null;
   const parts = drift.parts === null ? null : partBoxesFrom(drift.parts);
   if ((parts === null) !== (countOnly !== null)) return null;
-  const swatches = Array.isArray(value.swatches) ? (value.swatches.filter(isRecord) as unknown as FinishSwatch[]).slice(0, 8) : [];
+  const swatches = Array.isArray(value.swatches) ? (value.swatches.filter(isRecord) as unknown as FinishSwatch[]).slice(0, AGENT_MAX_SWATCHES) : [];
   return { baseVersionId: value.baseVersionId, baseN: value.baseN, authorId: value.authorId, drift: { parts, count: drift.count, countOnly, ...(drift.scaled === true ? { scaled: true } : {}) }, swatches };
 }
 
@@ -407,12 +414,27 @@ function evidenceOf(value: unknown): FinishEvidence[] {
   return value.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && raw.part.length <= 64 && Array.isArray(raw.photos)
     ? [{ part: raw.part, photos: raw.photos.filter((photo): photo is number => int(photo, 0, 63)).slice(0, 64) }] : [])).slice(0, AGENT_MAX_PARTS);
 }
+/** Prompt version `sc-2` (spec §17 items 93–100): rulers, frame hints, the finish-time swatch check; an `sc-1` run keeps `sc-1`. */
+const sc2 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED;
+/** The texture fixes (§17): how often a material's swatches may be refused at the finish call in a round, and the record's cap. */
+const SWATCH_MAX_REFUSALS = 2;
+const SWATCH_WARNED_MAX = 64;
+const SWATCH_REFUSED_ADVICE = 'For each, give another swatch in ORIGINAL photo pixels whose colour matches the material (up to 3 per material, best first: a flat, '
+  + 'evenly lit patch with no reflections, nothing else in it), or leave it out to keep the flat colour, and call finish again. A material is '
+  + `refused at most ${SWATCH_MAX_REFUSALS} times; after that its swatches are used if they pass and left out if not.`;
+/** OC-18 C1: the line for a region that lies wholly inside the overview's size (the agent's own numbers, nothing of the photo). */
+export function overviewFrameText(region: { photo: number; x0: number; y0: number; x1: number; y1: number }, size: PhotoSize, suspect: { width: number; height: number; factor: number }): string {
+  const f = (v: number): number => Math.round(v * suspect.factor);
+  return `the region x ${region.x0}..${region.x1}, y ${region.y0}..${region.y1} lies wholly inside ${suspect.width}x${suspect.height}, the size of photo ${region.photo}'s overview, `
+    + `but coordinates are ORIGINAL pixels (photo ${region.photo} is ${size.width}x${size.height}; read the rulers). If you read these numbers off the overview image, `
+    + `multiply them by ${suspect.factor}: x ${f(region.x0)}..${f(region.x1)}, y ${f(region.y0)}..${f(region.y1)}.`;
+}
 /** A stored draft's swatches (`widthMm`), read back into closed shapes. */
 function finishSwatchesOf(value: unknown): FinishSwatch[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((raw) => (isRecord(raw) && typeof raw.material === 'string' && [raw.photo, raw.x0, raw.y0, raw.x1, raw.y1].every((side) => int(side, 0, 100_000))
     && typeof raw.widthMm === 'number' && Number.isFinite(raw.widthMm)
-    ? [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number, widthMm: raw.widthMm }] : [])).slice(0, 8);
+    ? [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number, widthMm: raw.widthMm }] : [])).slice(0, AGENT_MAX_SWATCHES);
 }
 /** Never an empty text block: the client refuses one (AI_REQUEST_INVALID), and a refused request ends the round with what it has. */
 const said = (text: string): string => (text.trim() === '' ? '(no text)' : text);
@@ -487,7 +509,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let chars = 0;
     try {
       for (const index of photos) {
-        const overview = await overviewPhoto(frames[index]!, claim.set.frames[index], AGENT_OVERVIEW_EDGE);
+        const overview = await overviewPhoto(frames[index]!, claim.set.frames[index], AGENT_OVERVIEW_EDGE, sc2(run));
         shas.push(sha256Hex(overview));
         chars += Math.ceil(overview.length / 3) * 4;
       }
@@ -599,7 +621,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       product: { name: claim.product.name, category: claim.product.category, ...size }, baseN: base.n, previousSize: sizeChanged ? before : null, previews, language, source,
       parts: drift.parts, summary: typeof draft.summary === 'string' ? draft.summary : '',
       swatches: swatches.map((swatch) => ({ material: swatch.material, photo: swatch.photo, x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1, width_mm: swatch.widthMm })),
-      evidence, request,
+      evidence, request, sc2: sc2(run),
     });
     for (const text of texts) content.push({ type: 'text', text });
     this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} revises version ${base.n} (tier ${draft.tier}, ${language}, baseline ${drift.countOnly ?? `${drift.count} parts`}).`);
@@ -774,7 +796,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes), agentTools(toolChecks(work), work.revision !== undefined), resolved.messages);
+      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run)), agentTools(toolChecks(work), work.revision !== undefined, sc2(run)), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -805,6 +827,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // Zooms run first, then at most one of build, check or finish, in that order; any other one is told so (spec §5.1).
     const major = (['build', 'check', 'finish'] as const).map((name) => uses.find((use) => use.name === name)).find((use) => use !== undefined) ?? null;
     const answered = new Map<string, StoredUserBlock>();
+    let change: Partial<DetailedWork> = { noToolTurns: 0 };
     if (major?.name === 'build') {
       const language = major.input.language;
       const code = major.input.code;
@@ -826,17 +849,32 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           if ('outcome' in build) return build.outcome;
           const failures = 'missing' in build ? ['the last build is gone; build again']
             : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, this.photoSizes(claim, work)), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
-          if (failures.length === 0) {
+          // The texture fixes (§17, OC-18 C1 and C9): the swatches are checked at the finish call, so the agent can pick again:
+          // a region read off the overview's own pixels, then the guards on this build's own colours (a revision's kept
+          // swatch included). Each material is refused at most twice; then FINISH leaves its flat colour.
+          // Never near the round's end (told to finish, the budget line, or the E4 calls left): a refusal there could cost
+          // the agent's own finish (its summary, evidence and swatches) to a forced one; FINISH keeps the flat colour instead.
+          let refused: { text: string[]; keys: string[] } = { text: [], keys: [] };
+          const nearEnd = toldToFinish(transcript) || work.budgetWarned === true || tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS;
+          if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
+            const tried = await this.swatchRefusals(run, claim, work, build.glb, parsed.finish.swatches);
+            if ('outcome' in tried) return tried.outcome;
+            refused = tried;
+          }
+          if (failures.length === 0 && refused.text.length === 0) {
             const { build: number, wait, tries } = work.lastBuilt;
             return this.advance(run, 'FINISH', { ...work, finish: { build: { build: number, wait, tries }, ...parsed.finish, forced: null } }, guardOf(work));
           }
-          answered.set(major.id, errorResult(major.id, `Not finished. Fix these and call finish again:\n- ${failures.join('\n- ')}`));
+          if (refused.keys.length > 0) change = { ...change, swatchWarned: [...(work.swatchWarned ?? []), ...refused.keys].slice(-SWATCH_WARNED_MAX) };
+          answered.set(major.id, errorResult(major.id, failures.length > 0
+            ? `Not finished. Fix these and call finish again:\n- ${failures.join('\n- ')}`
+            : `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}`));
         }
       }
     }
     const results = await this.turnResults(run, claim, work, uses, answered);
     if (!Array.isArray(results)) return results;
-    return this.commitTurn(run, claim, work, transcript, results, uses[0]!.id, { noToolTurns: 0 }, 'AGENT', tier);
+    return this.commitTurn(run, claim, work, transcript, results, uses[0]!.id, change, 'AGENT', tier);
   }
 
   /**
@@ -879,7 +917,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const image = await zoomImage(frames[region.photo]!, sizes[region.photo]!, region);
       const ref: ImageRef = { kind: 'zoom', ...region, sha: image.sha256 };
       claim.agent!.images.set(JSON.stringify(ref), { mediaType: 'image/jpeg', data: image.jpeg.toString('base64') });
-      return { type: 'tool_result', tool_use_id: use.id, content: [{ type: 'image', ref }, { type: 'text', text: image.text }] };
+      // OC-18 C1: a region that only makes sense on the overview's own pixels gets the crop and a line on the frame.
+      const suspect = sc2(run) ? overviewFrameSuspect(region, sizes[region.photo]!, work.photoPlan.edge) : null;
+      const hint = suspect ? [{ type: 'text' as const, text: overviewFrameText(region, sizes[region.photo]!, suspect) }] : [];
+      return { type: 'tool_result', tool_use_id: use.id, content: [{ type: 'image', ref }, { type: 'text', text: image.text }, ...hint] };
     } catch {
       return errorResult(use.id, 'That region could not be read.');
     }
@@ -1091,7 +1132,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
       content.push({ type: 'text', text: `Model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: build.build, wait: build.wait, tries: build.tries, view } });
     }
-    content.push({ type: 'text', text: reviewerTaskText(size, onPurpose) });
+    content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run)) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;
@@ -1159,7 +1200,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-review', tier, REVIEWER_SYSTEM, REVIEWER_TOOLS, resolved.messages);
+      result = await this.converse(run, 'capture-review', tier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages);
     } catch (error) {
       if (!(error instanceof AiError)) {
         this.host.log.error(`Photo model: a review call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
@@ -1422,6 +1463,51 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   // ------------------------------------------------------------------------------------------------------------ helpers
 
   /**
+   * The texture fixes (§17) and OC-18 C1/C9: `finish`'s swatches checked before the round ends. First the frame: a
+   * material whose regions all look read off an overview's own pixels (`overviewFrameSuspect`) is named, with the factor.
+   * Then the guards: the swatches run through the builder thread's finish on the build's own GLB (the GLB it makes is
+   * dropped), and a material whose candidates are all refused is named, in words only (no measured number: the transcript
+   * is stored). Each material is named at most `SWATCH_MAX_REFUSALS` times in a round (`swatchWarned`); after that its
+   * swatches go to FINISH, which leaves the flat colour. A finish thread that fails names nothing: FINISH decides then.
+   */
+  private async swatchRefusals(run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, swatches: readonly FinishSwatch[]): Promise<{ text: string[]; keys: string[] } | { outcome: PhotoModelRowOutcome }> {
+    const warned = work.swatchWarned ?? [];
+    const sizes = this.photoSizes(claim, work);
+    const text: string[] = [];
+    const keys: string[] = [];
+    const all = [...new Set(swatches.map((swatch) => swatch.material))];
+    const framed = new Set<string>();
+    // The frame (OC-18 C1): once per material (`frame:<material>`), apart from the guards' two.
+    for (const material of all) {
+      if (warned.includes(`frame:${material}`)) continue;
+      const own = swatches.filter((swatch) => swatch.material === material);
+      const suspects = own.map((swatch) => (sizes[swatch.photo] ? overviewFrameSuspect(swatch, sizes[swatch.photo]!, work.photoPlan.edge) : null));
+      if (suspects.every((suspect) => suspect !== null)) {
+        const first = own[0]!;
+        text.push(`swatch of ${material}: ${overviewFrameText(first, sizes[first.photo]!, suspects[0]!)}`);
+        keys.push(`frame:${material}`);
+        framed.add(material);
+      }
+    }
+    // The guards, in the same answer, for every other material still under its two refusals (`<material>`).
+    const guarded = all.filter((material) => !framed.has(material) && warned.filter((key) => key === material).length < SWATCH_MAX_REFUSALS);
+    if (guarded.length === 0) return { text, keys };
+    const tried = await this.finishGlb(run, claim, glb, swatches.filter((swatch) => guarded.includes(swatch.material)));
+    if ('outcome' in tried) return tried;
+    for (const report of tried.report.swatches) {
+      if (!guarded.includes(report.material) || keys.includes(report.material)) continue;
+      const why = report.code === 'SWATCH_COLOUR'
+        ? (report.deltaL !== null && Math.abs(report.deltaL) > SWATCH_MAX_DELTA_L ? `the patch is much ${report.deltaL < 0 ? 'darker' : 'lighter'} than the material's colour in this build` : 'the patch is a different colour from the material in this build')
+        : report.code === 'SWATCH_GLARE' ? 'the patch shows reflections or glare, and no clean part of it was found'
+          : report.code === 'SWATCH_UNREADABLE' ? 'the patch could not be read' : null;
+      if (!why) continue;
+      text.push(`swatch of ${report.material}: ${why}`);
+      keys.push(report.material);
+    }
+    return { text, keys };
+  }
+
+  /**
    * Part A4: the chosen build's GLB through `host.finishGlb`. The swatches' photos are the stored set photos the plan names
    * (as `zoom` reads them), read after the set and the consent are held once more. A finish that fails or times out keeps
    * the build's own GLB (the version is still the passing build), with the reason in the report; a shutdown ends the step.
@@ -1482,7 +1568,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         if (ref.kind === 'photo') {
           const stored = frames[ref.i];
           if (!stored) return null;
-          const overview = await overviewPhoto(stored, claim.set.frames[ref.i], work.photoPlan.edge);
+          const overview = await overviewPhoto(stored, claim.set.frames[ref.i], work.photoPlan.edge, sc2(run));
           // Spec §17 item 22: a sha that differs is only a cache miss.
           if (work.photoPlan.shas[work.photoPlan.photos.indexOf(ref.i)] !== sha256Hex(overview)) this.host.log.warn(`Photo model: run ${run.id}: overview ${ref.i} was re-encoded to other bytes (a cache miss).`);
           image = { mediaType: 'image/jpeg', data: overview.toString('base64') };

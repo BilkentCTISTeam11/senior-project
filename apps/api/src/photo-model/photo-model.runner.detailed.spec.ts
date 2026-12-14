@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
 import { parsePhotoModelAgentKey, photoModelSculptOutputKey } from '@keyif/jobs/photo-model';
+import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AiError } from '../ai/ai.errors';
 import type { AiConverseMessage, AiConverseRequest, AiProviderBlock } from '../ai/ai.types';
@@ -34,10 +35,10 @@ const FORMA_SPEC = 'FORMA TEST REFERENCE';
 /** The classifier's answer every round gets unless a test scripts its own (part A3): MODERATE, Sonnet high. */
 const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], reason: 'a low table' };
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[] } = {}) {
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
-  store.promptVersion = 'sc-1';
+  store.promptVersion = options.promptVersion ?? 'sc-2';
   const world: FakeWorld = {
     product: { id: store.ids.productId, vendorId: VENDOR, name: 'Sehpa "ceviz"', category: 'Sehpa', ...BOX_SIZE, object: true, vendorApproved: true },
     allowed: true, consent: true, setId: store.ids.evidenceId, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], frames: photos, framesGone: false,
@@ -123,7 +124,7 @@ describe('OC-17 part A2: a whole DETAILED round', () => {
     const [first, second] = t.ai.converseCalls;
     expect(first).toMatchObject({ feature: 'capture-build', leaseScope: 'build', operationId: `pm-${t.store.id}`, vendorId: VENDOR, model: 'claude-sonnet-5-5', effort: 'high', maxTokens: 16_000, timeoutMs: 240_000 });
     expect(first!.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
-    expect(first!.systemPrefix).toContain('Photos (index: original size): 0: 64x64, 1: 64x64, 2: 64x64.');
+    expect(first!.systemPrefix).toContain('Photos (index: original size, and the factor its overview is downscaled by): 0: 64x64 (overview x1), 1: 64x64 (overview x1), 2: 64x64 (overview x1).');
     expect(first!.systemPrefix.endsWith(FORMA_SPEC)).toBe(true);
     const opening = blocks(first!, 0);
     expect(opening.filter((block) => block.type === 'text').map((block) => block.text!.slice(0, 8))).toEqual(['Photo 0:', 'Photo 1:', 'Photo 2:', 'Real ove']);
@@ -745,7 +746,7 @@ describe('OC-17 part A2 review: the size the round was started with, and the rev
 });
 
 /** Part A4: a real GLB (buffers, not only bounds) of the test box: a walnut top the colour of photo 1, glossy steel legs. */
-async function realTableGlb(): Promise<Buffer> {
+async function realTableGlb(walnutRgb: [number, number, number] = [0xb0, 0xa0, 0x90]): Promise<Buffer> {
   const lin = (v: number) => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const doc = new Document();
   const buffer = doc.createBuffer();
@@ -757,7 +758,7 @@ async function realTableGlb(): Promise<Buffer> {
       .setIndices(doc.createAccessor().setType('SCALAR').setArray(idx).setBuffer(buffer)).setMaterial(material);
     scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
   };
-  const walnut = doc.createMaterial('walnut').setBaseColorFactor([lin(0xb0), lin(0xa0), lin(0x90), 1]).setRoughnessFactor(0.5);
+  const walnut = doc.createMaterial('walnut').setBaseColorFactor([lin(walnutRgb[0]), lin(walnutRgb[1]), lin(walnutRgb[2]), 1]).setRoughnessFactor(0.5);
   const steel = doc.createMaterial('steel').setBaseColorFactor([0.3, 0.3, 0.3, 1]).setRoughnessFactor(0.08).setMetallicFactor(1);
   box('top', walnut, [-0.4, 0.45, -0.15], [0.4, 0.5, 0.15]);
   box('legs', steel, [-0.35, 0, -0.1], [0.35, 0.45, 0.1]);
@@ -767,17 +768,87 @@ async function realTableGlb(): Promise<Buffer> {
 describe('OC-17 part A4: FINISH finishes the GLB (clearcoat, swatches) through the builder', () => {
   it('the swatch is cut from the stored photo the plan names, refused by the colour guard here, and recorded in the build report; the version keeps the build\'s GLB', async () => {
     const swatch = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
-    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]]);
+    const again = () => [toolUse('finish', { ...FINISH, swatches: [swatch] })] as ConverseStep;
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], again(), again(), again()]);
     expect(await t.tick()).toEqual(['waiting-worker']);
     await t.build();
-    expect(await t.tick()).toEqual(['waiting-worker']);
-    expect(t.builder.finishes).toBe(1);
+    for (let i = 0; i < 6 && t.store.versions.length === 0; i++) await t.tick();
+    // OC-18 C9: refused at the finish call twice, with the reason (the agent may pick again), then left to FINISH.
+    const told = t.ai.converseCalls.slice(2, 4).map((request) => blocks(request).find((block: Block) => block.type === 'tool_result'));
+    for (const result of told) {
+      expect(result.is_error).toBe(true);
+      expect(result.content[0].text).toContain('swatch of walnut: the patch is much darker than the material\'s colour in this build');
+    }
+    expect(t.ai.converseCalls).toHaveLength(4);
+    expect(t.builder.finishes).toBe(3);
     const [version] = t.store.versions;
     // The test GLB's walnut has no colour of its own (white); photo 2 is #404040: far apart, so the flat colour stays.
     expect(version!.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 2, widthMm: 120 }] });
     expect(version!.input.buildReport.finish).toMatchObject({ changed: false, clearcoat: [], swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] });
     expect((version!.input.buildReport.finish as { swatches: { deltaE: number }[] }).swatches[0]!.deltaE).toBeGreaterThan(20);
     expect(Buffer.from(t.storage.builds.get(`${t.store.id}/1`)!).toString('latin1', 0, 4)).toBe('glTF');
+  });
+
+  it('OC-18 C9 review: near the round\'s end (the E4 calls left) a refused swatch is not refused at the finish call: the agent\'s own finish is kept, the flat colour stays', async () => {
+    const swatch = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const finish = () => [toolUse('finish', { ...FINISH, swatches: [swatch], summary: 'Kept.' })] as ConverseStep;
+    // MODERATE: 32 calls. The classifier is call 1, the build 2, 25 zoom turns 3..27, the finishes 28 (4 left: refused) and 29 (3 left: taken).
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], ...Array.from({ length: 25 }, () => [toolUse('zoom', ZOOM)] as ConverseStep), finish(), finish()]);
+    await t.tick();
+    await t.build();
+    for (let i = 0; i < 30 && t.store.versions.length === 0; i++) await t.tick();
+    const calls = t.ai.converseCalls;
+    expect(calls).toHaveLength(28);
+    const result = blocks(calls[27]!).find((block: Block) => block.type === 'tool_result');
+    expect(result.content[0].text).toContain('swatch of walnut: the patch is much darker');
+    const [version] = t.store.versions;
+    expect(version!.input.draft).toMatchObject({ summary: 'Kept.', swatches: [{ material: 'walnut', photo: 2 }] });
+    expect(version!.input.buildReport).toMatchObject({ forced: null, finish: { swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] } });
+  });
+
+  it('OC-18 review: an sc-1 run keeps sc-1 (no rulers, sc-1 texts, no finish-time swatch check); sc-2 has them', async () => {
+    const swatch = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const run = async (promptVersion: string) => {
+      const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })], [toolUse('finish', { ...FINISH, swatches: [] })]], { promptVersion });
+      await t.tick();
+      await t.build();
+      for (let i = 0; i < 6 && t.store.versions.length === 0; i++) await t.tick();
+      return t;
+    };
+    const old = await run('sc-1');
+    const first = old.ai.converseCalls[0]!;
+    expect(first.systemPrefix).toContain('Photos (index: original size): 0: 64x64, 1: 64x64, 2: 64x64. Overview images are downscaled; zoom coordinates are original pixels.');
+    expect(first.systemPrefix).not.toContain('mat() is only a pipe stage');
+    expect(first.tools.find((tool) => tool.name === 'zoom')!.description).toContain('Coordinates are original photo pixels.');
+    expect(first.tools.find((tool) => tool.name === 'finish')!.description).not.toContain('up to 3 swatches');
+    // The overview is the stored 64 px photo itself, as before.
+    const image = blocks(first, 0).find((block: Block) => block.type === 'image');
+    expect(Buffer.from(image.data, 'base64').equals(photos[0]!)).toBe(true);
+    // The swatch goes straight to FINISH: two calls, the guard's refusal recorded there.
+    expect(old.ai.converseCalls).toHaveLength(2);
+    expect(old.store.versions[0]!.input.buildReport.finish).toMatchObject({ swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] });
+    const now = await run('sc-2');
+    const ruled = blocks(now.ai.converseCalls[0]!, 0).find((block: Block) => block.type === 'image');
+    expect((await sharp(Buffer.from(ruled.data, 'base64')).metadata()).width).toBe(64 + 44);
+    expect(now.ai.converseCalls).toHaveLength(3);
+    expect(now.store.versions[0]!.input.draft).toMatchObject({ swatches: [] });
+  });
+
+  it('OC-18 C1 review: a swatch read off the overview is refused once with the factor, and the other material\'s guard runs in the same answer', async () => {
+    const t = setup([
+      [toolUse('build', { language: 'python', code: PYTHON })],
+      [toolUse('finish', { ...FINISH, swatches: [{ material: 'walnut', photo: 0, x0: 300, y0: 300, x1: 600, y1: 800, width_mm: 120 }, { material: 'steel', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 }] })],
+      [toolUse('finish', { ...FINISH, swatches: [] })],
+    ]);
+    t.world.sizes = [{ width: 1536, height: 2048 }];
+    await t.tick();
+    await t.build();
+    for (let i = 0; i < 6 && t.store.versions.length === 0; i++) await t.tick();
+    const text = blocks(t.ai.converseCalls[2]!).find((block: Block) => block.type === 'tool_result').content[0].text as string;
+    expect(text).toContain('swatch of walnut: the region x 300..600, y 300..800 lies wholly inside 750x1000, the size of photo 0\'s overview');
+    expect(text).toContain('multiply them by 2.05: x 615..1230, y 615..1640.');
+    expect(text).toContain('swatch of steel: the patch is much darker');
+    expect(t.store.versions).toHaveLength(1);
   });
 
   it('the APPLIED path: the swatch\'s texture and box UVs and the glossy legs\' clearcoat are in the version\'s build.glb', async () => {
@@ -1111,11 +1182,11 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
    * Ticks and plays the worker until the run is READY again (or failed, or `stop` holds): each build the row waits for gets
    * the next of `boxes`, and a version waiting for its render is rendered.
    */
-  async function drive(t: ReturnType<typeof setup>, boxes: (Box | TestBox)[], stop: () => boolean = () => false): Promise<void> {
+  async function drive(t: ReturnType<typeof setup>, boxes: (Box | TestBox | { box: TestBox; glb: Buffer })[], stop: () => boolean = () => false): Promise<void> {
     for (let i = 0; i < 60 && !stop(); i++) {
       if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) {
         const next = boxes.shift() ?? BASE;
-        expect(await t.build({ box: Array.isArray(next) ? { parts: next } : next })).toBe(true);
+        expect(await t.build(Array.isArray(next) ? { box: { parts: next } } : 'glb' in next ? next : { box: next })).toBe(true);
         continue;
       }
       if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) {
@@ -1372,5 +1443,41 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     expect(text(t.ai.converseCalls[at]!)).toContain('(it was W 800 mm, D 300 mm, H 500 mm)');
     expect(blocks(t.ai.converseCalls[at + 2]!).find((block) => block.type === 'tool_result').content[0].text).toContain('not in "changed": legs');
     expect(t.store.versions[1]!.input.buildReport).toMatchObject({ build: 2, revision: { drift: { scaled: true, changed: ['top'], differing: 1 } } });
+  });
+
+  it('texture fixes: a revision that lightens a material is told its kept dark swatch no longer fits, and re-picks one; kept regardless, the flat colour stays', async () => {
+    // Version 1: a dark walnut (#404040) textured from photo 2 (#404040). The revision lightens it to photo 1's #b0a090.
+    const dark = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const light = { ...dark, photo: 1 };
+    const round = async (again: typeof dark) => {
+      const t = setup([
+        [toolUse('build', { language: 'python', code: SOURCE_1 })], [toolUse('finish', { ...FINISH, swatches: [dark] })],
+        [toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', { ...FINISH, swatches: [dark], changed: ['top'] })],
+        [toolUse('finish', { ...FINISH, swatches: [again], changed: ['top'] })], [toolUse('finish', { ...FINISH, swatches: [again], changed: ['top'] })],
+      ]);
+      await drive(t, [{ box: { parts: BASE }, glb: await realTableGlb([0x40, 0x40, 0x40]) }]);
+      const v1 = t.store.versions[0]!;
+      expect(v1.input.buildReport.finish).toMatchObject({ swatches: [{ material: 'walnut', code: 'APPLIED' }] });
+      revise(t, v1.id, 'Tabla daha açık renk olmalı.');
+      const at = t.ai.converseCalls.length;
+      await drive(t, [{ box: { parts: THICKER }, glb: await realTableGlb() }]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      // The revision's opening says a swatch carries the photo's colour; the kept swatch is refused on the lighter build, in words only.
+      expect(text(t.ai.converseCalls[at]!)).toContain('if the request changes a material\'s colour, give a swatch whose colour matches the new colour');
+      const told = blocks(t.ai.converseCalls[at + 2]!).find((block) => block.type === 'tool_result');
+      expect(told.is_error).toBe(true);
+      expect(told.content[0].text).toContain('These swatches do not fit:\n- swatch of walnut: the patch is much darker than the material\'s colour in this build');
+      // No measured number of the photo in the stored transcript: the line names the material and a direction only.
+      expect((told.content[0].text as string).split('\n')[1]).not.toMatch(/\d/);
+      return t.store.versions[1]!;
+    };
+    const repicked = await round(light);
+    expect(repicked.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 1 }] });
+    expect(repicked.input.buildReport.finish).toMatchObject({ swatches: [{ material: 'walnut', code: 'APPLIED', candidate: 0, window: false }] });
+    // Sent again unchanged, it is refused a second time and then left to FINISH, which keeps the flat colour.
+    const kept = await round(dark);
+    expect(kept.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 2 }] });
+    expect(kept.input.buildReport.finish).toMatchObject({ changed: true, clearcoat: ['steel'], swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] });
+    expect((kept.input.buildReport.finish as { swatches: { deltaL: number }[] }).swatches[0]!.deltaL).toBeLessThan(-22);
   });
 });

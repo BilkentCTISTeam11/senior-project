@@ -327,7 +327,7 @@ describe('OC-10a photo-model routes', () => {
           expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
           expect((await http().get(base)).body.engines).toEqual(['DETAILED', 'FAST']);
           expect((await http().post(base)).status).toBe(201);
-          expect((runs.enrol.mock.calls[0] as unknown[])[0]).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-1' });
+          expect((runs.enrol.mock.calls[0] as unknown[])[0]).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-2' });
           // Read once: every call of every round carries the same bytes, whatever happens to the file afterwards.
           writeFileSync(spec, 'x'.repeat(300));
           expect(service.formaSpec()).toContain('Forma-Pipe 0.4.6 reference');
@@ -393,12 +393,12 @@ describe('OC-10a photo-model routes', () => {
         for (const call of runs.enrol.mock.calls) expect((call as unknown[])[0]).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
       });
 
-      it('the same three starts are DETAILED (prompt sc-1) for a vendor DETAILED is open for: the phone needs no change', async () => {
+      it('the same three starts are DETAILED (prompt sc-2) for a vendor DETAILED is open for: the phone needs no change', async () => {
         open();
         for (const start of [() => http().post(base), () => http().post(base).set('Content-Type', 'application/json').send(''), () => http().post(base).send({})]) {
           const res = await start();
           expect(res.status).toBe(201);
-          expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-1' });
+          expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-2' });
           expect(res.body.engines).toEqual(['DETAILED', 'FAST']);
           expect(res.body.run).toMatchObject({ engine: 'DETAILED', status: 'WORKING', step: 'PREPARING' });
         }
@@ -409,7 +409,7 @@ describe('OC-10a photo-model routes', () => {
         expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
         expect(started()).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
         expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
-        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-1' });
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-2' });
         Object.assign(state, { detailed: false });
         expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
         expect(started().engine).toBe('FAST');
@@ -462,7 +462,7 @@ describe('OC-10a photo-model routes', () => {
         expect(res.body.run.engine).toBe('DETAILED');
         expect(res.body.run.versions.map((version: { n: number; engine: string }) => [version.n, version.engine])).toEqual([[2, 'FAST'], [1, 'DETAILED']]);
         // Never a model, a prompt or a script.
-        expect(JSON.stringify(res.body)).not.toMatch(/claude|opus|sonnet|haiku|sc-1|pm-4|script/i);
+        expect(JSON.stringify(res.body)).not.toMatch(/claude|opus|sonnet|haiku|sc-\d|pm-4|script/i);
       });
 
       it('a DETAILED run\'s rounds stop 0.82 USD under the product cap, a FAST run\'s 0.66 as before', async () => {

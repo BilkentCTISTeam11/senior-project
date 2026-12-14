@@ -3,9 +3,11 @@
  *
  *  1. Clearcoat by the F0 rule (`final_render.py:19-24`): a material with roughness ≤ 0.12 gets `KHR_materials_clearcoat`
  *     (factor 1, coat roughness 0.03) and its own roughness becomes max(r, 0.15).
- *  2. Photo swatches (`swatch-tile.ts`): for each accepted swatch the material's base colour texture is the seamless tile
- *     (JPEG), the colour factor white, and every primitive of the material gets box-projected UVs in world millimetres,
- *     one repeat per the tile's real size. A refused swatch leaves the flat colour; the report says why.
+ *  2. Photo swatches (`swatch-tile.ts`): up to `AGENT_FINISH_MAX_CANDIDATES` swatches of one material are its candidates,
+ *     in the agent's order (`swatchTextureOf`: the first that passes, else the best window inside a reflective one). For an
+ *     accepted swatch the material's base colour texture is the seamless tile (JPEG), the colour factor white, and every
+ *     primitive of the material gets box-projected UVs in world millimetres, one repeat per the tile's real size. A refused
+ *     swatch leaves the flat colour; the report says why.
  *  3. The size cap: over `maxBytes` the textures are made again at half their edge, then dropped (clearcoat stays).
  *
  * Pure (no storage, no database), deterministic, and run in its own thread (`finish-thread.ts`, D1). Neither extension is
@@ -14,13 +16,15 @@
 import { Accessor, Document, NodeIO, Primitive, TextureInfo, type Material, type mat4 } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
 import sharp from 'sharp';
-import { linearToSrgb255, swatchTexture, SWATCH_MAX_EDGE, type SwatchRegion } from './swatch-tile';
+import { linearToSrgb255, swatchTextureOf, SWATCH_MAX_EDGE, type SwatchRegion } from './swatch-tile';
 
 /** The F0 rule. */
 export const CLEARCOAT_MAX_ROUGHNESS = 0.12;
 export const CLEARCOAT_FACTOR = 1;
 export const CLEARCOAT_ROUGHNESS = 0.03;
 export const CLEARCOAT_BASE_MIN_ROUGHNESS = 0.15;
+/** Swatches of one material past this many are recorded as `SWATCH_DUPLICATE` and not read. */
+export const AGENT_FINISH_MAX_CANDIDATES = 3;
 /** The edges a texture is tried at before it is dropped for the size cap. */
 const TEXTURE_EDGES = [SWATCH_MAX_EDGE, SWATCH_MAX_EDGE / 2] as const;
 
@@ -37,13 +41,24 @@ export interface AgentFinishInput {
   maxBytes: number;
 }
 export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE';
-/** Closed keys; numbers only, nothing of the photo itself. */
+/**
+ * Closed keys; numbers only, nothing of the photo itself. One per material (its candidates together), plus one
+ * `SWATCH_NO_MATERIAL` per swatch of a material the GLB lacks and one `SWATCH_DUPLICATE` per candidate past the third.
+ */
 export interface AgentFinishSwatchReport {
   material: string;
   code: AgentFinishSwatchCode;
   deltaE: number | null;
+  /** The used (or, refused, the first readable) region's L* less the declared colour's. */
+  deltaL: number | null;
   glare: number | null;
   reflection: number | null;
+  /** How many candidates the material had, which one was used (0 the first), and whether a window inside it was used. */
+  candidates: number;
+  candidate: number | null;
+  window: boolean;
+  /** The region used, in its photo's pixels (the candidate's own, or the window); null when refused. */
+  region: SwatchRegion | null;
   edge: number | null;
   repeatMm: [number, number] | null;
   textureBytes: number | null;
@@ -91,22 +106,29 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     materials.forEach((material, index) => { if (!byName.has(nameOf(material, index))) byName.set(nameOf(material, index), material); });
     const glossy = [...byName].filter(([, material]) => material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
 
-    // The swatches, in the agent's order: one per material, its colour held to the material's declared one.
+    // The swatches, by material in the order of their first swatch: up to three candidates each, the colour held to the
+    // material's declared one.
     const reports: AgentFinishSwatchReport[] = [];
     const accepted: Accepted[] = [];
     const blank = (material: string, code: AgentFinishSwatchCode): AgentFinishSwatchReport =>
-      ({ material, code, deltaE: null, glare: null, reflection: null, edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
+      ({ material, code, deltaE: null, deltaL: null, glare: null, reflection: null, candidates: 0, candidate: null, window: false, region: null, edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
+    const groups = new Map<string, AgentFinishSwatchInput[]>();
     for (const swatch of input.swatches) {
-      const material = byName.get(swatch.material);
-      if (!material) { reports.push(blank(swatch.material, 'SWATCH_NO_MATERIAL')); continue; }
-      if (reports.some((report) => report.material === swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_DUPLICATE')); continue; }
-      if (!swatch.photo) { reports.push(blank(swatch.material, 'SWATCH_UNREADABLE')); continue; }
-      const texture = await swatchTexture(swatch.photo, swatch.region, swatch.widthMm, linearToSrgb255(material.getBaseColorFactor()));
+      if (!byName.has(swatch.material)) { reports.push(blank(swatch.material, 'SWATCH_NO_MATERIAL')); continue; }
+      const group = groups.get(swatch.material) ?? [];
+      if (group.length >= AGENT_FINISH_MAX_CANDIDATES) { reports.push(blank(swatch.material, 'SWATCH_DUPLICATE')); continue; }
+      group.push(swatch);
+      groups.set(swatch.material, group);
+    }
+    for (const [name, group] of groups) {
+      const texture = await swatchTextureOf(group, linearToSrgb255(byName.get(name)!.getBaseColorFactor()));
       const report: AgentFinishSwatchReport = {
-        ...blank(swatch.material, texture.ok ? 'APPLIED' : texture.code), deltaE: texture.deltaE, glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null,
+        ...blank(name, texture.ok ? 'APPLIED' : texture.code), deltaE: texture.deltaE, deltaL: texture.deltaL,
+        glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null, candidates: group.length,
+        ...(texture.ok ? { candidate: texture.candidate, window: texture.window, region: { ...texture.region } } : {}),
       };
       reports.push(report);
-      if (texture.ok) accepted.push({ material: swatch.material, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report });
+      if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report });
     }
     if (glossy.length === 0 && accepted.length === 0) return unchanged({ swatches: reports });
 

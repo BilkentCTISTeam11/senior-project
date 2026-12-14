@@ -25,7 +25,10 @@ export const AGENT_CENTRE_TOLERANCE_M = 0.005;
 export const AGENT_MAX_TRIANGLES = 50_000;
 export const AGENT_MAX_PARTS = 64;
 export const AGENT_MAX_MATERIALS = 16;
-export const AGENT_MAX_SWATCHES = 4;
+/** Swatches name at most 4 materials (§7: ≤ 4 swatches), with up to 3 candidate regions each (the texture fixes, §17). */
+export const AGENT_MAX_SWATCH_MATERIALS = 4;
+export const AGENT_MAX_SWATCH_CANDIDATES = 3;
+export const AGENT_MAX_SWATCHES = AGENT_MAX_SWATCH_MATERIALS * AGENT_MAX_SWATCH_CANDIDATES;
 export const AGENT_SWATCH_MIN_PX = 64;
 export const AGENT_EVIDENCE_MIN_PHOTOS = 2;
 export const AGENT_SUMMARY_MAX = 300;
@@ -154,7 +157,10 @@ export function parseFinishInput(input: unknown): { finish: FinishInput } | { er
       widthMm: Math.round((raw.width_mm as number) * 10) / 10,
     });
   }
-  if (swatches.length > AGENT_MAX_SWATCHES) return { error: `At most ${AGENT_MAX_SWATCHES} swatches.` };
+  const perMaterial = new Map<string, number>();
+  for (const swatch of swatches) perMaterial.set(swatch.material, (perMaterial.get(swatch.material) ?? 0) + 1);
+  if (perMaterial.size > AGENT_MAX_SWATCH_MATERIALS) return { error: `Swatches for at most ${AGENT_MAX_SWATCH_MATERIALS} materials.` };
+  if ([...perMaterial.values()].some((count) => count > AGENT_MAX_SWATCH_CANDIDATES)) return { error: `At most ${AGENT_MAX_SWATCH_CANDIDATES} swatches of one material.` };
   if (!Array.isArray(input.evidence)) return { error: 'finish needs evidence: for every part, at least two different photos that show it.' };
   const evidence: FinishEvidence[] = [];
   for (const raw of input.evidence.slice(0, 256)) {

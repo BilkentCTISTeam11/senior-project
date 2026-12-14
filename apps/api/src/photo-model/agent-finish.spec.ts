@@ -183,16 +183,53 @@ describe('OC-17 A4: finishAgentGlb', () => {
     });
     expect(out.report.swatches.map((swatch) => swatch.code)).toEqual(['SWATCH_COLOUR', 'SWATCH_GLARE']);
     expect(out.report.swatches[0]!.deltaE!).toBeGreaterThan(20);
+    expect(out.report.swatches[0]).toMatchObject({ candidates: 1, candidate: null, window: false, region: null });
     expect(out.report.swatches[1]!.reflection!).toBeGreaterThan(0.08);
     expect(out.glb).toBe(glb);
     expect(out.report.changed).toBe(false);
   });
 
-  it('a material the GLB lacks, a second swatch of one material and an unreadable photo are recorded and skipped', async () => {
+  it('a material the GLB lacks and an unreadable photo are recorded and skipped', async () => {
     const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT }]);
-    const out = await finishAgentGlb({ glb, maxBytes: 6 << 20, swatches: [{ ...walnutSwatch(), material: 'oak' }, walnutSwatch(null), walnutSwatch()] });
-    expect(out.report.swatches.map((swatch) => swatch.code)).toEqual(['SWATCH_NO_MATERIAL', 'SWATCH_UNREADABLE', 'SWATCH_DUPLICATE']);
+    const out = await finishAgentGlb({ glb, maxBytes: 6 << 20, swatches: [{ ...walnutSwatch(), material: 'oak' }, walnutSwatch(null)] });
+    expect(out.report.swatches.map((swatch) => swatch.code)).toEqual(['SWATCH_NO_MATERIAL', 'SWATCH_UNREADABLE']);
     expect(out.glb).toBe(glb);
+  });
+
+  it('texture fixes: up to three swatches of one material are its candidates (the first that passes is used); a fourth is a duplicate', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT }]);
+    const out = await finishAgentGlb({
+      glb, maxBytes: 6 << 20,
+      swatches: [{ ...walnutSwatch(), material: 'oak' }, walnutSwatch(null), { ...walnutSwatch(bluePhoto), region: { x0: 0, y0: 0, x1: 400, y1: 400 } }, walnutSwatch(), walnutSwatch()],
+    });
+    expect(out.report.swatches.map((swatch) => swatch.code)).toEqual(['SWATCH_NO_MATERIAL', 'SWATCH_DUPLICATE', 'APPLIED']);
+    expect(out.report.swatches[2]).toMatchObject({ material: 'walnut', candidates: 3, candidate: 2, window: false, region: { x0: 50, y0: 50, x1: 850, y1: 550 }, primitives: 1 });
+    expect(out.report.changed).toBe(true);
+  });
+
+  it('texture fixes: the coffee table\'s pedestal (a dim photo of a light champagne paint) keeps its flat colour; the gloss top gets the grain of a clean window', async () => {
+    const champagne = [lin(189), lin(171), lin(140), 1];
+    const glb = await boxGlb([
+      { name: 'pedestal', material: 'paint', colour: champagne, roughness: 0.4 },
+      { name: 'top', material: 'lacquer', colour: [lin(86), lin(61), lin(43), 1], roughness: 0.06, size: [0.64, 0.08, 0.64] },
+    ]);
+    const dim = await pngOf(woodImage(300, 500, { base: [97, 88, 78], amplitude: 0.2 }));
+    // The top's rectangle took in the rug (a light band on its left) as well as the grain.
+    const top = woodImage(600, 400, { base: [86, 61, 43] });
+    for (let y = 0; y < 400; y++) for (let x = 0; x < 200; x++) top.data.set([214, 208, 196], (y * 600 + x) * 3);
+    const out = await finishAgentGlb({
+      glb, maxBytes: 6 << 20,
+      swatches: [
+        { material: 'lacquer', photo: await pngOf(top), region: { x0: 0, y0: 0, x1: 600, y1: 400 }, widthMm: 300 },
+        { material: 'paint', photo: dim, region: { x0: 0, y0: 0, x1: 300, y1: 500 }, widthMm: 120 },
+      ],
+    });
+    const [lacquer, paint] = out.report.swatches;
+    expect(paint).toMatchObject({ material: 'paint', code: 'SWATCH_COLOUR' });
+    expect(paint!.deltaL!).toBeLessThan(-22);
+    expect(lacquer).toMatchObject({ material: 'lacquer', code: 'APPLIED', window: true, candidate: 0 });
+    expect(lacquer!.region!.x0).toBeGreaterThanOrEqual(200);
+    expect(out.report.clearcoat).toEqual(['lacquer']);
   });
 
   it('the same input gives the same bytes (FINISH may run again after a lost lease)', async () => {

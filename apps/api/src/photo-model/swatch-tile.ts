@@ -6,10 +6,16 @@
  * Two guards, owner-approved after the measurement (spec §17 "A4 as built"), reject a region before anything is made of
  * it, and the material keeps its flat colour:
  *  - SWATCH_COLOUR: the region's mean colour is far from the material's declared colour (CIEDE2000 with kL = 2 above
- *    `SWATCH_MAX_DELTA_E`): Sonnet once took a blue sofa for a cream chair's swatch.
+ *    `SWATCH_MAX_DELTA_E`), or much darker or lighter than it (CIELAB L* apart by more than `SWATCH_MAX_DELTA_L`): Sonnet
+ *    once took a blue sofa for a cream chair's swatch, and a dim photo of a light champagne pedestal once passed at 17.2
+ *    and made it dark (the texture's colour replaces the material's).
  *  - SWATCH_GLARE: blown highlights (§7: more than 8 % of the pixels with luminance > 0.92 and saturation < 0.08), or a
  *    reflection (on a blurred small copy, more than 8 % of the pixels brighter than its median by 0.25 and less than half
  *    as saturated): a reflective patch once became stripes.
+ *
+ * Several candidate regions may name one material (`swatchTextureOf`): the first whose whole region passes is used; when none
+ * does, the windows inside each region the glare guard refused are searched, and the least reflective window that passes
+ * both guards is used (a gloss top's patch that also caught a reflection, or the rug beside it).
  *
  * Pure apart from `sharp` (pinned, `apps/api/package.json`), deterministic, and nothing it makes is stored but the final
  * texture: the crop is made again from the stored photo whenever it is needed.
@@ -35,11 +41,18 @@ export const SWATCH_REFLECTION_DESATURATION = 0.5;
 export const SWATCH_REFLECTION_MAX_SHARE = 0.08;
 /**
  * The colour guard: CIEDE2000 with the lightness weight kL = 2 (the textile convention, so the photo's exposure counts half),
- * between the region's mean and the material's declared colour, both sRGB. A walnut patch lit brighter than declared is
- * about 5; a cream chair against a blue sofa is about 60.
+ * between the region's mean and the material's declared colour, both sRGB. Measured on the real swatches (spec §17, the
+ * texture fixes): good wood patches 2.8–8.9, wrong ones 16.0–29.8 (a dim photo of a light pedestal 16.0–19.7, a blue sofa
+ * for a cream chair 29.8); 12 lies in the gap. The first coffee-table run accepted 17.2 under the old 20.
  */
-export const SWATCH_MAX_DELTA_E = 20;
+export const SWATCH_MAX_DELTA_E = 12;
 const SWATCH_DELTA_E_KL = 2;
+/**
+ * The lightness guard: the region's mean and the declared colour more than this apart in CIELAB L*, either way, whatever
+ * the hue. Good patches were within 15.1 (a walnut top lit brighter than its declared colour), wrong ones 30.2–58.7 (a dim
+ * pedestal 31.8–40.3, a patch half on the floor for a cream chair 30.2, which the colour guard alone passed at 10.9).
+ */
+export const SWATCH_MAX_DELTA_L = 22;
 
 /** An 8-bit RGB raster, rows top to bottom. */
 export interface RgbImage { data: Uint8Array; width: number; height: number }
@@ -55,9 +68,16 @@ export type SwatchTexture =
     /** Millimetres that one repeat of the texture covers on the product, across and down. */
     repeatMm: [number, number];
     deltaE: number | null;
+    /** The region's L* less the declared colour's (negative: the patch is darker); null without a declared colour. */
+    deltaL: number | null;
     glare: GlareShares;
+    /** Which candidate was used (0 the first), and the part of it, in its photo's pixels (the whole region, or a window). */
+    candidate: number;
+    region: SwatchRegion;
+    /** True when a window inside the candidate was used, not its whole region. */
+    window: boolean;
   }
-  | { ok: false; code: SwatchRefusal; deltaE: number | null; glare: GlareShares | null };
+  | { ok: false; code: SwatchRefusal; deltaE: number | null; deltaL: number | null; glare: GlareShares | null };
 
 export interface GlareShares { glare: number; reflection: number }
 
@@ -193,6 +213,11 @@ export function deltaE2000(lab1: readonly number[], lab2: readonly number[], kL 
 /** The colour guard's distance between a region's mean and a declared colour, both sRGB 0–255. */
 export const swatchDeltaE = (mean: readonly number[], declared: readonly number[]): number =>
   deltaE2000(srgbToLab(mean), srgbToLab(declared), SWATCH_DELTA_E_KL);
+/** The lightness guard's difference: the mean's L* less the declared colour's, both sRGB 0–255. */
+export const swatchDeltaL = (mean: readonly number[], declared: readonly number[]): number => srgbToLab(mean)[0] - srgbToLab(declared)[0];
+/** Whether a region's mean passes both colour guards against a declared colour (none declared: it passes). */
+export const colourPasses = (deltaE: number | null, deltaL: number | null): boolean =>
+  (deltaE === null || deltaE <= SWATCH_MAX_DELTA_E) && (deltaL === null || Math.abs(deltaL) <= SWATCH_MAX_DELTA_L);
 
 /**
  * Flattens slowly changing light: each pixel divided by the blurred image (`light`, the same size), then scaled back to
@@ -284,6 +309,15 @@ export function seamRatio(tile: RgbImage): { across: number; down: number } {
   return { across: (seamX / h) / Math.max(1e-6, innerX / (h * (w - 1))), down: (seamY / w) / Math.max(1e-6, innerY / (w * (h - 1))) };
 }
 
+/** One candidate region for a material's swatch: its stored photo (null when it could not be read), the region, its real width. */
+export interface SwatchCandidate { photo: Uint8Array | null; region: SwatchRegion; widthMm: number }
+
+/** The window sizes searched inside a refused region, as a share of each of its sides, and the step between windows. */
+export const SWATCH_WINDOW_SHARES = [0.75, 0.5] as const;
+export const SWATCH_WINDOW_STEP = 0.125;
+/** A window is never smaller than this in its photo's pixels (the finish tool's own minimum, `AGENT_SWATCH_MIN_PX`). */
+export const SWATCH_WINDOW_MIN_PX = 64;
+
 /**
  * The texture of one swatch: the region cut from the stored photo (as `zoom` cuts it), the guards, the flattened light,
  * the seamless tile, a JPEG of at most `maxEdge` px. `declared` is the material's colour as sRGB 0–255, null for none.
@@ -291,32 +325,115 @@ export function seamRatio(tile: RgbImage): { across: number; down: number } {
 export async function swatchTexture(
   photo: Uint8Array, region: SwatchRegion, widthMm: number, declared: readonly number[] | null, maxEdge = SWATCH_MAX_EDGE,
 ): Promise<SwatchTexture> {
-  let patch: RgbImage;
+  return swatchTextureOf([{ photo, region, widthMm }], declared, maxEdge);
+}
+
+interface Patch { image: RgbImage; region: SwatchRegion; widthMm: number }
+interface Verdict { glare: GlareShares; deltaE: number | null; deltaL: number | null; code: SwatchRefusal | null }
+
+/**
+ * The texture of a material's swatch from up to three candidates, in the agent's order. The first candidate whose whole
+ * region passes both guards is used. When none does, every candidate the glare guard refused is searched for windows
+ * (`SWATCH_WINDOW_SHARES` of its sides, every `SWATCH_WINDOW_STEP`, at least `SWATCH_WINDOW_MIN_PX` px a side) and the
+ * window that passes both guards with the fewest glare and reflection pixels is used (then the nearest colour, then the
+ * larger, then the earlier). A candidate the colour guard refused is not searched: a wrong patch has no right window. When
+ * nothing passes, the refusal is the first readable candidate's.
+ */
+export async function swatchTextureOf(candidates: readonly SwatchCandidate[], declared: readonly number[] | null, maxEdge = SWATCH_MAX_EDGE): Promise<SwatchTexture> {
+  const read: { index: number; patch: Patch; verdict: Verdict }[] = [];
+  for (const [index, candidate] of candidates.entries()) {
+    const patch = candidate.photo ? await readPatch(candidate.photo, candidate.region, candidate.widthMm, maxEdge) : null;
+    if (!patch) continue;
+    const verdict = await verdictOf(patch.image, declared);
+    if (verdict.code === null) return textureOf(patch, verdict, index, false);
+    read.push({ index, patch, verdict });
+  }
+  if (read.length === 0) return { ok: false, code: 'SWATCH_UNREADABLE', deltaE: null, deltaL: null, glare: null };
+
+  let best: { index: number; patch: Patch; verdict: Verdict; score: [number, number, number, number] } | null = null;
+  for (const { index, patch, verdict } of read) {
+    if (verdict.code !== 'SWATCH_GLARE') continue;
+    for (const window of windowsOf(patch)) {
+      const found = await verdictOf(window.image, declared);
+      if (found.code !== null) continue;
+      const score: [number, number, number, number] = [found.glare.glare + found.glare.reflection, found.deltaE ?? 0, -window.image.width * window.image.height, index];
+      if (!best || lessThan(score, best.score)) best = { index, patch: window, verdict: found, score };
+    }
+  }
+  if (best) return textureOf(best.patch, best.verdict, best.index, true);
+  const first = read[0]!.verdict;
+  return { ok: false, code: first.code!, deltaE: first.deltaE, deltaL: first.deltaL, glare: shares(first.glare) };
+}
+
+const lessThan = (a: readonly number[], b: readonly number[]): boolean => {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
+  return false;
+};
+const shares = (glare: GlareShares): GlareShares => ({ glare: round4(glare.glare), reflection: round4(glare.reflection) });
+
+/** The region cut from the photo at the size whose tile (less the band) is at most `maxEdge`, never enlarged; null when it cannot be read. */
+async function readPatch(photo: Uint8Array, region: SwatchRegion, widthMm: number, maxEdge: number): Promise<Patch | null> {
   try {
     const left = Math.round(region.x0), top = Math.round(region.y0);
     const width = Math.round(region.x1) - left, height = Math.round(region.y1) - top;
-    if (!(width > 0 && height > 0 && widthMm > 0)) return { ok: false, code: 'SWATCH_UNREADABLE', deltaE: null, glare: null };
-    // Worked on at the size whose tile (less the band) is at most `maxEdge`; never enlarged.
+    if (!(width > 0 && height > 0 && widthMm > 0)) return null;
     const scale = Math.min(1, maxEdge / (1 - SWATCH_BAND) / Math.max(width, height));
     const w = Math.max(8, Math.round(width * scale)), h = Math.max(8, Math.round(height * scale));
     const { data, info } = await sharp(photo).extract({ left, top, width, height }).removeAlpha().toColourspace('srgb')
       .resize({ width: w, height: h, fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer({ resolveWithObject: true });
-    if (info.channels !== 3) return { ok: false, code: 'SWATCH_UNREADABLE', deltaE: null, glare: null };
-    patch = { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width: info.width, height: info.height };
+    if (info.channels !== 3) return null;
+    return { image: { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width: info.width, height: info.height }, region: { x0: left, y0: top, x1: left + width, y1: top + height }, widthMm };
   } catch {
-    return { ok: false, code: 'SWATCH_UNREADABLE', deltaE: null, glare: null };
+    return null;
   }
-  const glare = await glareOf(patch);
-  const deltaE = declared ? round2(swatchDeltaE(meanColour(patch), declared)) : null;
-  const shares = { glare: round4(glare.glare), reflection: round4(glare.reflection) };
-  if (isGlare(glare)) return { ok: false, code: 'SWATCH_GLARE', deltaE, glare: shares };
-  if (deltaE !== null && deltaE > SWATCH_MAX_DELTA_E) return { ok: false, code: 'SWATCH_COLOUR', deltaE, glare: shares };
+}
 
-  const light = await lightOf(patch);
-  const tile = seamlessTile(flattenLighting(patch, light));
+async function verdictOf(image: RgbImage, declared: readonly number[] | null): Promise<Verdict> {
+  const glare = await glareOf(image);
+  const mean = meanColour(image);
+  const deltaE = declared ? round2(swatchDeltaE(mean, declared)) : null;
+  const deltaL = declared ? round2(swatchDeltaL(mean, declared)) : null;
+  const code: SwatchRefusal | null = isGlare(glare) ? 'SWATCH_GLARE' : colourPasses(deltaE, deltaL) ? null : 'SWATCH_COLOUR';
+  return { glare, deltaE, deltaL, code };
+}
+
+/**
+ * The windows searched inside a patch, one at a time (each a copy of its pixels), with its region in the photo's pixels
+ * and its real width (the same mm per pixel).
+ */
+export function* windowsOf(patch: Patch): Generator<Patch> {
+  const { image, region } = patch;
+  const kx = (region.x1 - region.x0) / image.width, ky = (region.y1 - region.y0) / image.height;
+  for (const share of SWATCH_WINDOW_SHARES) {
+    const w = Math.round(image.width * share), h = Math.round(image.height * share);
+    if (w * kx < SWATCH_WINDOW_MIN_PX || h * ky < SWATCH_WINDOW_MIN_PX || w < 8 || h < 8) continue;
+    const steps = Math.round((1 - share) / SWATCH_WINDOW_STEP);
+    for (let j = 0; j <= steps; j++) {
+      for (let i = 0; i <= steps; i++) {
+        const x = Math.min(image.width - w, Math.round(image.width * i * SWATCH_WINDOW_STEP));
+        const y = Math.min(image.height - h, Math.round(image.height * j * SWATCH_WINDOW_STEP));
+        const data = new Uint8Array(w * h * 3);
+        for (let row = 0; row < h; row++) data.set(image.data.subarray(((y + row) * image.width + x) * 3, ((y + row) * image.width + x + w) * 3), row * w * 3);
+        yield {
+          image: { data, width: w, height: h },
+          region: { x0: Math.round(region.x0 + x * kx), y0: Math.round(region.y0 + y * ky), x1: Math.round(region.x0 + (x + w) * kx), y1: Math.round(region.y0 + (y + h) * ky) },
+          widthMm: (patch.widthMm * w) / image.width,
+        };
+      }
+    }
+  }
+}
+
+async function textureOf(patch: Patch, verdict: Verdict, candidate: number, window: boolean): Promise<SwatchTexture> {
+  const { image } = patch;
+  const light = await lightOf(image);
+  const tile = seamlessTile(flattenLighting(image, light));
   const jpeg = await sharp(Buffer.from(tile.data), { raw: { width: tile.width, height: tile.height, channels: 3 } }).jpeg({ quality: SWATCH_JPEG_QUALITY }).toBuffer();
-  const mmPerPx = widthMm / patch.width;
-  return { ok: true, jpeg, width: tile.width, height: tile.height, repeatMm: [round2(tile.width * mmPerPx), round2(tile.height * mmPerPx)], deltaE, glare: shares };
+  const mmPerPx = patch.widthMm / image.width;
+  return {
+    ok: true, jpeg, width: tile.width, height: tile.height, repeatMm: [round2(tile.width * mmPerPx), round2(tile.height * mmPerPx)],
+    deltaE: verdict.deltaE, deltaL: verdict.deltaL, glare: shares(verdict.glare), candidate, region: patch.region, window,
+  };
 }
 
 /** The blur a region's light is measured with: σ of a quarter of its short side, in the region's pixels (§7.3). */

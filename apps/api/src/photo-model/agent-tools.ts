@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { TEXT, ZOOM_GRID_PX, zoomText } from './agent-prompts';
+import { OVERVIEW_MARGIN_LEFT, OVERVIEW_MARGIN_TOP, OVERVIEW_RULER_PX, overviewScale, TEXT, ZOOM_GRID_PX, zoomText } from './agent-prompts';
 
 /** The edge an overview photo is sent at (F0's overview size; `CALL_PHOTO_EDGES[1]`). */
 export const AGENT_OVERVIEW_EDGE = 1024;
@@ -23,10 +23,80 @@ export interface ZoomRegion { photo: number; x0: number; y0: number; x1: number;
 
 export const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
-/** One stored photo as an overview: as stored when it is already that small, else scaled down. The same bytes for the same input. */
-export async function overviewPhoto(stored: Buffer, size: PhotoSize | undefined, edge = AGENT_OVERVIEW_EDGE): Promise<Buffer> {
-  if (size && Math.max(size.width, size.height) <= edge) return stored;
-  return sharp(stored).resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+/**
+ * One stored photo as an overview: as stored when it is already that small, else scaled down. The same bytes for the same
+ * input. With `rulers` (the agent's and the reviewer's overviews, OC-18 C1) the photo is drawn at `overviewScale` inside
+ * white top and left margins that carry rulers in ORIGINAL photo pixels (a labelled tick and a faint guide line every
+ * `OVERVIEW_RULER_PX`), so the image is still at most `edge` px on its long side when the photo is larger than that.
+ */
+export async function overviewPhoto(stored: Buffer, size: PhotoSize | undefined, edge = AGENT_OVERVIEW_EDGE, rulers = false): Promise<Buffer> {
+  if (!rulers) {
+    if (size && Math.max(size.width, size.height) <= edge) return stored;
+    return sharp(stored).resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+  }
+  let real = size;
+  if (!real) {
+    const meta = await sharp(stored).metadata();
+    real = { width: meta.width ?? 0, height: meta.height ?? 0 };
+  }
+  const scale = overviewScale(real, edge);
+  const w = Math.max(1, Math.round(real.width * scale)), h = Math.max(1, Math.round(real.height * scale));
+  // Resized to raw pixels, so the photo is JPEG-encoded once, with its rulers.
+  const photo = await sharp(stored).removeAlpha().resize({ width: w, height: h, fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+  return sharp(photo.data, { raw: { width: photo.info.width, height: photo.info.height, channels: photo.info.channels } })
+    .extend({ top: OVERVIEW_MARGIN_TOP, left: OVERVIEW_MARGIN_LEFT, bottom: 0, right: 0, background: '#ffffff' })
+    .composite([{ input: rulerSvg(real, scale, w, h), top: 0, left: 0 }])
+    .jpeg({ quality: 85 }).toBuffer();
+}
+
+/** Seven-segment digits as lines (no font: the same pixels wherever the API runs). Segments a b c d e f g. */
+const SEGMENTS: Record<string, string> = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+const DIGIT_W = 5;
+const DIGIT_H = 9;
+const DIGIT_STEP = 8;
+function digitsSvg(text: string, x: number, y: number): string {
+  const out: string[] = [];
+  for (const [i, ch] of [...text].entries()) {
+    const l = x + i * DIGIT_STEP, r = l + DIGIT_W, m = y + DIGIT_H / 2, b = y + DIGIT_H;
+    const seg: Record<string, [number, number, number, number]> = { a: [l, y, r, y], b: [r, y, r, m], c: [r, m, r, b], d: [l, b, r, b], e: [l, m, l, b], f: [l, y, l, m], g: [l, m, r, m] };
+    for (const name of SEGMENTS[ch] ?? '') {
+      const [x1, y1, x2, y2] = seg[name]!;
+      out.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`);
+    }
+  }
+  return out.join('');
+}
+
+/** The rulers of an overview (its margins included): ticks and labels in original pixels, faint guide lines over the photo. */
+function rulerSvg(size: PhotoSize, scale: number, w: number, h: number): Buffer {
+  const width = w + OVERVIEW_MARGIN_LEFT, height = h + OVERVIEW_MARGIN_TOP;
+  const marks: string[] = [], guides: string[] = [];
+  for (let v = 0; v <= size.width; v += OVERVIEW_RULER_PX) {
+    const x = Math.round(OVERVIEW_MARGIN_LEFT + v * scale) + 0.5;
+    marks.push(`<line x1="${x}" y1="${OVERVIEW_MARGIN_TOP - 7}" x2="${x}" y2="${OVERVIEW_MARGIN_TOP}"/>`, digitsSvg(String(v), Math.min(x + 2, width - String(v).length * DIGIT_STEP), 4));
+    if (v > 0) guides.push(`<line x1="${x}" y1="${OVERVIEW_MARGIN_TOP}" x2="${x}" y2="${height}"/>`);
+  }
+  for (let v = 0; v <= size.height; v += OVERVIEW_RULER_PX) {
+    const y = Math.round(OVERVIEW_MARGIN_TOP + v * scale) + 0.5;
+    marks.push(`<line x1="${OVERVIEW_MARGIN_LEFT - 7}" y1="${y}" x2="${OVERVIEW_MARGIN_LEFT}" y2="${y}"/>`, digitsSvg(String(v), 3, Math.min(y + 2, height - DIGIT_H - 1)));
+    if (v > 0) guides.push(`<line x1="${OVERVIEW_MARGIN_LEFT}" y1="${y}" x2="${width}" y2="${y}"/>`);
+  }
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" shape-rendering="crispEdges">`
+    + `<g stroke="#ffff00" stroke-opacity="0.35" stroke-width="1">${guides.join('')}</g>`
+    + `<g stroke="#000000" stroke-width="1.5" stroke-linecap="square">${marks.join('')}</g></svg>`, 'utf8');
+}
+
+/**
+ * OC-18 C1: whether a region looks read off the overview's own pixels: it lies wholly inside the top-left area of the
+ * overview's photo size, while the photo is drawn at most at 3/4 in its overview. Null when not; else the overview's size
+ * and the factor (a hint for a zoom, a refusal once for a swatch: a real region in the top-left corner is possible).
+ */
+export function overviewFrameSuspect(region: { x1: number; y1: number }, size: PhotoSize, edge = AGENT_OVERVIEW_EDGE): { width: number; height: number; factor: number } | null {
+  const scale = overviewScale(size, edge);
+  if (scale > 0.75) return null;
+  const width = Math.round(size.width * scale), height = Math.round(size.height * scale);
+  if (region.x1 > width || region.y1 > height) return null;
+  return { width, height, factor: Math.round((1 / scale) * 100) / 100 };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

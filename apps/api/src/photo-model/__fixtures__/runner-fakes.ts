@@ -301,6 +301,8 @@ export interface FakeWorld {
   framesGone: boolean;
   /** Part 9 review (B1): round authors who have withdrawn their OBJECT_CAPTURE consent. */
   withdrawn?: string[];
+  /** OC-18 C1 tests: the sizes the set records for its photos (default 64 x 64 each). */
+  sizes?: { width: number; height: number }[];
 }
 
 /**
@@ -334,7 +336,7 @@ export function runnerWith(parts: {
   const sets = parts.sets ?? ({
     liveSetOfProduct: async () => (world!.setId === null ? null : {
       id: world!.setId, uploadedById: 'uploader', consentVersion: 2, frameCount: world!.frames.length,
-      frames: world!.frames.map((frame, index) => ({ width: 64, height: 64, bytes: frame.length, sha256: sha(index) })),
+      frames: world!.frames.map((frame, index) => ({ width: world!.sizes?.[index]?.width ?? 64, height: world!.sizes?.[index]?.height ?? 64, bytes: frame.length, sha256: sha(index) })),
       slots: world!.slots, frontIndex: 0, frameShas: world!.frames.map((_frame, index) => sha(index)), createdAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000), leased: false,
     }),
   } as unknown as ProductPhotoSetService);

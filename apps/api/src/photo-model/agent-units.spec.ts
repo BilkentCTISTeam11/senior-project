@@ -10,12 +10,12 @@ import {
 } from './agent-checks';
 import { agentSystemPrompt, agentTools, quoted, REVIEWER_TOOLS, reviewerTaskText, revisionOpeningTexts } from './agent-prompts';
 import { reviewDifferences } from './agent-tier';
-import { overviewPhoto, parseZoomInput, zoomGrid, zoomImage, zoomScale } from './agent-tools';
+import { overviewFrameSuspect, overviewPhoto, parseZoomInput, zoomGrid, zoomImage, zoomScale } from './agent-tools';
 import {
   decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, toolResultsComplete, withUserNote,
   type StoredMessage, type Transcript,
 } from './agent-transcript';
-import { detailedWorkOf, withinConverseLimits } from './agent-loop';
+import { detailedWorkOf, overviewFrameText, withinConverseLimits } from './agent-loop';
 import { detailedAiFailureEffect, hasScoreKey, PHOTO_MODEL_AI_FAILURES } from './run-state';
 import type { PhotoModelVersionRow } from './run-store';
 import { vendorBandOf, vendorChecksOf, vendorVersionOf } from './vendor-projection';
@@ -90,6 +90,32 @@ describe('OC-17 part A2: zoom (agent-tools)', () => {
     expect(one.equals(two)).toBe(true);
     expect((await sharp(one).metadata()).width).toBe(1024);
   });
+  it('OC-18 C1: the agent\'s overview carries rulers in original pixels in its margins; at most the edge; the same bytes every time', async () => {
+    const large = await sharp({ create: { width: 1536, height: 2048, channels: 3, background: '#a08060' } }).jpeg().toBuffer();
+    const one = await overviewPhoto(large, { width: 1536, height: 2048 }, 1024, true);
+    expect((await overviewPhoto(large, { width: 1536, height: 2048 }, 1024, true)).equals(one)).toBe(true);
+    const meta = await sharp(one).metadata();
+    // 2048 px drawn at (1024 - 24) / 2048: 750 x 1000, plus the 44 px left and 24 px top margins.
+    expect([meta.width, meta.height]).toEqual([794, 1024]);
+    const { data, info } = await sharp(one).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => data[(y * info.width + x) * info.channels]!;
+    // The tick of x = 1000 px on the top ruler is dark on the white margin; the margin elsewhere is white.
+    const tick = Math.round(44 + 1000 * (1000 / 2048));
+    expect(Math.min(at(tick, 20), at(tick + 1, 20))).toBeLessThan(100);
+    expect(at(tick + 30, 21)).toBeGreaterThan(200);
+    // Without rulers (the classifier's overviews) nothing changes.
+    expect((await sharp(await overviewPhoto(large, { width: 1536, height: 2048 }, 1024)).metadata()).width).toBe(768);
+  });
+
+  it('OC-18 C1: a region wholly inside the overview\'s size of a much larger photo is suspected of the overview frame, with the factor', () => {
+    const size = { width: 1536, height: 2048 };
+    // Run 808bfdf8's pedestal swatch, photo 10, x 300..600, y 300..800: inside 750 x 1000.
+    const suspect = overviewFrameSuspect({ x1: 600, y1: 800 }, size);
+    expect(suspect).toEqual({ width: 750, height: 1000, factor: 2.05 });
+    expect(overviewFrameText({ photo: 10, x0: 300, y0: 300, x1: 600, y1: 800 }, size, suspect!)).toContain('multiply them by 2.05: x 615..1230, y 615..1640.');
+    expect(overviewFrameSuspect({ x1: 1270, y1: 1320 }, size)).toBeNull();
+    expect(overviewFrameSuspect({ x1: 60, y1: 60 }, { width: 64, height: 64 })).toBeNull();
+  });
 });
 
 describe('OC-17 part A2: prompts', () => {
@@ -101,7 +127,12 @@ describe('OC-17 part A2: prompts', () => {
     expect((tools[3]!.input_schema.required as string[])).toContain('evidence');
     expect(REVIEWER_TOOLS.map((tool) => tool.name)).toEqual(['zoom']);
     const system = agentSystemPrompt('SPEC TEXT', [{ width: 2048, height: 1536 }, { width: 1536, height: 2048 }]);
-    expect(system).toContain('Photos (index: original size): 0: 2048x1536, 1: 1536x2048.');
+    expect(system).toContain('Photos (index: original size, and the factor its overview is downscaled by): 0: 2048x1536 (overview x2.1), 1: 1536x2048 (overview x2).');
+    // OC-18 C1 and C6: one coordinate frame (the overviews' rulers), and the two forma rules.
+    expect(system).toContain('Every coordinate you send (zoom, swatches) is in ORIGINAL photo pixels.');
+    expect(system).toContain('labelled in original pixels every 200 px');
+    expect(system).toContain('mat() is only a pipe stage');
+    expect(system).toContain('A cutter passes through the body by at least 1 mm on every side');
     expect(system).toContain('All lengths are millimetres, never metres.');
     expect(system.endsWith('Forma-Pipe reference\nSPEC TEXT')).toBe(true);
     // The same inputs give the same bytes: the cached prefix.
@@ -299,6 +330,14 @@ describe('OC-17 part A2: the loop\'s checks (agent-checks)', () => {
       { swatches: Array.from({ length: 5 }, () => ({ material: 'm', photo: 0, x0: 0, y0: 0, x1: 100, y1: 100, width_mm: 100 })), evidence: [] }]) {
       expect(parseFinishInput(bad)).toHaveProperty('error');
     }
+  });
+
+  it('texture fixes: up to 3 swatches of one material (its candidates) and swatches for up to 4 materials', () => {
+    const swatch = (material: string) => ({ material, photo: 0, x0: 0, y0: 0, x1: 100, y1: 100, width_mm: 100 });
+    const of = (...materials: string[]) => parseFinishInput({ swatches: materials.map(swatch), evidence: [], summary: '' });
+    expect(of('a', 'a', 'a', 'b', 'b', 'b', 'c', 'c', 'c', 'd', 'd', 'd')).toHaveProperty('finish');
+    expect(of('a', 'a', 'a', 'a')).toEqual({ error: 'At most 3 swatches of one material.' });
+    expect(of('a', 'b', 'c', 'd', 'e')).toEqual({ error: 'Swatches for at most 4 materials.' });
   });
 
   it('evidence: two different photos of the set for every part, every evidence part exists; a joined part counts its members\' photos', () => {

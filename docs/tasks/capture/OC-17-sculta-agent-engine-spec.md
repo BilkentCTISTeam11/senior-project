@@ -3,6 +3,7 @@
 Date 2026-12-13. Status: **revision 3.1** (the architect's rev-3 review, APPROVE WITH CHANGES, applied; §17 items 19–30).
 Part A1 as built is recorded in §17 "Revision 3.2" (items 31–39, 2026-12-14); where it differs from §3–§5, it is what the code does.
 Part A5 (revision rounds) as built, with its review and the owner's decisions of 2026-12-14: §17 items 78–92.
+Texture fixes after the first real DETAILED run (colour and lightness guards, swatches checked at `finish`, glossy wood, one coordinate frame, two forma rules): §17 items 93–100.
 Revision 3 was written after F0 passed (owner verdict 2026-12-13, `OC-17-F0-results.md`) and the owner's
 decisions of the same day. Revision 3 changes are listed in §17; revision 2's (architect review, APPROVE WITH CHANGES
 conditional on F0) in §16. §2–§15 are rewritten for revision 3; where a rev-2 item is withdrawn, §17 says so. This spec
@@ -1693,7 +1694,7 @@ What A4 built where §7 was open, or differs from it. Where they differ, this li
       (`apps/worker/src/glb.ts`) already re-encodes textures to WebP for the editor.
 64. **Guards (owner-approved after the measurement).** A refused swatch keeps the flat colour; the report says why.
     - `SWATCH_COLOUR`: CIEDE2000 with kL = 2 (exposure counts half) between the region's mean (sRGB) and the material's
-      `baseColorFactor` (linear, converted to sRGB) above **20** (`SWATCH_MAX_DELTA_E`). A walnut patch lit brighter than
+      `baseColorFactor` (linear, converted to sRGB) above **20** (`SWATCH_MAX_DELTA_E`; **12** and a lightness bound since item 93). A walnut patch lit brighter than
       declared is about 5; a blue sofa against a cream chair about 60.
     - `SWATCH_GLARE`: §7's rule (more than 8 % of the pixels with luminance > 0.92 and saturation < 0.08), **or** the
       reflection rule: more than 8 % of the pixels brighter than the region's median luminance by 0.25 and under half its
@@ -1967,6 +1968,115 @@ What A5 built where §5.6 was open, or differs from it. Where they differ, this 
     cancel's statement and both outcomes) and a new db-check case in `test/photo-model-runs.db-check.ts` (FAST with a task,
     DETAILED with a call: not refunded; a system cancel of a started round: refunded). The full db-check passed 66 of 66 on a
     throwaway database (created, migrated to head, dropped).
+
+### Revision 3.2 (texture fixes after the first real DETAILED run, 2026-12-14)
+
+The first real run on the test stack (run `808bfdf8…`, the coffee table, versions 1 and 2) had three texture faults. The
+owner's verdict: the top's size is right; the pedestal must be the light champagne beige of the photos, not dark; the top
+must show real wood grain, not a flat colour that reads as bronze. What changed (supersedes item 64 where they differ):
+
+93. **Colour guard tightened, lightness guard added** (`swatch-tile.ts`). Measured with the stored photos and the declared
+    `mat()` colours (forma's colour is sRGB; the GLB's factor is its linear form, which the guard converts back, item 68):
+    - Wrong swatches: the run's pedestal patch, a dim photo of a light paint, ΔE (CIEDE2000, kL 2) 17.2 in version 1
+      (accepted under 20) and 19.7 after the "lighter" revision, L* 32.8 / 40.3 darker; F0's champagne declared colour
+      16.0; F0's armchair patch half on the floor 10.9 but L* 30.2 darker; F0's blue sofa for the cream chair 29.8.
+    - Good swatches (F0's oak and walnut tops, every run that gave one, and the coffee table's walnut close-up of photo 9
+      against the run's darker declared colour): ΔE 2.8–8.9, |ΔL*| 3.7–15.1.
+    - `SWATCH_MAX_DELTA_E` is now **12** (between 8.9 and 16.0) and `SWATCH_MAX_DELTA_L` **22** (|L*| apart, either way,
+      between 15.1 and 30.2): both must pass. A refusal of either is `SWATCH_COLOUR`; the report adds `deltaL`.
+    - Why the lightness bound: an accepted swatch replaces the material's colour (the factor becomes white), so a dim
+      photo made the light pedestal dark, and a revision asking for a lighter colour changed nothing visible.
+94. **Swatches are checked at the `finish` call, with feedback (OC-18 C9; also re-validates a revision's kept swatches).**
+    The base's swatches are handed to a revision's agent "to give again" (item 79), so a kept swatch could hide a colour
+    change; and in any round a refused swatch used to keep the flat colour silently at FINISH. Now every `finish` (first
+    round and revision, after its other checks pass) runs its swatches through the builder thread's finish on the build's
+    own GLB (the result is dropped; `host.finishGlb`, no paid call, nothing on the event loop; measured worst case about
+    0.9 s per material with 3 glare-refused 1280 px candidates, inside the thread's 30 s). A material whose candidates are
+    all refused is named in the tool result, in words only (`much darker` / `much lighter` / `a different colour` /
+    `reflections`; no measured number, because the transcript is stored: OC-18 C9 asked for the values, kept out on
+    purpose), with the advice to give another swatch or leave it out. **Each material is refused at most twice in a round**
+    (`work.swatchWarned`, one entry per refusal, at most 32), whatever its regions, so a run of bad re-picks cannot eat the
+    call cap; after that its swatches go to FINISH, which leaves the flat colour if they fail. FINISH itself always holds the
+    swatch to the build's colour, so a forced finish (which keeps the base's swatches) also falls back to the flat colour.
+    The revision's opening text says a swatch is the photo's colour and must match a changed colour. **Owner approved
+    (OC-18 accepted in full, 2026-12-14).**
+    - **Review fixes:** no refusal near the round's end: when the agent was already told to finish (E4 or the budget line),
+      when `budgetWarned` is set, or when `callCap − roundCalls ≤ AGENT_FINISH_NOW_CALLS`, the finish is taken as it is and
+      FINISH keeps the flat colour for a refused swatch, so the agent's own summary, evidence and swatches are never lost
+      to a forced finish. The frame refusal (item 99) has its own key, `frame:<material>`, once per material, and the
+      guards of the other materials run in the same answer. The cost bound: at most two guard refusals and one frame
+      refusal per material (4 materials), each one agent call; **the round's call cap is the real limit** on what they
+      can cost, and the end-of-round rule above keeps them from reaching it.
+95. **Glossy wood: candidates and the window search** (`swatchTextureOf`). The run's lacquer swatch (photo 9, x 300–700,
+    y 250–650) was refused for "reflection" 0.178; viewed, its left half was the rug and floor beside the table, not a
+    window reflection. Now:
+    - Up to **3 swatches of one material** are its candidates, in the agent's order (`finish` takes swatches for at most 4
+      materials, 3 each: `AGENT_MAX_SWATCH_MATERIALS`, `AGENT_MAX_SWATCH_CANDIDATES`; a fourth is `SWATCH_DUPLICATE`).
+      No new field: the draft keeps the list as before, so stored drafts still read.
+    - The first candidate whose whole region passes both guards is used. When none does, every candidate the **glare**
+      guard refused is searched: windows of 0.75 and 0.5 of each side, every 0.125 of the side, at least 64 photo px a
+      side; each is held to both guards on its own (its own median for the reflection rule), and the passing window with
+      the fewest glare and reflection pixels is used (ties: the nearest colour, then the larger, then the earlier
+      candidate). The ranking prefers a clean window over a larger one on purpose: a smaller clean window gives a
+      smaller repeat, a larger one with some reflection would put the reflection into every repeat. A window wholly inside a reflection or the rug fails the lightness bound, so it is never picked for
+      being uniform. The window keeps the candidate's mm per pixel. A candidate refused for its **colour** is not searched
+      (a wrong patch has no right window), and a reflection across the middle of a region leaves no window (the guard
+      stays for genuinely reflective picks).
+    - The report per material adds `candidates`, `candidate` (the one used), `window` and `region` (the region used, photo
+      pixels: coordinates, not pixels). One report per material; `SWATCH_NO_MATERIAL` and `SWATCH_DUPLICATE` per swatch.
+    - The `finish` tool's text now asks for a patch of only that material, with no window or light reflections (a side
+      face or the apron of a gloss top often has none), whose colour matches the material, and allows 3 candidates.
+      **Prompt version `sc-2`** (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`; a run enrolled with `sc-1` keeps its record).
+96. **Checked on the real photos** (a throwaway script on the stored coffee-table photos and F0's originals; no photo in
+    the repository): the run's pedestal swatch is now `SWATCH_COLOUR` (versions 1 and 2); the run's lacquer rectangle
+    gives a window on the table top (x 500–700, y 450–650, ΔE 7.1, ΔL* 17.6, no reflection pixels), but it is a 200 px
+    corner with a 48 mm repeat (the agent's 120 mm width) and shows little grain; the photo-9 close-up
+    (x 570–1270, y 620–1320) passes whole (ΔE 6.0, ΔL* 15.1) with visible grain; all of F0's oak and walnut swatches pass
+    as before; both of F0's armchair swatches are refused. Real grain on this table therefore depends on the agent picking
+    the close-up under `sc-2` (rulers, the new finish text, the feedback): not checked, a full DETAILED run is a paid run,
+    the owner's call.
+97. **Residual (not fixed):** an accepted swatch still replaces the material's colour, so a small colour change inside the
+    bounds (under 22 L* apart) asked by a revision still changes nothing visible unless the agent gives a new swatch.
+98. **Tests.** `swatch-tile.spec.ts` (the measured cases as region means against both bounds; a dim patch of the right hue
+    refused; the window search on a reflection beside wood, with its mm per pixel; a reflection across the middle still
+    refused; candidates in order, an unreadable one skipped, a colour refusal not searched; the least reflective window
+    across candidates), `agent-finish.spec.ts` (3 candidates and a duplicate; the coffee table's pedestal kept flat while
+    its gloss top takes a window beside a rug), `agent-units.spec.ts` (3 per material, 4 materials), and
+    `photo-model.runner.detailed.spec.ts` "texture fixes" (a revision that lightens the walnut: its kept dark swatch is
+    named in the tool result without a number, re-picked, version 2 `APPLIED`; sent again unchanged, version 2 keeps the
+    flat colour, `SWATCH_COLOUR`), and the A4 runner case now refused twice at the finish call before FINISH. OC-18:
+    `agent-units.spec.ts` (the ruled overview's size, a tick's pixel, the same bytes; the classifier's overview unchanged;
+    the frame detector on run 808bfdf8's swatch and the factor line; the prompt's frame and forma lines). The controller's
+    `sc-1` expectations moved to `sc-2` on purpose. Review tests (`photo-model.runner.detailed.spec.ts`): a refusal four calls
+    before the cap, then the next finish taken as it is (summary kept, `forced` null, the flat colour); an `sc-1` run with
+    no rulers, `sc-1` texts and no finish-time check beside an `sc-2` one; a swatch read off the overview refused once
+    with the factor while the other material's guard answers in the same result. `swatch-tile.spec.ts`: windows inside a
+    broad even reflection (no reflection pixels) refused by the colour and lightness guards.
+
+99. **One coordinate frame (OC-18 C1).** The overviews are 1024 px, `zoom` and `finish` take original pixels, and run
+    808bfdf8 sent 3 of 7 zooms and both swatches in overview-frame numbers (OC-18 §2.2).
+    - The agent's and the reviewer's overviews (`overviewPhoto(..., rulers = true)`; the classifier's are unchanged) are
+      the photo drawn at `overviewScale` inside white margins (44 px left, 24 px top, so a 1536 x 2048 photo is 794 x 1024)
+      with rulers in **original pixels**: a tick and a label every 200 px and a faint yellow guide line across the photo.
+      The digits are drawn as seven-segment lines (no font: the same bytes wherever the API runs; replayable, item 22).
+    - The system prompt lists each photo's downscale factor ("1536x2048 (overview x2)") and says every coordinate is in
+      original pixels, read from the rulers; the zoom and finish tools and the reviewer's task say the same.
+    - **Detector** (`overviewFrameSuspect`): a region lies wholly inside the overview's photo size while the photo is drawn
+      at 3/4 or less. A zoom gets its crop plus a line naming the frame, with the region multiplied by the factor; a
+      material whose swatch regions all look so is refused at the finish call (one of its two refusals, item 94) with the
+      same line. A real region in a photo's top-left corner is possible, so the zoom is never refused and the swatch is
+      let through after the refusals. "Misses the product" is not tested: the API has no product mask.
+    - Finding: run 808bfdf8's pedestal swatch (photo 10, 300..600 x 300..800) lies on the pedestal in both frames; its
+      darkness is the photo's exposure, which the lightness bound (item 93) now catches.
+    - **Prompt-version gate (review):** everything of `sc-2` (the system prompt's frame and forma lines, the zoom, finish and
+      reviewer texts, the revision line, the rulered overviews, the zoom's frame line and the finish-time swatch check) runs
+      only for a run enrolled with `sc-2` (`run.promptVersion`, as `photoFrames()` does for FAST). An `sc-1` run keeps
+      `sc-1`'s texts and overviews byte for byte (checked against HEAD 0b0bbb27f's `agent-prompts.ts` by a throwaway
+      script: system prompt, both tool sets, reviewer tools and task, revision texts identical); the FINISH guards (items
+      93, 95) apply to every run. The overview's photo is resized to raw pixels, so it is JPEG-encoded once.
+100. **Two forma rules (OC-18 C6)** in the system prompt's modelling rules: `mat()` is only a pipe stage
+    (`top = box(...) | mat("walnut", ...)`), never a line of its own; a cutter passes through the body by at least 1 mm
+    on every side, no coplanar faces. Same prompt version `sc-2`.
 
 ### Revision 3.1 (architect review of rev 3: APPROVE WITH CHANGES; owner decisions of 2026-12-13)
 
