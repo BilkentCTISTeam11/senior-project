@@ -232,3 +232,29 @@ Verdict: approve with changes, no blockers. Changes made:
 
 Notes for part 2: the yaw sign (`-ringsViewAngle`, and its snapping) must be checked against the shader's rotation in a
 test. The shell stays lossless, so chroma subsampling cannot bleed into the probe block.
+
+## 10. Part 2 (bake side): implementation notes and owner decision
+
+- **Yaw convention.** The GLSL `bakedProbeToBox` is (c·x + s·z, y, −s·x + c·z), so the box's local +X in world is
+  (cos yaw, 0, sin yaw), i.e. yaw = atan2(z, x) of local +X. `ringsViewAngle` returns minus the wall direction, folded into
+  (−45°, 45°] and snapped to 0 within 1°, so the bake uses `yaw = −ringsViewAngle([floor])`. The OBB is fitted in that
+  frame. Tests port the shader math and map a rotated room's corners to ±halfExtents.
+- **Position.** Pole of inaccessibility on a grid (48 cells, then four 9×9 refinements), maximising the smaller of the
+  wall distance and the signed distance to item boxes whose height range (±0.15 m) covers the capture height. Height is
+  min(1.5 m, 0.6 × ceiling). Ties go to the point nearest the centroid (deterministic). `fill` (polygon/OBB area) is
+  recorded on the optional `BakeProbeRecord.fill`.
+- **Reservation (B4) as built.** The no-probe plan fixes the atlas size and density d0. The block plus a 4 px margin is
+  packed as one more box at d0, else at ≥ 0.95·d0 (binary search). If no face size fits, the no-probe plan is returned
+  unchanged; the atlas never grows.
+- **Measured: the reference room (5 × 4 × 2.7 m) gets P = 64.** P = 128 would cost 6.31 % density (84 → 78.7 tpm).
+  **Owner decision (2026-12-14): keep the 5 % cap.** Chrome and glass reflections are softer at P = 64; matte surfaces show
+  no difference. A tighter packer is a possible follow-up.
+- **Capture.** New optional `setView(camera, w, h)` on the bake tracer; repeated calls with the same camera only update it.
+  Denoise as in the Render tracer (guides, lights lifted out). The probe pass is last per time of day; `setAtlas` / `build`
+  return to atlas mode. Readback rows are top-down (the path tracer writes row H−1−y); each face camera is a pure rotation
+  from part 1's GL table, so the readback goes into the block unchanged.
+- **Encoding.** x = `displayExposed` (white-balance gains ⊙ k · E), the same transform as `storedDisplayIrradiance`. The block
+  is written after `encodeLightmap`. A dark night captures only the day probe (part 1 reuses it at intensity 0).
+- **Failure = no probe.** A tracer without `setView`, a throwing view, or a shell that is not lossless WebP (`VP8L`, e.g.
+  after the upload-cap re-encode) gives a bake without a `probe` record. A cancel still aborts.
+- **Not verified here:** a real WebGPU probe pass, OIDN on the clay scene, per-face cost, the coloured-walls check.

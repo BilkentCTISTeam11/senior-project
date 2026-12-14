@@ -6,15 +6,20 @@ import {
   type Mesh,
   type MeshStandardMaterial,
   type Object3D,
+  PerspectiveCamera,
   Vector3,
 } from 'three';
 import {
   ITEMS_TEXELS_PER_METRE,
   LIGHTMAP_UV_ALGO,
   planLightmapAtlas,
+  planLightmapAtlasWithProbe,
+  planReflectionProbe,
   renderLighting,
   SHELL_ROOM_TEXELS_PER_METRE,
   type PackedAtlasChart,
+  type ProbeBlockReservation,
+  type ReflectionProbePlacement,
   type RenderLight,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
@@ -47,6 +52,7 @@ import {
   computeSceneBakeSignature,
   uploadDesignBake,
   type BakeManifestV2,
+  type BakeProbeRecord,
   type BakeTimeOfDayV2,
   type DesignBakeRecord,
   type LightmapChart,
@@ -54,8 +60,10 @@ import {
 import { type BakeBlobs, type BakePhase } from './bake.store';
 import { collectBakeReceivers, type BakeLightmapClass, type BakeReceiverEntry } from './bakeReceivers';
 import { computeReceiverUv1, planReceiverChart, type PlannedReceiverChart, type ReceiverKind } from './receiverUv';
+import { encodeProbeBlock, orientProbeFaceCamera, probeObstacleBoxes, writeProbeBlock } from './probeCapture';
+import { DEFAULT_PROBE_ENCODING } from './probeCodec';
 import { detectClientBakeCapability } from './startClientBake';
-import { isWebpBlob, releaseWebpWorker } from './webpEncode';
+import { isLosslessWebpBlob, isWebpBlob, releaseWebpWorker } from './webpEncode';
 
 export const DEFAULT_BAKE_SPP = 32;
 const DENOISE_TIMEOUT_MS = 60_000;
@@ -248,6 +256,45 @@ export const LOSSLESS_UPLOAD_LIMIT_BYTES = 3.8 * 1024 * 1024;
 async function encodeWithinUploadCap(encode: typeof encodeLightmapToWebp, encoded: EncodedLightmap): Promise<Blob> {
   const blob = await encode(encoded);
   return blob.size > LOSSLESS_UPLOAD_LIMIT_BYTES ? encode(encoded, 0.95) : blob;
+}
+
+/**
+ * S7-07b (§8 B3): the probe's six cube-face views for the current lights, each traced to `targetSpp` and denoised (raw
+ * readback when the denoiser fails, as for the atlas). Face f's camera follows `orientProbeFaceCamera`. Returns the six
+ * readbacks (P × P RGBA32F, rows top down) or null when the tracer has no view entry point. The caller restores the atlas
+ * (`setAtlas`) before any later atlas pass.
+ */
+async function captureProbeFaces(
+  tracer: BakeTracerApi,
+  position: readonly [number, number, number],
+  face: number,
+  targetSpp: number,
+  signal: AbortSignal,
+  onFraction: (fraction: number) => void,
+): Promise<Float32Array[] | null> {
+  if (typeof tracer.setView !== 'function') return null;
+  const camera = new PerspectiveCamera(90, 1, 0.01, 100);
+  const faces: Float32Array[] = [];
+  for (let f = 0; f < 6; f++) {
+    if (signal.aborted) throw abortErr();
+    orientProbeFaceCamera(camera, f, position);
+    tracer.setView(camera, face, face);
+    const hdr = await traceAndDenoiseAtlas(tracer, targetSpp, face * face, face, face, signal, (fr) => onFraction((f + fr) / 6));
+    if (hdr.length < face * face * 4) throw new Error(`probe face ${f}: readback of ${hdr.length} floats`);
+    faces.push(hdr);
+  }
+  return faces;
+}
+
+/** The probe pass of one time of day; any failure but a cancel means "no probe" (§8: never fail the bake for it). */
+async function tryCaptureProbe(...args: Parameters<typeof captureProbeFaces>): Promise<Float32Array[] | null> {
+  try {
+    return await captureProbeFaces(...args);
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError' || args[4].aborted) throw abortErr();
+    console.warn('[bake] reflection probe capture failed; baking without a probe', err);
+    return null;
+  }
 }
 
 async function resolveIesMapsForLights(
@@ -466,10 +513,19 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     const shellPrepared = prepare(shellMeshes, 'shell');
     const itemPrepared = prepare(itemMeshes, 'item');
 
-    const shellPlan = planLightmapAtlas(
+    // S7-07b (§8 S4, B4): the probe's position and box, then a shell plan with its block reserved (at most 5 % of the
+    // no-probe density; 128, then 64, then none; the atlas never grows for it).
+    const probePlacement: ReflectionProbePlacement | null = planReflectionProbe({
+      floorPolygon: room.floorPolygon,
+      ceilingHeight: room.ceilingHeight,
+      obstacles: probeObstacleBoxes(dayBuilt.scene),
+    });
+    const shellPlanned = planLightmapAtlasWithProbe(
       shellPrepared.map((r) => r.planned.input),
-      { maxResolution, targetTexelsPerMetre: SHELL_ROOM_TEXELS_PER_METRE },
+      { maxResolution, targetTexelsPerMetre: SHELL_ROOM_TEXELS_PER_METRE, ...(probePlacement ? {} : { faceSizes: [] }) },
     );
+    const shellPlan = shellPlanned.plan;
+    const probeBlock: ProbeBlockReservation | null = probePlacement ? shellPlanned.probe : null;
     // S7-06c: items are capped by the plan alone (at most 1024), not by half of it; the API accepts the same.
     const itemResCap = Math.min(1024, Math.max(256, maxResolution));
     const itemsPlan =
@@ -549,6 +605,17 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       dayItemsEncoded = encodeLightmap(recover(dayItemsHdr, itemsGBuf), dayExposure.k, dayGains);
     }
 
+    // S7-07b (§8 B3): the day probe runs last in the day, after every day atlas pass; the night pass below starts with
+    // `setAtlas(shellGBuf)`, which restores the atlas camera and size.
+    let probeOk = Boolean(probePlacement && probeBlock);
+    if (probePlacement && probeBlock) {
+      const faces = await tryCaptureProbe(tracer, probePlacement.position, probeBlock.face, samplesPerTexel, signal, (f) =>
+        onProgress('baking-day', 50 + f * 2),
+      );
+      if (faces) writeProbeBlock(dayShellEncoded, encodeProbeBlock(faces, probeBlock.face, dayExposure.k, dayGains), probeBlock.x, probeBlock.y, probeBlock.face);
+      else probeOk = false;
+    }
+
     // 2. Switch to Night lights on the SAME BVH (re-using buildRenderScene's night lights)
     onProgress('baking-night', 52);
     let nightShellEncoded: EncodedLightmap;
@@ -613,6 +680,16 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         );
         nightItemsEncoded = encodeLightmap(recover(nightItemsHdr, itemsGBuf), nightExposure.k, nightGains);
       }
+
+      // S7-07b: the night probe, last in the night (nothing traces after it). A night with no lit fixture has no pass:
+      // the live view reuses the day cube at intensity 0 and never reads the night block.
+      if (probeOk && probePlacement && probeBlock) {
+        const faces = await tryCaptureProbe(tracer, probePlacement.position, probeBlock.face, samplesPerTexel, signal, (f) =>
+          onProgress('baking-night', 88 + f * 2),
+        );
+        if (faces) writeProbeBlock(nightShellEncoded, encodeProbeBlock(faces, probeBlock.face, nightExposure.k, nightGains), probeBlock.x, probeBlock.y, probeBlock.face);
+        else probeOk = false;
+      }
     }
 
     if (signal.aborted) throw abortErr();
@@ -627,6 +704,26 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       startSignaturePromise,
     ]);
 
+    // S7-07b: the probe block is read back byte-exact, so both shells must be lossless WebP (`VP8L`); a lossy re-encode
+    // (upload cap) or an encoder that ignored quality 1 drops the probe, never the bake.
+    if (probeOk && !((await isLosslessWebpBlob(dayShellBlob)) && (await isLosslessWebpBlob(nightShellBlob)))) probeOk = false;
+    const probeRecord: BakeProbeRecord | null =
+      probeOk && probePlacement && probeBlock
+        ? {
+            x: probeBlock.x,
+            y: probeBlock.y,
+            face: probeBlock.face,
+            position: [...probePlacement.position],
+            box: {
+              center: [...probePlacement.box.center],
+              halfExtents: [...probePlacement.box.halfExtents],
+              yaw: probePlacement.box.yaw,
+            },
+            encoding: { ...DEFAULT_PROBE_ENCODING },
+            fill: Math.round(probePlacement.fill * 1e4) / 1e4,
+          }
+        : null;
+
     const manifest: BakeManifestV2 = {
       version: 2,
       uvAlgo: LIGHTMAP_UV_ALGO,
@@ -638,6 +735,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       samplesPerTexel,
       durationMs: Math.round(performance.now() - t0),
       nightHasLitFixtures,
+      ...(probeRecord ? { probe: probeRecord } : {}),
     };
 
     const upload = deps.upload ?? uploadDesignBake;

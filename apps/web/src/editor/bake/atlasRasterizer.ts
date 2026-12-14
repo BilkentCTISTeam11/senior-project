@@ -373,6 +373,26 @@ export const NEUTRAL_WHITE_BALANCE: WhiteBalanceGains = [1, 1, 1];
 const finiteGain = (g: number | undefined): number => (g !== undefined && Number.isFinite(g) && g > 0 ? g : 1);
 
 /**
+ * The mode's display transform before any encoding: `x = gains ⊙ (k · v)`. The lightmap applies it to irradiance
+ * (`storedDisplayIrradiance`), the S7-07b reflection probe to radiance. A non-finite or non-positive k gives 0; a
+ * non-finite or non-positive gain counts as 1. Writes into `out`.
+ */
+export function displayExposed(
+  r: number,
+  g: number,
+  b: number,
+  k: number,
+  gains: WhiteBalanceGains,
+  out: [number, number, number],
+): [number, number, number] {
+  const scale = Number.isFinite(k) && k > 0 ? k : 0;
+  out[0] = r * scale * finiteGain(gains[0]);
+  out[1] = g * scale * finiteGain(gains[1]);
+  out[2] = b * scale * finiteGain(gains[2]);
+  return out;
+}
+
+/**
  * The display irradiance a texel stores, before the 8-bit sRGB encode (S7-07a §9 item 12): `x = gains ⊙ (k · E)`, then the
  * highlight shoulder on luminance (colour kept), then each channel clamped to `LIGHTMAP_HEADROOM`. Writes into `out`.
  */
@@ -384,10 +404,10 @@ export function storedDisplayIrradiance(
   gains: WhiteBalanceGains,
   out: [number, number, number],
 ): [number, number, number] {
-  const scale = Number.isFinite(k) && k > 0 ? k : 0;
-  let x = r * scale * finiteGain(gains[0]);
-  let y = g * scale * finiteGain(gains[1]);
-  let z = b * scale * finiteGain(gains[2]);
+  displayExposed(r, g, b, k, gains, out);
+  let x = out[0];
+  let y = out[1];
+  let z = out[2];
   const lum = luminance(x, y, z);
   if (lum > HIGHLIGHT_KNEE && Number.isFinite(lum)) {
     const f = highlightShoulder(lum) / lum;

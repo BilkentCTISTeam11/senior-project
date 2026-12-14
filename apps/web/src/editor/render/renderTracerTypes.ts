@@ -65,10 +65,20 @@ export interface BakeTracerApi {
   setAtlas(atlas: BakeAtlasTextures): void;
   /** Updates scene lights (e.g. Day -> Night) on the existing BVH and resets accumulation. */
   updateLights(): void;
+  /**
+   * S7-07b (§8 B3): switches the output to a `width × height` perspective view of `camera` on the same BVH (the reflection
+   * probe's cube faces), resetting accumulation. `readHdr` / `denoise` then return the view, rows top down. Calling it
+   * again with the same camera object after moving it only updates the camera (no kernel rebuild). `setAtlas` switches
+   * back to an atlas. Optional: a tracer without it bakes no probe.
+   */
+  setView?(camera: PerspectiveCamera, width: number, height: number): void;
   sample(): Promise<void>;
   counts(): Promise<SampleCounts>;
   readHdr(): Promise<Float32Array>;
-  /** Calls `OIDNDenoiser.denoise(target, oidnAlbedoTex, oidnNormalTex)` directly with UV2 guides (B-1). */
+  /**
+   * Atlas: calls `OIDNDenoiser.denoise(target, oidnAlbedoTex, oidnNormalTex)` directly with UV2 guides (B-1). View
+   * (`setView`): rasterized albedo/normal guides of the view, as the Render tracer does (lights lifted out for that pass).
+   */
   denoise(options: { signal: AbortSignal; timeoutMs: number }): Promise<Float32Array>;
   onFault(listener: (fault: TracerFault) => void): void;
   dispose(): Promise<void>;

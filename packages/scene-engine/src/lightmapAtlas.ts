@@ -103,6 +103,36 @@ function tryShelfPack(
   return out;
 }
 
+/** The packer's box order: `(height DESC, width DESC, key ASC)`. */
+const compareBoxes = (a: RawBox, b: RawBox): number => b.h - a.h || b.w - a.w || a.key.localeCompare(b.key);
+
+/** Clamped power-of-two atlas cap of the planner (256..2048). */
+const atlasCap = (maxResolution: number): number => Math.max(256, Math.min(2048, nextPow2(maxResolution)));
+
+/**
+ * S7-06b: every input keeps its own density (`texelsPerMetre`, default `target`); on overflow one factor scales them all,
+ * so the classes keep their ratio. `tpm` is the density of an input at the default (`target`) rate. `sortedInputs` are
+ * sorted by key; the boxes come back in the packer's order.
+ */
+function chartBoxesAt(
+  sortedInputs: readonly AtlasChartInput[],
+  target: number,
+  tpm: number,
+  maxRes: number,
+  gutterPx: number,
+): RawBox[] {
+  return sortedInputs
+    .map((item) => {
+      const own = (item.texelsPerMetre ?? target) * (tpm / target);
+      return {
+        key: item.key,
+        w: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.widthM) * own))),
+        h: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.heightM) * own))),
+      };
+    })
+    .sort(compareBoxes);
+}
+
 /**
  * Packs physical surfaces into a power-of-two square atlas `<= maxResolution`.
  * If the target texel density overflows `maxResolution`, uniformly scales texel density down via
@@ -113,26 +143,14 @@ export function planLightmapAtlas(
   options: { maxResolution: number; targetTexelsPerMetre: number; gutterPx?: number },
 ): LightmapAtlasPlan {
   const gutterPx = options.gutterPx ?? DEFAULT_GUTTER_PX;
-  const maxRes = Math.max(256, Math.min(2048, nextPow2(options.maxResolution)));
+  const maxRes = atlasCap(options.maxResolution);
   if (inputs.length === 0) {
     return { width: 256, height: 256, texelsPerMetre: options.targetTexelsPerMetre, gutterPx, charts: [] };
   }
 
   const sortedInputs = [...inputs].sort((a, b) => a.key.localeCompare(b.key));
   const target = options.targetTexelsPerMetre;
-  // S7-06b: every input keeps its own density (`texelsPerMetre`, default `target`); on overflow one factor scales them all,
-  // so the classes keep their ratio. `tpm` below is the density of an input at the default (`target`) rate.
-  const makeBoxes = (tpm: number): RawBox[] =>
-    sortedInputs
-      .map((item) => {
-        const own = (item.texelsPerMetre ?? target) * (tpm / target);
-        return {
-          key: item.key,
-          w: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.widthM) * own))),
-          h: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.heightM) * own))),
-        };
-      })
-      .sort((a, b) => b.h - a.h || b.w - a.w || a.key.localeCompare(b.key));
+  const makeBoxes = (tpm: number): RawBox[] => chartBoxesAt(sortedInputs, target, tpm, maxRes, gutterPx);
 
   // Try fitting at target density in the smallest power-of-two size <= maxRes first.
   const targetBoxes = makeBoxes(target);
@@ -169,6 +187,114 @@ export function planLightmapAtlas(
   }
 
   return { width: maxRes, height: maxRes, texelsPerMetre: bestTpm, gutterPx, charts: bestCharts };
+}
+
+/**
+ * S7-07b (§8 B4): the shell atlas with a reserved block for the baked reflection probe (`3P × 2P` pixels, layout in the web
+ * app's `probeCodec.ts`).
+ *
+ * - The block is a fixed-pixel box: density scaling never shrinks it.
+ * - The atlas size is the no-probe plan's size: it never grows (512 → 1024) for the probe.
+ * - Charts are packed at the no-probe plan's density; up to `PROBE_MAX_DENSITY_LOSS` of it may be given up so the block
+ *   fits. Otherwise the next smaller face is tried (`probeFaceSizesFor`), then no probe (the no-probe plan is returned).
+ * - The block sits inside a box padded by `PROBE_BLOCK_MARGIN_PX` on every side, packed like a chart (so the packer's
+ *   gutter comes on top): no chart, and none of a chart's dilated texels (`encodeLightmap` dilates 4 px into empty
+ *   texels), lands in the block. The block is written after the lightmap is encoded.
+ */
+export const PROBE_BLOCK_MARGIN_PX = 4;
+/** B4: the most chart density the probe may cost (a share of the no-probe plan's density). */
+export const PROBE_MAX_DENSITY_LOSS = 0.05;
+/** Key of the reserved box inside the packer; never a chart key (chart keys are `shell:` / `item:` / test names). */
+const PROBE_BOX_KEY = '\u0000probe-block';
+
+/** B4: probe face sizes to try, best first, for an atlas of `atlasSize` pixels: 128 then 64 on 1024 and 2048, 64 on 512. */
+export function probeFaceSizesFor(atlasSize: number): number[] {
+  if (atlasSize >= 1024) return [128, 64];
+  if (atlasSize >= 512) return [64];
+  return [];
+}
+
+/** The probe block's top-left pixel and face size P inside the shell atlas. */
+export interface ProbeBlockReservation {
+  x: number;
+  y: number;
+  face: number;
+}
+
+export interface LightmapAtlasPlanWithProbe {
+  /** The plan the bake uses: charts only (the block is not a chart). Equal to `base` when no probe was reserved. */
+  plan: LightmapAtlasPlan;
+  /** The block, or null when no face size fits. */
+  probe: ProbeBlockReservation | null;
+  /** The no-probe plan (same size as `plan`). */
+  base: LightmapAtlasPlan;
+  /** `1 − plan.texelsPerMetre / base.texelsPerMetre` (0 without a probe). */
+  densityLoss: number;
+}
+
+export function planLightmapAtlasWithProbe(
+  inputs: readonly AtlasChartInput[],
+  options: {
+    maxResolution: number;
+    targetTexelsPerMetre: number;
+    gutterPx?: number;
+    maxDensityLoss?: number;
+    marginPx?: number;
+    /** Restricts the face sizes (e.g. `[]` when the room has no probe position); default `probeFaceSizesFor(size)`. */
+    faceSizes?: readonly number[];
+  },
+): LightmapAtlasPlanWithProbe {
+  const base = planLightmapAtlas(inputs, options);
+  const none: LightmapAtlasPlanWithProbe = { plan: base, probe: null, base, densityLoss: 0 };
+  if (inputs.length === 0 || base.charts.length === 0) return none;
+  const gutterPx = base.gutterPx;
+  const margin = Math.max(0, Math.ceil(options.marginPx ?? PROBE_BLOCK_MARGIN_PX));
+  const maxLoss = Math.min(1, Math.max(0, options.maxDensityLoss ?? PROBE_MAX_DENSITY_LOSS));
+  const size = base.width;
+  const maxRes = atlasCap(options.maxResolution);
+  const target = options.targetTexelsPerMetre;
+  const d0 = base.texelsPerMetre;
+  const sortedInputs = [...inputs].sort((a, b) => a.key.localeCompare(b.key));
+  const allowed = probeFaceSizesFor(size).filter((f) => !options.faceSizes || options.faceSizes.includes(f));
+
+  for (const face of allowed) {
+    const box: RawBox = { key: PROBE_BOX_KEY, w: 3 * face + 2 * margin, h: 2 * face + 2 * margin };
+    if (box.w + 2 * gutterPx > size || box.h + 2 * gutterPx > size) continue;
+    const packAt = (tpm: number): PackedAtlasChart[] | null =>
+      tryShelfPack([...chartBoxesAt(sortedInputs, target, tpm, maxRes, gutterPx), box].sort(compareBoxes), size, size, gutterPx);
+
+    let tpm = d0;
+    let packed = packAt(d0);
+    if (!packed) {
+      // Not at the no-probe density: the lowest allowed density must fit, then a binary search between the two.
+      const lowest = d0 * (1 - maxLoss);
+      packed = maxLoss > 0 ? packAt(lowest) : null;
+      if (!packed) continue;
+      tpm = lowest;
+      let lo = lowest;
+      let hi = d0;
+      for (let iter = 0; iter < 12; iter++) {
+        const mid = (lo + hi) / 2;
+        const attempt = packAt(mid);
+        if (attempt) {
+          packed = attempt;
+          tpm = mid;
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+    }
+    const reserved = packed.find((c) => c.key === PROBE_BOX_KEY)!;
+    const charts = packed.filter((c) => c.key !== PROBE_BOX_KEY);
+    return {
+      plan: { width: size, height: size, texelsPerMetre: tpm, gutterPx, charts },
+      probe: { x: reserved.px + margin, y: reserved.py + margin, face },
+      base,
+      densityLoss: d0 > 0 ? 1 - tpm / d0 : 0,
+    };
+  }
+  return none;
 }
 
 export function planShellAtlas(

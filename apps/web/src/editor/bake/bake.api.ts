@@ -81,6 +81,11 @@ export interface BakeProbeRecord {
   box: { center: [number, number, number]; halfExtents: [number, number, number]; yaw: number };
   /** B5: per-channel log encoding of the display radiance. */
   encoding: { kind: 'log2'; c: number; hp: number };
+  /**
+   * S7-07b part 2 (§8 S4): floor polygon area / box footprint area, in (0, 1]. 1 for a rectangular room; lower values
+   * (an L-shaped room) mean box-projected reflections are approximate. Informational; optional so older records stay valid.
+   */
+  fill?: number;
 }
 
 /**
