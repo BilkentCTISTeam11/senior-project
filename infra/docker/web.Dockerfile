@@ -23,6 +23,10 @@ ARG VITE_ROOM_MATCH=
 ENV VITE_ROOM_MATCH=$VITE_ROOM_MATCH
 ARG VITE_ROOM_MATCH_CALIBRATION=
 ENV VITE_ROOM_MATCH_CALIBRATION=$VITE_ROOM_MATCH_CALIBRATION
+# OC-19 iPhone scan buttons on the vendor model page (default off; `1` shows them, test stack only). Pairs with the API's
+# OBJECT_CAPTURE_SCAN_ENABLED and the app build's EXPO_PUBLIC_OBJECT_CAPTURE_SCAN.
+ARG VITE_OBJECT_CAPTURE_SCAN=
+ENV VITE_OBJECT_CAPTURE_SCAN=$VITE_OBJECT_CAPTURE_SCAN
 RUN pnpm --filter './packages/*' --filter '!@keyif/photo-model' build && pnpm --filter @keyif/web exec vite build
 
 FROM caddy:2-alpine AS runtime

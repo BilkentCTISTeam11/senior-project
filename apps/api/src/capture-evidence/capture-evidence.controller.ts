@@ -11,6 +11,7 @@ import {
   Req,
   UploadedFiles,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiNoContentResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -27,6 +28,7 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { CaptureEvidenceService } from './capture-evidence.service';
 import { EvidenceFramesInterceptor } from './evidence-frames.interceptor';
+import { ObjectCaptureScanGuard } from '../assets/object-capture-scan';
 
 class UploadEvidenceDto {
   @ApiProperty({ format: 'uuid', description: 'The root scan (Tier 3 upload) the photos belong to' })
@@ -64,6 +66,8 @@ export class VendorCaptureEvidenceController {
   ) {}
 
   @Post()
+  // OC-19: a scan-only route; 403 OBJECT_CAPTURE_SCAN_OFF before the body is read while the scan is off.
+  @UseGuards(ObjectCaptureScanGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(EvidenceFramesInterceptor)
   @ApiConsumes('multipart/form-data')

@@ -24,6 +24,7 @@ vi.hoisted(() => {
   process.env.AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD = '5';
   process.env.S3_REVIEW_BUCKET = 'keyif-e2e-review-private';
   process.env.RATE_LIMIT_ENABLED = 'false';
+  process.env.OBJECT_CAPTURE_SCAN_ENABLED = 'true'; // OC-19: these routes are the phone scan's (off by default).
 });
 
 /**

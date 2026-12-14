@@ -136,6 +136,15 @@ describe('OC-12 S7a product-depth-capture route switch', () => {
   });
 });
 
+describe('OC-19 phone scan switch', () => {
+  it('is off by default (production included) and reads the usual booleans', () => {
+    expect(validateEnv(base).OBJECT_CAPTURE_SCAN_ENABLED).toBe(false);
+    expect(validateEnv({ ...base, OBJECT_CAPTURE_SCAN_ENABLED: 'true' }).OBJECT_CAPTURE_SCAN_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, OBJECT_CAPTURE_SCAN_ENABLED: '1' }).OBJECT_CAPTURE_SCAN_ENABLED).toBe(true);
+    expect(validateEnv({ ...base, OBJECT_CAPTURE_SCAN_ENABLED: 'false' }).OBJECT_CAPTURE_SCAN_ENABLED).toBe(false);
+  });
+});
+
 describe('OC-10a part 5: the photo model settings', () => {
   it('everything is off by default: the switch false, the build ceiling 0; the caps are 6 rounds and 6 USD per product', () => {
     expect(validateEnv(base)).toMatchObject({

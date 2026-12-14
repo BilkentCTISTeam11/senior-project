@@ -238,6 +238,14 @@ export const envSchema = z.object({
    */
   PRODUCT_DEPTH_CAPTURE_API_ENABLED: bool.default(false),
   /**
+   * OC-19 (owner 2026-12-14): the iPhone Object Capture scan's write routes. While false (the default; the live launch keeps
+   * it off) the API refuses with 403 OBJECT_CAPTURE_SCAN_OFF: a phone scan's model upload (`assets/upload` with
+   * `captureFacts`, or the old app's fixed `model.usdz` upload from a native client), `POST capture-evidence`, `POST
+   * capture-precheck` and `POST capture-leave-check`. A ready model file uploaded from the web panel, the photo model, reads,
+   * withdrawals and the admin review stay open. The test stack may set it true.
+   */
+  OBJECT_CAPTURE_SCAN_ENABLED: bool.default(false),
+  /**
    * OC-12 "Onaya gönder", TEST ONLY (owner 2026-11-26; CLO NO-GO for real vendors stays: docs/tasks/capture/OC-12-clo-opinion.md):
    * stores a guided capture for review, for the accounts in PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS only, on the API machine's
    * disk (PRODUCT_CAPTURE_SUBMIT_TEST_DIR), 30 days at most, deleted when the OBJECT_CAPTURE consent is withdrawn. False by

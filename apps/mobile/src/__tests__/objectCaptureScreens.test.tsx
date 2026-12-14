@@ -24,6 +24,8 @@ import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 import type { ObjectReconstructionResult, StoredObjectCapture } from '../objectCapture/objectCapture';
 import type { ScanAsset, ScanProduct } from '../objectCapture/model';
+// OC-19: the scan is behind its build flag (off by default); these tests run the test stack's build with it on.
+process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
 
 const mockPrincipal = { id: 'user', role: 'VENDOR_USER', vendorId: 'vendor' };
 const mockVendor = { id: 'vendor', status: 'APPROVED' };
@@ -263,6 +265,18 @@ it.each(['PENDING', 'SUSPENDED'])('redirects both scan routes for an unapproved 
     expect(capture.listObjectCaptures).not.toHaveBeenCalled(); expect(loadScanAsset).not.toHaveBeenCalled();
     await screen.unmount();
   }
+});
+it('OC-19: redirects both scan routes (and a deep link) home while the scan build flag is off', async () => {
+  mockRoute.params = mockParams;
+  delete process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN;
+  try {
+    for (const element of [<ObjectCaptureScanScreen key="scan" />, <ObjectCaptureStatusScreen key="status" />]) {
+      const screen = await render(wrap(element));
+      expect(Redirect).toHaveBeenLastCalledWith(expect.objectContaining({ href: '/(vendor)/vendor' }), undefined);
+      expect(capture.listObjectCaptures).not.toHaveBeenCalled(); expect(loadScanAsset).not.toHaveBeenCalled();
+      await screen.unmount();
+    }
+  } finally { process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1'; }
 });
 it('only continues the own capture in a mixed resume list', async () => {
   const other = { ...saved('other', true), captureId: '00000000-0000-4000-8000-000000000005' };

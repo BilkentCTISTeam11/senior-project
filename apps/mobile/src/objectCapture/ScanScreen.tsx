@@ -24,7 +24,7 @@ import {
   startObjectCapture, useObjectReconstructionProgress,
   type ObjectCaptureMeta, type ObjectReconstructionResult, type StoredObjectCapture,
 } from './objectCapture';
-import { canResumeCapture, canScanVendorProduct, currentModelState, isScanId, isScannableProduct, listedSizeCm, type ScanProduct } from './model';
+import { canResumeCapture, canScanVendorProduct, objectCaptureScanEnabled, currentModelState, isScanId, isScannableProduct, listedSizeCm, type ScanProduct } from './model';
 import { readProductLeaveAdvice } from './leaveAdvice';
 import { phonePhotosEnabled, takePhonePhoto, type PhonePhoto } from './photos';
 import { loadScanWarning, PRECHECK_MAX_PHOTOS, runPrecheck, type PrecheckAnswer } from './precheck.api';
@@ -60,6 +60,8 @@ export function ObjectCaptureScanScreen() {
   const productId = requested && isScanId(requested) ? requested.toLowerCase() : undefined;
   const supported = Platform.OS === 'ios' && getObjectCaptureSupport() === 'supported';
   if (principal?.role !== 'VENDOR_USER' || !supported) return <Redirect href="/" />;
+  // OC-19: a deep link while the scan is off goes home at once (no wait for the vendor's status).
+  if (!objectCaptureScanEnabled()) return <Redirect href="/(vendor)/vendor" />;
   if (!vendor.data) return <Screen><AppBar title={t('objectCapture.flow.title')} back />
     {vendor.isError ? <Button accessibilityLabel={t('common.retry')} onPress={() => { void vendor.refetch(); }}>{t('common.retry')}</Button> : <Spinner />}</Screen>;
   if (!canScanVendorProduct(Platform.OS, 'supported', vendor.data.status)) return <Redirect href="/(vendor)/vendor" />;

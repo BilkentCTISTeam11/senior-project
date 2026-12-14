@@ -7,6 +7,8 @@ import type { PanelWebViewProps } from '../panel/PanelWebView';
 import { VendorPanelWebView } from '../panel/VendorPanelRoute';
 import * as capture from '../objectCapture/objectCapture';
 import i18n from '../i18n';
+// OC-19: the scan is behind its build flag (off by default); these tests run the test stack's build with it on.
+process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
 
 const id = '0f8c3a52-1b2d-4c3e-9f00-a1b2c3d4e5f6';
 let mockProps: PanelWebViewProps;
@@ -36,6 +38,15 @@ it('shows "3D tara" on a product page and opens the scan for that product', asyn
   expect(screen.queryByRole('button', { name: '3D tara' })).toBeNull();
   mockProps.onScanProduct?.(id);
   expect(router.push).toHaveBeenCalledTimes(2);
+});
+
+it('OC-19: offers no scan (button or page message) while the scan build flag is off', async () => {
+  delete process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN;
+  try {
+    const screen = await render(<VendorPanelWebView path={`/vendor/products/${id}/model`} title="Panel" close={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: '3D tara' })).toBeNull();
+    expect(mockProps.onScanProduct).toBeUndefined();
+  } finally { process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1'; }
 });
 
 it.each([

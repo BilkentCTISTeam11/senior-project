@@ -39,6 +39,7 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 
 import { CAPTURE_FACTS_MAX_CHARS, parseCaptureFacts } from './capture-facts';
+import { isPhoneScanUpload, objectCaptureScanOff } from './object-capture-scan';
 import { closedSideReview } from './closed-side-review';
 import { createAssetVersion, enqueueAssetJob, type EnqueueRefusalText, MAX_RAW_UPLOAD, processAssetJob, putRawModel, rawModelFormat, UPLOAD_ENQUEUE_REFUSAL } from './asset-intake';
 import { IN_PROGRESS_STATUSES, listingOf, sameScanRoot, sizeCheckRunning, sizeOnlyRejection, sizeRecheckBlock, type SizeRecheckBlock } from './size-recheck';
@@ -206,6 +207,10 @@ export class VendorAssetsController {
     const product = await this.owned(productId, vendorId, user, req);
     await assertNotDrapeProduct(this.prisma, product.id);
     if (!file) throw new BadRequestException({ code: 'FILE_REQUIRED', message: 'Attach the model in the "file" field.' });
+    // OC-19: a phone scan is refused while the scan is off, before anything is stored; a ready model file stays open.
+    if (!this.config.objectCaptureScanEnabled && isPhoneScanUpload({ captureFacts: captureFactsField, file, headers: req.headers })) {
+      throw objectCaptureScanOff();
+    }
     const captureFacts = parseCaptureFacts(captureFactsField);
     // OC-10a part 10: the sniffing, the key scheme, the version under the product lock and the enqueue are `asset-intake.ts`,
     // shared with the photo model's accept.

@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpExceptionFilter } from '../common/http-exception.filter';
+import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantService } from '../tenancy/tenant.service';
 import { VendorCaptureEvidenceController } from './capture-evidence.controller';
@@ -19,6 +20,7 @@ describe('OC-05 evidence multipart limits', () => {
   let app: INestApplication;
   const upload = vi.fn(async (input: { frames: Buffer[] }) => ({ id: randomUUID(), frames: input.frames.length, expiresAt: new Date().toISOString() }));
   const service = { upload, enabled: true };
+  const config = { objectCaptureScanEnabled: true };
   const productId = randomUUID();
   const assetId = randomUUID();
   const frame = Buffer.alloc(1024, 1);
@@ -30,6 +32,7 @@ describe('OC-05 evidence multipart limits', () => {
         { provide: PrismaService, useValue: { product: { findFirst: async () => ({ id: productId, vendorId: 'v', kind: 'OBJECT', deletedAt: null }) } } },
         { provide: TenantService, useValue: { assertOwned: async (row: unknown) => row } },
         { provide: CaptureEvidenceService, useValue: service },
+        { provide: AppConfigService, useValue: config },
       ],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
@@ -41,7 +44,7 @@ describe('OC-05 evidence multipart limits', () => {
     await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => { await app.close(); });
-  beforeEach(() => { upload.mockClear(); service.enabled = true; });
+  beforeEach(() => { upload.mockClear(); service.enabled = true; config.objectCaptureScanEnabled = true; });
 
   const post = (frames: number, build: (r: request.Test) => request.Test = r => r) => {
     let r = request(app.getHttpServer()).post(`/vendor/products/${productId}/capture-evidence`).field('assetId', assetId);
@@ -49,6 +52,13 @@ describe('OC-05 evidence multipart limits', () => {
     for (let i = 0; i < frames; i++) r = r.attach('frames', frame, `f${i}.jpg`);
     return r;
   };
+
+  it('OC-19: 403 OBJECT_CAPTURE_SCAN_OFF while the phone scan is off, before the body is read; the service is never reached', async () => {
+    config.objectCaptureScanEnabled = false;
+    const res = await post(1).expect(403);
+    expect(res.body).toMatchObject({ code: 'OBJECT_CAPTURE_SCAN_OFF' });
+    expect(upload).not.toHaveBeenCalled();
+  });
 
   it('passes 1 and 12 frames to the service', async () => {
     expect((await post(1).expect(201)).body).toMatchObject({ frames: 1 });

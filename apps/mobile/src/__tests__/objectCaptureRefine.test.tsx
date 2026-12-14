@@ -13,6 +13,8 @@ import i18n from '../i18n';
 import en from '../i18n/locales/en.json';
 import tr from '../i18n/locales/tr.json';
 import type { ScanAsset } from '../objectCapture/model';
+// OC-19: the scan is behind its build flag (off by default); these tests run the test stack's build with it on.
+process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
 
 /** OC-11 slice 2b: the status screen with the refinement layer (rule 32 c, RQ3, RQ6) and its held-back sentences (rule 29). */
 const mockPrincipal = { id: 'user', role: 'VENDOR_USER', vendorId: 'vendor' };

@@ -38,6 +38,8 @@ describe('OC-08d leave-check route', () => {
     (stored.id === where.id && (where.deletedAt !== null || stored.deletedAt === null) ? { ...stored } : null));
   const accessLog = vi.fn(async (_args: { data: Record<string, unknown> }) => ({}));
   const rate = { enabled: true };
+  // OC-19: the phone scan switch (on, except in its own test).
+  const scanConfig = { isProduction: false, get: () => rate.enabled, objectCaptureScanEnabled: true };
 
   beforeAll(async () => {
     const prisma = { product: { findFirst }, tenantAccessLog: { create: accessLog } };
@@ -49,7 +51,7 @@ describe('OC-08d leave-check route', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: CaptureLeaveCheckService, useValue: service },
         { provide: PerUserRateCounter, useValue: new PerUserRateCounter() },
-        { provide: AppConfigService, useValue: { isProduction: false, get: () => rate.enabled } },
+        { provide: AppConfigService, useValue: scanConfig },
       ],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
@@ -69,6 +71,7 @@ describe('OC-08d leave-check route', () => {
   beforeEach(() => {
     run.mockClear(); findFirst.mockClear(); accessLog.mockClear();
     gate.off = false;
+    scanConfig.objectCaptureScanEnabled = true;
     rate.enabled = false;
     Object.assign(stored, { id: productId, vendorId: 'v', kind: 'OBJECT', deletedAt: null, width: 1.2, depth: 0.5, height: 0.8, name: 'secret name' });
   });
@@ -93,6 +96,13 @@ describe('OC-08d leave-check route', () => {
     const input = run.mock.calls[0]![0];
     expect(input).toMatchObject({ vendorId: 'v', userId: 'user-7', productId, assetId });
     expect(Object.keys(input).sort()).toEqual(['assetId', 'productId', 'signal', 'userId', 'vendorId']);
+  });
+
+  it('OC-19: 403 OBJECT_CAPTURE_SCAN_OFF while the phone scan is off, before the body or the product is read', async () => {
+    scanConfig.objectCaptureScanEnabled = false;
+    expect((await post({ assetId: 'nope', extra: 1 }).expect(403)).body).toMatchObject({ code: 'OBJECT_CAPTURE_SCAN_OFF' });
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('503 CAPTURE_LEAVE_CHECK_UNAVAILABLE while off, before the body is validated or the product is read', async () => {

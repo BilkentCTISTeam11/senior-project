@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, type CallHandler, Controller, type ExecutionContext, Get, HttpCode, Injectable, type NestInterceptor, NotFoundException, Param,
-  ParseUUIDPipe, Post, Req, Res, UploadedFiles, UseFilters, UseInterceptors,
+  ParseUUIDPipe, Post, Req, Res, UploadedFiles, UseFilters, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -23,6 +23,7 @@ import { TenantService } from '../tenancy/tenant.service';
 import { CapturePrecheckService } from './capture-precheck.service';
 import { PRECHECK_SOURCES, type PrecheckSource } from './precheck-prompt';
 import { PRECHECK_MAX_PHOTOS, type VendorPrecheck } from './precheck-rules';
+import { ObjectCaptureScanGuard } from '../assets/object-capture-scan';
 
 class CapturePrecheckDto {
   @ApiPropertyOptional({ enum: PRECHECK_SOURCES, default: 'PHOTOS', description: 'PHOTOS: taken before a shoot. SCAN_FRAMES: the first frames of a scan that has started.' })
@@ -98,6 +99,8 @@ export class VendorCapturePrecheckController {
   ) {}
 
   @Post()
+  // OC-19: a scan-only route; 403 OBJECT_CAPTURE_SCAN_OFF before the body is read while the scan is off.
+  @UseGuards(ObjectCaptureScanGuard)
   @HttpCode(200)
   // 10 a minute per signed-in user (the spec's limit), and the same per address on top (the global guard runs before
   // authentication and keys on the address, so it alone would be shared by every phone behind one NAT).
