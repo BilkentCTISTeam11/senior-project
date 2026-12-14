@@ -245,17 +245,17 @@ describe('S7-07b probe block reservation (§8 B4)', () => {
 
   it('a 512 plan gets P = 64 or no probe and is never promoted to 1024', () => {
     const small = planLightmapAtlasWithProbe(shell(3, 2.5), { maxResolution: 512, targetTexelsPerMetre: 40 });
-    expect(small.base.width).toBeLessThanOrEqual(512);
-    expect(small.plan.width).toBe(small.base.width);
-    if (small.base.width === 512) {
-      expect(small.probe === null || small.probe.face === 64).toBe(true);
-      if (small.probe) expectClear(small);
-    }
-    // A room that fits 512 at full density under a 1024 cap stays at 512 with the probe (64 or none).
+    expect(small.base.width).toBe(512);
+    expect(small.plan.width).toBe(512);
+    expect(small.probe?.face).toBe(64);
+    expect(small.densityLoss).toBe(0);
+    expectClear(small);
+    // A room that fits 512 at full density under a 1024 cap stays at 512 with P = 64 (never promoted to 1024 for 128).
     const fits512 = planLightmapAtlasWithProbe(shell(2.5, 2, 2.4), { maxResolution: 1024, targetTexelsPerMetre: 40 });
     expect(fits512.base.width).toBe(512);
     expect(fits512.plan.width).toBe(512);
-    expect(fits512.probe === null || fits512.probe.face === 64).toBe(true);
+    expect(fits512.probe?.face).toBe(64);
+    expectClear(fits512);
     // A 512 atlas packed to the brim: no probe, plan unchanged.
     const brim = planLightmapAtlasWithProbe(shell(6, 5), { maxResolution: 512, targetTexelsPerMetre: 84 });
     expect(brim.base.width).toBe(512);

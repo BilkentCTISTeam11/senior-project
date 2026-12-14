@@ -4,12 +4,14 @@ import { rotatePlanPoint } from './homeView';
 import { pointInPolygon } from './polygon';
 import {
   PROBE_HEIGHT_M,
+  PROBE_MIN_CLEARANCE_M,
   fromProbeBoxFrame,
   orientedFloorBox,
   planReflectionProbe,
   poleOfInaccessibility,
   probeBoxYaw,
   toProbeBoxFrame,
+  type ProbeVec3,
 } from './reflectionProbe';
 
 const deg = (d: number) => (d * Math.PI) / 180;
@@ -63,6 +65,34 @@ describe('S7-07b probe position: pole of inaccessibility (§8 S4)', () => {
     const above = planReflectionProbe({ floorPolygon: room, ceilingHeight: 2.7, obstacles: [table] })!;
     expect(above.position[0]).toBeCloseTo(2.5, 2);
     expect(above.position[2]).toBeCloseTo(2, 2);
+  });
+
+  it('items covering the whole interior are ignored (the probe never sits inside an item); a sliver room gets no probe', () => {
+    const room = rect(5, 4);
+    const boxes = [
+      { min: [-1, 0, -1] as ProbeVec3, max: [2.6, 2.4, 5] as ProbeVec3 },
+      { min: [2.4, 0, -1] as ProbeVec3, max: [6, 2.4, 5] as ProbeVec3 },
+    ];
+    const probe = planReflectionProbe({ floorPolygon: room, ceilingHeight: 2.7, obstacles: boxes })!;
+    expect(probe).not.toBeNull();
+    // Without the items: the room's own pole, 2 m from the walls.
+    expect(probe.clearance).toBeCloseTo(2, 2);
+    expect(probe.position[0]).toBeCloseTo(2.5, 2);
+    expect(probe.position[2]).toBeCloseTo(2, 2);
+    // A room only 0.15 m deep: no point is 0.1 m from its walls.
+    expect(planReflectionProbe({ floorPolygon: rect(5, 0.15), ceilingHeight: 2.7 })).toBeNull();
+    // Items leaving a small but real gap keep the probe out of them (clearance ≥ 0.1 m).
+    const gap = planReflectionProbe({
+      floorPolygon: room,
+      ceilingHeight: 2.7,
+      obstacles: [
+        { min: [-1, 0, -1], max: [2.1, 2.4, 5] },
+        { min: [2.9, 0, -1], max: [6, 2.4, 5] },
+      ],
+    })!;
+    expect(gap.position[0]).toBeCloseTo(2.5, 2);
+    expect(gap.clearance).toBeCloseTo(0.4, 2);
+    expect(gap.clearance).toBeGreaterThanOrEqual(PROBE_MIN_CLEARANCE_M);
   });
 
   it('captures at 1.5 m, lower under a low ceiling; refuses degenerate input', () => {

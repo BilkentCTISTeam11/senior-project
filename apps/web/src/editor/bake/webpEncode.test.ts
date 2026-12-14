@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isWebpBytes, jsquashWebpOptions, type WebpWorkerRequest, type WebpWorkerResponse } from './webpEncode.shared';
-import { __webpEncodeTesting, encodeRgbaToWebp, encodeWebpInWorker, isWebpBlob } from './webpEncode';
+import { __webpEncodeTesting, encodeRgbaToWebp, encodeWebpInWorker, isLosslessWebpBlob, isWebpBlob } from './webpEncode';
 
 const require_ = createRequire(import.meta.url);
 const jsquashDir = dirname(require_.resolve('@jsquash/webp/package.json'));
@@ -140,3 +140,30 @@ describe('S7-06f WebP encoding (Safari fallback)', () => {
   });
 });
 
+
+describe('S7-07b isLosslessWebpBlob', () => {
+  const chunk = (fourcc: string, payload: number) => {
+    const out = new Uint8Array(8 + payload + (payload & 1));
+    for (let i = 0; i < 4; i++) out[i] = fourcc.charCodeAt(i);
+    new DataView(out.buffer).setUint32(4, payload, true);
+    return out;
+  };
+  const riff = (...chunks: Uint8Array<ArrayBuffer>[]) => {
+    const body = chunks.reduce((n, c) => n + c.length, 4);
+    const head = new Uint8Array(12);
+    head.set([82, 73, 70, 70], 0);
+    new DataView(head.buffer).setUint32(4, body, true);
+    head.set([87, 69, 66, 80], 8);
+    return new Blob([head, ...chunks], { type: 'image/webp' });
+  };
+
+  it('accepts simple VP8L and VP8X-wrapped VP8L (after ICCP / EXIF); refuses VP8 , ALPH, ANIM and malformed files', async () => {
+    expect(await isLosslessWebpBlob(riff(chunk('VP8L', 20)))).toBe(true);
+    expect(await isLosslessWebpBlob(riff(chunk('VP8X', 10), chunk('ICCP', 33), chunk('VP8L', 20)))).toBe(true);
+    expect(await isLosslessWebpBlob(riff(chunk('VP8 ', 20)))).toBe(false);
+    expect(await isLosslessWebpBlob(riff(chunk('VP8X', 10), chunk('ALPH', 9), chunk('VP8 ', 20)))).toBe(false);
+    expect(await isLosslessWebpBlob(riff(chunk('VP8X', 10), chunk('ANIM', 6), chunk('VP8L', 20)))).toBe(false);
+    expect(await isLosslessWebpBlob(riff(chunk('VP8X', 10)))).toBe(false);
+    expect(await isLosslessWebpBlob(new Blob([new Uint8Array(20)]))).toBe(false);
+  });
+});

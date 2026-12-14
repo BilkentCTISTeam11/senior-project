@@ -155,19 +155,19 @@ describe('S7-07b probe reservation on the reference room (§8 B4)', () => {
     expect(touched).toBe(0);
   });
 
-  it('a 512-capped plan gets P = 64 or no probe, a 256-capped plan none; the atlas never grows for the probe', () => {
+  it('capped at 512 or 256 the reference room fills its atlas: no probe, the no-probe plan unchanged, never promoted', () => {
     const prepared = referenceRoomReceivers();
     for (const maxResolution of [512, 256]) {
       const result = planLightmapAtlasWithProbe(
         prepared.map((p) => p.planned.input),
         { maxResolution, targetTexelsPerMetre: SHELL_ROOM_TEXELS_PER_METRE },
       );
-      expect(result.plan.width).toBe(result.base.width);
-      expect(result.plan.width).toBeLessThanOrEqual(maxResolution);
-      if (maxResolution === 512) expect(result.probe === null || result.probe.face === 64).toBe(true);
-      else expect(result.probe).toBeNull();
-      if (!result.probe) expect(result.plan).toBe(result.base);
-      else expect(result.densityLoss).toBeLessThanOrEqual(PROBE_MAX_DENSITY_LOSS);
+      // Measured 2026-12-14: at 512 the density is already scaled down to fit, so even a 64 block (and its 5 % allowance)
+      // does not fit; 256 never gets one (B4).
+      expect(result.base.width).toBe(maxResolution);
+      expect(result.probe).toBeNull();
+      expect(result.plan).toBe(result.base);
+      expect(result.densityLoss).toBe(0);
     }
   });
 });

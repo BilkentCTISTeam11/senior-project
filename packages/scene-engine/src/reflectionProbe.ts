@@ -21,6 +21,8 @@ export const PROBE_HEIGHT_M = 1.5;
 export const PROBE_HEIGHT_SHARE = 0.6;
 /** An item box blocks the probe when its vertical range, grown by this much, contains the capture height. */
 export const PROBE_ITEM_CLEARANCE_M = 0.15;
+/** The least plan clearance (metres) of a usable capture point; see `planReflectionProbe`. */
+export const PROBE_MIN_CLEARANCE_M = 0.1;
 /** Grid cells along the polygon's longer side in the first search pass; each refinement pass is a 9 × 9 grid. */
 export const PROBE_GRID_CELLS = 48;
 const REFINE_PASSES = 4;
@@ -201,9 +203,10 @@ export function orientedFloorBox(polygon: readonly Vec2[], yaw: number, floorY: 
  * - Height: `PROBE_HEIGHT_M`, at most `PROBE_HEIGHT_SHARE` of the ceiling height.
  * - Plan position: the pole of inaccessibility of the floor polygon, with the plan rectangles of the item boxes that
  *   reach the capture height (± `PROBE_ITEM_CLEARANCE_M`) as obstacles: the probe moves out of a wardrobe or a pendant
- *   lamp but stays above a table or a sofa.
+ *   lamp but stays above a table or a sofa. If that leaves less than `PROBE_MIN_CLEARANCE_M` (items everywhere), the items
+ *   are ignored; if the walls alone leave less than that (a sliver of a room), there is no probe.
  * - Box: `orientedFloorBox` at `probeBoxYaw`, floor (y = 0) to ceiling.
- * Null for an unusable polygon or ceiling height.
+ * Null for an unusable polygon or ceiling height, or a room with no point `PROBE_MIN_CLEARANCE_M` from its walls.
  */
 export function planReflectionProbe(input: {
   floorPolygon: readonly Vec2[];
@@ -221,8 +224,11 @@ export function planReflectionProbe(input: {
         b.max[1] + PROBE_ITEM_CLEARANCE_M > y,
     )
     .map((b) => ({ minX: b.min[0], minZ: b.min[2], maxX: b.max[0], maxZ: b.max[2] }));
-  const pole = poleOfInaccessibility(floorPolygon, blocking);
-  if (!pole) return null;
+  // Review finding 3: items covering the whole interior would put the pole inside one (every reflection dark). Below
+  // `PROBE_MIN_CLEARANCE_M` the items are ignored; a room whose own walls leave less than that gets no probe.
+  let pole = poleOfInaccessibility(floorPolygon, blocking);
+  if (pole && pole.clearance < PROBE_MIN_CLEARANCE_M && blocking.length > 0) pole = poleOfInaccessibility(floorPolygon);
+  if (!pole || pole.clearance < PROBE_MIN_CLEARANCE_M) return null;
   const yaw = probeBoxYaw(floorPolygon);
   const box = orientedFloorBox(floorPolygon, yaw, 0, ceilingHeight);
   const fill = Math.min(1, polygonArea(floorPolygon) / (4 * box.halfExtents[0] * box.halfExtents[2]));

@@ -7,6 +7,11 @@ import type { EncodedLightmap } from './atlasRasterizer';
 import { encodeProbeBlock, orientProbeFaceCamera, probeFaceBasis, probeObstacleBoxes, writeProbeBlock } from './probeCapture';
 import { PROBE_LOG_C, PROBE_LOG_HP, decodeProbeChannel, probeBlockSize, probeTexelDirection, type Vec3 } from './probeCodec';
 import { decodeProbeFaces } from './probeDecode';
+import megaKernelSource from 'three-gpu-pathtracer/src/webgpu/compute/PathTracerMegaKernel.js?raw';
+import logicKernelSource from 'three-gpu-pathtracer/src/webgpu/compute/wavefront/LogicKernel.js?raw';
+import materialKernelSource from 'three-gpu-pathtracer/src/webgpu/compute/wavefront/MaterialKernel.js?raw';
+import pathTracerSource from 'three-gpu-pathtracer/src/webgpu/WebGPUPathTracer.js?raw';
+import bvhFnsSource from 'three-mesh-bvh/src/webgpu/tsl/fns.js?raw';
 
 const P = 16;
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -38,6 +43,25 @@ function tracerRay(camera: PerspectiveCamera, i: number, j: number, size: number
 }
 
 describe('S7-07b capture orientation, GPU-free (§8 S10)', () => {
+  it('the installed path tracer still makes rays and stores rows the way `tracerRay` models (upgrade tripwire)', () => {
+    // Rows top down: both kernels (mega kernel and wavefront) store pixel indexUV at row H − 1 − indexUV.y.
+    expect(megaKernelSource).toContain('let colorIndex = vec2u( indexUV.x, targetDimensions.y - 1u - indexUV.y );');
+    expect(logicKernelSource).toContain('let colorIndex = vec2u( indexUV.x, textureDimensions( ${ params.outputTarget } ).y - 1u - indexUV.y );');
+    // uv = (indexUV + jitter in [0, 1)) / size, in both kernels.
+    for (const kernel of [megaKernelSource, materialKernelSource]) {
+      expect(kernel).toContain('let uv = vec2f( indexUV ) / vec2f( targetDimensions );');
+      expect(kernel).toContain('let jitteredUv = uv + ${ rand2 }( ${ RNG_INDEX_RAY_JITTER } ) / vec2f( targetDimensions );');
+    }
+    // The default camera: ndc = 2·uv − 1 through matrixWorld · projectionMatrixInverse in WebGPU clip space.
+    expect(pathTracerSource).toContain('let ndc = uv * 2.0 - vec2f( 1.0 );');
+    expect(pathTracerSource).toContain('camera.coordinateSystem = WebGPUCoordinateSystem;');
+    expect(pathTracerSource).toContain('invViewProjectionMatrix.value.multiplyMatrices( camera.matrixWorld, camera.projectionMatrixInverse );');
+    expect(pathTracerSource).toContain('*ray = ${ ndcToCameraRay }( ndc, ${ invViewProjectionMatrix } );');
+    // ndcToCameraRay: from the near plane (z 0) to the far plane (z 1).
+    expect(bvhFnsSource).toContain('homogeneous = inverseModelViewProjection * vec4f( ndc, 0.0, 1.0 );');
+    expect(bvhFnsSource).toContain('homogeneous = inverseModelViewProjection * vec4f( ndc, 1.0, 1.0 );');
+  });
+
   it('every face basis is orthonormal and right-handed (a pure rotation of the three camera frame)', () => {
     for (let f = 0; f < 6; f++) {
       const { forward, right, up } = probeFaceBasis(f);
@@ -208,7 +232,7 @@ describe('S7-07b probe box against the live shader (§8 S4)', () => {
 });
 
 describe('S7-07b probe obstacles', () => {
-  it('one world box per placed item and captured object, descendants not counted twice', () => {
+  it('one world box per placed item and captured object, descendants not counted twice, hidden and excluded parts skipped', () => {
     const scene = new Scene();
     const item = new Group();
     item.name = 'placed-item-a';
@@ -223,7 +247,23 @@ describe('S7-07b probe obstacles', () => {
     captured.name = 'captured-group-c1';
     captured.add(new Mesh(new BoxGeometry(2, 1, 1), new MeshStandardMaterial()));
     const wall = new Mesh(new BoxGeometry(4, 2.7, 0.2), new MeshStandardMaterial());
-    scene.add(item, captured, wall);
+    // Helpers that must not inflate the boxes: an invisible selection box, an excluded gizmo subtree.
+    const hiddenHelper = new Mesh(new BoxGeometry(9, 9, 9), new MeshStandardMaterial());
+    hiddenHelper.visible = false;
+    const gizmo = new Group();
+    gizmo.userData.render = 'exclude';
+    gizmo.add(new Mesh(new BoxGeometry(7, 7, 7), new MeshStandardMaterial()));
+    item.add(hiddenHelper, gizmo);
+    // A hidden item and an excluded item are no obstacles at all.
+    const hiddenItem = new Group();
+    hiddenItem.name = 'placed-item-hidden';
+    hiddenItem.visible = false;
+    hiddenItem.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()));
+    const excludedItem = new Group();
+    excludedItem.name = 'placed-item-excluded';
+    excludedItem.userData.render = 'exclude';
+    excludedItem.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial()));
+    scene.add(item, captured, wall, hiddenItem, excludedItem);
     const boxes = probeObstacleBoxes(scene);
     expect(boxes).toHaveLength(2);
     expect(boxes[0]!.min.map((v) => +v.toFixed(6))).toEqual([0.5, -0.05, 1.75]); // the nested 0.1 m box at the item origin reaches below the floor

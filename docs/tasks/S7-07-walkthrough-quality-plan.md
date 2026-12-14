@@ -55,7 +55,12 @@ quality (step 5). Reflections stay approximate while moving.
   patches (e.g. box-projected env maps) are allowed.
 - **Decision 2, approved:** step 5 ("sharpen when still") is in scope. Order stays 0 → 1 → 2 → 3, then measure, then 5.
 - **Decisions 3a/3c/3d:** see S7-07a §10.
-- **3b and 3e:** still open.
+- **3b (owner, 2026-12-14): Render's automatic exposure is unchanged.** The baked walkthrough keeps the bake's partial night
+  adaptation, so a night walkthrough reads darker than the night Render. Render's night images stay bright and legible.
+- **3e (owner, 2026-12-14): the headroom stays H = 8.** To be looked at again on a real bake after deploy; raising it (12–16)
+  needs a re-bake and costs precision in the darks.
+- **Small rooms and the probe (owner, 2026-12-14): accepted.** A room whose shell fits a 256/512 atlas gets P = 64 or no
+  probe, because the atlas never grows for the probe (S7-07b §10).
 
 ## Owner decisions (original list)
 

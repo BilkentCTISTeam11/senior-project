@@ -3,7 +3,7 @@ import type { LimitRow, RenderCapabilityReason } from './gpuCapability';
 
 /**
  * LV-8i-1c: the interface of the lazy tracer chunk (`renderTracer.ts`, the ONLY module that imports the path tracer, `three/webgpu` or the
- * denoiser). Types only: this file imports nothing at runtime, so the session and the UI can be built (and tested) without a GPU by handing
+ * denoiser). Types and one pure helper: this file imports nothing at runtime, so the session and the UI can be built (and tested) without a GPU by handing
  * them an object of this shape.
  */
 
@@ -11,6 +11,16 @@ export type TracerFaultKind = 'DEVICE_LOST' | 'GPU_ERROR';
 export interface TracerFault {
   kind: TracerFaultKind;
   message: string;
+}
+
+/**
+ * S7-07b review (finding 2): the fault that fails a bake denoise which started when `faults` held `since` entries. A lost
+ * device is final whenever it happened; any other fault counts only if it was raised after the denoise started, so a GPU
+ * validation error in one pass (e.g. the probe's guide rasterization) does not send every later denoise to the raw
+ * fallback. Null when the denoise may go on. Pure (no runtime import), so it is tested without a GPU.
+ */
+export function bakeDenoiseFault(faults: readonly TracerFault[], since: number): TracerFault | null {
+  return faults.find((f) => f.kind === 'DEVICE_LOST') ?? faults[since] ?? null;
 }
 
 /** Per-pixel sample counts the tracer has reached so far (`avg` is what progress shows). */

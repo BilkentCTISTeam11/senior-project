@@ -259,10 +259,40 @@ async function encodeWithinUploadCap(encode: typeof encodeLightmapToWebp, encode
 }
 
 /**
- * S7-07b (§8 B3): the probe's six cube-face views for the current lights, each traced to `targetSpp` and denoised (raw
- * readback when the denoiser fails, as for the atlas). Face f's camera follows `orientProbeFaceCamera`. Returns the six
- * readbacks (P × P RGBA32F, rows top down) or null when the tracer has no view entry point. The caller restores the atlas
- * (`setAtlas`) before any later atlas pass.
+ * S7-07b review (finding 1): a shell atlas for upload. Lossless first. Over the cap with a probe block in it, the block is
+ * cleared (`clearProbe` puts back the bytes the no-probe encode had there) and the atlas is encoded losslessly again, so
+ * the noisy probe data never forces the whole lightmap lossy; only if that still overflows does it go lossy at 0.95.
+ * `probeCleared` tells the caller to drop the probe record.
+ */
+export async function encodeShellForUpload(
+  encode: typeof encodeLightmapToWebp,
+  encoded: EncodedLightmap,
+  clearProbe: (() => void) | null,
+): Promise<{ blob: Blob; probeCleared: boolean }> {
+  const blob = await encode(encoded);
+  if (blob.size <= LOSSLESS_UPLOAD_LIMIT_BYTES) return { blob, probeCleared: false };
+  if (clearProbe) {
+    clearProbe();
+    const cleared = await encode(encoded);
+    if (cleared.size <= LOSSLESS_UPLOAD_LIMIT_BYTES) return { blob: cleared, probeCleared: true };
+  }
+  return { blob: await encode(encoded, 0.95), probeCleared: clearProbe !== null };
+}
+
+/**
+ * S7-07b review (finding 4): the denoise budget of one probe face, scaled by P²: 2 s + 8 s at P = 128 (10 s), 4 s at 64.
+ * The atlas keeps `DENOISE_TIMEOUT_MS`; a stalled denoiser therefore costs at most one short wait (the first failure
+ * ends the probe).
+ */
+export function probeDenoiseTimeoutMs(face: number): number {
+  return Math.round(2000 + (8000 * face * face) / (128 * 128));
+}
+
+/**
+ * S7-07b (§8 B3): the probe's six cube-face views for the current lights, each traced to `targetSpp` and denoised. There
+ * is no raw-readback fallback (review finding 2): a probe face that does not denoise ends the probe. Face f's camera
+ * follows `orientProbeFaceCamera`. Returns the six readbacks (P × P RGBA32F, rows top down) or null when the tracer has no
+ * view entry point. The caller restores the atlas (`setAtlas`) before any later atlas pass.
  */
 async function captureProbeFaces(
   tracer: BakeTracerApi,
@@ -279,21 +309,46 @@ async function captureProbeFaces(
     if (signal.aborted) throw abortErr();
     orientProbeFaceCamera(camera, f, position);
     tracer.setView(camera, face, face);
-    const hdr = await traceAndDenoiseAtlas(tracer, targetSpp, face * face, face, face, signal, (fr) => onFraction((f + fr) / 6));
+    const hdr = await traceAndDenoiseAtlas(tracer, targetSpp, face * face, face, face, signal, (fr) => onFraction((f + fr) / 6), {
+      timeoutMs: probeDenoiseTimeoutMs(face),
+      rawFallback: false,
+    });
     if (hdr.length < face * face * 4) throw new Error(`probe face ${f}: readback of ${hdr.length} floats`);
     faces.push(hdr);
   }
   return faces;
 }
 
-/** The probe pass of one time of day; any failure but a cancel means "no probe" (§8: never fail the bake for it). */
-async function tryCaptureProbe(...args: Parameters<typeof captureProbeFaces>): Promise<Float32Array[] | null> {
+interface ProbePassInput {
+  tracer: BakeTracerApi;
+  position: readonly [number, number, number];
+  face: number;
+  targetSpp: number;
+  signal: AbortSignal;
+  onFraction: (fraction: number) => void;
+  /** GPU faults the tracer has reported so far (`onFault`). */
+  faultCount: () => number;
+  /** Encodes the faces and writes the block into the shell (inside the guard, review finding 5). */
+  write: (faces: Float32Array[]) => void;
+}
+
+/**
+ * The probe pass of one time of day. Any failure but a cancel means "no probe" (§8: never fail the bake for it): no view
+ * entry point, a trace or denoise error or timeout, a GPU fault raised during the pass (review finding 2), or an encode /
+ * write error (finding 5). True when the block was written.
+ */
+async function runProbePass(input: ProbePassInput): Promise<boolean> {
+  const faultsBefore = input.faultCount();
   try {
-    return await captureProbeFaces(...args);
+    const faces = await captureProbeFaces(input.tracer, input.position, input.face, input.targetSpp, input.signal, input.onFraction);
+    if (!faces) return false;
+    if (input.faultCount() > faultsBefore) throw new Error('a GPU fault was raised during the probe pass');
+    input.write(faces);
+    return true;
   } catch (err) {
-    if ((err as Error)?.name === 'AbortError' || args[4].aborted) throw abortErr();
+    if ((err as Error)?.name === 'AbortError' || input.signal.aborted) throw abortErr();
     console.warn('[bake] reflection probe capture failed; baking without a probe', err);
-    return null;
+    return false;
   }
 }
 
@@ -336,6 +391,7 @@ async function traceAndDenoiseAtlas(
   height: number,
   signal: AbortSignal,
   onBatch: (fraction: number) => void,
+  options: { timeoutMs?: number; rawFallback?: boolean } = {},
 ): Promise<Float32Array> {
   if (validTexels <= 0) {
     onBatch(1);
@@ -359,9 +415,9 @@ async function traceAndDenoiseAtlas(
   }
   if (signal.aborted) throw abortErr();
   try {
-    return await tracer.denoise({ signal, timeoutMs: DENOISE_TIMEOUT_MS });
+    return await tracer.denoise({ signal, timeoutMs: options.timeoutMs ?? DENOISE_TIMEOUT_MS });
   } catch (err) {
-    if ((err as Error)?.name === 'AbortError') throw err;
+    if ((err as Error)?.name === 'AbortError' || options.rawFallback === false) throw err;
     // Fallback to raw HDR readback if OIDN weights are unavailable in test/offline environments
     return tracer.readHdr();
   }
@@ -558,6 +614,11 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     const opened = await openBake({ width: shellPlan.width, height: shellPlan.height });
     if (!opened.ok) throw new Error(opened.detail ?? `WebGPU bake init failed: ${opened.reason}`);
     tracer = opened.tracer;
+    // S7-07b review (finding 2): GPU faults are counted so a fault raised during the probe pass drops the probe.
+    let faultCount = 0;
+    tracer.onFault(() => {
+      faultCount++;
+    });
 
     const recover = (hdr: Float32Array, gbuf: AtlasGBuffer) =>
       recoverIrradiance(hdr, gbuf.albedoData, gbuf.posData, gbuf.width, gbuf.height);
@@ -606,15 +667,29 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     }
 
     // S7-07b (§8 B3): the day probe runs last in the day, after every day atlas pass; the night pass below starts with
-    // `setAtlas(shellGBuf)`, which restores the atlas camera and size.
+    // `setAtlas(shellGBuf)`, which restores the atlas camera and size. `restoreDay` / `restoreNight` put back the bytes the
+    // no-probe encode had under each block (used when the probe is dropped later).
     let probeOk = Boolean(probePlacement && probeBlock);
-    if (probePlacement && probeBlock) {
-      const faces = await tryCaptureProbe(tracer, probePlacement.position, probeBlock.face, samplesPerTexel, signal, (f) =>
-        onProgress('baking-day', 50 + f * 2),
-      );
-      if (faces) writeProbeBlock(dayShellEncoded, encodeProbeBlock(faces, probeBlock.face, dayExposure.k, dayGains), probeBlock.x, probeBlock.y, probeBlock.face);
-      else probeOk = false;
-    }
+    const restoreBlock: { day?: () => void; night?: () => void } = {};
+    const bakeTracer = tracer;
+    const probePass = (mode: 'day' | 'night', encodedShell: EncodedLightmap, k: number, gains: WhiteBalanceGains, progress: (f: number) => void) =>
+      runProbePass({
+        tracer: bakeTracer,
+        position: probePlacement!.position,
+        face: probeBlock!.face,
+        targetSpp: samplesPerTexel,
+        signal,
+        onFraction: progress,
+        faultCount: () => faultCount,
+        write: (faces) => {
+          const block = encodeProbeBlock(faces, probeBlock!.face, k, gains);
+          const previous = writeProbeBlock(encodedShell, block, probeBlock!.x, probeBlock!.y, probeBlock!.face);
+          restoreBlock[mode] = () => {
+            writeProbeBlock(encodedShell, previous, probeBlock!.x, probeBlock!.y, probeBlock!.face);
+          };
+        },
+      });
+    if (probeOk) probeOk = await probePass('day', dayShellEncoded, dayExposure.k, dayGains, (f) => onProgress('baking-day', 50 + f * 2));
 
     // 2. Switch to Night lights on the SAME BVH (re-using buildRenderScene's night lights)
     onProgress('baking-night', 52);
@@ -683,30 +758,36 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
 
       // S7-07b: the night probe, last in the night (nothing traces after it). A night with no lit fixture has no pass:
       // the live view reuses the day cube at intensity 0 and never reads the night block.
-      if (probeOk && probePlacement && probeBlock) {
-        const faces = await tryCaptureProbe(tracer, probePlacement.position, probeBlock.face, samplesPerTexel, signal, (f) =>
-          onProgress('baking-night', 88 + f * 2),
-        );
-        if (faces) writeProbeBlock(nightShellEncoded, encodeProbeBlock(faces, probeBlock.face, nightExposure.k, nightGains), probeBlock.x, probeBlock.y, probeBlock.face);
-        else probeOk = false;
-      }
+      if (probeOk) probeOk = await probePass('night', nightShellEncoded, nightExposure.k, nightGains, (f) => onProgress('baking-night', 88 + f * 2));
     }
 
     if (signal.aborted) throw abortErr();
     onProgress('uploading', 90);
 
+    // A probe dropped after its day block was written (night failure) leaves no stray bytes in the shells.
+    if (!probeOk) {
+      restoreBlock.day?.();
+      restoreBlock.night?.();
+    }
     const encodeForUpload = (e: EncodedLightmap) => encodeWithinUploadCap(encode, e);
+    const shellForUpload = async (e: EncodedLightmap, clear: (() => void) | null): Promise<Blob> => {
+      const { blob, probeCleared } = await encodeShellForUpload(encode, e, probeOk ? clear : null);
+      if (probeCleared) probeOk = false;
+      return blob;
+    };
     const [dayShellBlob, nightShellBlob, dayItemsBlob, nightItemsBlob, sceneSignature] = await Promise.all([
-      encodeForUpload(dayShellEncoded),
-      encodeForUpload(nightShellEncoded),
+      shellForUpload(dayShellEncoded, restoreBlock.day ?? null),
+      shellForUpload(nightShellEncoded, restoreBlock.night ?? null),
       dayItemsEncoded ? encodeForUpload(dayItemsEncoded) : Promise.resolve(null),
       nightItemsEncoded ? encodeForUpload(nightItemsEncoded) : Promise.resolve(null),
       startSignaturePromise,
     ]);
 
-    // S7-07b: the probe block is read back byte-exact, so both shells must be lossless WebP (`VP8L`); a lossy re-encode
-    // (upload cap) or an encoder that ignored quality 1 drops the probe, never the bake.
-    if (probeOk && !((await isLosslessWebpBlob(dayShellBlob)) && (await isLosslessWebpBlob(nightShellBlob)))) probeOk = false;
+    // S7-07b: the probe block is read back byte-exact, so a shell holding it must be lossless WebP (`VP8L`); an encoder that
+    // ignored quality 1, or a lossy re-encode, drops the probe, never the bake.
+    // The night block exists only when the night was traced (lit fixtures); a dark night's shell is never read for it.
+    if (probeOk && !(await isLosslessWebpBlob(dayShellBlob))) probeOk = false;
+    if (probeOk && nightHasLitFixtures && !(await isLosslessWebpBlob(nightShellBlob))) probeOk = false;
     const probeRecord: BakeProbeRecord | null =
       probeOk && probePlacement && probeBlock
         ? {

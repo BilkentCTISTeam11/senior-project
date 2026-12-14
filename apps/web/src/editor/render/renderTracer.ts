@@ -35,14 +35,15 @@ import { OIDNDenoiser, WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
 import { initUNetFromURL } from 'oidn-webgpu';
 import weightsUrl from './weights/rt_hdr_alb_nrm.tza?url';
 import { limitRows, requestRenderDevice, type GpuDeviceLike } from './gpuCapability';
-import type {
-  BakeAtlasTextures,
-  BakeTracerApi,
-  OpenBakeTracerResult,
-  OpenTracerResult,
-  SampleCounts,
-  TracerApi,
-  TracerFault,
+import {
+  bakeDenoiseFault,
+  type BakeAtlasTextures,
+  type BakeTracerApi,
+  type OpenBakeTracerResult,
+  type OpenTracerResult,
+  type SampleCounts,
+  type TracerApi,
+  type TracerFault,
 } from './renderTracerTypes';
 
 /** Pixels the tracer processes per `renderSample` call (the spike's value: ~0.5 sample per pixel per call at 1280 x 720, no GPU watchdog trouble). */
@@ -573,6 +574,11 @@ export async function openBakeTracer(options: { width: number; height: number })
     async denoise({ signal, timeoutMs }) {
       const target = pathTracer.target;
       if (!target || (mode === 'atlas' && (!oidnAlbedoTex || !oidnNormalTex))) throw new Error('no bake target or UV2 guides to denoise');
+      // S7-07b review: a denoise judges only the faults raised while it runs (an earlier GPU validation error, e.g. in the
+      // probe's guide rasterization, must not make every later atlas denoise fall back to raw). A lost device is final.
+      const faultsAtStart = faults.length;
+      const lost = bakeDenoiseFault(faults, faultsAtStart);
+      if (lost) throw new Error(lost.message);
       if (signal.aborted) throw abortError();
       if (!denoiser) {
         denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: weightsUrl, useAuxiliaryBuffers: true });
@@ -616,7 +622,8 @@ export async function openBakeTracer(options: { width: number; height: number })
         const t0 = performance.now();
         while (!instance.complete) {
           if (signal.aborted) throw abortError();
-          if (faults.length > 0) throw new Error(faults[0]!.message);
+          const fault = bakeDenoiseFault(faults, faultsAtStart);
+          if (fault) throw new Error(fault.message);
           if (performance.now() - t0 > timeoutMs) throw new Error(`bake denoise timed out after ${Math.round(timeoutMs / 1000)} s`);
           await sleep(POLL_MS);
         }

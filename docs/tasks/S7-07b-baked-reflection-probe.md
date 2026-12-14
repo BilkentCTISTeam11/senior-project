@@ -258,3 +258,15 @@ test. The shell stays lossless, so chroma subsampling cannot bleed into the prob
 - **Failure = no probe.** A tracer without `setView`, a throwing view, or a shell that is not lossless WebP (`VP8L`, e.g.
   after the upload-cap re-encode) gives a bake without a `probe` record. A cancel still aborts.
 - **Not verified here:** a real WebGPU probe pass, OIDN on the clay scene, per-face cost, the coloured-walls check.
+
+### Part 2 review (c53c3e20): approve with changes, fixes applied
+
+- Upload cap: a shell that the probe block pushes over the lossless cap is re-encoded lossless with the block cleared
+  (no probe); lossy only if it still overflows (`encodeShellForUpload`).
+- GPU faults: a fault raised during the probe pass drops the probe; a bake denoise is failed only by faults raised after it
+  started, or by a lost device (`bakeDenoiseFault`). Probe faces have no raw fallback: a failed denoise means no probe.
+- Probe placement: clearance below 0.1 m retries without obstacles; still below 0.1 m from the walls gives no probe.
+- Probe-face denoise timeout 2 s + 8 s·(P/128)²; the first failure ends the probe.
+- Block encode and write run inside the probe guard; a failure puts the no-probe bytes back.
+- Path tracer anchor test (row flip, ray mapping); obstacle boxes skip excluded and invisible subtrees; the night shell must
+  be lossless only when its block is written; `isLosslessWebpBlob` accepts VP8X-wrapped VP8L.

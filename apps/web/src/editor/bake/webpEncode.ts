@@ -18,11 +18,28 @@ export async function isWebpBlob(blob: Blob): Promise<boolean> {
   return isWebpBytes(await blobHead(blob, 12));
 }
 
-/** True for a lossless (`VP8L`) WebP. */
+/**
+ * True for a lossless WebP: a simple `VP8L` file, or (S7-07b) an extended `VP8X` file whose image chunk is `VP8L` (the
+ * chunks before it, e.g. ICCP or EXIF, are skipped). A `VP8 ` (lossy) image chunk, an `ALPH` chunk (lossy alpha
+ * container) or a malformed file is not lossless.
+ */
 export async function isLosslessWebpBlob(blob: Blob): Promise<boolean> {
   if (blob.size < 16) return false;
   const head = await blobHead(blob, 16);
-  return isWebpBytes(head) && String.fromCharCode(head[12]!, head[13]!, head[14]!, head[15]!) === 'VP8L';
+  if (!isWebpBytes(head)) return false;
+  const first = String.fromCharCode(head[12]!, head[13]!, head[14]!, head[15]!);
+  if (first === 'VP8L') return true;
+  if (first !== 'VP8X') return false;
+  const bytes = await blobHead(blob, blob.size);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 12; at + 8 <= bytes.length; ) {
+    const fourcc = String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
+    if (fourcc === 'VP8L') return true;
+    if (fourcc === 'VP8 ' || fourcc === 'ALPH' || fourcc === 'ANIM') return false;
+    const size = view.getUint32(at + 4, true);
+    at += 8 + size + (size & 1);
+  }
+  return false;
 }
 
 /** Rejects one job after this long (counted from when the worker starts it): 2048² lossless takes seconds, not minutes. */

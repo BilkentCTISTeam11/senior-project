@@ -1,6 +1,6 @@
-import { Box3, Matrix4, type Object3D, type PerspectiveCamera, Vector3 } from 'three';
+import { Box3, Matrix4, type Mesh, type Object3D, type PerspectiveCamera, Vector3 } from 'three';
 import type { ProbeObstacleBox } from '@keyif/scene-engine';
-import { capturedIdOf, placedItemIdOf } from '../render/renderTags';
+import { capturedIdOf, placedItemIdOf, renderTagOf } from '../render/renderTags';
 import { displayExposed, NEUTRAL_WHITE_BALANCE, type EncodedLightmap, type WhiteBalanceGains } from './atlasRasterizer';
 import {
   DEFAULT_PROBE_ENCODING,
@@ -118,27 +118,56 @@ export function encodeProbeBlock(
 
 /**
  * §8 B4: copies the block into an encoded shell atlas at (x, y), AFTER `encodeLightmap` (so its 4 px dilation never
- * touches the block). Throws when the block does not lie inside the atlas.
+ * touches the block), and returns the bytes it replaced (writing them back the same way restores the no-probe atlas).
+ * Throws, writing nothing, when the block does not lie inside the atlas.
  */
-export function writeProbeBlock(atlas: EncodedLightmap, block: Uint8ClampedArray, x: number, y: number, face: number): void {
+export function writeProbeBlock(atlas: EncodedLightmap, block: Uint8ClampedArray, x: number, y: number, face: number): Uint8ClampedArray {
   const { width, height } = probeBlockSize(face);
   if (block.length !== width * height * 4) throw new RangeError('probe block size mismatch');
   if (!(x >= 0 && y >= 0 && x + width <= atlas.width && y + height <= atlas.height)) throw new RangeError('probe block outside the atlas');
+  const previous = new Uint8ClampedArray(block.length);
+  const rowBytes = width * 4;
   for (let row = 0; row < height; row++) {
-    atlas.srgbRgba.set(block.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * atlas.width + x) * 4);
+    const at = ((y + row) * atlas.width + x) * 4;
+    previous.set(atlas.srgbRgba.subarray(at, at + rowBytes), row * rowBytes);
+    atlas.srgbRgba.set(block.subarray(row * rowBytes, (row + 1) * rowBytes), at);
   }
+  return previous;
 }
 
 /**
  * §8 S4: the world bounds of every placed item (`placed-item-<id>`) and captured object (`captured-group-<id>`) under
- * `root`, one box per item (emitters and glass included: a pendant shade blocks the probe as much as a wardrobe).
+ * `root`, one box per item (emitters and glass included: a pendant shade blocks the probe as much as a wardrobe). Like
+ * `collectBakeReceivers`, it skips `renderTag === 'exclude'` subtrees and invisible objects (unless tagged `keep`), so
+ * editor helpers do not inflate the boxes. Each mesh adds its geometry bounds in world space.
  */
 export function probeObstacleBoxes(root: Object3D): ProbeObstacleBox[] {
   const boxes: ProbeObstacleBox[] = [];
   root.updateMatrixWorld(true);
+  const part = new Box3();
+  const skipped = (obj: Object3D) => {
+    const tag = renderTagOf(obj);
+    return tag === 'exclude' || (!obj.visible && tag !== 'keep');
+  };
+  const addMeshes = (obj: Object3D, box: Box3) => {
+    if (skipped(obj)) return;
+    const mesh = obj as Mesh & { isInstancedMesh?: boolean; boundingBox?: Box3 | null; computeBoundingBox?: () => void };
+    if (mesh.isMesh && mesh.geometry) {
+      if (mesh.isInstancedMesh && mesh.computeBoundingBox) {
+        mesh.computeBoundingBox();
+        if (mesh.boundingBox) box.union(part.copy(mesh.boundingBox).applyMatrix4(mesh.matrixWorld));
+      } else {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) box.union(part.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld));
+      }
+    }
+    for (const child of obj.children) addMeshes(child, box);
+  };
   const visit = (obj: Object3D) => {
+    if (skipped(obj)) return;
     if (placedItemIdOf(obj) !== undefined || capturedIdOf(obj) !== undefined) {
-      const box = new Box3().setFromObject(obj, true);
+      const box = new Box3();
+      addMeshes(obj, box);
       if (!box.isEmpty() && [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z].every(Number.isFinite)) {
         boxes.push({ min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] });
       }
