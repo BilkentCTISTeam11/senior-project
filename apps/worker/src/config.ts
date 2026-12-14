@@ -91,7 +91,7 @@ const schema = z.object({
   SCULPT_FORMA_IMAGE: z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,199}@sha256:[0-9a-f]{64}$/).optional(),
   /** Local mode: the docker CLI. */
   SCULPT_DOCKER_BIN: z.string().startsWith('/').default('/usr/bin/docker'),
-  /** Runner mode (part B2): the sidecar's socket and the secret it presents (32 to 256 characters). */
+  /** Runner mode (part B2): the sidecar's socket and the secret the worker presents to it first on every connection (32 to 256 characters). */
   SCULPT_SOCKET_PATH: z.string().startsWith('/').default('/run/keyif-sculpt/sculpt.sock'),
   SCULPT_RUNNER_TOKEN: z.string().optional(),
   /** OC-17: jobs at a time on the sculpt queue. Local mode runs one whatever this says (its sandbox takes one step at a time). */

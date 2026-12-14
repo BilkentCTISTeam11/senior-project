@@ -42,7 +42,8 @@ describe('the provider', () => {
   const log = { info: vi.fn(), error: vi.fn() };
   const settings: SculptSettings = { NODE_ENV: 'development', SCULPT_MODE: 'local', SCULPT_LOCAL_ALLOW: true, SCULPT_DOCKER_BIN: '/nonexistent/docker', SCULPT_PYTHON_IMAGE: `python@sha256:${'a'.repeat(64)}`,
     SCULPT_FORMA_IMAGE: `busybox@sha256:${'b'.repeat(64)}`, FORMA_BIN: '/nonexistent/forma', WORKER_TMP_DIR: '/nonexistent' };
-  it.each([['local in production', { NODE_ENV: 'production' }], ['local without its explicit yes', { SCULPT_LOCAL_ALLOW: false }], ['off', { SCULPT_MODE: 'off' as const }], ['runner (its adapter is part B2)', { SCULPT_MODE: 'runner' as const }],
+  it.each([['local in production', { NODE_ENV: 'production' }], ['local without its explicit yes', { SCULPT_LOCAL_ALLOW: false }], ['off', { SCULPT_MODE: 'off' as const }], ['runner without its socket and token', { SCULPT_MODE: 'runner' as const }], ['runner with a socket that is not there', { SCULPT_MODE: 'runner' as const, SCULPT_SOCKET_PATH: '/nonexistent/sculpt.sock', SCULPT_RUNNER_TOKEN: 'x'.repeat(32) }],
+    ['off in production', { SCULPT_MODE: 'off' as const, NODE_ENV: 'production' }],
     ['local without its binary', { FORMA_BIN: undefined }], ['local with a binary that is not there', {}]])('%s: every job is told the sandbox is unavailable, and nothing throws at boot', async (_what, change) => {
     const provider = sculptRunnerProvider({ ...settings, ...change }, log);
     await expect(provider()).rejects.toBeInstanceOf(SculptUnavailableError);

@@ -204,4 +204,23 @@ export default [
       ],
     },
   },
+  {
+    // OC-17 part B2: the one photo-model file that opens a socket, the Unix socket of the `sculpt` sidecar (no network on
+    // either side; the path must be absolute). Everything else of the rule above still holds for it.
+    files: ['src/photo-model/sculpt-runner-adapter.ts', 'src/photo-model/sculpt-runner-adapter.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [...IMPORTER_FORBIDDEN, '**/pipeline*', '**/convert*', '@aws-sdk/*', 'pg', 'pg/*'],
+              message: 'Photo-model tooling must not import environment, database, queue or storage clients.',
+            },
+            { group: NETWORK_MODULES.filter((name) => name !== 'node:net'), message: 'The sidecar adapter uses node:net for its Unix socket only.' },
+          ],
+        },
+      ],
+    },
+  },
 ];

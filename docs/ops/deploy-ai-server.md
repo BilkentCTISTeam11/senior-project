@@ -296,6 +296,24 @@ the asset queue `asset-pipeline` and its one slot with scan conversions). Nothin
          7. run `…/20261116120000_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds
             the enum, rewriting `assets_3d` under an exclusive lock: off-peak), then restart API and worker.
 
+**The sculpt sidecar (OC-17 part B2, from the release that carries it on)**: the DETAILED engine runs forma and the
+agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.Dockerfile`, `infra/docker/sculpt-runner.py`).
+
+0. Once, before the first deploy of that release: add `SCULPT_RUNNER_TOKEN=<value>` to `infra/.env.production`
+   (`openssl rand -hex 32`, not the Blender value). Without it `infra/deploy.sh`, `infra/catalog-import.sh` and every `c …`
+   command stop at once with `set SCULPT_RUNNER_TOKEN`.
+1. `infra/deploy.sh <ref>` builds `renoda/sculpt:<commit>` (Debian base by digest, its `python3`, and the vendored forma
+   0.4.6 from `infra/vendor/forma/`, checked by sha256; nothing of forma is downloaded).
+2. After the deploy: `c ps sculpt` up and not restarting; `c logs sculpt` shows `listening (forma 0.4.6, python 3.11.x)`;
+   `c logs worker` shows `sculpt boot check passed`. A restart loop with `could not clean up` or `the forma binary is not the
+   pinned one` stops DETAILED builds (`SCULPT_UNAVAILABLE`); FAST is not affected.
+3. The same rules as for `blender`: no healthcheck, no `init: true`, and never `docker exec` into `sculpt` while the worker is
+   up (an exec'd process carries the token). The integration check is `infra/docker/sculpt-it.sh` (local Docker only).
+4. Host hardening, recommended before DETAILED goes live: run Docker with `userns-remap` (or rootless), so that the
+   sidecar's root-at-start and uids 10003/10031 are unprivileged on the host as well; and keep uid 10031 unused by any
+   other container on the host (RLIMIT_NPROC counts per uid, host-wide). A seccomp profile tighter than Docker's default
+   (no `ptrace`, `unshare`, `keyctl`, `bpf`, `userfaultfd`, `io_uring_*`, `perf_event_open`) is a planned follow-up.
+
 **Blender on the server (OC-02, from this release on)**:
 
 0. Once, before the first deploy of this release: add `BLENDER_RUNNER_TOKEN=<value>` to `infra/.env.production`, with a

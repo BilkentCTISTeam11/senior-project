@@ -1717,3 +1717,65 @@ Each point was checked against the code at aa12ec269 before it was written down.
   external `uri` or more than one buffer are refused; labelled leftover containers are swept at prepare.
 - Accepted risk (pending owner confirmation): the test-stack worker has docker access (host-root equivalent). Only the
   owner's allow-listed test vendor may use DETAILED until B2's sidecar meets the security review's eight requirements.
+
+### Revision 3.2 notes (B2 implementation, 2026-12-14)
+
+What B2 built where §8 and §10 were open, or differs from them. Where they differ, this list is what the code does.
+
+- **Channel.** The sidecar listens on `/run/keyif-sculpt/sculpt.sock` in the tmpfs volume `sculpt-socket` (uid 10003, gid
+  10001 = the worker's group, 0750); the worker connects. Reasons: the review's "token checked before any input is read"
+  holds literally on the side that runs hostile code (the runner reads the `H` frame, at most 256 bytes, compares it in
+  constant time and reads nothing else before); only the runner's uid can bind in that directory, and the step uid cannot
+  even traverse it (no way to reach, replace or squat the socket); one connection carries one step and the runner accepts
+  one connection at a time (the next waits in the backlog), so "1 connection" needs no state; an aborted step is a closed
+  connection. Frames: `H` token → `V` `{protocol, forma: {version, sha256}, python}` (the sha as hashed for this
+  connection; the worker refuses anything but the pin) → `J` `{kind, wallMs[, view]}` + `S` input (≤ 256 KiB) → `R`
+  `{exit, killed, stdout, file, stderrTail}` + `O` stdout + `O` file. The worker types `R` field by field, requires the `O`
+  lengths to equal the header, no payload with `killed`, and hands on a file only as a GLB (magic, version, length) or a
+  768×768 PNG; any protocol fault is `SCULPT_UNAVAILABLE` (`apps/worker/src/photo-model/sculpt-runner-adapter.ts`).
+- **Three uids (deviation from "user 10003", review items 2 and 4).** A non-root container process gets no capability
+  (probed: `CapEff 0` with `--user 10003 --cap-add SETUID`), so it cannot start a child under another uid, and
+  no-new-privileges rules out a setuid helper. The container therefore starts as `user: '0:0'` with `cap_drop: ALL` plus
+  exactly `SETUID`, `SETGID`, `KILL`; before reading its token the runner becomes uid/gid 10003 keeping only those three
+  (PR_SET_KEEPCAPS + capset; checked against `/proc/self/status`) and makes itself non-dumpable. Every step and the sweep
+  run as uid/gid **10031** with no groups and no capability (they end at execve). 10031 rather than 10004: uids 10003 and
+  10004 are already used by other containers on the ai-server, and RLIMIT_NPROC counts per uid host-wide.
+- **Writable places.** Only `/work` (tmpfs 256 MiB, uid 10003, gid 10031, 0770, noexec/nosuid/nodev): the step's cwd and
+  forma's `--out`. No writable `/tmp`; `ipc: none` (no `/dev/shm`) instead of `ipc: private`.
+- **Limits.** As §8's table (a unit test compares the runner's table with `SCULPT_LIMITS`), plus NOFILE 32, CORE 0,
+  MEMLOCK 0, MSGQUEUE 0, NPROC 16 (python) / 32 (forma). RLIMIT_CPU is the table's value **+ 5 s** so that a single-threaded
+  loop always ends as `TIMEOUT` at the wall (no race between the two clocks); a process burning several cores still meets
+  the CPU limit first. `killed` is `RLIMIT` only for SIGKILL (memory cgroup), SIGXCPU and SIGXFSZ; another signal is exit
+  `128 + n` (as docker reports it in local mode). Python over its address space raises `MemoryError` and exits 1: a failed
+  build, not `RLIMIT` (B1's docker memory cgroup killed it instead).
+- **Security review fixes (B2 review, 2026-12-14).** The OOM score (1000) is written in the child before its uid change
+  (the child is made dumpable for that moment, as uid 10003, because the inherited non-dumpable flag makes `/proc/self`
+  root's); a failed write stops the step from starting (`SCULPT_UNAVAILABLE`), and a step test reads 1000 (the runner 0).
+  A step can set its score back to 0, level with the runner, not below. Every input frame (`H`, `J`, `S`) has one total
+  deadline (5 s for the hello, 15 s each for the others), not a per-recv timeout.
+- **Cleanup before the answer.** After a step: kill(-1) and reap until `/proc` shows only PID 1 (the output is read after
+  that), then the sweep (`sculpt-runner.py --sweep`, uid 10031: every entry of `/work`, POSIX queues, System V objects),
+  then the runner checks; anything left → exit 70 and Docker restarts the container. The answer is sent only after this, so
+  nothing of a step outlives its answer; a cancelled step is cleaned up before the next accept.
+- **Allow-list in production.** The provider answers `SCULPT_UNAVAILABLE` for anything but `runner` with
+  `NODE_ENV=production`; the compose file sets `SCULPT_MODE: runner` for the worker, and
+  `sculpt-compose.test.ts` pins the file (no `docker.sock`, no `SCULPT_MODE: local`, the sidecar's hardening). The adapter is
+  the only photo-model file allowed `node:net` (eslint), for the Unix socket only.
+- **Deploy prerequisite.** `SCULPT_RUNNER_TOKEN` is required by the prod compose file (like `BLENDER_RUNNER_TOKEN`): it
+  must be in `infra/.env.production` before the first deploy of B2 (`docs/ops/deploy-ai-server.md`).
+- **Not done (recommended, review item 8):** a seccomp profile tighter than Docker's default (it means carrying a full
+  copy of the default profile); userns-remap / rootless Docker on the host is recommended in the deploy doc.
+- **Licence (§10).** `infra/vendor/forma/`: the release tarball (1.5 MB), the v0.4.6 source tarball (5.86 MB, commit
+  `48d3a987…`; the largest file in the repository, about 7.4 MB together, committed with `-text`), `LICENSE` (from the source
+  tarball), `spec-0.4.6.txt` (header line + `forma spec`, checked against the binary at image build) and `SOURCE.md` with
+  every sha. If the owner prefers the archives out of git, the alternative is a private bucket object per file, with the
+  shas in `SOURCE.md` and the Dockerfile fetching and checking them; the image must still carry the source beside the binary.
+
+**AGENTS.md carve-out (draft, for the owner to confirm; not applied):** directly under the rule "No GPL/AGPL dependencies in
+the shipped app" (`AGENTS.md`, "Server and data rules"):
+
+> - Exception (owner, 2026-12-13): GPL programs may run server-side as separate, unmodified, sha-pinned processes in their
+>   own container — never linked, imported or shipped to users' devices or browsers — when recorded in
+>   `THIRD_PARTY_NOTICES.md` ("Server-side programs") with their corresponding source available: kept under `infra/vendor/`
+>   or named by its upstream tag. Covered today: Sculta `forma` 0.4.6 (OC-17 `sculpt` sidecar, GPL-3.0-or-later, source in
+>   `infra/vendor/forma/`) and Blender 5.2.2 (`blender` service, GPL-2.0-or-later, upstream tag v5.2.2).

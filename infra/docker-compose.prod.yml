@@ -251,15 +251,25 @@ services:
       BLENDER_RUNNER_TOKEN: ${BLENDER_RUNNER_TOKEN:?set BLENDER_RUNNER_TOKEN (openssl rand -hex 32)}
       BLENDER_SOCKET_PATH: /run/keyif-blender/blender.sock
       BLENDER_THREADS: '2'
+      # OC-17 part B2: the DETAILED engine's build steps (forma, the agent's Python) run ONLY in the `sculpt` sidecar, over
+      # its Unix socket. Production allows no other mode (the worker refuses `local` there; a unit test pins this file:
+      # apps/worker/src/photo-model/sculpt-compose.test.ts). No Docker socket and no docker CLI for the worker. The token
+      # comes from the same interpolation as the sidecar's.
+      SCULPT_MODE: runner
+      SCULPT_RUNNER_TOKEN: ${SCULPT_RUNNER_TOKEN:?set SCULPT_RUNNER_TOKEN (openssl rand -hex 32)}
+      SCULPT_SOCKET_PATH: /run/keyif-sculpt/sculpt.sock
       WORKER_TMP_DIR: /work
     command: ['node', '/app/worker/dist/main.js']
     volumes:
       - worker-tmp:/work
       - blender-socket:/run/keyif-blender
+      - sculpt-socket:/run/keyif-sculpt
     depends_on:
       migrate:
         condition: service_completed_successfully
       blender:
+        condition: service_started
+      sculpt:
         condition: service_started
     restart: unless-stopped
 
@@ -301,6 +311,60 @@ services:
     cpus: 2
     volumes:
       - blender-socket:/run/keyif-blender
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    restart: unless-stopped
+
+  sculpt:
+    # OC-17 part B2 (spec §8): runs the DETAILED engine's build steps for the worker: forma (Sculta 0.4.6, GPL, an unmodified
+    # binary baked into the image by sha256) on scripts shaped by vendor photos, and the agent's model-written Python. One step
+    # at a time over the Unix socket in `sculpt-socket`; nothing else reaches it. See infra/docker/sculpt-runner.py.
+    #
+    #  - No network, no env_file, no credentials, no Docker socket, a read-only root, no healthcheck (a `docker exec` would
+    #    carry the token; never exec into it while the worker is up). The runner is PID 1 and kills every other process after
+    #    each step, so do not add `init: true`.
+    #  - It starts as root ONLY to hand the steps a uid of their own: before it reads anything it becomes uid 10003 and keeps
+    #    exactly CAP_SETUID, CAP_SETGID (to start each step as uid 10031) and CAP_KILL (to kill a step's leftovers). Without a
+    #    capability a non-root process cannot start a child under another uid, and no-new-privileges rules out a setuid
+    #    helper. The steps run with no capability, under rlimits (address space, CPU, file size, files, processes, core 0).
+    #  - /work is the steps' only writable place (tmpfs, noexec; uid 10003, gid 10031, 0770; 1024 inodes, because empty files
+    #    cost no tmpfs size but kernel memory, and a flood of them would run the container out of memory). `ipc: none`: no
+    #    /dev/shm. A step's processes are the kernel's first choice when memory runs out (oom_score_adj 1000), not the runner.
+    #  - Host hardening that also helps here: userns-remap or rootless Docker (docs/ops/deploy-ai-server.md, OC-17 sidecar).
+    image: ghcr.io/${GITHUB_REPOSITORY:-ulasct0/keyif}/sculpt:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: docker/sculpt.Dockerfile
+    platform: linux/amd64
+    user: '0:0'
+    command: ['/usr/bin/python3', '-I', '-S', '-B', '/opt/keyif/sculpt-runner.py', '--socket', '/run/keyif-sculpt/sculpt.sock', '--work', '/work']
+    environment:
+      # The only variable this service gets: the secret the worker presents on every connection. No step ever sees it.
+      SCULPT_RUNNER_TOKEN: ${SCULPT_RUNNER_TOKEN:?set SCULPT_RUNNER_TOKEN (openssl rand -hex 32)}
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /work:size=256m,nr_inodes=1024,uid=10003,gid=10031,mode=0770,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+    ipc: none
+    pids_limit: 64
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 1
+    ulimits:
+      core: 0
+    volumes:
+      - sculpt-socket:/run/keyif-sculpt
     logging:
       driver: json-file
       options:
@@ -393,5 +457,12 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: size=1m,uid=10001,gid=10001,mode=0755,nodev,nosuid,noexec
+  # OC-17: the sculpt sidecar's socket. tmpfs owned by the sidecar's runner (uid 10003), group of the worker (gid 10001), 0750:
+  # the worker can connect, the uid the steps run under (10031) cannot even look into it, and only the runner can bind there.
+  sculpt-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=10003,gid=10001,mode=0750,nodev,nosuid,noexec
   caddy-data:
   caddy-config:

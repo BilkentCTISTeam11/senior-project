@@ -27,7 +27,7 @@ export OC02_IT_IMAGE="$image"
 scratch="$(mktemp -d)"
 # The production file interpolates these; none of the services that use them is started.
 # BLENDER_RUNNER_TOKEN: the fixed test value of blender-runner-it.compose.yml (never a real secret).
-printf 'DOMAIN=it.invalid\nPOSTGRES_PASSWORD=unused\nBLENDER_RUNNER_TOKEN=oc02-it-only-token-0123456789abcdefghijklmnopqrstuvwxyz\n' > "$scratch/env"
+printf 'DOMAIN=it.invalid\nPOSTGRES_PASSWORD=unused\nBLENDER_RUNNER_TOKEN=oc02-it-only-token-0123456789abcdefghijklmnopqrstuvwxyz\nSCULPT_RUNNER_TOKEN=unused-by-this-check-0123456789abcdefghij\n' > "$scratch/env"
 : > "$scratch/empty.env"
 export ENV_FILE="$scratch/empty.env" BACKUP_ENV_FILE="$scratch/empty.env" EVIDENCE_ENV_FILE="$scratch/empty.env"
 compose=(docker compose -p "$project" --project-directory infra -f infra/docker-compose.prod.yml

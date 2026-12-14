@@ -1,0 +1,14 @@
+# OC-17 part B2 integration check only (infra/docker/sculpt-it.sh), layered on infra/docker-compose.prod.yml so the `sculpt`
+# service keeps exactly its hardening there. Changes only: the locally built image, a fixed test token, a canary variable
+# the check looks for (and must not find) from inside a step, and the socket directory on the host (prepared by the script
+# as production's volume is: uid 10003, the checking user's group, 0750) so the check can connect from the host.
+services:
+  sculpt:
+    image: ${OC17_IT_IMAGE:-oc17-b2-sculpt:it}
+    pull_policy: never
+    environment:
+      # Fixed test values, never real secrets.
+      SCULPT_RUNNER_TOKEN: oc17-it-only-token-0123456789abcdefghijklmnopqrstuvwxyz
+      SCULPT_CHECK_CANARY: oc17-it-canary-5b1e0f-must-never-be-seen
+    volumes:
+      - ${OC17_IT_SOCKET_DIR:?set by sculpt-it.sh}:/run/keyif-sculpt

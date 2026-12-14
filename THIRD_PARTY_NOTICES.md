@@ -30,3 +30,24 @@ tower of SigLIP 2 base and compares them. The weights are not in the repository 
   (https://github.com/microsoft/onnxruntime). Its install script (which only fetches optional CUDA libraries) is disabled in `pnpm-workspace.yaml`.
 - Not covered here: whether catalogue product photos (ABO, vendor photos) may be used as embedding inputs is a separate per-source licence question
   (spec `docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md` section 6), answered with catalog-v2 before the vectors are written on live.
+
+## Server-side programs (GPL, separate processes)
+
+Command-line programs run by the worker or a sidecar container as separate processes; never linked into our code and never
+shipped to users' devices or browsers.
+
+- **Sculta / forma** (v0.4.6, release tarball `forma-linux-x86_64-musl.tar.gz` sha256
+  28716daf052b2cbb61773b75af420fb7f5ccf04e3617fb230baa583d2966fcd4, binary sha256
+  e6d845b1abe43d9f451cdbc8d310b336783b13895e4e7dd2a5cb284b6d88067b): wrong-nebula, **GNU General Public License v3.0 or later**
+  (https://github.com/wrong-nebula/sculta). Unmodified upstream binary pinned by sha256, run in the `sculpt` sidecar
+  (`infra/docker/sculpt.Dockerfile`, OC-17). The binary tarball, the source tarball of tag v0.4.6 (sha256
+  66a0a325c7e7391ad8e2dfd92cc96bfec973f6e72e68e56cc74ff317089afb79), the licence and the language text `spec-0.4.6.txt` are kept
+  in `infra/vendor/forma/` (`SOURCE.md` lists every sha); in the image the licence is at `/opt/forma/LICENSE`, beside the
+  binary and its source tarball.
+- **Blender** (5.2.2, linux-x64 tarball sha256 84098912789dc450e95697c4184fb8a90acbe5111c2ba4aede3fecb57806a168): Blender
+  Foundation, **GNU General Public License v2.0 or later** (https://www.blender.org/about/license/). Unmodified upstream build
+  downloaded and checked by sha256 in `infra/docker/blender.Dockerfile`; runs in its own container. Corresponding source: the
+  upstream v5.2.2 tag.
+- **Python** (Debian bookworm's `python3`, 3.11): Python Software Foundation License, in the `sculpt` sidecar only, to run the
+  sidecar's runner and the DETAILED engine's model-written Python as separate processes. The test stack's sandbox images
+  (`python:3.12-slim`, `busybox`, OC-17 local mode) are test tooling only and never shipped.

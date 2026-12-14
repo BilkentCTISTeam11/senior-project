@@ -3,3 +3,5 @@
 * text=auto eol=lf
 # Legal texts are hashed byte for byte (packages/legal); never normalise their line endings (must stay after the rule above).
 packages/legal/documents/** -text
+# Vendored upstream archives and texts are checked by sha256 byte for byte (infra/vendor/*/SOURCE.md).
+infra/vendor/** -text

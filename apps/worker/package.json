@@ -20,6 +20,7 @@
     "test:photo-model-jobs-db:reviewed": "vitest run --config vitest.photo-model-jobs-db.config.ts",
     "test:sculpt-local:reviewed": "vitest run --config vitest.sculpt-local.config.ts",
     "test:sculpt-db:reviewed": "vitest run --config vitest.sculpt-db.config.ts",
+    "test:sculpt-runner:reviewed": "vitest run --config vitest.sculpt-runner.config.ts",
     "build": "tsc -p tsconfig.json && node scripts/copy-repair-scripts.mjs",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
