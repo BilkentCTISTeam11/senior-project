@@ -276,7 +276,7 @@ function infoBlock(drawing: PlanDrawing, scale: 50 | 100, width: number): Laid {
   const step = 1000 / scale, n = scale === 50 ? 5 : 10, barH = 2;
   for (let i = 0; i < n; i++) {
     const r = polyD([[i * step, y], [(i + 1) * step, y], [(i + 1) * step, y + barH], [i * step, y + barH]], true);
-    if (i % 2 === 0) fills.push({ kind: 'path', d: r, fill: '#000', layer: S });
+    if (i % 2 === 0) fills.push({ kind: 'path', d: r, fill: '#000000', layer: S });
     strokes.push(stroke(r, MIN_STROKE, S));
   }
   y += barH + 1.2 + PLAN_SHEET.scaleLabelSize;

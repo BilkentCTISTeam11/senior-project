@@ -3,6 +3,9 @@
 ClickUp: [v1-4. PDF pafta](https://app.clickup.com/t/z8tj1j61x8), parent "İç mimar Pro paketi" (z8tj1j61x2). Branch
 `feat/pro-v1-4-pdf-sheet`, from `main` 35ef26eb (v1-3 merged).
 
+Status: implemented and independently reviewed (architect review of the spec, code review of the diff), **not reviewed by the team**.
+D1, D6, D7 and R1 await the owner's sign-off. The physical A3 print check is the owner's step.
+
 ## 1. Goal and acceptance (from ClickUp)
 
 The goal is a deliverable, scaled, vector PDF.
@@ -114,3 +117,25 @@ An independent architect sub-agent reviewed this spec against the code. Where th
 - D6: interior dimensions only.
 - D7: DXF dimensions are exploded lines plus text, not an editable DIMENSION entity.
 - R1: notes and legend are laid out in paper space on the PDF sheet.
+
+## 8. Implementation notes and known limits (2026-12-14)
+
+- **Layouts:** besides R1's (a) and (b), `planSheet` tries two more: (c) the legend in the band and the notes in a column right of the plan, and (d) the reverse. Without them a 12 × 9 m flat with a 15-row legend does not fit A3 at 1/50.
+- **Refusals:** a refusal names its cause. `part: 'plan'` means the plan is too big. `part: 'blocks'` means the plan fits but the legend and notes do not. The dialog's hint follows the current paper and scale: try 1/100, A3, both, or the DXF.
+- **Dimensions skipped:** an edge gets no dimension when its line would leave the room, or when its text plus ticks is longer than the edge. A 40 cm return at 1/100 is the typical case.
+- **Notes:** in sheet mode the notes are returned unwrapped and wrapped once by drawn width.
+- **Code review findings:** all four were fixed:
+  - dimension text wider than its edge at 1/100;
+  - a stale refusal message after the level or thickness changed;
+  - a hint that ignored the current choice;
+  - notes wrapped twice.
+- **Ruler proxy:** an A3 1/50 PDF rendered at 300 dpi measures as follows:
+  - page: 4961 × 3508 px (420 × 297 mm);
+  - scale-bar segment pitch: 473 px = 40.05 mm for 2 m (40 mm expected);
+  - a 12.00 m wall run: 240.45 mm (240 mm plus the 0.5 mm line width);
+  - Turkish text: read back by `pdftotext`.
+- **Known limits:**
+  - At 1/100 the room labels of small rooms crowd and can overlap.
+  - Wall-hugging furniture can cross dimension lines.
+  - Outer walls have no poché.
+  - A furnished sheet with a long legend can need A3.

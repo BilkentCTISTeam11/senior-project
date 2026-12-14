@@ -2,7 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RoomOpening, Vec2 } from '@keyif/scene-schema';
 import type { DollhouseInput, DollhouseSpace } from './homeDollhouse';
-import { dimensionGeometry, planTextBox } from './planAnnotation';
+import { dimensionGeometry, PLAN_DIM_TICK, planTextBox } from './planAnnotation';
+import { planTextWidth } from './planTextMetrics';
 import {
   homePlanDrawing,
   PLAN_LAYER,
@@ -96,6 +97,18 @@ describe('room dimensions (D6, R4, R5)', () => {
     const ds = dims(homePlanDrawing(oneRoom(poly), 'L0'));
     expect(ds.some((x) => Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]) < 300)).toBe(false);
     expect(ds.map((x) => x.text).sort()).toEqual(['280', '300', '380', '400']);
+  });
+
+  it('skips an edge whose text and ticks are longer than the edge itself (a 40 cm return at 1/100, kept at 1/50)', () => {
+    // 0.4 m × 0.4 m notch: at k=2 the text "40" is about 400 mm wide plus a 200 mm tick, more than the 400 mm edge.
+    const poly: Vec2[] = [[0, 0], [4, 0], [4, 2.6], [3.6, 2.6], [3.6, 3], [0, 3]];
+    const at = (k: 1 | 2) => dims(homePlanDrawing(oneRoom(poly), 'L0', { annotationScale: k })).map((x) => x.text).sort();
+    expect(at(1)).toContain('40');
+    expect(at(2)).not.toContain('40');
+    for (const x of dims(homePlanDrawing(oneRoom(poly), 'L0', { annotationScale: 2 }))) {
+      const L = Math.hypot(x.b[0] - x.a[0], x.b[1] - x.a[1]);
+      expect(planTextWidth(x.text, x.height) + PLAN_DIM_TICK * x.height).toBeLessThanOrEqual(L);
+    }
   });
 
   it('leaves an edge undimensioned when its dimension line would leave the room (a thin 10 cm arm)', () => {
@@ -234,7 +247,11 @@ describe('sheet mode (R1)', () => {
   });
 
   it('returns the notes, the legend rows and the level marks as data', () => {
-    expect(sheet.notes).toEqual(plain.notes);
+    // Sheet mode returns the paragraphs unwrapped (the sheet wraps them once, by width): the same words, fewer and longer lines.
+    const words = (lines: string[]) => lines.join(' ').split(/\s+/).filter(Boolean);
+    expect(words(sheet.notes)).toEqual(words(plain.notes));
+    expect(sheet.notes.length).toBeLessThan(plain.notes.length);
+    expect(Math.max(...sheet.notes.map((l) => l.length))).toBeGreaterThan(110);
     expect(sheet.furnitureLegend).toEqual(plain.furnitureLegend);
     expect(sheet.levelMarks).toEqual([{ kot: '±0,00', name: 'Zemin' }]);
     expect(plain.levelMarks).toEqual(sheet.levelMarks);

@@ -410,8 +410,15 @@ it('PDF: a level that does not fit the paper at the scale is refused with the si
   await setSelect(selectWith(element, 'A4'), 'A4');
   await click(button(element, 'homes.export.pdf'));
   await vi.waitFor(() => expect(element.textContent).toContain('homes.export.doesNotFit'));
+  expect(element.textContent).toContain('homes.export.fitTryBoth'); // A4 at 1/50: both a smaller scale and a larger paper are left
   expect(state.pdf).not.toHaveBeenCalled();
   expect(downloads).toHaveLength(0);
+  // Another level clears the message about the old one.
+  await setSelect(selectWith(element, 'all'), 'l2');
+  expect(element.textContent).not.toContain('homes.export.doesNotFit');
+  await setSelect(selectWith(element, 'all'), 'all');
+  await click(button(element, 'homes.export.pdf'));
+  await vi.waitFor(() => expect(element.textContent).toContain('homes.export.doesNotFit'));
   // A choice that changes the layout clears the message.
   await setSelect(selectWith(element, '100'), '100');
   expect(element.textContent).not.toContain('homes.export.doesNotFit');

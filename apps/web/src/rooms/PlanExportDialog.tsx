@@ -39,6 +39,10 @@ interface Props {
   projectName?: string;
 }
 
+/** What to try after a refusal, from the current choice: a smaller scale, a larger paper, both, or the DXF when neither is left. */
+const fitSuggestion = (paper: SheetPaper, scale: SheetScale): 'fitTryBoth' | 'fitTryA3' | 'fitTry100' | 'fitTryDxf' =>
+  paper === 'A4' ? (scale === 50 ? 'fitTryBoth' : 'fitTryA3') : scale === 50 ? 'fitTry100' : 'fitTryDxf';
+
 /** Longest value of a title-block field the dialog accepts (the sheet also clips it to its cell). */
 const TITLE_FIELD_MAX = 60;
 type TitleField = 'project' | 'client' | 'drawnBy' | 'revision';
@@ -182,7 +186,7 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
         <div className="mt-4 space-y-4">
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t('homes.export.levels')}</span>
-            <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={choice} onChange={(event) => setChoice(event.target.value)}>
+            <select className="h-12 w-full rounded-xl border border-ink-200 bg-white px-3" value={choice} onChange={(event) => { setChoice(event.target.value); setNotFit(null); }}>
               <option value="all">{t('homes.export.allLevels')}</option>
               {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
@@ -198,7 +202,7 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
             hint={t('homes.export.outerWallHint', { min: OUTER_WALL_MIN_M * 100, max: OUTER_WALL_MAX_M * 100 })}
             inputMode="decimal"
             value={thickness}
-            onChange={(event) => setThickness(event.target.value)}
+            onChange={(event) => { setThickness(event.target.value); setNotFit(null); }}
             error={error === 'thickness' ? t('homes.export.outerWallInvalid', { min: OUTER_WALL_MIN_M * 100, max: OUTER_WALL_MAX_M * 100 }) : undefined}
           />
           <label className="block text-sm">
@@ -256,7 +260,8 @@ export function PlanExportDialog({ home, zeroLevelId, onZeroLevelChange, onClose
               level: notFit.level,
               needW: Math.ceil(notFit.need.w), needH: Math.ceil(notFit.need.h),
               haveW: Math.floor(notFit.have.w), haveH: Math.floor(notFit.have.h),
-            })}
+            })}{' '}
+            {t(`homes.export.${fitSuggestion(paper, scale)}`)}
           </Alert>
         )}
         {warning && <Alert tone="warning" className="mt-3">{t('homes.export.saveFailed')}</Alert>}

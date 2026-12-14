@@ -19,6 +19,8 @@ import {
   planRoomNumbers,
   type PlanLevelInfo,
 } from './planCommon';
+import { PLAN_DIM_TICK } from './planAnnotation';
+import { planTextWidth } from './planTextMetrics';
 import { raisedOutline } from './raisedAreas';
 import { sharedWalls, type SharedWalls } from './sharedWalls';
 import type { PlanStair } from './homeStairs';
@@ -171,7 +173,10 @@ export interface PlanDrawing {
   layers: readonly PlanLayer[];
   blocks: PlanBlock[];
   entities: PlanEntity[];
-  /** The note lines as written on the drawing. */
+  /**
+   * The note lines as written on the drawing (wrapped at 110 characters). In sheet mode the drawing writes no notes: these are then the
+   * unwrapped paragraphs, which the sheet wraps once by drawn width.
+   */
   notes: string[];
   rooms: PlanDrawingRoom[];
   /** PRO-V1-3: the placed products drawn on this drawing (empty without `options.furniture`). */
@@ -557,7 +562,7 @@ export function homePlanDrawing(input: DollhouseInput, levelId: string | null, o
 
   return {
     units: 'mm', title, levelId, angle, origin: [minX, minZ], layers: furniture.length > 0 ? [...PLAN_LAYERS, ...PLAN_FURNITURE_LAYERS] : PLAN_LAYERS,
-    blocks: PLAN_BLOCKS.map((b) => ({ ...b })), entities, notes: noteLines, rooms, furniture, furnitureLegend, levelMarks, annotationScale: k, sheet, report,
+    blocks: PLAN_BLOCKS.map((b) => ({ ...b })), entities, notes: sheet ? notes : noteLines, rooms, furniture, furnitureLegend, levelMarks, annotationScale: k, sheet, report,
   };
 }
 
@@ -705,6 +710,10 @@ export function roomDimensions(polygon: readonly PlanPoint[], k: 1 | 2 = 1): Pla
     const angle = ((Math.atan2(q[1] - p[1], q[0] - p[0]) % Math.PI) + Math.PI) % Math.PI;
     const parallel = (a: number) => { const d = Math.abs(a - angle); return Math.min(d, Math.PI - d) <= PARALLEL; };
     if (kept.some((e) => e.text === text && parallel(e.angle))) continue;
+    // The text and a tick at each end must fit the edge, or the text spills past the ticks into the side walls (a 40 cm return at 1/100,
+    // where the text is twice as large as at 1/50 but the edge is not).
+    const height = PLAN_TEXT_HEIGHT * k;
+    if (planTextWidth(text, height) + PLAN_DIM_TICK * height > L) continue;
     const [a, b] = ccw ? [p, q] : [q, p];
     // A short jog of a narrow room (a stair hall's 33 cm return) can put the dimension line outside the room, over its neighbour:
     // such an edge is left undimensioned (the line's midpoint must lie inside the outline).
@@ -712,7 +721,7 @@ export function roomDimensions(polygon: readonly PlanPoint[], k: 1 | 2 = 1): Pla
     const off = PLAN_DIM_OFFSET * k;
     if (!insideRing([(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off], polygon)) continue;
     kept.push({ angle, text });
-    out.push({ kind: 'dimension', layer: PLAN_LAYER.dimension, a: [a[0], a[1]], b: [b[0], b[1]], offset: off, text, height: PLAN_TEXT_HEIGHT * k });
+    out.push({ kind: 'dimension', layer: PLAN_LAYER.dimension, a: [a[0], a[1]], b: [b[0], b[1]], offset: off, text, height });
   }
   return out;
 }

@@ -48,7 +48,7 @@ describe('planSheetToSvg', () => {
     const sheet = sheetOf();
     const svg = planSheetToSvg(sheet);
     expect(svg).toMatch(/<path d="[^"]*" fill="none" stroke="#000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"\/>/);
-    expect(svg).toMatch(/fill="#000" stroke="none"\/>/); // a filled scale-bar segment
+    expect(svg).toMatch(/fill="#000000" stroke="none"\/>/); // a filled scale-bar segment
     const area = sheet.items.find((i) => i.kind === 'text' && i.text.endsWith('m²'))!;
     expect(area.kind === 'text' && area.size).toBeCloseTo(2.5, 9);
     expect(svg).toContain(`font-size="${Math.round((2.5 / PLAN_FONT_CAP_RATIO) * 100) / 100}"`);
