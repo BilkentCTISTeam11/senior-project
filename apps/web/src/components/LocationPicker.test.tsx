@@ -65,6 +65,12 @@ it('shows denied feedback and retries geolocation on every manual request', asyn
   expect(getCurrentPosition).toHaveBeenCalledTimes(2);
 });
 
+it('header trigger shows a pointer cursor like the other header buttons', () => {
+  act(() => root.render(<LocationPicker />));
+  const trigger = host.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+  expect(trigger.className).toContain('cursor-pointer');
+});
+
 it('does not overwrite a manual city with a late geolocation result', async () => {
   let resolvePosition: PositionCallback = () => {};
   const getCurrentPosition = vi.fn((success: PositionCallback) => {
