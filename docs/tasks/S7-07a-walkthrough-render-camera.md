@@ -190,3 +190,17 @@ Verified by the reviewer:
     - Extend the `light-walkthrough.spec.ts` e2e with a v2 fixture carrying the new fields: `gl.toneMapping` is ACES in the
       walkthrough and is restored on exit.
 14. **Nits:** reuse `BAKE_LOG_DELTA` and `BAKE_BLACK_LEVEL` (`atlasRasterizer.ts`); decision 3d is added to S7-07.
+
+## 10. Owner decisions (2026-12-14) — these override §1–§9
+
+- **3a/3c: wherever a bake is applied, in every perspective 3D mode** (ORBIT, TOP_3D, DOLLHOUSE, ELEVATION, WALKTHROUGH), not
+  only the walkthrough. `TOP_DOWN` (the orthographic plan canvas) and unbaked scenes keep the legibility rig (`DISPLAY_GL`).
+  - The active condition is `lightmapApplied && v2 exposure available && cameraMode !== 'TOP_DOWN'`.
+  - Moving between perspective modes does not recompile. The hold-and-compile runs when a bake becomes applied (and in the
+    rare case of a camera-mode change into or out of the active state).
+  - The component is named `<BakedCamera />` (not `WalkthroughCamera`), in `three/BakedCamera.tsx`.
+  - The baked snapshot in Render copies the live canvas, so it now always uses the Render-like camera while a bake is applied.
+- **3d: white balance is baked into the lightmap** (§6, §9 item 12).
+- **Still open, defaults kept for now:**
+  - 3b: Render's automatic exposure is unchanged. The baked view keeps the bake's partial night adaptation.
+  - 3e: the headroom stays H = 8.
