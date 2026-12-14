@@ -84,22 +84,29 @@ Settings checked by hand at the same time:
 | `S3_BUCKET` | `renoda-demo`, the bucket documented as live |
 | `VITE_MAPTILER_KEY`, `MAPTILER_API_KEY` | Empty: the map falls back to OpenFreeMap and address search is off. Acceptable for the invite-only demo |
 | Postgres tools | The postgres and backup containers both run PostgreSQL 16.15 (`psql` and `pg_dump`), so backups match the server |
-| `STEP_UP` | `log`: step-up checks are only logged. **Set to `enforce` before a general launch** |
+| `STEP_UP` | `log`: step-up checks were only logged. Set to `enforce` with the evening deploy (see below) |
 
-**After the deploy of 14 December, evening:** the owner reports that the inventory again found no problems ("None
-found"). The output was not attached, so these rows are still open:
+**After the deploy of 14 December, evening** (inventory taken 2026-12-14 20:49 UTC on the ai-server by the owner,
+exit with "None found"):
 
-- [ ] Deployed commit (the api revision in the inventory): _to be filled in by the owner_
-- [ ] Migration count after the deploy (151 expected if `main` at `dc06827f` was deployed): _to be filled in_
+- Checkout and every built image on `dc06827f`, `main` at that time; no locally changed tracked files. The gap from
+  the reviewed commit is the four PRs in the table above.
+- Services: all 8 running; api, worker, web and blender restarted at 20:48 UTC; api and postgres healthy.
+- Migrations: 151 applied, 151 in the running api image; last `20261214150000_pro_v1_6_quote_requests`; none failed,
+  rolled back, pending or unknown.
+- `STEP_UP` is now `enforce`. The other settings above are unchanged.
 
 ### Target and owner — owner
 
 | Item | Value |
 | --- | --- |
-| Target commit for the invite-only demo | _to be chosen by the owner_ |
-| Release owner (decides what is deployed) | _to be named_ |
-| Allowed to roll back | _to be named_ |
+| Target commit for the invite-only demo | _To be decided by the owner._ Recommendation: the `main` commit once the P0 items of the launch review are closed |
+| Release owner (decides what is deployed) | Ulaş |
+| Allowed to roll back | Ulaş |
 | Rollback method | `infra/deploy.sh <previous tag or commit>`; the last three image builds are kept. Migrations only move forward: across a migration, roll back the schema with its script in `apps/api/prisma/rollbacks/` or restore the backup taken before the deploy ([deploy-ai-server.md](deploy-ai-server.md), Rollback). |
+
+Both roles sit with one person, so a release or rollback cannot happen while Ulaş is unavailable. Naming a second
+person who can roll back would remove that single point of failure.
 
 If the target is newer than the commit in the review, the gap table above is the re-test evidence; a row with no
 evidence (#240 here) needs it before the target is signed off.
