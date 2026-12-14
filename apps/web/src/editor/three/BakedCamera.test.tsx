@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { _roots, act, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { ACESFilmicToneMapping, BoxGeometry, Mesh, MeshStandardMaterial, NeutralToneMapping, OrthographicCamera, PerspectiveCamera, Texture } from 'three';
@@ -13,6 +14,8 @@ import { ACES_MATCH_EXPOSURE, fixtureGlowGain, liveCameraGl, resetLiveCamera, us
 import { DISPLAY_GL } from './displayRig';
 import { applyFixtureEmission, fixtureGlowBase, prepareFixturePart, type FixturePart } from './fixtureEmission';
 import { requestLampShadowRefresh } from './lampShadows';
+import { useLampGlowShown } from './lampGlowGate';
+import { createLedMaterial, LED_LOOK, setLedOn } from './ledLook';
 
 // S7-07a §7 / §9 items 1, 3, 6, 9, 13: the baked camera's switching, hold, stale compiles, day/night and the fixture glow,
 // in a real R3F tree with a stubbed renderer (no WebGL in jsdom).
@@ -99,7 +102,7 @@ function fixtureMesh(strength = 0.8): { mesh: Mesh; material: MeshStandardMateri
   const material = new MeshStandardMaterial({ color: '#ffffff', map: new Texture() });
   const mesh = new Mesh(new BoxGeometry(0.2, 0.2, 0.2), material);
   const parts = [prepareFixturePart(mesh, material, { isGlow: false, modelHasGlow: false })];
-  applyFixtureEmission(parts, { on: true, color: '#ffffff', strength, brightness: 1 });
+  applyFixtureEmission(parts, { on: true, color: '#ffffff', strength, brightness: 1 }, true);
   return { mesh, material, parts };
 }
 
@@ -302,7 +305,7 @@ describe('BakedCamera (S7-07a)', () => {
     const gain = Math.min(4, 1 / dayE);
     expect(lamp.material.emissiveIntensity).toBeCloseTo(0.8 * gain, 12);
     // A toggle under the baked camera keeps the gain on the new base.
-    applyFixtureEmission(lamp.parts, { on: true, color: '#ffffff', strength: 0.5, brightness: 1 });
+    applyFixtureEmission(lamp.parts, { on: true, color: '#ffffff', strength: 0.5, brightness: 1 }, true);
     expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * gain, 12);
     expect(fixtureGlowBase(lamp.material)).toBe(0.5);
     // Night: the gain follows the exposure, from the base (not from the scaled value).
@@ -398,5 +401,72 @@ describe('BakedCamera (S7-07a)', () => {
     // The late compile of the unmounted instance is ignored.
     await resolveCompile(0);
     expect(useLiveCameraStore.getState().hold).toBe(false);
+  });
+});
+
+describe('S7-07d: the baked camera and the lamp-glow gate', () => {
+  /** A lit lamp wired like `Model`: its glow follows the gate (`useLampGlowShown`), not a direct `shown = true`. */
+  function GatedLamp({ parts, strength }: { parts: FixturePart[]; strength: number }) {
+    const shown = useLampGlowShown();
+    useLayoutEffect(() => applyFixtureEmission(parts, { on: true, color: '#ffffff', strength, brightness: 1 }, shown), [parts, strength, shown]);
+    return null;
+  }
+  /** A hidden-LED strip wired like `StorageItemMesh`. */
+  function GatedStrip({ material }: { material: MeshStandardMaterial }) {
+    const shown = useLampGlowShown();
+    useLayoutEffect(() => setLedOn(material, true, shown), [material, shown]);
+    return null;
+  }
+  let gated: ReturnType<typeof fixtureMesh>;
+  let strip: { mesh: Mesh; material: MeshStandardMaterial };
+  const renderGated = async () => {
+    gated = fixtureMesh(0.6);
+    const material = createLedMaterial();
+    strip = { mesh: new Mesh(new BoxGeometry(0.5, 0.01, 0.02), material), material };
+    await act(async () =>
+      root!.render(
+        <>
+          <primitive object={gated.mesh} />
+          <primitive object={strip.mesh} />
+          <GatedLamp parts={gated.parts} strength={0.6} />
+          <GatedStrip material={strip.material} />
+          <BakedCamera />
+        </>,
+      ),
+    );
+  };
+
+  it('no bake: the gated lamp and strip show nothing; applied: the gain scales the lamp only, never the strip; leaving restores gain 1 and closes the gate', async () => {
+    await renderGated();
+    expect(gated.material.emissiveIntensity).toBe(0);
+    expect(strip.material.emissiveIntensity).toBe(0);
+    expect(fixtureGlowBase(gated.material)).toBe(0.6);
+    await applyBake();
+    await resolveCompile(0);
+    const gain = Math.min(4, 1 / dayE);
+    expect(gated.material.emissiveIntensity).toBeCloseTo(0.6 * gain, 12);
+    expect(strip.material.emissiveIntensity).toBe(LED_LOOK.intensity);
+    await act(async () => useBakeStore.setState({ activeBake: null, lightmapApplied: false }));
+    expect(gated.material.emissiveIntensity).toBe(0);
+    expect(strip.material.emissiveIntensity).toBe(0);
+    // The gain was restored on exit: re-opening the gate alone (no baked camera, e.g. TOP_DOWN) shows the base.
+    await act(async () => setOrtho(true));
+    await applyBake();
+    expect(gated.material.emissiveIntensity).toBeCloseTo(0.6, 12);
+  });
+
+  it('TOP_DOWN with an applied v2 or v1 bake: the lamp glows at its base (gain 1)', async () => {
+    await renderGated();
+    await act(async () => setOrtho(true));
+    await applyBake(v2Manifest());
+    expect(gated.material.emissiveIntensity).toBeCloseTo(0.6, 12);
+    expect(renderer.gl.compileAsync).not.toHaveBeenCalled();
+    await act(async () => useBakeStore.setState({ activeBake: null, lightmapApplied: false }));
+    expect(gated.material.emissiveIntensity).toBe(0);
+    await applyBake(v1Manifest);
+    expect(gated.material.emissiveIntensity).toBeCloseTo(0.6, 12);
+    // A v1 bake in perspective: the baked camera stays off, the gate is open, gain 1.
+    await act(async () => setOrtho(false));
+    expect(gated.material.emissiveIntensity).toBeCloseTo(0.6, 12);
   });
 });

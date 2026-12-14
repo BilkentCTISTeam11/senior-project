@@ -18,6 +18,7 @@ import {
 } from 'three';
 import type { ExteriorMode } from '@keyif/scene-engine';
 import type { LightingPreset } from '@keyif/scene-schema';
+import { writeLampGlow } from './fixtureEmission';
 
 /** The LED strip look: a warm white diffuser that glows (09r-6, unchanged: storage strips look exactly as before). */
 export const LED_LOOK = { color: '#fff6e6', emissive: '#ffe0b0', intensity: 2.2, roughness: 0.35 } as const;
@@ -29,9 +30,13 @@ export function createLedMaterial(name = 'storage-led'): MeshStandardMaterial {
   return material;
 }
 
-/** The "Gizli LED" switch on one strip material: off = no glow (a plain diffuser), on = `LED_LOOK.intensity`. A uniform only, no recompile. */
-export function setLedOn(material: MeshStandardMaterial, on: boolean): void {
-  material.emissiveIntensity = on ? LED_LOOK.intensity : 0;
+/**
+ * The "Gizli LED" switch on one strip material: off = no glow (a plain diffuser), on = `LED_LOOK.intensity`. A uniform only, no recompile.
+ * S7-07d: the glow shows only while a bake is applied (`shown`, `useLampGlowShown`); the switch's intensity is recorded in the lamp-glow
+ * registry whatever the gate (`fixtureGlowBase`), so the bake and Render still see an on strip as an emitter. Never gainable.
+ */
+export function setLedOn(material: MeshStandardMaterial, on: boolean, shown = true): void {
+  writeLampGlow(material, on ? LED_LOOK.intensity : 0, shown, { gainable: false });
 }
 
 /** `lighting.builtInLedOn`: absent = on. */

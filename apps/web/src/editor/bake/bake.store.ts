@@ -109,6 +109,12 @@ export interface BakeState {
   activeBake: DesignBakeRecord | null;
   /** S7-05: true ONLY while `BakeLightmapLayer` has loaded & bound baked lightmaps to the live scene. */
   lightmapApplied: boolean;
+  /**
+   * S7-07d (review should-fix 2): a committed edit changed the signature input and its (async) signature has not resolved yet. Closes
+   * the lamp-glow gate synchronously, so a lamp switched on in a baked room never glows for the frames before the bake goes stale.
+   * Cleared when the signature resolves and the applied bake still matches, or when the lightmap is removed.
+   */
+  signaturePending: boolean;
   /** S7-05: local Day/Night viewing override (used by readOnly walkthrough viewers without mutating scene). */
   viewMode: 'day' | 'night' | null;
   limits: { maxResolution: number; maxPerDesign: number };
@@ -118,6 +124,10 @@ export interface BakeState {
   fail: (message: string) => void;
   cancel: () => void;
   setCurrentSignature: (signature: string | null) => void;
+  /** S7-07d: a committed edit changed the signature input (sets `signaturePending`). */
+  holdSignature: () => void;
+  /** S7-07d: the signature computation failed: release the hold (the bake state stays as it was). */
+  releaseSignature: () => void;
   setLightmapApplied: (applied: boolean) => void;
   setViewMode: (mode: 'day' | 'night' | null) => void;
   hydrate: (bakes: DesignBakeRecord[], limits: { maxResolution: number; maxPerDesign: number }) => void;
@@ -137,6 +147,7 @@ export const useBakeStore = create<BakeState>((set, get) => ({
   currentSignature: null,
   activeBake: null,
   lightmapApplied: false,
+  signaturePending: false,
   viewMode: null,
   limits: { maxResolution: 1024, maxPerDesign: 2 },
 
@@ -198,10 +209,21 @@ export const useBakeStore = create<BakeState>((set, get) => ({
   setCurrentSignature(signature) {
     const state = get();
     const activeBake = resolveActiveBake(signature, state.bakes, state.localCache);
-    set({ currentSignature: signature, activeBake });
+    // S7-07d: the hold stays only while an applied lightmap is about to go (its bake no longer matches); `setLightmapApplied(false)`
+    // releases it once `BakeLightmapLayer` has removed it. A bake that still matches reopens the gate now.
+    const signaturePending = state.lightmapApplied && activeBake !== state.activeBake;
+    set({ currentSignature: signature, activeBake, signaturePending });
+  },
+  holdSignature() {
+    if (!get().signaturePending) set({ signaturePending: true });
+  },
+  releaseSignature() {
+    if (get().signaturePending) set({ signaturePending: false });
   },
   setLightmapApplied(applied) {
-    if (get().lightmapApplied !== applied) set({ lightmapApplied: applied });
+    const state = get();
+    const signaturePending = applied ? state.signaturePending : false;
+    if (state.lightmapApplied !== applied || state.signaturePending !== signaturePending) set({ lightmapApplied: applied, signaturePending });
   },
   setViewMode(mode) {
     if (get().viewMode !== mode) set({ viewMode: mode });
@@ -234,6 +256,7 @@ export const useBakeStore = create<BakeState>((set, get) => ({
       currentSignature: null,
       activeBake: null,
       lightmapApplied: false,
+      signaturePending: false,
       viewMode: null,
     });
   },

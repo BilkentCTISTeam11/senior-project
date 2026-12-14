@@ -1,4 +1,4 @@
-import { renderExclude, renderKeep, renderTag } from '../render/renderTags';
+import { GATED_GLOW_TAG, renderExclude, renderKeep, renderTag } from '../render/renderTags';
 import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
@@ -55,6 +55,7 @@ import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
+import { useLampGlowShown } from './lampGlowGate';
 import { filterRecessRaycast } from './recessMaterials';
 import { useRecessMasks } from './useRecessMasks';
 import { setRecessRenderRefused } from './recessRenderIssues';
@@ -199,6 +200,8 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     [modelHasGlow, fixtureType, props.product],
   );
   const brightness = emission.on ? (props.glowBrightness ?? 1) : 0;
+  // S7-07d: the disc of an on lamp draws only while a bake is applied (lighting is shown only in the bake).
+  const glowShown = useLampGlowShown();
   // CV2-21b: a curtain on a layered rail draws in layer order with its folds compressed; any other item has no plan.
   const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(props.item.id) ?? null);
   // CV3-01b: a configured module has no model url (it is built from its carcass parts).
@@ -226,15 +229,15 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <ConfiguredItemMesh
           item={props.item}
           cutouts={cutouts}
-          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+          fallback={<Proxy product={props.product} tone="placeholder" cutouts={cutouts} />}
         />
       ) : url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
           key={props.product.id}
-          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+          fallback={<Proxy product={props.product} tone="placeholder" cutouts={cutouts} />}
         >
           <Suspense
-            fallback={<Proxy product={props.product} tone="loading" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+            fallback={<Proxy product={props.product} tone="loading" cutouts={cutouts} />}
           >
             <Model
               url={shownUrl}
@@ -250,9 +253,9 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           </Suspense>
         </ModelErrorBoundary>
       ) : (
-        <Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
+        <Proxy product={props.product} tone="placeholder" cutouts={cutouts} />
       )}
-      {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
+      {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} shown={glowShown} />}
       {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
         <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
@@ -766,11 +769,14 @@ function displayDegrees(radians: number): string {
  * opaque objects (`renderOrder` 1), in front of its own fixture's base (4 mm below it). Unchanged strength: unlit and not tone mapped, a
  * full-brightness disc is already near white over the display base.
  */
-const ON_DISC_TAG = Object.freeze({});
+const ON_DISC_TAG = GATED_GLOW_TAG;
 const OFF_DISC_TAG = renderExclude('glow-halo').userData;
-function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; color: string; brightness: number }) {
+function FixtureDisc({ shape, color, brightness, shown }: { shape: FixtureProxyShape; color: string; brightness: number; shown: boolean }) {
   const tinted = useMemo(() => new Color(color).multiplyScalar(brightness), [color, brightness]);
-  const drawn = brightness > 0;
+  // S7-07d: the render tag follows on/off (Render and the bake keep the flush emitter, and the disc keeps its place in the item-mesh
+  // index), the colour write follows on/off AND the bake gate: before a bake an on disc is in the scene but draws nothing (`gatedGlow`).
+  const on = brightness > 0;
+  const drawn = on && shown;
   return (
     <mesh
       name="fixture-disc"
@@ -780,7 +786,7 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
       castShadow={false}
       receiveShadow={false}
       renderOrder={1}
-      userData={drawn ? ON_DISC_TAG : OFF_DISC_TAG}
+      userData={on ? ON_DISC_TAG : OFF_DISC_TAG}
     >
       {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
       <meshBasicMaterial color={tinted} toneMapped={false} colorWrite={drawn} depthWrite={false} />
@@ -928,7 +934,7 @@ export function Model({
         );
         if (glass) glassMeshes.push(o);
         const shadowless = glass || !castShadows;
-        // A fixture's castShadow is then driven by the layout effect below (CV2-14b), so a toggle never re-clones the model.
+        // S7-07d D4: set once here; a lamp switch or the bake gate never changes it (a lamp casts like any model, on or off).
         mesh.castShadow = !shadowless;
         mesh.receiveShadow = true;
         // A mesh literally named "Glow" (SPOT/LED_STRIP GLBs generated for task 11) is this
@@ -1016,14 +1022,15 @@ export function Model({
     };
   }, [model, variantValue]);
 
-  // An `on` fixture casts no shadow and its glow follows on/off and the light colour (CV2-14b); neither re-clones or recompiles.
+  // A fixture's glow follows on/off and the light colour (CV2-14b) and shows only while a bake is applied (S7-07d gate); none of it
+  // re-clones or recompiles, and shadows are not touched (a lamp casts like any model, on or off).
   // Declared after the tint effect so a fresh clone's emissive colour is built from its final tint.
+  const glowShown = useLampGlowShown();
   useLayoutEffect(() => {
     emissionRef.current = emission;
     if (model.parts.length === 0) return;
-    const { shadowChanged } = applyFixtureEmission(model.parts, emission);
-    if (shadowChanged) requestLampShadowRefresh();
-  }, [model, emission]);
+    applyFixtureEmission(model.parts, emission, glowShown);
+  }, [model, emission, glowShown]);
 
   // CV2-21d: the layer's open fraction eases the panels (or the whole pair, fallback C) toward their stack sides.
   const panelApply = useCallback((fraction: number) => model.panelRig?.set(fraction), [model]);
@@ -1080,12 +1087,10 @@ function SlideMover({ rig, open }: { rig: SlideRig; open: boolean }) {
 function Proxy({
   product,
   tone,
-  emits = false,
   cutouts,
 }: {
   product: EditorProduct;
   tone: 'loading' | 'placeholder';
-  emits?: boolean;
   cutouts: readonly RecessCutout[];
 }) {
   const size = geometricSize(product);
@@ -1106,8 +1111,8 @@ function Proxy({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id, product.thumbnailUrl, tone]);
 
-  if (!texture) return <SimpleProxyBox size={size} tone={tone} emits={emits} cutouts={cutouts} />;
-  return <PhotoProxyBox size={size} texture={texture} emits={emits} cutouts={cutouts} />;
+  if (!texture) return <SimpleProxyBox size={size} tone={tone} cutouts={cutouts} />;
+  return <PhotoProxyBox size={size} texture={texture} cutouts={cutouts} />;
 }
 
 type ProxySize = ReturnType<typeof geometricSize>;
@@ -1115,12 +1120,10 @@ type ProxySize = ReturnType<typeof geometricSize>;
 function SimpleProxyBox({
   size,
   tone,
-  emits,
   cutouts,
 }: {
   size: ProxySize;
   tone: 'loading' | 'placeholder';
-  emits: boolean;
   cutouts: readonly RecessCutout[];
 }) {
   const [mesh, setMesh] = useState<Mesh | null>(null);
@@ -1136,7 +1139,7 @@ function SimpleProxyBox({
     [tone],
   );
   return (
-    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow={!emits}>
+    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshStandardMaterial
         color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -1151,12 +1154,10 @@ function SimpleProxyBox({
 function PhotoProxyBox({
   size,
   texture,
-  emits,
   cutouts,
 }: {
   size: ProxySize;
   texture: Texture;
-  emits: boolean;
   cutouts: readonly RecessCutout[];
 }) {
   const [mesh, setMesh] = useState<Mesh | null>(null);
@@ -1179,7 +1180,7 @@ function PhotoProxyBox({
   }, [texture]);
   useEffect(() => () => faces.forEach((m) => m.dispose()), [faces]);
   return (
-    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emits} material={faces}>
+    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow material={faces}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
     </mesh>
   );

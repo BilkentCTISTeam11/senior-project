@@ -17,6 +17,7 @@ import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { renderExclude } from '../render/renderTags';
 import { runFade } from '../runs';
+import { useLampGlowShown } from './lampGlowGate';
 import { HALO_CAMERA_OFFSET, haloGradient, haloOpacity, haloSources } from './fixtureHalo';
 import { inspectedItemAlpha, itemFadeAlpha, shellFade } from './shellFade';
 
@@ -30,6 +31,7 @@ const SCALE = new Vector3();
 const COLOR = new Color();
 const CAMERA_AT = new Vector3();
 const CAMERA_TURN = new Quaternion();
+const NO_SOURCES: readonly never[] = [];
 /** Below this an item is hidden by its fade (`applyItemFade`); its halo goes with it. */
 const HIDDEN_BELOW = 0.02;
 
@@ -39,7 +41,7 @@ const HIDDEN_BELOW = 0.02;
  * never take a ray, never cast or receive a shadow, write no depth and skip tone mapping. `material.userData.base` holds the day/night
  * strength; the per-fixture item / wall / ceiling fade (`itemFadeAlpha`, as its item applies it) and the dimmer scale the instance colour,
  * which for an additive quad is the same as scaling its opacity. Tagged `glow-halo`: the Render view drops it (it has its own lights), the
- * presentation mode keeps it (content).
+ * presentation mode keeps it (content). S7-07d: drawn only while a bake is applied (`useLampGlowShown`); before that the count is 0.
  */
 export function FixtureHalos({
   room,
@@ -50,7 +52,9 @@ export function FixtureHalos({
   scene: SceneDocument;
   products: Record<string, EditorProduct>;
 }) {
+  // The sources and the capacity follow the scene only, never the S7-07d gate: opening it (a bake applied) never remounts the mesh.
   const sources = useMemo(() => haloSources(room, scene, products), [room, scene, products]);
+  const glowShown = useLampGlowShown();
   const mode = resolveExterior(scene.lighting).mode;
   const opacity = haloOpacity(mode);
   const capacity = Math.max(HALO_CAPACITY_STEP, Math.ceil(sources.length / HALO_CAPACITY_STEP) * HALO_CAPACITY_STEP);
@@ -98,7 +102,8 @@ export function FixtureHalos({
     camera.getWorldPosition(CAMERA_AT);
     camera.getWorldQuaternion(CAMERA_TURN);
     let count = 0;
-    for (const source of sources) {
+    // S7-07d: lighting is shown only in the bake: before one is applied every halo is off (count 0, the mesh stays mounted).
+    for (const source of glowShown ? sources : NO_SOURCES) {
       // The item's own alpha (PlacedItemMesh): wall / ceiling / run-wall fade, inspect, the selected item (or its run root) at least half
       // visible. Curtain ghosting does not apply (a lamp is never a curtain).
       const base = inspectedItemAlpha(source.itemId, itemFadeAlpha(source.fade, shellFade, run.walls.get(source.itemId)));

@@ -49,7 +49,7 @@ import { boxOfPoints, worldCornerPoints } from './renderBounds';
 import { curtainReach, DEFAULT_RENDER_BEAM_DEG, MAX_CURTAIN_PUSH_M, orientRect } from './renderLightRig';
 import { GLOW_NITS, SHADE_MIN_ROUGHNESS, SHADE_TRANSMISSION } from './renderMaterials';
 import { renderSceneLint } from './renderSceneLint';
-import { renderExclude, renderKeep } from './renderTags';
+import { GATED_GLOW_TAG, renderExclude, renderKeep } from './renderTags';
 import { LED_LOOK, createLedMaterial, createLedWashMaterial, setLedOn } from '../three/ledLook';
 import { wallTreatmentGeometry } from '../three/wallTreatmentMeshes';
 
@@ -793,13 +793,68 @@ describe('S7-07a §9 item 6: the baked camera\'s fixture glow gain stays out of 
     body.name = 'Body';
     live.add(body);
     const parts = [prepareFixturePart(body, body.material, { isGlow: false, modelHasGlow: false })];
-    applyFixtureEmission(parts, { on: true, color: '#ffffff', strength: 0.8, brightness: 1 });
+    applyFixtureEmission(parts, { on: true, color: '#ffffff', strength: 0.8, brightness: 1 }, true);
     setFixtureGlowGain(body.material, 2.5);
     expect(body.material.emissiveIntensity).toBeCloseTo(2, 12);
     const out = build(live);
     expect(material(named(out.scene, 'Body')).emissiveIntensity).toBeCloseTo(0.8, 12);
     // live material keeps its gain
     expect(body.material.emissiveIntensity).toBeCloseTo(2, 12);
+  });
+});
+
+describe('S7-07d: the lamp-glow gate stays out of the render and the bake', () => {
+  const discOf = (tag: Record<string, unknown>) => {
+    const disc = new Mesh(new PlaneGeometry(0.1, 0.1), new MeshBasicMaterial({ color: '#ffd9a0', colorWrite: false, depthWrite: false }));
+    disc.name = 'fixture-disc';
+    disc.userData = tag;
+    return disc;
+  };
+  it('an on flush disc before a bake (colour write closed, gatedGlow) is kept and becomes the capped glow; an off disc is dropped', () => {
+    const live = new Scene();
+    const on = new Group();
+    on.name = 'placed-item-s1';
+    on.add(discOf(GATED_GLOW_TAG as Record<string, unknown>));
+    const off = new Group();
+    off.name = 'placed-item-s2';
+    off.add(discOf(renderExclude('glow-halo').userData as Record<string, unknown>));
+    live.add(on, off);
+    const out = build(live, lit([spot(), spot({ id: 's2' })]));
+    const disc = material(named(out.scene.getObjectByName('placed-item-s1')!, 'fixture-disc'));
+    expect(disc.emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(disc.colorWrite).toBe(true);
+    expect(out.scene.getObjectByName('placed-item-s2')!.getObjectByName('fixture-disc')).toBeUndefined();
+    expect(out.report.glowSurfaces).toBe(1);
+    expect(renderSceneLint(out.scene, { stage: 'render' })).toEqual([]);
+  });
+
+  it('an on map-glow body with the gate closed (intensity 0 live) is handed over at its base; in bake mode it is not flattened and keeps its map', () => {
+    const live = new Scene();
+    const map = new DataTexture(new Uint8Array([255, 200, 150, 255]), 1, 1);
+    const body = new Mesh(new BoxGeometry(0.2, 0.2, 0.2), new MeshStandardMaterial({ color: '#ffffff', map }));
+    body.name = 'Body';
+    live.add(body);
+    applyFixtureEmission([prepareFixturePart(body, body.material, { isGlow: false, modelHasGlow: false })], { on: true, color: '#ffffff', strength: 0.8, brightness: 1 }, false);
+    expect(body.material.emissiveIntensity).toBe(0);
+    const render = material(named(build(live).scene, 'Body'));
+    expect(render.emissiveIntensity).toBeCloseTo(0.8, 12);
+    const baked = material(named(build(live, NO_LIGHTING, { bakeMode: true }).scene, 'Body'));
+    expect(baked.emissiveIntensity).toBeCloseTo(0.8, 12);
+    expect(baked.map).toBe(map);
+    expect(baked.emissiveMap).toBe(map);
+    // live material untouched by the hand-over
+    expect(body.material.emissiveIntensity).toBe(0);
+  });
+
+  it('a hidden-LED storage strip with the gate closed is handed over at the switch intensity', () => {
+    const live = new Scene();
+    const led = createLedMaterial();
+    setLedOn(led, true, false);
+    expect(led.emissiveIntensity).toBe(0);
+    const strip = new Mesh(new BoxGeometry(0.5, 0.01, 0.02), led);
+    strip.name = 'storage-led-strip';
+    live.add(strip);
+    expect(material(named(build(live).scene, 'storage-led-strip')).emissiveIntensity).toBe(LED_LOOK.intensity);
   });
 });
 

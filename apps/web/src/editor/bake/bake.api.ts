@@ -181,7 +181,11 @@ export async function computeSceneBakeSignature(
   room: Partial<RoomDocument>,
   scene: Partial<SceneDocument>,
 ): Promise<string> {
-  const payload = canonicalBakePayload(room, scene);
+  return bakeSignatureOfPayload(canonicalBakePayload(room, scene));
+}
+
+/** The 64-char SHA-256 `sceneSignature` of a `canonicalBakePayload` string (S7-07d: the payload is compared synchronously first). */
+export async function bakeSignatureOfPayload(payload: string): Promise<string> {
   const bytes = new TextEncoder().encode(payload);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest))

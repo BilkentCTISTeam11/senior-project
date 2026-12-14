@@ -4,8 +4,10 @@ import { act } from '@react-three/fiber';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Color, type Material, type Mesh, type Object3D } from 'three';
 import { LIVE_ROOM, mountLiveScene, type LiveScene } from '../render/liveScene.testkit';
+import { useBakeStore } from '../bake/bake.store';
+import { fixtureGlowBase } from './fixtureEmission';
 import { resetLiveCamera, useLiveCameraStore } from './liveCamera';
-import { LED_WASH_COLOUR, LED_WASH_OPACITY } from './ledLook';
+import { LED_LOOK, LED_WASH_COLOUR, LED_WASH_OPACITY } from './ledLook';
 
 /**
  * S7-07c (D13): a treated wall zone with a lit LED strip mounted in the real RoomShell. Its additive wash ignores the exposure, so under the
@@ -17,6 +19,7 @@ afterEach(async () => {
   await live?.unmount();
   live = undefined;
   resetLiveCamera(null);
+  useBakeStore.getState().reset();
 });
 
 const ROOM = { ...LIVE_ROOM, walls: [{ id: 'w0' }, { id: 'w1' }, { id: 'w2' }, { id: 'w3' }] };
@@ -36,8 +39,38 @@ const expectColour = (actual: Color, want: Color) => {
   expect(actual.b).toBeCloseTo(want.b, 9);
 };
 
+const named = (root: Object3D, name: string) => {
+  let out: Mesh | undefined;
+  root.traverse((o) => {
+    if (o.name === name) out = o as Mesh;
+  });
+  return out;
+};
+
+describe('S7-07d: the hidden LED before a bake (mounted)', () => {
+  it('switch on, no bake: the strip does not glow (base recorded) and the wash is mounted at scale 0; the bake applied: as before', async () => {
+    live = await mountLiveScene({ designZones: [LINING], store: { room: ROOM } });
+    const strip = named(live.scene, 'wall-led-strip:led-zone')!;
+    const stripMaterial = strip.material as Material & { emissiveIntensity: number };
+    expect(stripMaterial.emissiveIntensity).toBe(0);
+    expect(fixtureGlowBase(stripMaterial)).toBe(LED_LOOK.intensity);
+    // The diffuser face (L4) stays on the switch: mounted and tagged for the render.
+    expect(named(live.scene, 'wall-led-diffuser:led-zone')!.userData).toMatchObject({ ledDiffuser: true, render: 'keep' });
+    const first = materialOf(wash(live.scene));
+    expect(first.colorWrite).toBe(true);
+    expectColour(first.color, scaled(0));
+
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await live.advance(1);
+    expect(stripMaterial.emissiveIntensity).toBe(LED_LOOK.intensity);
+    expect(materialOf(wash(live.scene))).toBe(first);
+    expectColour(first.color, scaled(1));
+  });
+});
+
 describe('S7-07c LED wash under the baked camera (mounted)', () => {
   it('follows the overlay scale; resetLiveCamera restores it; a new wash material (preset change) starts scaled', async () => {
+    useBakeStore.setState({ lightmapApplied: true });
     live = await mountLiveScene({ designZones: [LINING], store: { room: ROOM } });
     const first = materialOf(wash(live.scene));
     expectColour(first.color, scaled(1));

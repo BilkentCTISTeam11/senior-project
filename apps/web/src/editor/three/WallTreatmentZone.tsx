@@ -8,6 +8,7 @@ import type { Rect } from '../designWalls/wallFrame';
 import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import type { WallFrameLike } from './designWallGeometry';
 import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
+import { useLampGlowShown } from './lampGlowGate';
 import { useBakedOverlayScale } from './liveCamera';
 import { renderTag } from '../render/renderTags';
 import { disposeWallTreatment, wallTreatmentGeometry, wallTreatmentStats } from './wallTreatmentMeshes';
@@ -94,13 +95,16 @@ export function WallTreatmentZone({
     m.userData.base = 1;
     return m;
   }, []);
-  useLayoutEffect(() => setLedOn(led, ledOn), [led, ledOn]);
+  // S7-07d: the strip glow and its wash show only while a bake is applied (the diffuser face, L4, stays on the switch for the render).
+  const glowShown = useLampGlowShown();
+  useLayoutEffect(() => setLedOn(led, ledOn, glowShown), [led, ledOn, glowShown]);
   useEffect(() => () => led.dispose(), [led]);
   const wash = useMemo(() => createLedWashMaterial(washOpacity), [washOpacity]);
   useEffect(() => () => wash.dispose(), [wash]);
-  // S7-07c (D13): under the baked camera the wash follows the night share (min(1, share)); 1 elsewhere.
+  // S7-07c (D13): under the baked camera the wash follows the night share (min(1, share)); 1 elsewhere. S7-07d: 0 before a bake is applied
+  // (an additive black quad adds nothing; it stays mounted, so the gate never compiles its program).
   const overlayScale = useBakedOverlayScale();
-  useLayoutEffect(() => setLedWashScale(wash, overlayScale), [wash, overlayScale]);
+  useLayoutEffect(() => setLedWashScale(wash, glowShown ? overlayScale : 0), [wash, overlayScale, glowShown]);
 
   useEffect(() => {
     wallPerf.set(zone.zoneId, wallTreatmentStats(geo, ledOn));

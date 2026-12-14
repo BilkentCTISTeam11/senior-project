@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AdditiveBlending, Color } from 'three';
 import { LED_LOOK, LED_WASH_OPACITY, LED_WASH_TEXELS, LED_WASH_TEXELS_U, builtInLedOn, createLedMaterial, createLedWashMaterial, LED_WASH_COLOUR, ledWashGradient, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
 import * as storageLight from './storageInteriorLight';
+import { fixtureGlowBase, setFixtureGlowGain } from './fixtureEmission';
 
 describe('CV3-10-2 ledLook', () => {
   it('the storage strip look is unchanged (same numbers, same name) and re-exported from storageInteriorLight', () => {
@@ -38,6 +39,34 @@ describe('CV3-10-2 ledLook', () => {
     expect(m.emissiveIntensity).toBe(0);
     setLedOn(m, true);
     expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+
+  it('S7-07d: the strip glows only while a bake is applied; the switch intensity is recorded ungated and never takes the glow gain', () => {
+    const m = createLedMaterial();
+    setLedOn(m, true, false);
+    expect(m.emissiveIntensity).toBe(0);
+    expect(fixtureGlowBase(m)).toBe(LED_LOOK.intensity);
+    setLedOn(m, true, true);
+    expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
+    expect(setFixtureGlowGain(m, 3)).toBe(false);
+    expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
+    setLedOn(m, false, true);
+    expect(m.emissiveIntensity).toBe(0);
+    expect(fixtureGlowBase(m)).toBe(0);
+    // The emissive colour (the look) never changes with the switch or the gate.
+    expect(m.emissive.getHexString()).toBe(new Color(LED_LOOK.emissive).getHexString());
+    m.dispose();
+  });
+
+  it('S7-07d: the wash at scale 0 (before a bake) adds nothing: black additive colour, opacity and colour write untouched', () => {
+    const wash = createLedWashMaterial(0.6);
+    setLedWashScale(wash, 0);
+    expect(wash.color.getHex()).toBe(0);
+    expect(wash.opacity).toBe(0.6);
+    expect(wash.colorWrite).toBe(true);
+    setLedWashScale(wash, 1);
+    expect(wash.color.equals(new Color(LED_WASH_COLOUR))).toBe(true);
+    wash.dispose();
   });
 
   it('the wash: one shared 32 x 64 gradient, bright at the strip, black at the far end and at both sides; additive, opacity in userData.base', () => {
