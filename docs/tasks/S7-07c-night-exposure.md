@@ -447,3 +447,57 @@ overlays, tests, docs; ~1–1.5 days). Part B (Render: key samples, tracer hook,
 
 **Owner answer (2026-12-14), D5:** with every lamp off at night the baked walkthrough stays black (no moon-only night bake);
 Render applies the law literally (dim moonlit room at share 0.15). The two views differ only in this case, by decision.
+
+## 13. Part B implementation notes (2026-12-14, working tree, not yet reviewed)
+
+- `render/exposure.ts` (pure, GPU-free):
+  - Key grid: `KEY_GRID_LONG` / `KEY_GRID_SHORT` give 64 × 36, swapped for a portrait picture. `keySampleGrid` and
+    `keyGridPixel` place one ray per cell, through the output pixel at the cell centre; row 0 = top.
+  - Shared guards with the bake: `MIN_KEY_SAMPLES` = 32, `KEY_ALBEDO_FLOOR` = 0.08, `KEY_OCCLUDED_SHARE` = 0.01,
+    `KEY_FALLBACK_ALBEDO` = 0.75. A test asserts they and `LOG_DELTA` / `BLACK_LEVEL` equal the bake's constants.
+  - `KEY_WEIGHT_CAP` = 8 and `cappedKeyWeights`: each weight is capped at 8 × the median of the samples in use (S5).
+  - `keySampleIndices` (S3 / S4):
+    - `shell` = shell samples without the glossy ones, or with them when fewer than 32 remain;
+    - `hits` = every diffuse hit.
+  - `shellKeyLux` returns E_key and L̄_shell:
+    - L is a 3 × 3 box mean of the stored picture (sanitised, firefly-clamped for previews);
+    - `E = π·L/max(ρ, 0.08)` per channel, then luminance;
+    - the bake's 1 % occlusion floor, then weighted log-averages;
+    - null below 32 kept samples or for a black key.
+  - `pictureExposure`:
+    - day = `autoExposure`, unchanged;
+    - night = `min(MAX_AUTO_GAIN, 0.18 · nightShare(E_key) / L̄)` from `shell`, else from `hits`;
+    - else the picture estimate `auto · nightShare(π · L̄_image / KEY_IMAGE_ALBEDO)`, with `KEY_IMAGE_ALBEDO` = 0.5;
+    - a black picture keeps share 1 with source `black`.
+  - `ExposureInfo` reports mode, source, base exposure, share, sample count, E_key and L̄_shell.
+- `render/renderKeySamples.ts` (`castKeySamples`) is pure three:
+  - First hit over every visible mesh, with a box pre-test per mesh.
+  - A transmissive or emitting first hit drops the sample. A hidden shell surface or any non-receiver occludes and gives no
+    sample.
+  - Kept: room shell receivers, flagged `KEY_SAMPLE_SHELL`, and item receivers. `KEY_SAMPLE_GLOSSY` marks metalness > 0.5,
+    roughness < 0.25 or clearcoat > 0.5.
+  - Albedo = colour × the map at the hit UV, read from a ≤ 128² copy. Repeat, offset, rotation, wrapping and flipY are
+    honoured, and sRGB maps are decoded. These maps count as white (colour only): compressed, half-float, no 2D canvas,
+    cross-origin.
+  - Weight = `t²·cos³α / max(|cos θ|, 0.2)`.
+  - It does not import three-mesh-bvh, so the import-graph rule holds. The raycast is injected.
+- Tracer hook:
+  - `TracerApi.keySamples?(grid)` is optional.
+  - `renderTracer.ts` implements it after `build`, on the scene and the per-geometry `MeshBVH` that `setScene` built. It calls
+    `acceleratedRaycast` per mesh and patches no prototype.
+- Session (`renderSession.ts`):
+  - The `night` option (from `Prepared.night`) casts the rays once, after `build`.
+  - Every preview and the final picture recompute `pictureExposure`.
+  - `rgba` / `png` use `exposureScale(info.exposure, ev)`, so the slider and the export carry the share.
+  - The new `exposureInfo()` reports it.
+  - A tracer without the hook, or with a failing cast, uses the picture estimate.
+- `renderPrepare.ts`: `night = renderLighting(...).daylight.mode === 'MOON'`, i.e. the scene's daylight mode. The bake view
+  toggle plays no part (S7). `RenderView` passes it to `startRender`.
+- Measured: jsdom, plain three raycast, the live-kit room at 1280 × 720 → 2 304 rays, 2 174 samples, about 66 ms. The tracer's
+  BVH path should be faster; it is not measured, because WebGPU cannot run here.
+- Limits:
+  - The canvas downscale of an image map averages in sRGB, a small bias on strongly patterned maps.
+  - `exposureInfo()` is not exposed on `window`, so the owner check (§8 manual step 4) needs a dev hook or a debugger
+    breakpoint.
+  - A real WebGPU render (BVH raycast inside the chunk, bake/Render agreement within ±20 sRGB) is unverified until the
+    owner's manual check.

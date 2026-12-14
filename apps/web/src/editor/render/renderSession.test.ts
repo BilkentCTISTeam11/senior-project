@@ -1,5 +1,17 @@
 import type { PerspectiveCamera, Scene } from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  autoExposure,
+  clampFireflies,
+  exposureScale,
+  type HdrImage,
+  KEY_SAMPLE_SHELL,
+  type KeySampleGrid,
+  type KeySamples,
+  pictureExposure,
+  sanitizeHdr,
+  tonemapToRgba8,
+} from './exposure';
 import type { RenderCapability } from './gpuCapability';
 import {
   CANCEL_RELEASE_MS,
@@ -455,5 +467,115 @@ describe('render session state machine', () => {
     };
     const handle = (box.handle = run(rig));
     expect(await handle.done).toMatchObject({ status: 'done' });
+  });
+});
+
+/**
+ * S7-07c Part B: the night law in the session. A 16 × 8 picture: a wall (left 12 columns) and a dark night window (right 4).
+ * The fake tracer's `keySamples` puts a shell sample on every wall pixel (albedo 0.5).
+ */
+describe('S7-07c night exposure in the session', () => {
+  const NW = 16;
+  const NH = 8;
+  const night = (wall: number): Float32Array => {
+    const data = new Float32Array(NW * NH * 4);
+    for (let i = 0; i < NW * NH; i++) data.set(i % NW < 12 ? [wall, wall, wall, 1] : [0.006, 0.006, 0.008, 1], i * 4);
+    return data;
+  };
+  const wallSamples = (): KeySamples => {
+    const pixels: number[] = [];
+    for (let y = 0; y < NH; y++) for (let x = 0; x < 12; x++) pixels.push(y * NW + x);
+    const n = pixels.length;
+    return { count: n, rays: NW * NH, pixel: Uint32Array.from(pixels), albedo: new Float32Array(n * 3).fill(0.5), weight: new Float32Array(n).fill(1), flags: new Uint8Array(n).fill(KEY_SAMPLE_SHELL) };
+  };
+  /** A rig whose pictures are `night(level)`; `keySamples` as given (undefined = the tracer has none). */
+  const nightRig = (levels: { raw: number; denoised: number }, keySamples: ((grid: KeySampleGrid) => KeySamples) | undefined, session: Partial<StartRenderOptions> = { night: true }) => {
+    const rig = makeRig({ step: 400, session: { width: NW, height: NH, ...session }, denoise: async () => night(levels.denoised) });
+    rig.tracer.readHdr = vi.fn(async () => night(levels.raw));
+    if (keySamples) rig.tracer.keySamples = vi.fn(keySamples);
+    return rig;
+  };
+  const final = (level: number): HdrImage => sanitizeHdr({ data: night(level), width: NW, height: NH });
+
+  it('night: the key rays are cast once, after build, on the output grid; the picture uses the shell law; EV and the PNG apply on top', async () => {
+    const rig = nightRig({ raw: 2, denoised: 2 }, () => wallSamples());
+    const handle = run(rig);
+    expect(handle.exposureInfo()).toBeNull();
+    expect(await handle.done).toMatchObject({ status: 'done' });
+    expect(rig.tracer.keySamples).toHaveBeenCalledTimes(1);
+    expect(rig.tracer.keySamples).toHaveBeenCalledWith({ width: NW, height: NH, cols: NW, rows: NH });
+    expect((rig.tracer.build as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!).toBeLessThan((rig.tracer.keySamples as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!);
+    const expected = pictureExposure(final(2), true, wallSamples());
+    const info = handle.exposureInfo()!;
+    expect(info).toEqual(expected);
+    expect(info).toMatchObject({ mode: 'night', source: 'shell', samples: 96 });
+    // 2 nits on albedo 0.5 is ~12.6 lx at the box mean of the inner wall: a dim room, share well under 1.
+    expect(info.share).toBeLessThan(0.3);
+    expect(Array.from(handle.rgba(0)!.data)).toEqual(Array.from(tonemapToRgba8(final(2), exposureScale(info.exposure, 0))));
+    expect(Array.from(handle.rgba(1)!.data)).toEqual(Array.from(tonemapToRgba8(final(2), info.exposure * 2)));
+    // The export uses the same exposure (the share included).
+    await handle.png(1);
+    const encoded = (rig.deps.encodePng as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as { data: Uint8ClampedArray };
+    expect(Array.from(encoded.data)).toEqual(Array.from(handle.rgba(1)!.data));
+    // Against the day law on the same picture: the dark window no longer lifts the walls, and the share darkens them.
+    expect(info.exposure).toBeLessThan(autoExposure(final(2)));
+  });
+
+  it('day (no night option): no key rays, exposure exactly as before', async () => {
+    const rig = nightRig({ raw: 2, denoised: 2 }, () => wallSamples(), {});
+    const handle = run(rig);
+    await handle.done;
+    expect(rig.tracer.keySamples).not.toHaveBeenCalled();
+    expect(handle.exposureInfo()).toMatchObject({ mode: 'day', source: 'image', share: 1, exposure: autoExposure(final(2)) });
+    expect(Array.from(handle.rgba(0)!.data)).toEqual(Array.from(tonemapToRgba8(final(2), autoExposure(final(2)))));
+  });
+
+  it('a tracer without keySamples (fake tracers) or one whose rays fail: the picture estimate, never share 1', async () => {
+    for (const keySamples of [undefined, () => { throw new Error('raycast failed'); }]) {
+      const rig = nightRig({ raw: 2, denoised: 2 }, keySamples as ((grid: KeySampleGrid) => KeySamples) | undefined);
+      const handle = run(rig);
+      expect(await handle.done).toMatchObject({ status: 'done' });
+      const info = handle.exposureInfo()!;
+      expect(info).toEqual(pictureExposure(final(2), true, null));
+      expect(info.source).toBe('image');
+      expect(info.share).not.toBe(1);
+    }
+  });
+
+  it('each preview and the final picture recompute the exposure from their own pixels (the rays are cast once)', async () => {
+    let level = 0.5;
+    const seen: { version: number; keyLux: number | null }[] = [];
+    const box: { handle?: RenderHandle } = {};
+    const rig = makeRig({
+      step: 10,
+      stepMs: 400,
+      session: {
+        width: NW,
+        height: NH,
+        night: true,
+        onProgress: (p) => {
+          const info = box.handle?.exposureInfo();
+          if (info && seen.at(-1)?.version !== p.previewVersion) seen.push({ version: p.previewVersion, keyLux: info.keyLux });
+        },
+      },
+      denoise: async () => night(8),
+    });
+    rig.tracer.readHdr = vi.fn(async () => night((level *= 2)));
+    rig.tracer.keySamples = vi.fn(() => wallSamples());
+    box.handle = run(rig);
+    await box.handle.done;
+    expect(rig.tracer.keySamples).toHaveBeenCalledTimes(1);
+    expect(seen.length).toBeGreaterThan(2);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]!.keyLux).not.toBe(seen[i - 1]!.keyLux);
+    expect(box.handle.exposureInfo()).toEqual(pictureExposure(final(8), true, wallSamples()));
+  });
+
+  it('previews are firefly-clamped like the automatic exposure sees them; the share is the same for a noisier preview of the same light', async () => {
+    const noisy = night(2);
+    for (let i = 0; i < NW * NH; i += 7) if (i % NW < 12) noisy.set([2 * (1 + 0.1 * Math.sin(i)), 2, 2, 1], i * 4);
+    const clean = pictureExposure(clampFireflies(sanitizeHdr({ data: night(2), width: NW, height: NH })), true, wallSamples());
+    const rough = pictureExposure(clampFireflies(sanitizeHdr({ data: noisy, width: NW, height: NH })), true, wallSamples());
+    expect(Math.abs(rough.share - clean.share) / clean.share).toBeLessThan(0.02);
+    expect(Math.abs(rough.exposure - clean.exposure) / clean.exposure).toBeLessThan(0.02);
   });
 });

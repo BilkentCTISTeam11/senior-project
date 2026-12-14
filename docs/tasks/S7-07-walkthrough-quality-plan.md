@@ -60,7 +60,7 @@ quality (step 5). Reflections stay approximate while moving.
   fully normalises the night (`autoExposure`), and the bake only lets the night vary between 50 % and 100 % of the day level
   (`NIGHT_ADAPTATION = 0.7`, `NIGHT_MIN_SHARE = 0.5`, capped at 1 above 150 lux). Decided (option B "mild"):
   `share = clamp((E_key/150)^0.7, 0.15, 1.6)` for both views. Spec: `S7-07c-night-exposure.md`; Part A (bake, baked camera)
-  is implemented, Part B (Render) follows.
+  and Part B (Render: shell key samples, `0.18 · share / L̄_shell`) are implemented.
 - **3e: still open; the default H = 8 stays until the owner answers.**
 - **Small rooms and the probe (owner, 2026-12-14): stays as it is.** A room whose shell fits a 256/512 atlas gets P = 64 or no
   probe, because the atlas never grows for the probe (S7-07b §10).

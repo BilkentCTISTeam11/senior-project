@@ -27,6 +27,11 @@ export interface Prepared {
   width: number;
   height: number;
   frameLoop: RenderSource['frameLoop'];
+  /**
+   * S7-07c (architect S7): the scene's daylight mode is MOON (`renderLighting(...).daylight.mode`, i.e. the lighting sheet's
+   * exterior), so the night law applies. Not the bake view's day / night toggle: the baked snapshot follows that toggle instead.
+   */
+  night: boolean;
   /** Frees the hand-over's cloned materials (the session calls it when it ends). */
   release(): void;
 }
@@ -59,5 +64,15 @@ export function prepareRender(request: RenderPrepareRequest): PrepareResult {
     webFacts,
   });
   if (!built.ok) return { ok: false, reason: built.reason };
-  return { ok: true, scene: built.scene, camera: built.camera, report: built.report, width, height, frameLoop: source.frameLoop, release: built.dispose };
+  return {
+    ok: true,
+    scene: built.scene,
+    camera: built.camera,
+    report: built.report,
+    width,
+    height,
+    frameLoop: source.frameLoop,
+    night: lighting.daylight.mode === 'MOON',
+    release: built.dispose,
+  };
 }

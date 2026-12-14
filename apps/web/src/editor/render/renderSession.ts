@@ -1,5 +1,16 @@
 import type { PerspectiveCamera, Scene } from 'three';
-import { autoExposure, clampFireflies, exposureScale, type HdrImage, sanitizeHdr, tonemapToRgba8, whiteBalanceGains } from './exposure';
+import {
+  clampFireflies,
+  type ExposureInfo,
+  exposureScale,
+  type HdrImage,
+  type KeySamples,
+  keySampleGrid,
+  pictureExposure,
+  sanitizeHdr,
+  tonemapToRgba8,
+  whiteBalanceGains,
+} from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import type { OpenTracerResult, RenderTracerModule, SampleCounts, TracerApi, TracerFault } from './renderTracerTypes';
 
@@ -19,6 +30,9 @@ import type { OpenTracerResult, RenderTracerModule, SampleCounts, TracerApi, Tra
  *   fault only costs the denoise (the undenoised image is kept and the outcome says so).
  * - A failed denoiser keeps the undenoised image.
  * - Exposure and tone mapping are applied to the stored HDR image at paint / export time (`rgba`, `png`), so the slider never re-renders.
+ * - S7-07c (Part B): at night (`night`, from the scene's daylight mode) the tracer casts the key rays once after `build`
+ *   (`TracerApi.keySamples`, optional: a tracer without it falls back to the picture estimate) and every picture's base
+ *   exposure is `pictureExposure` (shell-normalised night law); `exposureInfo()` reports it. Day pictures are unchanged.
  */
 
 /** Named defaults (spec 8i-1c): 400 samples per pixel or 60 s of accumulating, whichever comes first. The sizes and the user's time budget
@@ -82,10 +96,12 @@ export interface RenderHandle {
   stop(): void;
   /** Abandons the render at any time. Resolves when everything is released and the frame loop is running again. */
   cancel(): Promise<void>;
-  /** The current picture at the given EV offset (automatic exposure from the image, then 2^EV); null before the first picture. */
+  /** The current picture at the given EV offset (base exposure: automatic by day, the S7-07c night law at night; then 2^EV); null before the first picture. */
   rgba(ev: number, colour?: number): RenderPicture | null;
-  /** The current picture as a PNG at the render size; rejects when there is no picture. */
+  /** The current picture as a PNG at the render size (same exposure as `rgba`); rejects when there is no picture. */
   png(ev: number, colour?: number): Promise<Blob>;
+  /** S7-07c: how the current picture's base exposure was found (before the EV offset); null before the first picture. */
+  exposureInfo(): ExposureInfo | null;
 }
 
 export interface RenderDeps {
@@ -118,6 +134,11 @@ export interface StartRenderOptions {
   denoiseTimeoutMs?: number;
   /** The scene's white point (`report.illuminantRgb`); neutral when absent. The white balance works from it. */
   illuminant?: readonly [number, number, number];
+  /**
+   * S7-07c: the scene's daylight mode is MOON (`Prepared.night`, not the bake toggle): the night law applies. Absent = day,
+   * exposure exactly as before.
+   */
+  night?: boolean;
 }
 
 class FaultAbort extends Error {
@@ -156,12 +177,14 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
   const cancelSignal = new Promise<void>((resolve) => (resolveCancel = resolve));
   const abort = new AbortController();
 
-  // The current picture: the processed HDR image and its automatic exposure.
-  let image: { hdr: HdrImage; auto: number } | null = null;
+  // The current picture: the processed HDR image and its base exposure (automatic by day, the night law at night).
+  const night = options.night === true;
+  let keySamples: KeySamples | null = null;
+  let image: { hdr: HdrImage; info: ExposureInfo } | null = null;
   const setImage = (raw: Float32Array, clamp: boolean) => {
     const sane = sanitizeHdr({ data: raw, width: options.width, height: options.height });
     const hdr = clamp ? clampFireflies(sane) : sane;
-    image = { hdr, auto: autoExposure(hdr) };
+    image = { hdr, info: pictureExposure(hdr, night, keySamples) };
     progress.previewVersion++;
   };
 
@@ -268,6 +291,14 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
       }
       checkCancelled();
       if (fault) throw new FaultAbort(fault);
+      // S7-07c: the night key rays, once, on the tracer's BVH. A failure leaves the picture estimate (`pictureExposure`).
+      if (night && active.keySamples) {
+        try {
+          keySamples = active.keySamples(keySampleGrid(options.width, options.height));
+        } catch {
+          keySamples = null;
+        }
+      }
 
       // Accumulate.
       progress.phase = 'accumulating';
@@ -357,7 +388,7 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
   const illuminant = options.illuminant ?? [1, 1, 1];
   const rgba = (ev: number, colour = 0): RenderPicture | null =>
     image
-      ? { data: tonemapToRgba8(image.hdr, exposureScale(image.auto, ev), whiteBalanceGains(illuminant, colour)), width: image.hdr.width, height: image.hdr.height }
+      ? { data: tonemapToRgba8(image.hdr, exposureScale(image.info.exposure, ev), whiteBalanceGains(illuminant, colour)), width: image.hdr.width, height: image.hdr.height }
       : null;
 
   return {
@@ -385,5 +416,6 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
       if (!picture) throw new Error('NO_PICTURE');
       return deps.encodePng(picture);
     },
+    exposureInfo: () => (image ? { ...image.info } : null),
   };
 }

@@ -31,10 +31,12 @@ const { rayStruct, wgslTagFn } = bvhWebGpu as unknown as {
   rayStruct: unknown;
   wgslTagFn: (strings: TemplateStringsArray, ...values: unknown[]) => unknown;
 };
+import { acceleratedRaycast } from 'three-mesh-bvh';
 import { OIDNDenoiser, WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
 import { initUNetFromURL } from 'oidn-webgpu';
 import weightsUrl from './weights/rt_hdr_alb_nrm.tza?url';
 import { limitRows, requestRenderDevice, type GpuDeviceLike } from './gpuCapability';
+import { castKeySamples, type MeshRaycast } from './renderKeySamples';
 import {
   bakeDenoiseFault,
   type BakeAtlasTextures,
@@ -244,15 +246,24 @@ export async function openTracer(options: { width: number; height: number }): Pr
 
   let geometries: BufferGeometry[] = [];
   let builtScene: Scene | null = null;
+  let builtCamera: PerspectiveCamera | null = null;
   let denoiser: OIDNDenoiser | null = null;
 
   const tracer: TracerApi = {
     limits: limitRows(adapter, requestedLimits, device),
     build(scene: Scene, camera: PerspectiveCamera) {
       builtScene = scene;
+      builtCamera = camera;
       geometries = isolateGeometries(scene);
       scene.updateMatrixWorld(true);
       pathTracer.setScene(scene, camera as Camera);
+    },
+    keySamples(grid) {
+      if (!builtScene || !builtCamera) throw new Error('keySamples before build');
+      // S7-07c (architect S1): first hits on the per-geometry MeshBVH `setScene` just built (`geometry.boundsTree`), called per
+      // mesh; no prototype is patched, and a mesh without a tree falls back to three's own raycast inside `acceleratedRaycast`.
+      const raycast: MeshRaycast = (mesh, raycaster, out) => acceleratedRaycast.call(mesh, raycaster, out);
+      return castKeySamples(builtScene, builtCamera, grid, { raycast });
     },
     async sample() {
       for (let i = 0; i < PASSES_PER_BATCH; i++) pathTracer.renderSample();

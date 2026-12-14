@@ -22,7 +22,8 @@ Non-goals: reflections, AO and bloom (steps 2–4); an exposure slider in the wa
 - Bake v2 (S7-06): it stores `sRGB(T(k·E)/H)` with `lightMapIntensity = H = 8`. Day k puts the room-facing shell's log-average
   irradiance at `BAKE_DISPLAY_TARGET = 2.0`, tuned for the Neutral display.
 - Render: HDR → `autoExposure` (log-average luminance of the image → 0.18) × 2^EV → `whiteBalanceGains(illuminant)` →
-  Narkowicz ACES → sRGB (`render/exposure.ts`, `renderSession.ts:360`).
+  Narkowicz ACES → sRGB (`render/exposure.ts`, `renderSession.ts`). S7-07c Part B: at night (scene daylight mode MOON) the
+  base exposure is `0.18 · nightShare(E_key) / L̄_shell` from shell key samples instead (`pictureExposure`); day unchanged.
 - The Canvas is keyed only on ortho/persp, so ORBIT → WALKTHROUGH keeps the renderer (S7-07 correction).
 
 ## 3. Tone curve without a custom shader
@@ -210,5 +211,5 @@ Verified by the reviewer:
 - **2026-12-14 update:**
   - 3b: owner direction: night brightness follows the fixtures' light (no auto-brightening towards day). Law decided
     (option B "mild", `share = clamp((E_key/150)^0.7, 0.15, 1.6)`); spec and architect decisions in `S7-07c-night-exposure.md`.
-    Part A (bake and baked camera) implements it; Part B (Render) follows.
+    Part A (bake and baked camera) and Part B (Render, shell-normalised night) implement it.
   - 3e: still open; the default H = 8 stays.

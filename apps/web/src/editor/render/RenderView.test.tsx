@@ -46,6 +46,7 @@ function fakeHandle() {
     cancel: vi.fn(async () => finish({ status: 'cancelled' })),
     rgba: vi.fn(() => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 })),
     png: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
+    exposureInfo: vi.fn(() => null),
   } satisfies RenderHandle;
   return { handle, setProgress: (p: Partial<RenderProgress>) => (progress = { ...progress, ...p }), finish };
 }

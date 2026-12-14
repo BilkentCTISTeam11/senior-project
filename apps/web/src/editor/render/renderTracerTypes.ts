@@ -1,4 +1,5 @@
 import type { PerspectiveCamera, Scene } from 'three';
+import type { KeySampleGrid, KeySamples } from './exposure';
 import type { LimitRow, RenderCapabilityReason } from './gpuCapability';
 
 /**
@@ -49,6 +50,12 @@ export interface TracerApi {
   denoise(options: { signal: AbortSignal; timeoutMs: number }): Promise<Float32Array>;
   /** Device lost (not caused by `dispose`) and uncaptured GPU validation errors. */
   onFault(listener: (fault: TracerFault) => void): void;
+  /**
+   * S7-07c (architect S1): after `build`, casts the night key rays from the render camera on the tracer's own scene and
+   * per-geometry BVHs (`renderKeySamples.ts`): first hit over every mesh, so items and hidden shell occlude and glass drops
+   * the sample. Synchronous, CPU only. Optional: a tracer without it leaves the session on the picture estimate.
+   */
+  keySamples?(grid: KeySampleGrid): KeySamples;
   /** Releases the tracer, BVH, targets, renderer and the device. Safe to call twice; never throws. */
   dispose(): Promise<void>;
 }
