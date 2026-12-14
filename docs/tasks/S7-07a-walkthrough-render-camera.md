@@ -76,7 +76,7 @@ night: { … same … }
   albedo is the receiver's `albedoRgb` (already in the raster data). `LOG_DELTA` and `BLACK_LEVEL` come from `render/exposure.ts`.
 - `walkthroughExposure(manifest, mode)` (pure, in `bake/walkthroughExposure.ts`):
   - `f = k · E_key / BAKE_DISPLAY_TARGET`: the bake's adaptation relative to full adaptation (1 by day, < 1 at night under
-    `NIGHT_ADAPTATION`);
+    `NIGHT_ADAPTATION`; superseded by §9 item 2 and S7-07c, where `f` is the recorded night share 0.15..1.6);
   - `e = EXPOSURE_KEY · f / displayLogLuminance`, clamped to [0.02, 20];
   - returns `null` when a field is missing or not finite, or `displayLogLuminance ≤ BLACK_LEVEL`. The caller then stays on
     Neutral.
@@ -145,18 +145,23 @@ Verified by the reviewer:
 2. **Record the adaptation share instead of rebuilding it from k.** k can be clamped (`BAKE_K_MIN/MAX`), so the
    reconstruction breaks. `computeBakeExposure` returns `adaptation = displayedKey / BAKE_DISPLAY_TARGET`: 1 by day, the
    night factor at night. The manifest stores it per time of day. `walkthroughExposure` uses it clamped to [0, 1].
+   - S7-07c (layout C) supersedes the night part: night texels keep the day key, `adaptation` = `nightShare(E_key)` (0.15..1.6)
+     is the share the camera displays, and `bakedExposure` clamps it to [0, 1.6] (the day to [0, 1]).
 3. **Null night.** A night with no lit fixtures (`k = 1`, `keyIrradiance = 0`) must not fall back to Neutral; that would
    recompile on every toggle. It stays on ACES with the **day's** e. Fall back to Neutral only when the day is null.
 4. **The log-average is over room-facing shell texels only**, with the same chart-area/valid-texel weights and the same
    occlusion test on **irradiance** (the texels k uses), not on radiance. §5's "1/tpm²" text is stale. Items are left out:
    their undersides and the backs against walls are never seen, and would over-expose the walls.
-5. **Bias, documented.** The shell irradiance log-average is pinned near `2·adaptation`, so e ≈ 0.18·π/(2·ρ̄) ≈ 0.4–0.6, and
+5. **Bias, documented.** The shell irradiance log-average is pinned near `2·adaptation` (S7-07c: near 2 at night too, and
+   e ≈ share · 0.18·π/(2·ρ̄) at night), so e ≈ 0.18·π/(2·ρ̄) ≈ 0.4–0.6, and
    walls read about 170–180/255, not about 190 as under Neutral. The residual display rig (0.08× base, 0.15× key, about 0.2 of
    display irradiance) is not counted and brightens by about +4/255. That is acceptable for "comparable, not identical".
 6. **Fixture glow under ACES.** At e ≈ 0.5, a lamp's emissive part (strength ≤ 1, `fixtureEmission.ts`) drops from about
    243 to about 197/255, while `toneMapped = false` halos, the downlight disc, the LED wash and the night window keep their
    brightness. While active, `WalkthroughCamera` multiplies the emissive intensity of fixture glow materials (those from
    `fixtureEmission.ts`) by `1/e`, capped at 4, and restores it on exit. Test: restore, and no double scaling on re-entry.
+   - S7-07c: the gain is `min(4, share / e) / share`, so the displayed glow stays the day's at any night share. The night sky
+     card and the LED wash (scene light, not glow) are scaled by `min(1, share)` while the baked camera is active (D13).
 7. **Highlights.** The bake's shoulder runs before ACES, so a 10× spot scallop reads about 234 instead of Render's about 249.
    Raising H (12–16) for the ACES path would fix it, at the cost of dark-end precision (the key at 2/16 is sRGB 99). Not in
    07a: the §1 goal no longer promises highlight parity. It is listed for the owner.
@@ -202,6 +207,7 @@ Verified by the reviewer:
   - The baked snapshot in Render copies the live canvas, so it now always uses the Render-like camera while a bake is applied.
 - **3d: white balance is baked into the lightmap** (§6, §9 item 12).
 - **2026-12-14 update:**
-  - 3b: owner direction: night brightness follows the fixtures' light (no auto-brightening towards day). The law for Render
-    and the bake is being agreed (see S7-07 plan); until then the code is unchanged.
+  - 3b: owner direction: night brightness follows the fixtures' light (no auto-brightening towards day). Law decided
+    (option B "mild", `share = clamp((E_key/150)^0.7, 0.15, 1.6)`); spec and architect decisions in `S7-07c-night-exposure.md`.
+    Part A (bake and baked camera) implements it; Part B (Render) follows.
   - 3e: still open; the default H = 8 stays.

@@ -14,18 +14,38 @@ import { DISPLAY_GL } from './displayRig';
 export const ACES_MATCH_EXPOSURE = 1.21;
 /** The longest the frame loop is held for the ACES programs to compile (a timeout or a context loss; §9 item 9). */
 export const BAKED_COMPILE_TIMEOUT_MS = 3000;
-/** Cap of the fixture glow gain `1 / e` (§9 item 6). */
+/** Cap of the fixture glow gain `1 / e` at full adaptation (§9 item 6). */
 export const FIXTURE_GLOW_GAIN_MAX = 4;
 
-/** The glow gain at baked exposure `e`: `min(4, 1 / e)`; 1 for a non-finite or non-positive `e`. */
-export const fixtureGlowGain = (e: number): number =>
-  Number.isFinite(e) && e > 0 ? Math.min(FIXTURE_GLOW_GAIN_MAX, 1 / e) : 1;
+const positiveOr1 = (v: number): number => (Number.isFinite(v) && v > 0 ? v : 1);
+
+/**
+ * The glow gain at baked exposure `e` showing `share` of the day level: `min(4, share / e) / share`; 1 for a non-finite or
+ * non-positive `e`, and a share that is not a positive number counts as 1. S7-07c (architect D7): the camera carries the night
+ * share (`e = share · e₀`), and the displayed glow `e · gain` stays what it is at full adaptation (`e₀ · min(4, 1/e₀)`): a lamp
+ * shade stays bright on a dim night, as Render's 2000-nit shades do. With share 1 this is `min(4, 1 / e)`.
+ */
+export const fixtureGlowGain = (e: number, share = 1): number => {
+  if (!(Number.isFinite(e) && e > 0)) return 1;
+  const s = positiveOr1(share);
+  return Math.min(FIXTURE_GLOW_GAIN_MAX, s / e) / s;
+};
+
+/**
+ * S7-07c (architect B1 / D13): the factor on the `toneMapped = false` overlays that stand for scene light (the window night sky
+ * card, the LED wash) while the baked camera shows `share` of the day level: `min(1, share)`. They ignore the camera exposure,
+ * so without it a dim night would keep them at full brightness. Halos and lamp glow are glow and stay constant. 1 for a
+ * share that is not a positive number.
+ */
+export const bakedOverlayScale = (share: number): number => Math.min(1, positiveOr1(share));
 
 export interface LiveCameraState {
   toneMapping: ToneMapping;
   exposure: number;
   /** True while `BakedCamera` holds the frame loop for a compile (ORed with Render's `liveLoopPaused`). */
   hold: boolean;
+  /** S7-07c: `bakedOverlayScale(share)` while `BakedCamera` is active, 1 otherwise (read by the scene-light overlays). */
+  overlayScale: number;
 }
 
 /**
@@ -37,7 +57,11 @@ export const useLiveCameraStore = create<LiveCameraState>(() => ({
   toneMapping: DISPLAY_GL.toneMapping,
   exposure: DISPLAY_GL.toneMappingExposure,
   hold: false,
+  overlayScale: 1,
 }));
+
+/** S7-07c: the overlay factor of the live camera (1 outside the baked camera). */
+export const useBakedOverlayScale = (): number => useLiveCameraStore((s) => s.overlayScale);
 
 /** The Canvas `gl` prop for a camera state (shallow-equal to the renderer's own fields). */
 export const liveCameraGl = (state: Pick<LiveCameraState, 'toneMapping' | 'exposure'>) => ({
@@ -61,13 +85,24 @@ export interface ToneMappedRenderer {
  */
 let currentOwner: object | null = null;
 
-/** Writes the tone mapping to the renderer and the store together (§9 item 1); `owner` becomes the store's owner. */
-export function setLiveCamera(gl: ToneMappedRenderer, toneMapping: ToneMapping, exposure: number, owner: object | null = null): void {
+/**
+ * Writes the tone mapping to the renderer and the store together (§9 item 1); `owner` becomes the store's owner. `overlayScale`
+ * (S7-07c) goes to the store only, omitted = keep the current value.
+ */
+export function setLiveCamera(
+  gl: ToneMappedRenderer,
+  toneMapping: ToneMapping,
+  exposure: number,
+  owner: object | null = null,
+  overlayScale?: number,
+): void {
   currentOwner = owner;
   gl.toneMapping = toneMapping;
   gl.toneMappingExposure = exposure;
   const current = useLiveCameraStore.getState();
-  if (current.toneMapping !== toneMapping || current.exposure !== exposure) useLiveCameraStore.setState({ toneMapping, exposure });
+  const scale = overlayScale ?? current.overlayScale;
+  if (current.toneMapping !== toneMapping || current.exposure !== exposure || current.overlayScale !== scale)
+    useLiveCameraStore.setState({ toneMapping, exposure, overlayScale: scale });
 }
 
 /**
@@ -81,7 +116,7 @@ export function resetLiveCamera(gl: ToneMappedRenderer | null, owner?: object): 
   }
   if (owner !== undefined && currentOwner !== null && currentOwner !== owner) return;
   currentOwner = null;
-  useLiveCameraStore.setState({ toneMapping: DISPLAY_GL.toneMapping, exposure: DISPLAY_GL.toneMappingExposure, hold: false });
+  useLiveCameraStore.setState({ toneMapping: DISPLAY_GL.toneMapping, exposure: DISPLAY_GL.toneMappingExposure, hold: false, overlayScale: 1 });
 }
 
 interface AsyncCompiler {

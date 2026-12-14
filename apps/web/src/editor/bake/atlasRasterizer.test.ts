@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { kelvinToLinearRgb } from '@keyif/scene-engine';
-import { luminanceOf, whiteBalanceGains } from '../render/exposure';
+import { NIGHT_REF_LUX, NIGHT_SHARE_MAX, NIGHT_SHARE_MIN, luminanceOf, nightShare, whiteBalanceGains } from '../render/exposure';
 import {
   BAKE_BLACK_LEVEL,
   BAKE_DISPLAY_TARGET,
   BAKE_K_MAX,
   HIGHLIGHT_KNEE,
   LIGHTMAP_HEADROOM,
-  NIGHT_MIN_SHARE,
-  NIGHT_REF_LUX,
   computeBakeExposure,
   displayLogLuminance,
   encodeLightmap,
@@ -130,17 +128,33 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
     expect(highlightShoulder(Number.NaN)).toBe(0);
   });
 
-  it('night exposure is partially adapted: darker than day, never below half the target, full at the reference', () => {
+  it('S7-07c layout C: night texels keep the day key; the night share goes to the camera (adaptation)', () => {
     const field = (lux: number) => ({ irr: new Float32Array([lux, lux, lux]), valid: new Uint8Array([1]) });
-    const dim = 30;
-    const day = computeBakeExposure(field(dim), 'day');
-    const night = computeBakeExposure(field(dim), 'night');
-    expect(day.k * dim).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
-    expect(night.k * dim).toBeLessThan(BAKE_DISPLAY_TARGET);
-    expect(night.k * dim).toBeGreaterThanOrEqual(BAKE_DISPLAY_TARGET * 0.5 - 1e-9);
-    expect(computeBakeExposure(field(NIGHT_REF_LUX), 'night').k * NIGHT_REF_LUX).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
-    // A brightly lit night room (above the reference) is not over-exposed beyond the target.
-    expect(computeBakeExposure(field(600), 'night').k * 600).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
+    for (const lux of [3, 30, 100, NIGHT_REF_LUX, 300, 600]) {
+      const day = computeBakeExposure(field(lux), 'day');
+      const night = computeBakeExposure(field(lux), 'night');
+      expect(day.k * lux).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
+      // Same k by day and at night: the stored key, precision and highlight headroom are the day's.
+      expect(night.k).toBe(day.k);
+      expect(night.keyIrradiance).toBeCloseTo(lux, 6);
+      expect(night.adaptation).toBe(nightShare(night.keyIrradiance));
+      expect(night.adaptation).toBeCloseTo(nightShare(lux)!, 9);
+    }
+    // A dim night is shown darker than day, a brightly lit one brighter (owner: 30 lx → 32 %, 300 lx → 160 %).
+    expect(computeBakeExposure(field(30), 'night').adaptation).toBeCloseTo(0.324, 3);
+    expect(computeBakeExposure(field(600), 'night').adaptation).toBe(NIGHT_SHARE_MAX);
+    expect(computeBakeExposure(field(1), 'night').adaptation).toBe(NIGHT_SHARE_MIN);
+  });
+
+  it('S7-07c: a night at share 1.6 stores the same texels as the day (no extra highlight compression)', () => {
+    const lux = [300, 600, 1200, 3000, 6000];
+    const irr = new Float32Array(lux.length * 3);
+    lux.forEach((v, i) => irr.fill(v, i * 3, i * 3 + 3));
+    const recovered = { irr, valid: new Uint8Array(lux.length).fill(1), width: lux.length, height: 1 };
+    const day = computeBakeExposure(recovered, 'day');
+    const night = computeBakeExposure(recovered, 'night');
+    expect(night.adaptation).toBe(NIGHT_SHARE_MAX);
+    expect([...encodeLightmap(recovered, night.k).srgbRgba]).toEqual([...encodeLightmap(recovered, day.k).srgbRgba]);
   });
 
   it('weights restrict the key to room-facing texels', () => {
@@ -202,12 +216,16 @@ describe('S7-07a baked camera inputs: adaptation, displayed log-average, white b
     return a;
   };
 
-  it('records the adaptation share: 1 by day, the night factor at night, independent of the k clamp', () => {
+  it('records the adaptation share: 1 by day, the night share at night, independent of the k clamp', () => {
     expect(computeBakeExposure(field(30), 'day').adaptation).toBe(1);
     const night = computeBakeExposure(field(30), 'night');
-    expect(night.adaptation).toBeCloseTo(Math.pow(30 / NIGHT_REF_LUX, 0.3), 9);
+    expect(night.adaptation).toBeCloseTo(Math.pow(30 / NIGHT_REF_LUX, 0.7), 9);
     expect(night.adaptation).toBeLessThan(1);
-    expect(computeBakeExposure(field(1), 'night').adaptation).toBe(NIGHT_MIN_SHARE);
+    expect(computeBakeExposure(field(1), 'night').adaptation).toBe(NIGHT_SHARE_MIN);
+    // A very dim night: k clamped at BAKE_K_MAX; the share is still the law's (the camera divides by the measured log-average).
+    const dimNight = computeBakeExposure(field(0.01), 'night');
+    expect(dimNight.k).toBe(BAKE_K_MAX);
+    expect(dimNight.adaptation).toBe(NIGHT_SHARE_MIN);
     // A very dim day: k is clamped at BAKE_K_MAX, so k · E_key no longer equals the target; the adaptation stays 1.
     const dim = computeBakeExposure(field(0.01), 'day');
     expect(dim.k).toBe(BAKE_K_MAX);
@@ -221,6 +239,19 @@ describe('S7-07a baked camera inputs: adaptation, displayed log-average, white b
     const { k } = computeBakeExposure(field(lux, n), 'day');
     const value = displayLogLuminance(field(lux, n), albedo(n, 0.7), k);
     expect(value).toBeCloseTo((0.7 * BAKE_DISPLAY_TARGET) / Math.PI, 4);
+  });
+
+  it('S7-07c: the night log-average is the day\'s, so the baked camera e = 0.18 · share / L carries the whole share', () => {
+    const n = 16;
+    for (const lux of [5, 30, 300]) {
+      const day = computeBakeExposure(field(lux, n), 'day');
+      const night = computeBakeExposure(field(lux, n), 'night');
+      const dayL = displayLogLuminance(field(lux, n), albedo(n, 0.7), day.k);
+      const nightL = displayLogLuminance(field(lux, n), albedo(n, 0.7), night.k);
+      expect(nightL).toBeCloseTo(dayL, 9);
+      const e = (share: number, l: number) => (0.18 * share) / l;
+      expect(e(night.adaptation, nightL) / e(day.adaptation, dayL)).toBeCloseTo(nightShare(lux)!, 9);
+    }
   });
 
   it('applies the shoulder like the encoder (a texel above the knee reads the stored, compressed value)', () => {

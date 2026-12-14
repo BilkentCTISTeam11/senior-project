@@ -54,9 +54,10 @@ the display rig's ambient / hemisphere irradiance; outgoing radiance is `albedo 
 - `E_key = exp(Σ w · ln(δ + Y) / Σ w) − δ`, `Y` = Rec.709 luminance (`luminanceOf`, `LOG_DELTA` reused from
   `render/exposure.ts`).
 - Day (full adaptation): displayed key `D = E_TARGET`.
-- Night (partial adaptation, `NIGHT_ADAPTATION = 0.7`): `D = E_TARGET · clamp((E_key / NIGHT_REF_LUX)^(1 − 0.7), 0.5, 1)`.
-  Note: the analysis' literal `k = (E_target / E_key)^0.7` over-exposes whenever `E_key > E_target` (every lit room, since
-  `E_key` is in lux); the form above keeps its intent (night darker than day, dimmer rooms darker still).
+- Night: superseded by S7-07c (owner decision 3b, layout C). Night texels use the day's `D = E_TARGET` too; the night share
+  `clamp((E_key / 150)^0.7, 0.15, 1.6)` (`nightShare`, `render/exposure.ts`) is recorded as `adaptation` and applied by the
+  baked camera. The original rule here (`D = E_TARGET · clamp((E_key / NIGHT_REF_LUX)^(1 − 0.7), 0.5, 1)`, constants
+  `NIGHT_ADAPTATION` / `NIGHT_MIN_SHARE`) is removed.
 - `k = D / E_key`, clamped to `[K_MIN, K_MAX] = [1e-4, 50]`. If `E_key ≤ BLACK_LEVEL` (no light) → `k = 1` (black stays
   black; same as the old dark-scene behaviour).
 - **One `k` per time of day**, computed on the shell and applied to both the shell and the item atlas, so furniture and
@@ -69,7 +70,7 @@ Constants (exported):
 | `BAKE_DISPLAY_TARGET` (`E_TARGET`) | 2.0 | display-rig wall budget is 2.2; while a lightmap is bound the rig stays at 0.08× ambient/hemisphere (≈ 0.18) and 0.15× key (≈ 0.05), so 2.0 + residual ≈ 2.2 |
 | `LIGHTMAP_HEADROOM` (`H`) | 8 | 8-bit sRGB covers display irradiance 0…8 (key at ≈ 0.25 linear ≈ 137/255: plenty of code values) |
 | `HIGHLIGHT_KNEE` | 4 | 2 × key: linear below, soft shoulder above |
-| `NIGHT_REF_LUX` | 150 | a typical evening-lit room reads at full target |
+| `NIGHT_REF_LUX` | 150 | a night room at 150 lx is shown at the day level (S7-07c; now defined once in `render/exposure.ts`) |
 
 ### 2.3 Encoding (`encodeLightmap`)
 
@@ -259,7 +260,7 @@ Independent architect review of this spec. Accepted findings override the sectio
 - **S9 (accepted).** UVs and planarity are computed in geometry (local) space, identical in baker and binder; chart sizes
   and areas use world positions (baker only), so GLBs authored in cm with a 0.01 node scale get the right density.
 - Nits noted: configured cabinets' `envMap` IBL and GLB AO maps add / darken on top of the lightmap (06e follow-up);
-  night is not guaranteed darker than day above `NIGHT_REF_LUX`; the test's walls sit below the key (expected value
+  night is not guaranteed darker than day above `NIGHT_REF_LUX` (S7-07c: by design, up to 1.6× the day at ≥ 300 lx); the test's walls sit below the key (expected value
   computed, not assumed); chart rect numbers rounded to 1e-6 to keep the manifest under its 256 KB cap (tested with
   1 500 charts); v2 e2e fixture in `light-walkthrough.spec.ts`.
 

@@ -3,10 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ACESFilmicToneMapping } from 'three';
 import { useBakeViewMode } from '../bake/BakeLightmapLayer';
 import { useBakeStore } from '../bake/bake.store';
-import { bakedExposure } from '../bake/bakedExposure';
+import { bakedCamera } from '../bake/bakedExposure';
 import { useRenderUi } from '../render/renderUi.store';
 import {
   ACES_MATCH_EXPOSURE,
+  bakedOverlayScale,
   compileWithin,
   fixtureGlowGain,
   resetLiveCamera,
@@ -25,7 +26,9 @@ import { onLampShadowRefresh } from './lampShadows';
  *   programs (`compileAsync`, 3 s guard), release the hold and invalidate. A newer switch or an unmount wins (token).
  * - Leaving: back to `DISPLAY_GL` with no hold (three keeps the Neutral programs).
  * - Day/night and perspective-mode changes only change the exposure (a uniform): no recompile.
- * - Fixture glow: scaled by `min(4, 1 / e)` while active, restored on exit (§9 item 6).
+ * - Fixture glow: scaled by `min(4, share / e) / share` while active, restored on exit (§9 item 6, S7-07c D7).
+ * - S7-07c: `e` carries the night share (layout C). The scene-light overlays (night sky card, LED wash) follow it through the
+ *   store's `overlayScale` = `min(1, share)` (architect D13); 1 again on exit.
  */
 export function BakedCamera() {
   const gl = useThree((s) => s.gl);
@@ -38,14 +41,18 @@ export function BakedCamera() {
   // Review finding 1: this canvas's own camera, not the global camera mode, so the outgoing orthographic canvas never switches
   // itself on while TOP_DOWN is being left (and the incoming one never waits for the store).
   const perspective = useThree((s) => !(s.camera as { isOrthographicCamera?: boolean }).isOrthographicCamera);
-  const e = useMemo(() => bakedExposure(manifest, mode), [manifest, mode]);
+  const camera = useMemo(() => bakedCamera(manifest, mode), [manifest, mode]);
+  const e = camera?.exposure ?? null;
+  const share = camera?.share ?? 1;
   const active = applied && e !== null && perspective;
 
   // The enter effect reads the exposure without depending on it, so a day/night toggle never re-runs the hold and compile.
   const exposure = useRef(e);
+  const shareRef = useRef(share);
   useLayoutEffect(() => {
     exposure.current = e;
-  }, [e]);
+    shareRef.current = share;
+  }, [e, share]);
   const token = useRef(0);
   const owns = useRef(false);
   const [owner] = useState<object>(() => ({}));
@@ -69,19 +76,19 @@ export function BakedCamera() {
     owns.current = true;
     useLiveCameraStore.setState({ hold: true });
     get().setFrameloop('never');
-    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * (exposure.current ?? 1), owner);
+    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * (exposure.current ?? 1), owner, bakedOverlayScale(shareRef.current));
     void compileWithin(gl, scene, get().camera).then(() => {
       if (token.current === current) release();
     });
   }, [active, gl, scene, get, invalidate, owner]);
 
-  // Exposure only: day/night, a new bake with the same activity, the first entry. The glow follows the exposure.
+  // Exposure only: day/night, a new bake with the same activity, the first entry. The glow and the overlays follow it.
   useEffect(() => {
     if (!active || e === null) return;
-    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * e, owner);
-    applyFixtureGlowGain(scene, fixtureGlowGain(e));
+    setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * e, owner, bakedOverlayScale(share));
+    applyFixtureGlowGain(scene, fixtureGlowGain(e, share));
     invalidate();
-  }, [active, e, gl, scene, invalidate, owner]);
+  }, [active, e, share, gl, scene, invalidate, owner]);
 
   // A model that loads while active (a GLB, a re-clone) gets the glow gain too; its materials start unscaled.
   useEffect(() => {
@@ -91,14 +98,14 @@ export function BakedCamera() {
       if (frame !== null) return;
       frame = window.requestAnimationFrame(() => {
         frame = null;
-        if (applyFixtureGlowGain(scene, fixtureGlowGain(e)) > 0) invalidate();
+        if (applyFixtureGlowGain(scene, fixtureGlowGain(e, share)) > 0) invalidate();
       });
     });
     return () => {
       unsubscribe();
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, [active, e, scene, invalidate]);
+  }, [active, e, share, scene, invalidate]);
 
   // Unmount (canvas remount, leaving the editor): a pending compile is stale; only the instance that switched gives the
   // renderer and the store back, so an inactive canvas never resets a live one.

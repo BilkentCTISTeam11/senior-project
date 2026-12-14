@@ -3,6 +3,7 @@ import { ACESFilmicToneMapping, NeutralToneMapping, Object3D, PerspectiveCamera,
 import { acesFilmic, linearToSrgb } from '../render/exposure';
 import {
   ACES_MATCH_EXPOSURE,
+  bakedOverlayScale,
   compileWithin,
   fixtureGlowGain,
   liveCameraGl,
@@ -149,6 +150,36 @@ describe('live camera store (S7-07a §9 items 1 and 9)', () => {
     expect(fixtureGlowGain(2)).toBe(0.5);
     expect(fixtureGlowGain(Number.NaN)).toBe(1);
     expect(fixtureGlowGain(0)).toBe(1);
+  });
+
+  it('S7-07c: the share-aware glow gain min(4, share / e) / share keeps the displayed glow e · gain of full adaptation', () => {
+    const e0 = 0.5;
+    const shown = e0 * fixtureGlowGain(e0);
+    for (const share of [0.15, 0.32, 0.7, 1, 1.6]) {
+      expect(share * e0 * fixtureGlowGain(share * e0, share)).toBeCloseTo(shown, 12);
+    }
+    // At the cap too (a dark day exposure: 1/e0 > 4).
+    expect(0.15 * 0.1 * fixtureGlowGain(0.15 * 0.1, 0.15)).toBeCloseTo(0.1 * fixtureGlowGain(0.1), 12);
+    expect(fixtureGlowGain(0.5, 1)).toBe(fixtureGlowGain(0.5));
+    expect(fixtureGlowGain(0.5, Number.NaN)).toBe(fixtureGlowGain(0.5));
+    expect(fixtureGlowGain(0.5, 0)).toBe(fixtureGlowGain(0.5));
+    expect(fixtureGlowGain(Number.NaN, 0.3)).toBe(1);
+  });
+
+  it('S7-07c: the overlay scale is min(1, share); setLiveCamera stores it, reset puts it back to 1', () => {
+    expect(bakedOverlayScale(0.15)).toBe(0.15);
+    expect(bakedOverlayScale(1.6)).toBe(1);
+    expect(bakedOverlayScale(Number.NaN)).toBe(1);
+    expect(bakedOverlayScale(-1)).toBe(1);
+    const gl = { toneMapping: DISPLAY_GL.toneMapping as number, toneMappingExposure: 1 };
+    expect(useLiveCameraStore.getState().overlayScale).toBe(1);
+    setLiveCamera(gl as never, ACESFilmicToneMapping, 0.6, null, 0.4);
+    expect(useLiveCameraStore.getState().overlayScale).toBe(0.4);
+    // Omitted: kept.
+    setLiveCamera(gl as never, ACESFilmicToneMapping, 0.7);
+    expect(useLiveCameraStore.getState()).toMatchObject({ exposure: 0.7, overlayScale: 0.4 });
+    resetLiveCamera(gl as never);
+    expect(useLiveCameraStore.getState().overlayScale).toBe(1);
   });
 });
 

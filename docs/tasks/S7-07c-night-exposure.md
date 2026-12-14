@@ -419,3 +419,27 @@ constant; D8 moot (tracer BVH; Render is refused on phones, `gpuCapability.ts:15
 **Split:** Part A (bake/walkthrough: shared `nightShare`, layout C, `bakedExposure` clamp to 1.6, share-aware glow,
 overlays, tests, docs; ~1–1.5 days). Part B (Render: key samples, tracer hook, `shellKeyLux`, shell-normalised night,
 `exposureInfo`, tests; ~2–2.5 days). Reviewed separately, deployed together. Estimate revised to 3.5–4.5 days.
+
+## 12. Part A implementation notes (2026-12-14, not yet reviewed)
+
+- `render/exposure.ts`: `NIGHT_REF_LUX`, `NIGHT_SHARE_EXPONENT`, `NIGHT_SHARE_MIN`, `NIGHT_SHARE_MAX`, `nightShare` (null for a
+  black or non-finite key). `NIGHT_ADAPTATION`, `NIGHT_MIN_SHARE` and the second `NIGHT_REF_LUX` are gone from
+  `atlasRasterizer.ts`.
+- `computeBakeExposure`: `k = BAKE_DISPLAY_TARGET / E_key` for both times of day; `adaptation` = 1 by day, `nightShare(E_key)`
+  at night, 0 when black. `displayLogLuminance` needs no change (it reads k), so the night value is day-like.
+- `bakedExposure.ts`: `bakedCamera(manifest, mode)` returns `{ exposure, share }`; the day share is clamped to 1, the night's
+  to `NIGHT_SHARE_MAX`. `bakedExposure` / `bakedShare` read it. A black or missing night falls back to the day (share 1).
+- `liveCamera.ts`: `fixtureGlowGain(e, share)`; `bakedOverlayScale(share) = min(1, share)`; the store's `overlayScale`
+  (1 outside the baked camera, reset with the camera). `BakedCamera` writes it with the exposure (no recompile).
+- Overlays (D13): `WindowNightSky` scales its material colour; `WallTreatmentZone` scales the wash colour through
+  `setLedWashScale` (the opacity stays the fades'). Halos and the downlight disc are unchanged.
+- Limits found while implementing (not changed):
+  - The night sky card mounts only when the scene's exterior is MOON. The bake view toggle alone (night on a SUN scene) shows
+    no card and keeps the day wash opacity (existing behaviour).
+  - The LED strip diffuser (`createLedMaterial`, emissive) and the storage carcass glow (`ledGlow.ts`) are tone-mapped
+    materials, not fixture glow: they follow `e` and dim with the share at night. Raise with the owner if a lit LED strip
+    should stay as bright as lamp shades.
+  - The LED wash on top of a lightmap that already holds the LED light (double count) is the separate ticket.
+
+**Owner answer (2026-12-14), D5:** with every lamp off at night the baked walkthrough stays black (no moon-only night bake);
+Render applies the law literally (dim moonlit room at share 0.15). The two views differ only in this case, by decision.

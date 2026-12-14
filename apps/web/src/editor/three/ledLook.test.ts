@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AdditiveBlending } from 'three';
-import { LED_LOOK, LED_WASH_OPACITY, LED_WASH_TEXELS, LED_WASH_TEXELS_U, builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashGradient, ledWashOpacity, setLedOn } from './ledLook';
+import { AdditiveBlending, Color } from 'three';
+import { LED_LOOK, LED_WASH_OPACITY, LED_WASH_TEXELS, LED_WASH_TEXELS_U, builtInLedOn, createLedMaterial, createLedWashMaterial, LED_WASH_COLOUR, ledWashGradient, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
 import * as storageLight from './storageInteriorLight';
 
 describe('CV3-10-2 ledLook', () => {
@@ -60,5 +60,26 @@ describe('CV3-10-2 ledLook', () => {
     expect(w.opacity).toBe(0.6);
     expect(w.userData).toEqual({ base: 0.6, ledWash: true });
     w.dispose();
+  });
+
+  it('S7-07c (D13): the wash colour follows the baked overlay scale; the opacity (fades) is untouched', () => {
+    const wash = createLedWashMaterial(0.6);
+    const full = new Color(LED_WASH_COLOUR);
+    expect(wash.color.equals(full)).toBe(true);
+    setLedWashScale(wash, 0.3);
+    expect(wash.color.r).toBeCloseTo(full.r * 0.3, 9);
+    expect(wash.color.g).toBeCloseTo(full.g * 0.3, 9);
+    expect(wash.color.b).toBeCloseTo(full.b * 0.3, 9);
+    expect(wash.opacity).toBe(0.6);
+    expect(wash.userData.base).toBe(0.6);
+    // Never brighter than the look, never compounded: back to 1 restores it exactly.
+    setLedWashScale(wash, 1.6);
+    expect(wash.color.equals(full)).toBe(true);
+    setLedWashScale(wash, 0.5);
+    setLedWashScale(wash, 0.5);
+    expect(wash.color.r).toBeCloseTo(full.r * 0.5, 9);
+    setLedWashScale(wash, Number.NaN);
+    expect(wash.color.equals(full)).toBe(true);
+    wash.dispose();
   });
 });

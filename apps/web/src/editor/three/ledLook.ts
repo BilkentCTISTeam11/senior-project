@@ -105,3 +105,14 @@ export function createLedWashMaterial(opacity: number): MeshBasicMaterial {
   material.userData = { base: opacity, ledWash: true };
   return material;
 }
+
+/**
+ * S7-07c (architect D13): the wash stands for the strip's light on the wall and is not tone mapped, so it ignores the baked camera's
+ * exposure. While the baked camera shows `scale = min(1, share)` of the day level (`bakedOverlayScale`), the wash colour is
+ * `LED_WASH_COLOUR · scale` (the opacity stays the fades' own, `userData.base`). A scale that is not a finite number in [0, 1]
+ * counts as 1. Known, separate: the wash is drawn on top of a lightmap that already holds the strip's light (double count).
+ */
+export function setLedWashScale(material: MeshBasicMaterial, scale: number): void {
+  const s = Number.isFinite(scale) && scale >= 0 ? Math.min(1, scale) : 1;
+  material.color.set(LED_WASH_COLOUR).multiplyScalar(s);
+}

@@ -9,7 +9,7 @@ import { bakedExposure } from '../bake/bakedExposure';
 import { useEditorStore } from '../editor.store';
 import { useRenderUi } from '../render/renderUi.store';
 import { BakedCamera } from './BakedCamera';
-import { ACES_MATCH_EXPOSURE, liveCameraGl, resetLiveCamera, useLiveCameraStore } from './liveCamera';
+import { ACES_MATCH_EXPOSURE, fixtureGlowGain, liveCameraGl, resetLiveCamera, useLiveCameraStore } from './liveCamera';
 import { DISPLAY_GL } from './displayRig';
 import { applyFixtureEmission, fixtureGlowBase, prepareFixturePart, type FixturePart } from './fixtureEmission';
 import { requestLampShadowRefresh } from './lampShadows';
@@ -53,7 +53,8 @@ function stubRenderer(target: HTMLCanvasElement) {
   };
 }
 
-const v2Manifest = (dayL = 0.45, nightL = 0.3, nightAdaptation = 0.7): BakeManifestV2 => ({
+// S7-07c layout C: night texels at the day key, so the night log-average is day-like; the share (adaptation) is the camera's.
+const v2Manifest = (dayL = 0.45, nightL = 0.45, nightAdaptation = 0.7): BakeManifestV2 => ({
   version: 2,
   encoding: { headroom: 8, knee: 4 },
   uvAlgo: 1,
@@ -306,7 +307,7 @@ describe('BakedCamera (S7-07a)', () => {
     expect(fixtureGlowBase(lamp.material)).toBe(0.5);
     // Night: the gain follows the exposure, from the base (not from the scaled value).
     await act(async () => useBakeStore.setState({ viewMode: 'night' }));
-    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * Math.min(4, 1 / nightE), 12);
+    expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * fixtureGlowGain(nightE, 0.7), 12);
     await act(async () => useBakeStore.setState({ viewMode: null }));
     await act(async () => setOrtho(true));
     expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5, 12);
@@ -314,6 +315,47 @@ describe('BakedCamera (S7-07a)', () => {
     await act(async () => setOrtho(false));
     await resolveCompile(1);
     expect(lamp.material.emissiveIntensity).toBeCloseTo(0.5 * gain, 12);
+  });
+
+  it('S7-07c: the night share is in the exposure; the displayed glow (e · gain) stays the day\'s at shares 0.7, 0.15 and 1.6', async () => {
+    await applyBake();
+    await resolveCompile(0);
+    const shown = () => (renderer.gl.toneMappingExposure / ACES_MATCH_EXPOSURE) * (lamp.material.emissiveIntensity / 0.8);
+    const dayShown = shown();
+    expect(dayShown).toBeCloseTo(dayE * Math.min(4, 1 / dayE), 12);
+    await act(async () => useBakeStore.setState({ viewMode: 'night' }));
+    expect(renderer.gl.toneMappingExposure).toBeCloseTo(ACES_MATCH_EXPOSURE * dayE * 0.7, 12);
+    expect(shown()).toBeCloseTo(dayShown, 12);
+    for (const share of [0.15, 1.6]) {
+      await applyBake(v2Manifest(0.45, 0.45, share));
+      expect(renderer.gl.toneMappingExposure).toBeCloseTo(ACES_MATCH_EXPOSURE * dayE * share, 12);
+      expect(shown()).toBeCloseTo(dayShown, 12);
+    }
+    // Only exposure uniforms changed: one compile for the whole sequence.
+    expect(renderer.gl.compileAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('S7-07c (D13): the overlay scale is min(1, share) at night while active, 1 by day, for a black night and after exit', async () => {
+    expect(useLiveCameraStore.getState().overlayScale).toBe(1);
+    await applyBake(v2Manifest(0.45, 0.45, 0.3));
+    await resolveCompile(0);
+    expect(useLiveCameraStore.getState().overlayScale).toBe(1);
+    await act(async () => useBakeStore.setState({ viewMode: 'night' }));
+    expect(useLiveCameraStore.getState().overlayScale).toBeCloseTo(0.3, 12);
+    // A bright night (share 1.6) never brightens the overlays beyond their own look.
+    await applyBake(v2Manifest(0.45, 0.45, 1.6));
+    expect(useLiveCameraStore.getState().overlayScale).toBe(1);
+    // A black night falls back to the day camera: share 1.
+    await applyBake(v2Manifest(0.45, 0, 0));
+    expect(useLiveCameraStore.getState().overlayScale).toBe(1);
+    await applyBake(v2Manifest(0.45, 0.45, 0.3));
+    expect(useLiveCameraStore.getState().overlayScale).toBeCloseTo(0.3, 12);
+    // Leaving the baked camera (the plan view's orthographic canvas) puts it back to 1.
+    await act(async () => setOrtho(true));
+    expect(useLiveCameraStore.getState().overlayScale).toBe(1);
+    // Entering again at night applies it with the first exposure.
+    await act(async () => setOrtho(false));
+    expect(useLiveCameraStore.getState().overlayScale).toBeCloseTo(0.3, 12);
   });
 
   it('a fixture that loads while active gets the gain on its lamp-shadow refresh', async () => {

@@ -7,7 +7,8 @@ import { cabinetLookOf, type CabinetLook } from '../materials';
 import type { Rect } from '../designWalls/wallFrame';
 import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import type { WallFrameLike } from './designWallGeometry';
-import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn } from './ledLook';
+import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
+import { useBakedOverlayScale } from './liveCamera';
 import { renderTag } from '../render/renderTags';
 import { disposeWallTreatment, wallTreatmentGeometry, wallTreatmentStats } from './wallTreatmentMeshes';
 import { wallPerf } from './wallPerf';
@@ -97,6 +98,9 @@ export function WallTreatmentZone({
   useEffect(() => () => led.dispose(), [led]);
   const wash = useMemo(() => createLedWashMaterial(washOpacity), [washOpacity]);
   useEffect(() => () => wash.dispose(), [wash]);
+  // S7-07c (D13): under the baked camera the wash follows the night share (min(1, share)); 1 elsewhere.
+  const overlayScale = useBakedOverlayScale();
+  useLayoutEffect(() => setLedWashScale(wash, overlayScale), [wash, overlayScale]);
 
   useEffect(() => {
     wallPerf.set(zone.zoneId, wallTreatmentStats(geo, ledOn));

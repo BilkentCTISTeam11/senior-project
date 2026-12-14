@@ -66,6 +66,23 @@ export function autoExposure(image: HdrImage): number {
   return Math.min(MAX_AUTO_GAIN, EXPOSURE_KEY / average);
 }
 
+/**
+ * S7-07c (owner decision 3b, option B "mild", 2026-12-14): at night the picture follows how much light the fixtures give. The displayed
+ * key is the day's times `share = clamp((E_key / NIGHT_REF_LUX)^NIGHT_SHARE_EXPONENT, NIGHT_SHARE_MIN, NIGHT_SHARE_MAX)`, with `E_key` the
+ * log-average room irradiance in lux (30 lx → 0.32, 100 lx → 0.75, 150 lx → 1, ≥ 300 lx → 1.6, ≤ 10 lx → 0.15). The one definition of the
+ * law: the bake (`computeBakeExposure`), the baked camera and Render read it from here (S7-07c §11 S6).
+ */
+export const NIGHT_REF_LUX = 150;
+export const NIGHT_SHARE_EXPONENT = 0.7;
+export const NIGHT_SHARE_MIN = 0.15;
+export const NIGHT_SHARE_MAX = 1.6;
+
+/** The night share of the day level for a key irradiance (lux); null for a non-finite or black key (≤ `BLACK_LEVEL`). */
+export function nightShare(keyLux: number): number | null {
+  if (!Number.isFinite(keyLux) || !(keyLux > BLACK_LEVEL)) return null;
+  return Math.min(NIGHT_SHARE_MAX, Math.max(NIGHT_SHARE_MIN, Math.pow(keyLux / NIGHT_REF_LUX, NIGHT_SHARE_EXPONENT)));
+}
+
 export const clampEv = (ev: number): number => (Number.isFinite(ev) ? Math.min(EV_RANGE.max, Math.max(EV_RANGE.min, ev)) : 0);
 
 /** Automatic exposure times 2^EV (the EV is clamped to the slider's range). */

@@ -7,6 +7,7 @@
  * when loaded with `texture.flipY = false`.
  */
 
+import { nightShare } from '../render/exposure';
 import { encodeRgbaToWebp } from './webpEncode';
 
 export const ALBEDO_RECOVERY_FLOOR = 0.08;
@@ -183,17 +184,13 @@ function linearToSrgbByte(v: number): number {
  * irradiance with no π factor, in the display rig's units (`three/displayRig.ts`: a wall at display irradiance ≈ 2.2 reads
  * ≈ 194/255 under NeutralToneMapping). The tracer recovers lux, so the lightmap stores `k · E_lux` (display irradiance).
  */
-/** Displayed key (log-average room-facing shell irradiance). The display rig stays at 0.08× base / 0.15× key while a
- * lightmap is bound (≈ 0.2 more), so 2.0 + residual ≈ the rig's 2.2 wall budget. */
+/** Displayed key (log-average room-facing shell irradiance), by day and (S7-07c layout C) at night. The display rig stays at
+ * 0.08× base / 0.15× key while a lightmap is bound (≈ 0.2 more), so 2.0 + residual ≈ the rig's 2.2 wall budget. */
 export const BAKE_DISPLAY_TARGET = 2.0;
 /** `lightMapIntensity` of a v2 bake: the stored 8-bit sRGB value 1.0 means display irradiance `LIGHTMAP_HEADROOM`. */
 export const LIGHTMAP_HEADROOM = 8;
 /** Display irradiance above which the highlight shoulder compresses towards `LIGHTMAP_HEADROOM` (2 × the key). */
 export const HIGHLIGHT_KNEE = 4;
-/** Night is partially adapted: `D = target · clamp((E_key / NIGHT_REF_LUX)^(1 − NIGHT_ADAPTATION), NIGHT_MIN_SHARE, 1)`. */
-export const NIGHT_ADAPTATION = 0.7;
-export const NIGHT_REF_LUX = 150;
-export const NIGHT_MIN_SHARE = 0.5;
 export const BAKE_K_MIN = 1e-4;
 export const BAKE_K_MAX = 50;
 /** Same guards as the render path (`render/exposure.ts`): log delta and the black level of a scene with no light. */
@@ -293,8 +290,9 @@ export interface BakeExposure {
   /** Area-weighted log-average luminance (lux) of the weighted texels; 0 for a black scene. */
   keyIrradiance: number;
   /**
-   * S7-07a (§9 item 2): the displayed key over `BAKE_DISPLAY_TARGET`, before k is clamped: 1 by day, the night factor
-   * (`NIGHT_MIN_SHARE`..1) at night, 0 for a black scene. The baked camera reads it instead of rebuilding it from k.
+   * S7-07a (§9 item 2) / S7-07c: the share of the day level the baked camera displays: 1 by day, `nightShare(E_key)`
+   * (`NIGHT_SHARE_MIN`..`NIGHT_SHARE_MAX`, `render/exposure.ts`) at night, 0 for a black scene. Layout C: the texels carry no
+   * share (k puts both times of day at `BAKE_DISPLAY_TARGET`), the camera applies it. Independent of the k clamp.
    */
   adaptation: number;
 }
@@ -336,9 +334,10 @@ function forEachKeyTexel(
 
 /**
  * The display exposure of one time of day: `E_key` = area-weighted log-average luminance over the texels whose `weight` is
- * > 0 (room-facing shell texels, weight = the chart's world area / its valid texels), then `k = D / E_key` with `D` the
- * displayed key (day: full adaptation to `BAKE_DISPLAY_TARGET`; night: partial, see `NIGHT_ADAPTATION`). A black scene
- * keeps `k = 1`. `weight` omitted = every valid texel counts with weight 1.
+ * > 0 (room-facing shell texels, weight = the chart's world area / its valid texels), then `k = BAKE_DISPLAY_TARGET / E_key`
+ * for both times of day. S7-07c (layout C, architect D1): night texels keep the day's key, precision, highlight headroom and
+ * rig ratio; the night share (`nightShare`, owner decision 3b) is recorded as `adaptation` and applied by the baked camera
+ * (`bakedExposure`). A black scene keeps `k = 1`. `weight` omitted = every valid texel counts with weight 1.
  *
  * Occluded texels (floor under flush furniture, wall behind a wardrobe, shell inside intersecting geometry) are valid and
  * room-facing but receive ~0 lux; in a log-average a few of them would halve the key and blow the room out. Texels below
@@ -357,13 +356,10 @@ export function computeBakeExposure(
   });
   const key = wsum > 0 ? Math.max(0, Math.exp(sum / wsum) - BAKE_LOG_DELTA) : 0;
   if (!(key > BAKE_BLACK_LEVEL)) return { k: 1, keyIrradiance: 0, adaptation: 0 };
-  const displayed =
-    mode === 'day'
-      ? BAKE_DISPLAY_TARGET
-      : BAKE_DISPLAY_TARGET *
-        Math.min(1, Math.max(NIGHT_MIN_SHARE, Math.pow(key / NIGHT_REF_LUX, 1 - NIGHT_ADAPTATION)));
-  const k = Math.min(BAKE_K_MAX, Math.max(BAKE_K_MIN, displayed / key));
-  return { k, keyIrradiance: key, adaptation: displayed / BAKE_DISPLAY_TARGET };
+  const adaptation = mode === 'day' ? 1 : nightShare(key);
+  if (adaptation === null) return { k: 1, keyIrradiance: 0, adaptation: 0 };
+  const k = Math.min(BAKE_K_MAX, Math.max(BAKE_K_MIN, BAKE_DISPLAY_TARGET / key));
+  return { k, keyIrradiance: key, adaptation };
 }
 
 /** Per-channel white-balance gains (linear sRGB); `[1, 1, 1]` is no balance. */

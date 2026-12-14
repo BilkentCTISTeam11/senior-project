@@ -132,7 +132,8 @@ const prebakedV2 = {
     encoding: { headroom: 8, knee: 4 },
     uvAlgo: 1,
     day: { displayExposure: 0.03, keyIrradiance: 66, adaptation: 1, displayLogLuminance: 0.45, whiteBalance: [1, 1, 1] },
-    night: { displayExposure: 0.02, keyIrradiance: 40, adaptation: 0.7, displayLogLuminance: 0.3, whiteBalance: [0.9, 1, 1.3] },
+    // S7-07c layout C: night texels at the day key (k = 2 / 40), a day-like log-average; the night share (40 lx → 0.396) is the camera's.
+    night: { displayExposure: 0.05, keyIrradiance: 40, adaptation: 0.396, displayLogLuminance: 0.45, whiteBalance: [0.9, 1, 1.3] },
     shellCharts: [{ key: 'shell:floor:0', u0: 0, v0: 0, u1: 1, v1: 1, uv: 'box' }],
     itemCharts: [],
     samplesPerTexel: 32,
@@ -304,9 +305,9 @@ test.describe('S7-07a baked camera (v2 bake)', () => {
     await expect(page.getByTestId('walkthrough-day-night-toggle')).toBeVisible({ timeout: 10_000 });
     expect((await toneMapping(page))!.toneMapping).toBe(ACES_FILMIC_TONE_MAPPING);
 
-    // Night: only the exposure changes (e = 0.18 · 0.7 / 0.3 = 0.42).
+    // Night: only the exposure changes (e = 0.18 · 0.396 / 0.45 ≈ 0.158, the day's 0.4 times the share).
     await page.getByTestId('walkthrough-mode-night').click();
-    await expect.poll(async () => (await toneMapping(page))?.exposure).toBeCloseTo(1.21 * 0.42, 6);
+    await expect.poll(async () => (await toneMapping(page))?.exposure).toBeCloseTo((1.21 * 0.18 * 0.396) / 0.45, 6);
     expect((await toneMapping(page))!.toneMapping).toBe(ACES_FILMIC_TONE_MAPPING);
     await page.getByTestId('walkthrough-mode-day').click();
 
