@@ -17,9 +17,9 @@ import {
   type PhotoModelRound, type PhotoModelRoundKind, type PhotoModelRunStatus, type PhotoModelStep,
 } from './run-state';
 
-const MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261213110300_photo_model_runs/migration.sql'), 'utf8');
+const MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261214160300_photo_model_runs/migration.sql'), 'utf8');
 /** OC-17 part A1: the migration that adds the engine, the DETAILED steps and `round_calls`; it re-creates the step and worker-step CHECKs. */
-const ENGINE_MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261214100000_photo_model_engine/migration.sql'), 'utf8');
+const ENGINE_MIGRATION = readFileSync(join(__dirname, '../../prisma/migrations/20261214161000_photo_model_engine/migration.sql'), 'utf8');
 const SCHEMA = readFileSync(join(__dirname, '../../prisma/schema.prisma'), 'utf8');
 const sqlList = (values: readonly string[]) => values.map((value) => `'${value}'`).join(', ');
 

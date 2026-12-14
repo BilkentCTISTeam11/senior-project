@@ -5,7 +5,7 @@
  *
  * The migration that adds the step AGENT_BUILD is part A1 and not in this tree yet, so the check does not use the real
  * table: it creates a TEMPORARY `photo_model_runs` (the columns the statements name, with the types of migration
- * 20261115120000) in its own session, which shadows nothing for anyone else and is gone when the session ends. Any
+ * 20261214160300_photo_model_runs) in its own session, which shadows nothing for anyone else and is gone when the session ends. Any
  * PostgreSQL will do; a disposable one is asked for all the same:
  *   SCULPT_DB_CHECK_URL=postgresql://postgres:…@127.0.0.1:<port>/postgres pnpm --filter @keyif/worker test:sculpt-db:reviewed
  */

@@ -4,7 +4,9 @@ and rewrites every mention of the full old names in tracked text files. Usage: p
 import os, subprocess, sys
 repo, base = sys.argv[1], sys.argv[2]
 NAMES = ['capture_judgements', 'capture_prechecks', 'capture_evidence_purpose', 'photo_model_runs', 'asset_tier_photo_model',
-         'photo_model_accepts', 'asset_capture_facts', 'capture_review_gate', 'capture_refine', 'capture_refine_worker_lease']
+         'photo_model_accepts', 'asset_capture_facts', 'capture_review_gate', 'capture_refine', 'capture_refine_worker_lease',
+         # OC-17 A1 and OC-24 (added at the final P0 merge, 2026-12-14).
+         'photo_model_engine', 'photo_model_material_hint']
 mig = f'{repo}/apps/api/prisma/migrations'
 rb = f'{repo}/apps/api/prisma/rollbacks'
 current = {}
@@ -36,6 +38,9 @@ for f in files:
         continue
     # Migration files stay byte-identical (Prisma stores their checksum); a comment in them may name an old file.
     if f.startswith('apps/api/prisma/migrations/'):
+        continue
+    # The merge plan records the old and new names as history; it is updated by hand.
+    if f == 'docs/tasks/capture/OC-17-P0-merge-plan.md':
         continue
     try:
         s = open(p, encoding='utf8').read()
