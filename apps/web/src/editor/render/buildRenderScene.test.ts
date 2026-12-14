@@ -865,7 +865,7 @@ describe('CV3-10-2: built-in LED in the Render view', () => {
     const g = wallTreatmentGeometry({ zoneId: 'z', from: 0.5, to: 3, top: 1.0, protrusion: 0.04, panel: { style: 'FLAT', led: 'TOP' } }, { start: [0, 0], dir: [1, 0], inwardNormal: [0, 1] }, { ceilingHeight: 2.6 })!;
     const led = createLedMaterial('wall-led');
     led.userData.base = 1;
-    setLedOn(led, on);
+    setLedOn(led, on, true);
     const strip = new Mesh(g.strips!, led);
     strip.name = 'wall-led-strip:z';
     strip.userData = { ledStrip: true };

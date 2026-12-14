@@ -123,7 +123,10 @@ export function FixtureHalos({
       colors.setXYZ(count, COLOR.r, COLOR.g, COLOR.b);
       count += 1;
     }
+    // S7-07d (review 2): nothing to upload while the count stays 0 (no lamp on, or the gate closed).
+    const stayedEmpty = count === 0 && target.count === 0;
     target.count = count;
+    if (stayedEmpty) return;
     target.instanceMatrix.needsUpdate = true;
     if (target.instanceColor) target.instanceColor.needsUpdate = true;
   });

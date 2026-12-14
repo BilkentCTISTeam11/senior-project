@@ -35,9 +35,9 @@ describe('CV3-10-2 ledLook', () => {
     expect(builtInLedOn({ builtInLedOn: true })).toBe(true);
     expect(builtInLedOn({ builtInLedOn: false })).toBe(false);
     const m = createLedMaterial('wall-led');
-    setLedOn(m, false);
+    setLedOn(m, false, true);
     expect(m.emissiveIntensity).toBe(0);
-    setLedOn(m, true);
+    setLedOn(m, true, true);
     expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
   });
 
@@ -64,6 +64,8 @@ describe('CV3-10-2 ledLook', () => {
     expect(wash.color.getHex()).toBe(0);
     expect(wash.opacity).toBe(0.6);
     expect(wash.colorWrite).toBe(true);
+    // Review 2: fog never tints the black (scale 0) wash: the additive quad stays exactly nothing.
+    expect(wash.fog).toBe(false);
     setLedWashScale(wash, 1);
     expect(wash.color.equals(new Color(LED_WASH_COLOUR))).toBe(true);
     wash.dispose();

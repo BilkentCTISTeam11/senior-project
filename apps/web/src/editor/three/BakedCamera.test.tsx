@@ -146,7 +146,9 @@ async function mount() {
 }
 
 async function applyBake(manifest: DesignBakeRecord['manifest'] = v2Manifest()) {
-  await act(async () => useBakeStore.setState({ activeBake: record(manifest), lightmapApplied: true }));
+  const bake = record(manifest);
+  // S7-07d: what `BakeLightmapLayer` does once bound (the gate needs the bound bake to be the active one).
+  await act(async () => useBakeStore.setState({ activeBake: bake, lightmapApplied: true, appliedBakeId: bake.id }));
 }
 
 const dayE = bakedExposure(v2Manifest(), 'day')!;
@@ -156,7 +158,7 @@ beforeEach(async () => {
   canvas = document.createElement('canvas');
   resetLiveCamera(null);
   useRenderUi.setState({ liveLoopPaused: false });
-  useBakeStore.setState({ activeBake: null, lightmapApplied: false, viewMode: null });
+  useBakeStore.setState({ activeBake: null, lightmapApplied: false, appliedBakeId: null, viewMode: null });
   useEditorStore.setState({ cameraMode: 'ORBIT' });
   await mount();
 });
@@ -164,7 +166,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
-  useBakeStore.setState({ activeBake: null, lightmapApplied: false, viewMode: null });
+  useBakeStore.setState({ activeBake: null, lightmapApplied: false, appliedBakeId: null, viewMode: null });
   useEditorStore.setState({ cameraMode: 'ORBIT' });
   resetLiveCamera(null);
 });
@@ -446,7 +448,7 @@ describe('S7-07d: the baked camera and the lamp-glow gate', () => {
     const gain = Math.min(4, 1 / dayE);
     expect(gated.material.emissiveIntensity).toBeCloseTo(0.6 * gain, 12);
     expect(strip.material.emissiveIntensity).toBe(LED_LOOK.intensity);
-    await act(async () => useBakeStore.setState({ activeBake: null, lightmapApplied: false }));
+    await act(async () => useBakeStore.setState({ activeBake: null, lightmapApplied: false, appliedBakeId: null }));
     expect(gated.material.emissiveIntensity).toBe(0);
     expect(strip.material.emissiveIntensity).toBe(0);
     // The gain was restored on exit: re-opening the gate alone (no baked camera, e.g. TOP_DOWN) shows the base.
@@ -461,7 +463,7 @@ describe('S7-07d: the baked camera and the lamp-glow gate', () => {
     await applyBake(v2Manifest());
     expect(gated.material.emissiveIntensity).toBeCloseTo(0.6, 12);
     expect(renderer.gl.compileAsync).not.toHaveBeenCalled();
-    await act(async () => useBakeStore.setState({ activeBake: null, lightmapApplied: false }));
+    await act(async () => useBakeStore.setState({ activeBake: null, lightmapApplied: false, appliedBakeId: null }));
     expect(gated.material.emissiveIntensity).toBe(0);
     await applyBake(v1Manifest);
     expect(gated.material.emissiveIntensity).toBeCloseTo(0.6, 12);

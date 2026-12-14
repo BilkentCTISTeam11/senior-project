@@ -35,7 +35,7 @@ export function createLedMaterial(name = 'storage-led'): MeshStandardMaterial {
  * S7-07d: the glow shows only while a bake is applied (`shown`, `useLampGlowShown`); the switch's intensity is recorded in the lamp-glow
  * registry whatever the gate (`fixtureGlowBase`), so the bake and Render still see an on strip as an emitter. Never gainable.
  */
-export function setLedOn(material: MeshStandardMaterial, on: boolean, shown = true): void {
+export function setLedOn(material: MeshStandardMaterial, on: boolean, shown: boolean): void {
   writeLampGlow(material, on ? LED_LOOK.intensity : 0, shown, { gainable: false });
 }
 
@@ -105,6 +105,7 @@ export function createLedWashMaterial(opacity: number): MeshBasicMaterial {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
     toneMapped: false,
+    fog: false,
   });
   material.name = 'wall-led-wash';
   material.userData = { base: opacity, ledWash: true };

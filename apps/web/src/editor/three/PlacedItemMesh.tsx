@@ -200,8 +200,6 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
     [modelHasGlow, fixtureType, props.product],
   );
   const brightness = emission.on ? (props.glowBrightness ?? 1) : 0;
-  // S7-07d: the disc of an on lamp draws only while a bake is applied (lighting is shown only in the bake).
-  const glowShown = useLampGlowShown();
   // CV2-21b: a curtain on a layered rail draws in layer order with its folds compressed; any other item has no plan.
   const layerPlan = useEditorStore((s) => curtainLayerPlans(s.scene, s.room, s.products).get(props.item.id) ?? null);
   // CV3-01b: a configured module has no model url (it is built from its carcass parts).
@@ -255,7 +253,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
       ) : (
         <Proxy product={props.product} tone="placeholder" cutouts={cutouts} />
       )}
-      {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} shown={glowShown} />}
+      {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
       {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
         <SelectionRing product={props.product} blocked={props.blocked || dragInvalid} warned={props.warned} />
       )}
@@ -771,7 +769,9 @@ function displayDegrees(radians: number): string {
  */
 const ON_DISC_TAG = GATED_GLOW_TAG;
 const OFF_DISC_TAG = renderExclude('glow-halo').userData;
-function FixtureDisc({ shape, color, brightness, shown }: { shape: FixtureProxyShape; color: string; brightness: number; shown: boolean }) {
+function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; color: string; brightness: number }) {
+  // S7-07d: the disc of an on lamp draws only while a bake is applied. Read here (review 2), so a gate flip re-renders the discs only.
+  const shown = useLampGlowShown();
   const tinted = useMemo(() => new Color(color).multiplyScalar(brightness), [color, brightness]);
   // S7-07d: the render tag follows on/off (Render and the bake keep the flush emitter, and the disc keeps its place in the item-mesh
   // index), the colour write follows on/off AND the bake gate: before a bake an on disc is in the scene but draws nothing (`gatedGlow`).
@@ -980,6 +980,10 @@ export function Model({
     setEditorMetalEnvIntensity(model.metals, exteriorMode);
   }, [model, exteriorMode]);
   const emissionRef = useRef(emission);
+  // Declared before the tint effect: a fresh clone's emissive colour is built from its final tint with the current light colour.
+  useLayoutEffect(() => {
+    emissionRef.current = emission;
+  }, [emission]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
   // Loaded (or re-cloned) geometry changes what a static lamp shadow map should show.
@@ -1022,15 +1026,8 @@ export function Model({
     };
   }, [model, variantValue]);
 
-  // A fixture's glow follows on/off and the light colour (CV2-14b) and shows only while a bake is applied (S7-07d gate); none of it
-  // re-clones or recompiles, and shadows are not touched (a lamp casts like any model, on or off).
-  // Declared after the tint effect so a fresh clone's emissive colour is built from its final tint.
-  const glowShown = useLampGlowShown();
-  useLayoutEffect(() => {
-    emissionRef.current = emission;
-    if (model.parts.length === 0) return;
-    applyFixtureEmission(model.parts, emission, glowShown);
-  }, [model, emission, glowShown]);
+  // A fixture's glow follows on/off and the light colour (CV2-14b) and shows only while a bake is applied (S7-07d gate): `LampGlow`,
+  // mounted only for a model with lamp parts, so a gate flip re-renders lamp items only (review 2), never every `Model`.
 
   // CV2-21d: the layer's open fraction eases the panels (or the whole pair, fallback C) toward their stack sides.
   const panelApply = useCallback((fraction: number) => model.panelRig?.set(fraction), [model]);
@@ -1064,13 +1061,34 @@ export function Model({
     syncEmissiveTint(model.parts, emissionRef.current);
     if (progress === 1) transition.current = null;
   });
+  const lampGlow = model.parts.length > 0 ? <LampGlow parts={model.parts} emission={emission} /> : null;
   if (slide && model.rig) return (
     <>
       <primitive object={model.scene} />
       <SlideMover rig={model.rig} open={slide.open} />
+      {lampGlow}
     </>
   );
-  return <primitive object={model.scene} />;
+  return (
+    <>
+      <primitive object={model.scene} />
+      {lampGlow}
+    </>
+  );
+}
+
+/**
+ * S7-07d (review 2): a lamp model's glow (on/off, light colour) behind the lamp-glow gate. The only `Model` part that reads the gate, and
+ * mounted only for a model with lamp parts. Its layout effect runs before `Model`'s own (child first); `Model`'s tint effect then re-syncs
+ * the emissive tint from the final colour (`syncEmissiveTint`). No re-clone, no recompile, and shadows are not touched (a lamp casts like
+ * any model, on or off).
+ */
+function LampGlow({ parts, emission }: { parts: readonly FixturePart[]; emission: FixtureEmission }) {
+  const shown = useLampGlowShown();
+  useLayoutEffect(() => {
+    applyFixtureEmission(parts, emission, shown);
+  }, [parts, emission, shown]);
+  return null;
 }
 
 /** CV2-16g1b-1b-render: animates a slide product's moving parts; mounted only for a sliding model, so every other `Model` adds no frame work. */

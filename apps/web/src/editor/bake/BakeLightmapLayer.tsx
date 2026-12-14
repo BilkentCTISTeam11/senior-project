@@ -166,7 +166,7 @@ export function BakeLightmapLayer() {
         throw error;
       }
       bindingRef.current = handle;
-      useBakeStore.getState().setLightmapApplied(true);
+      useBakeStore.getState().setLightmapApplied(true, activeBake.id);
       invalidate();
 
       unsubRefresh = onLampShadowRefresh(scheduleSync);

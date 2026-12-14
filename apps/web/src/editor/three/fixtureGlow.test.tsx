@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { _roots, act, advance, createRoot, events, extend, type ReconcilerRoot } from '@react-three/fiber';
+import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { type Group, type InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera } from 'three';
@@ -542,6 +543,43 @@ describe('S7-07d: lighting is shown only in the bake (the lamp-glow gate)', () =
     await act(async () => useBakeStore.getState().releaseSignature());
     expect(material.emissiveIntensity).toBeGreaterThan(0);
   });
+
+  it('review 2 (perf): a gate flip re-renders the lamp items only, never a non-lamp item', async () => {
+    const renders = new Map<string, number>();
+    function ProfiledItems() {
+      const scene = useEditorStore((s) => s.scene);
+      const products = useEditorStore((s) => s.products);
+      return scene?.items.map((item) => (
+        <Profiler key={item.id} id={item.id} onRender={(id) => renders.set(id, (renders.get(id) ?? 0) + 1)}>
+          <PlacedItemMesh item={item} product={products[item.productId]!} selected={false} blocked={false} warned={false} editable {...fixtureProps(products[item.productId]!, undefined)} />
+        </Profiler>
+      ));
+    }
+    closeGate();
+    const flush = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
+    loadScene(sceneOf([placed('sofa1', 'sofa', 1, 1), placed('l1', 'floor', 2, 1), spotAt('s1', 'spot', 3)]), [
+      product('sofa', { anchorType: 'FLOOR', width: 1.8, depth: 0.9, height: 0.85 }),
+      lamp('floor', 'FLOOR_LAMP'),
+      flush,
+    ]);
+    root = createRoot(canvas);
+    await root.configure({
+      gl: stubRenderer(canvas) as never,
+      camera: new PerspectiveCamera(50, 1, 0.05, 200),
+      size: SIZE,
+      frameloop: 'never',
+      events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
+    });
+    await act(async () => root!.render(<ProfiledItems />));
+    expect(materialOf(bodyOf(2, 1)).emissiveIntensity).toBe(0);
+    renders.clear();
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    expect(materialOf(bodyOf(2, 1)).emissiveIntensity).toBeGreaterThan(0);
+    expect(proxyMeshes(3, 2)).toHaveLength(1);
+    expect(renders.get('sofa1') ?? 0).toBe(0);
+    expect(renders.get('l1') ?? 0).toBeGreaterThan(0);
+    expect(renders.get('s1') ?? 0).toBeGreaterThan(0);
+  });
 });
 
 describe('S7-07d: the halos follow the gate in the frame loop', () => {
@@ -580,5 +618,10 @@ describe('S7-07d: the halos follow the gate in the frame loop', () => {
     await frame();
     expect(halos()).toBe(mesh);
     expect(mesh.count).toBe(0);
+    // Review 2: while the count stays 0 nothing is uploaded again.
+    const uploaded = [mesh.instanceMatrix.version, mesh.instanceColor!.version];
+    await frame();
+    await frame();
+    expect([mesh.instanceMatrix.version, mesh.instanceColor!.version]).toEqual(uploaded);
   });
 });
