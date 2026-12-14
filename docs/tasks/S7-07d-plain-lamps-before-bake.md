@@ -430,3 +430,31 @@ wording is corrected by this note.
   `light-invalidation`. `light-invalidation` adds one floor lamp, recomputes `initialSignature`,
   holds the bake images, and asserts halos 0 → N → 0 (stale) → N (undo).
 - **Not run here:** Playwright. This container has no WebGPU or browser run for these suites.
+
+### 14.1 Review fixes (2026-12-14, two independent reviews, no blocker)
+
+- **Drags in a baked room.** A transient run holds the gate once, at its start, and only while
+  `lightmapApplied` is true. No payload is computed per move.
+  - Starting the run also invalidates any in-flight resolution (`seq`). Only the run's debounced
+    compute, or the committed edit that ends it, settles the hold.
+  - A drag that ends back at its start reopens the gate.
+  - Unmounting or disabling the hook releases a pending hold.
+- **Bound-bake identity.** `setLightmapApplied(true, bakeId)` stores `appliedBakeId`.
+  - The gate is now `lightmapApplied && !signaturePending && (activeBake?.id ?? null) === appliedBakeId`.
+  - `signaturePending` is cleared only by a resolution, a hash error or `reset`. A false→true
+    rebind (hydrate / finish) while the hash is pending keeps the hold.
+  - A second resolution before the layer cleanup (stale again, or another bake) keeps the gate
+    closed.
+- **Perf.** Only `FixtureDisc` and `LampGlow` read the gate. `LampGlow` is a `Model` child,
+  mounted only for a model with lamp parts. A gate flip re-renders lamp items only (Profiler test).
+- **Nits.**
+  - The LED wash has `fog: false`.
+  - `setLedOn` takes `shown` as a required argument.
+  - The halos skip the instance upload while the count stays 0.
+- **e2e.**
+  - Halo counts are polled (`expectNoHalos` / `expectHalos`).
+  - `setLampGlowGate` waits for the canvas root and frames, binds the active bake's id, and fails
+    loudly if `BakeLightmapLayer` resets the flag.
+  - The plain on/off comparison in `fixture-glow` uses canvas-only shots, taken after the sheet
+    is hidden.
+  - `light-invalidation` waits for the lamp product before asserting 0 over frames.

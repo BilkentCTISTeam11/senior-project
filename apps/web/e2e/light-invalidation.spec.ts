@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { canonicalBakePayload } from '@keyif/scene-engine';
-import { haloCount } from './lampGlowGate';
+import { editorProductIds, expectNoHalos, haloCount, waitForCanvasRoot } from './lampGlowGate';
 import { keepModuleEntries } from './moduleEntries';
 
 /**
@@ -240,8 +240,11 @@ test.describe('Işık-4 bake invalidation & undo-to-cached-bake', () => {
     const customizeBtn = page.getByRole('button', { name: /Özelleştir/i }).first();
     await expect(customizeBtn).toBeVisible({ timeout: 30_000 });
 
-    // S7-07d: the switched-on lamp draws no halo before the bake is applied (its images are held), then N once it is.
-    await expect.poll(() => haloCount(page), { timeout: 30_000 }).toBe(0);
+    // S7-07d: the switched-on lamp draws no halo before the bake is applied (its images are held), then N once it is. Review 2: first
+    // the lamp's halo source exists (its product is in the editor), so the 0 below is the gate, not a room without lamps yet.
+    await waitForCanvasRoot(page);
+    await expect.poll(() => editorProductIds(page), { timeout: 30_000 }).toContain(lampProduct.id);
+    await expectNoHalos(page);
     release();
     await expect.poll(() => haloCount(page), { timeout: 30_000 }).toBeGreaterThan(0);
     const appliedHalos = await haloCount(page);

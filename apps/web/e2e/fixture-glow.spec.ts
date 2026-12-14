@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
-import { haloCount, setLampGlowGate } from './lampGlowGate';
+import { expectHalos, expectNoHalos, setLampGlowGate } from './lampGlowGate';
 import path from 'node:path';
 
 test.beforeEach(keepModuleEntries);
@@ -263,9 +263,10 @@ test('evening preset: S7-07d plain lamps before a bake; with the bake gate open 
   try {
     await open(page, fixtures);
     // S7-07d: no bake applied: every lamp is on, none glows (no halo).
-    expect(await haloCount(page)).toBe(0);
+    await expectNoHalos(page);
     await shot(page, 'evening-on-plain.png');
-    const plainOn = await luminance(page, await page.screenshot());
+    // The canvas only (review 2): the plain on/off comparison must not depend on the page around it.
+    const plainOn = await luminance(page, await page.locator('canvas').first().screenshot());
 
     // The selection toolbar's bulb says on or off (S1-03b: no lamp is a light object, so "casts light" and "glow only" are one state).
     for (const id of ['chandelier', 'sconce', 'tablelamp']) {
@@ -303,9 +304,11 @@ test('evening preset: S7-07d plain lamps before a bake; with the bake gate open 
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'false');
     await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+    // Review 2: the sheet must be gone before the canvas is compared with the plain "on" shot.
+    await expect(page.getByRole('dialog', { name: 'Aydınlatma' })).toBeHidden();
     await frames(page, 6);
     await shot(page, 'evening-off-plain.png');
-    const plainOff = await luminance(page, await page.screenshot());
+    const plainOff = await luminance(page, await page.locator('canvas').first().screenshot());
     // S7-07d: before a bake an on lamp looks exactly like the same lamp off.
     expect(Math.abs(plainOff - plainOn)).toBeLessThan(0.5);
 
@@ -316,7 +319,7 @@ test('evening preset: S7-07d plain lamps before a bake; with the bake gate open 
     const lamps = await openLamps(page);
     await lamps.getByRole('button', { name: MASTER }).click();
     await lamps.getByRole('button', { name: 'Kapat', exact: true }).last().click();
-    await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
+    await expectHalos(page);
     await frames(page, 6);
     await shot(page, 'evening-on.png');
     const wholeOn = await luminance(page, await page.screenshot());
@@ -344,9 +347,9 @@ test.describe('390 px phone', () => {
     try {
       await open(page, fixtures);
       // S7-07d: plain before a bake, glowing with the bake gate open (phones follow the same rule, owner 2026-12-14).
-      expect(await haloCount(page)).toBe(0);
+      await expectNoHalos(page);
       await setLampGlowGate(page, true);
-      await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
+      await expectHalos(page);
       await shot(page, 'evening-on-390.png');
       const panel = await openLamps(page);
       const master = panel.getByRole('button', { name: MASTER });

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { haloCount, setLampGlowGate } from './lampGlowGate';
+import { expectHalos, expectNoHalos, setLampGlowGate } from './lampGlowGate';
 import { keepModuleEntries } from './moduleEntries';
 
 /**
@@ -267,9 +267,9 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
   }
   // S7-07d: before a bake the switched-on spots are plain (no halo); the glow comparison below runs with the gate open (the flip also
   // dims the live rig, so the on and off shots are taken in the same gate state).
-  expect(await haloCount(page)).toBe(0);
+  await expectNoHalos(page);
   await setLampGlowGate(page, true);
-  await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
+  await expectHalos(page);
   await frames(page);
   const on = await page.screenshot({
     path: join(stateDir, `spots-on-${info.project.name}.png`),

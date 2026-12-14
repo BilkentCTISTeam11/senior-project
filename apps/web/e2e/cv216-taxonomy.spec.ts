@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import path from 'node:path';
-import { haloCount, setLampGlowGate } from './lampGlowGate';
+import { expectHalos, expectNoHalos, setLampGlowGate } from './lampGlowGate';
 import { keepModuleEntries } from './moduleEntries';
 import { seedVendorPassword } from './seedAccounts';
 
@@ -308,9 +308,9 @@ test('a PANEL light glows at night with a bake (S1-03b: glow only, no light-qual
     const project = info.project.name;
     // S7-07d: before a bake the on panel does not glow (no halo); the glow is compared with the test-only bake gate open (it also dims
     // the rig like an applied bake, the same for on and off).
-    expect(await haloCount(page)).toBe(0);
+    await expectNoHalos(page);
     await setLampGlowGate(page, true);
-    await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
+    await expectHalos(page);
     const on = await shot(page, `${project}-panel-night-on.png`);
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();

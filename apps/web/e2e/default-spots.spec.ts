@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
-import { setLampGlowGate } from './lampGlowGate';
+import { expectHalos, setLampGlowGate } from './lampGlowGate';
 import { keepModuleEntries } from './moduleEntries';
 
 /**
@@ -318,8 +318,10 @@ test.describe('default ceiling spots (CV2-16c2)', () => {
       await page.goto(`/editor/${design.id}`);
       await expect(page.getByTestId('editor')).toBeVisible();
       // S7-07d: lighting is shown only in the bake; the glow is compared with the test-only bake gate open (it also dims the rig, the
-      // same for both spots, and removes the key shadow).
+      // same for both spots, and removes the key shadow). Review 2: `setLampGlowGate` waits for the canvas root (BakeLightmapLayer
+      // mounts with it and resets the flag) and fails if the flag is reset after the flip; the spot's halo then shows.
       await setLampGlowGate(page, true);
+      await expectHalos(page);
       return stableBrightness(page);
     };
     const small = await withSpot(DEFAULT_SPOT_PRODUCT_ID, 0.035);
