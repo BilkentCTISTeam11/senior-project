@@ -1,6 +1,7 @@
 import { useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { registerRenderSource } from './renderSource';
+import { useLiveCameraStore } from '../three/liveCamera';
 import { useRenderUi } from './renderUi.store';
 
 /**
@@ -30,7 +31,8 @@ export function RenderBridge() {
           resume() {
             useRenderUi.getState().setLiveLoopPaused(false);
             const live = get();
-            live.setFrameloop(previous);
+            // S7-07a review finding 4: a baked-camera compile hold keeps the loop stopped; BakedCamera resumes it.
+            live.setFrameloop(useLiveCameraStore.getState().hold ? 'never' : previous);
             live.invalidate();
           },
         },

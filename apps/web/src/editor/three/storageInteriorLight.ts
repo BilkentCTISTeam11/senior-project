@@ -23,6 +23,15 @@ export function interiorLiftIntensity(luminance: number, led: boolean): number {
   return INTERIOR_LIFT.min + (INTERIOR_LIFT.max - INTERIOR_LIFT.min) * (1 - lum) + (led ? INTERIOR_LIFT.led : 0);
 }
 
+/**
+ * S7-07d D3: the lift intensity of an already lifted carcass (the `interior.led` raise follows the LED switch AND the bake gate). A
+ * uniform only: the material is not rebuilt. No-op for a material `applyInteriorLift` did not make.
+ */
+export function setInteriorLift(material: MeshStandardMaterial, luminance: number, led: boolean): void {
+  if ((material.userData as Record<string, unknown>).interiorLift !== true) return;
+  material.emissiveIntensity = interiorLiftIntensity(luminance, led);
+}
+
 /** Turns a (fresh, unshared) carcass material into the open-state one: emissive of its own colour, tagged for the Render view. */
 export function applyInteriorLift(material: MeshStandardMaterial, luminance: number, led: boolean): MeshStandardMaterial {
   if (material.map) {

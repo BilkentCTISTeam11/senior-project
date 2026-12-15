@@ -14,6 +14,11 @@ import {
   logAverageLuminance,
   luminanceOf,
   MAX_AUTO_GAIN,
+  NIGHT_REF_LUX,
+  NIGHT_SHARE_EXPONENT,
+  NIGHT_SHARE_MAX,
+  NIGHT_SHARE_MIN,
+  nightShare,
   renderSize,
   sanitizeHdr,
   tonemapToRgba8,
@@ -220,5 +225,36 @@ describe('white balance', () => {
 
   it('a bad illuminant channel does not break the gains', () => {
     expect(whiteBalanceGains([Number.NaN, 0, -1]).every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('S7-07c night share (owner decision 3b, option B)', () => {
+  it('the law and its constants: clamp((E / 150)^0.7, 0.15, 1.6)', () => {
+    expect([NIGHT_REF_LUX, NIGHT_SHARE_EXPONENT, NIGHT_SHARE_MIN, NIGHT_SHARE_MAX]).toEqual([150, 0.7, 0.15, 1.6]);
+    // The values the owner was shown: 30 lx → 32 %, 100 lx → 75 %, 300 lx → 160 %.
+    expect(nightShare(30)).toBeCloseTo(0.324, 3);
+    expect(nightShare(100)).toBeCloseTo(0.753, 3);
+    expect(nightShare(150)).toBe(1);
+    expect(nightShare(300)).toBe(NIGHT_SHARE_MAX);
+    expect(nightShare(5000)).toBe(NIGHT_SHARE_MAX);
+    // The floor is reached at 150 · 0.15^(1/0.7) ≈ 10 lx.
+    const floorLux = NIGHT_REF_LUX * Math.pow(NIGHT_SHARE_MIN, 1 / NIGHT_SHARE_EXPONENT);
+    expect(floorLux).toBeCloseTo(10, 0);
+    expect(nightShare(floorLux * 1.01)).toBeGreaterThan(NIGHT_SHARE_MIN);
+    expect(nightShare(5)).toBe(NIGHT_SHARE_MIN);
+    expect(nightShare(1e-5)).toBe(NIGHT_SHARE_MIN);
+  });
+
+  it('is monotonic between the floor and the cap', () => {
+    let previous = 0;
+    for (let lux = 1; lux <= 400; lux += 1) {
+      const share = nightShare(lux)!;
+      expect(share).toBeGreaterThanOrEqual(previous);
+      previous = share;
+    }
+  });
+
+  it('a black, negative or non-finite key has no share (null)', () => {
+    for (const bad of [0, 1e-7, -1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) expect(nightShare(bad)).toBeNull();
   });
 });

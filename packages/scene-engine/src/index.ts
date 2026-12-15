@@ -35,6 +35,8 @@ export * from './spotOptics';
 export * from './lightSpecs';
 export * from './lightProfiles';
 export * from './lightmapAtlas';
+export * from './reflectionProbe';
+export * from './lightmapUnwrap';
 export * from './washOptics';
 export * from './snap';
 export * from './openingCollision';

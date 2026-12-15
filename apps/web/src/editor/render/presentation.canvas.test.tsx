@@ -3,6 +3,7 @@ import './liveScene.testkit'; // first: registers the mocks
 import { act } from '@react-three/fiber';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Material, Mesh, Object3D } from 'three';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
 import { mountLiveScene, type LiveScene } from './liveScene.testkit';
 import { CAPTURED_GROUP_PREFIX, PLACED_ITEM_PREFIX, type RenderExcludeReason } from './renderTags';
@@ -50,6 +51,7 @@ afterEach(async () => {
   await live?.unmount();
   live = undefined;
   useEditorStore.setState({ presenting: false, presentationOptions: { outline: true, sizeLabel: true } });
+  useBakeStore.getState().reset();
 });
 
 const chain = (o: Object3D): Object3D[] => {
@@ -180,7 +182,11 @@ describe('S1-02: presentation mode in the live scene', () => {
     expect(halos).toHaveLength(1);
     const mesh = halos[0]!.object as Mesh & { isInstancedMesh?: boolean; count: number };
     expect(mesh.isInstancedMesh).toBe(true);
-    // The kit's three lamps are on (spot, floor lamp, pendant): one quad each.
+    // S7-07d: lighting is shown only in the bake: before one is applied the halos draw nothing.
+    expect(mesh.count).toBe(0);
+    // The bake applied: the kit's three lamps are on (spot, floor lamp, pendant): one quad each.
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await live.advance(2);
     expect(mesh.count).toBe(3);
     expect(violations(live.scene)).toEqual([]);
   });

@@ -7,6 +7,8 @@ import {
   MeshStandardMaterial,
   type Texture,
 } from 'three';
+import { bakedProbeGate } from '../three/bakedProbe';
+import { fixtureGlowBase } from '../three/fixtureEmission';
 import { isGlassMaterial } from '../three/glassMaterial';
 import { RECESS_PROGRAM_KEY } from '../three/recessMaterials';
 import { restOpacityOf } from './renderTags';
@@ -117,6 +119,12 @@ function standardClone(source: MeshStandardMaterial, ctx: MaterialContext): Mesh
   const saved = safeUserData(source.userData);
   m.userData = saved;
   if (restoreFade(m, source)) ctx.stats.restored++;
+  // S7-07b nit: the baked probe is a live-view stand-in; the clone copied its cube, the tracer must not see it.
+  const probe = bakedProbeGate(source);
+  if (probe) {
+    m.envMap = null;
+    m.envMapIntensity = probe.previousEnvMapIntensity;
+  }
   const original = source.userData.renderOriginal as { metalness?: number; envMapIntensity?: number } | undefined;
   if (original) {
     if (typeof original.metalness === 'number') m.metalness = original.metalness;
@@ -124,6 +132,9 @@ function standardClone(source: MeshStandardMaterial, ctx: MaterialContext): Mesh
     m.envMap = null;
     ctx.stats.metalsRestored++;
   }
+  // S7-07a §9 item 6: the baked camera scales a lit fixture's live glow; the render and the bake see the unscaled intensity.
+  const glowBase = fixtureGlowBase(source);
+  if (glowBase !== undefined) m.emissiveIntensity = glowBase;
   if (m.emissive.getHex() === SELECTION_EMISSIVE_HEX && m.emissiveIntensity > 0) {
     m.emissiveIntensity = 0;
     ctx.stats.highlightsCleared++;

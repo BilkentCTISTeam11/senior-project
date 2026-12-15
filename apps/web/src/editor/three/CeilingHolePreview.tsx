@@ -57,6 +57,7 @@ export function CeilingHolePreview({ room, scene }: { room: RoomDocument; scene:
         opacity={0.9}
         side={DoubleSide}
         depthWrite={false}
+        toneMapped={false}
       />
     </mesh>
   );

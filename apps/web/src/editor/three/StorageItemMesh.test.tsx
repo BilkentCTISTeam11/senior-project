@@ -5,11 +5,16 @@ import * as THREE from 'three';
 import { type Group, type InstancedMesh, type Mesh, PerspectiveCamera } from 'three';
 import { partAtFace, type TemplateCatalog } from '@keyif/scene-engine';
 import { type SceneDocument } from '@keyif/scene-schema';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
+import { fixtureGlowBase } from './fixtureEmission';
+import { LED_GLOW } from './ledGlow';
+import { LED_LOOK } from './ledLook';
+import { INTERIOR_LIFT } from './storageInteriorLight';
 import { PlacedItemMesh } from './PlacedItemMesh';
 import { shellFade } from './shellFade';
 import { PERF_ROOM } from './cabinetTestKit';
-import { storageCatalog, storageItem, storageProducts, storageScene } from './storageTestKit';
+import { STORAGE_LINE_JSON, storageCatalog, storageItem, storageProducts, storageScene } from './storageTestKit';
 import { groupAtHit } from './storageMeshes';
 import { useStorageView } from '../storageView.store';
 
@@ -627,5 +632,59 @@ describe('a hinge at a room wall', () => {
     await settle();
     expect(holder().rotation.y).toBeCloseTo(-g.maxAngle!, 6);
     expect(holder().position.x).toBeCloseTo(g.pivot![0] / 10_000, 6);
+  });
+});
+
+describe('S7-07d: the hidden LED of a storage item before a bake', () => {
+  const bookcase = storageItem('kitaplik', 'k1', { x: 1, z: 0.4 }, { interior: { led: true, bays: [{ zones: [{ kind: 'SHELVES', front: 'OPEN', n: 4 }] }] } as never });
+  const ledMaterial = () => {
+    let found: THREE.MeshStandardMaterial | undefined;
+    itemGroup('k1').traverse((o) => {
+      const m = (o as Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if ((o as Mesh).isMesh && m?.name === 'storage-led') found = m;
+    });
+    return found!;
+  };
+  /** The carcass glow uniform (`ledGlow`): read through the material's own compile hook, which hands over its uniform objects. */
+  const glowStrengthOf = (material: THREE.MeshStandardMaterial) => {
+    const shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms) };
+    material.onBeforeCompile(shader as never, null as never);
+    return (shader.uniforms as unknown as { uGlowStrength: { value: number } }).uGlowStrength.value;
+  };
+  const carcassMaterials = () => [...new Set(slotMeshes(itemGroup('k1')).filter((m) => m.userData.cabinetSlot === 'carcass').map((m) => m.material as THREE.MeshStandardMaterial))];
+  afterEach(() => useBakeStore.getState().reset());
+
+  it('switch on, no bake: the strip and the carcass glow are off (base recorded); the bake applied: as before, by uniforms only', async () => {
+    await mountScene(storageScene(bookcase));
+    const led = ledMaterial();
+    expect(led.emissiveIntensity).toBe(0);
+    expect(fixtureGlowBase(led)).toBe(LED_LOOK.intensity);
+    const carcass = carcassMaterials();
+    expect(carcass.length).toBeGreaterThan(0);
+    for (const m of carcass) expect(glowStrengthOf(m)).toBe(0);
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    expect(ledMaterial()).toBe(led);
+    expect(led.emissiveIntensity).toBe(LED_LOOK.intensity);
+    for (const m of carcassMaterials()) expect(glowStrengthOf(m)).toBe(LED_GLOW.strength);
+    expect(carcassMaterials()).toEqual(carcass);
+  });
+
+  it('D3: the open carcass lift takes its LED raise only with the bake applied, as an intensity update (the material is not rebuilt)', async () => {
+    // A door wardrobe (the lift is built once the module opens) with its default interior plus the LED option.
+    const t = STORAGE_LINE_JSON.templates.find((x) => x.seedKey === 'gardirop-kapakli')!;
+    const interior = { ...(t.payload.interior as { default: object }).default, led: true };
+    await mountScene(storageScene(storageItem('gardirop-kapakli', 'k1', { x: 1, z: 0.4 }, { interior: interior as never })));
+    await act(async () => view().toggleItem('k1'));
+    await settle();
+    const lifted = () => carcassMaterials().find((m) => m.userData.interiorLift === true);
+    const material = lifted();
+    expect(material).toBeDefined();
+    const plain = material!.emissiveIntensity;
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    expect(lifted()).toBe(material);
+    expect(material!.emissiveIntensity).toBeCloseTo(plain + INTERIOR_LIFT.led, 9);
+    await act(async () => useBakeStore.setState({ lightmapApplied: false }));
+    expect(lifted()).toBe(material);
+    expect(material!.emissiveIntensity).toBeCloseTo(plain, 9);
   });
 });

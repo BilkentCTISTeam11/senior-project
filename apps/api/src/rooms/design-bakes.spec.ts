@@ -133,7 +133,15 @@ describe('S7-03 DesignBakesService', () => {
         dayShell: [{ buffer: png } as Express.Multer.File],
         nightShell: [{ buffer: png } as Express.Multer.File],
       }),
-    ).rejects.toThrow(/Invalid WebP/);
+    ).rejects.toMatchObject({ response: { code: 'BAKE_FILE_NOT_WEBP', details: { field: 'dayShell', format: 'png' } } });
+
+    // S7-06f: not an image at all
+    await expect(
+      service.upload('u1', 'd1', { designVersion: 1, sceneSignature: SIG_A, resolution: 512, itemResolution: 0, manifest: {} }, {
+        dayShell: [{ buffer: Buffer.from('definitely not an image') } as Express.Multer.File],
+        nightShell: [{ buffer: png } as Express.Multer.File],
+      }),
+    ).rejects.toMatchObject({ response: { code: 'BAKE_FILE_UNREADABLE', field: 'dayShell' } });
 
     // WebP dimensions (1024) > declared resolution (512)
     await expect(
@@ -141,7 +149,9 @@ describe('S7-03 DesignBakesService', () => {
         dayShell: [{ buffer: bigWebp } as Express.Multer.File],
         nightShell: [{ buffer: bigWebp } as Express.Multer.File],
       }),
-    ).rejects.toThrow(/Invalid WebP/);
+    ).rejects.toMatchObject({
+      response: { code: 'BAKE_FILE_DIMENSIONS', details: { field: 'dayShell', width: 1024, height: 1024, maxDimension: 512 } },
+    });
     expect(storage.put).not.toHaveBeenCalled();
   });
 
@@ -224,4 +234,18 @@ describe('S7-03 DesignBakesService', () => {
     expect(put).toHaveBeenCalledTimes(2);
     for (const call of put.mock.calls) expect(call[3]).toBe('public, max-age=86400');
   });
+
+  it('S7-06c: accepts an item atlas larger than the shell atlas, up to min(1024, plan limit)', () => {
+    const service = new DesignBakesService({} as never, {} as never, {} as never, bakesOn);
+    const parse = (resolution: number, itemResolution: number, maxResolution: number) =>
+      (service as unknown as { parseMeta: (raw: unknown, max: number) => { itemResolution: number } }).parseMeta(
+        JSON.stringify({ designVersion: 1, sceneSignature: SIG_A, resolution, itemResolution, manifest: { version: 2 } }),
+        maxResolution,
+      );
+    expect(parse(512, 1024, 1024).itemResolution).toBe(1024);
+    expect(parse(256, 1024, 2048).itemResolution).toBe(1024);
+    expect(() => parse(512, 1024, 512)).toThrow(/Invalid itemResolution/);
+    expect(() => parse(512, 2048, 2048)).toThrow(/Invalid itemResolution/);
+  });
 });
+

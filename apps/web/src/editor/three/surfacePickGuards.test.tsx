@@ -49,6 +49,8 @@ vi.mock('@react-three/fiber', () => ({
   useFrame: vi.fn(),
 }));
 vi.mock('@react-three/drei', () => ({ Edges: () => null, useGLTF: vi.fn() }));
+// S7-07d: the lamp-glow gate is a bake-store hook; PlacedItemMesh is called outside a React render here.
+vi.mock('./lampGlowGate', () => ({ useLampGlowShown: () => false, lampGlowShownNow: () => false }));
 
 const room: RoomDocument = {
   schemaVersion: 1,
