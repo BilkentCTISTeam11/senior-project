@@ -1,6 +1,6 @@
 # S7-07e — Contact shadows (screen-space AO in the walkthrough)
 
-Status: draft spec. Needs an architect review before implementation. Spec only; no app code in this step.
+Status: implemented (2026-12-15) after the architect review (§12) and the owner decisions (§13). See §14 for what was built and what is still unverified.
 Parent: `S7-07-walkthrough-quality-plan.md`, step 3. Owner, 2026-12-14: "H=8 kalsın, devam" (3e closed; go to step 3).
 Builds on:
 - S7-06c (item atlas, unwrapped `uv1` for every item);
@@ -457,3 +457,40 @@ baked at the untransformed unit shape (likely inside the carcass, so dark). Fix 
 
 4–5 days (was 3.5–4.5), plus an integrated-GPU frame-time measurement after deploy before the default
 is switched on.
+
+## 13. Owner decisions (2026-12-15)
+
+The owner accepted the recommendations:
+
+- O1+O3: contact shadows in the walkthrough only, both before and after a bake.
+- O2: the extra light probe for products without uv2 is dropped (the S7-07b probe covers them).
+- O4: no switch. On by default on desktop, off on touch devices, switched off for the session when frames are slow.
+
+## 14. Implementation notes (2026-12-15)
+
+Files:
+
+- `apps/web/src/editor/three/screenAo.ts`: GLSL patch (pars before `main`, apply after `#include <aomap_fragment>`),
+  shared uniforms and gate, material hook (WeakSet targets so Render clones never receive it; uniforms assigned on every
+  compile; marker and key suffix idempotent), classification (one predicate for the pre-pass, resting opacity for targets),
+  settings, activation, perf guard, single producer, `renderLiveFrame`.
+- `apps/web/src/editor/three/screenAoPass.ts`: `GTAOPass` subclass, output Off, own DoubleSide normal pre-pass with
+  `_renderGBuffer = false`, background nulled and clear state restored.
+- `apps/web/src/editor/three/ScreenAoLayer.tsx`: hooks installed eagerly on desktop perspective canvases with the gate closed;
+  in the walkthrough a priority-1 takeover renders AO then the scene; context loss, debounced resizes, one-time
+  framebuffer check, any producer error switches AO off for the session.
+- `Viewport.tsx` (capture uses `renderLiveFrame`, layer mounted after `BakedCamera`), `BakedCamera.tsx` (hooks prepared
+  before `compileAsync`).
+- Tests: `screenAo.test.ts` (anchors in three r186, patch, hook composition with the baked probe, classification,
+  gate, sizes, activation, perf guard, producer order) and `ScreenAoLayer.test.tsx` (R3F mount with a stubbed renderer and
+  pass).
+
+Deviations from §12:
+
+- Perf guard uses the median rAF interval only; no GPU timer query (item 7).
+- No warm-up producer run during an existing compile hold (item 5); the first walkthrough frame builds the GTAO programs.
+- Baked radius 0.07 m and baked intensity 0.5 are first values, not tuned on a real room.
+
+Unverified in the container: a real WebGPU bake, GPU frame time of the AO pass, the look on a real room (radius, intensity),
+and a real-browser smoke unless the PR says otherwise.
+
