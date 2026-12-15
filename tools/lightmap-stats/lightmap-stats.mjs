@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global process, console */
 /**
  * S7-06: prints the statistics the bake acceptance uses for one or more lightmap WebP / PNG files:
  * size, WebP chunk (VP8L = lossless, VP8 = lossy), texels used (not the empty-atlas colour), clipped (max channel >= 254)
