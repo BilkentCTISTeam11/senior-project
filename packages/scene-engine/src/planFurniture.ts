@@ -67,7 +67,8 @@ export const PLAN_FURNITURE_LAYER = {
   text: 'I-FURN--T-',
 } as const;
 export const PLAN_FURNITURE_LAYERS: readonly PlanLayer[] = [
-  { name: PLAN_FURNITURE_LAYER.outline, color: 30, lineweight: 25 },
+  // PRO-V1-4 D8: furniture is the thinnest drawn line (0.18 mm), under the 0.25 mm room outline and the 0.50 mm cut walls.
+  { name: PLAN_FURNITURE_LAYER.outline, color: 30, lineweight: 18 },
   { name: PLAN_FURNITURE_LAYER.text, color: 7, lineweight: 13 },
 ];
 
@@ -151,8 +152,10 @@ export function furnitureEntities(f: PlanDrawingFurniture, textHeight: number): 
   ];
 }
 
-/** Column x offsets of the legend, mm from its left edge. */
+/** Column x offsets of the legend, mm from its left edge (at the legend text height PLAN_FURNITURE_LEGEND_TEXT_HEIGHT; the paper sheet
+ *  scales them with its text height, so a cell clipped here fits its paper column too). */
 const LEGEND_COLUMNS = [0, 500, 3700, 6100, 7900] as const;
+export const PLAN_FURNITURE_LEGEND_COLUMNS: readonly number[] = LEGEND_COLUMNS;
 export const PLAN_FURNITURE_LEGEND_HEADER = ['No', 'Ürün', 'Satıcı', 'Ölçü G×D×Y (cm)', 'Adet'] as const;
 
 /** The legend as text rows, top-left at `at` (y grows down the page). */

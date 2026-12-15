@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type * as Client from '../api/client';
 import { buttonByText, byLabel, click, flush, mount, type } from '../buildings/testkit';
@@ -41,18 +42,51 @@ const calls = (method: string, re: RegExp): Call[] => state.calls.filter((c) => 
 
 let proTools = true;
 const client = { id: 'c1', name: 'Ayşe H.', email: 'ayse@example.test', phone: null, note: null };
-const summary = { id: 'p1', name: 'Çankaya daire', status: 'ACTIVE', note: null, client, homeCount: 1, createdAt: at, updatedAt: at };
+const summary = { id: 'p1', name: 'Çankaya daire', status: 'ACTIVE', note: null, client, homeCount: 1, presentationUnseen: false, createdAt: at, updatedAt: at };
 const home = {
   id: 'h1', name: 'Salon evi', levelCount: 1, spaceCount: 2, primaryRoomId: 'r1', linkedAt: at,
   designSets: [{ id: 's1', name: 'Konsept 1', memberCount: 2, thumbnailUrl: null, updatedAt: at }],
   designs: [{ id: 'd1', name: 'Taslak', roomId: 'r1', roomName: 'Salon', thumbnailUrl: null, updatedAt: at }],
 };
 let detail: Record<string, unknown>;
+let versions: unknown[] = [];
+let quoteRequests: unknown[] = [];
+const quoteItem = (productId: string, name: string, quantity = 1) => ({
+  productId,
+  kind: 'product',
+  name,
+  variantName: null,
+  quantity,
+  unit: 'PIECE',
+  unitPrice: 1000,
+  total: 1000 * quantity,
+});
+const quotePreview = {
+  professional: true,
+  currency: 'TRY',
+  vendors: [
+    {
+      vendorName: 'Ahşap Atölye',
+      itemCount: 2,
+      total: 3000,
+      rooms: [{ name: 'Salon', items: [quoteItem('a1', 'Kanepe', 2)] }],
+    },
+    {
+      vendorName: 'Işık Evi',
+      itemCount: 1,
+      total: 1000,
+      rooms: [{ name: 'Salon', items: [quoteItem('b1', 'Lambader')] }],
+    },
+  ],
+  skipped: [{ vendorName: 'Kapalı Mağaza', itemCount: 1, reason: 'INQUIRY_DISABLED' }],
+};
 
 beforeEach(() => {
   state.calls.length = 0;
   proTools = true;
   detail = { ...summary, homes: [home] };
+  versions = [];
+  quoteRequests = [];
   state.handler = baseHandler;
 });
 function baseHandler(path: string, method: string, body: unknown): unknown {
@@ -61,6 +95,9 @@ function baseHandler(path: string, method: string, body: unknown): unknown {
   if (path === '/projects/p1' && method === 'GET') return detail;
   if (path === '/projects/p1' && method === 'PATCH') return { ...detail, ...(body as object) };
   if (path === '/projects/p1/shares' && method === 'GET') return [];
+  if (path === '/projects/p1/presentations' && method === 'GET') return versions;
+  if (path === '/projects/p1/quote-requests' && method === 'GET') return quoteRequests;
+  if (path.startsWith('/projects/p1/quote-requests/preview')) return quotePreview;
   if (path === '/projects/p1/shares' && method === 'POST') return { id: 'sh1', token: 't'.repeat(43), url: `https://renoda.test/share/project/${'t'.repeat(43)}`, createdAt: at, expiresAt: null };
   if (path === '/projects/p1/homes/h2' && method === 'PUT') return apiError(409, 'HOME_IN_OTHER_PROJECT');
   if (path === '/projects/p1/homes/h1' && method === 'DELETE') return { ...detail, homes: [], homeCount: 0 };
@@ -192,4 +229,198 @@ it('public link: names and thumbnails without contact data; an invalid link says
   await flush();
   expect(bad.element.textContent).toContain('This link is invalid, expired or revoked.');
   bad.done();
+});
+
+// PRO-V1-5: presentations.
+const sofa = {
+  key: 'k-sofa', kind: 'product', name: 'Ege kanepe', variantName: 'Gri', vendorName: 'Sunum Mobilya', imageUrl: null, quantity: 2, unit: 'PIECE',
+  unitPrice: 25000, total: 50000, status: null, statusAt: null, comments: [],
+};
+const floor = {
+  key: 'k-floor', kind: 'surface', name: 'Meşe parke', variantName: null, vendorName: 'Sunum Mobilya', imageUrl: null, quantity: 20, unit: 'M2',
+  unitPrice: 400, total: 8000, status: 'APPROVED', statusAt: at, comments: [{ kind: 'COMMENT', body: 'Bir ton açık olabilir mi?', authorName: 'Ayşe', createdAt: at }],
+};
+const room = { name: 'Salon', total: 58000, items: [sofa, floor], quoteOnly: ['Alt dolap tezgâhı ve süpürgeliği'] };
+const counts = { approved: 1, changesRequested: 0, comments: 1 };
+const v1 = { version: 1, title: 'İlk sunum', note: null, homeName: 'Salon evi', setName: 'Konsept 1', itemCount: 2, publishedAt: at, lastResponseAt: at, unseen: true, counts };
+const v1Detail = { ...v1, currency: 'TRY', total: 58000, renders: [{ url: 'https://cdn.test/r1.webp', width: 2400, height: 1350 }], plans: [{ level: 'Zemin kat', url: 'https://cdn.test/plan-1.svg' }], rooms: [room] };
+
+it('projects list: a project with unseen client answers carries a badge', async () => {
+  state.handler = (path, method, body) =>
+    path.startsWith('/projects') && method === 'GET' && !path.startsWith('/projects/') ? [{ ...summary, presentationUnseen: true }] : baseHandler(path, method, body);
+  const { element, done } = await mount(routes, '/projects');
+  await flush();
+  expect(element.querySelector('[data-testid="project-card-p1"]')!.textContent).toContain('New answers');
+  done();
+});
+
+it('project page: versions with the client\'s counts; opening a version shows items and answers and marks it seen', async () => {
+  versions = [v1];
+  state.handler = (path, method, body) => {
+    if (path === '/projects/p1/presentations/1' && method === 'GET') return v1Detail;
+    if (path === '/projects/p1/presentations/1/seen' && method === 'POST') return undefined;
+    return baseHandler(path, method, body);
+  };
+  const { element, done } = await mount(routes, '/projects/p1');
+  await flush();
+  await flush();
+  const card = element.querySelector('[data-testid="project-presentation"]')!;
+  const list = card.querySelector('[data-testid="presentation-versions"]')!;
+  expect(list.textContent).toContain('Version 1 · İlk sunum');
+  expect(list.textContent).toContain('New answers');
+  expect(list.textContent).toContain('1 approved · 0 change requests · 1 comments');
+  await click(buttonByText(list, 'Open'));
+  await flush();
+  const items = [...card.querySelectorAll('[data-testid="presentation-item"]')];
+  expect(items.map((i) => i.querySelector('p')!.textContent)).toEqual(['Ege kanepe · Gri', 'Meşe parke']);
+  expect(items[1]!.textContent).toContain('Approved');
+  expect(items[1]!.textContent).toContain('Bir ton açık olabilir mi?');
+  expect(card.textContent).toContain('Priced by quote: Alt dolap tezgâhı ve süpürgeliği');
+  expect(card.querySelector('img[src="https://cdn.test/plan-1.svg"]')).toBeTruthy();
+  expect(calls('POST', /^\/projects\/p1\/presentations\/1\/seen$/)).toHaveLength(1);
+  done();
+});
+
+it('project page: publishing sends one multipart request with the chosen set, title and note', async () => {
+  state.handler = (path, method, body) => (path === '/projects/p1/presentations' && method === 'POST' ? { ...v1Detail, unseen: false } : baseHandler(path, method, body));
+  const { element, done } = await mount(routes, '/projects/p1');
+  await flush();
+  await flush();
+  const card = element.querySelector('[data-testid="project-presentation"]')!;
+  await click(buttonByText(card, 'Publish presentation'));
+  expect(card.textContent).toContain('Give the presentation a title.');
+  expect(calls('POST', /presentations$/)).toHaveLength(0);
+  await type(byLabel(card, 'Presentation title'), ' İlk sunum ');
+  await click(card.querySelector('input[type="checkbox"]')); // without the plan: no home geometry in this test
+  await click(buttonByText(card, 'Publish presentation'));
+  await flush();
+  const sent = calls('POST', /^\/projects\/p1\/presentations$/);
+  expect(sent).toHaveLength(1);
+  const form = sent[0]!.body as FormData;
+  expect(form).toBeInstanceOf(FormData);
+  expect(JSON.parse(form.get('meta') as string)).toEqual({ homeDesignId: 's1', title: 'İlk sunum', planLevels: [] });
+  expect(form.getAll('renders')).toHaveLength(0);
+  done();
+});
+
+it('public link: the presentation lets the client approve an item and write a comment', async () => {
+  const token = 't'.repeat(43);
+  state.handler = (path, method) => {
+    if (path === `/public/project-shares/${token}` && method === 'GET')
+      return {
+        name: 'Çankaya daire', status: 'ACTIVE', designerName: 'Tasarımcı', updatedAt: at, homes: [],
+        presentation: { version: 1, title: 'İlk sunum', note: 'Salon önerisi', homeName: 'Salon evi', setName: 'Konsept 1', publishedAt: at, currency: 'TRY', total: 58000, renders: [], plans: [], rooms: [room] },
+      };
+    if (path === `/public/project-shares/${token}/responses` && method === 'POST') return { itemKey: 'k-sofa', status: 'APPROVED', statusAt: at, comments: [] };
+    return apiError(404, 'NOT_FOUND');
+  };
+  const { element, done } = await mount(routes, `/share/project/${token}`);
+  await flush();
+  const view = element.querySelector('[data-testid="public-presentation"]')!;
+  expect(view.textContent).toContain('İlk sunum');
+  expect(view.textContent).toContain('Salon önerisi');
+  await type(byLabel(view, 'Your name (optional)'), 'Ayşe');
+  const [sofaRow, floorRow] = [...view.querySelectorAll('[data-testid="presentation-item"]')];
+  expect((buttonByText(floorRow!, 'Approve') as HTMLButtonElement).disabled).toBe(true); // already approved
+  await click(buttonByText(sofaRow!, 'Approve'));
+  await flush();
+  expect(calls('POST', /responses$/)[0]!.body).toEqual({ version: 1, itemKey: 'k-sofa', kind: 'APPROVED', authorName: 'Ayşe' });
+  await click(buttonByText(sofaRow!, 'Comment'));
+  const send = buttonByText(sofaRow!, 'Send') as HTMLButtonElement;
+  expect(send.disabled).toBe(true); // a comment needs text
+  const area = sofaRow!.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, 'Daha koyu olsun');
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click(buttonByText(sofaRow!, 'Send'));
+  await flush();
+  expect(calls('POST', /responses$/)[1]!.body).toEqual({ version: 1, itemKey: 'k-sofa', kind: 'COMMENT', body: 'Daha koyu olsun', authorName: 'Ayşe' });
+  done();
+});
+
+it('public link: the client\'s name is kept after a reload, and an empty home name leaves no gap in the version line', async () => {
+  const token = 'u'.repeat(43);
+  window.localStorage.removeItem('keyif.presentation.authorName');
+  state.handler = (path, method) => {
+    if (path === `/public/project-shares/${token}` && method === 'GET')
+      return {
+        name: 'Çankaya daire', status: 'ACTIVE', designerName: 'Tasarımcı', updatedAt: at, homes: [],
+        presentation: { version: 1, title: 'İlk sunum', note: null, homeName: '', setName: 'Konsept 1', publishedAt: at, currency: 'TRY', total: 58000, renders: [], plans: [], rooms: [room] },
+      };
+    return apiError(404, 'NOT_FOUND');
+  };
+  const first = await mount(routes, `/share/project/${token}`);
+  await flush();
+  const view = first.element.querySelector('[data-testid="public-presentation"]')!;
+  expect(view.textContent).toContain('Version 1 · Konsept 1 · ');
+  expect(view.textContent).not.toContain('·  ·');
+  await type(byLabel(view, 'Your name (optional)'), 'Ayşe');
+  first.done();
+  const second = await mount(routes, `/share/project/${token}`);
+  await flush();
+  const again = second.element.querySelector('[data-testid="public-presentation"]')!;
+  expect((byLabel(again, 'Your name (optional)') as HTMLInputElement).value).toBe('Ayşe');
+  second.done();
+  window.localStorage.removeItem('keyif.presentation.authorName');
+});
+
+it('project page: quote request previews the sellers, sends one click for the chosen set and lists each seller as sent or answered', async () => {
+  const thread = (threadId: string, vendorName: string, status: string) => ({
+    threadId,
+    number: 1,
+    vendorName,
+    vendorSlug: threadId,
+    itemCount: 1,
+    total: 1000,
+    currency: 'TRY',
+    professional: true,
+    status,
+    answeredAt: null,
+  });
+  state.handler = (path, method, body) => {
+    if (path === '/projects/p1/quote-requests' && method === 'POST') {
+      quoteRequests = [
+        {
+          id: 'q1',
+          createdAt: at,
+          note: 'Teslim Ocak',
+          threads: [thread('t1', 'Ahşap Atölye', 'ANSWERED'), thread('t2', 'Işık Evi', 'SENT')],
+          skipped: [],
+        },
+      ];
+      return quoteRequests[0];
+    }
+    return baseHandler(path, method, body);
+  };
+  const { element, done } = await mount(routes, '/projects/p1');
+  await flush();
+  await flush();
+  const card = element.querySelector('[data-testid="project-quote-requests"]')!;
+  const preview = card.querySelector('[data-testid="quote-preview"]')!;
+  expect(calls('GET', /quote-requests\/preview\?homeDesignId=s1$/)).toHaveLength(1);
+  expect(preview.textContent).toContain('Requests will go to 2 sellers');
+  expect(preview.textContent).toContain('Ahşap Atölye');
+  expect(preview.textContent).toContain("Kapalı Mağaza: the seller isn't taking messages");
+  expect(preview.textContent).toContain('Professional request');
+  const area = byLabel(card, 'Note to sellers (optional)') as unknown as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      area,
+      'Teslim Ocak',
+    );
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click(buttonByText(card, 'Request quotes from 2 sellers'));
+  await flush();
+  expect(calls('POST', /^\/projects\/p1\/quote-requests$/)[0]!.body).toEqual({
+    homeDesignId: 's1',
+    note: 'Teslim Ocak',
+  });
+  const statuses = [...card.querySelectorAll('[data-testid="quote-status"]')].map(
+    (n) => n.textContent,
+  );
+  expect(statuses).toEqual(['Answered', 'Sent']);
+  expect(card.querySelector('a[href="/messages/t1"]')).not.toBeNull();
+  done();
 });

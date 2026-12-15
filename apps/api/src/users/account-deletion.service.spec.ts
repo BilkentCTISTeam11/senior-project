@@ -86,7 +86,10 @@ function harness(over: { role?: string; deletedAt?: Date | null; marks?: Marks; 
     purgeForAccount: vi.fn(async () => { calls.push('professional.purge'); return ['professionals/u/documents/a.pdf']; }),
     deleteObjects: vi.fn(async () => { calls.push('professional.objects'); }),
   };
-  const projects = { purgeForAccount: vi.fn(async () => { calls.push('projects.purge'); }) };
+  const projects = {
+    purgeForAccount: vi.fn(async () => { calls.push('projects.purge'); }),
+    purgePresentationFiles: vi.fn(async (): Promise<'done' | 'pending'> => { calls.push('projects.files'); return 'done'; }),
+  };
   // S9: the public bake objects under `bakes/<designId>/`.
   const storage = {
     listKeys: vi.fn(async (prefix: string) => { calls.push(`bakes.list:${prefix}`); return [`${prefix}b1/day-shell.webp`]; }),

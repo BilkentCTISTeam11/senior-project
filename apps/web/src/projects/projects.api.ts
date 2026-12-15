@@ -27,6 +27,8 @@ export interface ProjectSummary {
   note: string | null;
   client: ProjectClient | null;
   homeCount: number;
+  /** PRO-V1-5: the client answered a presentation since the designer last opened it. */
+  presentationUnseen: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -84,6 +86,95 @@ export interface PublicProject {
     designSets: { name: string; memberCount: number; thumbnailUrl: string | null }[];
     designs: { name: string; roomName: string; thumbnailUrl: string | null }[];
   }[];
+  /** PRO-V1-5: the latest published presentation, or null before the first one. */
+  presentation: PublicPresentation | null;
+}
+
+/** PRO-V1-5 client presentations (`Presentation*Response` in packages/api-client/src/schema.d.ts). */
+export type PresentationResponseKind = 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENT';
+export interface PresentationComment {
+  kind: PresentationResponseKind;
+  body: string;
+  authorName: string | null;
+  createdAt: string;
+}
+export interface PresentationItemFeedback {
+  itemKey: string;
+  status: 'APPROVED' | 'CHANGES_REQUESTED' | null;
+  statusAt: string | null;
+  comments: PresentationComment[];
+}
+export interface PresentationItem {
+  key: string;
+  kind: 'product' | 'surface';
+  name: string;
+  variantName: string | null;
+  vendorName: string;
+  imageUrl: string | null;
+  quantity: number;
+  unit: 'PIECE' | 'M2' | 'LITRE';
+  unitPrice: number;
+  total: number;
+  status: 'APPROVED' | 'CHANGES_REQUESTED' | null;
+  statusAt: string | null;
+  comments: PresentationComment[];
+}
+export interface PresentationRoom {
+  name: string;
+  total: number;
+  items: PresentationItem[];
+  quoteOnly: string[];
+}
+export interface PresentationCounts {
+  approved: number;
+  changesRequested: number;
+  comments: number;
+}
+export interface PresentationSummary {
+  version: number;
+  title: string;
+  note: string | null;
+  homeName: string;
+  setName: string;
+  itemCount: number;
+  publishedAt: string;
+  lastResponseAt: string | null;
+  unseen: boolean;
+  counts: PresentationCounts;
+}
+export interface PresentationDetail extends PresentationSummary {
+  currency: string;
+  total: number;
+  renders: { url: string; width: number; height: number }[];
+  plans: { level: string; url: string }[];
+  rooms: PresentationRoom[];
+}
+export interface PublicPresentation {
+  version: number;
+  title: string;
+  note: string | null;
+  homeName: string;
+  setName: string;
+  publishedAt: string;
+  currency: string;
+  total: number;
+  renders: { url: string; width: number; height: number }[];
+  plans: { level: string; url: string }[];
+  rooms: PresentationRoom[];
+}
+export interface PublishPresentationInput {
+  homeDesignId: string;
+  title: string;
+  note?: string;
+  renders: File[];
+  plans: { level: string; svg: string }[];
+}
+export interface PresentationRespondBody {
+  version: number;
+  itemKey: string;
+  kind: PresentationResponseKind;
+  body?: string;
+  authorName?: string;
 }
 
 export interface ClientInput {
@@ -110,6 +201,7 @@ export const projectsKey = ['projects'] as const;
 export const projectKey = (id: string) => ['projects', id] as const;
 export const projectSharesKey = (id: string) => ['projects', id, 'shares'] as const;
 export const clientsKey = ['clients'] as const;
+export const presentationsKey = (id: string) => ['projects', id, 'presentations'] as const;
 
 export const useProjects = (status?: ProjectStatus) =>
   useQuery({
@@ -213,5 +305,144 @@ export const useRevokeProjectShare = (id: string) => {
   return useMutation({
     mutationFn: (shareId: string) => api<void>(`/project-shares/${shareId}`, { method: 'DELETE' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: projectSharesKey(id) }),
+  });
+};
+
+/** PRO-V1-5: the designer's published versions, newest first. */
+export const usePresentations = (id: string) =>
+  useQuery({ queryKey: presentationsKey(id), queryFn: () => api<PresentationSummary[]>(`/projects/${id}/presentations`) });
+export const usePresentation = (id: string, version: number | null) =>
+  useQuery({
+    queryKey: [...presentationsKey(id), version],
+    queryFn: () => api<PresentationDetail>(`/projects/${id}/presentations/${version}`),
+    enabled: version !== null,
+  });
+
+/** One multipart request: the meta as JSON, then the render files and the plan sheets (SVG text, named by level in `planLevels`). */
+export function presentationForm(input: PublishPresentationInput): FormData {
+  const form = new FormData();
+  form.append(
+    'meta',
+    JSON.stringify({ homeDesignId: input.homeDesignId, title: input.title, note: input.note, planLevels: input.plans.map((p) => p.level) }),
+  );
+  for (const file of input.renders) form.append('renders', file, file.name);
+  input.plans.forEach((p, i) => form.append('plans', new Blob([p.svg], { type: 'image/svg+xml' }), `plan-${i + 1}.svg`));
+  return form;
+}
+
+export const usePublishPresentation = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PublishPresentationInput) =>
+      api<PresentationDetail>(`/projects/${id}/presentations`, { method: 'POST', body: presentationForm(input) }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: presentationsKey(id) });
+      void qc.invalidateQueries({ queryKey: [...projectsKey, 'list'] });
+    },
+  });
+};
+
+/** Opening a version marks the client's answers on it as seen: the list badge and the projects page badge go away. */
+export const useMarkPresentationSeen = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (version: number) => api<void>(`/projects/${id}/presentations/${version}/seen`, { method: 'POST' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: presentationsKey(id) });
+      void qc.invalidateQueries({ queryKey: [...projectsKey, 'list'] });
+      void qc.invalidateQueries({ queryKey: projectKey(id) });
+    },
+  });
+};
+
+/** The client's answer on one item, without a session; the page refreshes the presentation to show it. */
+export const useRespondToPresentation = (token: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PresentationRespondBody) =>
+      api<PresentationItemFeedback>(`/public/project-shares/${token}/responses`, { method: 'POST', body, auth: false }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['public-project', token] }),
+  });
+};
+
+// ───────────────────────── PRO-V1-6: bulk quote requests ─────────────────────────
+
+export type QuoteSkipReason =
+  | 'INQUIRY_DISABLED'
+  | 'VENDOR_UNAVAILABLE'
+  | 'DISPLAY_ONLY'
+  | 'NO_QUOTABLE_ITEMS'
+  | 'RECENTLY_REQUESTED'
+  | 'TOO_MANY_VENDORS';
+export interface QuoteItem {
+  productId: string;
+  kind: 'product' | 'surface';
+  name: string;
+  variantName: string | null;
+  quantity: number;
+  unit: 'PIECE' | 'M2' | 'LITRE';
+  unitPrice: number;
+  total: number;
+}
+export interface QuoteRoom {
+  name: string;
+  items: QuoteItem[];
+}
+export interface QuoteSkipped {
+  vendorName: string;
+  itemCount: number;
+  reason: QuoteSkipReason;
+}
+export interface QuotePreview {
+  professional: boolean;
+  currency: string;
+  vendors: { vendorName: string; itemCount: number; total: number; rooms: QuoteRoom[] }[];
+  skipped: QuoteSkipped[];
+}
+export interface QuoteThread {
+  threadId: string;
+  number: number;
+  vendorName: string;
+  vendorSlug: string;
+  itemCount: number;
+  total: number;
+  currency: string;
+  professional: boolean;
+  status: 'SENT' | 'ANSWERED';
+  answeredAt: string | null;
+}
+export interface QuoteRequest {
+  id: string;
+  createdAt: string;
+  note: string | null;
+  threads: QuoteThread[];
+  skipped: QuoteSkipped[];
+}
+
+const quoteRequestsKey = (id: string) => [...projectKey(id), 'quote-requests'] as const;
+
+export const useQuoteRequests = (id: string) =>
+  useQuery({
+    queryKey: quoteRequestsKey(id),
+    queryFn: () => api<QuoteRequest[]>(`/projects/${id}/quote-requests`),
+  });
+
+/** What a click would send now (nothing is sent). */
+export const useQuotePreview = (id: string, homeDesignId: string | null) =>
+  useQuery({
+    queryKey: [...quoteRequestsKey(id), 'preview', homeDesignId],
+    queryFn: () =>
+      api<QuotePreview>(
+        `/projects/${id}/quote-requests/preview?homeDesignId=${encodeURIComponent(homeDesignId!)}`,
+      ),
+    enabled: !!homeDesignId,
+  });
+
+export const useSendQuoteRequest = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { homeDesignId: string; note?: string }) =>
+      api<QuoteRequest>(`/projects/${id}/quote-requests`, { method: 'POST', body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: quoteRequestsKey(id) }),
   });
 };

@@ -9,6 +9,9 @@ import { DesignsService } from '../rooms/designs.service';
 import { assertPurchasable, assertVendorSells, DISPLAY_ONLY_PRODUCT_SELECT, displayOnlyIds, PRODUCT_DISPLAY_ONLY } from '../catalog/display-only';
 import { PUBLIC_PRODUCT_INPUT, PUBLIC_VENDOR_INPUT } from '../catalog/public-where';
 import { buildDesignSnapshot } from './design-snapshot';
+import { type QuoteSnapshot, QuoteSnapshotSchema } from '../projects/quote-request.snapshot';
+import { VendorRequestSource } from '../generated/prisma/client';
+import { ProfessionalService } from '../professional/professional.service';
 
 export type { DesignSnapshot } from './design-snapshot';
 
@@ -26,6 +29,10 @@ export interface ThreadSummary {
   /** A28: the team restricted the conversation; it stays readable, nobody can write. */
   restricted: boolean;
   vendorAvailable: boolean;
+  /** PRO-V1-6 D8: sent by a verified professional (frozen when the thread was opened). */
+  professionalRequest: boolean;
+  /** PRO-V1-6: opened by a project quote request ("teklif iste"). */
+  quoteRequest: boolean;
 }
 
 export interface MessageView {
@@ -37,7 +44,14 @@ export interface MessageView {
   sentAt: string;
   readAt: string | null;
   attachedDesign: { id: string; name: string; summary: unknown } | null;
+  /** PRO-V1-6: the item list of a project quote request (only on its first message). */
+  quote: QuoteSnapshot | null;
 }
+
+const quoteOf = (summary: unknown): QuoteSnapshot | null => {
+  const parsed = QuoteSnapshotSchema.safeParse(summary);
+  return parsed.success ? parsed.data : null;
+};
 
 /**
  * FR-MSG-01/02/04/05 + FR-VND-12. Polling, not sockets (SRS 5.11 design decision).
@@ -50,6 +64,7 @@ export class MessagingService {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly designs: DesignsService,
+    private readonly professional: ProfessionalService,
   ) {}
 
   // ───────────────────────── end user ─────────────────────────
@@ -97,8 +112,14 @@ export class MessagingService {
       : null;
 
     const thread = await this.prisma.$transaction(async (tx) => {
+      // PRO-V1-6 D8: the label is decided once, here, by the same rule as the badge.
+      const professional = await this.professional.isVerified(user.id, tx);
       const t = await tx.inquiryThread.create({
-        data: { userId: user.id, vendorId, productId, lastMessageAt: new Date() },
+        data: { userId: user.id, vendorId, productId, professional, lastMessageAt: new Date() },
+      });
+      // PRO-V1-6 D9: every new inquiry thread counts in the vendor's request meter.
+      await tx.vendorRequestEvent.create({
+        data: { vendorId, threadId: t.id, source: VendorRequestSource.INQUIRY, professional },
       });
       await tx.message.create({
         data: {
@@ -204,6 +225,7 @@ export class MessagingService {
         attachedDesign: m.attachedDesign
           ? { id: m.attachedDesign.id, name: m.attachedDesign.name, summary: m.attachedSummary }
           : null,
+        quote: m.attachedDesignId ? null : quoteOf(m.attachedSummary),
       })),
     };
   }
@@ -272,6 +294,7 @@ export class MessagingService {
             summary: message.attachedSummary,
           }
         : null,
+      quote: null,
     };
   }
 
@@ -427,6 +450,8 @@ export class MessagingService {
       id: string;
       status: InquiryStatus;
       restrictedAt: Date | null;
+      professional: boolean;
+      quoteRequestId: string | null;
       lastMessageAt: Date;
       createdAt: Date;
       product: { id: string; slug: string; name: string; images: { url: string }[] } | null;
@@ -445,6 +470,8 @@ export class MessagingService {
       id: t.id,
       status: t.status,
       designName: t.product ? null : designName,
+      professionalRequest: t.professional,
+      quoteRequest: t.quoteRequestId !== null,
       product: t.product
         ? {
             id: t.product.id,

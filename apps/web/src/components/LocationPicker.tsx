@@ -100,7 +100,7 @@ export function LocationPicker({ className }: { className?: string }) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-busy={detecting}
-        className="flex h-10 items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-3.5 text-sm font-medium text-ink-950 transition-colors hover:bg-ink-100"
+        className="flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-ink-200 bg-ink-50 px-3.5 text-sm font-medium text-ink-950 transition-colors hover:bg-ink-100"
       >
         <MapPin className="size-4 shrink-0 text-emerald-600" aria-hidden />
         <span className="max-w-[160px] truncate">
@@ -117,7 +117,7 @@ export function LocationPicker({ className }: { className?: string }) {
                 void detect(true);
               }}
               disabled={detecting}
-              className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-emerald-600 hover:bg-ink-100"
+              className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-emerald-600 hover:bg-ink-100"
             >
               <LocateFixed className="size-4" aria-hidden />
               {t('location.detect')}
@@ -143,7 +143,7 @@ export function LocationPicker({ className }: { className?: string }) {
                     trigger.current?.focus();
                   }}
                   className={cn(
-                    'flex h-9 w-full items-center rounded-lg px-2.5 text-left text-sm hover:bg-ink-100',
+                    'flex h-9 w-full cursor-pointer items-center rounded-lg px-2.5 text-left text-sm hover:bg-ink-100',
                     city === c && 'font-semibold text-emerald-600',
                   )}
                 >

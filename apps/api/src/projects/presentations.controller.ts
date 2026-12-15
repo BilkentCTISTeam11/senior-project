@@ -1,0 +1,113 @@
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConflictResponse,
+  ApiConsumes,
+  ApiCreatedResponse,
+  ApiDefaultResponse,
+  ApiForbiddenResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { type AuthUser } from '../auth/auth.types';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Public } from '../common/decorators/public.decorator';
+import { CustomerOnly } from '../common/decorators/roles.decorator';
+import { ApiErrorDto } from '../common/dto/api-error.response';
+import {
+  PresentationDetailResponse,
+  PresentationItemFeedbackResponse,
+  PresentationRespondDto,
+  PresentationSummaryResponse,
+  PublishPresentationBodyDoc,
+} from './presentations.dto';
+import { MAX_PLANS, MAX_RENDER_BYTES, MAX_RENDERS, type PresentationFiles, PresentationsService } from './presentations.service';
+
+/** PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): client presentations of a project and the client's answers. */
+@ApiTags('projects')
+@ApiDefaultResponse({ type: ApiErrorDto })
+@Controller()
+export class PresentationsController {
+  constructor(private readonly presentations: PresentationsService) {}
+
+  @ApiBearerAuth()
+  @CustomerOnly()
+  @Post('projects/:id/presentations')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'renders', maxCount: MAX_RENDERS },
+        { name: 'plans', maxCount: MAX_PLANS },
+      ],
+      { limits: { fileSize: MAX_RENDER_BYTES, files: MAX_RENDERS + MAX_PLANS } },
+    ),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ type: PublishPresentationBodyDoc })
+  @ApiOperation({
+    summary:
+      'Publish a frozen presentation of one design set of a linked home: renders, plan sheets, rooms and items (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 20: 409 PRESENTATION_LIMIT)',
+  })
+  @ApiCreatedResponse({ type: PresentationDetailResponse })
+  @ApiForbiddenResponse({ type: ApiErrorDto, description: 'FEATURE_NOT_IN_PLAN (action presentation.publish)' })
+  @ApiNotFoundResponse({ type: ApiErrorDto, description: 'Unknown project, or a set that is not a live set of a home linked to it' })
+  publish(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body('meta') meta: unknown,
+    @UploadedFiles() files: PresentationFiles,
+  ): Promise<PresentationDetailResponse> {
+    return this.presentations.publish(user.id, id, meta, files ?? {});
+  }
+
+  @ApiBearerAuth()
+  @CustomerOnly()
+  @Get('projects/:id/presentations')
+  @ApiOperation({ summary: 'Published versions, newest first, with the client’s answer counts and the unseen mark' })
+  @ApiOkResponse({ type: PresentationSummaryResponse, isArray: true })
+  list(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.presentations.list(user.id, id);
+  }
+
+  @ApiBearerAuth()
+  @CustomerOnly()
+  @Get('projects/:id/presentations/:version')
+  @ApiOperation({ summary: 'One version with every item’s status and comments' })
+  @ApiOkResponse({ type: PresentationDetailResponse })
+  get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('version', ParseIntPipe) version: number) {
+    return this.presentations.get(user.id, id, version);
+  }
+
+  @ApiBearerAuth()
+  @CustomerOnly()
+  @Post('projects/:id/presentations/:version/seen')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Mark the client’s answers on this version as seen' })
+  @ApiNoContentResponse()
+  async seen(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('version', ParseIntPipe) version: number,
+  ): Promise<void> {
+    await this.presentations.markSeen(user.id, id, version);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('public/project-shares/:token/responses')
+  @ApiOperation({
+    summary: 'The client approves, asks for a change or comments on one item of the latest presentation (no session; 404 for a dead link)',
+  })
+  @ApiCreatedResponse({ type: PresentationItemFeedbackResponse })
+  @ApiConflictResponse({ type: ApiErrorDto, description: 'PRESENTATION_SUPERSEDED, RESPONSE_LIMIT' })
+  respond(@Param('token') token: string, @Body() dto: PresentationRespondDto) {
+    return this.presentations.respond(token, dto);
+  }
+}
