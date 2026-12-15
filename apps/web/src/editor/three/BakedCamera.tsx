@@ -16,6 +16,7 @@ import {
 } from './liveCamera';
 import { applyFixtureGlowGain } from './fixtureEmission';
 import { onLampShadowRefresh } from './lampShadows';
+import { prepareScreenAoHooks } from './screenAo';
 
 /**
  * S7-07a (owner §10): Render's camera wherever a v2 bake is applied in a perspective mode (ORBIT, TOP_3D, DOLLHOUSE,
@@ -77,6 +78,8 @@ export function BakedCamera() {
     useLiveCameraStore.setState({ hold: true });
     get().setFrameloop('never');
     setLiveCamera(gl, ACESFilmicToneMapping, ACES_MATCH_EXPOSURE * (exposure.current ?? 1), owner, bakedOverlayScale(shareRef.current));
+    // S7-07e: the AO hook first, so the precompiled programs are the ones the first frame uses.
+    prepareScreenAoHooks(scene);
     void compileWithin(gl, scene, get().camera).then(() => {
       if (token.current === current) release();
     });

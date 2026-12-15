@@ -37,6 +37,8 @@ import { SunHandle } from './SunHandle';
 import { DISPLAY_SHADOWS } from './displayRig';
 import { liveCameraGl, liveFrameloop, useLiveCameraStore } from './liveCamera';
 import { BakedCamera } from './BakedCamera';
+import { ScreenAoLayer } from './ScreenAoLayer';
+import { renderLiveFrame } from './screenAo';
 import { SecondFingerCancel } from './SecondFingerCancel';
 import { RendererInfoProbe, rendererOverlayEnabled } from './RendererInfoProbe';
 import { useAreaEdit } from '../areaEdit.store';
@@ -101,7 +103,8 @@ function CaptureView() {
   const { gl, scene, camera } = useThree();
   useEffect(() => registerCapture(() => new Promise<Blob>((resolve, reject) => {
     // Rendering and copying the drawing buffer happen together; preserveDrawingBuffer stays off.
-    gl.render(scene, camera);
+    // S7-07e review item 9: the same frame as the loop (the walkthrough's contact shadows included).
+    renderLiveFrame(gl, scene, camera);
     const size = captureSize(gl.domElement.width, gl.domElement.height);
     let canvas = gl.domElement;
     if (size.width !== canvas.width || size.height !== canvas.height) {
@@ -214,6 +217,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <BakeLightmapLayer />
       {/* S7-07a: Render's camera (ACES, baked exposure) while a v2 bake is applied in a perspective mode. */}
       <BakedCamera />
+      {/* S7-07e: contact shadows (forward GTAO) in the desktop walkthrough, baked or not. */}
+      <ScreenAoLayer />
       {mode === 'WALKTHROUGH' ? (
         <WalkthroughRig room={walkRoom!} />
       ) : (
