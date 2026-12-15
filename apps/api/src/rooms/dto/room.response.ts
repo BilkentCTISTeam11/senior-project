@@ -71,6 +71,8 @@ export class ValidationResponse implements ValidationResult {
   @ApiProperty() ok!: boolean;
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) issues!: ValidationResult['issues'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) clearances!: ValidationResult['clearances'];
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true, description: 'Present only when ITEM_OVERLAP output or pair checks were capped.' })
+  overlapSummary?: ValidationResult['overlapSummary'];
 }
 
 export class CostResponse implements CostSummary {
