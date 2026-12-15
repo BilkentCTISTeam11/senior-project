@@ -209,7 +209,7 @@ export class RoomsService {
     // Sequential: each sweep is a short interactive transaction; a list must not open one per room at once.
     const swept: RoomRow[] = [];
     for (const r of rooms) swept.push(await this.withSpace(r));
-    return swept.map((r) => this.view(r, r._count.designs));
+    return swept.map((r) => this.view(r, r._count.designs, false, true));
   }
 
   async listTemplates(): Promise<RoomView[]> {
@@ -1731,9 +1731,24 @@ export class RoomsService {
     room: Room & { space?: { id: string; homeId: string } | null },
     designCount: number,
     includeReport = false,
+    slimDocument = false,
   ): RoomView {
     // raw-room: the room view returns facts, never merged
-    const document = this.withGeneratedUrls(RoomDocumentSchema.parse(room.document));
+    const parsed = RoomDocumentSchema.parse(room.document);
+    // Prod-A9: GET /rooms only renders the floor-plan thumbnail (floorPolygon + openings); heavy arrays load on GET /rooms/:id.
+    const document: RoomDocument = slimDocument
+      ? {
+          schemaVersion: parsed.schemaVersion,
+          source: parsed.source,
+          originClass: parsed.originClass,
+          ceilingHeight: parsed.ceilingHeight,
+          floorPolygon: parsed.floorPolygon,
+          openings: parsed.openings,
+          capturedObjects: [],
+          raisedAreas: [],
+          ceilingAreas: [],
+        }
+      : this.withGeneratedUrls(parsed);
     const poly = document.floorPolygon;
     const area =
       Math.abs(

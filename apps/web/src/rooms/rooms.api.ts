@@ -44,7 +44,8 @@ export interface DesignView {
   version: number;
   itemCount: number;
   thumbnailUrl: string | null;
-  scene: SceneDocument;
+  /** Omitted by `GET /designs` list endpoint (Prod-A9); present on create/rename/duplicate and `GET /designs/:id`. */
+  scene?: SceneDocument;
   createdAt: string;
   updatedAt: string;
 }

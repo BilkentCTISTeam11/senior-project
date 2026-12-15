@@ -270,6 +270,9 @@ export interface DesignView {
   updatedAt: string;
 }
 
+/** Prod-A9: list response omits `scene` (loaded on demand via `GET /designs/:id`). */
+export type DesignListItemView = Omit<DesignView, 'scene'>;
+
 export interface DesignSaveResult extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
@@ -321,12 +324,35 @@ export class DesignsService {
     @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
-  async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
+  async listMine(userId: string, roomId?: string): Promise<DesignListItemView[]> {
     const rows = await this.prisma.design.findMany({
       where: { userId, deletedAt: null, ...(roomId ? { roomId } : {}) },
       orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        roomId: true,
+        homeId: true,
+        homeDesignId: true,
+        name: true,
+        version: true,
+        itemCount: true,
+        thumbnailUrl: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
-    return rows.map((d) => this.view(d));
+    return rows.map((d) => ({
+      id: d.id,
+      roomId: d.roomId,
+      homeId: d.homeId,
+      homeDesignId: d.homeDesignId,
+      name: d.name,
+      version: d.version,
+      itemCount: d.itemCount,
+      thumbnailUrl: d.thumbnailUrl,
+      createdAt: d.createdAt.toISOString(),
+      updatedAt: d.updatedAt.toISOString(),
+    }));
   }
 
   async get(userId: string, id: string): Promise<DesignDetail> {
