@@ -8,7 +8,6 @@ const LICENCE_NAMES: Record<string, string> = {
   'CC0-1.0': 'CC0 1.0',
   'CC-BY-2.0': 'CC BY 2.0',
   'CC-BY-4.0': 'CC BY 4.0',
-  'CC-BY-NC-4.0': 'CC BY-NC 4.0',
   'LicenseRef-Meta-SAM': 'SAM License (Meta)',
 };
 
@@ -16,7 +15,6 @@ const LICENCE_URLS: Record<string, string> = {
   'CC0-1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
   'CC-BY-2.0': 'https://creativecommons.org/licenses/by/2.0/',
   'CC-BY-4.0': 'https://creativecommons.org/licenses/by/4.0/',
-  'CC-BY-NC-4.0': 'https://creativecommons.org/licenses/by-nc/4.0/',
 };
 
 export const CREDIT_SOURCES = ['abo', 'renoda-fixture', 'renoda-sam3d'] as const;
