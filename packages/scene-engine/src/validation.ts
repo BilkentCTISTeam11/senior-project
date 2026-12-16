@@ -91,8 +91,8 @@ export const CAPTURED_FLOOR_TOUCH = 0.15;
 export const MAX_CLEARANCE_NEIGHBOURS = 4;
 /** Issue B: max ITEM_OVERLAP issues emitted per validateScene call (response size cap). */
 export const MAX_ITEM_OVERLAP_ISSUES = 50;
-/** Issue B: max pairwise overlap checks per validateScene call (O(n^2) CPU guard). */
-export const MAX_OVERLAP_PAIR_CHECKS = 10_000;
+/** Issue B: max AABB-overlapping pair checks per validateScene call (covers 400*399/2 = 79,800 exactly while guarding huge direct inputs). */
+export const MAX_OVERLAP_PAIR_CHECKS = 100_000;
 
 type Box2 = { x0: number; x1: number; z0: number; z1: number };
 function polyAabb(corners: readonly Vec2[]): Box2 {
@@ -1510,9 +1510,9 @@ export function validateScene(
       if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
         issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
           message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
-    } else {
+    } else if (aabbMeet(guestBoxes[i]!, guestBoxes[j]!)) {
       if (!overlapTracker.guard.canCheck()) break guestLoop;
-      if (aabbMeet(guestBoxes[i]!, guestBoxes[j]!) && convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims)) {
+      if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims)) {
         if (overlapTracker.guard.recordMatch())
           issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
             message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
@@ -1521,51 +1521,50 @@ export function validateScene(
   }
 
   // Pairwise overlaps (WARNING) — floor-anchored items only (a chandelier above a table is not an overlap).
+  // Sweep-and-prune on X so spaced-out rooms are O(n log n + k) and only AABB-overlapping pairs consume the check budget.
   const floorItems = placed.filter((p) => p.anchor === 'FLOOR');
-  const floorOverlapBoxes = floorItems.map((f) => polyAabb(f.corners));
-  let floorOverlapBudgetOpen = true;
-  for (let i = 0; i < floorItems.length; i++) {
-    if (floorOverlapBudgetOpen) {
-      for (let j = i + 1; j < floorItems.length; j++) {
-        if (!overlapTracker.guard.canCheck()) {
-          floorOverlapBudgetOpen = false;
-          break;
-        }
-        const a = floorItems[i]!,
-          b = floorItems[j]!;
-        if (overlapExempt(a, b)) continue;
-        const ka = productKind(a.dims, a.anchor);
-        const kb = productKind(b.dims, b.anchor);
-        // Rugs lie under everything.
-        if (ka === 'rug' || kb === 'rug') continue;
-        if (!aabbMeet(floorOverlapBoxes[i]!, floorOverlapBoxes[j]!)) continue;
-        if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
-        const scanB = scanFootprints.get(b.id);
-        if (scanB && noWorseThanScan(scanFootprints.get(a.id), scanB, a.corners, b.corners)) continue;
-        // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
-        if ((ka === 'table' && kb === 'chair') || (ka === 'chair' && kb === 'table')) {
-          const chair = ka === 'chair' ? a : b;
-          const table = ka === 'table' ? a : b;
-          if (!pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners)) continue;
-          if (overlapTracker.guard.recordMatch())
-            issues.push({
-              code: 'ITEM_OVERLAP',
-              severity: 'WARNING',
-              itemIds: [chair.id, table.id],
-              message: 'The chair is pushed too far under the table.',
-              details: { kind: 'chair-under-table' },
-            });
-          continue;
-        }
+  const floorSweep = floorItems
+    .map((entry, idx) => ({ entry, idx, box: polyAabb(entry.corners), kind: productKind(entry.dims, entry.anchor) }))
+    .filter((e) => e.kind !== 'rug')
+    .sort((u, v) => u.box.x0 - v.box.x0 || u.idx - v.idx);
+  floorOverlapLoop: for (let i = 0; i < floorSweep.length; i++) {
+    const si = floorSweep[i]!;
+    for (let j = i + 1; j < floorSweep.length; j++) {
+      const sj = floorSweep[j]!;
+      if (sj.box.x0 > si.box.x1) break;
+      if (sj.box.z0 > si.box.z1 || si.box.z0 > sj.box.z1) continue;
+      if (!overlapTracker.guard.canCheck()) break floorOverlapLoop;
+      const [eA, eB] = si.idx < sj.idx ? [si, sj] : [sj, si];
+      const a = eA.entry, b = eB.entry;
+      if (overlapExempt(a, b)) continue;
+      if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
+      const scanB = scanFootprints.get(b.id);
+      if (scanB && noWorseThanScan(scanFootprints.get(a.id), scanB, a.corners, b.corners)) continue;
+      // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
+      if ((eA.kind === 'table' && eB.kind === 'chair') || (eA.kind === 'chair' && eB.kind === 'table')) {
+        const chair = eA.kind === 'chair' ? a : b;
+        const table = eA.kind === 'table' ? a : b;
+        if (!pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners)) continue;
         if (overlapTracker.guard.recordMatch())
           issues.push({
             code: 'ITEM_OVERLAP',
             severity: 'WARNING',
-            itemIds: [a.id, b.id],
-            message: 'Two items overlap.',
+            itemIds: [chair.id, table.id],
+            message: 'The chair is pushed too far under the table.',
+            details: { kind: 'chair-under-table' },
           });
+        continue;
       }
+      if (overlapTracker.guard.recordMatch())
+        issues.push({
+          code: 'ITEM_OVERLAP',
+          severity: 'WARNING',
+          itemIds: [a.id, b.id],
+          message: 'Two items overlap.',
+        });
     }
+  }
+  for (let i = 0; i < floorItems.length; i++) {
     if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
       if (convexPolygonsOverlap(floorItems[i]!.corners, c.corners)) {

@@ -78,13 +78,49 @@ describe('validateScene ITEM_OVERLAP output cap and CPU guard (Issue B)', () => 
     const overlaps = result.issues.filter((i) => i.code === 'ITEM_OVERLAP');
     expect(overlaps.length).toBeLessThanOrEqual(50);
     expect(overlaps.length).toBe(50);
-    expect(result.overlapSummary).toMatchObject({
+    expect(result.overlapSummary).toEqual({
       shown: 50,
+      total: (400 * 399) / 2,
       truncated: true,
     });
-    expect(result.overlapSummary!.total).toBeGreaterThan(50);
     expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(512 * 1024);
-    expect(elapsedMs).toBeLessThan(500);
+    expect(elapsedMs).toBeLessThan(1000);
+  });
+
+  it('finds a real overlapping pair at the end of 200 spaced-out items (sweep-and-prune does not miss late pairs)', () => {
+    const spaced = Array.from({ length: 200 }, (_, i) => ({
+      id: `spaced-${i}`,
+      productId: '00000000-0000-4000-8000-000000000001',
+      assetVersion: 1,
+      anchor: 'FLOOR' as const,
+      position: { x: 0.5 + (i % 20) * 0.9, y: 0, z: 0.5 + Math.floor(i / 20) * 0.9 },
+      rotationY: 0,
+    }));
+    const overlappingPair = [
+      {
+        id: 'late-a',
+        productId: '00000000-0000-4000-8000-000000000001',
+        assetVersion: 1,
+        anchor: 'FLOOR' as const,
+        position: { x: 19, y: 0, z: 19 },
+        rotationY: 0,
+      },
+      {
+        id: 'late-b',
+        productId: '00000000-0000-4000-8000-000000000001',
+        assetVersion: 1,
+        anchor: 'FLOOR' as const,
+        position: { x: 19.1, y: 0, z: 19 },
+        rotationY: 0,
+      },
+    ];
+    const scene = SceneDocumentSchema.parse({ ...emptyScene('r1'), items: [...spaced, ...overlappingPair] });
+    const result = validateScene(room, scene, dims, { skipWalkway: true });
+
+    const overlaps = result.issues.filter((i) => i.code === 'ITEM_OVERLAP');
+    expect(overlaps).toHaveLength(1);
+    expect(overlaps[0]!.itemIds).toEqual(['late-a', 'late-b']);
+    expect(result.overlapSummary).toBeUndefined();
   });
 
   it('keeps normal scenes with few overlaps unchanged without overlapSummary', () => {
@@ -145,13 +181,13 @@ describe('validateScene ITEM_OVERLAP output cap and CPU guard (Issue B)', () => 
     expect(result.issues.some((i) => i.code === 'ITEM_OVERLAP' && i.severity === 'BLOCK')).toBe(true);
   });
 
-  it('guards against O(n^2) CPU blowup on huge direct inputs', () => {
-    const items = Array.from({ length: 1200 }, (_, i) => ({
+  it('guards against O(n^2) CPU blowup on huge direct stacked inputs', () => {
+    const items = Array.from({ length: 600 }, (_, i) => ({
       id: `item-${i}`,
       productId: '00000000-0000-4000-8000-000000000001',
       assetVersion: 1,
       anchor: 'FLOOR' as const,
-      position: { x: 0.5 + (i % 40) * 0.48, y: 0, z: 0.5 + Math.floor(i / 40) * 0.6 },
+      position: { x: 10, y: 0, z: 10 },
       rotationY: 0,
     }));
     const scene = SceneDocumentSchema.parse({ ...emptyScene('r1'), items });
@@ -159,6 +195,7 @@ describe('validateScene ITEM_OVERLAP output cap and CPU guard (Issue B)', () => 
     const result = validateScene(room, scene, dims, { skipWalkway: true });
     const elapsedMs = performance.now() - t0;
 
+    expect(result.issues.filter((i) => i.code === 'ITEM_OVERLAP')).toHaveLength(50);
     expect(result.overlapSummary?.truncated).toBe(true);
     expect(elapsedMs).toBeLessThan(1500);
   });

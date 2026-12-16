@@ -73,10 +73,10 @@ export function wallOverlapIssues(wallItems: readonly PlacedEntry[], exempt: Exe
   const boxes = wallItems.map((w) => aabb(w.corners));
   outer: for (let i = 0; i < wallItems.length; i++)
     for (let j = i + 1; j < wallItems.length; j++) {
-      if (guard && !guard.canCheck()) break outer;
       const a = wallItems[i]!, b = wallItems[j]!;
       if (band(a, b) <= WALL_PLACEMENT_TOLERANCE) continue;
       if (!boxesMeet(boxes[i]!, boxes[j]!)) continue;
+      if (guard && !guard.canCheck()) break outer;
       if (sameComposition(a, b) || exempt(a, b) || wallPairLayered(a, b)) continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
       if (guard && !guard.recordMatch()) continue;
@@ -127,9 +127,9 @@ export function wallFloorIssues(
     // A radiator's face test reaches 10 cm past the footprint.
     const reach = isRadiator ? RADIATOR_CLEARANCE : 0;
     for (const { f, box } of floors) {
-      if (guard && !guard.canCheck()) break outer;
       if (band(w, f) <= WALL_PLACEMENT_TOLERANCE) continue;
       if (!boxesMeet({ x0: wbox.x0 - reach, x1: wbox.x1 + reach, z0: wbox.z0 - reach, z1: wbox.z1 + reach }, box)) continue;
+      if (guard && !guard.canCheck()) break outer;
       if (sameComposition(w, f) || exempt(w, f)) continue;
       if (sw === 'yatak-basligi' && slugOf(f) === 'yatak') continue;
       if (isRadiator ? !radiatorBlocked(w, f) : !convexPolygonsOverlap(w.corners, f.corners)) continue;

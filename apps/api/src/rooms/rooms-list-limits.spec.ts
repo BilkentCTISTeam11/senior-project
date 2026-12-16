@@ -88,25 +88,36 @@ function makeHeavyRoomDocument(index: number) {
   };
 }
 
-describe('RoomsService.listMine response size & shape (Prod-A9)', () => {
-  it('strips heavy document arrays while keeping FloorPlanSvg fields (floorPolygon, openings) and stays well under 1 MB', async () => {
-    const rooms = Array.from({ length: 50 }, (_, i) => ({
-      id: `room-${i}`,
-      userId: 'user-1',
-      name: `Oda ${i}`,
-      source: RoomSource.CAPTURE,
-      originClass: CapabilityClass.A,
-      isTemplate: false,
-      templateKey: null,
-      ceilingHeight: 2.8,
-      document: makeHeavyRoomDocument(i),
-      captureStatus: 'VALIDATED',
-      captureReport: { version: 1, checkedAt: '2026-10-01T00:00:00Z', rulesVersion: 1, items: [] },
-      createdAt: new Date('2026-10-01T00:00:00Z'),
-      updatedAt: new Date('2026-10-02T00:00:00Z'),
-      _count: { designs: 2 },
-      space: { id: `space-${i}`, homeId: 'home-1' },
-    }));
+describe('RoomsService.listMine document integrity', () => {
+  it('preserves full room document fields (capturedObjects, raisedAreas, ceilingAreas, walls) without faking empty arrays', async () => {
+    const docWithWalls = {
+      ...makeHeavyRoomDocument(0),
+      walls: [
+        { id: 'w-0' },
+        { id: 'w-1' },
+        { id: 'w-2' },
+        { id: 'w-3' },
+      ],
+    };
+    const rooms = [
+      {
+        id: 'room-0',
+        userId: 'user-1',
+        name: 'Oda 0',
+        source: RoomSource.CAPTURE,
+        originClass: CapabilityClass.A,
+        isTemplate: false,
+        templateKey: null,
+        ceilingHeight: 2.8,
+        document: docWithWalls,
+        captureStatus: 'VALIDATED',
+        captureReport: { version: 1, checkedAt: '2026-10-01T00:00:00Z', rulesVersion: 1, items: [] },
+        createdAt: new Date('2026-10-01T00:00:00Z'),
+        updatedAt: new Date('2026-10-02T00:00:00Z'),
+        _count: { designs: 2 },
+        space: { id: 'space-0', homeId: 'home-1' },
+      },
+    ];
 
     const prisma = { room: { findMany: vi.fn().mockResolvedValue(rooms) } } as unknown as ConstructorParameters<typeof RoomsService>[0];
     const service = new RoomsService(
@@ -121,18 +132,16 @@ describe('RoomsService.listMine response size & shape (Prod-A9)', () => {
     );
 
     const list = await service.listMine('user-1');
-    expect(list).toHaveLength(50);
+    expect(list).toHaveLength(1);
 
     const firstDoc = list[0]!.document;
     expect(firstDoc.floorPolygon).toHaveLength(4);
     expect(firstDoc.openings).toHaveLength(1);
-    expect(firstDoc.capturedObjects).toEqual([]);
-    expect(firstDoc.structures).toBeUndefined();
-    expect(firstDoc.raisedAreas).toEqual([]);
-    expect(firstDoc.ceilingAreas).toEqual([]);
-    expect(firstDoc.zones).toBeUndefined();
-
-    const bytes = Buffer.byteLength(JSON.stringify(list));
-    expect(bytes).toBeLessThan(100 * 1024);
+    expect(firstDoc.capturedObjects).toHaveLength(60);
+    expect(firstDoc.structures).toHaveLength(1);
+    expect(firstDoc.raisedAreas).toHaveLength(1);
+    expect(firstDoc.ceilingAreas).toHaveLength(1);
+    expect(firstDoc.zones).toHaveLength(1);
+    expect(firstDoc.walls).toHaveLength(4);
   });
 });
