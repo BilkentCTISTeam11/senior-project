@@ -6,7 +6,8 @@ is on the owner's lawyer list; this note does not decide it, it records the boun
 ## What and why
 
 - Vendor **Renoda Açık Katalog** (`renoda-acik-katalog`) lists products imported from the **Amazon Berkeley Objects (ABO)**
-  data set. ABO is released under **CC BY-NC 4.0** (arXiv 2110.06199): attribution required, **no commercial use**.
+  data set. ABO is released under **CC BY 4.0** (re-released June 2023; the original paper, arXiv 2110.06199, said
+  CC BY-NC 4.0): attribution required, commercial use allowed.
 - These products stay in the catalogue so interior designers can show furniture in a design until real vendors fill the
   catalogue. They are **display products**: "Gösterim ürünü · satışta değil" / "Display product · not for sale".
 
