@@ -20,16 +20,14 @@ import {
   type PackedAtlasChart,
   type ProbeBlockReservation,
   type ReflectionProbePlacement,
-  type RenderLight,
 } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type RenderCapability } from '../render/gpuCapability';
 import { whiteBalanceGains } from '../render/exposure';
 import { buildRenderScene } from '../render/buildRenderScene';
-import { parseIesToTexture, type ParsedIesProfile } from '../render/iesTexture';
+import { resolveIesMapsForLights } from '../render/iesResolve';
 import { type BakeTracerApi, type OpenBakeTracerResult } from '../render/renderTracerTypes';
 import { type EditorProduct } from '../editor.api';
-import { fetchLightProfiles } from '../lightProfiles.api';
 import { fixtureDimsOf } from '../three/fixtureLights';
 import {
   computeBakeExposure,
@@ -352,37 +350,6 @@ async function runProbePass(input: ProbePassInput): Promise<boolean> {
   }
 }
 
-async function resolveIesMapsForLights(
-  lights: readonly RenderLight[],
-  fetchIesText: (url: string) => Promise<string>,
-): Promise<Map<string, ParsedIesProfile>> {
-  const out = new Map<string, ParsedIesProfile>();
-  const catalogue = await fetchLightProfiles();
-  const urlByProfileId = new Map(catalogue.profiles.map((p) => [p.id, p.iesUrl]));
-  const textCache = new Map<string, string>();
-
-  const seenIds = new Set<string>();
-  for (const light of lights) {
-    if (seenIds.has(light.id)) continue;
-    seenIds.add(light.id);
-    const url = light.customIesUrl ?? (light.profileId ? urlByProfileId.get(light.profileId) ?? null : null);
-    if (!url) continue;
-    try {
-      let text = textCache.get(url);
-      if (!text) {
-        text = await fetchIesText(url);
-        textCache.set(url, text);
-      }
-      // Compute yaw from light.axis for asymmetric 2D IES orientation (B-3)
-      const yawDeg = (Math.atan2(light.axis[2], light.axis[0]) * 180) / Math.PI;
-      out.set(light.id, parseIesToTexture(text, yawDeg));
-    } catch {
-      // Graceful fallback to analytic cone when IES fetch fails
-    }
-  }
-  return out;
-}
-
 async function traceAndDenoiseAtlas(
   tracer: BakeTracerApi,
   targetSpp: number,
@@ -509,10 +476,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       return r.text();
     });
 
-  const iesByLightId = await resolveIesMapsForLights(
-    [...dayLighting.lights, ...nightLighting.lights],
-    fetchText,
-  );
+  const iesByLightId = await resolveIesMapsForLights([...dayLighting.lights, ...nightLighting.lights], { fetchIesText: fetchText, timeoutMs: 15_000 });
   if (signal.aborted) throw abortErr();
 
   const dummyCam = (liveScene.children.find((c) => (c as { isCamera?: boolean }).isCamera) ?? liveScene) as never;

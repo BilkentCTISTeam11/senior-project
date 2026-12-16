@@ -62,20 +62,20 @@ describe('S7-07c prepareRender night flag (architect S7)', () => {
   it('follows the scene daylight mode: day false, MOON true; the bake view toggle does not change it', async () => {
     live = await mountLiveScene();
     unregister = register(live);
-    const day = prepareRender({ longSide: 320 });
+    const day = await prepareRender({ longSide: 320 }, async () => new Map());
     if (!day.ok) throw new Error(day.reason);
     expect(day.night).toBe(false);
     day.release();
 
     useBakeStore.getState().setViewMode('night');
-    const toggled = prepareRender({ longSide: 320 });
+    const toggled = await prepareRender({ longSide: 320 }, async () => new Map());
     if (!toggled.ok) throw new Error(toggled.reason);
     expect(toggled.night).toBe(false);
     toggled.release();
 
     useBakeStore.getState().setViewMode('day');
     moon();
-    const night = prepareRender({ longSide: 320 });
+    const night = await prepareRender({ longSide: 320 }, async () => new Map());
     if (!night.ok) throw new Error(night.reason);
     expect(night.night).toBe(true);
     night.release();

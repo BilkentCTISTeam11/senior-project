@@ -47,7 +47,7 @@ import { applyAlpha } from '../three/RoomShell';
 import { buildRenderScene, COPLANAR_LIFT_PER_STEP_M, RENDER_REFUSALS } from './buildRenderScene';
 import { boxOfPoints, worldCornerPoints } from './renderBounds';
 import { curtainReach, DEFAULT_RENDER_BEAM_DEG, MAX_CURTAIN_PUSH_M, orientRect } from './renderLightRig';
-import { GLOW_NITS, SHADE_MIN_ROUGHNESS, SHADE_TRANSMISSION } from './renderMaterials';
+import { GLOW_NITS, GLOW_NITS_RANGE, SHADE_MIN_ROUGHNESS, SHADE_TRANSMISSION } from './renderMaterials';
 import { renderSceneLint } from './renderSceneLint';
 import { GATED_GLOW_TAG, renderExclude, renderKeep } from './renderTags';
 import { LED_LOOK, createLedMaterial, createLedWashMaterial, setLedOn } from '../three/ledLook';
@@ -750,7 +750,7 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     g.add(glow, shade, base, disc);
     return g;
   };
-  it('SHADE: the glow is capped at a fixed luminance in the light colour, non-metal meshes get a thin translucency, metal is unchanged', () => {
+  it('SHADE: the glow shows its physical luminance (LV-9 1d) in the light colour, non-metal meshes get a thin translucency, metal is unchanged', () => {
     const live = new Scene();
     const g = fixtureGroup('p1');
     live.add(g);
@@ -758,15 +758,15 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     const find = (name: string) => material(named(out.scene.getObjectByName('placed-item-p1')!, name));
     const glow = find('Glow');
     expect(glow.emissiveIntensity).toBe(1);
-    expect(glow.emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(glow.emissive.r).toBeGreaterThan(GLOW_NITS_RANGE.min * 0.5);
     expect(glow.emissive.r).toBeGreaterThan(glow.emissive.b); // 2700 K is warm
-    expect(glow.emissive.r).toBeLessThan(GLOW_NITS * 3);
+    expect(glow.emissive.r).toBeLessThan(GLOW_NITS_RANGE.max * 3);
     const shade = find('Shade') as MeshPhysicalMaterial;
     expect([shade.isMeshPhysicalMaterial, shade.transmission, shade.roughness >= SHADE_MIN_ROUGHNESS, shade.thickness]).toEqual([true, SHADE_TRANSMISSION, true, 0]);
     expect(find('Base').isMeshPhysicalMaterial).toBeFalsy();
     expect(find('Base').metalness).toBe(0.9);
     // the unlit disc surface counts as a glow surface too
-    expect(find('Disc').emissive.r).toBeGreaterThan(GLOW_NITS * 0.5);
+    expect(find('Disc').emissive.r).toBeGreaterThan(GLOW_NITS_RANGE.min * 0.5);
     expect(out.report).toMatchObject({ glowSurfaces: 2, translucentShades: 1 });
     // live materials untouched
     expect((g.children[0] as Mesh<BoxGeometry, MeshStandardMaterial>).material.emissiveIntensity).toBe(0.4);

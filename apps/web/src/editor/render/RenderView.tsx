@@ -38,7 +38,8 @@ import { type RenderHandle, type RenderOutcome, type RenderProgress, startRender
  */
 export interface RenderServices {
   capability(): Promise<RenderCapability>;
-  prepare(request: RenderPrepareRequest): PrepareResult;
+  /** LV-9 1c: may wait (IES profiles); a run that went stale meanwhile releases what it got. */
+  prepare(request: RenderPrepareRequest): PrepareResult | Promise<PrepareResult>;
   start(prepared: Prepared, onProgress: (progress: RenderProgress) => void, budget: RenderBudget): RenderHandle;
   deliver(blob: Blob, title: string, mode: 'save' | 'share'): Promise<void>;
   /** S1-04: restores a saved camera instantly and resolves once the live camera is on it (with its saved aspect). */
@@ -49,7 +50,7 @@ export interface RenderServices {
 
 export const defaultServices: RenderServices = {
   capability: defaultCapability,
-  prepare: prepareRender,
+  prepare: (request) => prepareRender(request),
   start: (prepared, onProgress, budget) =>
     startRender(
       {
@@ -222,7 +223,11 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
           }
           aspect = restored.aspect;
         }
-        const prepared = services.prepare({ ...RENDER_SIZES[choice], ...(aspect !== undefined ? { aspect } : {}) });
+        const prepared = await services.prepare({ ...RENDER_SIZES[choice], ...(aspect !== undefined ? { aspect } : {}) });
+        if (stale()) {
+          if (prepared.ok) prepared.release();
+          return;
+        }
         if (!prepared.ok) {
           setStage({ kind: 'refused', reason: prepared.reason });
           return;

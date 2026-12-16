@@ -19,6 +19,7 @@ import {
 } from 'three';
 import {
   openingEmission,
+  openingSkyEmission,
   renderEmission,
   type RenderDaylight,
   type RenderDaylightOpening,
@@ -28,6 +29,7 @@ import {
   type RenderVec3,
 } from '@keyif/scene-engine';
 import { iesSpotIntensityCandela, type ParsedIesProfile } from './iesTexture';
+import { GLASS_SUN_TRANSMISSION } from './renderSun';
 
 /**
  * LV-8i-1b: the physical light rig of the render scene, from the inventory (`renderLights` + `renderDaylight`). Units as calibrated by
@@ -80,8 +82,24 @@ export interface RigReport {
   curtainPushed: { openingId: string; by: number }[];
 }
 
-/** LV-8i + S7-03: one fixture as a tracer light; attaches `iesMap` when an IES profile texture is supplied. */
+/** LV-8i + S7-03: one fixture as a tracer light; attaches `iesMap` when an IES profile texture is supplied. LV-9 1b: a fixture with `bulbs`
+ * becomes one light per bulb, each with 1/N of the lumens (the total flux is unchanged). */
 export function fixtureLight(source: RenderLight, ies?: ParsedIesProfile): Object3D[] {
+  const bulbs = source.bulbs && source.bulbs.length > 1 && source.kind === 'POINT' ? source.bulbs : null;
+  if (bulbs) {
+    const share = source.lumens / bulbs.length;
+    return bulbs.flatMap((at, i) => {
+      const one: RenderLight = { ...source, position: at, lumens: share };
+      delete one.bulbs;
+      const parts = singleLight(one, ies);
+      for (const o of parts) o.userData = { renderLight: source.id, bulb: i };
+      return parts;
+    });
+  }
+  return singleLight(source, ies);
+}
+
+function singleLight(source: RenderLight, ies?: ParsedIesProfile): Object3D[] {
   // LV-8i: the engine always gives a spot its beam (default 100 degrees); the web default is explicit so a hand-built light cannot fall to the
   // photometry module's own 180 degree fallback.
   const light: RenderLight = source.kind === 'SPOT' && source.beamDeg === undefined ? { ...source, beamDeg: DEFAULT_RENDER_BEAM_DEG } : source;
@@ -158,11 +176,50 @@ function rectMeetsBoxes(opening: RenderDaylightOpening, centre: RenderVec3, boxe
   return boxes.some((box) => box.intersectsBox(rect));
 }
 
+/**
+ * LV-9 1a: the share (0..1) of an opening's area the curtains cover (sum of the curtains' rectangles in the opening plane, clamped).
+ * Curtains block the directional sun fully (the tracer's shadow rays stop at any non-zero opacity), so what passes THROUGH the fabric
+ * is `curtainFactor - (1 - coverage)` of the opening's light; the uncovered rest comes in as the directional sun itself.
+ */
+export function curtainCoverage(opening: RenderDaylightOpening, bodies: readonly CurtainBody[]): number {
+  const centre = vec(opening.center);
+  const axis = vec(opening.axis);
+  let covered = 0;
+  for (const body of bodies) {
+    if (body.points.length === 0) continue;
+    let uMin = Infinity;
+    let uMax = -Infinity;
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    for (const p of body.points) {
+      const u = p.clone().sub(centre).dot(axis);
+      uMin = Math.min(uMin, u);
+      uMax = Math.max(uMax, u);
+      yMin = Math.min(yMin, p.y);
+      yMax = Math.max(yMax, p.y);
+    }
+    const du = Math.max(0, Math.min(uMax, opening.width / 2) - Math.max(uMin, -opening.width / 2));
+    const dy = Math.max(0, Math.min(yMax, centre.y + opening.height / 2) - Math.max(yMin, centre.y - opening.height / 2));
+    covered += (du * dy) / Math.max(1e-9, opening.width * opening.height);
+  }
+  return Math.min(1, Math.max(0, covered));
+}
+
+export interface DaylightOptions {
+  /**
+   * LV-9 1a: the direct sun comes in as its own `DirectionalLight` (`sunLight`), so the rect emitters carry the sky only (plus, behind a
+   * curtain the emitter clears, the sun the fabric scatters). Off: the pre-LV-9 total (sun + sky) in every rect.
+   */
+  directionalSun?: boolean;
+}
+
 export interface DaylightExtras {
   /** Openings (ids) that emit although the engine cannot tell inside from outside (interior doors, passages). */
   unknownExposure: string[];
   /** Curtains left where they are because the emitter could not clear them: the curtain meshes stop shadowing instead. */
   curtainFallback: { openingId: string; reason: 'MAX_PUSH' | 'BLOCKED' }[];
+  /** LV-9 1a: openings whose curtains stopped shadowing (fallback) while the directional sun is on: the sun passes those curtains unblocked. */
+  curtainUnoccluded: string[];
 }
 
 /** LV-8i: the daylight openings as rect emitters; `curtains` and `blockers` (other items' boxes) decide the curtain placement. */
@@ -171,12 +228,14 @@ export function daylightLights(
   curtains: readonly CurtainBody[],
   blockers: readonly Box3[],
   report: RigReport & DaylightExtras,
+  options: DaylightOptions = {},
 ): Object3D[] {
   if (!daylight.on) return [];
+  const directional = options.directionalSun === true && daylight.mode !== 'MOON';
   const out: Object3D[] = [];
   for (const opening of daylight.openings) {
-    const e = openingEmission(daylight, opening);
-    if (!(e.nits > MIN_NITS)) continue;
+    // LV-9 1a: the total decides whether the opening emits at all; the sky-only emission is chosen once the curtain placement is known.
+    if (!(openingEmission(daylight, opening).nits > MIN_NITS)) continue;
     // LV-8i: `transmission` already includes the curtain and glass shares, so no curtain may also dim this emitter. Preferred: the emitter
     // sits room-side of every curtain covering the opening (nothing between emitter and room). When that needs more than MAX_CURTAIN_PUSH_M, or
     // the moved emitter would meet another item, it stays at the opening plane and the curtain meshes stop shadowing it instead.
@@ -190,18 +249,23 @@ export function daylightLights(
         push = Math.max(push, reach + CURTAIN_EMITTER_CLEARANCE_M);
       }
     let centre: RenderVec3 = opening.center;
+    let fabricShare = 0;
     if (covering.length > 0) {
       const moved: RenderVec3 = [opening.center[0] + opening.normal[0] * push, opening.center[1] + opening.normal[1] * push, opening.center[2] + opening.normal[2] * push];
       const reason = push > MAX_CURTAIN_PUSH_M ? 'MAX_PUSH' : rectMeetsBoxes(opening, moved, blockers) ? 'BLOCKED' : null;
       if (reason === null) {
         centre = moved;
         report.curtainPushed.push({ openingId: opening.id, by: push });
+        fabricShare = Math.max(0, opening.curtainFactor - (1 - curtainCoverage(opening, covering))) * opening.glassFactor * GLASS_SUN_TRANSMISSION;
       } else {
         for (const curtain of covering) for (const mesh of curtain.meshes) (mesh as Object3D & { visibleToShadowRays?: boolean }).visibleToShadowRays = false;
         report.curtainFallback.push({ openingId: opening.id, reason });
+        if (directional) report.curtainUnoccluded.push(opening.id);
       }
     }
     if (opening.exposure === 'UNKNOWN') report.unknownExposure.push(opening.id);
+    const e = directional ? openingSkyEmission(daylight, opening, fabricShare) : openingEmission(daylight, opening);
+    if (!(e.nits > MIN_NITS)) continue;
     const light = rectLight(e.colour, e.nits, opening.width, opening.height, centre, opening.axis, opening.normal);
     light.userData = { renderDaylight: opening.id };
     out.push(light);
@@ -279,7 +343,7 @@ export function applyEnvironment(scene: Scene, daylight: RenderDaylight): { skyN
   return { skyNits, background: texture };
 }
 
-export const newRigReport = (): RigReport & DaylightExtras => ({ point: 0, spot: 0, rect: 0, disc: 0, daylightEmitters: 0, estimated: 0, curtainPushed: [], unknownExposure: [], curtainFallback: [] });
+export const newRigReport = (): RigReport & DaylightExtras => ({ point: 0, spot: 0, rect: 0, disc: 0, daylightEmitters: 0, estimated: 0, curtainPushed: [], unknownExposure: [], curtainFallback: [], curtainUnoccluded: [] });
 
 export function fixtureLights(
   lighting: RenderLighting,
@@ -291,9 +355,12 @@ export function fixtureLights(
     // LV-8i: a light with no lumens is off (and the room is dark when nothing else shines).
     if (!(light.lumens > 0)) continue;
     const ies = iesByLightId?.get(light.id);
-    out.push(...fixtureLight(light, ies));
-    if (ies || light.kind === 'SPOT') report.spot++;
-    else if (light.kind === 'POINT') report.point++;
+    const made = fixtureLight(light, ies);
+    out.push(...made);
+    // LV-9 1b: a multi-bulb fixture counts each of its bulbs.
+    const emitters = Math.max(1, made.filter((o) => (o as { isLight?: boolean }).isLight).length);
+    if (ies || light.kind === 'SPOT') report.spot += emitters;
+    else if (light.kind === 'POINT') report.point += emitters;
     else if (light.kind === 'AREA_DISC') report.disc++;
     else report.rect++;
     if (light.estimated) report.estimated++;
