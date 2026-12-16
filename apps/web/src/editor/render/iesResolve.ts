@@ -48,7 +48,7 @@ export async function resolveIesMapsForLights(lights: readonly RenderLight[], de
   if (wanted.some((l) => !l.customIesUrl && l.profileId)) {
     try {
       const catalogue = await withTimeout((deps.fetchCatalogue ?? fetchLightProfiles)(), left());
-      urlByProfileId = new Map(catalogue.profiles.map((p) => [p.id, p.iesUrl]));
+      urlByProfileId = new Map(catalogue.profiles.flatMap((p) => (p.iesUrl ? [[p.id, p.iesUrl] as const] : [])));
     } catch {
       // No catalogue: lights with a custom IES url still resolve; the rest keep the analytic cone.
     }
