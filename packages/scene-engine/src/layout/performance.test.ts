@@ -139,14 +139,34 @@ function salon(): LayoutInput {
   };
 }
 
+/**
+ * Microseconds per unit of `search.cost` on this machine, from the 25-item salon (best of two after a warm-up solve). The E9d
+ * crowds below spend the whole cost budget, so their run time is the machine's speed times a fixed amount of work: a fixed
+ * second bound only measured the machine (16-19 s in a 4-core container against 15 s, the same on the commit that added it).
+ * Comparing their time per cost unit with this reference, measured in the same process, catches what the bound was for (work
+ * the cost meter does not count, or a crowd-specific slowdown) on any machine. Measured: E9d / salon 0.7-1.4.
+ */
+let referenceUsPerUnit: number | undefined;
+function usPerCostUnit(): number {
+  if (referenceUsPerUnit === undefined) {
+    solveLayout(salon());
+    const runs = [timed(salon()), timed(salon())];
+    referenceUsPerUnit = Math.min(...runs.map(({ result, ms }) => (ms * 1000) / result.search.cost));
+  }
+  return referenceUsPerUnit;
+}
+/** How many times the reference time per cost unit an E9d crowd may take: about 2-4x the measured ratio. */
+const COST_UNIT_RATIO_LIMIT = 3;
+
 describe('E9d use zones (benchmark-style budget, review R2)', () => {
   it.each([
     ['64 wardrobes in 8x6 m', 'gardirop', 8, 6],
     ['64 dining tables in 10x8 m', 'yemek-masasi', 10, 8],
   ] as const)(
     '%s stays within one solve budget, second solve included',
-    { timeout: 40_000 * SLOW },
+    { timeout: 60_000 * SLOW },
     (_label, slug, width, depth) => {
+      const reference = usPerCostUnit();
       const room = rectangle(width, depth);
       // A second door makes the walkway (and the comfort tier) non-trivial on two sides.
       const input = crowd(
@@ -163,12 +183,13 @@ describe('E9d use zones (benchmark-style budget, review R2)', () => {
         slug,
       );
       const { result, ms } = timed(input);
+      const ratio = (ms * 1000) / result.search.cost / reference;
       console.info(
-        `[perf] E9d ${slug} 64 / ${width}x${depth}: placed ${result.placed.length}, ${ms.toFixed(0)} ms, cost ${result.search.cost}, second solve ${result.search.preferenceResolve?.kept ?? '-'}, no-loss retry ${result.search.noLossRetry?.kept ?? '-'}`,
+        `[perf] E9d ${slug} 64 / ${width}x${depth}: placed ${result.placed.length}, ${ms.toFixed(0)} ms, cost ${result.search.cost}, ${ratio.toFixed(2)}x the salon's time per cost unit (${reference.toFixed(2)} us), second solve ${result.search.preferenceResolve?.kept ?? '-'}, no-loss retry ${result.search.noLossRetry?.kept ?? '-'}`,
       );
       expect(result.search.cost).toBeLessThanOrEqual(LAYOUT_LIMITS.cost + 10_000);
       expect(result.search.total).toBeLessThanOrEqual(LAYOUT_LIMITS.total + 64);
-      expect(ms).toBeLessThan(15_000 * SLOW);
+      expect(ratio).toBeLessThan(COST_UNIT_RATIO_LIMIT);
       expect(result.validation.ok).toBe(true);
     },
   );
