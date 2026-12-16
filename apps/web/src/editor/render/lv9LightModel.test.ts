@@ -116,6 +116,14 @@ describe('LV-9 1b: a chandelier is one light per bulb', () => {
     expect(points.map((p) => p.userData)).toEqual([0, 1, 2].map((bulb) => ({ renderLight: 'ch', bulb })));
   });
 
+  it('a single model bulb moves the light to that bulb, with all the lumens', () => {
+    const one = fixtureLight(chandelier({ bulbs: [[2.3, 2.0, 1.4]], bulbSource: 'GLB' })).filter((o): o is PointLight => o instanceof PointLight);
+    const centre = fixtureLight(chandelier({ bulbs: undefined })).find((o): o is PointLight => o instanceof PointLight)!;
+    expect(one).toHaveLength(1);
+    expect(one[0]!.position.toArray()).toEqual([2.3, 2.0, 1.4]);
+    expect(one[0]!.intensity).toBeCloseTo(centre.intensity, 6);
+  });
+
   it('bulb nodes in the model win over the ring (bulb_01 … ), then two or more Glow meshes; one Glow is no bulb set', () => {
     const group = new Group();
     for (const [i, x] of [0.1, -0.1].entries()) {

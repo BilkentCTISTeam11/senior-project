@@ -85,7 +85,7 @@ export interface RigReport {
 /** LV-8i + S7-03: one fixture as a tracer light; attaches `iesMap` when an IES profile texture is supplied. LV-9 1b: a fixture with `bulbs`
  * becomes one light per bulb, each with 1/N of the lumens (the total flux is unchanged). */
 export function fixtureLight(source: RenderLight, ies?: ParsedIesProfile): Object3D[] {
-  const bulbs = source.bulbs && source.bulbs.length > 1 && source.kind === 'POINT' ? source.bulbs : null;
+  const bulbs = source.bulbs && source.bulbs.length >= 1 && source.kind === 'POINT' ? source.bulbs : null;
   if (bulbs) {
     const share = source.lumens / bulbs.length;
     return bulbs.flatMap((at, i) => {
