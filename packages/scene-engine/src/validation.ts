@@ -1490,8 +1490,9 @@ export function validateScene(
     a.item.slot?.hostItemId === b.id ||
     b.item.slot?.hostItemId === a.id;
 
-  // Task 63 B: wall-vs-wall overlap is a BLOCK (checked before WARNING passes so warnings cannot starve BLOCKs).
-  issues.push(...wallOverlapIssues(wallItems, overlapExempt, overlapTracker.guard));
+  // Task 63 B: wall-vs-wall overlap is a BLOCK (evaluated before WARNING passes so warnings cannot starve BLOCKs,
+  // then appended at its original position before wallFloorIssues to preserve issue ordering).
+  const wallOverlapList = wallOverlapIssues(wallItems, overlapExempt, overlapTracker.guard);
 
   // One unordered warning per same-host guest pair. No exemption from any hard check above. Two recessed
   // footprints that intersect are one BLOCK instead (never also this warning); an ordinary guest over a
@@ -1527,6 +1528,7 @@ export function validateScene(
     .map((entry, idx) => ({ entry, idx, box: polyAabb(entry.corners), kind: productKind(entry.dims, entry.anchor) }))
     .filter((e) => e.kind !== 'rug')
     .sort((u, v) => u.box.x0 - v.box.x0 || u.idx - v.idx);
+  const floorOverlapList: { i: number; j: number; issue: PlacementIssue }[] = [];
   floorOverlapLoop: for (let i = 0; i < floorSweep.length; i++) {
     const si = floorSweep[i]!;
     for (let j = i + 1; j < floorSweep.length; j++) {
@@ -1546,25 +1548,39 @@ export function validateScene(
         const table = eA.kind === 'table' ? a : b;
         if (!pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners)) continue;
         if (overlapTracker.guard.recordMatch())
-          issues.push({
-            code: 'ITEM_OVERLAP',
-            severity: 'WARNING',
-            itemIds: [chair.id, table.id],
-            message: 'The chair is pushed too far under the table.',
-            details: { kind: 'chair-under-table' },
+          floorOverlapList.push({
+            i: eA.idx,
+            j: eB.idx,
+            issue: {
+              code: 'ITEM_OVERLAP',
+              severity: 'WARNING',
+              itemIds: [chair.id, table.id],
+              message: 'The chair is pushed too far under the table.',
+              details: { kind: 'chair-under-table' },
+            },
           });
         continue;
       }
       if (overlapTracker.guard.recordMatch())
-        issues.push({
-          code: 'ITEM_OVERLAP',
-          severity: 'WARNING',
-          itemIds: [a.id, b.id],
-          message: 'Two items overlap.',
+        floorOverlapList.push({
+          i: eA.idx,
+          j: eB.idx,
+          issue: {
+            code: 'ITEM_OVERLAP',
+            severity: 'WARNING',
+            itemIds: [a.id, b.id],
+            message: 'Two items overlap.',
+          },
         });
     }
   }
+  floorOverlapList.sort((a, b) => a.i - b.i || a.j - b.j);
+  let floorOverlapCursor = 0;
   for (let i = 0; i < floorItems.length; i++) {
+    while (floorOverlapCursor < floorOverlapList.length && floorOverlapList[floorOverlapCursor]!.i === i) {
+      issues.push(floorOverlapList[floorOverlapCursor]!.issue);
+      floorOverlapCursor++;
+    }
     if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
       if (convexPolygonsOverlap(floorItems[i]!.corners, c.corners)) {
@@ -1716,7 +1732,8 @@ export function validateScene(
     }
   }
 
-  // Task 63 C: wall-vs-floor overlap is a WARNING (wall-vs-wall BLOCKs already ran above).
+  // Task 63 B + C: append pre-computed wall-vs-wall BLOCKs at their original slot, then wall-vs-floor WARNINGs.
+  issues.push(...wallOverlapList);
   issues.push(...wallFloorIssues(wallItems, floorItems, (e) => productKind(e.dims, e.anchor) === 'rug',
     // Two run members are judged by the run engine (RUN_STACK_CONFLICT and friends), not twice.
     (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id)),
