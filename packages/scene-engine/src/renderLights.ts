@@ -149,6 +149,34 @@ export interface RenderLight {
   profileId?: string;
   /** S7-02 (Işık-2): product's custom manufacturer IES URL when active. */
   customIesUrl?: string;
+  /**
+   * LV-9 1b: a multi-bulb fixture (CHANDELIER) emits from these points (m, room frame), `lumens` split evenly. RING is the engine's
+   * fallback ring; a renderer that finds bulb nodes in the model (`bulb_NN`) replaces them and sets GLB. Absent: one emitter at `position`.
+   */
+  bulbs?: RenderVec3[];
+  bulbSource?: 'GLB' | 'RING';
+}
+
+/** LV-9 1b: fallback bulb count of a chandelier without bulb nodes, and the cap on any fixture's bulbs (the tracer loops over every light). CHOSEN. */
+export const RENDER_CHANDELIER_BULBS_DEFAULT = 5;
+export const RENDER_BULBS_MAX = 8;
+/** LV-9 1b: the fallback ring's radii are this share of the body's width / depth, clamped (m). CHOSEN. */
+export const RENDER_BULB_RING_FRACTION = 0.35;
+export const RENDER_BULB_RING_M = { min: 0.08, max: 0.5 } as const;
+
+/** LV-9 1b: N points on an ellipse around `centre` (radii from the body), turned by `rotationY`; the first point lies on the body's local +X. */
+export function bulbRing(centre: RenderVec3, size: { width: number; depth: number }, rotationY: number, count = RENDER_CHANDELIER_BULBS_DEFAULT): RenderVec3[] {
+  const n = Math.max(1, Math.min(RENDER_BULBS_MAX, Math.round(count)));
+  const rx = clamp(RENDER_BULB_RING_FRACTION * size.width, RENDER_BULB_RING_M.min, RENDER_BULB_RING_M.max);
+  const rz = clamp(RENDER_BULB_RING_FRACTION * size.depth, RENDER_BULB_RING_M.min, RENDER_BULB_RING_M.max);
+  const x = localX(rotationY);
+  const z = localZ(rotationY);
+  return Array.from({ length: n }, (_, i) => {
+    const t = (2 * Math.PI * i) / n;
+    const a = Math.cos(t) * rx;
+    const b = Math.sin(t) * rz;
+    return [centre[0] + x[0] * a + z[0] * b, centre[1], centre[2] + x[2] * a + z[2] * b];
+  });
 }
 
 export interface RenderLightsInput {
@@ -309,6 +337,9 @@ function renderLightOf(
     profileCct ??
     DEFAULT_LAMP_CCT_K;
   const beamDeg = spotFallback ? spotFallback.beamDeg : finite(draft.beamDeg ?? 100, 100);
+  const emitterAt: RenderVec3 = [position[0] + direction[0] * offset, position[1] + direction[1] * offset, position[2] + direction[2] * offset];
+  // LV-9 1b: a placed chandelier is a ring of bulbs (a captured one stays one point inside its proxy).
+  const bulbs = type === 'CHANDELIER' && !draft.captured ? bulbRing(emitterAt, sized.size, sized.rotationY) : undefined;
 
   return {
     id: draft.itemId,
@@ -318,7 +349,7 @@ function renderLightOf(
     defaultSpot: draft.defaultSpot,
     ...(draft.productId === undefined ? {} : { productId: draft.productId }),
     housing: draft.captured ? 'PROXY' : RENDER_HOUSING_BY_TYPE[type],
-    position: [position[0] + direction[0] * offset, position[1] + direction[1] * offset, position[2] + direction[2] * offset],
+    position: emitterAt,
     direction,
     axis,
     lumens,
@@ -331,6 +362,7 @@ function renderLightOf(
     ...(resolvedProfile?.usesCustomIes && context?.dims?.lightSpec?.customIesUrl
       ? { customIesUrl: context.dims.lightSpec.customIesUrl }
       : {}),
+    ...(bulbs ? { bulbs, bulbSource: 'RING' as const } : {}),
   };
 }
 

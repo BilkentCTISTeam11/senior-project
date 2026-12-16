@@ -235,11 +235,33 @@ export function toTranslucentShade(source: MeshStandardMaterial): MeshPhysicalMa
   return shade;
 }
 
-/** LV-8i: a lamp-glow copy of a material: emissive = linear light colour x `GLOW_NITS`, intensity 1 (the cap is in the colour). */
-export function withGlow(source: MeshStandardMaterial, colour: readonly [number, number, number]): MeshStandardMaterial {
+/**
+ * LV-9 1d: a lit lamp's glow surface shows its PHYSICAL luminance, `L = lumens / (pi * A)` over the glow meshes' world area, clamped to
+ * this range (nits): a frosted 60 W bulb is ~25 000, an opal shade a few thousand. Before LV-9 every glow was the flat `GLOW_NITS`.
+ */
+export const GLOW_NITS_RANGE = { min: 500, max: 30_000 } as const;
+/** LV-9 1d: the tracer's indirect clamp (`INDIRECT_CLAMP_NITS` in renderTracer.ts): an emissive surface adds at most this to bounce light. */
+export const GLOW_INDIRECT_CAP_NITS = 2000;
+
+export function glowNits(lumens: number, area: number): number {
+  if (!(lumens > 0) || !(area > 0)) return GLOW_NITS;
+  return Math.min(GLOW_NITS_RANGE.max, Math.max(GLOW_NITS_RANGE.min, lumens / (Math.PI * area)));
+}
+
+/**
+ * LV-9 1d: the lumens the analytic light keeps once its glow surface also emits. The glow is not light-sampled, but its bounce share
+ * (`pi * A * min(L, GLOW_INDIRECT_CAP_NITS)`) still reaches the room; that much comes off the analytic light, never more than half.
+ */
+export function analyticLumensWithGlow(lumens: number, area: number, nits: number): number {
+  if (!(lumens > 0) || !(area > 0)) return lumens;
+  return Math.max(0.5 * lumens, lumens - Math.PI * area * Math.min(nits, GLOW_INDIRECT_CAP_NITS));
+}
+
+/** LV-8i: a lamp-glow copy of a material: emissive = linear light colour x `nits` (default `GLOW_NITS`), intensity 1 (the level is in the colour). */
+export function withGlow(source: MeshStandardMaterial, colour: readonly [number, number, number], nits: number = GLOW_NITS): MeshStandardMaterial {
   const m = source.clone();
   m.userData = { ...source.userData, renderGlow: true };
-  m.emissive.setRGB(colour[0] * GLOW_NITS, colour[1] * GLOW_NITS, colour[2] * GLOW_NITS, LinearSRGBColorSpace);
+  m.emissive.setRGB(colour[0] * nits, colour[1] * nits, colour[2] * nits, LinearSRGBColorSpace);
   m.emissiveIntensity = 1;
   return m;
 }

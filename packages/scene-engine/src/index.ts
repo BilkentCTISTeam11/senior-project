@@ -31,6 +31,7 @@ export * from './lighting';
 export * from './photometry';
 export * from './renderLights';
 export * from './renderDaylight';
+export * from './lightReference';
 export * from './spotOptics';
 export * from './lightSpecs';
 export * from './lightProfiles';

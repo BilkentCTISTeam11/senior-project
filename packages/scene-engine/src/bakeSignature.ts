@@ -13,8 +13,9 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 /**
  * Bumped when a bake's output changes for the same scene, so older bakes read as stale and get re-baked.
  * 3 (S7-06, owner 2026-12-14): display exposure, HDR headroom encoding, planar/unwrapped UVs, 84 tpm shell (manifest v2).
+ * 4 (LV-9 Faz 1, owner 2026-12-15): directional sun, multi-bulb chandeliers, physical lamp glow.
  */
-export const BAKE_SIGNATURE_VERSION = 3;
+export const BAKE_SIGNATURE_VERSION = 4;
 
 function quantizeNumber(n: number): number {
   if (!Number.isFinite(n)) return 0;
