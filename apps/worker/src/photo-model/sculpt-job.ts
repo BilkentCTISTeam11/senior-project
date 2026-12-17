@@ -30,6 +30,7 @@ import {
   describeBuilt, glbMaterials, isPreviewPng, overlapNote, parseObservation, planUnion, reportMessage, reportNotes, unionEpilogue, unionHeld,
   type BuiltModel, type UnionGroup,
 } from './sculpt-report.js';
+import { bakeNodeTransforms } from './sculpt-glb.js';
 import { SCULPT_INPUT_MAX_BYTES, SCULPT_LIMITS, SCULPT_PREVIEW_SIZE, SCULPT_UNION_WALL_MS, SculptUnavailableError, type SculptJob, type SculptResult, type SculptRunner } from './sculpt-types.js';
 
 /**
@@ -290,7 +291,7 @@ async function build(job: PhotoModelSculptJob, deps: SculptJobDeps, run: (step: 
   const evaluated = await run({ kind: 'eval', script }, SCULPT_LIMITS.eval.wallMs);
   built.steps.eval = evaluated.step;
   if (!evaluated.result) return failed('TOO_SLOW', TOO_SLOW_MESSAGE);
-  const first = readEval(evaluated.result);
+  const first = await readEval(evaluated.result);
   if ('status' in first) return failed(first.status, first.message);
 
   let { glb, model } = first;
@@ -306,7 +307,7 @@ async function build(job: PhotoModelSculptJob, deps: SculptJobDeps, run: (step: 
       built.steps.union = union.step;
       // The join is the worker's own addition. When it cannot start or runs out of time, the script's valid build stays
       // (code review of B1; spec §8 read it as "took too long", which would throw a good build away for our own step).
-      const second = union.result ? readEval(union.result) : null;
+      const second = union.result ? await readEval(union.result) : null;
       if (second && !('status' in second) && unionHeld(groups, second.model.observation, second.model.materials)) {
         ({ glb, model } = second);
         script = joined;
@@ -334,8 +335,11 @@ async function build(job: PhotoModelSculptJob, deps: SculptJobDeps, run: (step: 
   return built;
 }
 
-/** A finished eval as a model, or the failed build it is. */
-function readEval(result: SculptResult): { glb: Buffer; model: BuiltModel } | { status: PhotoModelSculptStatus; message: string } {
+/**
+ * A finished eval as a model, or the failed build it is. The model's GLB is the one with forma's instancing baked out
+ * (OC-26, `sculpt-glb.ts`): every later reader of `out.glb` takes each node's mesh as already in place.
+ */
+async function readEval(result: SculptResult): Promise<{ glb: Buffer; model: BuiltModel } | { status: PhotoModelSculptStatus; message: string }> {
   if (result.killed) return { status: 'EVAL_FAILED', message: killedMessage('forma', result) };
   const observation = parseObservation(result.stdout);
   const said = observation?.error ?? result.stderrTail;
@@ -344,12 +348,20 @@ function readEval(result: SculptResult): { glb: Buffer; model: BuiltModel } | { 
   if (result.exit !== 0) return { status: 'EVAL_FAILED', message: `forma failed (exit ${result.exit}):\n${said}` };
   if (!observation || !observation.ok || !result.files.glb) return { status: 'EVAL_FAILED', message: 'forma gave no model for this script' };
   if (observation.parts.length < 1 && observation.namesOk) return { status: 'EVAL_FAILED', message: 'the script made no named part' };
-  const materials = glbMaterials(result.files.glb);
+  // The file is checked as forma wrote it before anything opens it whole (one file, no outside reference, sane counts).
+  if (!glbMaterials(result.files.glb)) return { status: 'EVAL_FAILED', message: 'forma gave no readable model for this script' };
+  const baked = await bakeNodeTransforms(result.files.glb, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['out.glb']);
+  if ('error' in baked) {
+    return { status: 'EVAL_FAILED', message: baked.error === 'TOO_LARGE'
+      ? 'the model is too large once its repeated parts are written out one by one; use fewer triangles'
+      : 'forma gave no readable model for this script' };
+  }
+  const materials = glbMaterials(baked.glb);
   if (!materials) return { status: 'EVAL_FAILED', message: 'forma gave no readable model for this script' };
   if (!observation.namesOk || !materials.namesOk) {
     return { status: 'EVAL_FAILED', message: 'every part and every material needs a name of 1 to 64 printable ASCII characters (name each material in mat("name", ...))' };
   }
-  return { glb: result.files.glb, model: { observation, materials } };
+  return { glb: baked.glb, model: { observation, materials } };
 }
 
 // --------------------------------------------------------------------------------------------------------------- report

@@ -3,6 +3,8 @@
  * round, try, no result and THE WAIT), a storage map without a delete, and a scripted sandbox. The statements run against a
  * real PostgreSQL in `test/photo-model-sculpt.db-check.ts`; the sandbox itself in `test/sculpt-local.docker-check.ts`.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { parsePhotoModelSculptReport, photoModelSculptOutputPrefix, photoModelSculptSourceKey, type PhotoModelSculptJob } from '@keyif/jobs/photo-model';
 import {
@@ -154,6 +156,25 @@ describe('a build', () => {
     expect(w.report()).toMatchObject({ union: 'KEPT_SEPARATE', merged: [], notes: ['parts apron, top (material oak) overlap; join them with add() in your script', 'a forma warning'] });
     expect(w.objects.get(`${w.prefix}script.forma`)!.toString()).toBe('top = box(1,1,1)\n');
     expect((w.steps[2] as { script: string }).script).toBe('top = box(1,1,1)\n');
+  });
+});
+
+describe('OC-26: forma\'s instanced parts', () => {
+  it('the stored out.glb has every node in place: no transform, no shared mesh, names kept (the real forma 0.4.6 file)', async () => {
+    const fixtures = fileURLToPath(new URL('../../../api/src/photo-model/__fixtures__/oc26/', import.meta.url));
+    const raw = readFileSync(`${fixtures}forma-chair.glb`);
+    const names = { back: 'wood', back_leg_l: 'steel', back_leg_r: 'steel', front_leg_l: 'wood', front_leg_r: 'wood', rail: 'steel', seat: 'wood' };
+    const w = world();
+    w.onStep((step) => (step.kind === 'render' ? rendered() : { ...evalOk(names), files: { glb: raw } }));
+    expect(await handleSculptJob(w.job, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    const stored = w.objects.get(`${w.prefix}out.glb`)!;
+    expect(stored.equals(readFileSync(`${fixtures}forma-chair.baked.glb`))).toBe(true);
+    const nodes = (JSON.parse(stored.toString('utf8', 20, 20 + stored.readUInt32LE(12))) as { nodes: Record<string, unknown>[] }).nodes;
+    expect(nodes.map((node) => node.name)).toEqual(Object.keys(names));
+    expect(new Set(nodes.map((node) => node.mesh)).size).toBe(nodes.length);
+    for (const node of nodes) expect(Object.keys(node).sort()).toEqual(['mesh', 'name']);
+    expect(w.report()).toMatchObject({ status: 'BUILT', glbBytes: stored.length, materials: ['wood', 'steel'] });
+    expect(w.report()!.parts.map((part) => [part.name, part.material])).toEqual(Object.entries(names));
   });
 });
 

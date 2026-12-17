@@ -262,7 +262,8 @@ export function applySwatch(doc: Document, name: string, jpeg: Uint8Array, repea
   const alpha = material.getBaseColorFactor()[3] ?? 1;
   material.setBaseColorFactor([1, 1, 1, alpha]);
   let count = 0;
-  // A mesh placed by several nodes takes the first node's placement (forma writes one node per mesh, without a transform).
+  // A mesh placed by several nodes takes the first node's placement. A stored build has one node per mesh and no transform:
+  // the worker bakes forma's instancing out before storing it (OC-26).
   const placed = new Map<object, mat4>();
   for (const node of root.listNodes()) {
     const mesh = node.getMesh();
