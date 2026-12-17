@@ -58,7 +58,10 @@ const index = (value: unknown, list: unknown[]): Record<string, unknown> | null 
 };
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** A node that moves, turns or scales its mesh: forma writes none, and a file that has one is not measured by hand. */
+/**
+ * A node that moves, turns or scales its mesh: a file that has one is not measured by hand. forma 0.4.6 does write them (it
+ * instances identical parts); the worker bakes them into the vertices before `out.glb` is stored (OC-26, `sculpt-glb.ts`).
+ */
 function transformed(node: Record<string, unknown>): boolean {
   const same = (value: unknown, identity: number[]): boolean => value === undefined || (Array.isArray(value) && value.length === identity.length && value.every((item, at) => item === identity[at]));
   return !same(node.translation, [0, 0, 0]) || !same(node.rotation, [0, 0, 0, 1]) || !same(node.scale, [1, 1, 1])

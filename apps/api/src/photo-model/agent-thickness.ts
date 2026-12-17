@@ -124,7 +124,8 @@ export const THICKNESS_MAX_TRIANGLES = 200_000;
 
 /**
  * Each mesh node's triangles, read by hand from a binary glTF: float positions, unsigned indices (or none), no node
- * transforms (forma writes none; a node with one is left out). Null for a file this cannot read.
+ * transforms (the worker bakes forma's instancing out before storing the file, OC-26; a node with one is left out). Null
+ * for a file this cannot read.
  */
 export function glbPartMeshes(glb: Uint8Array, onSkip: (name: string) => void = () => {}): PartMesh[] | null {
   const bytes = Buffer.from(glb.buffer, glb.byteOffset, glb.byteLength);
