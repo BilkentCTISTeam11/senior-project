@@ -11,7 +11,7 @@ const EMITTERS = new Set(['bulb', 'bulbs', 'glow', 'glowing', 'emitter', 'emissi
   'opal', 'opaline', 'glass', 'globe', 'lens', 'ampul', 'cam', 'difüzör']);
 const SHADES = new Set(['shade', 'lampshade', 'fabric', 'abajur']);
 
-export function luminairePart(meshName: string, source: unknown): LuminairePart {
+export function luminairePart(meshName: string, source: unknown, singleChandelier = false): LuminairePart {
   const m = source as Partial<MeshStandardMaterial> | null | undefined;
   const role = m?.userData?.luminairePart;
   if (role === 'housing' || role === 'shade' || role === 'emitter') return role;
@@ -23,8 +23,16 @@ export function luminairePart(meshName: string, source: unknown): LuminairePart 
   if (words.some((w) => SHADES.has(w))) return 'shade';
   // A single textured mesh called "Lamp" is often the entire product, including its arms.
   if (!m?.map && (/^lamp([._-]?\d+)?$/i.test(m?.name ?? '') || /^lamp([._-]?\d+)?$/i.test(meshName))) return 'emitter';
+  // A shared emission mask only identifies luminous pixels. It does not prove that a single
+  // unlabelled chandelier mesh is all glass, even when the metalness factor is low.
+  if (singleChandelier && m?.map && m.emissiveMap) return 'housing';
   if (m?.emissiveMap || (m?.emissive && m.emissive.getHex() !== 0 && (m.emissiveIntensity ?? 0) > 0)) return 'emitter';
   return 'housing';
+}
+
+/** A mixed atlas can follow the switch without ever making its hardware shadowless. */
+export function hasHousingMask(material: Material): boolean {
+  return material.userData.luminairePart === 'housing' && !!(material as MeshStandardMaterial).emissiveMap;
 }
 
 /** Only the per-instance copy carries a tag. Never write to the GLTF loader cache. */

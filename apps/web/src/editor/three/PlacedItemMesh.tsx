@@ -9,7 +9,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import { luminairePart, recordLuminairePart } from './fixtureParts';
+import { hasHousingMask, luminairePart, recordLuminairePart } from './fixtureParts';
 import { inferChandelierCups, splitFixtureSlots } from './fixtureSlots';
 import { useExteriorMode } from '../lightingView';
 import { Box3, Color, type Group, type Intersection, type Material, Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
@@ -918,6 +918,7 @@ export function Model({
         if (mesh.userData?.inferredOpal || luminairePart(mesh.name, m) === 'emitter') modelHasGlow = true;
       }
     });
+    const singleChandelier = chandelier && modelSlots === 1;
     // Only these are the instance's own: the cached GLTF's materials are never hooked or disposed (a material without
     // `clone` stays shared and makes the host unsupported for recess).
     const owned: Material[] = [];
@@ -952,7 +953,7 @@ export function Model({
         if (glass) glassMeshes.push(o);
         const slots = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const inferred = o.userData?.inferredOpal === true;
-        const emitting = fixture && (inferred || slots.every((m) => luminairePart(mesh.name ?? '', m) !== 'housing'));
+        const emitting = fixture && (inferred || slots.every((m) => luminairePart(mesh.name ?? '', m, singleChandelier) !== 'housing'));
         const shadowless = (fixture ? emitting : glass) || !castShadows;
         // S7-07d D4: set once here; a lamp switch or the bake gate never changes it (a lamp casts like any model, on or off).
         mesh.castShadow = !shadowless;
@@ -984,11 +985,12 @@ export function Model({
           else shared++;
           if (!isGlow && next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
           if (fixture || isGlow) {
-            const role = inferred ? 'emitter' : luminairePart(mesh.name ?? '', material);
+            const role = inferred ? 'emitter' : luminairePart(mesh.name ?? '', material, singleChandelier);
             if (fixture && next) recordLuminairePart(next as unknown as Material, role, inferred || o.userData?.inferredHousing === true);
             const legacy = !chandelier && !modelHasGlow && modelSlots === 1 && !mesh.name &&
               !((material as Material).name) && !isEditorMetal(material as MeshStandardMaterial);
-            if (role === 'emitter' || legacy) {
+            const masked = fixture && next && hasHousingMask(next as unknown as Material);
+            if (role === 'emitter' || legacy || masked) {
               const part = prepareFixturePart(mesh as { castShadow: boolean }, next, {
                 isGlow: isGlow || (role === 'emitter' && !(next as MeshStandardMaterial | undefined)?.emissiveMap &&
                   !(next as MeshStandardMaterial | undefined)?.emissive?.getHex()),

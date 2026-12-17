@@ -34,6 +34,12 @@ vi.mock('@react-three/drei', async () => {
       const scene = new Group();
       const map = mapTexture.current as never;
       const material = new MeshStandardMaterial({ color: '#ffffff', map });
+      if (url.includes('unreadable')) {
+        material.metalness = url.includes('metal') ? 1 : 0;
+        material.emissiveMap = new Texture();
+        material.emissive.set('#ffffff');
+        material.emissiveIntensity = 2;
+      }
       if (url.includes('authored')) {
         material.emissive.set('#ff0000');
         material.emissiveIntensity = 2;
@@ -144,6 +150,8 @@ const meshesOf = (object: THREE.Object3D) => {
   return found;
 };
 const standardMeshes = (object: THREE.Object3D) => meshesOf(object).filter((mesh) => mesh.material instanceof MeshStandardMaterial);
+const ceilingItem = (id: string, productId: string, x: number, z: number, y: number) =>
+  placed(id, productId, x, z, { anchor: 'CEILING', position: { x, y, z } });
 const bodyOf = (x: number, z: number) => standardMeshes(groupOf(x, z)).find((mesh) => mesh.name !== 'Glow')!;
 const materialOf = (mesh: Mesh) => mesh.material as MeshStandardMaterial;
 /** The light proxies (disc / rectangle) mounted under an item, drawn or not. */
@@ -266,6 +274,23 @@ describe('fixture self-glow (CV2-14b)', () => {
     expect(material.emissive.r).toBeGreaterThan(0);
   });
 
+  it.each(['unreadable-metal', 'unreadable-plain'])('gates the shared mask and keeps opaque shadows on %s', async (id) => {
+    const chandelier = lamp(id, 'CHANDELIER', { anchorType: 'CEILING', height: 0.6 });
+    await mount([chandelier], [ceilingItem('c1', id, 2, 2, 2.2)]);
+    const mesh = bodyOf(2, 2);
+    const material = materialOf(mesh);
+    expect(material.userData.luminairePart).toBe('housing');
+    expect(material.emissiveMap).toBeTruthy();
+    expect(mesh.castShadow).toBe(true);
+    expect(material.emissiveIntensity).toBe(2);
+    await setLight('c1', { intensity: 0.25, colorTemp: 2700 });
+    expect(material.emissiveIntensity).toBeCloseTo(0.5);
+    expect(material.emissive.b).toBeLessThan(material.emissive.r);
+    await setLight('c1', { on: false });
+    expect(material.emissiveIntensity).toBe(0);
+    expect(mesh.castShadow).toBe(true);
+  });
+
   it('never overwrites authored emission: only its intensity is switched', async () => {
     await mount([lamp('authored', 'TABLE_LAMP', { slug: 'authored', id: 'authored' })], [placed('l1', 'authored', 2, 2)]);
     const material = materialOf(bodyOf(2, 2));
@@ -316,8 +341,6 @@ describe('fixture self-glow (CV2-14b)', () => {
 describe('on fixtures: shadows and proxies (CV2-14b; S1-03b: no lit set, every on fixture is the same)', () => {
   const eight = Array.from({ length: 8 }, (_, i) => placed(`t${i}`, 'table', 1 + i * 0.5, 1 + (i % 2)));
 
-  const ceilingItem = (id: string, productId: string, x: number, z: number, y: number) =>
-    placed(id, productId, x, z, { anchor: 'CEILING', position: { x, y, z } });
   const castersOf = (list: PlacedItem[]) => list.filter((item) => bodyOf(item.position.x, item.position.z).castShadow).map((item) => item.id);
   /** Seven flush spots without a Glow mesh, 1.6 m apart (more than the old 6 light slots, none merged). */
   const sevenSpots = () => Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));

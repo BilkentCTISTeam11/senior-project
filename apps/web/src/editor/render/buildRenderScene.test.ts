@@ -42,6 +42,7 @@ import {
   type RenderLighting,
 } from '@keyif/scene-engine';
 import { applyFixtureEmission, prepareFixturePart, setFixtureGlowGain } from '../three/fixtureEmission';
+import { recordLuminairePart } from '../three/fixtureParts';
 import { RECESS_PROGRAM_KEY } from '../three/recessMaterials';
 import { applyAlpha } from '../three/RoomShell';
 import { buildRenderScene, COPLANAR_LIFT_PER_STEP_M, RENDER_REFUSALS } from './buildRenderScene';
@@ -790,6 +791,36 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     expect((g.children[0] as Mesh<BoxGeometry, MeshStandardMaterial>).material.emissiveIntensity).toBe(0.4);
     expect(((g.children[1] as Mesh).material as { isMeshPhysicalMaterial?: boolean }).isMeshPhysicalMaterial).toBeFalsy();
   });
+  it.each([true, false])('keeps an unsplit, masked chandelier opaque and obeys the switch in bake mode %s', (bakeMode) => {
+    const live = new Scene();
+    const group = new Group();
+    group.name = 'placed-item-p1';
+    live.add(group);
+    const mask = new DataTexture(new Uint8Array([0, 0, 0, 255, 255, 169, 40, 255]), 2, 1);
+    const std = new MeshStandardMaterial({ metalness: 1, map: mask, emissive: '#ffffff', emissiveMap: mask });
+    recordLuminairePart(std, 'housing');
+    const mesh = new Mesh(new BoxGeometry(0.3, 0.35, 0.3), std);
+    mesh.name = 'one-atlas';
+    group.add(mesh);
+    const part = prepareFixturePart(mesh, std, { isGlow: false, modelHasGlow: false });
+    const lamp = pendant({ fixtureType: 'CHANDELIER', bulbs: [[0, 2, 0], [0.1, 2, 0]], bulbSource: 'RING' });
+    const setting = { on: true, strength: 1, brightness: 0.5, color: '#fff4db' };
+    applyFixtureEmission([part], setting, false);
+    const result = build(live, lit([lamp]), { bakeMode });
+    const on = named(result.scene, 'one-atlas');
+    expect((on as Mesh & { visibleToShadowRays?: boolean }).visibleToShadowRays).not.toBe(false);
+    expect(material(on).emissiveMap).toBe(mask);
+    expect(material(on).emissive.r).toBeGreaterThan(0);
+    expect(result.report.glowSurfaces).toBe(1);
+    applyFixtureEmission([part], { ...setting, on: false }, true);
+    const off = build(live, NO_LIGHTING, { bakeMode });
+    expect(material(named(off.scene, 'one-atlas')).emissiveIntensity).toBe(0);
+    expect(off.report.glowSurfaces).toBe(0);
+    expect(std.emissiveMap).toBe(mask);
+    result.dispose();
+    off.dispose();
+  });
+
   it('FLUSH (spot): glow capped, no shade translucency; an unlit or zero-lumen fixture keeps the plain look', () => {
     const live = new Scene();
     live.add(fixtureGroup('s1'), fixtureGroup('s2'));

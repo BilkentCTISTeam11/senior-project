@@ -20,7 +20,7 @@ import { type ParsedIesProfile } from './iesTexture';
 import { apertureGlass, sunLight } from './renderSun';
 import { withGlbBulbs } from './renderBulbs';
 import { pairProbeMaterial } from '../bake/probeMaterials';
-import { luminairePart, recordLuminairePart } from '../three/fixtureParts';
+import { hasHousingMask, luminairePart, recordLuminairePart } from '../three/fixtureParts';
 import { analyticLumensWithGlow, glowNits, type MaterialContext, type RenderUnsupported, toRenderMaterial, toTranslucentShade, withGlow } from './renderMaterials';
 import { sceneIlluminant } from './renderIlluminant';
 import { renderSceneLint, type RenderLintViolation } from './renderSceneLint';
@@ -491,7 +491,9 @@ function lampLook(
   created: Set<Material>,
 ): { glow: number; shades: number; lumens: Map<string, number> } {
   const out = { glow: 0, shades: 0, lumens: new Map<string, number>() };
-  const emits = (m: Material) => m.userData.luminairePart === 'emitter';
+  // A masked, unsplit housing still contributes through its authored emissive texture. The
+  // entire surface is an upper bound on the area, so it cannot exceed the visible flux budget.
+  const emits = (m: Material) => m.userData.luminairePart === 'emitter' || hasHousingMask(m);
   for (const light of lights) {
     if (light.captured || !(light.lumens > 0)) continue;
     const group = itemGroups.get(light.id);

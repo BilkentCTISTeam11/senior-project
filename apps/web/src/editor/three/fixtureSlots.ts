@@ -167,7 +167,7 @@ export function inferChandelierCups(instance: Object3D): BufferGeometry[] {
   const material = mesh.material as MeshStandardMaterial;
   const map = material.map;
   if (!material.isMeshStandardMaterial || !map || map.channel !== 0 ||
-    luminairePart(mesh.name, material) !== 'housing' || (material.metalness >= 0.5 && !material.metalnessMap)) return [];
+    luminairePart(mesh.name, material, true) !== 'housing' || (material.metalness >= 0.5 && !material.metalnessMap)) return [];
   const source = mesh.geometry;
   const uv = source.getAttribute('uv');
   const pos = source.getAttribute('position');
