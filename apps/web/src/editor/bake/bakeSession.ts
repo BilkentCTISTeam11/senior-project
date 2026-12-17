@@ -46,6 +46,7 @@ import {
   type RecoveredIrradiance,
   type WhiteBalanceGains,
 } from './atlasRasterizer';
+import { planItemSeams, stitchItemSeams } from './itemSeams';
 import {
   computeSceneBakeSignature,
   uploadDesignBake,
@@ -57,7 +58,7 @@ import {
 } from './bake.api';
 import { type BakeBlobs, type BakePhase } from './bake.store';
 import { collectBakeReceivers, type BakeLightmapClass, type BakeReceiverEntry } from './bakeReceivers';
-import { computeReceiverUv1, planReceiverChart, type PlannedReceiverChart, type ReceiverKind } from './receiverUv';
+import { projectReceiver, planReceiverChart, type PlannedReceiverChart, type ReceiverKind } from './receiverUv';
 import { encodeProbeBlock, orientProbeFaceCamera, probeObstacleBoxes, writeProbeBlock } from './probeCapture';
 import { DEFAULT_PROBE_ENCODING } from './probeCodec';
 import { detectClientBakeCapability } from './startClientBake';
@@ -155,15 +156,16 @@ const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
 
 /**
  * S7-06b/c: turns packed rectangles into manifest charts (rectangle + uv mode + pixel size + vertex count), writes each
- * receiver's `uv1` through `computeReceiverUv1` (the binder's function) and collects the rasterizer inputs.
+ * receiver's `uv1` through `projectReceiver` (shared with the binder) and collects the rasterizer inputs.
  */
 function bindCharts(
   prepared: readonly PreparedReceiver[],
   packedCharts: readonly PackedAtlasChart[],
-): { charts: LightmapChart[]; rasterInputs: RasterizeMeshInput[]; placed: PlacedReceiver[] } {
+): { charts: LightmapChart[]; rasterInputs: RasterizeMeshInput[]; seamInputs: RasterizeMeshInput[]; placed: PlacedReceiver[] } {
   const byKey = new Map(packedCharts.map((c) => [c.key, c]));
   const charts: LightmapChart[] = [];
   const rasterInputs: RasterizeMeshInput[] = [];
+  const seamInputs: RasterizeMeshInput[] = [];
   const placed: PlacedReceiver[] = [];
   for (const receiver of prepared) {
     const packed = byKey.get(receiver.key);
@@ -181,16 +183,18 @@ function bindCharts(
       ph: packed.ph,
       vc: receiver.planned.vc,
     };
-    const uv1 = computeReceiverUv1(receiver.geom, chart);
-    if (!uv1) continue;
+    const projection = projectReceiver(receiver.geom, chart);
+    if (!projection) continue;
+    const { uv1, stitchable } = projection;
     receiver.geom.setAttribute('uv1', new BufferAttribute(uv1, 2));
     const data = collectWorldMeshData(receiver.mesh, uv1);
     if (!data) continue;
     charts.push(chart);
     rasterInputs.push(data);
+    if (stitchable) seamInputs.push(data);
     placed.push({ packed, receiver });
   }
-  return { charts, rasterInputs, placed };
+  return { charts, rasterInputs, seamInputs, placed };
 }
 
 /**
@@ -557,6 +561,14 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         : null;
     // S7-06a: the exposure key is the room-facing shell, each texel weighted by its chart's world area per texel.
     const shellWeights = exposureWeights(shellGBuf, shellBound.placed);
+    const itemSeams = itemBound && itemsGBuf
+      ? planItemSeams(itemBound.seamInputs, itemsGBuf.width, itemsGBuf.height)
+      : null;
+    const encodeItems = (recovered: RecoveredIrradiance, k: number, gains: WhiteBalanceGains) => {
+      const encoded = encodeLightmap(recovered, k, gains);
+      if (itemSeams) stitchItemSeams(itemSeams, encoded, recovered.valid);
+      return encoded;
+    };
 
     const openBake =
       deps.openBakeTracer ??
@@ -620,7 +632,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         signal,
         (f) => onProgress('baking-day', 37 + f * 13),
       );
-      dayItemsEncoded = encodeLightmap(recover(dayItemsHdr, itemsGBuf), dayExposure.k, dayGains);
+      dayItemsEncoded = encodeItems(recover(dayItemsHdr, itemsGBuf), dayExposure.k, dayGains);
     }
 
     // S7-07b (§8 B3): the day probe runs last in the day, after every day atlas pass; the night pass below starts with
@@ -717,7 +729,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
           signal,
           (f) => onProgress('baking-night', 76 + f * 12),
         );
-        nightItemsEncoded = encodeLightmap(recover(nightItemsHdr, itemsGBuf), nightExposure.k, nightGains);
+        nightItemsEncoded = encodeItems(recover(nightItemsHdr, itemsGBuf), nightExposure.k, nightGains);
       }
 
       // S7-07b: the night probe, last in the night (nothing traces after it). A night without any light has no pass:
