@@ -99,7 +99,7 @@ export function parseBlenderGpuDevices(value: string): BlenderGpuKind[] {
  */
 export function blenderGpuSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): BlenderGpuSettings {
   const off: BlenderGpuSettings = { mode: 'off', devices: [...BLENDER_GPU_KINDS], minFreeMb: BLENDER_GPU_DEFAULT_MIN_FREE_MB };
-  if ((env.BLENDER_GPU ?? 'auto').trim().toLowerCase() !== 'auto') return off;
+  if ((env.BLENDER_GPU ?? 'off').trim().toLowerCase() !== 'auto') return off;
   const minFreeMb = Number(env.BLENDER_GPU_MIN_FREE_MB ?? BLENDER_GPU_DEFAULT_MIN_FREE_MB);
   if (!Number.isInteger(minFreeMb) || minFreeMb < 0 || minFreeMb > 65_536) return off;
   try {

@@ -44,7 +44,7 @@ const schema = z.object({
    * BLENDER_GPU_DEVICES when at least BLENDER_GPU_MIN_FREE_MB of VRAM is free and falls back to the CPU otherwise; "off" never
    * touches the GPU (the render scripts run exactly as before). See blender/gpu.ts.
    */
-  BLENDER_GPU: z.enum(['auto', 'off']).default('auto'),
+  BLENDER_GPU: z.enum(['auto', 'off']).default('off'),
   BLENDER_GPU_DEVICES: z.string().default('OPTIX,CUDA'),
   BLENDER_GPU_MIN_FREE_MB: z.coerce.number().int().min(0).max(65_536).default(2048),
   /** Runner mode: Blender's --threads (match the container's cpus). */
