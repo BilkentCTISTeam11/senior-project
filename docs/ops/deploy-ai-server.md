@@ -465,7 +465,7 @@ agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
 6. **The GPU switch (P0 merge).** `infra/docker-compose.prod.yml` gives the `blender` service the host GPU through CDI
-   (`BLENDER_GPU_DEVICE`, default `nvidia.com/gpu=all`) and the worker `BLENDER_GPU` (compose default `auto`).
+   (`BLENDER_GPU_DEVICE`, default `/dev/null`, i.e. no GPU) and the worker `BLENDER_GPU` (compose default `off`; owner 2026-12-17). To use the GPU set `BLENDER_GPU=auto` and `BLENDER_GPU_DEVICE=nvidia.com/gpu=all` on a host with the NVIDIA toolkit.
    **First deploy of the P0 merge: `BLENDER_GPU=off`** (as `infra/.env.production.example` has it), so the first release
    renders on the CPU exactly as before; check the host (`nvidia-smi`, the CDI spec under `/etc/cdi` or `/var/run/cdi`),
    then switch to `auto` in a later deploy. Check `infra/.env.production` before the deploy:

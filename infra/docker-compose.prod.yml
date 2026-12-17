@@ -253,7 +253,7 @@ services:
       BLENDER_THREADS: '2'
       # Cycles renders on the host GPU when enough VRAM is free, else on the CPU (apps/worker/src/blender/gpu.ts).
       # "off": the render scripts run exactly as before. The device itself is given to the `blender` service below.
-      BLENDER_GPU: ${BLENDER_GPU:-auto}
+      BLENDER_GPU: ${BLENDER_GPU:-off}
       BLENDER_GPU_MIN_FREE_MB: ${BLENDER_GPU_MIN_FREE_MB:-2048}
       # OC-17 part B2: the DETAILED engine's build steps (forma, the agent's Python) run ONLY in the `sculpt` sidecar, over
       # its Unix socket. Production allows no other mode (the worker refuses `local` there; a unit test pins this file:
@@ -303,7 +303,7 @@ services:
     # capabilities, a read-only root. Whether a job uses it is the worker's BLENDER_GPU. On a host without the toolkit,
     # set BLENDER_GPU_DEVICE=/dev/null (an inert device) and BLENDER_GPU=off.
     devices:
-      - ${BLENDER_GPU_DEVICE:-nvidia.com/gpu=all}
+      - ${BLENDER_GPU_DEVICE:-/dev/null}
     read_only: true
     tmpfs:
       # Job files live here (it counts against the memory limit).
