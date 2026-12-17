@@ -1084,7 +1084,7 @@ export interface FixtureEmission {
   color: string;
   /** `emissiveIntensity` while on: the type/category glow scaled by the brightness override, clamped to 0…1. */
   strength: number;
-  /** The per-item brightness override clamped to 0..1 (the light proxy fades with it); 0 while off. */
+  /** The dimmer multiplier (0..3) for luminous surfaces. Legacy body-map glow stays capped at 1. */
   brightness: number;
 }
 
@@ -1099,7 +1099,7 @@ export function fixtureEmission(
     on,
     color: override?.colorTemp === undefined ? DEFAULT_FIXTURE_COLOR : kelvinToHex(override.colorTemp),
     strength: on ? clamp(fixtureGlow(fixtureType, categorySlug) * (override?.intensity ?? 1), 0, 1) : 0,
-    brightness: on ? clamp(override?.intensity ?? 1, 0, 1) : 0,
+    brightness: on ? clamp(override?.intensity ?? 1, 0, 3) : 0,
   };
 }
 

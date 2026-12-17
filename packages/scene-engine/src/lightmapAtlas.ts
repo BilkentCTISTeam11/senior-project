@@ -42,8 +42,8 @@ export const DEFAULT_ITEMS_TEXELS_PER_METRE = 10;
 export const SHELL_ROOM_TEXELS_PER_METRE = 84;
 /** S7-06b: shell surfaces never seen from inside the room (outer walls, caps, slab bottoms and edges, roof rims). */
 export const SHELL_HIDDEN_TEXELS_PER_METRE = 6;
-/** S7-06c: placed items (unwrapped charts). */
-export const ITEMS_TEXELS_PER_METRE = 36;
+/** LV-10: improve curved receivers at the existing 1024 item cap. Packing still scales to the device limit. */
+export const ITEMS_TEXELS_PER_METRE = 72;
 export const DEFAULT_GUTTER_PX = 2;
 export const MIN_CHART_PX = 8;
 

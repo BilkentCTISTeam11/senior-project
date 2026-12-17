@@ -149,16 +149,14 @@ const add = (a: RenderVec3, b: RenderVec3): RenderVec3 => [a[0] + b[0], a[1] + b
 /**
  * LV-8i: the physical exterior. Mode, multiplier, direction and the on/off gate come from `resolveExterior` (live's own); lux and CCT
  * from the tables above. A legacy preset keeps `sun / 1.6` and gets its table CCT; a stored exterior without `colorTemp` is DAYLIGHT;
- * a MOON whose `colorTemp` is the night preset's own write (a live-fake tint) renders at `RENDER_MOON_CCT_K`.
+ * a moon without an explicit colour uses `RENDER_MOON_CCT_K`.
  */
 export function renderExterior(lighting: SceneDocument['lighting']): { on: boolean; sun: RenderSun; sky: RenderSky; mode: ExteriorMode; multiplier: number } {
   const exterior = resolveExterior(lighting);
   const stored = lighting.exterior;
   const moon = exterior.mode === 'MOON';
   const sunCct = moon
-    ? stored?.colorTemp !== undefined && stored.colorTemp !== NIGHT_PRESET.colorTemp
-      ? stored.colorTemp
-      : RENDER_MOON_CCT_K
+    ? (stored?.colorTemp ?? RENDER_MOON_CCT_K)
     : stored
       ? (stored.colorTemp ?? RENDER_SUN_CCT_K)
       : RENDER_SUN_CCT_BY_PRESET[lighting.preset];
