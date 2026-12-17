@@ -328,7 +328,9 @@ describe('OC-10a review: the admin\'s gates on a photo model (M1, M3) and its ow
 
   it('review of 82ad7418 (P1, P2): `canCorrect` is false while the model is in review or approved; an approved model\'s live run cannot be cancelled', () => {
     const ready = [versionRow(1)];
-    const base = { roundsLeft: 3, start: { ok: true } as never, spendUsedUp: false, run: runRow({ status: 'ACCEPTED' }), versions: ready };
+    // The fixture run's files are due for purge on 2026-12-10; read the caps at the fixture's own time, not the clock's,
+    // or the run counts as purged once that day has passed and `canCorrect` is false for that reason alone.
+    const base = { roundsLeft: 3, start: { ok: true } as never, spendUsedUp: false, run: runRow({ status: 'ACCEPTED' }), versions: ready, now: at };
     expect(vendorLimitsOf(base).canCorrect).toBe(true);
     expect(vendorLimitsOf({ ...base, inReview: true }).canCorrect).toBe(false);
     expect(vendorLimitsOf({ ...base, approved: true }).canCorrect).toBe(false);
