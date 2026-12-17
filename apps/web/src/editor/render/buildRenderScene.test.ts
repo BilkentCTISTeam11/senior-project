@@ -36,7 +36,7 @@ import {
   openingEmission,
   pointCandela,
   renderLighting,
-  spotCandela,
+  softSpotCandela,
   areaLuminanceNits,
   type RenderLight,
   type RenderLighting,
@@ -361,15 +361,15 @@ const lightsOf = <T extends Object3D>(root: Object3D, type: abstract new (...a: 
 };
 
 describe('buildRenderScene: lights', () => {
-  it('replaces every live light: a 500 lm spot (60 deg) in uniform-cone candela and an 800 lm pendant in nits over its disc', () => {
+  it('replaces every live light: a 500 lm spot (60 deg) in soft-cone candela and an 800 lm pendant in nits over its disc', () => {
     const live = new Scene();
     live.add(new DirectionalLight(), new PointLight(), new SpotLight());
     const out = build(live, lit([spot(), pendant()]));
     expect(lightsOf(out.scene, DirectionalLight)).toHaveLength(0);
     expect(lightsOf(out.scene, PointLight)).toHaveLength(0);
     const [s] = lightsOf(out.scene, SpotLight);
-    expect(s!.intensity).toBeCloseTo(spotCandela(500, 60));
-    expect(s!.intensity).toBeCloseTo(500 / (2 * Math.PI * (1 - Math.cos(Math.PI / 6))));
+    expect(s!.intensity).toBeCloseTo(softSpotCandela(500, 60, 0.25));
+    expect(s!.intensity).toBeCloseTo(500 / (Math.PI * (2 - Math.cos(Math.PI / 6) - Math.cos(Math.PI / 8))));
     expect(s!.angle).toBeCloseTo(Math.PI / 6);
     expect(s!.position.toArray()).toEqual([1, 2.5, 1]);
     // the target sits one unit along the aim and lives in the graph
@@ -412,7 +412,25 @@ describe('buildRenderScene: lights', () => {
     }
   });
 
-  it('SHADE and PROXY housings: the fixture body stops shadowing its own light (visibleToShadowRays false), still visible; FLUSH untouched; missing bodies reported', () => {
+  it('keeps a model-free chandelier proxy visible without blocking its five fallback sources', () => {
+    const live = new Scene();
+    const group = new Group();
+    group.name = 'placed-item-p1';
+    const box = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+    box.userData = { renderPlaceholder: 'placeholder', fixtureProxy: true };
+    group.add(box);
+    live.add(group);
+    const out = build(live, lit([pendant({ fixtureType: 'CHANDELIER', kind: 'POINT',
+      bulbs: [[0, 0, 0.3], [0.3, 0, 0], [0, 0, -0.3], [-0.3, 0, 0], [0.2, 0, 0.2]], bulbSource: 'RING' })]));
+    const proxy = meshes(out.scene.getObjectByName('placed-item-p1')!)[0]!;
+    expect(proxy.visible).toBe(true);
+    expect(proxy).toHaveProperty('visibleToShadowRays', false);
+    expect(out.report.estimatedBulbLayouts).toBe(1);
+    expect(box).not.toHaveProperty('visibleToShadowRays');
+    out.dispose();
+  });
+
+  it('unidentified housing stays opaque, capture proxy clears shadow rays and missing bodies are reported', () => {
     const live = new Scene();
     const shade = new Group();
     shade.name = 'placed-item-p1';
@@ -426,7 +444,7 @@ describe('buildRenderScene: lights', () => {
     live.add(shade, proxy, flush);
     const out = build(live, lit([pendant(), spot(), spot({ id: 'cap:obj1', captured: true, housing: 'PROXY', fixtureType: 'SPOT' }), pendant({ id: 'ghost' })]));
     const flag = (name: string) => meshes(out.scene.getObjectByName(name)!).map((m) => (m as Mesh & { visibleToShadowRays?: boolean }).visibleToShadowRays);
-    expect(flag('placed-item-p1')).toEqual([false, false]);
+    expect(flag('placed-item-p1')).toEqual([undefined, undefined]);
     expect(flag('captured-group-obj1')).toEqual([false]);
     expect(flag('placed-item-s1')).toEqual([undefined]);
     expect(meshes(out.scene).every((m) => m.visible)).toBe(true);
@@ -731,7 +749,7 @@ describe('review N1 / N2 / N8', () => {
     const [s] = lightsOf(out.scene, SpotLight);
     expect(DEFAULT_RENDER_BEAM_DEG).toBe(100);
     expect(s!.angle).toBeCloseTo((100 / 2) * (Math.PI / 180));
-    expect(s!.intensity).toBeCloseTo(spotCandela(500, 100));
+    expect(s!.intensity).toBeCloseTo(softSpotCandela(500, 100, 0.25));
   });
 });
 

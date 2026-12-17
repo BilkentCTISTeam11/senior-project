@@ -7,7 +7,6 @@ import {
   EXPOSURE_KEY,
   exposureScale,
   type HdrImage,
-  wbAdaptation,
   whiteBalanceGains,
   HDR_CEILING,
   linearToSrgb,
@@ -182,13 +181,14 @@ describe('white balance', () => {
 
   it('a neutral scene (6500 K, illuminant 1,1,1) gets unit gains: unchanged', () => {
     expect(whiteBalanceGains([1, 1, 1])).toEqual([1, 1, 1]);
-    expect(whiteBalanceGains([1, 1, 1], 1)).toEqual([1, 1, 1]);
+    expect(whiteBalanceGains(warm, 0)).toEqual([1, 1, 1]);
+    expect(whiteBalanceGains([1, 1, 1], 1)[2]).toBeGreaterThan(1);
   });
 
   it('hand-computed: a warm illuminant is pulled 70 % of the way to neutral, a wall under it keeps its luminance', () => {
     // per channel 1 + (1/i - 1) * 0.7: r 0.7 / 1.4 + 0.3 = 0.8, g 1, b 0.7 * 2 + 0.3 = 1.7 (raw gains);
     // the wall (colour = illuminant) becomes (1.12, 1, 0.85) before the scale k = Y(illuminant) / Y(that)
-    const [r, g, b] = whiteBalanceGains(warm, 0);
+    const [r, g, b] = whiteBalanceGains(warm, 0.7);
     const k = luminanceOf(1.4, 1, 0.5) / luminanceOf(1.12, 1, 0.85);
     expect(r).toBeCloseTo(0.8 * k, 9);
     expect(g).toBeCloseTo(1 * k, 9);
@@ -197,7 +197,7 @@ describe('white balance', () => {
 
   it('a wall lit by that illuminant moves towards neutral by the expected amount and keeps its luminance within 1 %', () => {
     const wall = grey(warm); // the wall's colour is the light's colour
-    const gains = whiteBalanceGains(warm, 0);
+    const gains = whiteBalanceGains(warm, 0.7);
     const after = [0, 1, 2].map((c) => warm[c]! * gains[c]!);
     expect(Math.abs(luminanceOf(after[0]!, after[1]!, after[2]!) / luminanceOf(warm[0], warm[1], warm[2]) - 1)).toBeLessThan(0.01);
     // the red / blue ratio falls from 2.8 to 1.12 / 0.85 = 1.32 (70 % adaptation), still warm
@@ -219,8 +219,8 @@ describe('white balance', () => {
       expect(steps[i]![0]).toBeLessThan(steps[i - 1]![0]);
       expect(steps[i]![2]).toBeGreaterThan(steps[i - 1]![2]);
     }
-    expect([wbAdaptation(-1), wbAdaptation(0), wbAdaptation(1)].map((v) => Number(v.toFixed(3)))).toEqual([0.4, 0.7, 1]);
-    expect(wbAdaptation(9)).toBeCloseTo(1, 9);
+    expect(whiteBalanceGains(warm, 9)).toEqual(whiteBalanceGains(warm, 1));
+    expect(whiteBalanceGains(warm, -9)).toEqual(whiteBalanceGains(warm, -1));
   });
 
   it('a bad illuminant channel does not break the gains', () => {
@@ -243,6 +243,13 @@ describe('S7-07c night share (owner decision 3b, option B)', () => {
     expect(nightShare(floorLux * 1.01)).toBeGreaterThan(NIGHT_SHARE_MIN);
     expect(nightShare(5)).toBe(NIGHT_SHARE_MIN);
     expect(nightShare(1e-5)).toBe(NIGHT_SHARE_MIN);
+  });
+
+  it('lets moonlight fall below the lamp floor at sub-lux levels, continuously', () => {
+    expect(nightShare(0.01, true)).toBeCloseTo(0.015, 8);
+    expect(nightShare(0.01)).toBe(NIGHT_SHARE_MIN);
+    expect(nightShare(1, true)).toBe(nightShare(1));
+    expect(nightShare(0, true)).toBeNull();
   });
 
   it('is monotonic between the floor and the cap', () => {

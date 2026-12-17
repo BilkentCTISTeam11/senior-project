@@ -11,11 +11,11 @@ import {
 } from 'three';
 import {
   ITEMS_TEXELS_PER_METRE,
+  openingEmission,
   LIGHTMAP_UV_ALGO,
   planLightmapAtlas,
   planLightmapAtlasWithProbe,
   planReflectionProbe,
-  renderLighting,
   SHELL_ROOM_TEXELS_PER_METRE,
   type PackedAtlasChart,
   type ProbeBlockReservation,
@@ -25,10 +25,10 @@ import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { type RenderCapability } from '../render/gpuCapability';
 import { whiteBalanceGains } from '../render/exposure';
 import { buildRenderScene } from '../render/buildRenderScene';
-import { resolveIesMapsForLights } from '../render/iesResolve';
+import { bakeLightingSnapshot } from '../render/lightingInputs';
+import { disposeIesMaps, resolveIesMapsForLights, type IesResolveDeps } from '../render/iesResolve';
 import { type BakeTracerApi, type OpenBakeTracerResult } from '../render/renderTracerTypes';
 import { type EditorProduct } from '../editor.api';
-import { fixtureDimsOf } from '../three/fixtureLights';
 import {
   computeBakeExposure,
   displayLogLuminance,
@@ -69,7 +69,8 @@ const DENOISE_TIMEOUT_MS = 60_000;
 export interface BakeSessionDeps {
   openBakeTracer?: (opts: { width: number; height: number }) => Promise<OpenBakeTracerResult>;
   checkCapability?: () => Promise<RenderCapability>;
-  fetchIesText?: (url: string) => Promise<string>;
+  fetchIesText?: IesResolveDeps['fetchIesText'];
+  fetchCatalogue?: IesResolveDeps['fetchCatalogue'];
   upload?: typeof uploadDesignBake;
   encodeWebp?: typeof encodeLightmapToWebp;
 }
@@ -85,9 +86,14 @@ export interface RunBakeOptions {
   samplesPerTexel?: number;
   signal: AbortSignal;
   onProgress: (phase: BakePhase, progress: number) => void;
+  /** The caller owns the editor revision and current canvas. Tests can supply a static scene. */
+  isCurrent?: () => boolean;
+  /** A save of this exact scene may have completed during tracing. */
+  currentVersion?: () => number;
   deps?: BakeSessionDeps;
 }
 
+const gpuError = (): Error => Object.assign(new Error('Bake tracing did not complete'), { code: 'BAKE_GPU_ERROR' });
 const abortErr = (): Error => Object.assign(new Error('aborted'), { name: 'AbortError' });
 
 function receiverAlbedoOf(mesh: Mesh): [number, number, number] {
@@ -201,14 +207,14 @@ function exposureWeights(gbuf: AtlasGBuffer, placed: readonly PlacedReceiver[]):
     const y1 = Math.min(gbuf.height, packed.py + packed.ph);
     let n = 0;
     for (let y = packed.py; y < y1; y++) {
-      for (let x = packed.px; x < x1; x++) if (gbuf.posData[(y * gbuf.width + x) * 4 + 3]! >= 0.5) n++;
+      for (let x = packed.px; x < x1; x++) if (gbuf.posData[(y * gbuf.width + x) * 4 + 3] === 1) n++;
     }
     if (n === 0) continue;
     const w = receiver.planned.worldArea / n;
     for (let y = packed.py; y < y1; y++) {
       for (let x = packed.px; x < x1; x++) {
         const i = y * gbuf.width + x;
-        if (gbuf.posData[i * 4 + 3]! >= 0.5) weights[i] = w;
+        if (gbuf.posData[i * 4 + 3] === 1) weights[i] = w;
       }
     }
     any = true;
@@ -378,9 +384,11 @@ async function traceAndDenoiseAtlas(
     batches++;
     const counts = await tracer.counts();
     avg = counts.avg;
+    if (!Number.isFinite(avg) || avg < 0) throw gpuError();
     onBatch(Math.min(1, avg / effectiveTargetAvg));
   }
   if (signal.aborted) throw abortErr();
+  if (avg < effectiveTargetAvg) throw gpuError();
   try {
     return await tracer.denoise({ signal, timeoutMs: options.timeoutMs ?? DENOISE_TIMEOUT_MS });
   } catch (err) {
@@ -410,15 +418,28 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     maxResolution,
     samplesPerTexel = DEFAULT_BAKE_SPP,
     signal,
-    onProgress,
+    onProgress: publish,
     deps = {},
   } = options;
 
   const t0 = performance.now();
-  onProgress('preparing', 2);
+  let atlasFault = false;
+  let inProbe = false;
 
   // Architect A3: capture the canonical start signature before any awaits or tracing.
-  const startSignaturePromise = computeSceneBakeSignature(room, scene);
+  const ensureCurrent = () => {
+    if (signal.aborted) throw abortErr();
+    if (atlasFault) throw gpuError();
+    if (options.isCurrent && !options.isCurrent()) throw Object.assign(new Error('Scene changed'), { code: 'BAKE_SCENE_CHANGED' });
+  };
+  const onProgress = (phase: BakePhase, progress: number) => {
+    ensureCurrent();
+    publish(phase, progress);
+  };
+  onProgress('preparing', 2);
+  const { day: dayLighting, at, designed, webFacts, lightingFacts } = bakeLightingSnapshot(room, scene, products);
+  const nightLighting = at('night');
+  const startSignature = await computeSceneBakeSignature(room, scene, lightingFacts);
 
   const checkCap = deps.checkCapability ?? detectClientBakeCapability;
   const capability = await checkCap();
@@ -430,95 +451,64 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
   // S7-06a (architect S5): the upload accepts WebP only. Checked right after the capability check, before any scene is
   // built, so a browser that cannot produce WebP fails at once, not after minutes of tracing.
   const encode = deps.encodeWebp ?? encodeLightmapToWebp;
-  try {
-    await assertWebpEncoder(encode);
-  } catch (err) {
-    releaseWebpWorker();
-    throw err;
-  }
-  if (signal.aborted) throw abortErr();
-
-  const fixtures = fixtureDimsOf(products);
-  const daySceneDoc: SceneDocument = {
-    ...scene,
-    lighting: {
-      ...scene.lighting,
-      exterior: {
-        azimuth: scene.lighting.exterior?.azimuth ?? 140,
-        elevation: scene.lighting.exterior?.elevation ?? 45,
-        intensity: scene.lighting.exterior?.intensity ?? 1,
-        ...(scene.lighting.exterior?.colorTemp ? { colorTemp: scene.lighting.exterior.colorTemp } : {}),
-        mode: 'SUN',
-      },
-    },
-  };
-  const nightSceneDoc: SceneDocument = {
-    ...scene,
-    lighting: {
-      ...scene.lighting,
-      exterior: {
-        azimuth: scene.lighting.exterior?.azimuth ?? 140,
-        elevation: scene.lighting.exterior?.elevation ?? 45,
-        intensity: 0.1,
-        mode: 'MOON',
-      },
-    },
-  };
-
-  const dayLighting = renderLighting({ room, scene: daySceneDoc, fixtures });
-  const nightLighting = renderLighting({ room, scene: nightSceneDoc, fixtures });
-
-  const fetchText =
-    deps.fetchIesText ??
-    (async (url: string) => {
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(`IES HTTP ${r.status}`);
-      return r.text();
-    });
-
-  const iesByLightId = await resolveIesMapsForLights([...dayLighting.lights, ...nightLighting.lights], { fetchIesText: fetchText, timeoutMs: 15_000 });
-  if (signal.aborted) throw abortErr();
-
-  const dummyCam = (liveScene.children.find((c) => (c as { isCamera?: boolean }).isCamera) ?? liveScene) as never;
-  const dayBuilt = buildRenderScene(liveScene, {
-    camera: dummyCam,
-    room,
-    lighting: dayLighting,
-    bakeMode: true,
-    iesByLightId,
-  });
-  if (!dayBuilt.ok) throw new Error(dayBuilt.message);
-
-  // Include built-in LED emitters (e.g. cove/niche/panel LEDs) so LED-lit rooms bake night lighting too.
-  const nightHasLitFixtures =
-    nightLighting.lights.some((l) => l.lumens > 0) || dayBuilt.report.ledEmitters > 0;
-
-  // Architect A3: build the night light rig from the same start snapshot BEFORE long day tracing starts,
-  // so mid-bake edits to `liveScene` cannot corrupt the night pass.
-  const nightBuilt = nightHasLitFixtures
-    ? buildRenderScene(liveScene, {
-        camera: dummyCam,
-        room,
-        lighting: nightLighting,
-        bakeMode: true,
-        iesByLightId,
-      })
-    : null;
-  if (nightBuilt && !nightBuilt.ok) {
-    dayBuilt.dispose();
-    throw new Error(nightBuilt.message);
-  }
-
+  const cleanups: (() => void)[] = [releaseWebpWorker];
   let tracer: BakeTracerApi | null = null;
   const clonedGeometries: BufferGeometry[] = [];
-  const cloneNonIndexed = (mesh: Mesh): BufferGeometry => {
-    // Never mutate shared live-scene BufferGeometry in place; un-index so per-face UV1 charts never smear.
-    const geom = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-    mesh.geometry = geom;
-    clonedGeometries.push(geom);
-    return geom;
-  };
   try {
+    await assertWebpEncoder(encode);
+    ensureCurrent();
+    const iesByLightId = await resolveIesMapsForLights(dayLighting.lights, {
+      fetchIesText: deps.fetchIesText, fetchCatalogue: deps.fetchCatalogue, timeoutMs: 15_000, signal,
+    });
+    cleanups.push(() => disposeIesMaps(iesByLightId));
+    ensureCurrent();
+
+    const dummyCam = (liveScene.children.find((c) => (c as { isCamera?: boolean }).isCamera) ?? liveScene) as never;
+    const dayBuilt = buildRenderScene(liveScene, {
+      camera: dummyCam,
+      room: designed,
+      webFacts,
+      lighting: dayLighting,
+      bakeMode: true,
+      iesByLightId,
+    });
+    if (!dayBuilt.ok) throw new Error(dayBuilt.message);
+    cleanups.push(dayBuilt.dispose);
+    if (dayBuilt.report.unsupported.some((u) => u.kind === 'failed-fixture')) {
+      throw Object.assign(new Error('Fixture model could not be loaded'), { code: 'BAKE_MODEL_FAILED' });
+    }
+    if (dayBuilt.report.unsupported.some((u) => u.kind === 'loading-placeholder')) {
+      throw Object.assign(new Error('Model still loading'), { code: 'BAKE_MODEL_LOADING' });
+    }
+
+    // Include built-in LED emitters (e.g. cove/niche/panel LEDs) so LED-lit rooms bake night lighting too.
+    const nightHasLitFixtures =
+      nightLighting.lights.some((l) => l.lumens > 0) || dayBuilt.report.ledEmitters > 0;
+    const nightHasSky = nightLighting.daylight.on && nightLighting.daylight.openings.some((o) =>
+      openingEmission(nightLighting.daylight, o).nits > 0);
+    const traceNight = nightHasLitFixtures || nightHasSky;
+
+    // Architect A3: build the night light rig from the same start snapshot BEFORE long day tracing starts,
+    // so mid-bake edits to `liveScene` cannot corrupt the night pass.
+    const nightBuilt = traceNight
+      ? buildRenderScene(liveScene, {
+          camera: dummyCam,
+          room: designed,
+          webFacts,
+          lighting: nightLighting,
+          bakeMode: true,
+          iesByLightId,
+        })
+      : null;
+    if (nightBuilt && !nightBuilt.ok) throw new Error(nightBuilt.message);
+    if (nightBuilt) cleanups.push(nightBuilt.dispose);
+    const cloneNonIndexed = (mesh: Mesh): BufferGeometry => {
+      // Never mutate shared live-scene BufferGeometry in place; un-index so per-face UV1 charts never smear.
+      const geom = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      mesh.geometry = geom;
+      clonedGeometries.push(geom);
+      return geom;
+    };
     const { shellMeshes, itemMeshes } = collectBakeReceivers(dayBuilt.scene);
 
     // S7-06b/c: one chart per receiver, planned and UV-mapped by the same functions the walkthrough binder uses.
@@ -560,10 +550,10 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     const itemBound = itemsPlan ? bindCharts(itemPrepared, itemsPlan.charts) : null;
 
     onProgress('preparing', 8);
-    const shellGBuf = await rasterizeAtlasGBuffer(shellBound.rasterInputs, shellPlan.width, shellPlan.height, { signal });
+    const shellGBuf = await rasterizeAtlasGBuffer(shellBound.rasterInputs, shellPlan.width, shellPlan.height, { signal, padForDenoise: true });
     const itemsGBuf =
       itemsPlan && itemBound && itemBound.rasterInputs.length > 0
-        ? await rasterizeAtlasGBuffer(itemBound.rasterInputs, itemsPlan.width, itemsPlan.height, { signal })
+        ? await rasterizeAtlasGBuffer(itemBound.rasterInputs, itemsPlan.width, itemsPlan.height, { signal, padForDenoise: true })
         : null;
     // S7-06a: the exposure key is the room-facing shell, each texel weighted by its chart's world area per texel.
     const shellWeights = exposureWeights(shellGBuf, shellBound.placed);
@@ -575,13 +565,16 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         const fn = await loader();
         return fn(o);
       });
+    ensureCurrent();
     const opened = await openBake({ width: shellPlan.width, height: shellPlan.height });
     if (!opened.ok) throw new Error(opened.detail ?? `WebGPU bake init failed: ${opened.reason}`);
     tracer = opened.tracer;
     // S7-07b review (finding 2): GPU faults are counted so a fault raised during the probe pass drops the probe.
     let faultCount = 0;
-    tracer.onFault(() => {
+    tracer.onFault((fault) => {
       faultCount++;
+      // A failed optional probe can be dropped. A lost device or invalid atlas must never be uploaded.
+      if (!inProbe || fault.kind === 'DEVICE_LOST') atlasFault = true;
     });
 
     const recover = (hdr: Float32Array, gbuf: AtlasGBuffer) =>
@@ -600,7 +593,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       await traceAndDenoiseAtlas(
         tracer,
         samplesPerTexel,
-        shellGBuf.validTexels,
+        shellGBuf.traceTexels,
         shellGBuf.width,
         shellGBuf.height,
         signal,
@@ -621,7 +614,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       const dayItemsHdr = await traceAndDenoiseAtlas(
         tracer,
         Math.max(16, Math.round(samplesPerTexel / 2)),
-        itemsGBuf.validTexels,
+        itemsGBuf.traceTexels,
         itemsGBuf.width,
         itemsGBuf.height,
         signal,
@@ -636,23 +629,30 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     let probeOk = Boolean(probePlacement && probeBlock);
     const restoreBlock: { day?: () => void; night?: () => void } = {};
     const bakeTracer = tracer;
-    const probePass = (mode: 'day' | 'night', encodedShell: EncodedLightmap, k: number, gains: WhiteBalanceGains, progress: (f: number) => void) =>
-      runProbePass({
-        tracer: bakeTracer,
-        position: probePlacement!.position,
-        face: probeBlock!.face,
-        targetSpp: samplesPerTexel,
-        signal,
-        onFraction: progress,
-        faultCount: () => faultCount,
-        write: (faces) => {
-          const block = encodeProbeBlock(faces, probeBlock!.face, k, gains);
-          const previous = writeProbeBlock(encodedShell, block, probeBlock!.x, probeBlock!.y, probeBlock!.face);
-          restoreBlock[mode] = () => {
-            writeProbeBlock(encodedShell, previous, probeBlock!.x, probeBlock!.y, probeBlock!.face);
-          };
-        },
-      });
+    const probePass = async (mode: 'day' | 'night', encodedShell: EncodedLightmap, k: number, gains: WhiteBalanceGains, progress: (f: number) => void) => {
+      ensureCurrent();
+      inProbe = true;
+      try {
+        return await runProbePass({
+          tracer: bakeTracer,
+          position: probePlacement!.position,
+          face: probeBlock!.face,
+          targetSpp: samplesPerTexel,
+          signal,
+          onFraction: progress,
+          faultCount: () => faultCount,
+          write: (faces) => {
+            const block = encodeProbeBlock(faces, probeBlock!.face, k, gains);
+            const previous = writeProbeBlock(encodedShell, block, probeBlock!.x, probeBlock!.y, probeBlock!.face);
+            restoreBlock[mode] = () => {
+              writeProbeBlock(encodedShell, previous, probeBlock!.x, probeBlock!.y, probeBlock!.face);
+            };
+          },
+        });
+      } finally {
+        inProbe = false;
+      }
+    };
     if (probeOk) probeOk = await probePass('day', dayShellEncoded, dayExposure.k, dayGains, (f) => onProgress('baking-day', 50 + f * 2));
 
     // 2. Switch to Night lights on the SAME BVH (re-using buildRenderScene's night lights)
@@ -663,7 +663,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
     let nightGains: WhiteBalanceGains = NEUTRAL_WHITE_BALANCE;
     let nightLogLuminance = 0;
 
-    if (!nightHasLitFixtures || !nightBuilt || !nightBuilt.ok) {
+    if (!traceNight || !nightBuilt || !nightBuilt.ok) {
       // Valid black night lightmap (no NaN) when all lamps are switched off
       nightShellEncoded = encodeLightmap(black(shellGBuf), 1);
       if (itemsGBuf) nightItemsEncoded = encodeLightmap(black(itemsGBuf), 1);
@@ -692,7 +692,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         await traceAndDenoiseAtlas(
           tracer,
           samplesPerTexel,
-          shellGBuf.validTexels,
+          shellGBuf.traceTexels,
           shellGBuf.width,
           shellGBuf.height,
           signal,
@@ -700,7 +700,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         ),
         shellGBuf,
       );
-      nightExposure = computeBakeExposure(nightShellRec, 'night', shellWeights);
+      nightExposure = computeBakeExposure(nightShellRec, 'night', shellWeights, !nightHasLitFixtures);
       // LED-only nights report a neutral white point, as in Render (S7-07a §9 item 12).
       nightGains = whiteBalanceGains(nightBuilt.report.illuminantRgb, 0);
       nightShellEncoded = encodeLightmap(nightShellRec, nightExposure.k, nightGains);
@@ -711,7 +711,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         const nightItemsHdr = await traceAndDenoiseAtlas(
           tracer,
           Math.max(16, Math.round(samplesPerTexel / 2)),
-          itemsGBuf.validTexels,
+          itemsGBuf.traceTexels,
           itemsGBuf.width,
           itemsGBuf.height,
           signal,
@@ -720,7 +720,7 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
         nightItemsEncoded = encodeLightmap(recover(nightItemsHdr, itemsGBuf), nightExposure.k, nightGains);
       }
 
-      // S7-07b: the night probe, last in the night (nothing traces after it). A night with no lit fixture has no pass:
+      // S7-07b: the night probe, last in the night (nothing traces after it). A night without any light has no pass:
       // the live view reuses the day cube at intensity 0 and never reads the night block.
       if (probeOk) probeOk = await probePass('night', nightShellEncoded, nightExposure.k, nightGains, (f) => onProgress('baking-night', 88 + f * 2));
     }
@@ -744,14 +744,14 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       shellForUpload(nightShellEncoded, restoreBlock.night ?? null),
       dayItemsEncoded ? encodeForUpload(dayItemsEncoded) : Promise.resolve(null),
       nightItemsEncoded ? encodeForUpload(nightItemsEncoded) : Promise.resolve(null),
-      startSignaturePromise,
+      startSignature,
     ]);
 
     // S7-07b: the probe block is read back byte-exact, so a shell holding it must be lossless WebP (`VP8L`); an encoder that
     // ignored quality 1, or a lossy re-encode, drops the probe, never the bake.
-    // The night block exists only when the night was traced (lit fixtures); a dark night's shell is never read for it.
+    // The night block exists only when the night was traced (fixtures or moonlight); a dark night's shell is never read for it.
     if (probeOk && !(await isLosslessWebpBlob(dayShellBlob))) probeOk = false;
-    if (probeOk && nightHasLitFixtures && !(await isLosslessWebpBlob(nightShellBlob))) probeOk = false;
+    if (probeOk && traceNight && !(await isLosslessWebpBlob(nightShellBlob))) probeOk = false;
     const probeRecord: BakeProbeRecord | null =
       probeOk && probePlacement && probeBlock
         ? {
@@ -780,13 +780,17 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       samplesPerTexel,
       durationMs: Math.round(performance.now() - t0),
       nightHasLitFixtures,
+      ...(nightHasSky ? { nightHasSky } : {}),
+      ...(dayBuilt.report.iesFallbacks ? { iesFallbacks: dayBuilt.report.iesFallbacks } : {}),
+      ...(dayBuilt.report.estimatedBulbLayouts ? { estimatedBulbLayouts: dayBuilt.report.estimatedBulbLayouts } : {}),
       ...(probeRecord ? { probe: probeRecord } : {}),
     };
 
+    ensureCurrent();
     const upload = deps.upload ?? uploadDesignBake;
     const bake = await upload({
       designId,
-      designVersion,
+      designVersion: options.currentVersion?.() ?? designVersion,
       sceneSignature,
       resolution: shellPlan.width,
       itemResolution: itemsPlan && itemsGBuf && dayItemsBlob ? itemsPlan.width : 0,
@@ -797,10 +801,11 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       nightItems: nightItemsBlob,
     });
 
+    ensureCurrent();
     onProgress('done', 100);
     return {
       bake,
-      nightDarkNotice: !nightHasLitFixtures,
+      nightDarkNotice: !traceNight,
       blobs: {
         dayShell: dayShellBlob,
         nightShell: nightShellBlob,
@@ -809,12 +814,11 @@ export async function runClientBake(options: RunBakeOptions): Promise<{
       },
     };
   } finally {
-    await tracer?.dispose();
-    if (nightBuilt?.ok) nightBuilt.dispose();
-    dayBuilt.dispose();
-    for (const g of clonedGeometries) g.dispose();
-    for (const ies of iesByLightId.values()) ies.texture.dispose();
-    // S7-06f: the WASM encoder's heap never shrinks; free it once the bake is done, failed or cancelled.
-    releaseWebpWorker();
+    try {
+      await tracer?.dispose();
+    } finally {
+      for (const g of clonedGeometries) g.dispose();
+      for (const cleanup of cleanups.reverse()) cleanup();
+    }
   }
 }

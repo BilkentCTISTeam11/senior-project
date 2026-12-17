@@ -5,11 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlacedItem } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product, sceneOf, state } from '../recessTestKit';
-import { lampGlowShownNow } from '../three/lampGlowGate';
+import { bakeForView, lampGlowShownNow } from '../three/lampGlowGate';
 import { bakeSignatureOfPayload, computeSceneBakeSignature, type DesignBakeRecord } from './bake.api';
 import type * as BakeApi from './bake.api';
 import { useBakeStore } from './bake.store';
 import { useBakeInvalidation } from './useBakeInvalidation';
+import { bakeLightingSnapshot } from '../render/lightingInputs';
+
+const resolvedSignature = (scene: NonNullable<ReturnType<typeof state>['scene']>) =>
+  computeSceneBakeSignature(state().room!, scene, bakeLightingSnapshot(state().room!, scene, state().products).lightingFacts);
 
 /**
  * S7-07d review should-fix 2: the bake signature is async (SHA-256), so a lamp switched on in a baked room would glow for the 1-3 frames
@@ -70,7 +74,7 @@ const at = (x: number) => ({ ...state().scene!, items: [{ ...item, position: { x
 beforeEach(async () => {
   useBakeStore.getState().reset();
   loadScene(sceneOf([item]), [lamp]);
-  const signature = await computeSceneBakeSignature(state().room!, state().scene!);
+  const signature = await resolvedSignature(state().scene!);
   useBakeStore.getState().hydrate([bakeRecord('b1', signature)], { maxResolution: 2048, maxPerDesign: 3 });
   host = document.createElement('div');
   root = createRoot(host);
@@ -85,6 +89,66 @@ afterEach(async () => {
 });
 
 describe('S7-07d: the lamp-glow gate and the async bake signature', () => {
+  it('detaches saved lightmaps throughout a proposal and reuses them only after the proposal is dismissed', async () => {
+    useEditorStore.setState({ aiPreview: at(2.1) });
+    expect(bakeForView(useBakeStore.getState())).toBeNull();
+    useEditorStore.setState({ products: { ...state().products } });
+    await settle();
+    expect(bakeForView(useBakeStore.getState())).toBeNull();
+    useEditorStore.setState({ aiPreview: null });
+    await settle();
+    expect(bakeForView(useBakeStore.getState())?.id).toBe('b1');
+    useEditorStore.setState({ aiPreview: at(2.1) });
+    useEditorStore.setState({ scene: state().aiPreview, aiPreview: null });
+    await settle();
+    expect(bakeForView(useBakeStore.getState())).toBeNull();
+  });
+
+  it('tracks an unavailable or replaced GLB and ignores expiring download tokens', async () => {
+    const before = useBakeStore.getState().currentSignature;
+    const change = async (p: typeof lamp) => {
+      useEditorStore.setState({ products: { floor: p } });
+      await settle();
+      return useBakeStore.getState().currentSignature;
+    };
+    expect(await change({ ...lamp, assetVersions: [{ version: 1, glbUrl: 'https://test.invalid/low.glb?token=new' }] })).toBe(before);
+    expect(await change({ ...lamp, asset: null, assetVersions: [], currentValidatedAsset: null })).not.toBe(before);
+    expect(await change({ ...lamp, asset: { ...lamp.asset!, id: 'replacement' } })).not.toBe(before);
+    expect(await change(lamp)).toBe(before);
+  });
+
+  it('signs night glazing when saved daylight is disabled', () => {
+    const doc = state().scene!;
+    const room = { ...state().room!, openings: [{ id: 'win', wallIndex: 0, type: 'WINDOW' as const,
+      width: 1.2, height: 1.2, offset: 0.6, sillHeight: 0.9, swing: 'NONE' as const }] };
+    const unlit = { ...doc, lighting: { ...doc.lighting, exterior: { mode: 'SUN' as const, intensity: 0, elevation: 35, azimuth: 20 } } };
+    const snapshot = bakeLightingSnapshot(room, unlit, state().products);
+    expect(snapshot.day.daylight.openings).toHaveLength(0);
+    expect(snapshot.lightingFacts.openings).toHaveLength(1);
+    expect(snapshot.lightingFacts.openings).toEqual(snapshot.at('night').daylight.openings);
+  });
+
+  it('invalidates external catalogue photometry, while a local time change or a save leaves the bake intact', async () => {
+    useBakeStore.getState().setViewMode('night');
+    useEditorStore.setState({ version: state().version + 1 });
+    await settle();
+    expect(useBakeStore.getState().activeBake?.id).toBe('b1');
+    const setLumens = (lumens: number) => useEditorStore.setState({ products: {
+      ...state().products, floor: { ...lamp, lightSpec: { lightType: null, cct: 2700, lumens, profileId: null, customIes: null } },
+    } });
+    setLumens(1370);
+    expect(useBakeStore.getState().signaturePending).toBe(true);
+    await settle();
+    expect(useBakeStore.getState().activeBake).toBeNull();
+    const first = useBakeStore.getState().currentSignature;
+    setLumens(690);
+    await settle();
+    expect(useBakeStore.getState().currentSignature).not.toBe(first);
+    useEditorStore.setState({ products: { ...state().products, floor: lamp } });
+    await settle();
+    expect(useBakeStore.getState().activeBake?.id).toBe('b1');
+  });
+
   it('a lamp switch in a baked room closes the gate synchronously; it stays closed through the stale resolution until the lightmap goes', async () => {
     expect(useBakeStore.getState().activeBake?.id).toBe('b1');
     expect(lampGlowShownNow()).toBe(true);
@@ -176,10 +240,12 @@ describe('S7-07d: the lamp-glow gate and the async bake signature', () => {
     expect(lampGlowShownNow()).toBe(true);
   });
 
-  it('a drag without an applied lightmap never holds', async () => {
+  it('a drag prevents an in-flight texture download from binding the pre-drag bake', async () => {
     useBakeStore.getState().setLightmapApplied(false);
+    expect(bakeForView(useBakeStore.getState())?.id).toBe('b1');
     useEditorStore.setState({ dragging: true, scene: at(3) });
-    expect(useBakeStore.getState().signaturePending).toBe(false);
+    expect(useBakeStore.getState().signaturePending).toBe(true);
+    expect(bakeForView(useBakeStore.getState())).toBeNull();
     useEditorStore.setState({ dragging: false });
     await waitDebounce();
     await settle();
@@ -187,7 +253,7 @@ describe('S7-07d: the lamp-glow gate and the async bake signature', () => {
 
   it('race 1: a second resolution before the layer cleanup keeps the gate closed (stale, then another bake)', async () => {
     const lampOff = { ...state().scene!, lighting: { ...state().scene!.lighting, fixtures: [{ itemId: 'l1', on: false, intensity: 1 }] } };
-    const b2 = bakeRecord('b2', await computeSceneBakeSignature(state().room!, lampOff));
+    const b2 = bakeRecord('b2', await resolvedSignature(lampOff));
     useBakeStore.getState().hydrate([...useBakeStore.getState().bakes, b2], { maxResolution: 2048, maxPerDesign: 3 });
     expect(useBakeStore.getState().activeBake?.id).toBe('b1');
     // Stale first (the lamp moved), with no layer cleanup in between ...
@@ -228,7 +294,7 @@ describe('S7-07d: the lamp-glow gate and the async bake signature', () => {
     expect(lampGlowShownNow()).toBe(false);
   });
 
-  it('a hash error through the hook releases the hold (the bake state stays as it was)', async () => {
+  it('a hash failure releases the hold without reactivating the old lightmap', async () => {
     vi.mocked(bakeSignatureOfPayload).mockRejectedValueOnce(new Error('crypto.subtle unavailable'));
     state().setFixtureLight('l1', { on: false });
     expect(useBakeStore.getState().signaturePending).toBe(true);
@@ -236,8 +302,9 @@ describe('S7-07d: the lamp-glow gate and the async bake signature', () => {
     await settle();
     expect(bakeSignatureOfPayload).toHaveBeenCalled();
     expect(useBakeStore.getState().signaturePending).toBe(false);
-    expect(useBakeStore.getState().activeBake?.id).toBe('b1');
-    expect(lampGlowShownNow()).toBe(true);
+    expect(useBakeStore.getState().currentSignature).toBeNull();
+    expect(useBakeStore.getState().activeBake).toBeNull();
+    expect(lampGlowShownNow()).toBe(false);
   });
 
   it('unmounting the hook releases a pending hold', async () => {

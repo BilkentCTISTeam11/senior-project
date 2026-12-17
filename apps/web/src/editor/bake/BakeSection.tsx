@@ -20,6 +20,9 @@ export function BakeSection() {
 
   const phase = useBakeStore((s) => s.phase);
   const error = useBakeStore((s) => s.error);
+  const manifest = useBakeStore((s) => s.activeBake?.manifest);
+  const iesFallbacks = manifest?.version === 2 ? manifest.iesFallbacks ?? 0 : 0;
+  const rings = manifest?.version === 2 ? manifest.estimatedBulbLayouts ?? 0 : 0;
   const nightDarkNotice = useBakeStore((s) => s.nightDarkNotice);
   const latestBake = useBakeStore((s) => s.latestBake);
   const activeBake = useBakeStore((s) => s.activeBake);
@@ -108,6 +111,18 @@ export function BakeSection() {
                 : t('editor.bake.button')}
           </Button>
         </div>
+      )}
+
+      {rings > 0 && (
+        <p data-testid="bake-ring-note" className="mt-2 text-xs text-amber-700">
+          {t('editor.lightRingCount', { count: rings })}
+        </p>
+      )}
+
+      {iesFallbacks > 0 && (
+        <p data-testid="bake-ies-note" className="mt-2 text-xs text-amber-700">
+          {t('editor.bake.iesFallback', { count: iesFallbacks })}
+        </p>
       )}
 
       {nightDarkNotice && phase === 'done' && (

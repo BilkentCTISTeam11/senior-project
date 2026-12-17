@@ -49,6 +49,7 @@ interface ProbeMaterialState {
 }
 
 interface SavedMaterialState {
+  kind: 'shell' | 'item';
   mat: MeshStandardMaterial;
   prevLightMap: Texture | null;
   prevIntensity: number;
@@ -196,11 +197,51 @@ export function createBakeBinding(
     return { tex, intensity: kind === 'shell' ? exposure.shellExposure : exposure.itemsExposure };
   };
 
-  const bindLightmapMaterials = (mats: readonly MeshStandardMaterial[], tex: Texture, intensity: number) => {
+  // A common paint may be used by both the ceiling and a piece of furniture. They have distinct
+  // atlases. Assign a second material only at that boundary and keep sharing within each atlas.
+  const alternatives = new Map<MeshStandardMaterial, MeshStandardMaterial>();
+  const originals = new Map<Material, MeshStandardMaterial>();
+  const changed = new Map<Mesh, { original: Mesh['material']; replacement: Mesh['material'] }>();
+  function materialsFor(mesh: Mesh, kind: BoundMeshRecord['kind']): MeshStandardMaterial[] {
+    const current = mesh.material;
+    let split = false;
+    const select = (m: Material): Material => {
+      if (!isStandardLike(m)) return m;
+      const saved = savedMaterials.get(m);
+      if (!saved || saved.kind === kind) return m;
+      split = true;
+      const original = originals.get(m);
+      if (original) return original;
+      const existing = alternatives.get(m);
+      if (existing) return existing;
+      const copy = m.clone();
+      copy.onBeforeCompile = m.onBeforeCompile;
+      copy.customProgramCacheKey = m.customProgramCacheKey;
+      copy.lightMap = saved.prevLightMap;
+      copy.lightMapIntensity = saved.prevIntensity;
+      // An asynchronously mounted model may share an already probe-bound paint.
+      const state = probeStates.get(m);
+      if (state) {
+        copy.envMap = state.editorEnv && options.gl ? editorEnvironment(options.gl) : null;
+        copy.envMapIntensity = state.prevIntensity;
+      }
+      alternatives.set(m, copy);
+      originals.set(copy, m);
+      return copy;
+    };
+    const replacement = Array.isArray(current) ? current.map(select) : select(current);
+    if (split) {
+      changed.set(mesh, { original: current, replacement });
+      mesh.material = replacement;
+    }
+    return materialsOfMesh(mesh).filter(isStandardLike);
+  }
+
+  const bindLightmapMaterials = (mats: readonly MeshStandardMaterial[], tex: Texture, intensity: number, kind: BoundMeshRecord['kind']) => {
     for (const mat of mats) {
       if (!savedMaterials.has(mat)) {
         savedMaterials.set(mat, {
-          mat,
+          kind, mat,
           prevLightMap: mat.lightMap,
           prevIntensity: mat.lightMapIntensity,
         });
@@ -222,10 +263,10 @@ export function createBakeBinding(
       bound.delete(mesh);
       return;
     }
-    const current = materialsOfMesh(mesh).filter(isStandardLike);
+    const current = materialsFor(mesh, record.kind);
     if (current.length === record.materials.length && current.every((m, i) => m === record.materials[i])) return;
     const { tex, intensity } = texAndIntensityFor(record.kind, currentMode);
-    if (tex) bindLightmapMaterials(current, tex, intensity);
+    if (tex) bindLightmapMaterials(current, tex, intensity, record.kind);
     record.materials = current;
   };
 
@@ -253,9 +294,7 @@ export function createBakeBinding(
     const { tex, intensity } = texAndIntensityFor(kind, currentMode);
     if (!tex) return false;
 
-    const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const stdMats = rawMats.filter(isStandardLike);
-    if (stdMats.length === 0) return false;
+    if (!materialsOfMesh(mesh).some(isStandardLike)) return false;
 
     const originalGeometry = mesh.geometry;
     const clonedGeometry = originalGeometry.index ? originalGeometry.toNonIndexed() : originalGeometry.clone();
@@ -281,7 +320,8 @@ export function createBakeBinding(
     clonedGeometry.setAttribute('uv1', new BufferAttribute(uv1, 2));
     mesh.geometry = clonedGeometry;
 
-    bindLightmapMaterials(stdMats, tex, intensity);
+    const stdMats = materialsFor(mesh, kind);
+    bindLightmapMaterials(stdMats, tex, intensity, kind);
 
     bound.set(mesh, {
       kind,
@@ -360,6 +400,20 @@ export function createBakeBinding(
         mat.needsUpdate = true;
       }
       savedMaterials.clear();
+      for (const [mesh, { original, replacement }] of changed) {
+        // Preserve later edits, including a single slot replaced since binding.
+        const current = mesh.material;
+        if (Array.isArray(current)) {
+          const restored = current.map((m) => originals.get(m) ?? m);
+          if (current === replacement && Array.isArray(original) && restored.length === original.length &&
+              restored.every((m, i) => m === original[i])) mesh.material = original;
+          else if (restored.some((m, i) => m !== current[i])) mesh.material = restored;
+        } else mesh.material = originals.get(current) ?? current;
+      }
+      changed.clear();
+      for (const copy of alternatives.values()) copy.dispose();
+      alternatives.clear();
+      originals.clear();
       for (const [mesh, record] of bound.entries()) {
         if (mesh.geometry === record.clonedGeometry) {
           mesh.geometry = record.originalGeometry;

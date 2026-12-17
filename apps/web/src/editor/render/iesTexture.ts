@@ -34,6 +34,7 @@ interface RawIesGrid {
 }
 
 function parseRawIes(text: string): RawIesGrid {
+  if (text.length > 4_194_304) throw new Error('IES file too large');
   const lines = text.split(/\r\n|\r|\n/);
   const tiltIdx = lines.findIndex((l) => l.trim().toUpperCase().startsWith('TILT='));
   if (tiltIdx < 0) throw new Error('IES missing TILT=');
@@ -46,26 +47,42 @@ function parseRawIes(text: string): RawIesGrid {
     for (const part of trimmed.split(/[\s,]+/)) {
       if (!part) continue;
       const num = Number(part);
-      if (Number.isFinite(num)) tokens.push(num);
+      if (!Number.isFinite(num)) throw new Error('IES contains non-numeric data');
+      tokens.push(num);
     }
   }
 
   let cursor = 0;
-  const take = () => tokens[cursor++] ?? 0;
+  const take = () => {
+    if (cursor >= tokens.length) throw new Error('Truncated IES data');
+    return tokens[cursor++]!;
+  };
+  if (tiltVal !== 'INCLUDE' && tiltVal !== 'NONE') throw new Error('External tilt data unavailable');
 
   if (tiltVal === 'INCLUDE') {
-    take(); // lamp-to-luminaire geometry
-    const nPairs = Math.max(0, Math.round(take()));
-    cursor += nPairs * 2;
+    if (![1, 2, 3].includes(take())) throw new Error('Invalid IES tilt geometry');
+    const nPairs = take();
+    if (!Number.isInteger(nPairs) || nPairs < 1 || nPairs > 4096) throw new Error('Invalid IES tilt count');
+    // Flux is supplied by the fixture. A scalar lamp tilt multiplier cancels in the normalized distribution.
+    let previous = -1;
+    for (let i = 0; i < nPairs; i++) {
+      const angle = take();
+      if (angle < 0 || angle > 180 || angle <= previous) throw new Error('Invalid IES tilt angles');
+      previous = angle;
+    }
+    for (let i = 0; i < nPairs; i++) if (take() < 0) throw new Error('Invalid IES tilt multiplier');
   }
 
   // 10-number LM-63 header
   take(); // nLamps
   take(); // lumensPerLamp
   const multiplier = take();
-  const nVertical = Math.round(take());
-  const nHorizontal = Math.round(take());
-  take(); // photometricType
+  const nVertical = take();
+  const nHorizontal = take();
+  if (!Number.isInteger(nVertical) || !Number.isInteger(nHorizontal) ||
+      nVertical < 2 || nVertical > 1441 || nHorizontal < 1 || nHorizontal > 1441 ||
+      nVertical * nHorizontal > 300_000 || !(multiplier > 0)) throw new Error('Invalid IES dimensions');
+  if (take() !== 1) throw new Error('Only type-C photometry is supported');
   take(); // unitsType
   take(); // width
   take(); // length
@@ -83,11 +100,21 @@ function parseRawIes(text: string): RawIesGrid {
   const horizontalAngles: number[] = [];
   for (let h = 0; h < nHorizontal; h++) horizontalAngles.push(take());
 
+  for (const [angles, max] of [[verticalAngles, 180], [horizontalAngles, 360]] as const) {
+    if (angles.some((v, i) => v < 0 || v > max || (i > 0 && v <= angles[i - 1]!))) throw new Error('Invalid IES angles');
+  }
+  const firstH = horizontalAngles[0]!;
+  const lastH = horizontalAngles[nHorizontal - 1]!;
+  if (!(firstH === 0 && [0, 90, 180, 360].includes(lastH)) && !(firstH === 90 && lastH === 270)) {
+    throw new Error('Unsupported IES horizontal coverage');
+  }
   const candelas: number[][] = [];
   for (let h = 0; h < nHorizontal; h++) {
     const row: number[] = [];
     for (let v = 0; v < nVertical; v++) {
-      row.push(Math.max(0, take() * scale));
+      const value = take() * scale;
+      if (value < 0 || !Number.isFinite(Math.fround(value))) throw new Error('Invalid IES intensity');
+      row.push(value);
     }
     candelas.push(row);
   }
@@ -117,6 +144,9 @@ function foldAzimuth(phiDeg: number, hAngles: readonly number[]): number {
   const maxH = hAngles[hAngles.length - 1] ?? 0;
   const wrapped = ((phiDeg % 360) + 360) % 360;
   if (maxH <= 0) return 0;
+  if (hAngles[0] === 90 && maxH === 270) {
+    return wrapped < 90 ? 180 - wrapped : wrapped > 270 ? 540 - wrapped : wrapped;
+  }
   if (maxH <= 90) {
     // Quadrant symmetry
     const q = wrapped % 180;
@@ -130,6 +160,8 @@ function foldAzimuth(phiDeg: number, hAngles: readonly number[]): number {
 }
 
 function sampleRawCandela(grid: RawIesGrid, thetaDeg: number, phiDeg: number): number {
+  // A file covering one hemisphere emits zero in the other, even with nonzero intensity at 90°.
+  if (thetaDeg < grid.verticalAngles[0]! || thetaDeg > grid.verticalAngles[grid.verticalAngles.length - 1]!) return 0;
   const hCount = grid.horizontalAngles.length;
   if (hCount <= 1) {
     return interp1D(grid.verticalAngles, grid.candelas[0] ?? [], thetaDeg);
@@ -182,7 +214,8 @@ export function parseIesToTexture(text: string, yawOffsetDeg = 0): ParsedIesProf
     }
   }
 
-  const invPeak = peakCandela > 1e-9 ? 1 / peakCandela : 0;
+  if (!(peakCandela > 1e-9) || !(iesLumens > 1e-6) || !Number.isFinite(iesLumens)) throw new Error('Empty IES distribution');
+  const invPeak = 1 / peakCandela;
   for (let i = 0; i < raw.length; i++) {
     raw[i] = raw[i]! * invPeak;
   }

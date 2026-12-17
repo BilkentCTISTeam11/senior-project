@@ -29,7 +29,7 @@ export interface RasterizeMeshInput {
 export interface AtlasGBuffer {
   width: number;
   height: number;
-  /** RGBA32F: `(worldX, worldY, worldZ, valid)` where `valid = 1` for covered texels, `0` for empty. */
+  /** RGBA32F: `(worldX, worldY, worldZ, valid)` where `valid = 1` for covered texels, `0.75` for denoise padding and `0` for empty. */
   posData: Float32Array;
   /** RGBA32F: `(worldNx, worldNy, worldNz, 1)` for `BakeAtlasCamera`. */
   normData: Float32Array;
@@ -38,6 +38,8 @@ export interface AtlasGBuffer {
   /** RGBA32F in `[0, 1]`: `(albedoR, albedoG, albedoB, 1)` for `OIDNDenoiser.denoise()` and irradiance recovery. */
   albedoData: Float32Array;
   validTexels: number;
+  /** Number of sampled texels, including temporary padding. */
+  traceTexels: number;
 }
 
 const abortErr = (): Error => Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -54,7 +56,7 @@ export async function rasterizeAtlasGBuffer(
   meshes: readonly RasterizeMeshInput[],
   width: number,
   height: number,
-  options?: { signal?: AbortSignal; yieldEveryTris?: number },
+  options?: { signal?: AbortSignal; yieldEveryTris?: number; padForDenoise?: boolean },
 ): Promise<AtlasGBuffer> {
   const count = width * height;
   const posData = new Float32Array(count * 4);
@@ -170,7 +172,47 @@ export async function rasterizeAtlasGBuffer(
     }
   }
 
-  return { width, height, posData, normData, oidnNormalData, albedoData, validTexels };
+  const result = { width, height, posData, normData, oidnNormalData, albedoData, validTexels, traceTexels: validTexels };
+  if (options?.padForDenoise && validTexels && validTexels < count) await padDenoiseGuides(result, options.signal);
+  return result;
+}
+
+// The camera traces samples with w >= 0.5. Only w = 1 belongs to a real chart.
+// A small, exact binary fraction lets us use the same allocation even on 2048² atlases.
+const GUIDE_PADDING = 0.75;
+const offsets: { x: number; y: number; d2: number }[] = [];
+for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+  if (x || y) offsets.push({ x, y, d2: x * x + y * y });
+}
+offsets.sort((a, b) => a.d2 - b.d2);
+
+/**
+ * Black gaps between small UV islands become coloured seams when denoised as a single image.
+ * Extend the closest real surface by two pixels BEFORE tracing. Copy all four guides from the
+ * same texel, never extend a previous copy and never include a copy in exposure or final dilation.
+ */
+async function padDenoiseGuides(gbuf: AtlasGBuffer, signal?: AbortSignal): Promise<void> {
+  const { width, height, posData } = gbuf;
+  const channels = [posData, gbuf.normData, gbuf.oidnNormalData, gbuf.albedoData];
+  for (let y = 0; y < height; y++) {
+    if (y && y % 64 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (signal?.aborted) throw abortErr();
+    for (let x = 0; x < width; x++) {
+      const dest = (y * width + x) * 4;
+      if (posData[dest + 3]) continue;
+      for (const delta of offsets) {
+        const nx = x + delta.x;
+        const ny = y + delta.y;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+        const src = (ny * width + nx) * 4;
+        if (posData[src + 3] !== 1) continue;
+        for (const channel of channels) channel.copyWithin(dest, src, src + 4);
+        posData[dest + 3] = GUIDE_PADDING;
+        gbuf.traceTexels++;
+        break;
+      }
+    }
+  }
 }
 
 function linearToSrgbByte(v: number): number {
@@ -185,12 +227,14 @@ function linearToSrgbByte(v: number): number {
  * ≈ 194/255 under NeutralToneMapping). The tracer recovers lux, so the lightmap stores `k · E_lux` (display irradiance).
  */
 /** Displayed key (log-average room-facing shell irradiance), by day and (S7-07c layout C) at night. The display rig stays at
- * 0.08× base / 0.15× key while a lightmap is bound (≈ 0.2 more), so 2.0 + residual ≈ the rig's 2.2 wall budget. */
+ * 0.08× base with no directional key while a lightmap is bound. */
 export const BAKE_DISPLAY_TARGET = 2.0;
-/** `lightMapIntensity` of a v2 bake: the stored 8-bit sRGB value 1.0 means display irradiance `LIGHTMAP_HEADROOM`. */
-export const LIGHTMAP_HEADROOM = 8;
-/** Display irradiance above which the highlight shoulder compresses towards `LIGHTMAP_HEADROOM` (2 × the key). */
-export const HIGHLIGHT_KNEE = 4;
+/** A local desk light can exceed the log-average shell by more than an order of magnitude.
+ * Leave five stops above the key for this contrast before camera tone mapping. The v2 binder
+ * reads the recorded headroom per bake, including the original value of 8 on older lightmaps. */
+export const LIGHTMAP_HEADROOM = 64;
+/** Begin the shared RGB shoulder at 12 times the key, preserving hue through highlights. */
+export const HIGHLIGHT_KNEE = 24;
 export const BAKE_K_MIN = 1e-4;
 export const BAKE_K_MAX = 50;
 /** Same guards as the render path (`render/exposure.ts`): log delta and the black level of a scene with no light. */
@@ -229,7 +273,7 @@ export function recoverIrradiance(
 
   for (let i = 0; i < count; i++) {
     const idx = i * 4;
-    if (posRgba[idx + 3]! < 0.5) continue;
+    if (posRgba[idx + 3] !== 1) continue;
     valid[i] = 1;
     irr[i * 3] = (Math.PI * finite(denoisedRadianceRgba[idx])) / Math.max(ALBEDO_RECOVERY_FLOOR, albedoRgba[idx]!);
     irr[i * 3 + 1] = (Math.PI * finite(denoisedRadianceRgba[idx + 1])) / Math.max(ALBEDO_RECOVERY_FLOOR, albedoRgba[idx + 1]!);
@@ -347,6 +391,7 @@ export function computeBakeExposure(
   recovered: Pick<RecoveredIrradiance, 'irr' | 'valid'>,
   mode: BakeTimeOfDayMode,
   weight?: Float32Array,
+  skyOnly = false,
 ): BakeExposure {
   let sum = 0;
   let wsum = 0;
@@ -356,7 +401,7 @@ export function computeBakeExposure(
   });
   const key = wsum > 0 ? Math.max(0, Math.exp(sum / wsum) - BAKE_LOG_DELTA) : 0;
   if (!(key > BAKE_BLACK_LEVEL)) return { k: 1, keyIrradiance: 0, adaptation: 0 };
-  const adaptation = mode === 'day' ? 1 : nightShare(key);
+  const adaptation = mode === 'day' ? 1 : nightShare(key, skyOnly);
   if (adaptation === null) return { k: 1, keyIrradiance: 0, adaptation: 0 };
   const k = Math.min(BAKE_K_MAX, Math.max(BAKE_K_MIN, BAKE_DISPLAY_TARGET / key));
   return { k, keyIrradiance: key, adaptation };
@@ -390,7 +435,7 @@ export function displayExposed(
 
 /**
  * The display irradiance a texel stores, before the 8-bit sRGB encode (S7-07a §9 item 12): `x = gains ⊙ (k · E)`, then the
- * highlight shoulder on luminance (colour kept), then each channel clamped to `LIGHTMAP_HEADROOM`. Writes into `out`.
+ * highlight shoulder on the brightest channel. One scale keeps the RGB ratios of bright warm patches.
  */
 export function storedDisplayIrradiance(
   r: number,
@@ -404,9 +449,9 @@ export function storedDisplayIrradiance(
   let x = out[0];
   let y = out[1];
   let z = out[2];
-  const lum = luminance(x, y, z);
-  if (lum > HIGHLIGHT_KNEE && Number.isFinite(lum)) {
-    const f = highlightShoulder(lum) / lum;
+  const peak = Math.max(x, y, z);
+  if (peak > HIGHLIGHT_KNEE && Number.isFinite(peak)) {
+    const f = highlightShoulder(peak) / peak;
     x *= f;
     y *= f;
     z *= f;
@@ -463,7 +508,7 @@ export interface EncodedLightmap {
 }
 
 /**
- * S7-06a: encodes recovered irradiance as display irradiance `x = k · E`, compressed above the knee on luminance (colour
+ * S7-06a: encodes recovered irradiance as display irradiance `x = k · E`, compressed above the knee on the peak channel (colour
  * kept), stored as `linearToSrgb(T / H)`. The binder sets `lightMapIntensity = H`. S7-07a: white-balance `gains` are applied
  * to `k · E` before the shoulder (`storedDisplayIrradiance`); omitted = no balance.
  */

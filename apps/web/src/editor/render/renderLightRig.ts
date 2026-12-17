@@ -21,6 +21,7 @@ import {
   openingEmission,
   openingSkyEmission,
   renderEmission,
+  softSpotCandela,
   type RenderDaylight,
   type RenderDaylightOpening,
   type RenderLight,
@@ -29,6 +30,7 @@ import {
   type RenderVec3,
 } from '@keyif/scene-engine';
 import { iesSpotIntensityCandela, type ParsedIesProfile } from './iesTexture';
+import { emitterCells, nativePanel } from './emitterCells';
 import { GLASS_SUN_TRANSMISSION } from './renderSun';
 
 /**
@@ -96,10 +98,21 @@ export function fixtureLight(source: RenderLight, ies?: ParsedIesProfile): Objec
       return parts;
     });
   }
+  if (ies && nativePanel(source)) {
+    // The seeded Lambert panel is exactly the distribution of a native rectangle. Keep its actual footprint.
+    return singleLight(source);
+  }
+  if (ies && (source.kind === 'AREA_RECT' || source.kind === 'LINE' || source.kind === 'STRIP')) {
+    // The WebGPU IES sampler supports a finite disk. Cover elongated emitters with a row of cells
+    // along their real long axis. Each has the same distribution and receives just its share of flux.
+    const cells = emitterCells(source);
+    return cells.flatMap(({ position, radius }) =>
+      singleLight({ ...source, position, lumens: source.lumens / cells.length }, ies, radius));
+  }
   return singleLight(source, ies);
 }
 
-function singleLight(source: RenderLight, ies?: ParsedIesProfile): Object3D[] {
+function singleLight(source: RenderLight, ies?: ParsedIesProfile, radius?: number): Object3D[] {
   // LV-8i: the engine always gives a spot its beam (default 100 degrees); the web default is explicit so a hand-built light cannot fall to the
   // photometry module's own 180 degree fallback.
   const light: RenderLight = source.kind === 'SPOT' && source.beamDeg === undefined ? { ...source, beamDeg: DEFAULT_RENDER_BEAM_DEG } : source;
@@ -109,9 +122,10 @@ function singleLight(source: RenderLight, ies?: ParsedIesProfile): Object3D[] {
     // S7-03 (B-2): IES SpotLight covers full 0..180° tilt in three-gpu-pathtracer LightsInfoNode.js.
     const candela = iesSpotIntensityCandela(ies, light.lumens);
     const l = new SpotLight(linear(e.colour), candela, 0, MAX_SPOT_HALF_ANGLE, 0, 2);
-    (l as SpotLight & { iesMap?: DataTexture }).iesMap = ies.texture;
+    const extent = radius ?? (light.kind === 'POINT' ? 0.025 : light.size.width / 2);
+    Object.assign(l, { iesMap: ies.texture, radius: Math.max(0, extent) });
     l.position.copy(vec(light.position));
-    l.target.position.copy(vec(light.position)).add(vec(light.direction));
+    l.target.position.copy(vec(light.position)).add(vec(light.iesDirection ?? light.direction));
     out.push(l, l.target);
   } else if ('candela' in e && e.kind === 'POINT') {
     const l = new PointLight(linear(e.colour), e.candela, 0, 2);
@@ -119,7 +133,9 @@ function singleLight(source: RenderLight, ies?: ParsedIesProfile): Object3D[] {
     out.push(l);
   } else if ('candela' in e) {
     const half = Math.min(MAX_SPOT_HALF_ANGLE, ((light.beamDeg ?? DEFAULT_RENDER_BEAM_DEG) / 2) * (Math.PI / 180));
-    const l = new SpotLight(linear(e.colour), e.candela, 0, half, light.penumbra ?? DEFAULT_SPOT_PENUMBRA, 2);
+    const penumbra = light.penumbra ?? DEFAULT_SPOT_PENUMBRA;
+    const peak = softSpotCandela(light.lumens, half * 360 / Math.PI, penumbra);
+    const l = new SpotLight(linear(e.colour), peak, 0, half, penumbra, 2);
     l.position.copy(vec(light.position));
     l.target.position.copy(vec(light.position)).add(vec(light.direction));
     // The tracer reads target.matrixWorld, so the target lives in the graph.
@@ -359,7 +375,7 @@ export function fixtureLights(
     out.push(...made);
     // LV-9 1b: a multi-bulb fixture counts each of its bulbs.
     const emitters = Math.max(1, made.filter((o) => (o as { isLight?: boolean }).isLight).length);
-    if (ies || light.kind === 'SPOT') report.spot += emitters;
+    if (made.some((o) => o instanceof SpotLight)) report.spot += emitters;
     else if (light.kind === 'POINT') report.point += emitters;
     else if (light.kind === 'AREA_DISC') report.disc++;
     else report.rect++;

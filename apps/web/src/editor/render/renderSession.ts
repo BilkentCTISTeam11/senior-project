@@ -134,6 +134,7 @@ export interface StartRenderOptions {
   denoiseTimeoutMs?: number;
   /** The scene's white point (`report.illuminantRgb`); neutral when absent. The white balance works from it. */
   illuminant?: readonly [number, number, number];
+  skyOnly?: boolean;
   /**
    * S7-07c: the scene's daylight mode is MOON (`Prepared.night`, not the bake toggle): the night law applies. Absent = day,
    * exposure exactly as before.
@@ -184,7 +185,7 @@ export function startRender(options: StartRenderOptions, deps: RenderDeps): Rend
   const setImage = (raw: Float32Array, clamp: boolean) => {
     const sane = sanitizeHdr({ data: raw, width: options.width, height: options.height });
     const hdr = clamp ? clampFireflies(sane) : sane;
-    image = { hdr, info: pictureExposure(hdr, night, keySamples) };
+    image = { hdr, info: pictureExposure(hdr, night, keySamples, options.skyOnly) };
     progress.previewVersion++;
   };
 

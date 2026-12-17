@@ -89,7 +89,14 @@ export function bakeFreshnessOf(state: {
   return state.currentSignature !== null ? 'stale' : 'none';
 }
 
+export type LightingView = 'automatic' | 'placement' | 'live';
+
 export interface BakeState {
+  /** LV-10: inspection is local to this editor and never part of the scene or cache signature. */
+  lightingView: LightingView;
+  soloId: string | null;
+  setLightingView: (mode: LightingView) => void;
+  setSolo: (id: string | null) => void;
   phase: BakePhase;
   /** Overall progress percentage `0..100`. */
   progress: number;
@@ -119,7 +126,7 @@ export interface BakeState {
    * S7-07d (review should-fix 2 and review 2): the live (room, scene) changed and its (async) signature has not resolved yet: a committed
    * edit whose signature input changed, or a drag (transient run) in a baked room. Closes the lamp-glow gate synchronously, so a lamp
    * switched on or moved in a baked room never glows over the old baked light. Cleared ONLY when the signature resolves
-   * (`setCurrentSignature`), when its computation fails (`releaseSignature`) or on `reset`; a lightmap rebind (hydrate / finish) while
+   * (`setCurrentSignature`), when its computation fails (`setCurrentSignature(null)`) or on `reset`; a lightmap rebind (hydrate / finish) while
    * the hash is pending keeps it.
    */
   signaturePending: boolean;
@@ -134,7 +141,7 @@ export interface BakeState {
   setCurrentSignature: (signature: string | null) => void;
   /** S7-07d: the signature input changed (a committed edit, or a drag starting in a baked room): sets `signaturePending`. */
   holdSignature: () => void;
-  /** S7-07d: the signature computation failed or was abandoned: release the hold (the bake state stays as it was). */
+  /** S7-07d: the signature computation was abandoned on unmount: release the hold (the bake state stays as it was). */
   releaseSignature: () => void;
   /** S7-05 / S7-07d: `BakeLightmapLayer` bound the lightmaps of bake `bakeId` (true) or removed them (false). */
   setLightmapApplied: (applied: boolean, bakeId?: string | null) => void;
@@ -159,11 +166,18 @@ export const useBakeStore = create<BakeState>((set, get) => ({
   appliedBakeId: null,
   signaturePending: false,
   viewMode: null,
+  lightingView: 'automatic',
+  soloId: null,
+  setLightingView: (lightingView) => set({ lightingView, soloId: null }),
+  setSolo: (soloId) => set({ soloId }),
   limits: { maxResolution: 1024, maxPerDesign: 2 },
 
   start(controller) {
     set({
       phase: 'preparing',
+      // An explicit full bake exits isolated-lamp inspection and can bind when ready.
+      lightingView: 'automatic',
+      soloId: null,
       progress: 2,
       startedAt: Date.now(),
       error: null,
@@ -269,6 +283,8 @@ export const useBakeStore = create<BakeState>((set, get) => ({
       appliedBakeId: null,
       signaturePending: false,
       viewMode: null,
+      lightingView: 'automatic',
+      soloId: null,
     });
   },
 }));

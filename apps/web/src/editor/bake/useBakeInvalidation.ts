@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
-import { canonicalBakePayload } from '@keyif/scene-engine';
+import { editorBakePayload } from '../render/lightingInputs';
+import { subscribeOpeningGlass } from '../three/glazedOpenings';
+import { useSkylightStatus } from '../three/skylight/skylightStatus';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
 import { bakeSignatureOfPayload } from './bake.api';
@@ -33,7 +35,7 @@ export function useBakeInvalidation(enabled: boolean): void {
     let lastScene: SceneDocument | null = null;
     let lastPayload: string | null = null;
 
-    const computeNow = (room: RoomDocument, scene: SceneDocument, payload = canonicalBakePayload(room, scene)) => {
+    const computeNow = (room: RoomDocument, scene: SceneDocument, payload = editorBakePayload(room, scene, useEditorStore.getState().products)) => {
       const mySeq = ++seq;
       lastPayload = payload;
       void bakeSignatureOfPayload(payload)
@@ -43,14 +45,24 @@ export function useBakeInvalidation(enabled: boolean): void {
           }
         })
         .catch(() => {
-          /* ignore crypto errors in restricted contexts; the glow hold must not outlive them */
-          if (active && mySeq === seq) useBakeStore.getState().releaseSignature();
+          // Keep cached records, but never reattach a stale bake if WebCrypto is unavailable.
+          if (active && mySeq === seq) useBakeStore.getState().setCurrentSignature(null);
         });
     };
 
-    const schedule = (room: RoomDocument | null, scene: SceneDocument | null, transient: boolean) => {
+    const schedule = (room: RoomDocument | null, scene: SceneDocument | null, transient: boolean, external = false) => {
+      if (useEditorStore.getState().aiPreview) {
+        if (useBakeStore.getState().signaturePending && !external && room === lastRoom && scene === lastScene) return;
+        // The canvas draws the proposal, while the persisted design still owns the old signature.
+        // Retain its cache but never bind it or let a pending digest re-enable it during review.
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        seq += 1;
+        useBakeStore.getState().holdSignature();
+        return;
+      }
       if (!room || !scene) return;
-      if (room === lastRoom && scene === lastScene) return;
+      if (!external && room === lastRoom && scene === lastScene) return;
       lastRoom = room;
       lastScene = scene;
 
@@ -62,13 +74,13 @@ export function useBakeInvalidation(enabled: boolean): void {
       if (transient) {
         // S7-07d: an in-flight resolution (from before the drag) must not settle the run's hold; the debounced compute below does.
         seq += 1;
-        if (runStarting && useBakeStore.getState().lightmapApplied) useBakeStore.getState().holdSignature();
+        if (runStarting) useBakeStore.getState().holdSignature();
         timer = window.setTimeout(() => {
           timer = null;
           if (active) computeNow(room, scene);
         }, DRAG_DEBOUNCE_MS);
       } else {
-        const payload = canonicalBakePayload(room, scene);
+        const payload = editorBakePayload(room, scene, useEditorStore.getState().products);
         if (payload !== lastPayload) useBakeStore.getState().holdSignature();
         computeNow(room, scene, payload);
       }
@@ -77,15 +89,27 @@ export function useBakeInvalidation(enabled: boolean): void {
     const initial = useEditorStore.getState();
     schedule(initial.room, initial.scene, false);
 
-    const unsubscribe = useEditorStore.subscribe((state) => {
+    const unsubscribe = useEditorStore.subscribe((state, prev) => {
       const transient = state.dragging || Boolean(state.runDrag);
-      schedule(state.room, state.scene, transient);
+      const external = state.aiPreview !== prev.aiPreview || state.products !== prev.products || state.openDoors !== prev.openDoors ||
+        state.ceilingExposure !== prev.ceilingExposure || state.draftOpeningId !== prev.draftOpeningId;
+      schedule(state.room, state.scene, transient, external);
+    });
+    const refresh = () => {
+      const s = useEditorStore.getState();
+      schedule(s.room, s.scene, s.dragging || Boolean(s.runDrag), true);
+    };
+    const unsubscribeGlass = subscribeOpeningGlass(refresh);
+    const unsubscribeSky = useSkylightStatus.subscribe((s, prev) => {
+      if (s.cutFailed !== prev.cutFailed) refresh();
     });
 
     return () => {
       active = false;
       if (timer !== null) window.clearTimeout(timer);
       unsubscribe();
+      unsubscribeGlass();
+      unsubscribeSky();
       // S7-07d: no compute will settle a hold any more.
       useBakeStore.getState().releaseSignature();
     };

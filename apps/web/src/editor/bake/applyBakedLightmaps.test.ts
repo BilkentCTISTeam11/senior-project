@@ -60,6 +60,52 @@ function makeSceneDoc(): SceneDocument {
 }
 
 describe('S7-05 bakeReceivers & applyBakedLightmaps', () => {
+  it('keeps shell and item atlases separate for a shared paint, including late joins, slot edits and release', () => {
+    const original = new MeshStandardMaterial();
+    const wall = new Mesh(new PlaneGeometry(2, 2), original);
+    wall.name = 'paint';
+    const root = new Scene();
+    root.add(wall);
+    const props = new Group();
+    props.name = 'placed-item-drawer';
+    const slots = [original, original];
+    const drawer = new Mesh(new BoxGeometry(), slots);
+    const other = new Mesh(new BoxGeometry(), original);
+    props.add(drawer, other);
+    const textures = {
+      dayShell: makeTex(200, 100, 60), dayItems: makeTex(90, 180, 30),
+      nightShell: makeTex(70, 30, 20), nightItems: makeTex(20, 80, 30),
+    };
+    const chart = (key: string) => ({ key, u0: 0, v0: 0, u1: 1, v1: 1 });
+    const bake = { manifest: {
+      version: 1, day: { shellExposure: 2, itemsExposure: 1 }, night: { shellExposure: 0.5, itemsExposure: 0.3 },
+      shellCharts: [chart('shell:paint:0')], itemCharts: [chart('item:drawer:mesh:0'), chart('item:drawer:mesh:1')],
+    } } as DesignBakeRecord;
+    const h = createBakeBinding(bake, textures, 'day');
+    expect(h.sync(root)).toBe(1);
+    root.add(props);
+    expect(h.sync(root)).toBe(2);
+    const clone = other.material;
+    const dispose = vi.spyOn(clone, 'dispose');
+    expect(h.sync(root)).toBe(0);
+    expect(drawer.material[0]).toBe(clone);
+    expect(drawer.material[1]).toBe(clone);
+    expect(wall.material.lightMap).toBe(textures.dayShell);
+    expect(clone.lightMap).toBe(textures.dayItems);
+    h.setMode('night');
+    expect(wall.material.lightMap).toBe(textures.nightShell);
+    expect(clone.lightMap).toBe(textures.nightItems);
+    expect(wall.material.lightMapIntensity).toBe(0.5);
+    const replacement = new MeshStandardMaterial();
+    drawer.material[1] = replacement;
+    h.restore();
+    expect(other.material).toBe(original);
+    expect(drawer.material[0]).toBe(original);
+    expect(drawer.material[1]).toBe(replacement);
+    expect(original.lightMap).toBeNull();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('produces exact key parity between live scene and buildRenderScene(bakeMode: true) output (Architect B1)', () => {
     const live = new Scene();
 

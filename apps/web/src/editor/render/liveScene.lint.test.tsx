@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Line, Mesh, MeshBasicMaterial, MeshStandardMaterial, Scene, ShaderMaterial, Sprite } from 'three';
 import type { PlacedItem } from '@keyif/scene-schema';
 import { useBakeStore } from '../bake/bake.store';
+import { appliedTestBake } from '../bake/bakeTestKit';
 import { useEditorStore } from '../editor.store';
 import { product } from '../recessTestKit';
 import { mountLiveScene, type LiveScene } from './liveScene.testkit';
@@ -51,7 +52,7 @@ describe('LV-8i: the live scene lint', () => {
     expect(disc.userData).toEqual({ gatedGlow: true });
     expect((disc.material as MeshBasicMaterial).colorWrite).toBe(false);
     expect(renderSceneLint(live.scene)).toEqual([]);
-    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await act(async () => useBakeStore.setState(appliedTestBake()));
     await live.advance(1);
     expect((disc.material as MeshBasicMaterial).colorWrite).toBe(true);
     expect(renderSceneLint(live.scene)).toEqual([]);

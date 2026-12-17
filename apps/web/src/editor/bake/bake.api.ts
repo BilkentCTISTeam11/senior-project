@@ -1,4 +1,4 @@
-import { canonicalBakePayload } from '@keyif/scene-engine';
+import { type BakeLightingFacts, canonicalBakePayload } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { api, apiUpload } from '../../api/client';
 
@@ -106,6 +106,10 @@ export interface BakeManifestV2 {
   samplesPerTexel: number;
   durationMs: number;
   nightHasLitFixtures: boolean;
+  /** Optional v2 diagnostics. Older bakes have no moon-only pass. */
+  nightHasSky?: boolean;
+  iesFallbacks?: number;
+  estimatedBulbLayouts?: number;
   /** S7-07b: the reflection probe packed into both shell atlases; absent when it did not fit (the view falls back). */
   probe?: BakeProbeRecord;
 }
@@ -180,8 +184,9 @@ export async function deleteDesignBake(designId: string, bakeId: string): Promis
 export async function computeSceneBakeSignature(
   room: Partial<RoomDocument>,
   scene: Partial<SceneDocument>,
+  lightingFacts?: BakeLightingFacts,
 ): Promise<string> {
-  return bakeSignatureOfPayload(canonicalBakePayload(room, scene));
+  return bakeSignatureOfPayload(canonicalBakePayload(room, scene, lightingFacts));
 }
 
 /** The 64-char SHA-256 `sceneSignature` of a `canonicalBakePayload` string (S7-07d: the payload is compared synchronously first). */

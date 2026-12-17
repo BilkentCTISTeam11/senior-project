@@ -78,8 +78,11 @@ export const NIGHT_SHARE_MIN = 0.15;
 export const NIGHT_SHARE_MAX = 1.6;
 
 /** The night share of the day level for a key irradiance (lux); null for a non-finite or black key (≤ `BLACK_LEVEL`). */
-export function nightShare(keyLux: number): number | null {
+export function nightShare(keyLux: number, skyOnly = false): number | null {
   if (!Number.isFinite(keyLux) || !(keyLux > BLACK_LEVEL)) return null;
+  // LV-10: a room lit only by the moon can be several orders of magnitude below a lamp.
+  // Fade the display floor continuously below 1 lx, without changing the lamp exposure law.
+  if (skyOnly && keyLux < 1) return NIGHT_SHARE_MIN * Math.sqrt(keyLux);
   return Math.min(NIGHT_SHARE_MAX, Math.max(NIGHT_SHARE_MIN, Math.pow(keyLux / NIGHT_REF_LUX, NIGHT_SHARE_EXPONENT)));
 }
 
@@ -134,24 +137,18 @@ export function acesFilmic(x: number): number {
 export const linearToSrgb = (v: number): number => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
 
 /**
- * White balance, a LOOK choice and not colorimetry: a von Kries-style gain per linear sRGB channel. The scene's white point (the flux-weighted
- * lamp / daylight colour, Y = 1) is adapted PARTLY towards neutral, `WB_ADAPTATION` by default (a 3000 K room keeps some of its warmth);
- * the gains are `lerp(1, 1 / illuminant, adaptation)`, then scaled so a surface lit by that illuminant (a wall) keeps its luminance. Applied to the stored HDR image at paint /
- * export time, after the exposure scale and before the tone curve: no resampling.
+ * LV-10: a fixed default white point preserves the chosen lamp colour, even in a room lit by a
+ * single source. The manual slider can warm the picture or compensate a warm illuminant towards
+ * neutral. The correction preserves the luminance of a neutral surface in this light.
  */
-export const WB_ADAPTATION = 0.7;
-/** The Renk slider: -1 (Sıcak, less correction) .. +1 (Soğuk, more correction), as an adaptation of 0.4 .. 1.0 around the default. */
-export const WB_ADAPTATION_SPAN = 0.3;
 export const WB_RANGE = { min: -1, max: 1 } as const;
 export const clampWb = (value: number): number => (Number.isFinite(value) ? Math.min(WB_RANGE.max, Math.max(WB_RANGE.min, value)) : 0);
-export const wbAdaptation = (colour: number): number => WB_ADAPTATION + WB_ADAPTATION_SPAN * clampWb(colour);
-
 export function whiteBalanceGains(illuminant: readonly [number, number, number], colour = 0): [number, number, number] {
-  const adaptation = wbAdaptation(colour);
-  const raw = illuminant.map((v) => {
-    const inverse = Number.isFinite(v) && v > 1e-6 ? 1 / v : 1;
-    return 1 + (inverse - 1) * adaptation;
-  });
+  const adjustment = clampWb(colour);
+  if (adjustment === 0 || !illuminant.every((v) => Number.isFinite(v) && v > 1e-6)) return [1, 1, 1];
+  const raw = adjustment > 0 && illuminant[0] > illuminant[2]
+    ? illuminant.map((v) => 1 + (1 / v - 1) * adjustment)
+    : [1 - 0.16 * adjustment, 1, 1 + 0.2 * adjustment];
   const lit = luminanceOf(raw[0]! * illuminant[0], raw[1]! * illuminant[1], raw[2]! * illuminant[2]);
   const k = lit > 0 ? luminanceOf(illuminant[0], illuminant[1], illuminant[2]) / lit : 1;
   return [raw[0]! * k, raw[1]! * k, raw[2]! * k];
@@ -432,7 +429,7 @@ export interface ExposureInfo {
  * estimate `auto · nightShare(π · L̄_image / KEY_IMAGE_ALBEDO)`; a black picture keeps `auto` (1) with share 1 and says so.
  * `image` is the stored (sanitised, firefly-clamped) picture `autoExposure` reads; `samples` null = none were cast.
  */
-export function pictureExposure(image: HdrImage, night: boolean, samples: KeySamples | null): ExposureInfo {
+export function pictureExposure(image: HdrImage, night: boolean, samples: KeySamples | null, skyOnly = false): ExposureInfo {
   const auto = autoExposure(image);
   if (!night) return { mode: 'day', source: 'image', exposure: auto, share: 1, samples: 0, keyLux: null, shellLuminance: null };
   if (samples) {
@@ -444,7 +441,7 @@ export function pictureExposure(image: HdrImage, night: boolean, samples: KeySam
       if (set !== 'hits') previous = index.length;
       const source: KeySource = set === 'hits' ? 'hits' : 'shell';
       const key = shellKeyLux(image, samples, index);
-      const share = key ? nightShare(key.keyLux) : null;
+      const share = key ? nightShare(key.keyLux, skyOnly) : null;
       if (!key || share === null) continue;
       return {
         mode: 'night',
@@ -459,7 +456,7 @@ export function pictureExposure(image: HdrImage, night: boolean, samples: KeySam
   }
   const average = logAverageLuminance(image);
   const estimate = average > BLACK_LEVEL ? (Math.PI * average) / KEY_IMAGE_ALBEDO : NaN;
-  const share = nightShare(estimate);
+  const share = nightShare(estimate, skyOnly);
   if (share === null) return { mode: 'night', source: 'black', exposure: auto, share: 1, samples: 0, keyLux: null, shellLuminance: null };
   return { mode: 'night', source: 'image', exposure: auto * share, share, samples: 0, keyLux: estimate, shellLuminance: null };
 }

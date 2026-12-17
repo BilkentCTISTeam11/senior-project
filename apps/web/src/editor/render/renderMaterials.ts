@@ -24,7 +24,7 @@ import { restOpacityOf } from './renderTags';
  * - a recess shader patch (`recessMaterials.ts`) is not carried over (clone drops the hooks): the host stays uncut and it is reported.
  */
 
-export type UnsupportedKind = 'recess-cutout' | 'material' | 'object-type' | 'skinned-mesh' | 'coplanar' | 'loading-placeholder' | 'housing-missing';
+export type UnsupportedKind = 'recess-cutout' | 'material' | 'object-type' | 'skinned-mesh' | 'coplanar' | 'loading-placeholder' | 'failed-fixture' | 'housing-missing';
 export interface RenderUnsupported {
   kind: UnsupportedKind;
   /** Placed-item id or captured id when the object belongs to one. */
@@ -236,25 +236,23 @@ export function toTranslucentShade(source: MeshStandardMaterial): MeshPhysicalMa
 }
 
 /**
- * LV-9 1d: a lit lamp's glow surface shows its PHYSICAL luminance, `L = lumens / (pi * A)` over the glow meshes' world area, clamped to
- * this range (nits): a frosted 60 W bulb is ~25 000, an opal shade a few thousand. Before LV-9 every glow was the flat `GLOW_NITS`.
+ * LV-10: the tracer samples the analytic IES source directly and can also hit the diffuser on a bounce.
+ * Reserve a small fraction of the same lumen budget for the Lambertian surface. A minimum luminance
+ * would add energy as soon as a large dimmed panel turns on. Cap at the tracer's indirect limit.
  */
-export const GLOW_NITS_RANGE = { min: 500, max: 30_000 } as const;
-/** LV-9 1d: the tracer's indirect clamp (`INDIRECT_CLAMP_NITS` in renderTracer.ts): an emissive surface adds at most this to bounce light. */
+export const GLOW_SURFACE_SHARE = 0.12;
 export const GLOW_INDIRECT_CAP_NITS = 2000;
+export const GLOW_NITS_RANGE = { min: 0, max: GLOW_INDIRECT_CAP_NITS } as const;
 
 export function glowNits(lumens: number, area: number): number {
-  if (!(lumens > 0) || !(area > 0)) return GLOW_NITS;
-  return Math.min(GLOW_NITS_RANGE.max, Math.max(GLOW_NITS_RANGE.min, lumens / (Math.PI * area)));
+  if (!(lumens > 0) || !(area > 0)) return 0;
+  return Math.min(GLOW_NITS_RANGE.max, GLOW_SURFACE_SHARE * lumens / (Math.PI * area));
 }
 
-/**
- * LV-9 1d: the lumens the analytic light keeps once its glow surface also emits. The glow is not light-sampled, but its bounce share
- * (`pi * A * min(L, GLOW_INDIRECT_CAP_NITS)`) still reaches the room; that much comes off the analytic light, never more than half.
- */
+/** Subtract the energy assigned to the visible surface exactly once. */
 export function analyticLumensWithGlow(lumens: number, area: number, nits: number): number {
   if (!(lumens > 0) || !(area > 0)) return lumens;
-  return Math.max(0.5 * lumens, lumens - Math.PI * area * Math.min(nits, GLOW_INDIRECT_CAP_NITS));
+  return Math.max(0, lumens - Math.PI * area * Math.min(Math.max(0, nits), GLOW_INDIRECT_CAP_NITS));
 }
 
 /** LV-8i: a lamp-glow copy of a material: emissive = linear light colour x `nits` (default `GLOW_NITS`), intensity 1 (the level is in the colour). */

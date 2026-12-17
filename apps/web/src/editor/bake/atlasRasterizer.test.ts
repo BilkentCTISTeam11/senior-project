@@ -51,6 +51,25 @@ describe('S7-03 atlasRasterizer & irradiance recovery (B-2)', () => {
     expect(gbuf.posData[3]).toBe(0);
   });
 
+  it('traces only two pixels of extra OIDN guides and never meters or stores them as receivers', async () => {
+    const padded = await rasterizeAtlasGBuffer([{
+      worldPositions: new Float32Array([0, 0, 0, 4, 0, 0, 4, 0, 4, 0, 0, 4]),
+      worldNormals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]),
+      uv1: new Float32Array([0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75]),
+      indices: [0, 1, 2, 0, 2, 3], albedoRgb: [0.25, 0.5, 0.75],
+    }], 16, 16, { padForDenoise: true });
+    expect(padded.validTexels).toBe(64);
+    expect(padded.traceTexels).toBe(144);
+    const i = (2 * 16 + 2) * 4;
+    expect(padded.posData[i + 3]).toBe(0.75);
+    expect(padded.posData[i - 1]).toBe(0);
+    expect(padded.albedoData.slice(i, i + 4)).toEqual(new Float32Array([0.25, 0.5, 0.75, 1]));
+    expect(padded.normData[i + 1]).toBe(1);
+    const result = recoverIrradiance(padded.albedoData, padded.albedoData, padded.posData, 16, 16, 0);
+    expect(result.valid.reduce((sum, v) => sum + v, 0)).toBe(64);
+    expect(result.irr[i / 4 * 3]).toBe(0);
+  });
+
   it('recovers physical irradiance E = pi * L / albedo, dilates gutters without altering interior, and round-trips HDR', async () => {
     const gbuf = await rasterizeAtlasGBuffer(
       [
@@ -255,8 +274,10 @@ describe('S7-07a baked camera inputs: adaptation, displayed log-average, white b
   });
 
   it('applies the shoulder like the encoder (a texel above the knee reads the stored, compressed value)', () => {
-    const value = displayLogLuminance(field(10), albedo(1, 1), 1);
-    expect(value).toBeCloseTo(highlightShoulder(10) / Math.PI, 4);
+    const peak = HIGHLIGHT_KNEE * 2;
+    const value = displayLogLuminance(field(peak), albedo(1, 1), 1);
+    expect(value).toBeCloseTo(highlightShoulder(peak) / Math.PI, 4);
+    expect(value).toBeLessThan(peak / Math.PI);
   });
 
   it('averages over the key texels only: weight 0 and occluded texels are left out', () => {
@@ -281,7 +302,7 @@ describe('S7-07a baked camera inputs: adaptation, displayed log-average, white b
     const warm = kelvinToLinearRgb(3000);
     const y = luminanceOf(warm[0], warm[1], warm[2]);
     const illuminant: [number, number, number] = [warm[0] / y, warm[1] / y, warm[2] / y];
-    const gains = whiteBalanceGains(illuminant, 0);
+    const gains = whiteBalanceGains(illuminant, 0.7);
     expect(gains[2]).toBeGreaterThan(gains[0]);
     // A white wall lit by 3000 K light at display irradiance 2 (below the knee): balanced, same luminance.
     const out: [number, number, number] = [0, 0, 0];
@@ -292,22 +313,37 @@ describe('S7-07a baked camera inputs: adaptation, displayed log-average, white b
     expect(out[2] / out[0]).toBeLessThan(1);
   });
 
-  it('white balance order: gains on k · E, then the shoulder on luminance, then the per-channel clamp to H', () => {
+  it('keeps even highly saturated highlights in gamut at the original colour ratio', () => {
     const gains: [number, number, number] = [0.8, 1, 1.6];
     const out: [number, number, number] = [0, 0, 0];
     storedDisplayIrradiance(6, 6, 6, 1, gains, out);
     const x = [4.8, 6, 9.6];
-    const lum = luminanceOf(x[0]!, x[1]!, x[2]!);
-    const f = highlightShoulder(lum) / lum;
+    const f = highlightShoulder(9.6) / 9.6;
     expect(out[0]).toBeCloseTo(x[0]! * f, 6);
     expect(out[1]).toBeCloseTo(x[1]! * f, 6);
     expect(out[2]).toBeCloseTo(Math.min(LIGHTMAP_HEADROOM, x[2]! * f), 6);
-    // A saturated channel clips at H after the shoulder.
+    // A saturated channel stays within the headroom without independent clipping.
     storedDisplayIrradiance(1, 1, 40, 1, [1, 1, 1], out);
-    expect(out[2]).toBe(LIGHTMAP_HEADROOM);
+    expect(out[2]).toBeLessThanOrEqual(LIGHTMAP_HEADROOM);
+    expect(out[2] / out[0]).toBeCloseTo(40, 6);
   });
 
-  it('the encoder stores the balanced value, and gains of 1 keep the S7-06 bytes', () => {
+  it('preserves a task light over a dim room without losing the shell key or crushing nearby shadow detail', () => {
+    // A warm task lamp over a desk in a room keyed at 29 lx. Read back the actual 8-bit
+    // storage path. Values are display irradiance, before material reflectance and the camera.
+    const irradiance = [0.025, 0.075, 0.15, 2, 5.3, 21];
+    const data = new Float32Array(irradiance.flatMap((v) => [1.6 * v, v, 0.4 * v]));
+    const out = encodeLightmap({ irr: data, width: irradiance.length, height: 1 }, 1);
+    const green = irradiance.map((_, i) => srgbByteToLinear(out.srgbRgba[i * 4 + 1]!) * LIGHTMAP_HEADROOM);
+    expect(green[0]).toBeGreaterThan(0);
+    expect(green[1]).toBeGreaterThan(green[0]!);
+    expect(green[2]).toBeGreaterThan(green[1]!);
+    expect(green[3]).toBeCloseTo(2, 1);
+    expect(green[5]! / 21).toBeGreaterThan(0.9);
+    expect(green[5]! / green[4]!).toBeGreaterThan(3.5);
+  });
+
+  it('the encoder stores the balanced value, and gains of 1 match the default', () => {
     const recovered = { irr: new Float32Array([30, 30, 30]), width: 1, height: 1 };
     const plain = encodeLightmap(recovered, 0.05);
     expect([...encodeLightmap(recovered, 0.05, [1, 1, 1]).srgbRgba]).toEqual([...plain.srgbRgba]);
