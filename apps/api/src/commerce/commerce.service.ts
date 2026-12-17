@@ -7,6 +7,7 @@ import { commerceListings, lineQuote, requireLineQuote } from './listing';
 import { MADE_TO_ORDER_CONSENT_VERSION, lockCommerceApprovals, requiresMadeToOrderConsent } from './made-to-order';
 import { commissionRates } from './commission';
 import { isCommerceSerializationConflict } from './payments/payment-transactions';
+import { isDisplayOnly } from '../catalog/display-only';
 import { buyerCanConfirmDelivery } from './buyer-delivery.service';
 import { eligibleClaimKinds } from './order-claims.service';
 import { claimOutcomeDetail, claimOutcomeReceipt } from './claim-outcome.dto';
@@ -99,15 +100,34 @@ export class CommerceService {
       .digest('hex');
   }
 
+  /** A line whose product became display-only (S5) leaves the cart for good: it is deleted, never shown again. */
+  private async dropDisplayOnlyLines(tx: Transaction, lines: CommerceCartLine[]) {
+    if (!lines.length) return lines;
+    const products = await commerceListings(tx, lines.map(({ productId }) => productId));
+    const stale = new Set(
+      lines.filter((line) => {
+        const product = products.get(line.productId);
+        return product !== undefined && isDisplayOnly(product);
+      }).map((line) => line.id),
+    );
+    if (!stale.size) return lines;
+    await tx.commerceCartLine.deleteMany({ where: { id: { in: [...stale] } } });
+    return lines.filter((line) => !stale.has(line.id));
+  }
+
   private async cartResponse(tx: Transaction, buyerId: string, revision: number, lines: CommerceCartLine[]) {
     const products = await commerceListings(tx, lines.map(({ productId }) => productId));
-    const quotes = lines.map((line) => lineQuote(products.get(line.productId), line.selection, line.quantity));
+    const visible = lines.filter((line) => {
+      const product = products.get(line.productId);
+      return !(product && isDisplayOnly(product));
+    });
+    const quotes = visible.map((line) => lineQuote(products.get(line.productId), line.selection, line.quantity));
     const valid = quotes.filter((line) => line !== null);
-    const quoteToken = lines.length > 0 && valid.length === lines.length ? this.signQuote(buyerId, revision, valid) : null;
+    const quoteToken = visible.length > 0 && valid.length === visible.length ? this.signQuote(buyerId, revision, valid) : null;
     return {
       revision,
       currency,
-      lines: lines.map(({ id, productId, selection, quantity }, index) => ({
+      lines: visible.map(({ id, productId, selection, quantity }, index) => ({
         id, productId, variantId: selection || null, quantity,
         quote: quotes[index] ? serializeLine(quotes[index]) : null,
       })),
@@ -119,7 +139,8 @@ export class CommerceService {
   getCart(buyerId: string) {
     return this.transaction(async (tx) => {
       const cart = await tx.commerceCart.findUnique({ where: { buyerId } });
-      return this.cartResponse(tx, buyerId, cart?.revision ?? 0, cart ? await this.cartLines(tx, cart.id) : []);
+      const lines = cart ? await this.dropDisplayOnlyLines(tx, await this.cartLines(tx, cart.id)) : [];
+      return this.cartResponse(tx, buyerId, cart?.revision ?? 0, lines);
     }, Prisma.TransactionIsolationLevel.RepeatableRead);
   }
 
@@ -175,7 +196,7 @@ export class CommerceService {
       }
 
       this.assertRevision(cart.revision, revision);
-      const lines = await this.cartLines(tx, cart.id);
+      const lines = await this.dropDisplayOnlyLines(tx, await this.cartLines(tx, cart.id));
       if (!lines.length) throw new ConflictException({ code: 'COMMERCE_CART_EMPTY' });
       const productIds = lines.map(({ productId }) => productId);
       await lockCommerceApprovals(tx, productIds);
