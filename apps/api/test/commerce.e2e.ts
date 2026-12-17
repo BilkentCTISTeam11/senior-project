@@ -22,6 +22,7 @@ let buyer: Awaited<ReturnType<typeof registerUser>>;
 let other: Awaited<ReturnType<typeof registerUser>>;
 let checkoutId: string;
 const checkoutIds: string[] = [];
+const ownBatchIds: string[] = [];
 
 async function shop(name: string) {
   const account = await registerVendor(t, `${stamp} ${name}`);
@@ -75,6 +76,8 @@ afterAll(async () => {
     await t.prisma.catalogSourceModel.deleteMany({ where: { batchId } });
     await t.prisma.catalogSourceProduct.deleteMany({ where: { batchId } });
     await t.prisma.catalogImportBatch.deleteMany({ where: { id: batchId } });
+    await t.prisma.catalogSourceProduct.deleteMany({ where: { batchId: { in: ownBatchIds } } });
+    await t.prisma.catalogImportBatch.deleteMany({ where: { id: { in: ownBatchIds } } });
     const checkoutScope = { checkoutId: { in: checkoutIds } };
     await t.prisma.commerceOrderEvent.deleteMany({ where: { order: checkoutScope } });
     await t.prisma.commerceOrderLine.deleteMany({ where: { order: checkoutScope } });
@@ -150,6 +153,7 @@ it('hides a cart line whose product became display-only and still checks out the
   expect(both.lines.map((line: { productId: string }) => line.productId).sort()).toEqual([kept.id, stale.id].sort());
   // The product becomes display-only after it entered the cart (an ABO source link appears for it).
   const ownBatchId = randomUUID();
+  ownBatchIds.push(ownBatchId);
   const hash = 'b'.repeat(64);
   await t.prisma.catalogImportBatch.create({
     data: { id: ownBatchId, kind: 'SEED', status: 'APPLIED', profile: 'test', toolCommit: 'test',
@@ -162,11 +166,19 @@ it('hides a cart line whose product became display-only and still checks out the
   const after = (await cart(customer.accessToken).expect(200)).body;
   expect(after.lines.map((line: { productId: string }) => line.productId)).toEqual([kept.id]);
   expect(after.quoteToken).toBeTruthy();
+  // Hidden, not deleted: the stale row stays in the cart table while it is display-only.
+  const buyerRow = await t.prisma.user.findUniqueOrThrow({ where: { email: customer.email }, select: { id: true } });
+  const cartRow = await t.prisma.commerceCart.findUniqueOrThrow({ where: { buyerId: buyerRow.id }, select: { id: true } });
+  const stored = await t.prisma.commerceCartLine.findMany({ where: { cartId: cartRow.id }, select: { productId: true } });
+  expect(stored.map((line) => line.productId).sort()).toEqual([kept.id, stale.id].sort());
   const done = (await checkout(randomUUID(), after.revision, after.quoteToken, undefined, customer.accessToken).expect(201)).body;
   checkoutIds.push(done.id);
   expect(done.orders).toHaveLength(1);
   expect(done.orders[0].lines.map((line: { productId: string }) => line.productId)).toEqual([kept.id]);
   expect((await cart(customer.accessToken).expect(200)).body.lines).toEqual([]);
+  // Checkout removed only the kept line; the hidden display-only row is still stored.
+  const storedAfter = await t.prisma.commerceCartLine.findMany({ where: { cartId: cartRow.id }, select: { productId: true } });
+  expect(storedAfter.map((line) => line.productId)).toEqual([stale.id]);
   await t.prisma.catalogSourceProduct.deleteMany({ where: { batchId: ownBatchId } });
   await t.prisma.catalogImportBatch.delete({ where: { id: ownBatchId } });
 });

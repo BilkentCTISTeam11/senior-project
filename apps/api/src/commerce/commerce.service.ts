@@ -100,23 +100,9 @@ export class CommerceService {
       .digest('hex');
   }
 
-  /** A line whose product became display-only (S5) leaves the cart for good: it is deleted, never shown again. */
-  private async dropDisplayOnlyLines(tx: Transaction, lines: CommerceCartLine[]) {
-    if (!lines.length) return lines;
-    const products = await commerceListings(tx, lines.map(({ productId }) => productId));
-    const stale = new Set(
-      lines.filter((line) => {
-        const product = products.get(line.productId);
-        return product !== undefined && isDisplayOnly(product);
-      }).map((line) => line.id),
-    );
-    if (!stale.size) return lines;
-    await tx.commerceCartLine.deleteMany({ where: { id: { in: [...stale] } } });
-    return lines.filter((line) => !stale.has(line.id));
-  }
-
   private async cartResponse(tx: Transaction, buyerId: string, revision: number, lines: CommerceCartLine[]) {
     const products = await commerceListings(tx, lines.map(({ productId }) => productId));
+    // S5: a product that became display-only is hidden from the cart answer; its row stays stored, it is not deleted.
     const visible = lines.filter((line) => {
       const product = products.get(line.productId);
       return !(product && isDisplayOnly(product));
@@ -139,8 +125,7 @@ export class CommerceService {
   getCart(buyerId: string) {
     return this.transaction(async (tx) => {
       const cart = await tx.commerceCart.findUnique({ where: { buyerId } });
-      const lines = cart ? await this.dropDisplayOnlyLines(tx, await this.cartLines(tx, cart.id)) : [];
-      return this.cartResponse(tx, buyerId, cart?.revision ?? 0, lines);
+      return this.cartResponse(tx, buyerId, cart?.revision ?? 0, cart ? await this.cartLines(tx, cart.id) : []);
     }, Prisma.TransactionIsolationLevel.RepeatableRead);
   }
 
@@ -196,7 +181,14 @@ export class CommerceService {
       }
 
       this.assertRevision(cart.revision, revision);
-      const lines = await this.dropDisplayOnlyLines(tx, await this.cartLines(tx, cart.id));
+      const stored = await this.cartLines(tx, cart.id);
+      if (!stored.length) throw new ConflictException({ code: 'COMMERCE_CART_EMPTY' });
+      const allProducts = await commerceListings(tx, stored.map(({ productId }) => productId));
+      // Hidden display-only rows are not quoted or ordered, and they stay stored in the cart.
+      const lines = stored.filter((line) => {
+        const product = allProducts.get(line.productId);
+        return !(product && isDisplayOnly(product));
+      });
       if (!lines.length) throw new ConflictException({ code: 'COMMERCE_CART_EMPTY' });
       const productIds = lines.map(({ productId }) => productId);
       await lockCommerceApprovals(tx, productIds);
@@ -241,7 +233,7 @@ export class CommerceService {
         },
         include: checkoutInclude,
       });
-      await tx.commerceCartLine.deleteMany({ where: { cartId: cart.id } });
+      await tx.commerceCartLine.deleteMany({ where: { id: { in: lines.map((line) => line.id) } } });
       await tx.commerceCart.update({ where: { id: cart.id }, data: { revision: { increment: 1 } } });
       return checkoutResponse(checkout);
     });
