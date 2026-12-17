@@ -111,7 +111,7 @@ function header(ctx: PageContext): string {
     `<a class="skip" href="#main">${esc(t.common.skipLink)}</a>` +
     `<header class="site-header wrap">` +
     `<a class="brand"${attrs({ href: routeFor(page, lang).path, 'aria-label': `${t.common.homeLabel}${badge ? ` · ${badge}` : ''}` })}>` +
-    `<img${attrs({ src: THEME[page].wordmark, alt: '', width: 121, height: 30 })}>` +
+    `<img${attrs({ src: THEME[page].wordmark, alt: '', width: 105, height: 30 })}>` +
     (badge ? `<span class="brand__badge" aria-hidden="true">${esc(badge)}</span>` : '') +
     `</a>` +
     `<nav class="site-header__nav"${attrs({ 'aria-label': t.common.headerNav })}>` +
