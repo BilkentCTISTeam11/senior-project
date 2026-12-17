@@ -29,6 +29,7 @@ import { ApplyOpeningProductDto } from './dto/opening-product.dto';
 import {
   DesignCheckResponse,
   DesignDetailResponse,
+  DesignListItemResponse,
   DesignModularCatalogueResponse,
   DesignResponse,
   ErrorResponse,
@@ -107,9 +108,9 @@ export class DesignsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'My designs, optionally for one room (FR-DSN-12)' })
+  @ApiOperation({ summary: 'My designs, optionally for one room (slim: no scenes, FR-DSN-12)' })
   @ApiQuery({ name: 'roomId', required: false })
-  @ApiOkResponse({ type: DesignResponse, isArray: true })
+  @ApiOkResponse({ type: DesignListItemResponse, isArray: true })
   list(@CurrentUser() user: AuthUser, @Query('roomId') roomId?: string) {
     return this.designs.listMine(user.id, roomId);
   }

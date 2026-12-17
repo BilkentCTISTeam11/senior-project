@@ -1,4 +1,4 @@
-import { quotaParams, ApiError, type Design, type Room } from '@keyif/api-client';
+import { quotaParams, ApiError, type DesignListItem, type Room } from '@keyif/api-client';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { ChevronRight, House, MoreHorizontal, Plus, Sofa } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -24,7 +24,7 @@ import { colors, radii, spacing, typography } from '../../theme';
 import { Button, Card, EmptyState, IconButton, Screen, Spinner, toast } from '../../ui';
 
 const HOMES_WAIT_MS = 3000;
-type Selected = { kind: 'room'; item: Room } | { kind: 'design'; item: Design };
+type Selected = { kind: 'room'; item: Room } | { kind: 'design'; item: DesignListItem };
 type Dialog = { type: 'rename' | 'delete'; selected: Selected } | null;
 /** Thumbnails are fetched for the first sections only (at most 5 detail reads per list load). */
 const THUMBNAIL_SECTIONS = 5;

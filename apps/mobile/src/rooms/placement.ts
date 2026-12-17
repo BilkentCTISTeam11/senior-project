@@ -1,4 +1,4 @@
-import type { Design, Room } from '@keyif/api-client';
+import type { DesignListItem, Room } from '@keyif/api-client';
 import { placementQuery, validCompose } from '../editor/bridge';
 
 /** `?place=<uuid>[&compose=<enc>]` for every placement hop; '' without a valid place (MOD-4: compose never travels alone). */
@@ -13,7 +13,7 @@ export function aiConfiguratorPath(place: unknown, compose?: unknown): string {
   return `/rooms/configurator?ai=1${search ? `&${search.slice(1)}` : ''}`;
 }
 
-export function groupDesignsByRoom(rooms: Room[], designs: Design[]) {
+export function groupDesignsByRoom(rooms: Room[], designs: DesignListItem[]) {
   return rooms.map((room) => ({ room, designs: designs.filter((design) => design.roomId === room.id)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) }));
 }

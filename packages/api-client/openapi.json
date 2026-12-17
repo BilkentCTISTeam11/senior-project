@@ -10133,6 +10133,67 @@
         ],
         "type": "object"
       },
+      "DesignListItemResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "homeDesignId": {
+            "description": "P3-7: the home design set this design is a member of; null for a standalone design.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "homeId": {
+            "description": "P3-0: home of the room's space.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roomId": {
+            "type": "string"
+          },
+          "thumbnailUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "roomId",
+          "homeId",
+          "homeDesignId",
+          "name",
+          "version",
+          "itemCount",
+          "thumbnailUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "DesignModularCatalogueResponse": {
         "properties": {
           "systems": {
@@ -28116,6 +28177,11 @@
           },
           "ok": {
             "type": "boolean"
+          },
+          "overlapSummary": {
+            "additionalProperties": true,
+            "description": "Present only when ITEM_OVERLAP output or pair checks were capped.",
+            "type": "object"
           }
         },
         "required": [
@@ -40576,7 +40642,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DesignResponse"
+                    "$ref": "#/components/schemas/DesignListItemResponse"
                   },
                   "type": "array"
                 }
@@ -40590,7 +40656,7 @@
             "bearer": []
           }
         ],
-        "summary": "My designs, optionally for one room (FR-DSN-12)",
+        "summary": "My designs, optionally for one room (slim: no scenes, FR-DSN-12)",
         "tags": [
           "designs"
         ]

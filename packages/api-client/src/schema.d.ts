@@ -4150,7 +4150,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My designs, optionally for one room (FR-DSN-12) */
+        /** My designs, optionally for one room (slim: no scenes, FR-DSN-12) */
         get: operations["DesignsController_list_v1"];
         put?: never;
         /** Start an empty design in a room (quota enforced) */
@@ -10659,6 +10659,25 @@ export interface components {
             /** @description CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls. */
             wallTreatments: boolean;
         };
+        DesignListItemResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: uuid
+             * @description P3-7: the home design set this design is a member of; null for a standalone design.
+             */
+            homeDesignId: string | null;
+            /** @description P3-0: home of the room's space. */
+            homeId: string | null;
+            id: string;
+            itemCount: number;
+            name: string;
+            roomId: string;
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            version: number;
+        };
         DesignModularCatalogueResponse: {
             systems: components["schemas"]["DesignModularSystemResponse"][];
             /** @description The ids of the stored scene's products the reader may see (what a save validates against). */
@@ -15654,6 +15673,10 @@ export interface components {
                 [key: string]: unknown;
             }[];
             ok: boolean;
+            /** @description Present only when ITEM_OVERLAP output or pair checks were capped. */
+            overlapSummary?: {
+                [key: string]: unknown;
+            };
         };
         VariantInputDto: {
             /** @default true */
@@ -22840,7 +22863,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DesignResponse"][];
+                    "application/json": components["schemas"]["DesignListItemResponse"][];
                 };
             };
         };

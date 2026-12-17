@@ -270,6 +270,9 @@ export interface DesignView {
   updatedAt: string;
 }
 
+/** Prod-A9: list response omits `scene` (loaded on demand via `GET /designs/:id`). */
+export type DesignListItemView = Omit<DesignView, 'scene'>;
+
 export interface DesignSaveResult extends DesignView {
   validation: ValidationResult;
   cost: CostSummary;
@@ -321,12 +324,35 @@ export class DesignsService {
     @Optional() private readonly bakes?: DesignBakesService,
   ) {}
 
-  async listMine(userId: string, roomId?: string): Promise<DesignView[]> {
+  async listMine(userId: string, roomId?: string): Promise<DesignListItemView[]> {
     const rows = await this.prisma.design.findMany({
       where: { userId, deletedAt: null, ...(roomId ? { roomId } : {}) },
       orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        roomId: true,
+        homeId: true,
+        homeDesignId: true,
+        name: true,
+        version: true,
+        itemCount: true,
+        thumbnailUrl: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
-    return rows.map((d) => this.view(d));
+    return rows.map((d) => ({
+      id: d.id,
+      roomId: d.roomId,
+      homeId: d.homeId,
+      homeDesignId: d.homeDesignId,
+      name: d.name,
+      version: d.version,
+      itemCount: d.itemCount,
+      thumbnailUrl: d.thumbnailUrl,
+      createdAt: d.createdAt.toISOString(),
+      updatedAt: d.updatedAt.toISOString(),
+    }));
   }
 
   async get(userId: string, id: string): Promise<DesignDetail> {
@@ -710,6 +736,7 @@ export class DesignsService {
     capabilities: ReadonlySet<string> = new Set(),
   ): Promise<{ validation: ValidationResult; cost: CostSummary }> {
     const design = await this.owned(userId, id);
+    this.assertRawItemCount(scene);
     const result = SceneDocumentSchema.safeParse(scene);
     if (!result.success) {
       throw new BadRequestException({
@@ -918,6 +945,19 @@ export class DesignsService {
    * so a body near the design limit cannot make the server validate hundreds of items. Not in the schema: a stored scene
    * always parses.
    */
+  /** Issue B: fail fast before Zod-parsing or loading the room when the raw payload exceeds MAX_SCENE_ITEMS. */
+  private assertRawItemCount(scene: unknown): void {
+    if (scene && typeof scene === 'object' && Array.isArray((scene as { items?: unknown }).items)) {
+      const count = (scene as { items: unknown[] }).items.length;
+      if (count > MAX_SCENE_ITEMS)
+        throw new UnprocessableEntityException({
+          code: 'SCENE_ITEM_LIMIT',
+          message: `A design can hold at most ${MAX_SCENE_ITEMS} items.`,
+          details: { count, limit: MAX_SCENE_ITEMS },
+        });
+    }
+  }
+
   private assertItemCount(scene: SceneDocument): void {
     if (scene.items.length > MAX_SCENE_ITEMS)
       throw new UnprocessableEntityException({
