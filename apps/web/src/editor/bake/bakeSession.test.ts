@@ -150,6 +150,74 @@ describe('runClientBake', () => {
     ).rejects.toThrow(/PHONE/);
   });
 
+  it('stops before GPU allocation or upload if the product changes during IES resolution', async () => {
+    let current = true;
+    const upload = vi.fn();
+    const openBakeTracer = vi.fn();
+    await expect(runClientBake({
+      designId: 'd', designVersion: 1, room: makeRoom(), scene: makeScene(true), liveScene: makeLiveScene(),
+      products: { 'prod-lamp': { id: 'prod-lamp', fixtureType: 'CHANDELIER', width: 0.6, height: 0.5,
+        depth: 0.6, anchorType: 'CEILING', lightSpec: { customIes: { url: '/ies/fixture' } } } as never },
+      maxResolution: 256, signal: new AbortController().signal, onProgress() {}, isCurrent: () => current,
+      deps: {
+        upload, openBakeTracer, checkCapability: async () => ({ ok: true }), encodeWebp: async () => fakeWebp(),
+        fetchIesText: async () => { current = false; return 'invalid'; },
+      },
+    })).rejects.toMatchObject({ code: 'BAKE_SCENE_CHANGED' });
+    expect(current).toBe(false);
+    expect(openBakeTracer).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it.each(['invalid GPU pass', 'zero progress', 'nonfinite count', 'stale', 'loading placeholder', 'failed fixture'] as const)(
+    'does not upload a partial atlas after %s', async (issue) => {
+      const fake = makeFakeTracer({ sppStep: issue === 'zero progress' ? 0 : issue === 'nonfinite count' ? NaN : 8 });
+      const live = makeLiveScene();
+      if (issue === 'loading placeholder' || issue === 'failed fixture') {
+        const box = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+        box.userData.renderPlaceholder = issue === 'failed fixture' ? 'failed-fixture' : 'loading';
+        live.add(box);
+      }
+      let fault = () => {};
+      let current = true;
+      fake.tracer.onFault = (listener) => { fault = () => listener({ kind: 'GPU_ERROR', message: 'invalid atlas' }); };
+      fake.tracer.sample = async () => {
+        if (issue === 'invalid GPU pass') fault();
+        if (issue === 'stale') current = false;
+        await fake.sample();
+      };
+      const upload = vi.fn();
+      const code = issue === 'failed fixture' ? 'BAKE_MODEL_FAILED' : issue === 'stale' ? 'BAKE_SCENE_CHANGED' : issue === 'loading placeholder' ? 'BAKE_MODEL_LOADING' : 'BAKE_GPU_ERROR';
+      await expect(runClientBake({
+        designId: 'd', designVersion: 1, room: makeRoom(), scene: makeScene(false), liveScene: live, products: {},
+        maxResolution: 256, signal: new AbortController().signal, isCurrent: () => current, onProgress() {},
+        deps: { checkCapability: async () => ({ ok: true }), encodeWebp: async () => fakeWebp(), upload,
+          openBakeTracer: async () => ({ ok: true, tracer: fake.tracer }) },
+      })).rejects.toMatchObject({ code });
+      expect(upload).not.toHaveBeenCalled();
+      if (issue !== 'loading placeholder' && issue !== 'failed fixture') expect(fake.dispose).toHaveBeenCalledTimes(1);
+      if (issue === 'stale' || issue === 'invalid GPU pass') expect(fake.sample).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps the moon-only pass distinct from lamp light and accepts a save of the identical design', async () => {
+    const fake = makeFakeTracer();
+    const room = makeRoom();
+    room.openings = [{ type: 'WINDOW', id: 'w0', wallIndex: 0, width: 1, height: 1, offset: 1, sillHeight: 0.8, swing: 'NONE' }];
+    const result = await runClientBake({
+      designId: 'd', designVersion: 1, currentVersion: () => 2,
+      room, scene: makeScene(false), liveScene: makeLiveScene(), products: {},
+      maxResolution: 256, signal: new AbortController().signal, isCurrent: () => true, onProgress() {},
+      deps: { checkCapability: async () => ({ ok: true }), encodeWebp: async () => fakeWebp(),
+        upload: async (input) => ({ ...input, id: 'moon' }) as unknown as DesignBakeRecord,
+        openBakeTracer: async () => ({ ok: true, tracer: fake.tracer }) },
+    });
+    expect(result.bake.designVersion).toBe(2);
+    expect(result.bake.manifest).toMatchObject({ nightHasSky: true, nightHasLitFixtures: false });
+    expect(fake.updateLights).toHaveBeenCalledTimes(1);
+    expect(result.nightDarkNotice).toBe(false);
+  });
+
   it('builds BVH once, traces day & night on same BVH, calls denoise directly, and uploads', async () => {
     const fake = makeFakeTracer({ sppStep: 16 });
     const uploaded: { manifest: BakeManifest; resolution: number }[] = [];
@@ -211,7 +279,7 @@ describe('runClientBake', () => {
     // S7-06: manifest v2 with the shared headroom encoding and per-chart uv modes.
     expect(manifest.version).toBe(2);
     if (manifest.version === 2) {
-      expect(manifest.encoding.headroom).toBe(8);
+      expect(manifest.encoding).toEqual({ headroom: 64, knee: 24 });
       expect(manifest.day.displayExposure).toBeGreaterThan(0);
       expect(manifest.shellCharts.length).toBeGreaterThan(0);
       for (const c of [...manifest.shellCharts, ...manifest.itemCharts]) {
@@ -238,10 +306,9 @@ describe('runClientBake', () => {
       expect(manifest.night.displayExposure).toBeGreaterThan(BAKE_K_MIN);
       expect(manifest.night.displayExposure * manifest.night.keyIrradiance).toBeCloseTo(BAKE_DISPLAY_TARGET, 6);
       expect(manifest.night.displayLogLuminance).toBeGreaterThan(0);
-      // The lamp's warm white point: blue is boosted over red, and the gains keep a white wall's luminance.
-      const [r, g, b] = manifest.night.whiteBalance!;
-      expect(b).toBeGreaterThan(r);
-      expect(0.2126 * r + 0.7152 * g + 0.0722 * b).toBeGreaterThan(0.5);
+      // A fixed white point preserves the contrast between a warm lamp and daylight.
+      expect(manifest.day.whiteBalance).toEqual([1, 1, 1]);
+      expect(manifest.night.whiteBalance).toEqual([1, 1, 1]);
     }
     expect(phases).toContain('baking-day');
     expect(phases).toContain('baking-night');

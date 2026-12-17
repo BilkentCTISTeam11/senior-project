@@ -62,6 +62,7 @@ export const defaultServices: RenderServices = {
         release: prepared.release,
         illuminant: prepared.report.illuminantRgb,
         night: prepared.night,
+        skyOnly: prepared.skyOnly,
         timeCapSeconds: budget.timeCapSeconds,
         denoiseTimeoutMs: budget.denoiseTimeoutMs,
       },

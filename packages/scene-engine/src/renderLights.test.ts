@@ -32,10 +32,10 @@ const fixture = (itemId: string, extra: Partial<FixtureLight> = {}): FixtureLigh
 const ids = (lights: readonly { id: string }[]) => lights.map((l) => l.id);
 
 describe('renderLights: one inventory per fixture type', () => {
-  it('CHANDELIER: an omnidirectional point, down, from the box 6 cm below the item', () => {
+  it('CHANDELIER: a ring within the lamp body using the default chandelier profile', () => {
     const light = one(inventory([placed('c', 'chandelier', 3, 2.7, 2.5)]), 'c');
-    expect(light).toMatchObject({ kind: 'POINT', fixtureType: 'CHANDELIER', lumens: RENDER_LUMENS_BY_TYPE.CHANDELIER, cctK: 3000, estimated: true, captured: false, defaultSpot: false });
-    expect(light.position[1]).toBeCloseTo(2.7 - 0.06 - RENDER_EMITTER_OFFSET_M.CHANDELIER, 9);
+    expect(light).toMatchObject({ kind: 'POINT', fixtureType: 'CHANDELIER', lumens: RENDER_LUMENS_BY_TYPE.CHANDELIER, profileId: 'chandelier', cctK: 2700, estimated: true, captured: false, defaultSpot: false });
+    expect(light.position[1]).toBeCloseTo(2.7 - 0.65 + 0.65 * 0.24, 9);
     expect(light.direction).toEqual([0, -1, 0]);
     expect(light.size).toEqual({ width: 0, height: 0 });
     expect(light.beamDeg).toBeUndefined();

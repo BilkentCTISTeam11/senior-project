@@ -1,53 +1,41 @@
 import { expect, type Page } from '@playwright/test';
 
-/**
- * S7-07d (owner 2026-12-14): lighting is shown only in the bake. Before a bake is applied a switched-on lamp looks exactly like the same
- * lamp switched off (no glowing body, no flush disc, no halo, no hidden-LED glow). Glow assertions therefore run after this TEST-ONLY flip
- * of the lamp-glow gate (`useBakeStore.lightmapApplied`), which binds no lightmap.
- *
- * - The bake store is imported through the very `?t=`-stamped URL the app itself loaded (from the resource entries, as the editor store
- *   is in these specs); a plain `/src/editor/bake/bake.store.ts` import could be a second module instance with its own store.
- * - The flip also does what an applied bake does to the live rig: the display fill and key dim (x0.08 / x0.15, `Lights.tsx`) and the key
- *   light casts no shadow. Compare luminance only between states with the same gate.
- * - The gate is also closed while the bake signature is pending (`signaturePending`: a committed edit, or a drag in a baked room) and
- *   while the bound bake (`appliedBakeId`) is not the active one; the flip clears the first and binds the active bake's id (null without
- *   one). A committed edit after the flip holds the gate for the few ms its (async) signature takes: wait a few frames.
- * - Review 2: `BakeLightmapLayer` mounts with the canvas, after the editor DOM is visible, and resets `lightmapApplied` to false. The flip
- *   waits for the canvas root and a few frames first, and reads the flag again a few frames later: a reset fails loudly here instead of
- *   as a luminance mismatch later.
- *
- * Needs `keepModuleEntries` (all resource entries kept).
- */
-export async function setLampGlowGate(page: Page, open: boolean): Promise<void> {
+/** Exercise the same local switch as the Lighting sheet. Never simulate a bound lightmap. */
+export async function setLightingView(page: Page, view: 'automatic' | 'live' | 'placement'): Promise<void> {
   await waitForCanvasRoot(page);
-  await waitFrames(page, 6);
-  const found = await page.evaluate(async (applied) => {
-    const loaded = performance
-      .getEntriesByType('resource')
-      .map((entry) => entry.name)
+  await page.evaluate(async (target) => {
+    const loaded = performance.getEntriesByType('resource').map((entry) => entry.name)
       .find((name) => /\/src\/editor\/bake\/bake\.store\.ts(\?|$)/.test(name));
-    if (!loaded) return false;
+    if (!loaded) throw new Error('bake.store.ts is not loaded');
     const { useBakeStore } = await import(/* @vite-ignore */ loaded);
-    const active = useBakeStore.getState().activeBake as { id: string } | null;
-    useBakeStore.setState({ lightmapApplied: applied, signaturePending: false, appliedBakeId: applied ? (active?.id ?? null) : null });
-    return true;
-  }, open);
-  if (!found) throw new Error('S7-07d: the app has not loaded bake.store.ts (resource entry missing; is keepModuleEntries on?)');
-  await waitFrames(page, 4);
-  const now = await lampGlowFlag(page);
-  if (now !== open) throw new Error(`S7-07d: the lamp-glow gate was reset to ${String(now)} after the test flip to ${String(open)} (BakeLightmapLayer mounted late?)`);
+    useBakeStore.getState().setLightingView(target);
+  }, view);
+  await waitFrames(page);
 }
 
-/** The bake store's `lightmapApplied` now (null when the module is not loaded). */
-async function lampGlowFlag(page: Page): Promise<boolean | null> {
+/** Inspect the mounted light pool and actual binding, including the transition while an atlas is loading. */
+export async function lightingState(page: Page) {
   return page.evaluate(async () => {
-    const loaded = performance
-      .getEntriesByType('resource')
-      .map((entry) => entry.name)
-      .find((name) => /\/src\/editor\/bake\/bake\.store\.ts(\?|$)/.test(name));
-    if (!loaded) return null;
-    const { useBakeStore } = await import(/* @vite-ignore */ loaded);
-    return useBakeStore.getState().lightmapApplied as boolean;
+    const resources = performance.getEntriesByType('resource').map((entry) => entry.name);
+    const path = resources.find((name) => /\/src\/editor\/bake\/bake\.store\.ts(\?|$)/.test(name));
+    const fiber = resources.find((name) => name.includes('/@react-three_fiber.js'));
+    if (!path || !fiber) return null;
+    const { useBakeStore } = await import(/* @vite-ignore */ path);
+    const { _roots } = await import(/* @vite-ignore */ fiber);
+    const state = useBakeStore.getState();
+    const scene = _roots.get(document.querySelector('canvas'))?.store.getState().scene;
+    if (!scene) return null;
+    const pool = scene.getObjectByName('lighting-preview');
+    const sources: { id: string; kind: string; shadow: boolean; position: number[]; colour: number[]; intensity: number }[] = [];
+    if (pool?.visible) for (const child of pool.children) {
+      if (!child.userData.fixture || !child.visible || child.intensity <= 0) continue;
+      sources.push({ id: child.userData.fixture, kind: child.type, shadow: child.castShadow, position: child.position.toArray(),
+        colour: child.color.toArray(), intensity: child.intensity });
+    }
+    return {
+      bound: Boolean(state.lightmapApplied && state.activeBake?.id && state.appliedBakeId === state.activeBake.id),
+      applied: Boolean(state.lightmapApplied), live: Boolean(pool?.visible), sources, view: String(state.lightingView),
+    };
   });
 }
 
@@ -108,9 +96,10 @@ export async function expectNoHalos(page: Page): Promise<void> {
   expect(await haloCount(page)).toBe(0);
 }
 
-/** S7-07d: at least one halo is drawn (polled: the count follows the gate in the frame loop). */
-export async function expectHalos(page: Page): Promise<void> {
-  await expect.poll(() => haloCount(page), { timeout: 15_000 }).toBeGreaterThan(0);
+/** Product lights have real sources. A centred halo would hide a placement regression. */
+export async function expectLiveSources(page: Page): Promise<void> {
+  await expect.poll(async () => (await lightingState(page))?.sources.length ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
+  await expectNoHalos(page);
 }
 
 /** The products the editor store holds (through the app's own `editor.store.ts` module); [] before it is loaded. */

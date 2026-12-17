@@ -2,6 +2,7 @@ import {
   LIGHT_PROFILE_BY_ID,
   lightSpecOf,
   resolveFixtureProfile,
+  photometricProfileId,
   SPOT_DEFAULT_ANGLE_DEG,
   washGeometry,
   type LightProfileType,
@@ -126,11 +127,11 @@ export function offeredProfilesForFixture(
   return { lightType: resolved.lightType, choices, allowedProfileIds: resolved.allowedProfileIds };
 }
 
-/** S7-02 (Işık-2): which profile id (`null` = manufacturer IES) is currently active for a placed fixture. */
+/** S7-02 (Işık-2): which profile id (`null` = manufacturer IES, undefined = analytic) is currently active for a placed fixture. */
 export function activeProfileIdForFixture(
   product: FixtureProfileProductInfo | undefined,
   light: FixtureLight | undefined,
-): string | null {
+): string | null | undefined {
   if (!product || product.fixtureType === 'NONE') return null;
   const resolved = resolveFixtureProfile({
     fixtureType: product.fixtureType,
@@ -140,7 +141,7 @@ export function activeProfileIdForFixture(
     productLightSpec: productLightSpecData(product.lightSpec),
     override: light,
   });
-  return resolved.usesCustomIes ? null : resolved.activeProfileId;
+  return resolved.usesCustomIes ? null : photometricProfileId(resolved, light) ?? undefined;
 }
 
 /** Localised TR/EN display label for a built-in LightProfile id. */

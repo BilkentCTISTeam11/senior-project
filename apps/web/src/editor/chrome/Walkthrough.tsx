@@ -189,8 +189,7 @@ export function WalkthroughExit() {
  */
 export function WalkthroughDayNightToggle() {
   const { t } = useTranslation();
-  const readOnly = useEditorStore((s) => s.readOnly);
-  const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
+  // LV-10: both editors and viewers inspect locally. Only the lighting sheet edits the exterior.
   const exteriorMode = useEditorStore((s) => {
     const doc = s.aiPreview ?? s.scene;
     return doc ? resolveExterior(doc.lighting).mode : 'SUN';
@@ -200,14 +199,7 @@ export function WalkthroughDayNightToggle() {
 
   const active: 'day' | 'night' = viewMode ?? (exteriorMode === 'MOON' ? 'night' : 'day');
 
-  const pick = (mode: 'day' | 'night') => {
-    if (readOnly) {
-      setViewMode(mode);
-    } else {
-      setViewMode(null);
-      setExteriorLight({ mode: mode === 'night' ? 'MOON' : 'SUN' });
-    }
-  };
+  const pick = (mode: 'day' | 'night') => setViewMode(mode);
 
   return (
     <div className="pointer-events-none absolute inset-x-3 top-16 z-20 flex justify-center md:top-8">

@@ -1,9 +1,9 @@
 import { useThree } from '@react-three/fiber';
-import { type ExteriorMode, resolveExterior } from '@keyif/scene-engine';
+import type { ExteriorMode } from '@keyif/scene-engine';
 import { useLayoutEffect } from 'react';
 import { CanvasTexture, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RGBAFormat, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
-import { useEditorStore } from '../editor.store';
+import { useExteriorMode } from '../lightingView';
 import { editorEnvironment } from './editorEnvironment';
 import { cabinetEnvIntensityOf, cabinetEnvStrength } from './editorMaterial';
 import { isBakedProbeBound } from './bakedProbe';
@@ -306,7 +306,7 @@ export function setCabinetEnvIntensity(materials: Iterable<MeshStandardMaterial>
 
 /** Keeps the environment strength of a module's materials (a record or a map, as the callers hold them) on the room's day/night base light. */
 export function useCabinetEnvIntensity(materials: Readonly<Record<string, MeshStandardMaterial | undefined>> | ReadonlyMap<string, MeshStandardMaterial>): void {
-  const mode = useEditorStore((s) => (s.scene ? resolveExterior(s.scene.lighting).mode : 'SUN'));
+  const mode = useExteriorMode();
   useLayoutEffect(() => {
     const all = [...(materials instanceof Map ? materials.values() : Object.values(materials))];
     setCabinetEnvIntensity(all.filter((m): m is MeshStandardMaterial => !!m), mode);

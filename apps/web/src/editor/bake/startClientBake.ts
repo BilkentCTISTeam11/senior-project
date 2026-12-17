@@ -1,3 +1,6 @@
+import { editorBakePayload } from '../render/lightingInputs';
+import { getOpeningGlass } from '../three/glazedOpenings';
+import { useSkylightStatus } from '../three/skylight/skylightStatus';
 import type { TFunction } from 'i18next';
 import { isEmbedded } from '../../embed/host';
 import { checkRenderCapability, getGpu, isPhoneLike, type RenderCapability } from '../render/gpuCapability';
@@ -41,6 +44,10 @@ export async function triggerClientBake(t: TFunction, maxResolution?: number): P
 
   if (!editor.designId || !editor.room || !editor.scene || editor.readOnly || running) return;
 
+  if (editor.aiPreview) {
+    useBakeStore.getState().fail(t('editor.bake.previewActive'));
+    return;
+  }
   const source = currentRenderSource();
   if (!source) {
     useBakeStore.getState().fail(t('editor.bake.sceneNotReady'));
@@ -48,6 +55,21 @@ export async function triggerClientBake(t: TFunction, maxResolution?: number): P
   }
 
   const controller = new AbortController();
+  const payload = editorBakePayload(editor.room, editor.scene, editor.products);
+  const glazing = getOpeningGlass();
+  const cutFailed = useSkylightStatus.getState().cutFailed;
+  const ownsBake = () => !controller.signal.aborted && useBakeStore.getState().controller === controller;
+  const isCurrent = () => {
+    const now = useEditorStore.getState();
+    if (!ownsBake() || now.aiPreview || now.readOnly || !now.room || !now.scene || now.designId !== editor.designId ||
+        currentRenderSource()?.scene !== source.scene) return false;
+    // An autosave can advance the design version without changing the traced scene.
+    const same = now.room === editor.room && now.scene === editor.scene && now.products === editor.products &&
+      now.openDoors === editor.openDoors && now.draftOpeningId === editor.draftOpeningId &&
+      now.ceilingExposure === editor.ceilingExposure && useSkylightStatus.getState().cutFailed === cutFailed &&
+      getOpeningGlass() === glazing;
+    return same || editorBakePayload(now.room, now.scene, now.products) === payload;
+  };
   useBakeStore.getState().start(controller);
 
   try {
@@ -61,19 +83,37 @@ export async function triggerClientBake(t: TFunction, maxResolution?: number): P
       liveScene: source.scene,
       maxResolution: maxResolution ?? bakeState.limits.maxResolution,
       signal: controller.signal,
+      isCurrent,
+      currentVersion: () => useEditorStore.getState().version,
       onProgress: (p, pct) => {
-        if (!controller.signal.aborted) {
+        if (ownsBake()) {
           useBakeStore.getState().setProgress(p, pct);
         }
       },
     });
-    if (!controller.signal.aborted) {
+    if (ownsBake()) {
       useBakeStore.getState().finish(result.bake, result.nightDarkNotice, result.blobs);
     }
   } catch (err) {
-    if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
+    if (!ownsBake()) return;
+    if ((err as Error)?.name === 'AbortError') {
+      useBakeStore.getState().cancel();
+      return;
+    }
     // S7-06a: the bake refuses up front when the browser cannot write WebP (the only format the upload accepts).
     const code = (err as { code?: unknown } | null)?.code;
+    if (code === 'BAKE_GPU_ERROR' || code === 'BAKE_MODEL_LOADING') {
+      useBakeStore.getState().fail(t(code === 'BAKE_GPU_ERROR' ? 'editor.bake.gpuError' : 'editor.bake.modelLoading'));
+      return;
+    }
+    if (code === 'BAKE_MODEL_FAILED') {
+      useBakeStore.getState().fail(t('editor.bake.fixtureUnavailable'));
+      return;
+    }
+    if (code === 'BAKE_SCENE_CHANGED') {
+      useBakeStore.getState().fail(t('editor.bake.sceneChanged'));
+      return;
+    }
     if (code === 'BAKE_WEBP_UNSUPPORTED') {
       useBakeStore.getState().fail(t('editor.bake.webpUnsupported'));
       return;

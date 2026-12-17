@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
-import { expectHalos, expectNoHalos, setLampGlowGate } from './lampGlowGate';
+import { expectLiveSources, expectNoHalos, setLightingView } from './lampGlowGate';
 import { keepModuleEntries } from './moduleEntries';
 
 /**
@@ -12,9 +12,7 @@ import { keepModuleEntries } from './moduleEntries';
  *
  *  - each spot is placed flush under the ceiling (y + height = ceiling height) and stays there after the editor loads it;
  *  - the Lighting panel lists one lamp row per spot; the master switch turns both off and on;
- *  - evening preset: the viewport is brighter with the spots on than off (S1-03b: glow and halo only; the Glow 1/0 uniform itself is
- *    unit-tested in fixtureGlow.test.tsx). S7-07d: lighting shows only in a bake, so the spots draw no halo before one and the on/off
- *    comparison runs after the test-only lamp-glow gate flip (`lampGlowGate.ts`; it also dims the live rig, so both shots share it);
+ *  - evening preset: real direct sources brighten the same view with both spots switched on, without halos;
  *  - the cost sheet lists each spot with its price and "Tahmini";
  *  - rev 4/5 size family: the editor catalogue shows the slim family as one card; picking its Ø150 swatch places Ø150 flush; the Seçenek
  *    sheet swaps it to Ø80 in place (same item, re-pinned to the new height) and the cost follows the new price.
@@ -265,11 +263,10 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
     expect(item, s.slug).toBeDefined();
     expect(item.position.y + s.height).toBeCloseTo(ROOM.ceilingHeight, 3);
   }
-  // S7-07d: before a bake the switched-on spots are plain (no halo); the glow comparison below runs with the gate open (the flip also
-  // dims the live rig, so the on and off shots are taken in the same gate state).
+  // Compare the same live view with and without directional fixture light.
   await expectNoHalos(page);
-  await setLampGlowGate(page, true);
-  await expectHalos(page);
+  await setLightingView(page, 'live');
+  await expectLiveSources(page);
   await frames(page);
   const on = await page.screenshot({
     path: join(stateDir, `spots-on-${info.project.name}.png`),
@@ -289,8 +286,7 @@ test('spots: placed flush, lamp rows, glow on/off in the evening, "Tahmini" in t
   await panel.getByRole('button', { name: 'Vazgeç' }).last().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   timer.mark('lamps-off');
-  // State wait (no fixed sleep): the viewport darkens once the switched-off spots are rendered (S1-03b: their glow and halo go; the
-  // live view has no lamp light any more).
+  // Wait for the viewport to darken when the visible spots switch off.
   await expect
     .poll(async () => luminance(page, await page.screenshot({ timeout: 90_000 })), {
       timeout: 60_000,

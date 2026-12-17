@@ -1,6 +1,9 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { canonicalBakePayload } from '@keyif/scene-engine';
+import { keepModuleEntries } from './moduleEntries';
+
+test.beforeEach(keepModuleEntries);
 
 // Minimal valid 1x1 lossless WebP (26 bytes) so THREE.TextureLoader decodes it cleanly in Chromium
 const WEBP_1X1 = Buffer.from(
@@ -71,7 +74,7 @@ const initialScene = {
 };
 
 const initialSignature = createHash('sha256')
-  .update(canonicalBakePayload(roomDocument, initialScene))
+  .update(canonicalBakePayload(roomDocument, initialScene, { fixtures: [], openings: [], openDoors: {} }))
   .digest('hex');
 
 const design = {

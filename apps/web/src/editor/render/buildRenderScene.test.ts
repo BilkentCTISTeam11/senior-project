@@ -36,12 +36,13 @@ import {
   openingEmission,
   pointCandela,
   renderLighting,
-  spotCandela,
+  softSpotCandela,
   areaLuminanceNits,
   type RenderLight,
   type RenderLighting,
 } from '@keyif/scene-engine';
 import { applyFixtureEmission, prepareFixturePart, setFixtureGlowGain } from '../three/fixtureEmission';
+import { recordLuminairePart } from '../three/fixtureParts';
 import { RECESS_PROGRAM_KEY } from '../three/recessMaterials';
 import { applyAlpha } from '../three/RoomShell';
 import { buildRenderScene, COPLANAR_LIFT_PER_STEP_M, RENDER_REFUSALS } from './buildRenderScene';
@@ -361,15 +362,15 @@ const lightsOf = <T extends Object3D>(root: Object3D, type: abstract new (...a: 
 };
 
 describe('buildRenderScene: lights', () => {
-  it('replaces every live light: a 500 lm spot (60 deg) in uniform-cone candela and an 800 lm pendant in nits over its disc', () => {
+  it('replaces every live light: a 500 lm spot (60 deg) in soft-cone candela and an 800 lm pendant in nits over its disc', () => {
     const live = new Scene();
     live.add(new DirectionalLight(), new PointLight(), new SpotLight());
     const out = build(live, lit([spot(), pendant()]));
     expect(lightsOf(out.scene, DirectionalLight)).toHaveLength(0);
     expect(lightsOf(out.scene, PointLight)).toHaveLength(0);
     const [s] = lightsOf(out.scene, SpotLight);
-    expect(s!.intensity).toBeCloseTo(spotCandela(500, 60));
-    expect(s!.intensity).toBeCloseTo(500 / (2 * Math.PI * (1 - Math.cos(Math.PI / 6))));
+    expect(s!.intensity).toBeCloseTo(softSpotCandela(500, 60, 0.25));
+    expect(s!.intensity).toBeCloseTo(500 / (Math.PI * (2 - Math.cos(Math.PI / 6) - Math.cos(Math.PI / 8))));
     expect(s!.angle).toBeCloseTo(Math.PI / 6);
     expect(s!.position.toArray()).toEqual([1, 2.5, 1]);
     // the target sits one unit along the aim and lives in the graph
@@ -412,7 +413,25 @@ describe('buildRenderScene: lights', () => {
     }
   });
 
-  it('SHADE and PROXY housings: the fixture body stops shadowing its own light (visibleToShadowRays false), still visible; FLUSH untouched; missing bodies reported', () => {
+  it('keeps a model-free chandelier proxy visible without blocking its five fallback sources', () => {
+    const live = new Scene();
+    const group = new Group();
+    group.name = 'placed-item-p1';
+    const box = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+    box.userData = { renderPlaceholder: 'placeholder', fixtureProxy: true };
+    group.add(box);
+    live.add(group);
+    const out = build(live, lit([pendant({ fixtureType: 'CHANDELIER', kind: 'POINT',
+      bulbs: [[0, 0, 0.3], [0.3, 0, 0], [0, 0, -0.3], [-0.3, 0, 0], [0.2, 0, 0.2]], bulbSource: 'RING' })]));
+    const proxy = meshes(out.scene.getObjectByName('placed-item-p1')!)[0]!;
+    expect(proxy.visible).toBe(true);
+    expect(proxy).toHaveProperty('visibleToShadowRays', false);
+    expect(out.report.estimatedBulbLayouts).toBe(1);
+    expect(box).not.toHaveProperty('visibleToShadowRays');
+    out.dispose();
+  });
+
+  it('unidentified housing stays opaque, capture proxy clears shadow rays and missing bodies are reported', () => {
     const live = new Scene();
     const shade = new Group();
     shade.name = 'placed-item-p1';
@@ -426,7 +445,7 @@ describe('buildRenderScene: lights', () => {
     live.add(shade, proxy, flush);
     const out = build(live, lit([pendant(), spot(), spot({ id: 'cap:obj1', captured: true, housing: 'PROXY', fixtureType: 'SPOT' }), pendant({ id: 'ghost' })]));
     const flag = (name: string) => meshes(out.scene.getObjectByName(name)!).map((m) => (m as Mesh & { visibleToShadowRays?: boolean }).visibleToShadowRays);
-    expect(flag('placed-item-p1')).toEqual([false, false]);
+    expect(flag('placed-item-p1')).toEqual([undefined, undefined]);
     expect(flag('captured-group-obj1')).toEqual([false]);
     expect(flag('placed-item-s1')).toEqual([undefined]);
     expect(meshes(out.scene).every((m) => m.visible)).toBe(true);
@@ -731,7 +750,7 @@ describe('review N1 / N2 / N8', () => {
     const [s] = lightsOf(out.scene, SpotLight);
     expect(DEFAULT_RENDER_BEAM_DEG).toBe(100);
     expect(s!.angle).toBeCloseTo((100 / 2) * (Math.PI / 180));
-    expect(s!.intensity).toBeCloseTo(spotCandela(500, 100));
+    expect(s!.intensity).toBeCloseTo(softSpotCandela(500, 100, 0.25));
   });
 });
 
@@ -772,6 +791,36 @@ describe('review N6 / N7: how a lit lamp looks (the analytic light does the ligh
     expect((g.children[0] as Mesh<BoxGeometry, MeshStandardMaterial>).material.emissiveIntensity).toBe(0.4);
     expect(((g.children[1] as Mesh).material as { isMeshPhysicalMaterial?: boolean }).isMeshPhysicalMaterial).toBeFalsy();
   });
+  it.each([true, false])('keeps an unsplit, masked chandelier opaque and obeys the switch in bake mode %s', (bakeMode) => {
+    const live = new Scene();
+    const group = new Group();
+    group.name = 'placed-item-p1';
+    live.add(group);
+    const mask = new DataTexture(new Uint8Array([0, 0, 0, 255, 255, 169, 40, 255]), 2, 1);
+    const std = new MeshStandardMaterial({ metalness: 1, map: mask, emissive: '#ffffff', emissiveMap: mask });
+    recordLuminairePart(std, 'housing');
+    const mesh = new Mesh(new BoxGeometry(0.3, 0.35, 0.3), std);
+    mesh.name = 'one-atlas';
+    group.add(mesh);
+    const part = prepareFixturePart(mesh, std, { isGlow: false, modelHasGlow: false });
+    const lamp = pendant({ fixtureType: 'CHANDELIER', bulbs: [[0, 2, 0], [0.1, 2, 0]], bulbSource: 'RING' });
+    const setting = { on: true, strength: 1, brightness: 0.5, color: '#fff4db' };
+    applyFixtureEmission([part], setting, false);
+    const result = build(live, lit([lamp]), { bakeMode });
+    const on = named(result.scene, 'one-atlas');
+    expect((on as Mesh & { visibleToShadowRays?: boolean }).visibleToShadowRays).not.toBe(false);
+    expect(material(on).emissiveMap).toBe(mask);
+    expect(material(on).emissive.r).toBeGreaterThan(0);
+    expect(result.report.glowSurfaces).toBe(1);
+    applyFixtureEmission([part], { ...setting, on: false }, true);
+    const off = build(live, NO_LIGHTING, { bakeMode });
+    expect(material(named(off.scene, 'one-atlas')).emissiveIntensity).toBe(0);
+    expect(off.report.glowSurfaces).toBe(0);
+    expect(std.emissiveMap).toBe(mask);
+    result.dispose();
+    off.dispose();
+  });
+
   it('FLUSH (spot): glow capped, no shade translucency; an unlit or zero-lumen fixture keeps the plain look', () => {
     const live = new Scene();
     live.add(fixtureGroup('s1'), fixtureGroup('s2'));

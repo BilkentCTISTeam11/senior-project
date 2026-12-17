@@ -8,6 +8,7 @@ import { fixtureGlow, kelvinToHex } from '@keyif/scene-engine';
 import type { PlacedItem } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { useBakeStore } from '../bake/bake.store';
+import { appliedTestBake } from '../bake/bakeTestKit';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product, sceneOf, state } from '../recessTestKit';
 import { fixtureProps } from './fixtureLights';
@@ -27,11 +28,18 @@ vi.mock('@react-three/drei', async () => {
   return {
     Edges: () => null,
     useGLTF: (url: string) => {
+      if (url.includes('broken-fixture')) throw new Error('Unavailable fixture');
       const cached = cache.get(url);
       if (cached) return cached;
       const scene = new Group();
       const map = mapTexture.current as never;
       const material = new MeshStandardMaterial({ color: '#ffffff', map });
+      if (url.includes('unreadable')) {
+        material.metalness = url.includes('metal') ? 1 : 0;
+        material.emissiveMap = new Texture();
+        material.emissive.set('#ffffff');
+        material.emissiveIntensity = 2;
+      }
       if (url.includes('authored')) {
         material.emissive.set('#ff0000');
         material.emissiveIntensity = 2;
@@ -142,6 +150,8 @@ const meshesOf = (object: THREE.Object3D) => {
   return found;
 };
 const standardMeshes = (object: THREE.Object3D) => meshesOf(object).filter((mesh) => mesh.material instanceof MeshStandardMaterial);
+const ceilingItem = (id: string, productId: string, x: number, z: number, y: number) =>
+  placed(id, productId, x, z, { anchor: 'CEILING', position: { x, y, z } });
 const bodyOf = (x: number, z: number) => standardMeshes(groupOf(x, z)).find((mesh) => mesh.name !== 'Glow')!;
 const materialOf = (mesh: Mesh) => mesh.material as MeshStandardMaterial;
 /** The light proxies (disc / rectangle) mounted under an item, drawn or not. */
@@ -155,7 +165,7 @@ beforeEach(() => {
   window.matchMedia ??= (() => ({ matches: false })) as unknown as typeof window.matchMedia;
   cache.clear();
   // S7-07d: these cases test the glow itself, which shows only while a bake is applied (the gate is tested in its own block below).
-  useBakeStore.setState({ lightmapApplied: true, signaturePending: false });
+  useBakeStore.setState(appliedTestBake());
   canvas = document.createElement('canvas');
   canvas.getBoundingClientRect = () => ({ ...SIZE, x: 0, y: 0, right: SIZE.width, bottom: SIZE.height }) as DOMRect;
 });
@@ -166,6 +176,26 @@ afterEach(async () => {
 });
 
 describe('fixture self-glow (CV2-14b)', () => {
+  it('never surrounds a lamp with a shadow-casting box, while a furniture stand-in keeps its shadow', async () => {
+    const missing = { asset: null, assetVersions: [] };
+    await mount([lamp('ch', 'CHANDELIER', missing), lamp('chair', 'NONE', missing)], [placed('l1', 'ch', 1, 1), placed('f1', 'chair', 3, 1)]);
+    expect(bodyOf(1, 1).castShadow).toBe(false);
+    expect(bodyOf(1, 1).userData).toMatchObject({ renderPlaceholder: 'placeholder', fixtureProxy: true });
+    expect(bodyOf(3, 1).castShadow).toBe(true);
+    expect(bodyOf(3, 1).userData.fixtureProxy).toBe(false);
+  });
+
+  it('distinguishes a failed model from an intentionally model-free luminaire', async () => {
+    const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await mount([lamp('broken-fixture', 'CHANDELIER')], [placed('l1', 'broken-fixture', 1, 1)]);
+      expect(bodyOf(1, 1).castShadow).toBe(false);
+      expect(bodyOf(1, 1).userData.renderPlaceholder).toBe('failed-fixture');
+    } finally {
+      logger.mockRestore();
+    }
+  });
+
   it('an on fixture glows with its own map; the toggle changes only the uniforms, never the clone or the program', async () => {
     await mount([lamp('floor', 'FLOOR_LAMP')], [placed('l1', 'floor', 2, 2)]);
     const body = bodyOf(2, 2);
@@ -244,6 +274,23 @@ describe('fixture self-glow (CV2-14b)', () => {
     expect(material.emissive.r).toBeGreaterThan(0);
   });
 
+  it.each(['unreadable-metal', 'unreadable-plain'])('gates the shared mask and keeps opaque shadows on %s', async (id) => {
+    const chandelier = lamp(id, 'CHANDELIER', { anchorType: 'CEILING', height: 0.6 });
+    await mount([chandelier], [ceilingItem('c1', id, 2, 2, 2.2)]);
+    const mesh = bodyOf(2, 2);
+    const material = materialOf(mesh);
+    expect(material.userData.luminairePart).toBe('housing');
+    expect(material.emissiveMap).toBeTruthy();
+    expect(mesh.castShadow).toBe(true);
+    expect(material.emissiveIntensity).toBe(2);
+    await setLight('c1', { intensity: 0.25, colorTemp: 2700 });
+    expect(material.emissiveIntensity).toBeCloseTo(0.5);
+    expect(material.emissive.b).toBeLessThan(material.emissive.r);
+    await setLight('c1', { on: false });
+    expect(material.emissiveIntensity).toBe(0);
+    expect(mesh.castShadow).toBe(true);
+  });
+
   it('never overwrites authored emission: only its intensity is switched', async () => {
     await mount([lamp('authored', 'TABLE_LAMP', { slug: 'authored', id: 'authored' })], [placed('l1', 'authored', 2, 2)]);
     const material = materialOf(bodyOf(2, 2));
@@ -294,8 +341,6 @@ describe('fixture self-glow (CV2-14b)', () => {
 describe('on fixtures: shadows and proxies (CV2-14b; S1-03b: no lit set, every on fixture is the same)', () => {
   const eight = Array.from({ length: 8 }, (_, i) => placed(`t${i}`, 'table', 1 + i * 0.5, 1 + (i % 2)));
 
-  const ceilingItem = (id: string, productId: string, x: number, z: number, y: number) =>
-    placed(id, productId, x, z, { anchor: 'CEILING', position: { x, y, z } });
   const castersOf = (list: PlacedItem[]) => list.filter((item) => bodyOf(item.position.x, item.position.z).castShadow).map((item) => item.id);
   /** Seven flush spots without a Glow mesh, 1.6 m apart (more than the old 6 light slots, none merged). */
   const sevenSpots = () => Array.from({ length: 7 }, (_, i) => ceilingItem(`s${i}`, 'spot', 1 + i * 1.6, 2, 2.9));
@@ -583,7 +628,7 @@ describe('S7-07d: lighting is shown only in the bake (the lamp-glow gate)', () =
 });
 
 describe('S7-07d: the halos follow the gate in the frame loop', () => {
-  it('more than 64 lit spots: the gate opening and closing never remounts the halo mesh (capacity and sources are not gated)', async () => {
+  it('placed spots never get additive pivot halos when the gate opens or closes', async () => {
     useBakeStore.setState({ lightmapApplied: false, signaturePending: false });
     const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
     const items = Array.from({ length: 70 }, (_, i) => placed(`s${i}`, 'spot', 0.5 + (i % 10) * 0.4, 0.5 + Math.floor(i / 10) * 0.4, { anchor: 'CEILING', position: { x: 0.5 + (i % 10) * 0.4, y: 2.9, z: 0.5 + Math.floor(i / 10) * 0.4 } }));
@@ -608,20 +653,20 @@ describe('S7-07d: the halos follow the gate in the frame loop', () => {
     const halos = () => sceneRoot().getObjectByName('fixture-halos') as InstancedMesh;
     await frame();
     const mesh = halos();
-    expect(mesh.instanceMatrix.count).toBe(128);
+    expect(mesh.instanceMatrix.count).toBe(64);
     expect(mesh.count).toBe(0);
     await act(async () => useBakeStore.setState({ lightmapApplied: true }));
     await frame();
     expect(halos()).toBe(mesh);
-    expect(mesh.count).toBe(70);
+    expect(mesh.count).toBe(0);
     await act(async () => useBakeStore.setState({ lightmapApplied: false }));
     await frame();
     expect(halos()).toBe(mesh);
     expect(mesh.count).toBe(0);
     // Review 2: while the count stays 0 nothing is uploaded again.
-    const uploaded = [mesh.instanceMatrix.version, mesh.instanceColor!.version];
+    const uploaded = [mesh.instanceMatrix.version, mesh.instanceColor?.version];
     await frame();
     await frame();
-    expect([mesh.instanceMatrix.version, mesh.instanceColor!.version]).toEqual(uploaded);
+    expect([mesh.instanceMatrix.version, mesh.instanceColor?.version]).toEqual(uploaded);
   });
 });

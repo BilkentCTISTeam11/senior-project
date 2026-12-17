@@ -33,7 +33,9 @@ export function isEmissiveGlowMesh(mesh: Mesh): boolean {
   return mats.some((m) => {
     const std = m as MeshStandardMaterial | undefined;
     // S7-07a review finding 5: classify by the unscaled glow (the baked camera multiplies fixture glow while active).
-    const intensity = fixtureGlowBase(std) ?? std?.emissiveIntensity;
+    const base = fixtureGlowBase(std);
+    if (std?.userData?.luminairePart === 'emitter' && base !== undefined) return base > 0;
+    const intensity = base ?? std?.emissiveIntensity;
     if (!std || typeof intensity !== 'number' || intensity <= 0.01) return false;
     // Reviewer fix #3: editor selection highlight is a UI cue stripped by buildRenderScene, never real light.
     if (std.emissive && std.emissive.getHex() === SELECTION_EMISSIVE_HEX && !std.emissiveMap) return false;
@@ -42,10 +44,12 @@ export function isEmissiveGlowMesh(mesh: Mesh): boolean {
 }
 
 export function isTransmissiveMesh(mesh: Mesh): boolean {
-  if (isGlassName(mesh.name) || mesh.userData.renderShade === true) return true;
+  if (mesh.userData.renderShade === true) return true;
   const mats = materialsOf(mesh);
   return mats.some((m) => {
-    if (isGlassName(m.name) || m.userData?.renderShade === true) return true;
+    // Opaque opal cups receive the light of other fixtures even while switched off.
+    if (m.userData?.renderShade === true) return true;
+    if (m.userData?.luminairePart !== 'emitter' && (isGlassName(mesh.name) || isGlassName(m.name))) return true;
     const phys = m as Material & { transmission?: number };
     if ((phys.transmission ?? 0) > 0.05) return true;
     // Reviewer fix #3: use resting opacity (ignoring live Orbit wall/item fade) so faded renderKeep walls match buildRenderScene.

@@ -1,10 +1,9 @@
-import { Color, type Object3D } from 'three';
+import { Color, type Object3D, type MeshStandardMaterial } from 'three';
 import { type FixtureEmission } from '@keyif/scene-engine';
 
 /**
- * CV2-14b: a fixture that is switched on glows with its own base-colour map. Real ABO lamp models carry no emissive part
- * (one mesh, one textured material), so without this the body of a lit lamp is identical to an unlit one.
- * Pure three.js material work, kept out of the component so it can be unit-tested on plain materials.
+ * Drives the emissive surfaces of a single model clone. The caller separates hardware, shades and
+ * emitters before preparing parts. Unlabelled legacy fittings can still use a base-colour map.
  */
 
 /** The part of `MeshStandardMaterial` this module drives. */
@@ -27,9 +26,13 @@ export interface FixturePart {
   material: EmissiveMaterial | null;
   /** A mesh literally named "Glow" (generated SPOT / LED_STRIP): keeps its 1/0 convention, no map glow. */
   isGlow: boolean;
-  /** The model already emits (map or non-black colour): only its intensity is switched, never its colour or map. */
+  /** The model already emits (map or non-black colour): its original tint and map modulate the current lamp colour. */
   authored: boolean;
   authoredIntensity: number;
+  /** Identified opal glass needs to read as a luminous surface above the exposure of nearby paint. */
+  diffuser?: boolean;
+  /** Untinted original. Never compound a previous Kelvin change. */
+  authoredColor?: Color;
   /** A non-Glow part of a model that has a Glow mesh: left completely alone (the Glow mesh carries the light). */
   inert: boolean;
   /** Task 57-B: never casts a shadow, on or off (glass, or a model whose shadow comes from elsewhere). */
@@ -55,6 +58,28 @@ export function hasGlowMesh(root: Object3D): boolean {
   return found;
 }
 
+const opalMaterials = new WeakSet<MeshStandardMaterial>();
+
+/** Approximate the brighter centre of an internally illuminated opal diffuser in the raster view.
+ * Only its visible emission changes. Keep maps, physical light output and all off-state shading intact.
+ * Real emissive maps and the authored flat "Glow" inserts retain their own distribution. */
+function installOpalFalloff(material: MeshStandardMaterial) {
+  if (!material.isMeshStandardMaterial || opalMaterials.has(material)) return;
+  opalMaterials.add(material);
+  const compile = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + '|opal-diffuser-v1';
+  material.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer);
+    const after = '#include <emissivemap_fragment>';
+    shader.fragmentShader = shader.fragmentShader.replace(after, after + `
+      float opalCosine = clamp(abs(dot(normal, normalize(vViewPosition))), 0., 1.);
+      totalEmissiveRadiance *= 0.17 + 0.83 * opalCosine;
+    `);
+  };
+  material.needsUpdate = true;
+}
+
 /**
  * Called once per cloned material, BEFORE the recess hooks install: assigns `emissiveMap = map` so the on/off toggle
  * never changes the shader program (no `needsUpdate`, no recompile). A material with authored emission is left as is.
@@ -76,12 +101,18 @@ export function prepareFixturePart(
   if (!options.isGlow && !options.modelHasGlow && !authored && material.map) {
     material.emissiveMap = material.map;
   }
+  const source = material as MeshStandardMaterial;
+  const diffuser = source.userData?.luminairePart === 'emitter';
+  if (diffuser && options.isGlow && !source.emissiveMap &&
+      (mesh as { name?: string }).name !== 'Glow') installOpalFalloff(source);
   return {
     mesh,
     material,
     isGlow: options.isGlow,
     authored,
     authoredIntensity: material.emissiveIntensity,
+    diffuser,
+    ...(authored && material.emissive.getHex() ? { authoredColor: material.emissive.clone() } : {}),
     inert: !options.isGlow && options.modelHasGlow,
   };
 }
@@ -92,8 +123,9 @@ const scratch = new Color();
 export function syncEmissiveTint(parts: readonly FixturePart[], emission: Pick<FixtureEmission, 'color'>): void {
   scratch.set(emission.color);
   for (const part of parts) {
-    if (!part.material || part.inert || part.isGlow || part.authored) continue;
-    part.material.emissive.copy(part.material.color).multiply(scratch);
+    if (!part.material || part.inert) continue;
+    if (part.isGlow) part.material.emissive.copy(scratch);
+    else part.material.emissive.copy(part.authoredColor ?? part.material.color).multiply(scratch);
   }
 }
 
@@ -103,14 +135,11 @@ export function syncEmissiveTint(parts: readonly FixturePart[], emission: Pick<F
  * `shown ? base · (gainable ? gain : 1) : 0`.
  * - `gain`: ACES at the baked exposure dims a lamp's emissive part while the `toneMapped = false` halos and discs keep their
  *   brightness, so `BakedCamera` scales fixture glow by a gain while it is active (LED strips are not gainable).
- * - `shown`: S7-07d, lighting is shown only in the bake. Before a bake is applied (`useLampGlowShown()` false) a switched-on lamp
- *   looks exactly like the same lamp switched off: intensity 0, colour and map unchanged.
+ * - `shown`: true for the applicable live and baked inspection views. Placement, solo exclusions
+ *   and transitions suppress the visible glow without changing its underlying switch state.
  *
- * INVARIANT: every gated emissive write goes through this registry (`writeLampGlow`, `applyFixtureEmission`), and the base is
- * recorded whatever the gate and the gain are. Every emitter classifier (bake receivers, probe targets, Render clones, the bake
- * scene) reads `fixtureGlowBase` first and only falls back to the live `emissiveIntensity` for a material that is not in here
- * (`bakeReceivers.isEmissiveGlowMesh`): a gated write outside the registry would make a lit lamp a lightmap receiver, because
- * the bake binding syncs BEFORE `setLightmapApplied(true)` opens the gate.
+ * Use the registry for every gated write. Bake receivers, Render and probes read the base first
+ * so a temporarily hidden glowing surface cannot enter a receiver atlas.
  */
 interface LampGlowState {
   base: number;
@@ -172,20 +201,18 @@ export function applyFixtureGlowGain(root: Object3D, gain: number): number {
 }
 
 /**
- * Applies one fixture state to its clone: the glow base follows `on` (Glow 1/0, authored `authoredIntensity`/0, map glow
- * `strength`/0) and shows only while `shown` (S7-07d: a bake is applied). Shadows are not touched: the clone sets
- * `castShadow = !shadowless` once and a lamp casts like any model, on or off (S7-07d D4; the key shadow map is drawn on
- * demand, and with a bake applied the key light casts none).
+ * Update intensity and Kelvin independently of visibility. A switch or view transition never
+ * reclassifies a mesh or alters its shadow flags.
  */
 export function applyFixtureEmission(parts: readonly FixturePart[], emission: FixtureEmission, shown: boolean): void {
   for (const part of parts) {
     const material = part.material;
-    if (!material) continue;
+    if (!material || part.inert) continue;
     if (part.isGlow) {
-      writeLampGlow(material, emission.on ? 1 : 0, shown);
+      writeLampGlow(material, emission.on ? emission.brightness * (part.diffuser ? 4.5 : 1) : 0, shown);
     } else if (part.authored) {
-      writeLampGlow(material, emission.on ? part.authoredIntensity : 0, shown);
-    } else if (!part.inert) {
+      writeLampGlow(material, emission.on ? part.authoredIntensity * emission.brightness : 0, shown);
+    } else {
       writeLampGlow(material, emission.on ? emission.strength : 0, shown);
     }
   }

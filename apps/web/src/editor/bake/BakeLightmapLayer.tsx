@@ -6,10 +6,10 @@ import {
   type Texture,
   TextureLoader,
 } from 'three';
-import { resolveExterior } from '@keyif/scene-engine';
-import { useEditorStore } from '../editor.store';
+import { currentExteriorMode, useExteriorMode } from '../lightingView';
 import { onLampShadowRefresh } from '../three/lampShadows';
 import { useBakeStore } from './bake.store';
+import { bakeForView } from '../three/lampGlowGate';
 import {
   type BakeBindingHandle,
   type BakeTimeOfDay,
@@ -51,23 +51,8 @@ function disposeTextures(textures: LoadedBakeTextures | null): void {
   disposeBakeProbe(textures.probe);
 }
 
-/** S7-07b §8 B1: the SUN/MOON the env-map owners (PlacedItemMesh, cabinet materials) follow, read at restore time. */
-function currentExteriorMode() {
-  const scene = useEditorStore.getState().scene;
-  return scene ? resolveExterior(scene.lighting).mode : 'SUN';
-}
-
-/**
- * The time of day the baked view shows: the walkthrough's local Day/Night override, else the scene's exterior (MOON = night).
- * S7-07a §9 item 11: the one selector, shared by the lightmap binding and `BakedCamera`.
- */
 export function useBakeViewMode(): BakeTimeOfDay {
-  const viewMode = useBakeStore((s) => s.viewMode);
-  const exteriorMode = useEditorStore((s) => {
-    const doc = s.aiPreview ?? s.scene;
-    return doc ? resolveExterior(doc.lighting).mode : 'SUN';
-  });
-  return viewMode ?? (exteriorMode === 'MOON' ? 'night' : 'day');
+  return useExteriorMode() === 'MOON' ? 'night' : 'day';
 }
 
 /**
@@ -77,7 +62,7 @@ export function useBakeViewMode(): BakeTimeOfDay {
  */
 export function BakeLightmapLayer() {
   const { scene, invalidate, gl } = useThree();
-  const activeBake = useBakeStore((s) => s.activeBake);
+  const activeBake = useBakeStore(bakeForView);
   const mode = useBakeViewMode();
   const modeRef = useRef<BakeTimeOfDay>(mode);
   useEffect(() => {
@@ -132,7 +117,7 @@ export function BakeLightmapLayer() {
       // (set off by `setLightmapApplied(true)`) compiles the probe programs and builds the PMREM too.
       const manifest = activeBake.manifest;
       if (manifest.version === 2 && manifest.probe) {
-        const probe = await decodeBakeProbe(manifest.probe, bundle.dayShell.image, bundle.nightShell.image, manifest.nightHasLitFixtures);
+        const probe = await decodeBakeProbe(manifest.probe, bundle.dayShell.image, bundle.nightShell.image, manifest.nightHasLitFixtures || !!manifest.nightHasSky);
         // The cleanup already disposed the bundle when cancelled: the late probe is this closure's to dispose.
         if (cancelled) {
           disposeBakeProbe(probe);
@@ -153,6 +138,8 @@ export function BakeLightmapLayer() {
           }
         });
       };
+      // There may have been a new edit between the texture and probe awaits and React's effect cleanup.
+      if (cancelled || bakeForView(useBakeStore.getState()) !== activeBake) return;
       const handle = createBakeBinding(activeBake, bundle, modeRef.current, {
         gl,
         exteriorMode: currentExteriorMode,

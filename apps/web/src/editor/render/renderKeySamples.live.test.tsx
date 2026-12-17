@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import './liveScene.testkit'; // first: registers the mocks
-import { afterEach, describe, expect, it } from 'vitest';
-import { PerspectiveCamera } from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DataTexture, PerspectiveCamera } from 'three';
 import { renderLighting } from '@keyif/scene-engine';
 import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
@@ -15,7 +15,7 @@ import { registerRenderSource } from './renderSource';
 
 /**
  * S7-07c Part B on the mounted live editor scene (LV-8i kit): the key rays on the real render hand-over, and `prepareRender`'s
- * night flag, which follows the scene's daylight mode (architect S7), not the bake view's day / night toggle.
+ * night flag, which follows the local inspection mode and falls back to the saved daylight mode.
  */
 let live: LiveScene | undefined;
 let unregister: (() => void) | undefined;
@@ -59,7 +59,21 @@ describe('S7-07c prepareRender night flag (architect S7)', () => {
   const moon = () =>
     useEditorStore.setState((s) => ({ scene: { ...s.scene!, lighting: { ...s.scene!.lighting, exterior: { azimuth: 180, elevation: 30, intensity: 0.1, mode: 'MOON' } } } }));
 
-  it('follows the scene daylight mode: day false, MOON true; the bake view toggle does not change it', async () => {
+  it('releases shared maps and refuses a changed daylight snapshot while IES loads', async () => {
+    live = await mountLiveScene();
+    unregister = register(live);
+    const texture = new DataTexture();
+    const dispose = vi.spyOn(texture, 'dispose');
+    const profile = { texture, iesLumens: 800, peakCandela: 200, symmetric: true };
+    const result = await prepareRender({ longSide: 320 }, async () => {
+      moon();
+      return new Map([['a', profile], ['b', profile]]);
+    });
+    expect(result).toEqual({ ok: false, reason: 'SCENE_CHANGED' });
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('follows the local day/night view, including a day preview of a night design', async () => {
     live = await mountLiveScene();
     unregister = register(live);
     const day = await prepareRender({ longSide: 320 }, async () => new Map());
@@ -70,14 +84,14 @@ describe('S7-07c prepareRender night flag (architect S7)', () => {
     useBakeStore.getState().setViewMode('night');
     const toggled = await prepareRender({ longSide: 320 }, async () => new Map());
     if (!toggled.ok) throw new Error(toggled.reason);
-    expect(toggled.night).toBe(false);
+    expect(toggled.night).toBe(true);
     toggled.release();
 
     useBakeStore.getState().setViewMode('day');
     moon();
     const night = await prepareRender({ longSide: 320 }, async () => new Map());
     if (!night.ok) throw new Error(night.reason);
-    expect(night.night).toBe(true);
+    expect(night.night).toBe(false);
     night.release();
   });
 });

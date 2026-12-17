@@ -244,6 +244,8 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/three/DropInput.tsx", "const rangeMax = dropCm(dropRange(room, item, geometricSize(product)).max);", "effective product (the item toolbar passes one in)"],
   ["apps/web/src/editor/three/DropInput.tsx", "dropCm(dropOf(room, item, geometricSize(product)));", "effective product (the item toolbar passes one in)"],
   ["apps/web/src/editor/three/windowFillFacts.ts", "curtains.set(item.id, geometricSize(product).width);", "effective product (57-A curtain width, moved out of Lights.tsx by LV-8i-1b)"],
+  ["apps/web/src/editor/render/lightingInputs.ts", "const ies = light.productId ? products[light.productId]?.lightSpec?.customIes : null;", "manufacturer photometry digest only (LV-10)"],
+  ["apps/web/src/editor/render/lightingInputs.ts", "const product = products[item.productId];", "model identity and availability only, configured items excluded (LV-10)"],
   ["apps/web/src/editor/render/RenderView.tsx", "return (item && state.products[item.productId]?.name) || fallback;", "item name for the render notes (LV-8i-1c)"],
   ["apps/web/src/editor/render/liveScene.testkit.tsx", "const p = products[placed.productId];", "test kit: catalogue product handed to PlacedItemMesh, which applies effectiveProduct itself (LV-8i-1b)"],
   ["apps/web/src/editor/three/PlacedItemMesh.tsx", "{outline && <ItemOutline size={geometricSize(props.product)} selected={outline.selected} variant={outline.variant} />}", "effective product (PlacedItemMesh wraps its product in effectiveProduct, CV3-02 §9)"],

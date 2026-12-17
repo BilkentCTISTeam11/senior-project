@@ -6,6 +6,7 @@ import { type Group, type InstancedMesh, type Mesh, PerspectiveCamera } from 'th
 import { partAtFace, type TemplateCatalog } from '@keyif/scene-engine';
 import { type SceneDocument } from '@keyif/scene-schema';
 import { useBakeStore } from '../bake/bake.store';
+import { appliedTestBake } from '../bake/bakeTestKit';
 import { useEditorStore } from '../editor.store';
 import { fixtureGlowBase } from './fixtureEmission';
 import { LED_GLOW } from './ledGlow';
@@ -662,7 +663,7 @@ describe('S7-07d: the hidden LED of a storage item before a bake', () => {
     const carcass = carcassMaterials();
     expect(carcass.length).toBeGreaterThan(0);
     for (const m of carcass) expect(glowStrengthOf(m)).toBe(0);
-    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await act(async () => useBakeStore.setState(appliedTestBake()));
     expect(ledMaterial()).toBe(led);
     expect(led.emissiveIntensity).toBe(LED_LOOK.intensity);
     for (const m of carcassMaterials()) expect(glowStrengthOf(m)).toBe(LED_GLOW.strength);
@@ -680,7 +681,7 @@ describe('S7-07d: the hidden LED of a storage item before a bake', () => {
     const material = lifted();
     expect(material).toBeDefined();
     const plain = material!.emissiveIntensity;
-    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await act(async () => useBakeStore.setState(appliedTestBake()));
     expect(lifted()).toBe(material);
     expect(material!.emissiveIntensity).toBeCloseTo(plain + INTERIOR_LIFT.led, 9);
     await act(async () => useBakeStore.setState({ lightmapApplied: false }));

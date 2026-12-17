@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Color, type Material, type Mesh, type Object3D } from 'three';
 import { LIVE_ROOM, mountLiveScene, type LiveScene } from '../render/liveScene.testkit';
 import { useBakeStore } from '../bake/bake.store';
+import { appliedTestBake } from '../bake/bakeTestKit';
 import { fixtureGlowBase } from './fixtureEmission';
 import { resetLiveCamera, useLiveCameraStore } from './liveCamera';
 import { LED_LOOK, LED_WASH_COLOUR, LED_WASH_OPACITY } from './ledLook';
@@ -60,7 +61,7 @@ describe('S7-07d: the hidden LED before a bake (mounted)', () => {
     expect(first.colorWrite).toBe(true);
     expectColour(first.color, scaled(0));
 
-    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await act(async () => useBakeStore.setState(appliedTestBake()));
     await live.advance(1);
     expect(stripMaterial.emissiveIntensity).toBe(LED_LOOK.intensity);
     expect(materialOf(wash(live.scene))).toBe(first);
@@ -70,7 +71,7 @@ describe('S7-07d: the hidden LED before a bake (mounted)', () => {
 
 describe('S7-07c LED wash under the baked camera (mounted)', () => {
   it('follows the overlay scale; resetLiveCamera restores it; a new wash material (preset change) starts scaled', async () => {
-    useBakeStore.setState({ lightmapApplied: true });
+    useBakeStore.setState(appliedTestBake());
     live = await mountLiveScene({ designZones: [LINING], store: { room: ROOM } });
     const first = materialOf(wash(live.scene));
     expectColour(first.color, scaled(1));

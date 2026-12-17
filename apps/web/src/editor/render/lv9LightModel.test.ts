@@ -1,13 +1,14 @@
 import { BoxGeometry, DirectionalLight, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, PerspectiveCamera, PlaneGeometry, PointLight, RectAreaLight, Scene, SpotLight, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { openingEmission, openingSkyEmission, openingSunLux, renderLighting, type RenderLight, type RenderLighting } from '@keyif/scene-engine';
 import { buildRenderScene } from './buildRenderScene';
 import { glbBulbPoints, withGlbBulbs } from './renderBulbs';
 import { curtainCoverage, fixtureLight } from './renderLightRig';
-import { analyticLumensWithGlow, GLOW_INDIRECT_CAP_NITS, GLOW_NITS_RANGE, glowNits } from './renderMaterials';
+import { analyticLumensWithGlow, GLOW_INDIRECT_CAP_NITS, GLOW_NITS_RANGE, GLOW_SURFACE_SHARE, glowNits } from './renderMaterials';
 import { GLASS_SUN_TRANSMISSION, apertureGlass, sunLight } from './renderSun';
-import { resolveIesMapsForLights } from './iesResolve';
+import { disposeIesMaps, resolveIesMapsForLights } from './iesResolve';
+import { parseIesToTexture } from './iesTexture';
 
 /** LV-9 Faz 1 (docs/tasks/LV-9-lighting-faz1.md): the shared light model of Render and bake. */
 
@@ -176,12 +177,17 @@ describe('LV-9 1b: a chandelier is one light per bulb', () => {
 });
 
 describe('LV-9 1d: the glow shows its physical luminance', () => {
-  it('L = lumens / (pi A), clamped; the analytic light gives up the glow bounce share, never more than half', () => {
-    expect(glowNits(800, 0.01)).toBeCloseTo(800 / (Math.PI * 0.01), 6);
+  it('allocates an energy-conserving, capped share of flux to the luminous surface', () => {
+    expect(glowNits(800, 0.02)).toBeCloseTo(GLOW_SURFACE_SHARE * 800 / (Math.PI * 0.02), 6);
     expect(glowNits(800, 1e-6)).toBe(GLOW_NITS_RANGE.max);
-    expect(glowNits(10, 10)).toBe(GLOW_NITS_RANGE.min);
+    expect(glowNits(10, 10)).toBeCloseTo(GLOW_SURFACE_SHARE / Math.PI, 6);
     expect(analyticLumensWithGlow(800, 0.01, 25_000)).toBeCloseTo(800 - Math.PI * 0.01 * GLOW_INDIRECT_CAP_NITS, 6);
-    expect(analyticLumensWithGlow(800, 1, 25_000)).toBe(400);
+    for (const area of [0.001, 0.05, 2, 10]) {
+      for (const lm of [0, 1, 240, 400, 800, 1600]) {
+        const nits = glowNits(lm, area);
+        expect(analyticLumensWithGlow(lm, area, nits) + Math.PI * area * nits).toBeCloseTo(lm, 6);
+      }
+    }
     expect(GLOW_INDIRECT_CAP_NITS).toBe(2000); // = INDIRECT_CLAMP_NITS in renderTracer.ts
   });
 });
@@ -199,10 +205,41 @@ describe('LV-9 1c: IES maps for Render', () => {
     });
     expect([...maps.keys()]).toEqual(['s1', 's2']);
     expect(fetched).toBe(1);
+    const dispose = vi.spyOn(maps.get('s1')!.texture, 'dispose');
+    disposeIesMaps(maps);
+    expect(dispose).toHaveBeenCalledTimes(1);
     const failed = await resolveIesMapsForLights([spot()], { fetchIesText: () => Promise.reject(new Error('down')) });
     expect(failed.size).toBe(0);
     const slow = await resolveIesMapsForLights([spot()], { fetchIesText: () => new Promise(() => undefined), timeoutMs: 20 });
     expect(slow.size).toBe(0);
+  });
+  it('mirrors C90 to C270 symmetry, checks embedded tilt data and rejects ambiguous horizontal coverage', () => {
+    const side = ies.replace('1 3 1 1', '1 3 3 1').replace('\n0\n1000 500 0', '\n90 180 270\n5 5 5 10 10 10 30 30 30');
+    const parsed = parseIesToTexture(side);
+    const at = (deg: number) => parsed.texture.image.data![deg * 180 + 5];
+    expect(at(30)).toEqual(at(150));
+    expect(at(300)).toEqual(at(240));
+    expect(at(30)).toBeLessThan(at(300)!);
+    parsed.texture.dispose();
+    expect(() => parseIesToTexture(side.replace('90 180 270', '90 180 240'))).toThrow(/coverage/);
+    const tilt = ies.replace('TILT=NONE', 'TILT=INCLUDE\n1 2 0 90 1 0.7');
+    parseIesToTexture(tilt).texture.dispose();
+    expect(() => parseIesToTexture(tilt.replace('0.7', '-1'))).toThrow(/tilt/);
+    expect(() => parseIesToTexture(tilt.replace('0 90 1', '90 90 1'))).toThrow(/tilt/);
+  });
+  it('bounds a chunked profile without a reported size and cancels its stream', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(4_194_304)); controller.enqueue(new Uint8Array(1)); },
+      cancel,
+    });
+    vi.stubGlobal('fetch', async () => new Response(body));
+    try {
+      expect((await resolveIesMapsForLights([spot()])).size).toBe(0);
+      expect(cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('an IES chandelier bulb is a SpotLight per bulb', () => {
     const parts = fixtureLight(chandelier(), { texture: {} as never, peakCandela: 1000, iesLumens: 1000 } as never);

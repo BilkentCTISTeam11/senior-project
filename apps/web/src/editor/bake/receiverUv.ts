@@ -4,6 +4,7 @@ import {
   generateBoxUv1,
   generatePlanarUv1,
   ITEMS_TEXELS_PER_METRE,
+  MAX_UNWRAP_CHARTS,
   SHELL_HIDDEN_TEXELS_PER_METRE,
   SHELL_ROOM_TEXELS_PER_METRE,
   unwrapLightmapCharts,
@@ -107,8 +108,13 @@ export function planReceiverChart(
   return { input: unwrappedSquare(tpm), uv: { uv: 'charts' }, worldArea, vc };
 }
 
+interface ReceiverProjection {
+  uv1: Float32Array;
+  /** True only for separate, automatically packed UV islands. Do not persist this bake hint. */
+  stitchable: boolean;
+}
 /** Binder cache: normalised unwraps per source geometry and chart pixel size (instances of one product unwrap once). */
-export type ReceiverUvCache = WeakMap<object, Map<string, Float32Array>>;
+export type ReceiverUvCache = WeakMap<object, Map<string, ReceiverProjection>>;
 export const createReceiverUvCache = (): ReceiverUvCache => new WeakMap();
 
 function remap(normalised: Float32Array, chart: Pick<LightmapChart, 'u0' | 'v0' | 'u1' | 'v1'>): Float32Array {
@@ -123,8 +129,8 @@ function remap(normalised: Float32Array, chart: Pick<LightmapChart, 'u0' | 'v0' 
 }
 
 /** Unit-square unwrap of `positions` at the chart's pixel size, the only form computed (baker and binder alike). */
-function normalisedUnwrap(positions: ArrayLike<number>, pw: number, ph: number): Float32Array {
-  return unwrapLightmapCharts(positions, { u0: 0, v0: 0, u1: 1, v1: 1, pw, ph }).uv1;
+function normalisedUnwrap(positions: ArrayLike<number>, pw: number, ph: number) {
+  return unwrapLightmapCharts(positions, { u0: 0, v0: 0, u1: 1, v1: 1, pw, ph });
 }
 
 /** An authored uv1 rescaled from its own bounding box into the unit square. */
@@ -162,12 +168,21 @@ export function computeReceiverUv1(
   cache?: ReceiverUvCache,
   cacheKey?: object,
 ): Float32Array | null {
+  return projectReceiver(geometry, chart, cache, cacheKey)?.uv1 ?? null;
+}
+
+export function projectReceiver(
+  geometry: BufferGeometry,
+  chart: LightmapChart,
+  cache?: ReceiverUvCache,
+  cacheKey?: object,
+): ReceiverProjection | null {
   const pos = geometry.getAttribute('position');
   if (!pos || pos.count === 0) return null;
   const positions = pos.array as ArrayLike<number>;
   const mode = chart.uv ?? 'box';
   if (mode === 'planar' && chart.axisU && chart.axisV) {
-    return generatePlanarUv1(positions, chart, chart.axisU, chart.axisV);
+    return { uv1: generatePlanarUv1(positions, chart, chart.axisU, chart.axisV), stitchable: false };
   }
   if (mode === 'charts' || mode === 'mesh') {
     const pw = Math.max(1, chart.pw ?? 64);
@@ -176,7 +191,16 @@ export function computeReceiverUv1(
     let normalised = cacheKey ? cache?.get(cacheKey)?.get(memoKey) : undefined;
     if (!normalised) {
       const authored = mode === 'mesh' ? geometry.getAttribute('uv1') : undefined;
-      normalised = authored ? normalisedAuthored(authored.array as ArrayLike<number>) : normalisedUnwrap(positions, pw, ph);
+      if (authored) normalised = { uv1: normalisedAuthored(authored.array as ArrayLike<number>), stitchable: false };
+      else {
+        const result = normalisedUnwrap(positions, pw, ph);
+        // The baker alone needs this hint. Box fallback and the unwrapper's last 27
+        // direction buckets can overlap. Never stitch these or authored lightmaps.
+        normalised = {
+          uv1: result.uv1,
+          stitchable: mode === 'charts' && !result.fallback && result.chartCount > 1 && result.chartCount < MAX_UNWRAP_CHARTS - 27,
+        };
+      }
       if (cache && cacheKey) {
         let perGeometry = cache.get(cacheKey);
         if (!perGeometry) {
@@ -186,8 +210,9 @@ export function computeReceiverUv1(
         perGeometry.set(memoKey, normalised);
       }
     }
-    return remap(normalised, chart);
+    return { uv1: remap(normalised.uv1, chart), stitchable: normalised.stitchable };
   }
   if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
-  return generateBoxUv1(positions, geometry.getAttribute('normal')?.array as ArrayLike<number> | undefined, chart);
+  const uv1 = generateBoxUv1(positions, geometry.getAttribute('normal')?.array as ArrayLike<number> | undefined, chart);
+  return { uv1, stitchable: false };
 }

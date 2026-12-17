@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
-import { expectHalos, setLampGlowGate } from './lampGlowGate';
+import { expectLiveSources, setLightingView } from './lampGlowGate';
 import { keepModuleEntries } from './moduleEntries';
 
 /**
@@ -317,18 +317,14 @@ test.describe('default ceiling spots (CV2-16c2)', () => {
       version = ((await put.json()) as { version: number }).version;
       await page.goto(`/editor/${design.id}`);
       await expect(page.getByTestId('editor')).toBeVisible();
-      // S7-07d: lighting is shown only in the bake; the glow is compared with the test-only bake gate open (it also dims the rig, the
-      // same for both spots, and removes the key shadow). Review 2: `setLampGlowGate` waits for the canvas root (BakeLightmapLayer
-      // mounts with it and resets the flag) and fails if the flag is reset after the flip; the spot's halo then shows.
-      await setLampGlowGate(page, true);
-      await expectHalos(page);
+      // Measure both lamps with real live sources and the same camera.
+      await setLightingView(page, 'live');
+      await expectLiveSources(page);
       return stableBrightness(page);
     };
     const small = await withSpot(DEFAULT_SPOT_PRODUCT_ID, 0.035);
     const large = await withSpot(SLIM_200_ID, 0.045);
-    // S1-03b: no lamp lights the live view any more; the larger downlight reads brighter through its wider glow halo (`haloDiameter`)
-    // and its bigger glowing body, not through a light pool (the 2 % margin of the light-object era is not asserted). S7-07d: both read
-    // with the bake gate open (before a bake neither glows).
+    // The larger downlight should brighten the room at its assigned flux.
     expect(large).toBeGreaterThan(small);
 
     // Dimming: the default spots of this room, at night, are enough; every lamp at 0 % is not.

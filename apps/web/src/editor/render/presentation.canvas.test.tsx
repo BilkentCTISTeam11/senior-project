@@ -176,7 +176,7 @@ describe('S1-02: presentation mode in the live scene', () => {
     for (const o of colourless) expect(drawsColour(o), o.name).toBe(false);
   });
 
-  it('S1-03b: the switched-on fixtures\' glow halos stay in the picture (content), one instanced draw for every lamp', async () => {
+  it('LV-10: placed lamps have no billboard at their pivot, with or without a bake', async () => {
     live = await mount({ outline: false, sizeLabel: false });
     const halos = findings(live.scene).filter((f) => f.reasons.includes('glow-halo'));
     expect(halos).toHaveLength(1);
@@ -184,10 +184,10 @@ describe('S1-02: presentation mode in the live scene', () => {
     expect(mesh.isInstancedMesh).toBe(true);
     // S7-07d: lighting is shown only in the bake: before one is applied the halos draw nothing.
     expect(mesh.count).toBe(0);
-    // The bake applied: the kit's three lamps are on (spot, floor lamp, pendant): one quad each.
+    // The kit has three placed fixtures and no capture proxies.
     await act(async () => useBakeStore.setState({ lightmapApplied: true }));
     await live.advance(2);
-    expect(mesh.count).toBe(3);
+    expect(mesh.count).toBe(0);
     expect(violations(live.scene)).toEqual([]);
   });
 

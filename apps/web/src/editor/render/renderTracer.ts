@@ -36,6 +36,7 @@ import { OIDNDenoiser, WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
 import { initUNetFromURL } from 'oidn-webgpu';
 import weightsUrl from './weights/rt_hdr_alb_nrm.tza?url';
 import { limitRows, requestRenderDevice, type GpuDeviceLike } from './gpuCapability';
+import { selectProbeMaterials } from '../bake/probeMaterials';
 import { castKeySamples, type MeshRaycast } from './renderKeySamples';
 import {
   bakeDenoiseFault,
@@ -482,13 +483,16 @@ export async function openBakeTracer(options: { width: number; height: number })
   }
 
   const gpuRenderer = renderer;
-  pathTracer.dynamicLowRes = false;
-  pathTracer.renderDelay = 0;
-  pathTracer.fadeDuration = 0;
-  pathTracer.minSamples = 0;
-  pathTracer.clampIndirect = INDIRECT_CLAMP_NITS;
-  pathTracer.clampDirect = 0;
-  pathTracer.frameBudget = FRAME_BUDGET_PIXELS;
+  const configure = (tracer: WebGPUPathTracer) => {
+    tracer.dynamicLowRes = false;
+    tracer.renderDelay = 0;
+    tracer.fadeDuration = 0;
+    tracer.minSamples = 0;
+    tracer.clampIndirect = INDIRECT_CLAMP_NITS;
+    tracer.clampDirect = 0;
+    tracer.frameBudget = FRAME_BUDGET_PIXELS;
+  };
+  configure(pathTracer);
 
   let geometries: BufferGeometry[] = [];
   let builtScene: Scene | null = null;
@@ -530,6 +534,36 @@ export async function openBakeTracer(options: { width: number; height: number })
     }
   };
 
+  // three-gpu-pathtracer 0.0.27 captures a uniformArray length when it compiles an atlas. Growing an
+  // established IES or surface texture table needs a fresh kernel. Keep the device, renderer and UV guides.
+  let iesCapacity = 0;
+  const iesCount = (scene: Scene) => {
+    const maps = new Set<DataTexture>();
+    scene.traverseVisible((o) => {
+      const map = (o as Object3D & { iesMap?: DataTexture }).iesMap;
+      if (map) maps.add(map);
+    });
+    return maps.size;
+  };
+  const rebuild = (scene: Scene, camera: Camera) => {
+    // A rejected first probe face must leave the day tracer usable for the night atlas.
+    // Keep ownership of the old kernel until construction, configuration and scene upload all succeed.
+    const capacity = iesCount(scene);
+    const candidate = new WebGPUPathTracer(gpuRenderer);
+    try {
+      configure(candidate);
+      scene.updateMatrixWorld(true);
+      candidate.setScene(scene, camera);
+    } catch (error) {
+      try { candidate.dispose(); } catch { /* keep the original error */ }
+      throw error;
+    }
+    const previous = pathTracer;
+    pathTracer = candidate;
+    iesCapacity = capacity;
+    try { previous.dispose(); } catch { /* the fully initialized replacement owns the next pass */ }
+  };
+
   const tracer: BakeTracerApi = {
     limits: limitRows(adapter, requestedLimits, device),
     build(scene: Scene, atlas: BakeAtlasTextures) {
@@ -538,10 +572,15 @@ export async function openBakeTracer(options: { width: number; height: number })
       geometries = isolateGeometries(scene);
       scene.updateMatrixWorld(true);
       pathTracer.setScene(scene, atlasCamera as unknown as Camera);
+      iesCapacity = iesCount(scene);
       mode = 'atlas';
     },
     setAtlas(atlas: BakeAtlasTextures) {
       loadAtlasTextures(atlas);
+      if (mode === 'view' && builtScene && selectProbeMaterials(builtScene, false)) {
+        // Switching back can only shrink the material table.
+        pathTracer.updateMaterials();
+      }
       pathTracer.setCamera(atlasCamera as unknown as Camera);
       pathTracer.reset();
       mode = 'atlas';
@@ -555,17 +594,29 @@ export async function openBakeTracer(options: { width: number; height: number })
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld(true);
-      if (mode === 'view' && viewCamera === camera) {
+      if (mode === 'atlas' && builtScene && selectProbeMaterials(builtScene, true)) {
+        try {
+          rebuild(builtScene, camera);
+          viewCamera = camera;
+        } catch (error) {
+          selectProbeMaterials(builtScene, false);
+          throw error;
+        }
+      } else if (mode === 'view' && viewCamera === camera) {
         // Same camera, new orientation: only the inverse view-projection uniform changes (no kernel rebuild).
         pathTracer.updateCamera();
       } else {
         viewCamera = camera;
         pathTracer.setCamera(camera as unknown as Camera);
       }
-      pathTracer.reset();
       mode = 'view';
+      pathTracer.reset();
     },
     updateLights() {
+      if (builtScene && iesCount(builtScene) > iesCapacity) {
+        rebuild(builtScene, (mode === 'view' ? viewCamera : atlasCamera) as unknown as Camera);
+        return;
+      }
       pathTracer.updateLights();
       pathTracer.updateEnvironment();
       pathTracer.reset();

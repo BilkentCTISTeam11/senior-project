@@ -83,12 +83,11 @@ describe('S7-04 canonicalBakePayload', () => {
     expect(p1).toContain(`"v":${BAKE_SIGNATURE_VERSION}`);
   });
 
-  it('ignores non-lighting fields: lighting.preset, exterior.mode (SUN/MOON), cameras, fixtureItemId, items[].origin', () => {
+  it('ignores an overridden preset, cameras, fixtureItemId and items[].origin', () => {
     const r = baseRoom();
     const s1 = baseScene();
     const s2 = baseScene();
     s2.lighting.preset = 'WARM_EVENING';
-    s2.lighting.exterior = { ...s2.lighting.exterior!, mode: 'MOON' };
     s2.lighting.fixtureItemId = 'lamp-1';
     s2.items[0]!.origin = 'AI';
     s2.cameras = [
@@ -96,6 +95,17 @@ describe('S7-04 canonicalBakePayload', () => {
     ] as unknown as SceneDocument['cameras'];
 
     expect(canonicalBakePayload(r, s1)).toBe(canonicalBakePayload(r, s2));
+  });
+
+  it('distinguishes the saved mode and legacy presets when they alter the baked pair', () => {
+    const s = baseScene();
+    const before = canonicalBakePayload(baseRoom(), s);
+    s.lighting.exterior = { ...s.lighting.exterior!, mode: 'MOON' };
+    expect(canonicalBakePayload(baseRoom(), s)).not.toBe(before);
+    delete s.lighting.exterior;
+    const legacy = canonicalBakePayload(baseRoom(), s);
+    s.lighting.preset = 'WARM_EVENING';
+    expect(canonicalBakePayload(baseRoom(), s)).not.toBe(legacy);
   });
 
   it('invalidates on every lighting-affecting room and scene change', () => {
