@@ -209,3 +209,65 @@ it('58-C: Delete on a selected door/window asks to confirm; never with a sheet o
   expect(useEditorStore.getState().selectedShell).toBeNull();
   expect(useEditorStore.getState().shellNotice).toMatchObject({ key: 'editor.shell.deselected' });
 });
+
+it('Ctrl+Y and Ctrl/Cmd+Shift+Z redo; Ctrl+Y never fires while typing in an input', () => {
+  const previous = emptyScene('r');
+  const current = { ...previous, floor: { key: 'floor/other' } };
+  const base = {
+    room: {
+      schemaVersion: 1,
+      source: 'CONFIGURATOR_RECT',
+      originClass: 'C',
+      floorPolygon: rectangularRoomPolygon(8, 8),
+      ceilingHeight: 3,
+      openings: [],
+      capturedObjects: [],
+      raisedAreas: [],
+      ceilingAreas: [],
+    },
+    products: {},
+    past: [] as typeof previous[],
+    future: [] as typeof previous[],
+    surfacePick: null,
+    deleteTarget: null,
+    openingDeleteTarget: null,
+    wallPick: false,
+    cameraMode: 'ORBIT' as const,
+    sheet: null,
+    selectedId: null,
+    readOnly: false,
+    dragging: false,
+  };
+  const press = (init: KeyboardEventInit, target?: HTMLElement) => {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    if (target) Object.defineProperty(event, 'target', { value: target });
+    editorKeydown(event, vi.fn());
+    return event;
+  };
+  // Ctrl+Y redoes.
+  useEditorStore.setState({ ...base, scene: previous, future: [current] } as never);
+  expect(press({ key: 'y', ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(useEditorStore.getState().scene).toBe(current);
+  // Ctrl+Shift+Z still redoes.
+  useEditorStore.setState({ ...base, scene: previous, future: [current] } as never);
+  expect(press({ key: 'Z', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+  expect(useEditorStore.getState().scene).toBe(current);
+  // Cmd+Shift+Z redoes on macOS.
+  useEditorStore.setState({ ...base, scene: previous, future: [current] } as never);
+  expect(press({ key: 'Z', metaKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+  expect(useEditorStore.getState().scene).toBe(current);
+  // Ctrl+Z still undoes.
+  useEditorStore.setState({ ...base, scene: current, past: [previous], future: [] } as never);
+  expect(press({ key: 'z', ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(useEditorStore.getState().scene).toBe(previous);
+  // Typing in an input: no redo, the key keeps its native meaning.
+  const input = document.createElement('input');
+  document.body.append(input);
+  try {
+    useEditorStore.setState({ ...base, scene: previous, future: [current] } as never);
+    expect(press({ key: 'y', ctrlKey: true }, input).defaultPrevented).toBe(false);
+    expect(useEditorStore.getState().scene).toBe(previous);
+  } finally {
+    input.remove();
+  }
+});

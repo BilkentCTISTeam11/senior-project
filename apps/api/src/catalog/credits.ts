@@ -1,3 +1,5 @@
+import { ABO_ATTRIBUTION } from '@keyif/catalog-manifest/display-only';
+
 /**
  * CV2-05g: pure helpers for the public attribution surface. Provenance rows (`catalog_source_*`) hold the licence
  * block verbatim as JSON; everything below reads a fixed whitelist of fields out of it, validates types and URL
@@ -166,12 +168,16 @@ export function toModelCredit(row: ModelCreditRow, images: ImageCredit[]): Model
     licenceName: licenceName(row.licence_id),
     licenceUrl: safeHttpUrl(row.licence_url),
     author: row.author,
-    attribution: creditLine({
-      author: row.author,
-      generatorName,
-      photoAuthor: photo?.author,
-      photoLicenceName: photo?.licenceName,
-    }),
+    // ABO items show the one fixed attribution line (CC BY 4.0); every other source keeps the built line.
+    attribution:
+      row.source === 'abo'
+        ? ABO_ATTRIBUTION
+        : creditLine({
+            author: row.author,
+            generatorName,
+            photoAuthor: photo?.author,
+            photoLicenceName: photo?.licenceName,
+          }),
     changes: row.changes,
     sourceUrl: safeHttpUrl(row.source_url),
     generator: generatorName

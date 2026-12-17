@@ -31,18 +31,21 @@ const { rayStruct, wgslTagFn } = bvhWebGpu as unknown as {
   rayStruct: unknown;
   wgslTagFn: (strings: TemplateStringsArray, ...values: unknown[]) => unknown;
 };
+import { acceleratedRaycast } from 'three-mesh-bvh';
 import { OIDNDenoiser, WebGPUPathTracer } from 'three-gpu-pathtracer/webgpu';
 import { initUNetFromURL } from 'oidn-webgpu';
 import weightsUrl from './weights/rt_hdr_alb_nrm.tza?url';
 import { limitRows, requestRenderDevice, type GpuDeviceLike } from './gpuCapability';
-import type {
-  BakeAtlasTextures,
-  BakeTracerApi,
-  OpenBakeTracerResult,
-  OpenTracerResult,
-  SampleCounts,
-  TracerApi,
-  TracerFault,
+import { castKeySamples, type MeshRaycast } from './renderKeySamples';
+import {
+  bakeDenoiseFault,
+  type BakeAtlasTextures,
+  type BakeTracerApi,
+  type OpenBakeTracerResult,
+  type OpenTracerResult,
+  type SampleCounts,
+  type TracerApi,
+  type TracerFault,
 } from './renderTracerTypes';
 
 /** Pixels the tracer processes per `renderSample` call (the spike's value: ~0.5 sample per pixel per call at 1280 x 720, no GPU watchdog trouble). */
@@ -243,15 +246,26 @@ export async function openTracer(options: { width: number; height: number }): Pr
 
   let geometries: BufferGeometry[] = [];
   let builtScene: Scene | null = null;
+  let builtCamera: PerspectiveCamera | null = null;
   let denoiser: OIDNDenoiser | null = null;
 
   const tracer: TracerApi = {
     limits: limitRows(adapter, requestedLimits, device),
     build(scene: Scene, camera: PerspectiveCamera) {
       builtScene = scene;
+      builtCamera = camera;
       geometries = isolateGeometries(scene);
       scene.updateMatrixWorld(true);
       pathTracer.setScene(scene, camera as Camera);
+    },
+    keySamples(grid) {
+      if (!builtScene || !builtCamera) throw new Error('keySamples before build');
+      // S7-07c (architect S1): first hits on the per-geometry MeshBVH `setScene` just built (`geometry.boundsTree`), called per
+      // mesh; no prototype is patched, and a mesh without a tree falls back to three's own raycast inside `acceleratedRaycast`.
+      // Instanced and skinned meshes never reach it: `castKeySamples` casts them with three's own raycast (review: the BVH
+      // raycast ignores instance matrices).
+      const raycast: MeshRaycast = (mesh, raycaster, out) => acceleratedRaycast.call(mesh, raycaster, out);
+      return castKeySamples(builtScene, builtCamera, grid, { raycast });
     },
     async sample() {
       for (let i = 0; i < PASSES_PER_BATCH; i++) pathTracer.renderSample();
@@ -477,8 +491,12 @@ export async function openBakeTracer(options: { width: number; height: number })
   pathTracer.frameBudget = FRAME_BUDGET_PIXELS;
 
   let geometries: BufferGeometry[] = [];
+  let builtScene: Scene | null = null;
   let denoiser: OIDNDenoiser | null = null;
   let atlasCamera: BakeAtlasCamera | null = null;
+  // S7-07b (§8 B3): 'view' while `setView` drives the tracer (probe faces); `setAtlas` goes back to 'atlas'.
+  let mode: 'atlas' | 'view' = 'atlas';
+  let viewCamera: PerspectiveCamera | null = null;
   let posTex: DataTexture | null = null;
   let normTex: DataTexture | null = null;
   let oidnAlbedoTex: DataTexture | null = null;
@@ -516,14 +534,36 @@ export async function openBakeTracer(options: { width: number; height: number })
     limits: limitRows(adapter, requestedLimits, device),
     build(scene: Scene, atlas: BakeAtlasTextures) {
       loadAtlasTextures(atlas);
+      builtScene = scene;
       geometries = isolateGeometries(scene);
       scene.updateMatrixWorld(true);
       pathTracer.setScene(scene, atlasCamera as unknown as Camera);
+      mode = 'atlas';
     },
     setAtlas(atlas: BakeAtlasTextures) {
       loadAtlasTextures(atlas);
       pathTracer.setCamera(atlasCamera as unknown as Camera);
       pathTracer.reset();
+      mode = 'atlas';
+    },
+    setView(camera: PerspectiveCamera, width: number, height: number) {
+      // S7-07b (§8 B3): the tracer's default perspective ray generator (rows top down, like the Render tracer). The renderer
+      // size drives the tracer's size (`synchronizeRenderSize`); `setAtlas` restores the atlas size afterwards.
+      curWidth = width;
+      curHeight = height;
+      gpuRenderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+      if (mode === 'view' && viewCamera === camera) {
+        // Same camera, new orientation: only the inverse view-projection uniform changes (no kernel rebuild).
+        pathTracer.updateCamera();
+      } else {
+        viewCamera = camera;
+        pathTracer.setCamera(camera as unknown as Camera);
+      }
+      pathTracer.reset();
+      mode = 'view';
     },
     updateLights() {
       pathTracer.updateLights();
@@ -546,7 +586,12 @@ export async function openBakeTracer(options: { width: number; height: number })
     },
     async denoise({ signal, timeoutMs }) {
       const target = pathTracer.target;
-      if (!target || !oidnAlbedoTex || !oidnNormalTex) throw new Error('no bake target or UV2 guides to denoise');
+      if (!target || (mode === 'atlas' && (!oidnAlbedoTex || !oidnNormalTex))) throw new Error('no bake target or UV2 guides to denoise');
+      // S7-07b review: a denoise judges only the faults raised while it runs (an earlier GPU validation error, e.g. in the
+      // probe's guide rasterization, must not make every later atlas denoise fall back to raw). A lost device is final.
+      const faultsAtStart = faults.length;
+      const lost = bakeDenoiseFault(faults, faultsAtStart);
+      if (lost) throw new Error(lost.message);
       if (signal.aborted) throw abortError();
       if (!denoiser) {
         denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: weightsUrl, useAuxiliaryBuffers: true });
@@ -558,16 +603,40 @@ export async function openBakeTracer(options: { width: number; height: number })
       const onAbort = () => instance.reset();
       signal.addEventListener('abort', onAbort, { once: true });
       try {
-        // B-1: call denoise() directly with UV2 guides instead of update() (which would re-render the 3D scene).
-        await (instance.denoise as (t: unknown, a?: unknown, n?: unknown) => Promise<void>)(
-          target,
-          oidnAlbedoTex,
-          oidnNormalTex,
-        );
+        if (mode === 'view') {
+          // S7-07b (§8 B3): a perspective view denoises like the Render tracer: `update()` rasterizes the view's albedo and
+          // normal guides with the WebGPU renderer (the pathtracer handed the denoiser its scene and camera). RectAreaLights
+          // cannot be set up there, so the lights are lifted out for that one synchronous pass; `update()` does not await
+          // `denoise()`, so its promise is taken from the call to surface weights/init failures as rejections.
+          const original = instance.denoise.bind(instance);
+          let started: Promise<void> | null = null;
+          instance.denoise = (...args: Parameters<typeof original>) => (started = original(...args));
+          const lifted: { light: Object3D; parent: Object3D }[] = [];
+          builtScene?.traverse((object) => {
+            if ((object as Object3D & { isLight?: boolean }).isLight && object.parent) lifted.push({ light: object, parent: object.parent });
+          });
+          for (const { light, parent } of lifted) parent.remove(light);
+          try {
+            instance.update(target);
+          } finally {
+            for (const { light, parent } of lifted) parent.add(light);
+            instance.denoise = original;
+          }
+          if (started) await started;
+        } else {
+          // B-1: call denoise() directly with UV2 guides instead of update() (which would re-render the 3D scene).
+          if (!oidnAlbedoTex || !oidnNormalTex) throw new Error('no UV2 guides to denoise');
+          await (instance.denoise as (t: unknown, a?: unknown, n?: unknown) => Promise<void>)(
+            target,
+            oidnAlbedoTex,
+            oidnNormalTex,
+          );
+        }
         const t0 = performance.now();
         while (!instance.complete) {
           if (signal.aborted) throw abortError();
-          if (faults.length > 0) throw new Error(faults[0]!.message);
+          const fault = bakeDenoiseFault(faults, faultsAtStart);
+          if (fault) throw new Error(fault.message);
           if (performance.now() - t0 > timeoutMs) throw new Error(`bake denoise timed out after ${Math.round(timeoutMs / 1000)} s`);
           await sleep(POLL_MS);
         }
@@ -609,6 +678,8 @@ export async function openBakeTracer(options: { width: number; height: number })
         });
       }
       geometries = [];
+      builtScene = null;
+      viewCamera = null;
       canvas.remove();
       safely(() => device.destroy());
     },

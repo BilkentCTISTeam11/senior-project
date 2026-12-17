@@ -38,17 +38,34 @@ const endSessionIfRevoked = (code: string | undefined) => {
   }
 };
 
+/**
+ * The seconds a `Retry-After` header asks for (a number of seconds or an HTTP date), at most an hour; null without
+ * one or for a value that is neither.
+ */
+export function retryAfterSecondsOf(header: string | null | undefined, now = Date.now()): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  // A signed or decimal number is neither form (and `Date.parse` would read "-5" as a year).
+  if (/^[+-]?[\d.]+$/.test(trimmed) && !/^\d+$/.test(trimmed)) return null;
+  const seconds = /^\d+$/.test(trimmed) ? Number(trimmed) : (Date.parse(trimmed) - now) / 1000;
+  if (!Number.isFinite(seconds)) return null;
+  return Math.min(3600, Math.max(0, Math.ceil(seconds)));
+}
+
 export class ApiError extends Error {
   readonly statusCode: number;
   readonly code: string;
   readonly details?: unknown;
   readonly field?: string;
-  constructor(body: ApiErrorBody) {
+  /** From the answer's `Retry-After` header (a 429, a 503): how long to wait before asking again. */
+  readonly retryAfterSeconds?: number;
+  constructor(body: ApiErrorBody, { retryAfterSeconds }: { retryAfterSeconds?: number | null } = {}) {
     super(body.message);
     this.name = 'ApiError';
     this.statusCode = body.statusCode;
     this.code = body.code;
     this.details = body.details;
+    if (typeof retryAfterSeconds === 'number') this.retryAfterSeconds = retryAfterSeconds;
     // The server puts the offending field under `details` (HttpExceptionFilter.toBody); a top-level `field` is accepted too.
     const detailField = typeof body.details === 'object' && body.details !== null ? (body.details as { field?: unknown }).field : undefined;
     const field = typeof detailField === 'string' ? detailField : body.field;
@@ -150,8 +167,19 @@ export function api<T = unknown>(path: string, options?: RequestOptions): Promis
   return apiRequest<T>(path, options);
 }
 
+/**
+ * Authenticated bytes (OC-09 W7: a scan's shoot photos, which the API sends as JPEG through itself and never as a
+ * storage link; private order photos). An `<img>` cannot load an API path: the request needs the bearer header, so the
+ * bytes are fetched here and the caller shows them through an object URL, which it must revoke. Never from, and never
+ * into, the HTTP cache unless the caller says otherwise: these routes answer `private, no-store`. Errors are the API's
+ * JSON, as in `api()`; a refusal without a JSON body (a proxy's) still carries the status.
+ */
 export function apiBlob(path: string, options?: RequestOptions): Promise<Blob> {
-  return apiRequest<Blob>(path, options, (response) => response.blob());
+  return apiRequest<Blob>(path, { cache: 'no-store', ...options }, (response) => response.blob());
+}
+
+function parsedOrUndefined(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 async function apiRequest<T>(path: string, options: RequestOptions = {}, read?: (response: Response) => Promise<T>): Promise<T> {
@@ -199,13 +227,15 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}, read?: 
     }
     const text = await res.text();
     checkScope();
-    const data: unknown = text ? JSON.parse(text) : undefined;
+    // A byte read's refusal may have no JSON body (OC-09 W7); `api()` itself parses as before.
+    const data: unknown = !text ? undefined : read && !res.ok ? parsedOrUndefined(text) : JSON.parse(text);
     if (!res.ok) {
       const b = (data ?? {}) as Partial<ApiErrorBody>;
       // A24/A14/V19: terminate a revoked session.
       if (!anonymous) endSessionIfRevoked(b.code);
       throw new ApiError({ statusCode: b.statusCode ?? res.status, code: b.code ?? 'ERROR',
-        message: b.message ?? res.statusText, details: b.details, field: b.field });
+        message: b.message ?? res.statusText, details: b.details, field: b.field },
+        { retryAfterSeconds: retryAfterSecondsOf(res.headers?.get('retry-after')) });
     }
     return data as T;
   } finally {
@@ -245,6 +275,48 @@ export async function apiUpload<T = unknown>(path: string, formData: FormData): 
       details: b.details,
       field: b.field,
     });
+  }
+  return data as T;
+}
+
+/**
+ * `apiUpload()` with the share of the body sent so far (OC-10a part 11: up to twelve photos of 2 MB on a phone line).
+ * `fetch` cannot report upload progress, so this one request goes through XMLHttpRequest; the bearer header, the single
+ * refresh on 401 and the error shape are the same. `onProgress` gets a number from 0 to 1, or null when the browser
+ * cannot tell the total.
+ */
+export async function apiUploadWithProgress<T = unknown>(path: string, formData: FormData, onProgress: (sent: number | null) => void): Promise<T> {
+  const run = (): Promise<{ status: number; statusText: string; text: string; retryAfter: string | null }> =>
+    new Promise((resolve, reject) => {
+      const token = useAuthStore.getState().accessToken;
+      const request = new XMLHttpRequest();
+      request.open('POST', `${API_BASE}${path}`);
+      request.withCredentials = true;
+      if (token) request.setRequestHeader('authorization', `Bearer ${token}`);
+      request.upload.onprogress = (event) => onProgress(event.lengthComputable && event.total > 0 ? Math.min(1, event.loaded / event.total) : null);
+      request.onload = () =>
+        resolve({ status: request.status, statusText: request.statusText, text: request.responseText, retryAfter: request.getResponseHeader('retry-after') });
+      request.onerror = () => reject(new TypeError('Network request failed'));
+      request.onabort = () => reject(new TypeError('Network request aborted'));
+      request.send(formData);
+    });
+
+  let res = await run();
+  if (res.status === 401 && (await tryRefresh())) res = await run();
+  let data: unknown;
+  try {
+    data = res.text ? JSON.parse(res.text) : undefined;
+  } catch {
+    // A proxy's HTML error page: the status below still tells what happened.
+    data = undefined;
+  }
+  if (res.status < 200 || res.status >= 300) {
+    const b = (data ?? {}) as Partial<ApiErrorBody>;
+    endSessionIfRevoked(b.code);
+    throw new ApiError(
+      { statusCode: b.statusCode ?? res.status, code: b.code ?? 'ERROR', message: b.message ?? res.statusText, details: b.details, field: b.field },
+      { retryAfterSeconds: retryAfterSecondsOf(res.retryAfter) },
+    );
   }
   return data as T;
 }

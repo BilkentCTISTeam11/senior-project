@@ -1,0 +1,15 @@
+{
+  "_note": "Hand-written in the Messages API response format for the dry run (OC-12 S5b-2); NOT a real model output: no paid call was made. D4b replaces it with real answers under oc12-experiments/.",
+  "id": "msg_dry_run_0001",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"template\":\"cantilever_chair\",\"reason\":\"Chrome tube sled frame joined at the rear, upholstered seat and back, arm rests on the frame.\",\"options\":{\"arms\":true,\"crossBar\":\"rear\"},\"materials\":{\"runner\":\"metal_chrome\",\"bend\":\"metal_chrome\",\"upright\":\"metal_chrome\",\"arm\":\"metal_chrome\",\"seat\":\"fabric\",\"back\":\"fabric\"},\"confidence\":0.86}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "usage": { "input_tokens": 9412, "output_tokens": 118, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0 }
+}

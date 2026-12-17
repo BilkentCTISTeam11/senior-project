@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { cn } from '../../lib/cn';
 import { useMarkRead, useReply, useThread } from '../../messaging/messaging.api';
-import { DesignCard, ReportDialog } from '../../pages/messages/ThreadPage';
+import { DesignCard, QuoteCard, ReportDialog } from '../../pages/messages/ThreadPage';
 import { useVendorAccess } from '../access';
 import { type InquiryContext, useCloseInquiry, useReopenInquiry } from '../inbox.api';
 import { toErrorText } from '../../lib/errorText';
@@ -129,6 +129,7 @@ export function VendorConversation({
               {m.attachedDesign && (
                 <DesignCard design={m.attachedDesign} mine={m.mine} scope="vendor" />
               )}
+              {m.quote && <QuoteCard quote={m.quote} mine={m.mine} />}
               {m.mine && m.readAt && (
                 <p className="mt-1 text-[10px] text-white/70">{t('messages.read')}</p>
               )}

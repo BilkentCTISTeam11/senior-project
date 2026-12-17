@@ -16,6 +16,8 @@ export default tseslint.config(
       '**/coverage/**',
       'apps/api/src/generated/**',
       'infra/data/**',
+      // OC-12: git-ignored experiment and replay outputs (owner captures read by path; scratch scripts), never source.
+      'oc12-experiments-out/**',
       'seed/assets/**',
       'ml/**',
       'docs/tasks/catalog/CV2-20-scripts/**',

@@ -75,6 +75,8 @@ export function vendorPanelRoute(options: PanelOptions = {}): RouteObject {
       { path: 'products/new', lazy: gated(APPROVED, (p) => p.VendorProductEditPage) },
       { path: 'products/:id', lazy: page((p) => p.VendorProductEditPage) },
       { path: 'products/:id/model', lazy: gated(APPROVED, (p) => p.VendorModelPage) },
+      // OC-10a part 11: the model from photos. Under /vendor, so the mobile app's panel webview opens it like any vendor page.
+      { path: 'products/:id/photo-model', lazy: gated(APPROVED, (p) => p.VendorPhotoModelPage) },
       { path: '3d-support', lazy: gated(APPROVED, (p) => p.Vendor3dSupportPage) },
       { path: 'stock', lazy: page((p) => p.VendorStockPage) },
       { path: 'stock/import', lazy: gated(APPROVED, (p) => p.VendorImportPage) },

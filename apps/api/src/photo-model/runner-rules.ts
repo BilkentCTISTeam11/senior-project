@@ -1,0 +1,237 @@
+/**
+ * OC-10a part 7: the runner's decisions that need no database, no storage and no model: its gate, its start warnings, what a
+ * repair answer carries, the questions a version opens, and what a stored scan measure says. `run-state.ts` holds the state
+ * machine; this file holds what the runner adds around it.
+ */
+import type { CheckRow } from '@keyif/photo-model';
+import { PHOTO_MODEL_CALL_LIMITS, PHOTO_MODEL_LEASE_TTL_MS } from './call-limits';
+import { CHECK_QUESTION_CODES, QUESTIONS_PER_VERSION_MAX } from './correction';
+import { modelQuestionsOf } from './prompts';
+import { hasScoreKey, PHOTO_MODEL_CALL_WORST_MICRO_USD } from './run-state';
+import { PHOTO_MODEL_ROW_LEASE_SECONDS } from './run-store';
+
+/** The runner's timer, as the judge's; and how many runs one tick claims (a claim can hold a call of several minutes). */
+export const PHOTO_MODEL_TICK_MS = 15_000;
+export const PHOTO_MODEL_ROWS_PER_RUN = 3;
+/** The purge sweep's own timer and batch. */
+export const PHOTO_MODEL_PURGE_TICK_MS = 60_000;
+export const PHOTO_MODEL_PURGE_BATCH = 20;
+/** A run whose vendor is not approved or not on the list right now is looked at again after this long; the attempt is not counted. */
+export const PHOTO_MODEL_HOLD_RETRY_MS = 15 * 60_000;
+/** A build or a storage write that failed for a reason that may pass is tried again after this long, counted. */
+export const PHOTO_MODEL_INPUT_RETRY_MS = 60_000;
+/**
+ * The prompt texts a run was started with (`prompts.ts`: `SYSTEM`, `blueprintTask` with its questions, `repairTask`). Raise
+ * it with every change of a text a run's calls are made from. `pm-2` (part 9): the round task of later rounds (`roundTask`);
+ * `SYSTEM`, `blueprintTask` and `repairTask` are unchanged. `pm-3` (review of part 9): the round task's escaped fences,
+ * numbered counts, "Correction <n>" image labels and lineage wording. `pm-4` (part 8): the frame calls (`frameTask` in a first
+ * round, unchanged; `productFrameTask` for a FRAME correction; `frameFixTask`) with `FRAME_SCHEMA` as structured output.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION = 'pm-4';
+/**
+ * `pm-5` (part 8b, plan rule 35): the frame calls trace the bars in the photos (`photoFrameTask`, `photoFrameFixTask`,
+ * `PHOTO_FRAME_SCHEMA`); every other text is `pm-4`'s. `pm-6` (part 8b after its first paid trial): each traced photo also
+ * places the measured box's eight corners (`corners`), the cameras are pinhole cameras fitted to them, and the fix restates the
+ * 0..1000 coordinates. `pm-7` (plan rule 36, after the second paid trial): no box corners; the answer names the frame's own
+ * points (feet, joints, fixed points) and marks them per photo, the program solves the cameras and the points together
+ * (`frame-landmarks.ts`), and the frame fix answers with what it changes only. `pm-8` (after the pm-7 trial, whose marks on
+ * portrait photos used the width's units for y): each photo's pixel size and the per-axis rule in the task, and a photo the fix
+ * lists replaces all its marks. Only a run started with `PHOTO_MODEL_FRAME_FROM_PHOTOS` on gets it; a run enrolled with an
+ * earlier version makes no further frame call (its texts are gone), and an answer already stored still assembles.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS = 'pm-8';
+/** The prompt version a run is enrolled with: `pm-8` while the frame layer is measured against the photos, else `pm-4`. */
+export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (frameFromPhotos ? PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS : PHOTO_MODEL_PROMPT_VERSION);
+/**
+ * OC-17 (spec §4): the prompt version a DETAILED run is enrolled with: the script agent's system prompt (F0 v3's, with the
+ * vendored forma spec text). FAST runs keep `photoModelPromptVersion`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
+/**
+ * The DETAILED versions before it, whose runs keep their texts and behaviour: `sc-2` (the texture fixes and the coordinate
+ * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
+/** OC-20's version as a literal: the loop gates its steps on exactly this version, never on the moving current one. */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
+/**
+ * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
+ * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch
+ * and the vendor list said). It stays the one place to take DETAILED out of a build; the deployment's own conditions are
+ * the switch, the vendor list and the forma reference (`PhotoModelService.detailedRunnerReady`).
+ */
+export const PHOTO_MODEL_DETAILED_RUNNER_READY: boolean = true;
+/** The lease margin the client demands between a call's deadline and its lease's end (`ai.client.ts`). */
+const LEASE_MARGIN_MS = 5_000;
+
+export type PhotoModelGate =
+  | 'ON' | 'OFF' | 'AI_NOT_CONFIGURED' | 'CAPTURE_BUDGET_ZERO' | 'BUILD_BUDGET_ZERO' | 'NO_REVIEW_STORAGE' | 'NO_EVIDENCE_STORAGE' | 'CONSENT_TEXT_UNRELEASED'
+  | 'LEASE_TOO_SHORT';
+
+export interface PhotoModelGateInput {
+  enabled: boolean;
+  /** The provider's key is set (`ANTHROPIC_API_KEY`). Without it every call would fail as AI_NOT_CONFIGURED after a run was started. */
+  aiKey: boolean;
+  captureBudgetMicroUsd: bigint;
+  vendorBudgetMicroUsd: bigint;
+  buildBudgetMicroUsd: bigint;
+  reviewStorage: boolean;
+  evidenceStorage: boolean;
+  /** The OBJECT_CAPTURE text product photos need (version 2) can be granted here (`isObjectCapturePurposeReleased`). */
+  consentTextReleased: boolean;
+}
+
+/** The longest deadline of a paid call of the job, in ms. */
+export const PHOTO_MODEL_LONGEST_CALL_MS = Math.max(...Object.values(PHOTO_MODEL_CALL_LIMITS).map((limit) => limit.timeoutMs));
+
+/**
+ * Spec D8, D11, D3: nothing is enrolled, claimed or started unless the switch is on, the provider's key is set, every ceiling a build call must fit is
+ * above zero, both private buckets are set, the consent text for product photos is grantable here, and the `build` lease
+ * and the row lease outlive the longest call (as the judge refuses to start on too short a lease). Rows wait meanwhile.
+ */
+export function photoModelGate(input: PhotoModelGateInput): PhotoModelGate {
+  if (!input.enabled) return 'OFF';
+  if (PHOTO_MODEL_LEASE_TTL_MS < PHOTO_MODEL_LONGEST_CALL_MS + LEASE_MARGIN_MS || PHOTO_MODEL_ROW_LEASE_SECONDS * 1000 < PHOTO_MODEL_LEASE_TTL_MS) return 'LEASE_TOO_SHORT';
+  if (!input.aiKey) return 'AI_NOT_CONFIGURED';
+  if (input.captureBudgetMicroUsd <= 0n || input.vendorBudgetMicroUsd <= 0n) return 'CAPTURE_BUDGET_ZERO';
+  if (input.buildBudgetMicroUsd <= 0n) return 'BUILD_BUDGET_ZERO';
+  if (!input.reviewStorage) return 'NO_REVIEW_STORAGE';
+  if (!input.evidenceStorage) return 'NO_EVIDENCE_STORAGE';
+  if (!input.consentTextReleased) return 'CONSENT_TEXT_UNRELEASED';
+  return 'ON';
+}
+
+/**
+ * What the log says once at start while the switch is on (settings by name, never a value that is a secret):
+ *  - the build ceiling is 0: every build call is refused;
+ *  - the vendor's monthly ceiling is below the product budget plus one worst-case call (1.04 USD): one product at its cap
+ *    cannot finish inside a month, because the client refuses a call whose worst case would cross the vendor's ceiling;
+ *  - nobody is on the list: the routes answer 403 for every vendor.
+ */
+export function photoModelStartWarnings(input: {
+  enabled: boolean; gate: PhotoModelGate; buildBudgetMicroUsd: bigint; vendorBudgetMicroUsd: bigint; productBudgetMicroUsd: bigint; allowedVendors: number;
+}): string[] {
+  if (!input.enabled) return [];
+  const warnings: string[] = [];
+  if (input.gate !== 'ON') warnings.push(`Photo model enabled but idle: ${input.gate}.`);
+  if (input.buildBudgetMicroUsd <= 0n) warnings.push('AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD is 0: every build call is refused and runs wait for budget.');
+  if (input.vendorBudgetMicroUsd < input.productBudgetMicroUsd + PHOTO_MODEL_CALL_WORST_MICRO_USD) {
+    warnings.push('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD is below PHOTO_MODEL_PRODUCT_BUDGET_USD + 1.04: one product at its cap does not fit in a vendor\'s month, its run will wait for the next month.');
+  }
+  if (input.allowedVendors === 0) warnings.push('PHOTO_MODEL_VENDOR_IDS is empty: the photo-model routes are open for nobody.');
+  return warnings;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The draft a repair answer carries. `repairTask` asks for a review object with the corrected blueprint in `revised`; a
+ * model that answers with the blueprint itself is taken at its word. Only the draft is kept: the review's other fields
+ * (its score among them, plan rule 21) are dropped here and never stored.
+ */
+export function draftOfRepairAnswer(json: unknown): Record<string, unknown> | null {
+  if (!isObject(json)) return null;
+  if ('revised' in json) return isObject(json.revised) ? json.revised : null;
+  return json;
+}
+
+/** A draft the stores can take: a JSON object without a `score` key at any depth (the stores refuse one, plan rule 21). */
+export function storableDraft(value: unknown): Record<string, unknown> | null {
+  return isObject(value) && !hasScoreKey(value) ? value : null;
+}
+
+/**
+ * Every check code whose row can ask (`question: true` in `assembleCheckTable`), and what the version does about it: the
+ * code of the closed question it opens, or null with the reason. A test builds a table in which every such check asks and
+ * fails when a code is missing here, so a check that starts to ask cannot go unanswered silently.
+ *  - `PARTS_INTERSECT`, `PART_FLOATS`, `PATTERN_DIRECTION`: a yes/no question of the same code.
+ *  - `SIZE_MISMATCH`: null. It is asked once, by the run, before DRAFT (D4: the one waiting rule, `waitForVendor`), never
+ *    per version; the store drops it from a version's questions too.
+ *  - `FRAME_END_LOOSE`: null (part 8, owner question 1). The frame layer's one fix call has already been given every loose
+ *    end; what is still loose is a FAIL whose action is CORRECT (a FRAME correction, or "the product is like this"). D7's
+ *    `BAR_END` choice question would be answered as an ANSWER round, which runs the revise task without the landmarks.
+ *  - `PATTERN_SCALE`: null. D7 has no question for it; it asks only once calibrated, and until part 9 gives it a code and a
+ *    control the vendor's row says "correct" (`vendorCheckAction`).
+ */
+export const CHECK_ROW_QUESTIONS: Readonly<Record<string, (typeof CHECK_QUESTION_CODES)[number] | null>> = {
+  PARTS_INTERSECT: 'PARTS_INTERSECT',
+  PART_FLOATS: 'PART_FLOATS',
+  PATTERN_DIRECTION: 'PATTERN_DIRECTION',
+  SIZE_MISMATCH: null,
+  FRAME_END_LOOSE: null,
+  PATTERN_SCALE: null,
+};
+const QUESTION_OF_ROW = CHECK_ROW_QUESTIONS;
+
+/**
+ * The size question's parameters (D4), flat and numeric so that the vendor's projection keeps them: the scan's and the
+ * declared size in whole millimetres, yaw-free (the long and the short side of the footprint, and the height).
+ */
+export function sizeQuestionParams(size: Pick<ScanCheckInput['size'], 'scan' | 'declared'>): Record<string, number> {
+  return {
+    scanLongMm: Math.round(size.scan.long), scanShortMm: Math.round(size.scan.short), scanHeightMm: Math.round(size.scan.height),
+    declaredLongMm: Math.round(size.declared.long), declaredShortMm: Math.round(size.declared.short), declaredHeightMm: Math.round(size.declared.height),
+  };
+}
+
+/**
+ * D5, D7: the closed questions a version's check table opens: one per row that asks (`question: true`; in this slice
+ * exactly the FAIL rows of calibrated checks). Each is a yes/no ("is the product really like this?"); its text is the
+ * client's, from the code. `params` carries numbers only: a part's id is a word of the model's and is not shown.
+ */
+export function checkQuestions(rows: readonly (Pick<CheckRow, 'code' | 'question' | 'detail'> & Partial<Pick<CheckRow, 'level'>>)[]): Record<string, unknown>[] {
+  const questions: Record<string, unknown>[] = [];
+  for (const row of rows) {
+    const code = QUESTION_OF_ROW[row.code];
+    if (!row.question || !code) continue;
+    // A PATTERN_DIRECTION FAIL is a tile of mirror images our own code made (the vendor's row says TEAM,
+    // `vendorCheckAction`): asking the vendor "is the product like this?" about it would make our fault theirs to accept.
+    if (row.code === 'PATTERN_DIRECTION' && row.level === 'FAIL') continue;
+    const count = typeof row.detail.count === 'number' ? row.detail.count : 1;
+    questions.push({ source: 'CHECK', code, kind: 'YES_NO', params: { count }, options: [] });
+  }
+  return questions;
+}
+
+/**
+ * The questions of a new version: the checks' first (they block acceptance), then the model's own, read from the draft it
+ * wrote (no extra call; `modelQuestionsOf` of `prompts.ts`: its `questions` list, then its `uncertain` sentences as
+ * free-text questions, each dropped when it does not fit). The store keeps the first five that parse.
+ */
+export function versionQuestions(rows: readonly Pick<CheckRow, 'code' | 'question' | 'detail'>[], draft: unknown): unknown[] {
+  return [...checkQuestions(rows).slice(0, QUESTIONS_PER_VERSION_MAX), ...modelQuestionsOf(draft)];
+}
+
+/** What the checks read of a stored scan measure. */
+export interface ScanCheckInput {
+  size: { verdict: 'MATCH' | 'RECORDED' | 'MISMATCH'; scan: { long: number; short: number; height: number }; declared: { long: number; short: number; height: number }; worst: number; worstDimension: 'long' | 'short' | 'height'; thresholds: { record: number; ask: number } };
+  landmarksUsable: boolean;
+  landmarksBlockedBy: ('YAW_UNTRUSTED' | 'FACING_UNDECIDED' | 'SIZE_MISMATCH')[];
+  feet: number;
+}
+
+const BLOCKS = ['YAW_UNTRUSTED', 'FACING_UNDECIDED', 'SIZE_MISMATCH'] as const;
+const triple = (value: unknown): value is { long: number; short: number; height: number } =>
+  isObject(value) && [value.long, value.short, value.height].every((side) => typeof side === 'number' && Number.isFinite(side));
+
+/**
+ * The run's `scan_measure` as the worker wrote it (`{ schemaVersion: 1, …, measure }`), reduced to what the checks need:
+ * the yaw-free size comparison, whether the landmarks may be used, and how many feet the scan shows. Null for no scan, a
+ * scan that could not be measured, or a row that is not what the worker writes: the size is then SIZE_UNCHECKED and a
+ * frame FRAME_UNMEASURED.
+ */
+export function scanCheckInput(scanMeasure: unknown): ScanCheckInput | null {
+  if (!isObject(scanMeasure) || scanMeasure.schemaVersion !== 1 || !isObject(scanMeasure.measure)) return null;
+  const { size, landmarksUsable, landmarksBlockedBy, feet } = scanMeasure.measure;
+  if (!isObject(size) || !triple(size.scan) || !triple(size.declared) || !isObject(size.thresholds)) return null;
+  const verdict = (['MATCH', 'RECORDED', 'MISMATCH'] as const).find((name) => name === size.verdict);
+  const worstDimension = (['long', 'short', 'height'] as const).find((name) => name === size.worstDimension);
+  const { record, ask } = size.thresholds;
+  if (!verdict || !worstDimension || typeof size.worst !== 'number' || typeof record !== 'number' || typeof ask !== 'number') return null;
+  return {
+    size: { verdict, scan: size.scan, declared: size.declared, worst: size.worst, worstDimension, thresholds: { record, ask } },
+    landmarksUsable: landmarksUsable === true,
+    landmarksBlockedBy: (Array.isArray(landmarksBlockedBy) ? landmarksBlockedBy : []).filter((block): block is (typeof BLOCKS)[number] => BLOCKS.includes(block as never)),
+    feet: Array.isArray(feet) ? feet.length : 0,
+  };
+}

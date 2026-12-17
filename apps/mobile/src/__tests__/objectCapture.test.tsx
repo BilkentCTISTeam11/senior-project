@@ -8,6 +8,7 @@ import {
   objectCaptureErrorMessage, objectCaptureLabelKeys, objectCaptureLabels, reconstructObject,
   startObjectCapture, useObjectReconstructionProgress, type ObjectReconstructionProgress,
 } from '../objectCapture/objectCapture';
+import * as capture from '../objectCapture/objectCapture';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 const { requireOptionalNativeModule } = jest.requireMock('expo') as { requireOptionalNativeModule: jest.Mock };
@@ -64,7 +65,7 @@ it('passes labels and metadata, IDs and typed results through the wrapper', asyn
   native.listObjectCaptures.mockResolvedValue([saved]);
   expect(getObjectCaptureSupport()).toBe('supported');
   expect(await startObjectCapture(meta)).toEqual(capture);
-  expect(native.startObjectCapture).toHaveBeenCalledWith(objectCaptureLabels(), meta);
+  expect(native.startObjectCapture).toHaveBeenCalledWith(objectCaptureLabels(), { ...meta, minShots: '20' });
   expect(await reconstructObject(id)).toEqual(model);
   expect(native.reconstructObject).toHaveBeenCalledWith(id);
   await cancelReconstruction(id); expect(native.cancelReconstruction).toHaveBeenCalledWith(id);
@@ -129,4 +130,37 @@ it('does not subscribe without a capture or with a missing event API', async () 
   requireOptionalNativeModule.mockReturnValue({ ...native, addListener: undefined });
   const old = await renderHook(() => useObjectReconstructionProgress(id));
   expect(old.result.current).toBe(0); await old.unmount(); expect(native.addListener).not.toHaveBeenCalled();
+});
+
+// OC-06 bridge contract: the evidence functions are never part of "supported"; each is checked where it is used.
+it('keeps Object Capture supported with a dev client that lacks the evidence functions, and falls back without frames', async () => {
+  expect(getObjectCaptureSupport()).toBe('supported');
+  native.reconstructObject.mockResolvedValue({ uri: 'file:///model.usdz', bytes: 5 });
+  await expect(capture.reconstructObjectWithEvidence('capture', { userId: 'user', consentVersion: 2, grantedAt: '2026-11-14T09:00:00.000Z' })).resolves.toEqual({ uri: 'file:///model.usdz', bytes: 5 });
+  expect(native.reconstructObject).toHaveBeenCalledWith('capture');
+  await expect(capture.trimObjectCaptureToEvidence('capture')).resolves.toBeUndefined();
+  await expect(capture.removeObjectCaptureEvidence('capture')).resolves.toBeUndefined();
+});
+
+it('asks the newer native module for frames with the consenting user, the consent version and the grant date as strings', async () => {
+  const withEvidence = { ...native, reconstructObjectWithEvidence: jest.fn(), trimObjectCaptureToEvidence: jest.fn(), removeObjectCaptureEvidence: jest.fn() };
+  requireOptionalNativeModule.mockReturnValue(withEvidence);
+  const result = { uri: 'file:///model.usdz', bytes: 5, evidence: [{ uri: 'file:///Evidence/00.jpg', bytes: 9 }], evidenceUserId: 'user', evidenceConsentVersion: '2' };
+  withEvidence.reconstructObjectWithEvidence.mockResolvedValue(result);
+  await expect(capture.reconstructObjectWithEvidence('capture', { userId: 'user', consentVersion: 2, grantedAt: '2026-11-14T09:00:00.000Z' })).resolves.toEqual(result);
+  expect(withEvidence.reconstructObjectWithEvidence).toHaveBeenCalledWith('capture', { userId: 'user', consentVersion: '2', grantedAt: '2026-11-14T09:00:00.000Z' });
+  expect(native.reconstructObject).not.toHaveBeenCalled();
+  await capture.trimObjectCaptureToEvidence('capture'); expect(withEvidence.trimObjectCaptureToEvidence).toHaveBeenCalledWith('capture');
+  await capture.removeObjectCaptureEvidence('capture'); expect(withEvidence.removeObjectCaptureEvidence).toHaveBeenCalledWith('capture');
+});
+
+it('lists without folder sizes through the newer native function, and through the full list with an older dev client', async () => {
+  native.listObjectCaptures.mockResolvedValue([{ captureId: id, bytes: 9 }]);
+  await expect(capture.listObjectCapturesBrief()).resolves.toEqual([{ captureId: id, bytes: 9 }]);
+  const brief = { ...native, listObjectCapturesBrief: jest.fn().mockResolvedValue([{ captureId: id, bytes: 0 }]) };
+  requireOptionalNativeModule.mockReturnValue(brief);
+  native.listObjectCaptures.mockClear();
+  await expect(capture.listObjectCapturesBrief()).resolves.toEqual([{ captureId: id, bytes: 0 }]);
+  expect(native.listObjectCaptures).not.toHaveBeenCalled();
+  expect(getObjectCaptureSupport()).toBe('supported');
 });

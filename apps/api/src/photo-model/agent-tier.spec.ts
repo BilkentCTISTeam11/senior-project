@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { AI_CONVERSE_MODELS } from '../ai/ai.types';
+import { isAiModelUsable } from '../ai/ai-pricing';
+import { detailedWorkOf } from './agent-loop';
+import {
+  AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_ESCALATED_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierPhotos,
+  classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, tierFromClassifier, type EscalationInput,
+} from './agent-tier';
+import { PHOTO_MODEL_ROUND_CALLS_MAX } from './run-state';
+
+/** OC-17 part A3: the tier table, the classifier's answer and the escalation rules, as pure functions. */
+describe('OC-17 part A3: the tier table (owner, 2026-12-13)', () => {
+  it('SIMPLE and MODERATE on Sonnet high, COMPLEX and the escalated MODERATE on Opus high; caps under the row\'s backstop of 64', () => {
+    expect(AGENT_TIERS.SIMPLE).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high', checks: 1 });
+    expect(AGENT_TIERS.MODERATE).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high', checks: 2 });
+    expect(AGENT_TIERS.COMPLEX).toMatchObject({ model: 'claude-opus-5-5', effort: 'high', checks: 2 });
+    expect(AGENT_ESCALATED_TIER).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    for (const tier of [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]) {
+      expect(AI_CONVERSE_MODELS).toContain(tier.model);
+      // The agent's and the reviewer's features may run on the tier's model (Sonnet is approved for these two only).
+      expect(isAiModelUsable(tier.model, 'capture-build')).toBe(true);
+      expect(isAiModelUsable(tier.model, 'capture-review')).toBe(true);
+      expect(tier.callCap).toBeLessThanOrEqual(PHOTO_MODEL_ROUND_CALLS_MAX);
+      expect(tier.maxTokens).toBeLessThanOrEqual(16_000);
+      expect(tier.timeoutMs).toBeLessThanOrEqual(395_000);
+    }
+  });
+
+  it('budgets with headroom over the measurement, and under the test stack\'s product budget of 6 USD', () => {
+    // Measured: Sonnet about 0.2 USD a product; Opus high 0.8-1.5 USD (the armchair needed more than 1.4 USD).
+    expect(AGENT_TIERS.SIMPLE.budgetMicroUsd).toBeGreaterThanOrEqual(3n * 200_000n);
+    expect(AGENT_TIERS.MODERATE.budgetMicroUsd).toBeGreaterThanOrEqual(5n * 200_000n);
+    expect(AGENT_TIERS.COMPLEX.budgetMicroUsd).toBeGreaterThanOrEqual(2n * 1_500_000n);
+    expect(AGENT_ESCALATED_TIER.budgetMicroUsd).toBeGreaterThan(AGENT_TIERS.MODERATE.budgetMicroUsd + 1_500_000n);
+    for (const tier of [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]) expect(tier.budgetMicroUsd).toBeLessThan(6_000_000n);
+    // The escalated tier only widens what MODERATE had.
+    expect(AGENT_ESCALATED_TIER.callCap).toBeGreaterThan(AGENT_TIERS.MODERATE.callCap);
+    expect(AGENT_ESCALATED_TIER.checks).toBeGreaterThan(AGENT_TIERS.MODERATE.checks);
+  });
+
+  it('effectiveTier: none before the classifier, the classified tier, the escalated one after the escalation', () => {
+    expect(effectiveTier({ tier: null })).toBeNull();
+    expect(effectiveTier({ tier: 'SIMPLE' })).toBe(AGENT_TIERS.SIMPLE);
+    expect(effectiveTier({ tier: 'MODERATE', escalation: { from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'CALLS', roundCalls: 24 } })).toBe(AGENT_ESCALATED_TIER);
+  });
+});
+
+describe('OC-17 part A3: the classifier', () => {
+  it('its schema is closed, has no score key, and its call stays inside the pre-check feature\'s cap', () => {
+    const schema = AGENT_CLASSIFIER_SCHEMA as { properties: Record<string, unknown>; additionalProperties: boolean; required: string[] };
+    expect(Object.keys(schema.properties).sort()).toEqual(['features', 'reason', 'tier']);
+    expect(schema.additionalProperties).toBe(false);
+    expect([...schema.required].sort()).toEqual(['features', 'reason', 'tier']);
+    expect(JSON.stringify(schema)).not.toMatch(/score/i);
+    expect(AGENT_CLASSIFIER_MAX_TOKENS).toBe(2048);
+    // Haiku, the pre-check's default model, is approved for the pre-check feature: no model gate changes for the classifier.
+    expect(isAiModelUsable('claude-haiku-5-5', 'capture-precheck')).toBe(true);
+  });
+
+  it('reads an answer leniently (a long reason is cut, features de-duplicated) and refuses anything else', () => {
+    expect(classifierAnswerOf({ tier: 'COMPLEX', features: ['upholstery', 'upholstery'], reason: 'x'.repeat(300) })).toEqual({ tier: 'COMPLEX', features: ['upholstery'], reason: 'x'.repeat(120) });
+    expect(classifierAnswerOf({ tier: 'HARD', features: [], reason: '' })).toBeUndefined();
+    expect(classifierAnswerOf({ tier: 'SIMPLE', features: ['wings'], reason: '' })).toBeUndefined();
+    expect(classifierAnswerOf({ tier: 'SIMPLE', features: [], reason: '', score: 3 })).toBeUndefined();
+    expect(classifierAnswerOf(null)).toBeUndefined();
+  });
+
+  it('the code rules on top', () => {
+    expect(tierFromClassifier({ tier: 'SIMPLE', features: [] })).toBe('SIMPLE');
+    expect(tierFromClassifier({ tier: 'SIMPLE', features: ['upholstery'] })).toBe('MODERATE');
+    expect(tierFromClassifier({ tier: 'SIMPLE', features: ['scallop_or_carving'] })).toBe('MODERATE');
+    expect(tierFromClassifier({ tier: 'SIMPLE', features: ['upholstery', 'curved_profile'] })).toBe('COMPLEX');
+    expect(tierFromClassifier({ tier: 'COMPLEX', features: [] })).toBe('COMPLEX');
+    expect(tierFromClassifier({ tier: 'MODERATE', features: ['curved_profile'] })).toBe('MODERATE');
+  });
+
+  it('at most 12 photos, spread over the set; a deadline inside the plain lease', () => {
+    expect(classifierPhotos(3)).toEqual([0, 1, 2]);
+    const many = classifierPhotos(30);
+    expect(many).toHaveLength(AGENT_CLASSIFIER_MAX_PHOTOS);
+    expect(many[0]).toBe(0);
+    expect(many.at(-1)).toBe(29);
+    expect(classifierTimeoutMs(120)).toBe(60_000);
+    expect(classifierTimeoutMs(30)).toBe(25_000);
+  });
+
+  it('what work keeps of it is closed', () => {
+    expect(classificationOf({ by: 'CLASSIFIER', answered: 'SIMPLE', features: ['glass', 'nope'], code: null, reason: 'x' })).toEqual({ by: 'CLASSIFIER', answered: 'SIMPLE', features: ['glass'], code: null });
+    expect(classificationOf({ by: 'MODEL' })).toBeNull();
+  });
+});
+
+describe('OC-17 part A3: escalation', () => {
+  const base: EscalationInput = {
+    tier: 'MODERATE', escalated: false, current: AGENT_TIERS.MODERATE, builds: [], hasPassingBuild: false, check: null, roundCalls: 5, spentMicroUsd: 0n, toldToFinish: false,
+  };
+
+  it('reads the reviewer\'s difference list leniently', () => {
+    expect(reviewDifferences('{"differences":[{"part":"a"},{"part":"b"}]}')).toBe(2);
+    expect(reviewDifferences('Here: ```json\n{"differences":[]}\n```')).toBe(0);
+    expect(reviewDifferences('no json')).toBeNull();
+    expect(reviewDifferences('{"differences": "many"}')).toBeNull();
+  });
+
+  it('each trigger of a MODERATE round', () => {
+    expect(escalationTrigger(base)).toBeNull();
+    expect(escalationTrigger({ ...base, check: { j: 1, differences: 3 } })).toBe('REVIEW_DIFFERENCES');
+    expect(escalationTrigger({ ...base, check: { j: 1, differences: 2 } })).toBeNull();
+    // The last check that still lists two differences (one is not enough).
+    expect(escalationTrigger({ ...base, check: { j: 2, differences: 2 } })).toBe('REVIEW_DIFFERENCES');
+    expect(escalationTrigger({ ...base, check: { j: 2, differences: 1 } })).toBeNull();
+    expect(escalationTrigger({ ...base, check: { j: 1, differences: null } })).toBeNull();
+    expect(escalationTrigger({ ...base, builds: ['EVAL_FAILED', 'PYTHON_FAILED'] })).toBe('BUILD_FAILURES');
+    expect(escalationTrigger({ ...base, builds: ['EVAL_FAILED', 'BUILT'] })).toBeNull();
+    // A timed-out build is the sandbox's timing, not the script's refusal.
+    expect(escalationTrigger({ ...base, builds: ['EVAL_FAILED', 'TIMED_OUT'] })).toBeNull();
+    expect(escalationTrigger({ ...base, spentMicroUsd: 900_000n })).toBe('BUDGET');
+    expect(escalationTrigger({ ...base, spentMicroUsd: 899_999n })).toBeNull();
+    expect(escalationTrigger({ ...base, roundCalls: 24 })).toBe('CALLS');
+    expect(escalationTrigger({ ...base, roundCalls: 23 })).toBeNull();
+    // An unread spend skips only the budget rule.
+    expect(escalationTrigger({ ...base, spentMicroUsd: null, roundCalls: 24 })).toBe('CALLS');
+  });
+
+  it('with a passing build the budget and the call rules do not escalate (the agent is told to finish instead)', () => {
+    expect(escalationTrigger({ ...base, hasPassingBuild: true, spentMicroUsd: 1_000_000n, roundCalls: 30 })).toBeNull();
+    expect(escalationTrigger({ ...base, hasPassingBuild: true, check: { j: 1, differences: 4 } })).toBe('REVIEW_DIFFERENCES');
+  });
+
+  it('never after the agent was told to finish now: the cap is not raised then', () => {
+    expect(escalationTrigger({ ...base, toldToFinish: true, check: { j: 1, differences: 9 }, builds: ['EVAL_FAILED', 'EVAL_FAILED'], roundCalls: 30 })).toBeNull();
+  });
+
+  it('at most once a round, and never from SIMPLE or COMPLEX', () => {
+    expect(escalationTrigger({ ...base, escalated: true, current: AGENT_ESCALATED_TIER, check: { j: 3, differences: 9 }, builds: ['EVAL_FAILED', 'EVAL_FAILED'] })).toBeNull();
+    for (const tier of ['SIMPLE', 'COMPLEX'] as const) {
+      expect(escalationTrigger({ ...base, tier, current: AGENT_TIERS[tier], check: { j: 1, differences: 9 }, builds: ['EVAL_FAILED', 'EVAL_FAILED'], roundCalls: 39, spentMicroUsd: 5_000_000n })).toBeNull();
+    }
+  });
+
+  it('the escalation survives every step (`detailedWorkOf` keeps it), and a malformed one is not guessed at', () => {
+    expect(escalationOf({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUDGET', roundCalls: 7 })).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUDGET', roundCalls: 7 });
+    expect(escalationOf({ from: 'MODERATE', to: 'SONNET', trigger: 'BUDGET', roundCalls: 7 })).toBeNull();
+    const work = {
+      engine: 'DETAILED', photoPlan: { photos: [0], edge: 1024, shas: ['a'.repeat(64)] }, roundStartedAt: new Date(0).toISOString(), size: { width: 1, depth: 1, height: 1 },
+      tier: 'MODERATE', seq: 0, transcriptSha: 'b'.repeat(64), after: { callId: '00000000-0000-4000-8000-000000000000' },
+      escalation: { from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'CALLS', roundCalls: 24 }, budgetWarned: true,
+      classification: { by: 'DEFAULT', answered: null, features: [], code: 'AI_TIMEOUT' },
+    };
+    expect(detailedWorkOf(work)).toMatchObject({ tier: 'MODERATE', escalation: work.escalation, budgetWarned: true, classification: work.classification });
+    expect(detailedWorkOf({ ...work, escalation: { from: 'MODERATE' } })).toBeNull();
+    expect(detailedWorkOf({ ...work, tier: 'HARD' })).toBeNull();
+  });
+});

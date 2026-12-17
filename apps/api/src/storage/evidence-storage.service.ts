@@ -34,7 +34,8 @@ export class EvidenceStorageError extends Error {
  * - `ready`: no anonymous read was possible at the addresses the API knows (the asset domain, the storage endpoint and
  *   S3_EVIDENCE_PROBE_URLS). That is NOT proof that the bucket is private: an address the API does not know may still serve it.
  * - `public`: one of those addresses served the probe object anonymously. Writes stay closed until a restart.
- * - `unverified`: an address answered something other than a clean 401/403/404 (a timeout, a network error, another
+ * - `unverified`: an address answered something other than a clean 401/403/404 or the storage endpoint's refusal of an
+ *   unsigned request (a timeout, a network error, another
  *   status), so readability could not be ruled out. Writes stay closed; the check runs again on each sweep.
  * - `unreachable`: the probe object could not be written. Writes stay closed; the check runs again on each sweep.
  * Deletes need only the credentials: they work in every state except `off`.
@@ -235,10 +236,41 @@ export function probeUrls(settings: Pick<Settings, 'publicUrl' | 'endpoint' | 'f
   return [publicUrl, direct, ...settings.probeUrlBases.map((base) => `${base.replace(/\/$/, '')}/${key}`)];
 }
 
-/** Follows redirects. 200 = readable; a clean 401/403/404 = closed there; anything else, a timeout or an error = unknown. */
+/**
+ * What Cloudflare R2's S3 endpoint answers a request that carries no credentials: 400 with this error document, for any
+ * bucket and key. Nothing is served there without a signature, so it is as closed as a 403. (Found on the first live
+ * deploy: with only 401/403/404 counted as closed, evidence could never be switched on against R2.)
+ */
+const UNSIGNED_REFUSED = /<Code>InvalidArgument<\/Code>\s*<Message>Authorization<\/Message>/;
+const ERROR_DOCUMENT_BYTES = 2048;
+
+/** The first bytes of a response as text; the rest is not read. */
+async function head(response: Response, limit: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < limit) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return Buffer.concat(chunks).subarray(0, limit).toString('utf8');
+}
+
+/**
+ * Follows redirects. 200 = readable; a clean 401/403/404 = closed there, and so is the storage endpoint's refusal of an
+ * unsigned request; anything else, a timeout or an error = unknown.
+ */
 async function anonymousRead(url: string): Promise<RouteVerdict> {
   try {
     const response = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(EvidenceStorage.timeouts.probeFetch) });
+    if (response.status === 400) return UNSIGNED_REFUSED.test(await head(response, ERROR_DOCUMENT_BYTES)) ? 'closed' : 'unknown';
     await response.body?.cancel().catch(() => undefined);
     if (response.status === 200) return 'readable';
     return [401, 403, 404].includes(response.status) ? 'closed' : 'unknown';

@@ -1,6 +1,62 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { canonicalBakePayload } from '@keyif/scene-engine';
+import { editorProductIds, expectNoHalos, haloCount, waitForCanvasRoot } from './lampGlowGate';
+import { keepModuleEntries } from './moduleEntries';
+
+/**
+ * S7-07d: lighting shows only in a bake. The design carries one switched-on floor lamp, so the live `fixture-halos` count follows the
+ * applied bake: 0 before the bake's textures have loaded, N once it is applied, 0 while the bake is stale, N again after the undo brings the
+ * cached bake back. (The bake's day/night images are a 1x1 PNG served for `assets.test`; the lamp's GLB is the seed floor lamp.)
+ */
+test.beforeEach(keepModuleEntries);
+
+const LAMP_GLB = readFileSync(fileURLToPath(new URL('../../../seed/assets/models/floor-lamp.glb', import.meta.url)));
+const PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==',
+  'base64',
+);
+const lampGlb = 'https://assets.test/floor-lamp.glb';
+const lampProduct = {
+  kind: 'OBJECT',
+  id: 'inv-lamp-product',
+  slug: 'inv-lamp-product',
+  name: 'Salon Lambaderi',
+  price: 1000,
+  currency: 'TRY',
+  priceIndicative: false,
+  displayOnly: false,
+  width: 0.4,
+  depth: 0.4,
+  height: 1.6,
+  anchorType: 'FLOOR',
+  allowedAnchors: ['FLOOR'],
+  mountable: false,
+  carriesItems: false,
+  acceptsRecessed: false,
+  fixtureType: 'FLOOR_LAMP',
+  categorySlug: 'lambader',
+  thumbnailUrl: null,
+  available: true,
+  lightSpec: null,
+  vendor: { id: 'v1', slug: 'v1', companyName: 'Test Vendor' },
+  variants: [],
+  asset: {
+    id: 'inv-lamp-asset',
+    version: 1,
+    tier: 'TIER_1',
+    glbUrl: lampGlb,
+    mobileGlbUrl: lampGlb,
+    boundsWidth: 0.4,
+    boundsDepth: 0.4,
+    boundsHeight: 1.6,
+    recessDepth: null,
+    recessShape: null,
+  },
+  assetVersions: [{ version: 1, glbUrl: lampGlb, mobileGlbUrl: lampGlb }],
+};
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const token = `${b64({ alg: 'none' })}.${b64({ sub: 'inv-user', email: 'inv@test.local', role: 'END_USER', exp: Math.floor(Date.now() / 1000) + 3600 })}.x`;
@@ -61,7 +117,19 @@ const initialScene = {
     exterior: { azimuth: 140, elevation: 45, intensity: 1, mode: 'SUN' as const },
     fixtures: [],
   },
-  items: [],
+  // S7-07d: one switched-on fixture (the default: no `lighting.fixtures` entry), part of the bake signature below.
+  items: [
+    {
+      id: 'inv-lamp',
+      productId: lampProduct.id,
+      variantId: null,
+      assetVersion: 1,
+      position: { x: 1, y: 0, z: 1 },
+      rotationY: 0,
+      anchor: 'FLOOR' as const,
+      origin: 'MANUAL' as const,
+    },
+  ],
 };
 
 const initialSignature = createHash('sha256')
@@ -117,10 +185,23 @@ const initialBake = {
   createdAt: '2026-12-08T00:00:00.000Z',
 };
 
+/** The bake's images wait for `release()`, so the test can read the halo count before the bake is applied. */
 async function setupMocks(page: Page) {
   await page.addInitScript((tok: string) => {
     localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: tok }, version: 0 }));
   }, token);
+
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('https://assets.test/**', async (route: Route) => {
+    if (route.request().url().endsWith('.glb')) {
+      return route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: LAMP_GLB, headers: { 'Access-Control-Allow-Origin': '*' } });
+    }
+    await released;
+    return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL_PNG, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
 
   await page.route('**/api/v1/**', async (route: Route) => {
     const url = new URL(route.request().url());
@@ -136,6 +217,7 @@ async function setupMocks(page: Page) {
       });
     }
     if (path === '/products/editor-batch') return route.fulfill({ json: { items: [] } });
+    if (path === '/products/batch') return route.fulfill({ json: [lampProduct] });
     if (path === `/designs/${design.id}/bakes`) {
       return route.fulfill({
         json: {
@@ -147,15 +229,25 @@ async function setupMocks(page: Page) {
     if (path.startsWith('/products')) return route.fulfill({ json: { items: [], total: 0 } });
     return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not mocked' } });
   });
+  return { release };
 }
 
 test.describe('Işık-4 bake invalidation & undo-to-cached-bake', () => {
   test('edit -> stale banner ("Işık güncel değil · Yeniden pişir") -> undo -> cached bake returns', async ({ page }) => {
-    await setupMocks(page);
+    const { release } = await setupMocks(page);
     await page.goto(`/editor/${design.id}`);
 
     const customizeBtn = page.getByRole('button', { name: /Özelleştir/i }).first();
     await expect(customizeBtn).toBeVisible({ timeout: 30_000 });
+
+    // S7-07d: the switched-on lamp draws no halo before the bake is applied (its images are held), then N once it is. Review 2: first
+    // the lamp's halo source exists (its product is in the editor), so the 0 below is the gate, not a room without lamps yet.
+    await waitForCanvasRoot(page);
+    await expect.poll(() => editorProductIds(page), { timeout: 30_000 }).toContain(lampProduct.id);
+    await expectNoHalos(page);
+    release();
+    await expect.poll(() => haloCount(page), { timeout: 30_000 }).toBeGreaterThan(0);
+    const appliedHalos = await haloCount(page);
 
     // Initial state matches pre-baked signature -> no stale banner
     await expect(page.getByTestId('bake-stale-banner')).toHaveCount(0);
@@ -188,12 +280,16 @@ test.describe('Işık-4 bake invalidation & undo-to-cached-bake', () => {
     await expect(banner).toBeVisible({ timeout: 10_000 });
     await expect(banner).toContainText('Işık güncel değil');
     await expect(page.getByTestId('bake-rebake-btn')).toContainText('Yeniden pişir');
+    // S7-07d: the stale bake is unbound, so the lamp is plain again.
+    await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBe(0);
 
     // Undo (click Undo button) -> cached bake returns and banner disappears
     const undoBtn = page.getByRole('button', { name: /Geri al/i }).first();
     await expect(undoBtn).toBeEnabled({ timeout: 5_000 });
     await undoBtn.click();
     await expect(banner).toBeHidden({ timeout: 10_000 });
+    // S7-07d: the cached bake is applied again, and with it the lamp's halo.
+    await expect.poll(() => haloCount(page), { timeout: 10_000 }).toBe(appliedHalos);
 
     // Redo -> banner returns; clicking "Yeniden pişir" on non-WebGPU opens Lighting sheet
     const redoBtn = page.getByRole('button', { name: /Yinele/i }).first();

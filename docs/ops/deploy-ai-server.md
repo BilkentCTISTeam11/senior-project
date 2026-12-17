@@ -215,6 +215,184 @@ builds. Release tags go on `main` after the PR is merged: `git tag v0.2.0 && git
 **Rollback**: `infra/deploy.sh <previous tag>`. Migrations only move forward; rolling back across
 a migration that dropped or renamed something needs a database restore (section 5).
 
+**Release record (R-001)**: after every deploy run `infra/release-inventory.sh --reviewed <last reviewed commit>` and
+keep its output with the release: running revision of each service, migration state, settings (secrets only as set or
+empty) and the gap from the reviewed commit. See [release-record.md](release-record.md).
+
+**Capture budgets (OC-10a part 5, from the release that carries commit `4dfe6906` on)**:
+
+- **Set `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` explicitly** in `infra/.env.production` (P0 merge review): the owner's
+  value is 50 (as `infra/.env.production.example` has it). Do not rely on the code default, which has moved before
+  (5, 20, 50) and moves the judge's, the pre-check's, the refine layer's and the photo model's per-vendor ceiling with it.
+
+- The default of `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` moved from 5 to 20 (owner decision, 2026-11-14). Check
+  `infra/.env.production` before the deploy:
+  - a file that **omits** the key gets 20 with the deploy: the judge's and the pre-check's ceiling per vendor
+    quadruples without anyone setting it. Write the value you want into the file.
+  - a file that **sets 5** keeps 5. Judge and pre-check are as before, but a vendor's photo-model builds stop once the
+    vendor has spent about 3.96 USD in the month: every build call must fit its worst case of 1.04 USD under the
+    ceiling, and a product's own cap is 6 USD (`PHOTO_MODEL_PRODUCT_BUDGET_USD`). Set 20 when builds are to run.
+- New, off by default: `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` (0 = no build call is sent; it must not exceed
+  `AI_CAPTURE_MONTHLY_BUDGET_USD` or the API refuses to start), `PHOTO_MODEL_ENABLED`, `PHOTO_MODEL_MAX_ROUNDS`,
+  `PHOTO_MODEL_PRODUCT_BUDGET_USD`. The job that reads them is described below ("The photo model job").
+- `AI_LEASE_TTL_SECONDS` is not to be raised for builds: they take a lease of their own that lives 400 s.
+- OC-10a part 7 (the runner) logs a warning at start when the job is enabled and the vendor ceiling is below the
+  product budget plus 1.04 USD (a product could then never reach its cap), the build ceiling is 0 (the switch is on
+  and no build can run), or `PHOTO_MODEL_VENDOR_IDS` is empty.
+
+**The photo model job (OC-10a part 7: runner, purge, "build my model")**:
+
+It runs inside the API (`PhotoModelRunner`, a 15 s timer; `PhotoModelPurgeSweep`, a 60 s timer) and uses the worker for
+two jobs on a queue of their own, `photo-model` (`photo-model-scan`, `photo-model-render`; before the split they shared
+the asset queue `asset-pipeline` and its one slot with scan conversions). Nothing new is stored outside the review bucket
+(`review/photo-model/<runId>/…`) and no migration ships with this part.
+
+1. **Order of the deploy.** The worker with the two jobs and the Blender runner image go out **before** the switch is
+   turned on. A worker from before OC-10a part 3c takes a photo-model job for an asset job and fails it; the run then
+   waits out its deadline and its round ends as `WORKER_TIMEOUT`. `infra/deploy.sh` deploys API and worker together, so
+   this only matters when one of them is rolled back alone.
+   **The photo-model queue (the split).** The API produces the two jobs to `photo-model` only; the worker consumes
+   `photo-model` and, as before, `asset-pipeline`, where it still runs any photo-model job an older API left there (job
+   ids are unchanged: `pm-scan-<runId>-<wait>-<try>`, `pm-render-<versionId>-<try>`).
+   - **Deploy: the worker first, or both together** (`infra/deploy.sh` does both together). A worker from before the
+     split does not know the `photo-model` queue: jobs the new API puts there would wait unread until their deadline.
+     A render's round then ends `WORKER_TIMEOUT` after its re-enqueue (the vendor sees `COULD_NOT_RENDER`); a scan's run
+     goes on unmeasured (its size and frame are not checked against the scan). Jobs already waiting in `asset-pipeline`
+     at deploy time are consumed by the new worker as before.
+   - **Rollback: the API first, then the worker** (or both together). A rolled-back worker never reads `photo-model`;
+     the old API puts the jobs back on `asset-pipeline`, which both workers read. A try enqueued once on each side of
+     the deploy is not deduplicated across the two queues; the second delivery finds the try answered and does nothing
+     (`STALE`, the row's `worker_tries` guard).
+   - **Check after the deploy**: `c logs worker` shows `worker ready` twice, `queue: "asset-pipeline"` and
+     `queue: "photo-model"`, each with its concurrency. With `redis-cli` (Valkey) `LLEN bull:photo-model:wait` is 0 a
+     minute after a run has rendered.
+   - **One Blender, shared.** The worker has one Blender line (one run at a time, whatever the two concurrencies say;
+     the runner refuses a second call). So that the queues do not delay each other inside a job's clock, a photo-model
+     job starts only while no asset job is in flight (it waits at most `REPAIR_TASK_TIMEOUT_MS`, 900 s, then goes
+     anyway and logs `photo-model job starts beside an asset job in flight`), and an asset job that arrives while a
+     photo-model job runs waits for that one job only (at most 660 s: one render at Blender's limit plus the link's
+     margin) before its own clocks start. Six views take about 141 s at 2 cores (`OC-10a-server-measurements.md`), so
+     a scan conversion arriving mid-render starts up to about 141 s later, and a render waits behind at most the asset
+     jobs in flight.
+   - **Setting** (worker only): `PHOTO_MODEL_WORKER_CONCURRENCY` (default 1, at most 2), apart from `WORKER_CONCURRENCY`.
+     Keep 1 at 2 cores. At 2, a second render waits behind the first in the Blender line and can pass its 1500 s
+     deadline (the runner then sends it once more); 2 only helps a GLB scan be measured while a render runs. The API has
+     no new setting: the queue name is a constant of `@keyif/jobs/photo-model`. The queue keys use BullMQ's default
+     prefix `bull` (neither the API nor the worker sets one).
+   - **When the drain can go**: once `asset-pipeline` holds no `pm-*` job (waiting, delayed or active) and no API from
+     before the split can be rolled back to, the photo-model branch of the asset queue's processor can be removed
+     (`apps/worker/src/photo-model-queue.ts`).
+2. **Settings** (`infra/.env.production`; all read by the API only):
+   - `PHOTO_MODEL_ENABLED=true`: the switch. While false nothing is enrolled or claimed, the photo-set routes and the
+     photo-model routes answer 503, and rows wait. The purge keeps running whatever it says.
+   - `PHOTO_MODEL_VENDOR_IDS=<VendorProfile id>[,<id>…]`: the vendors the routes are open for. **Empty (the default)
+     opens them for nobody**; every other vendor gets 403 `PHOTO_MODEL_NOT_OPEN`, on the photo-set routes
+     (`vendor/products/:id/photo-set`: upload, add, read) as on the photo-model routes. The first opening is the owner's own
+     vendor (owner decision, 2026-11-14). A value that is not a list of ids refuses the start of the API. A vendor taken
+     off the list keeps its runs, held, until its photo set expires.
+   - `AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD` above 0 (proposed 160 of a capture budget of 200), `AI_CAPTURE_MONTHLY_BUDGET_USD`
+     and `AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD` above 0 (the vendor's at least `PHOTO_MODEL_PRODUCT_BUDGET_USD` + 1.04).
+   - `S3_REVIEW_BUCKET` (API and worker) and the capture-evidence bucket, as for the judge.
+   - `ANTHROPIC_API_KEY` set: without it the start answers 503 `PHOTO_MODEL_UNAVAILABLE` (no run is enrolled, so none
+     of the product's three runs of the day is used) and the runner claims nothing (`Photo model enabled but idle:
+     AI_NOT_CONFIGURED`).
+   - `AI_LEASE_TTL_SECONDS` is not raised.
+3. **The consent text.** The routes stay dark in production until version 2 of the `OBJECT_CAPTURE` text is released by
+   the lawyer (`packages/legal`): the start answers 503 `PHOTO_MODEL_CONSENT_TEXT_UNRELEASED` and the runner claims
+   nothing (`c logs api`: `Photo model enabled but idle: CONSENT_TEXT_UNRELEASED`). The switch is a second lock, not a
+   substitute.
+
+   **Which grants count after a release (OC-08d consent review).** Every capture use counts an `OBJECT_CAPTURE` grant
+   only when its version, locale and text sha256 all equal a text that can be granted on this server now. That covers
+   scan photos, the pre-check, the leave check, the judge, photo sets, photo-model runs, accepts and admin approval. When
+   the lawyer releases a text, its TODO lines are filled, so its wording and sha256 differ from the draft. From that
+   deploy on, grants made to the draft on any non-production database (development, a test server, the owner's local
+   data) stop counting:
+   - the person gets 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` and is asked to grant again;
+   - sets kept under such a grant are no longer judged (`SKIPPED/EVIDENCE_GONE`) and can no longer be built from.
+
+   On production there are no such rows: production never grants a draft. A grant in a locale whose text is not
+   released here does not count either.
+4. **After switching on**: `c logs api` shows no `Photo model enabled but idle: …` line (the reasons are `OFF`,
+   `AI_NOT_CONFIGURED`, `CAPTURE_BUDGET_ZERO`, `BUILD_BUDGET_ZERO`, `NO_REVIEW_STORAGE`, `NO_EVIDENCE_STORAGE`, `CONSENT_TEXT_UNRELEASED`)
+   and none of the three warnings above. Start one run from the owner's vendor: `c logs worker` shows the
+   `photo-model-render` job, and `GET vendor/products/:id/photo-model` goes from `WORKING` to `READY`.
+5. **What the log says while it runs** (never a key, a prompt or an answer): `Photo model paused for 30 min after
+   BLENDER_UNAVAILABLE` (new runs are refused with 503 `PHOTO_MODEL_PAUSED`; runs in flight go on), `… after AI_…` for a
+   configuration fault of the provider (claims pause too), `a photo-model-render job could not be enqueued` (Valkey; the
+   run's deadline counts the try and the job is sent once more), `Photo model purge: the files of run … could not be
+   deleted` (tried again on a later pass). The pauses live in the API's memory: a restart clears them, and with more
+   than one API process each process pauses on its own. Start and cancel are limited to 10 a minute per address and
+   per signed-in account (429 with `Retry-After`); the file routes to 240 renders / 60 models per address and 120 / 30
+   per account.
+6. **Money.** Every call of a run is booked under the operation `pm-<runId>` (`ai_calls.operation_id`); a product's
+   spend is the sum over its runs. A deploy aborts a call in flight; the client books it at its worst case (1.04 USD)
+   and the run sends that task once more after the restart (also when it was the task's second start: an abort by a
+   deploy never fails a round, and the resent start is refused once the product's booked spend reaches its cap). A
+   process that is **killed** (OOM, `docker kill`) books nothing for the call it had in flight: the start is on the
+   run's row, but the ledger has no row for it. Watch `ai_calls` against the provider's console after such a crash. A run at a ceiling waits (`WAITING_BUDGET`): the vendor's
+   own month until the first of the next UTC month, any other ceiling for six hours at a time, so a raised budget is
+   picked up within six hours without a restart.
+7. **Files and deletion.** A run's renders and models hold photo pixels and follow the photo set: when the set ends
+   (30 days, withdrawal, a withdrawn consent, approval), the run is cancelled or replaced, or the product is deleted,
+   the run is ended and its prefix is deleted 30 minutes later (a render job may still be writing until then). To see
+   what waits: `SELECT id, status, finished_at FROM photo_model_runs WHERE purged_at IS NULL AND purge_due_at < now()
+   - interval '1 day';` should be empty. Without `S3_REVIEW_BUCKET` nothing can be deleted and such rows stay.
+8. **Memory.** A build and the checks of a version each run in a thread of the API (one at a time, 30 s, 256 MB of
+   V8 heap each, decoded photos on top: up to 12 photos of 2048 px). Watch `docker stats` during the first runs; the
+   API has 1 GB.
+9. **Switching off**: `PHOTO_MODEL_ENABLED=false` and a deploy. Runs in flight stop where they are and wait; their
+   files are still purged with their sets. Rollback of this release alone needs nothing else: no migration, no bucket
+   change.
+10. **Accept (OC-10a part 10): the enum migration `20261214160400_asset_tier_photo_model`.** `AssetTier` gains
+    `TIER3_PHOTO_MODEL` (one `ALTER TYPE … ADD VALUE`, nothing else; it takes a brief lock on the type only).
+    - **Order.** `infra/deploy.sh` runs `prisma migrate deploy` before the new API takes traffic, which is the order
+      needed: the API that writes the value must never run against a database without it (an accept would answer 500).
+      The worker must know the value too (`live-mirror-input.ts`): it ships in the same deploy; a worker rolled back
+      alone to before part 10 refuses a live-mirror snapshot that holds such an asset. `process-asset` itself needs no new
+      worker: it already treats every tier other than `TIER3_VENDOR_SCAN` as "no scan analysis, no repair".
+    - **What it does.** A vendor on the list accepts a version (`POST vendor/products/:id/photo-model/versions/:versionId/accept`);
+      the version's GLB is copied to the product's raw prefix and becomes an asset of the new tier, checked by
+      `process-asset` against the declared size and sent to the admin review queue. Approving it expires the photo set
+      it was built from and ends the run in the same transaction (EXPIRED, reason MODEL_APPROVED; the run's files go 30
+      minutes later, with the purge); rejecting it makes the run READY again. The admin detail shows the run, the checks, the vendor's confirmations and rounds, and proxies the six
+      renders and the GLB (catalog roles that may decide on models).
+    - **Second migration `20261214160500_photo_model_accepts`** (one table, backfilled; foreign keys take a brief lock on
+      products, runs, versions, assets and users; off-peak) ships in the same deploy. Its sweep (`PhotoModelAcceptSweep`,
+      60 s) re-sends an accepted model's job left unconfirmed, fails it after 3 re-sends or 30 minutes, turns down a model
+      in review whose photos or consents were withdrawn, and deletes the raw copy and the processed files of models that do
+      not stand. The log says `Photo model … was turned down automatically …` and `… its files could not be deleted now …`.
+      What waits: `SELECT state, count(*) FROM photo_model_accepts WHERE files_deleted_at IS NULL GROUP BY state;`.
+    - **Rollback: an older API cannot read such an asset.** The Prisma 7 client maps every enum column it reads through
+      the enum table its own build was generated with (`@prisma/client/runtime/client.js`, the query plan's `dataMap`
+      step): an unknown value throws `Value 'TIER3_PHOTO_MODEL' not found in enum 'AssetTier'` and the whole query fails.
+      So with the previous build, every typed query that loads such an asset (a product's assets, the admin queue, the
+      listing's current model) answers 500, not just the photo-model routes. Raw SQL and the worker (plain `pg`) are not
+      affected; the worker's live-mirror input would refuse the row. Read from the code, not run against a database:
+      high confidence. The order:
+      1. **No asset of the tier yet** (`SELECT count(*) FROM assets_3d WHERE tier::text = 'TIER3_PHOTO_MODEL'` is 0, and
+         `PHOTO_MODEL_ENABLED=false` keeps it so): a code rollback to before part 10 is safe; the enum value may stay.
+      2. **Once one exists:** roll the code back only to a build whose generated client knows `TIER3_PHOTO_MODEL` (part 10
+         or later).
+      3. **To go back further**, in this order (the same order is written in both rollback files). The accept sweep, which
+         deletes the files the accepts table names, runs only in a part-10 build, so the files are cleared before the old
+         build is deployed, and the table is dropped only after:
+         1. switch the job off (`PHOTO_MODEL_ENABLED=false`, deploy);
+         2. end every live run that holds an accepted model: the vendor cancels it, or (owner's go) move its purge date
+            to now so the purge sweep ends it on its next pass (no route ends a run for an admin):
+            `UPDATE photo_model_runs SET purge_due_at = now() WHERE id = '<run id>' AND status IN ('PENDING', 'RUNNING', 'WAITING_WORKER', 'WAITING_VENDOR', 'WAITING_BUDGET', 'READY', 'ACCEPTED');`
+            (while such a run lives, a FAILED asset it still names keeps its files on purpose, for an admin's retry, and
+            the accepts rollback refuses);
+         3. decide on every asset of the tier (each is an owner decision: VALIDATED ones are published models; deleting
+            them deletes the product's model) and remove them;
+         4. wait until the accept sweep has deleted their files (30 minutes after each delete): the query in
+            `apps/api/prisma/rollbacks/20261214160500_photo_model_accepts.sql` returns nothing;
+         5. deploy the old build (no asset of the tier is left, so it reads every asset);
+         6. run `apps/api/prisma/rollbacks/20261214160500_photo_model_accepts.sql` (it refuses while a row still names
+            files to delete; the guard is not to be weakened);
+         7. run `…/20261214160400_asset_tier_photo_model.sql` (it refuses while any asset of the tier exists and rebuilds
+            the enum, rewriting `assets_3d` under an exclusive lock: off-peak), then restart API and worker.
+
 **Render build (S1-04)**: the editor's Render action (the WebGPU path tracer, LV-8i) is a web build flag,
 `VITE_RENDER`. Only `true` turns it on; empty (the default in `infra/.env.production.example`, the tunnel compose
 `web.build.args` and `infra/docker/web.Dockerfile`) builds a bundle with no render code and no denoiser weights.
@@ -235,6 +413,26 @@ cost measured, the product decision, then the owner's go). Until then a render-e
 
 Serving such a build on an Access-protected host is a later owner decision; this release adds no service or host for it.
 
+**The sculpt sidecar (OC-17 part B2, from the release that carries it on)**: the DETAILED engine runs forma and the
+agent's model-written Python only in the `sculpt` service (`infra/docker/sculpt.Dockerfile`, `infra/docker/sculpt-runner.py`).
+
+0. Once, before the first deploy of that release: add `SCULPT_RUNNER_TOKEN=<value>` to `infra/.env.production`
+   (`openssl rand -hex 32`, not the Blender value). `infra/deploy.sh` checks it first, before it fetches, migrates or
+   replaces anything (P0 merge review): missing, still the example's placeholder `<openssl rand -hex 32>`, or not 32 to
+   256 characters without spaces stops the deploy with `SCULPT_RUNNER_TOKEN is missing, …`. Without it
+   `infra/catalog-import.sh` and every `c …` command stop at once with `set SCULPT_RUNNER_TOKEN`.
+1. `infra/deploy.sh <ref>` builds `renoda/sculpt:<commit>` (Debian base by digest, its `python3`, and the vendored forma
+   0.4.6 from `infra/vendor/forma/`, checked by sha256; nothing of forma is downloaded).
+2. After the deploy: `c ps sculpt` up and not restarting; `c logs sculpt` shows `listening (forma 0.4.6, python 3.11.x)`;
+   `c logs worker` shows `sculpt boot check passed`. A restart loop with `could not clean up` or `the forma binary is not the
+   pinned one` stops DETAILED builds (`SCULPT_UNAVAILABLE`); FAST is not affected.
+3. The same rules as for `blender`: no healthcheck, no `init: true`, and never `docker exec` into `sculpt` while the worker is
+   up (an exec'd process carries the token). The integration check is `infra/docker/sculpt-it.sh` (local Docker only).
+4. Host hardening, recommended before DETAILED goes live: run Docker with `userns-remap` (or rootless), so that the
+   sidecar's root-at-start and uids 10003/10031 are unprivileged on the host as well; and keep uid 10031 unused by any
+   other container on the host (RLIMIT_NPROC counts per uid, host-wide). A seccomp profile tighter than Docker's default
+   (no `ptrace`, `unshare`, `keyctl`, `bpf`, `userfaultfd`, `io_uring_*`, `perf_event_open`) is a planned follow-up.
+
 **Blender on the server (OC-02, from this release on)**:
 
 0. Once, before the first deploy of this release: add `BLENDER_RUNNER_TOKEN=<value>` to `infra/.env.production`, with a
@@ -251,8 +449,31 @@ Serving such a build on an Access-protected host is a later owner decision; this
    `connected` and no protocol errors. Upload one FBX and one phone scan (USDZ); `c logs worker` shows the conversions
    (`KEYIF_USDZ_SOURCE …` for the scan). The `blender` service has no Docker healthcheck, on purpose (below).
 4. `SCAN_REPAIR_VERSION` stays `v1` until the owner switches it.
+   `CAPTURE_JUDGE_ENABLED` stays `false` until the owner switches it (OC-08). The judge runs inside the API; it does
+   nothing without `S3_REVIEW_BUCKET` (for the API and the worker), capture evidence on, both capture budgets above 0 and
+   an approved `OBJECT_CAPTURE` text. `c logs api` shows why it is idle; the admin status page shows rows waiting longer
+   than 10 minutes. Migration `20261214160000_capture_judgements` (one table) ships with it; its rollback is in
+   `apps/api/prisma/rollbacks/`.
+   `CAPTURE_PRECHECK_ENABLED` stays `false` until the owner switches it (OC-08c). It needs both capture budgets above 0
+   and an approved `OBJECT_CAPTURE` text; it stores no photo. Migration `20261214160100_capture_prechecks` (one table)
+   ships with it; its rollback is in `apps/api/prisma/rollbacks/`.
+   `CAPTURE_LEAVE_CHECK_ENABLED` stays `false` until the owner switches it (OC-08d). It needs what the pre-check needs
+   plus the evidence bucket, shares the pre-check's budget line and daily count, stores nothing and has no migration.
+   The migration must be applied before any client calls `GET vendor/products/:id/capture-precheck`: that read is not
+   behind the switch (it calls no model) and answers 500 while the table is missing. `infra/deploy.sh` runs
+   `prisma migrate deploy` before the new API takes traffic; do not ship a client that reads it against an older API.
 5. Rollback: the previous tag brings back `BLENDER_MODE: 'off'` and removes the `blender` service
    (`up --remove-orphans`).
+6. **The GPU switch (P0 merge).** `infra/docker-compose.prod.yml` gives the `blender` service the host GPU through CDI
+   (`BLENDER_GPU_DEVICE`, default `/dev/null`, i.e. no GPU) and the worker `BLENDER_GPU` (compose default `off`; owner 2026-12-17). To use the GPU set `BLENDER_GPU=auto` and `BLENDER_GPU_DEVICE=nvidia.com/gpu=all` on a host with the NVIDIA toolkit.
+   **First deploy of the P0 merge: `BLENDER_GPU=off`** (as `infra/.env.production.example` has it), so the first release
+   renders on the CPU exactly as before; check the host (`nvidia-smi`, the CDI spec under `/etc/cdi` or `/var/run/cdi`),
+   then switch to `auto` in a later deploy. Check `infra/.env.production` before the deploy:
+   - host **with** the NVIDIA Container Toolkit (CDI): nothing to set; `c logs worker` shows `KEYIF_BLENDER_DEVICE …` lines.
+   - host **without** it, or to switch the GPU off: `BLENDER_GPU=off` and `BLENDER_GPU_DEVICE=/dev/null` (an inert device).
+     Without these two lines on such a host the `blender` service does not start, and with it scan conversion, repair
+     renders and photo-model renders stop. Both need a deploy. The photo-model render job (`photo-model/render.py`) is sent
+     without the GPU prelude and renders on the CPU either way.
 
 How it works: the worker listens on a Unix socket in the small tmpfs volume `blender-socket`; the `blender` container
 connects to it and runs one job at a time as uid 10002, with no network, no credentials, no Docker socket, a read-only

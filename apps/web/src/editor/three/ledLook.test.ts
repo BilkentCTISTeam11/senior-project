@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { AdditiveBlending } from 'three';
-import { LED_LOOK, LED_WASH_OPACITY, LED_WASH_TEXELS, LED_WASH_TEXELS_U, builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashGradient, ledWashOpacity, setLedOn } from './ledLook';
+import { AdditiveBlending, Color } from 'three';
+import { LED_LOOK, LED_WASH_OPACITY, LED_WASH_TEXELS, LED_WASH_TEXELS_U, builtInLedOn, createLedMaterial, createLedWashMaterial, LED_WASH_COLOUR, ledWashGradient, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
 import * as storageLight from './storageInteriorLight';
+import { fixtureGlowBase, setFixtureGlowGain } from './fixtureEmission';
 
 describe('CV3-10-2 ledLook', () => {
   it('the storage strip look is unchanged (same numbers, same name) and re-exported from storageInteriorLight', () => {
@@ -34,10 +35,40 @@ describe('CV3-10-2 ledLook', () => {
     expect(builtInLedOn({ builtInLedOn: true })).toBe(true);
     expect(builtInLedOn({ builtInLedOn: false })).toBe(false);
     const m = createLedMaterial('wall-led');
-    setLedOn(m, false);
+    setLedOn(m, false, true);
     expect(m.emissiveIntensity).toBe(0);
-    setLedOn(m, true);
+    setLedOn(m, true, true);
     expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
+  });
+
+  it('S7-07d: the strip glows only while a bake is applied; the switch intensity is recorded ungated and never takes the glow gain', () => {
+    const m = createLedMaterial();
+    setLedOn(m, true, false);
+    expect(m.emissiveIntensity).toBe(0);
+    expect(fixtureGlowBase(m)).toBe(LED_LOOK.intensity);
+    setLedOn(m, true, true);
+    expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
+    expect(setFixtureGlowGain(m, 3)).toBe(false);
+    expect(m.emissiveIntensity).toBe(LED_LOOK.intensity);
+    setLedOn(m, false, true);
+    expect(m.emissiveIntensity).toBe(0);
+    expect(fixtureGlowBase(m)).toBe(0);
+    // The emissive colour (the look) never changes with the switch or the gate.
+    expect(m.emissive.getHexString()).toBe(new Color(LED_LOOK.emissive).getHexString());
+    m.dispose();
+  });
+
+  it('S7-07d: the wash at scale 0 (before a bake) adds nothing: black additive colour, opacity and colour write untouched', () => {
+    const wash = createLedWashMaterial(0.6);
+    setLedWashScale(wash, 0);
+    expect(wash.color.getHex()).toBe(0);
+    expect(wash.opacity).toBe(0.6);
+    expect(wash.colorWrite).toBe(true);
+    // Review 2: fog never tints the black (scale 0) wash: the additive quad stays exactly nothing.
+    expect(wash.fog).toBe(false);
+    setLedWashScale(wash, 1);
+    expect(wash.color.equals(new Color(LED_WASH_COLOUR))).toBe(true);
+    wash.dispose();
   });
 
   it('the wash: one shared 32 x 64 gradient, bright at the strip, black at the far end and at both sides; additive, opacity in userData.base', () => {
@@ -60,5 +91,26 @@ describe('CV3-10-2 ledLook', () => {
     expect(w.opacity).toBe(0.6);
     expect(w.userData).toEqual({ base: 0.6, ledWash: true });
     w.dispose();
+  });
+
+  it('S7-07c (D13): the wash colour follows the baked overlay scale; the opacity (fades) is untouched', () => {
+    const wash = createLedWashMaterial(0.6);
+    const full = new Color(LED_WASH_COLOUR);
+    expect(wash.color.equals(full)).toBe(true);
+    setLedWashScale(wash, 0.3);
+    expect(wash.color.r).toBeCloseTo(full.r * 0.3, 9);
+    expect(wash.color.g).toBeCloseTo(full.g * 0.3, 9);
+    expect(wash.color.b).toBeCloseTo(full.b * 0.3, 9);
+    expect(wash.opacity).toBe(0.6);
+    expect(wash.userData.base).toBe(0.6);
+    // Never brighter than the look, never compounded: back to 1 restores it exactly.
+    setLedWashScale(wash, 1.6);
+    expect(wash.color.equals(full)).toBe(true);
+    setLedWashScale(wash, 0.5);
+    setLedWashScale(wash, 0.5);
+    expect(wash.color.r).toBeCloseTo(full.r * 0.5, 9);
+    setLedWashScale(wash, Number.NaN);
+    expect(wash.color.equals(full)).toBe(true);
+    wash.dispose();
   });
 });

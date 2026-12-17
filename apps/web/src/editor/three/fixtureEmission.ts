@@ -98,33 +98,98 @@ export function syncEmissiveTint(parts: readonly FixturePart[], emission: Pick<F
 }
 
 /**
- * Applies one fixture state to its clone: an `on` fixture casts no shadow (lit, or glow only: measured, 15 lamps with 9 glow-only
- * shadow casters cost +45 % frame time, see CV2-14-validation.md), emission follows `on`. Returns whether any shadow flag changed, so the caller refreshes static lamp
- * shadow maps only then.
+ * The lamp-glow registry (S7-07a §9 item 6, S7-07d). One entry per glowing material (a fixture's Glow / authored / map-glow
+ * part, a hidden-LED strip). The intensity on/off decides is the `base`; the material shows
+ * `shown ? base · (gainable ? gain : 1) : 0`.
+ * - `gain`: ACES at the baked exposure dims a lamp's emissive part while the `toneMapped = false` halos and discs keep their
+ *   brightness, so `BakedCamera` scales fixture glow by a gain while it is active (LED strips are not gainable).
+ * - `shown`: S7-07d, lighting is shown only in the bake. Before a bake is applied (`useLampGlowShown()` false) a switched-on lamp
+ *   looks exactly like the same lamp switched off: intensity 0, colour and map unchanged.
+ *
+ * INVARIANT: every gated emissive write goes through this registry (`writeLampGlow`, `applyFixtureEmission`), and the base is
+ * recorded whatever the gate and the gain are. Every emitter classifier (bake receivers, probe targets, Render clones, the bake
+ * scene) reads `fixtureGlowBase` first and only falls back to the live `emissiveIntensity` for a material that is not in here
+ * (`bakeReceivers.isEmissiveGlowMesh`): a gated write outside the registry would make a lit lamp a lightmap receiver, because
+ * the bake binding syncs BEFORE `setLightmapApplied(true)` opens the gate.
  */
-export function applyFixtureEmission(
-  parts: readonly FixturePart[],
-  emission: FixtureEmission,
-): { shadowChanged: boolean } {
-  let shadowChanged = false;
+interface LampGlowState {
+  base: number;
+  gain: number;
+  shown: boolean;
+  gainable: boolean;
+}
+const glowState = new WeakMap<EmissiveMaterial, LampGlowState>();
+
+function showGlow(material: EmissiveMaterial, state: LampGlowState): void {
+  material.emissiveIntensity = state.shown ? state.base * (state.gainable ? state.gain : 1) : 0;
+}
+
+/**
+ * Records one lamp-glow material's ungated base and shows `shown ? base · gain : 0`. An existing gain is kept (a toggle under
+ * the baked camera keeps it). `gainable: false` (LED strips) never takes the baked-camera gain.
+ */
+export function writeLampGlow(material: EmissiveMaterial, base: number, shown: boolean, options: { gainable?: boolean } = {}): void {
+  const previous = glowState.get(material);
+  const state: LampGlowState = { base, gain: previous?.gain ?? 1, shown, gainable: options.gainable ?? true };
+  glowState.set(material, state);
+  showGlow(material, state);
+}
+
+/**
+ * The emissive intensity on/off set on a lamp-glow material (fixture glow or LED strip), without the baked-camera gain and the
+ * S7-07d gate; undefined for other materials.
+ */
+export function fixtureGlowBase(material: unknown): number | undefined {
+  return glowState.get(material as EmissiveMaterial)?.base;
+}
+
+/** Whether a lamp-glow material is shown now (the S7-07d gate); undefined for other materials. Test and diagnostics aid. */
+export function lampGlowShown(material: unknown): boolean | undefined {
+  return glowState.get(material as EmissiveMaterial)?.shown;
+}
+
+/**
+ * Sets the baked-camera gain of one fixture glow material (`emissiveIntensity = shown ? base · gain : 0`). False when it is not
+ * one, or when it is not gainable (an LED strip). A gain set while the gate is closed is kept and shows when it opens.
+ */
+export function setFixtureGlowGain(material: unknown, gain: number): boolean {
+  const state = glowState.get(material as EmissiveMaterial);
+  if (!state || !state.gainable) return false;
+  state.gain = Number.isFinite(gain) && gain > 0 ? gain : 1;
+  showGlow(material as EmissiveMaterial, state);
+  return true;
+}
+
+/** Applies `setFixtureGlowGain` to every fixture glow material under `root`; returns how many were set. */
+export function applyFixtureGlowGain(root: Object3D, gain: number): number {
+  let count = 0;
+  root.traverse((object) => {
+    const material = (object as { material?: unknown }).material;
+    if (!material) return;
+    for (const m of Array.isArray(material) ? material : [material]) if (setFixtureGlowGain(m, gain)) count++;
+  });
+  return count;
+}
+
+/**
+ * Applies one fixture state to its clone: the glow base follows `on` (Glow 1/0, authored `authoredIntensity`/0, map glow
+ * `strength`/0) and shows only while `shown` (S7-07d: a bake is applied). Shadows are not touched: the clone sets
+ * `castShadow = !shadowless` once and a lamp casts like any model, on or off (S7-07d D4; the key shadow map is drawn on
+ * demand, and with a bake applied the key light casts none).
+ */
+export function applyFixtureEmission(parts: readonly FixturePart[], emission: FixtureEmission, shown: boolean): void {
   for (const part of parts) {
-    const casts = !emission.on && !part.shadowless;
-    if (part.mesh.castShadow !== casts) {
-      part.mesh.castShadow = casts;
-      shadowChanged = true;
-    }
     const material = part.material;
     if (!material) continue;
     if (part.isGlow) {
-      material.emissiveIntensity = emission.on ? 1 : 0;
+      writeLampGlow(material, emission.on ? 1 : 0, shown);
     } else if (part.authored) {
-      material.emissiveIntensity = emission.on ? part.authoredIntensity : 0;
+      writeLampGlow(material, emission.on ? part.authoredIntensity : 0, shown);
     } else if (!part.inert) {
-      material.emissiveIntensity = emission.on ? emission.strength : 0;
+      writeLampGlow(material, emission.on ? emission.strength : 0, shown);
     }
   }
   syncEmissiveTint(parts, emission);
-  return { shadowChanged };
 }
 
 /**

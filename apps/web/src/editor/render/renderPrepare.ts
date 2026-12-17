@@ -3,6 +3,8 @@ import type { PerspectiveCamera, Scene } from 'three';
 import { useEditorStore } from '../editor.store';
 import { fixtureDimsOf } from '../three/fixtureLights';
 import { buildRenderScene, type RenderRefusal, type RenderSceneReport } from './buildRenderScene';
+import { type ParsedIesProfile } from './iesTexture';
+import { disposeIesMaps, resolveIesMapsForLights } from './iesResolve';
 import { type RenderSizeRequest, renderSizeFor } from './renderChoices';
 import { currentRenderWebFacts } from './renderWebFacts';
 import { currentRenderSource, type RenderSource } from './renderSource';
@@ -27,29 +29,58 @@ export interface Prepared {
   width: number;
   height: number;
   frameLoop: RenderSource['frameLoop'];
+  /**
+   * S7-07c (architect S7): the scene's daylight mode is MOON (`renderLighting(...).daylight.mode`, i.e. the lighting sheet's
+   * exterior), so the night law applies. Not the bake view's day / night toggle: the baked snapshot follows that toggle instead.
+   */
+  night: boolean;
   /** Frees the hand-over's cloned materials (the session calls it when it ends). */
   release(): void;
 }
 
 export type PrepareResult = ({ ok: true } & Prepared) | { ok: false; reason: PrepareRefusal };
 
-export function prepareRender(request: RenderPrepareRequest): PrepareResult {
+/** LV-9 1c: the IES maps for the lights about to render (the network part); tests replace it. */
+export type IesResolver = (lights: Parameters<typeof resolveIesMapsForLights>[0]) => Promise<Map<string, ParsedIesProfile>>;
+
+function inventory() {
   const state = useEditorStore.getState();
   const room = state.room;
   const docScene = state.aiPreview ?? state.scene;
-  if (!room || !docScene) return { ok: false, reason: 'NO_ROOM' };
-  const source = currentRenderSource();
-  // The plan view has no 3D canvas: it is a camera-mode refusal like the other non-room views.
-  if (state.cameraMode === 'FLOOR_PLAN') return { ok: false, reason: 'CAMERA_MODE' };
-  if (!source) return { ok: false, reason: 'NO_SOURCE' };
-  const aspect = request.aspect !== undefined && request.aspect > 0 ? request.aspect : source.size.width / Math.max(1, source.size.height);
-  const size = renderSizeFor(request, aspect);
-  if (!size.ok) return { ok: false, reason: size.reason };
-  const { width, height } = size;
+  if (!room || !docScene) return null;
   // LV-8f-4: the web facts (window fills, fitted ids) read the EFFECTIVE room so a designed wall opening lights the render like the live view.
   const designed = effectiveRoom(room, docScene);
   const webFacts = currentRenderWebFacts(withDesignedOpenings(room, designed), docScene, state.products);
   const lighting = renderLighting({ room, scene: docScene, fixtures: fixtureDimsOf(state.products), webFacts });
+  return { state, designed, webFacts, lighting };
+}
+
+/**
+ * LV-9 1c: async because a light with an IES profile (catalogue or custom) gets its photometric map first, as the bake does
+ * (`resolveIesMapsForLights`, bounded by `IES_RESOLVE_TIMEOUT_MS`; a light without one keeps its analytic cone). The editor is read
+ * again after the wait, so the render shows the room as it is when the hand-over is built.
+ */
+export async function prepareRender(request: RenderPrepareRequest, resolveIes: IesResolver = (lights) => resolveIesMapsForLights(lights)): Promise<PrepareResult> {
+  const first = inventory();
+  if (!first) return { ok: false, reason: 'NO_ROOM' };
+  if (first.state.cameraMode === 'FLOOR_PLAN') return { ok: false, reason: 'CAMERA_MODE' };
+  if (!currentRenderSource()) return { ok: false, reason: 'NO_SOURCE' };
+  const ies = await resolveIes(first.lighting.lights).catch(() => new Map<string, ParsedIesProfile>());
+  const fail = (reason: PrepareRefusal): PrepareResult => {
+    disposeIesMaps(ies);
+    return { ok: false, reason };
+  };
+  const now = inventory();
+  if (!now) return fail('NO_ROOM');
+  const { state, designed, webFacts, lighting } = now;
+  const source = currentRenderSource();
+  // The plan view has no 3D canvas: it is a camera-mode refusal like the other non-room views.
+  if (state.cameraMode === 'FLOOR_PLAN') return fail('CAMERA_MODE');
+  if (!source) return fail('NO_SOURCE');
+  const aspect = request.aspect !== undefined && request.aspect > 0 ? request.aspect : source.size.width / Math.max(1, source.size.height);
+  const size = renderSizeFor(request, aspect);
+  if (!size.ok) return fail(size.reason);
+  const { width, height } = size;
   const built = buildRenderScene(source.scene, {
     camera: source.camera,
     cameraMode: state.cameraMode,
@@ -57,7 +88,21 @@ export function prepareRender(request: RenderPrepareRequest): PrepareResult {
     room: designed,
     lighting,
     webFacts,
+    iesByLightId: ies,
   });
-  if (!built.ok) return { ok: false, reason: built.reason };
-  return { ok: true, scene: built.scene, camera: built.camera, report: built.report, width, height, frameLoop: source.frameLoop, release: built.dispose };
+  if (!built.ok) return fail(built.reason);
+  return {
+    ok: true,
+    scene: built.scene,
+    camera: built.camera,
+    report: built.report,
+    width,
+    height,
+    frameLoop: source.frameLoop,
+    night: lighting.daylight.mode === 'MOON',
+    release() {
+      built.dispose();
+      disposeIesMaps(ies);
+    },
+  };
 }

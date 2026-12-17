@@ -4,6 +4,10 @@
  * and, when the viewport draws nothing but the background, dumps the render loop, the lights and the GL state and tries the recovery
  * (every shadow map flagged for update + invalidate). Variants: FLAKE_SKIP_SHEET=1 (never open the Lighting sheet), FLAKE_SKIP_LAMPS_OFF=1.
  * Runs only through the reviewed runner with CV220_SPEC=cv220-20b-flake.spec.ts.
+ *
+ * S7-07d check: lighting shows only in a bake, and this phase applies none, so the switched-on spot's flush disc keeps `colorWrite: false`
+ * (and draws no halo) here. The bare test does not depend on it: the sampled pixel is the floor beside the spot, seen from above the
+ * ceiling, where the downward-facing disc is never drawn. The result records the disc's `colorWrite` so a run shows the gate state.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -148,6 +152,14 @@ test('20b flake: the evidence phase on its own', async ({ page }, info) => {
   const pixel = await centre(page);
   const bare = isBare(pixel);
   const result: Record<string, unknown> = { project: info.project.name, bare, pixel, frameAdvance: after - before, variant: { skipSheet: !!process.env.FLAKE_SKIP_SHEET, skipLampsOff: !!process.env.FLAKE_SKIP_LAMPS_OFF } };
+  // S7-07d: no bake is applied in this phase, so every flush disc is off (colorWrite false), the switched-on spot's too.
+  result.discColorWrite = await page.evaluate(() => {
+    const out: boolean[] = [];
+    (window as any).__root().scene.traverse((o: any) => {
+      if (o.isMesh && o.name === 'fixture-disc') out.push(o.material.colorWrite);
+    });
+    return out;
+  });
   if (bare) {
     result.diagnostic = await page.evaluate(() => {
       const w = window as any;
@@ -266,4 +278,6 @@ test('20b flake: the evidence phase on its own', async ({ page }, info) => {
   }
   console.log('FLAKE', JSON.stringify(result));
   writeFileSync(join(EVIDENCE_DIR, `flake-${info.project.name}.json`), `${JSON.stringify(result, null, 2)}\n`);
+  // After the evidence is written: the S7-07d gate is closed in this phase.
+  expect(result.discColorWrite as boolean[]).not.toContain(true);
 });

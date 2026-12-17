@@ -1,9 +1,13 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { CaptureAiModule } from '../capture-ai/capture-ai.module';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { CaptureModule } from '../capture/capture.module';
 import { CatalogModule } from '../catalog/catalog.module';
+import { PhotoModelModule } from '../photo-model/photo-model.module';
+import { AdminAssetEvidenceController } from './admin-asset-evidence.controller';
 import { AdminAssetsController } from './admin-assets.controller';
+import { AdminCapturePrechecksController } from './admin-capture-prechecks.controller';
 import { AdminAuditLogController } from './admin-audit-log.controller';
 import { AdminCampaignsController } from './admin-campaigns.controller';
 import { AdminCategoriesController } from './admin-categories.controller';
@@ -39,11 +43,15 @@ import { AdminVendorsController } from './admin-vendors.controller';
 import { AdminAccountSessionsController } from './admin-account-sessions.controller';
 @Module({
   // The connection is configured once in AssetsModule; Tier 1 deliveries enqueue on the same asset queue.
-  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, ConsentPolicyModule, ProfessionalModule],
+  // OC-10a part 10: PhotoModelModule (stores only) gives the asset review its photo-model hooks (`PhotoModelAdminReview`).
+  imports: [BullModule.registerQueue({ name: ASSET_QUEUE }), CatalogModule, AiModule, CaptureModule, CaptureAiModule, PhotoModelModule, ConsentPolicyModule, ProfessionalModule],
   controllers: [
     AdminVendorsController,
     AdminProfessionalsController,
     AdminAssetsController,
+    // OC-09 A2 / A3: shoot photos for the reviewing admin; a product's pre-check history.
+    AdminAssetEvidenceController,
+    AdminCapturePrechecksController,
     AdminModelRequestsController,
     AdminCampaignsController,
     AdminVendorAppealsController,

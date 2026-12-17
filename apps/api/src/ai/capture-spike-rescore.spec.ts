@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { spikeCostMicroUsd, spikeWorstCaseMicroUsd } from '../../test/live/capture/pricing';
-import { REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, reviewOf, SCORE_SCHEMA, type ProductFacts } from '../../test/live/capture/prompts';
+import { REFEREE_V2_SCHEMA, REFEREE_V2_VIEWS, refereeTask, refereeV2Of, refereeV2Task, reviewOf, SCORE_SCHEMA } from '../../test/live/capture/spike-prompts';
 import { closeupsOfLooks, inputsHash, looksOf, newerThan, refereeCalls, rescoreCellName, sceneEngineStale, scoreSpreads, sourceCells, spread, spreadCell } from '../../test/live/capture/rescore';
-import { estimateImageTokens, estimatePromptTokens } from '../../test/live/capture/spend';
+import { estimateImageTokens, estimatePromptTokens } from '../photo-model/image-budget';
+import type { ProductFacts } from '../photo-model/prompts';
 
 /**
  * OC-01c step A: the parts of the capture spike's rescore mode that need no network. The spike itself is an opt-in
@@ -144,14 +145,18 @@ describe('OC-01c rescore bookkeeping', () => {
       { id: 'band', view: 'front', x: { min: 1720, max: 2064 }, y: { min: 760, max: 980 } },
       { id: 'handle', view: 'front', x: { min: 1720, max: 2064 }, y: { min: 760, max: 980 } },
     ]);
-    expect(() => looksOf({})).toThrow(/list of 1 to 6 looks/);
-    expect(() => looksOf([])).toThrow(/list of 1 to 6 looks/);
-    expect(() => looksOf(Array.from({ length: 7 }, (_, i) => ({ ...look, id: `l${i}` })))).toThrow(/list of 1 to 6 looks/);
+    expect(() => looksOf({})).toThrow(/list of 1 to 8 looks/);
+    expect(() => looksOf([])).toThrow(/list of 1 to 8 looks/);
+    expect(looksOf(Array.from({ length: 8 }, (_, i) => ({ ...look, id: `l${i}` })))).toHaveLength(8);
+    expect(() => looksOf(Array.from({ length: 9 }, (_, i) => ({ ...look, id: `l${i}` })))).toThrow(/list of 1 to 8 looks/);
     expect(() => looksOf([look, look])).toThrow(/used twice/);
     expect(() => looksOf([{ ...look, id: '../x' }])).toThrow(/no usable id/);
     expect(() => looksOf([{ ...look, what: '' }])).toThrow(/"band" needs a short text/);
-    expect(() => looksOf([{ ...look, region: { ...look.region, view: 'left' } }])).toThrow(/front region/);
-    expect(() => looksOf([{ ...look, region: { view: 'front', x: { min: 0 }, y: look.region.y } }])).toThrow(/front region/);
+    // A look may be of the left side or the back; its view goes to the close-up as it is.
+    const side = looksOf([{ ...look, region: { ...look.region, view: 'left' } }, { ...look, id: 'bar', region: { ...look.region, view: 'back' } }]);
+    expect(closeupsOfLooks(side).map((closeup) => closeup.view)).toEqual(['left', 'back']);
+    expect(() => looksOf([{ ...look, region: { ...look.region, view: 'top' } }])).toThrow(/front, left or back region/);
+    expect(() => looksOf([{ ...look, region: { view: 'front', x: { min: 0 }, y: look.region.y } }])).toThrow(/front, left or back region/);
     expect(() => looksOf([null])).toThrow(/no usable id/);
   });
 

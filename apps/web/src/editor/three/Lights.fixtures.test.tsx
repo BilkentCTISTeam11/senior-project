@@ -6,6 +6,7 @@ import { type Group, type InstancedMesh, type Light, type Mesh, MeshBasicMateria
 import { fixtureOn } from '@keyif/scene-engine';
 import type { PlacedItem } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product, room, sceneOf, state } from '../recessTestKit';
 import { fixtureProps } from './fixtureLights';
@@ -201,23 +202,44 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
+  useBakeStore.getState().reset();
 });
+/** S7-07d: lighting is shown only in the bake; this opens the lamp-glow gate as an applied bake does (the rig dims, the key casts none). */
+const applyBakeGate = async () => {
+  await act(async () => useBakeStore.setState({ lightmapApplied: true, signaturePending: false }));
+  await frames(3);
+};
 
 describe('S1-03b: fixtures add no light to the live rig', () => {
-  it('20 fixtures on vs off: the same 3 lights (hemisphere, ambient, one directional), 1 shadow caster; the halos are one InstancedMesh', async () => {
+  it('20 fixtures on vs off: the same 3 lights (hemisphere, ambient, one directional); S7-07d: no glow before a bake, the halos are one InstancedMesh', async () => {
     await mount();
     expect(FIXTURES).toHaveLength(20);
+    // S7-07d: before a bake is applied every lamp is on but nothing glows: no halo, no drawn disc (mounted, tagged gatedGlow).
+    const plain = facts();
+    expect(plain.byType).toEqual({ HemisphereLight: 1, AmbientLight: 1, DirectionalLight: 1 });
+    expect(plain.lights).toHaveLength(3);
+    expect(plain.casters).toEqual(['DirectionalLight']);
+    expect(plain.halos).toHaveLength(1);
+    expect(plain.halos[0]!.count).toBe(0);
+    expect(plain.drawnDiscs).toBe(0);
+    const disc = sceneRoot().getObjectByName('fixture-disc')!;
+    expect(disc.userData).toEqual({ gatedGlow: true });
+    // D4: a lamp casts like any model, on or off (the lamps' bodies under the key).
+    const casting = castingFixtureMeshes();
+    expect(casting).toBeGreaterThan(0);
+
+    // The bake applied: the glow comes back on the same objects (nothing mounted or remounted).
+    await applyBakeGate();
     const on = facts();
-    expect(on.byType).toEqual({ HemisphereLight: 1, AmbientLight: 1, DirectionalLight: 1 });
-    expect(on.lights).toHaveLength(3);
-    expect(on.casters).toEqual(['DirectionalLight']);
-    expect(on.halos).toHaveLength(1);
+    expect(on.lights.map((light) => light.uuid)).toEqual(plain.lights.map((light) => light.uuid));
+    // The applied bake also switches the key's shadow off (Lights: castShadow = !lightmapApplied).
+    expect(on.casters).toEqual([]);
+    expect(on.halos[0]).toBe(plain.halos[0]);
     // One quad per lamp, the 1.5 m strip in four 0.4 m steps: 19 + 4.
     expect(on.halos[0]!.count).toBe(23);
     // The panel's light disc draws while on.
     expect(on.drawnDiscs).toBe(1);
-    // L5: a switched-on lamp casts no shadow under the key.
-    expect(castingFixtureMeshes()).toBe(0);
+    expect(castingFixtureMeshes()).toBe(casting);
 
     await act(async () => state().setAllFixturesOn(false));
     await frames(3);
@@ -225,16 +247,14 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
     expect(off.lights).toHaveLength(3);
     // The very same light objects: nothing was mounted, unmounted or swapped.
     expect(off.lights.map((light) => light.uuid)).toEqual(on.lights.map((light) => light.uuid));
-    expect(off.casters).toEqual(['DirectionalLight']);
     // The same halo mesh, still mounted (its program exists either way), drawing nothing.
     expect(off.halos).toHaveLength(1);
     expect(off.halos[0]).toBe(on.halos[0]);
     expect(off.halos[0]!.count).toBe(0);
-    // Its disc stays mounted but draws nothing.
+    // Its disc stays mounted but draws nothing (and leaves the render: the off tag).
     expect(off.drawnDiscs).toBe(0);
-    expect(sceneRoot().getObjectByName('fixture-disc')).toBeDefined();
-    // Off, the lamps cast their shadow again (they are products like any other).
-    expect(castingFixtureMeshes()).toBeGreaterThan(0);
+    expect(sceneRoot().getObjectByName('fixture-disc')!.userData).toMatchObject({ render: 'exclude', renderReason: 'glow-halo' });
+    expect(castingFixtureMeshes()).toBe(casting);
 
     await act(async () => state().setAllFixturesOn(true));
     await frames(3);
@@ -243,6 +263,13 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
     expect(back.halos[0]).toBe(on.halos[0]);
     expect(back.halos[0]!.count).toBe(23);
     expect(back.drawnDiscs).toBe(1);
+
+    // The bake removed (stale): plain again, on the same mesh.
+    await act(async () => useBakeStore.setState({ lightmapApplied: false }));
+    await frames(3);
+    expect(facts().halos[0]).toBe(on.halos[0]);
+    expect(facts().halos[0]!.count).toBe(0);
+    expect(facts().drawnDiscs).toBe(0);
   });
 
   it('the halo strength is day/night (userData.base, as ledLook), stronger at night; never pickable, no shadow, no depth write, not tone mapped', async () => {
@@ -267,6 +294,7 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
 
   it('a dimmed lamp scales its quad, an off one drops it', async () => {
     await mount();
+    await applyBakeGate();
     const halo = facts().halos[0]!;
     const colourOf = (k: number) => new THREE.Color().fromBufferAttribute(halo.instanceColor!, k);
     const index = 10; // pendant-0: items come in scene order, the 9 spots and the panel first

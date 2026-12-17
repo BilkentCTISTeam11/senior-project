@@ -364,3 +364,85 @@ export const useRespondToPresentation = (token: string) => {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['public-project', token] }),
   });
 };
+
+// ───────────────────────── PRO-V1-6: bulk quote requests ─────────────────────────
+
+export type QuoteSkipReason =
+  | 'INQUIRY_DISABLED'
+  | 'VENDOR_UNAVAILABLE'
+  | 'DISPLAY_ONLY'
+  | 'NO_QUOTABLE_ITEMS'
+  | 'RECENTLY_REQUESTED'
+  | 'TOO_MANY_VENDORS';
+export interface QuoteItem {
+  productId: string;
+  kind: 'product' | 'surface';
+  name: string;
+  variantName: string | null;
+  quantity: number;
+  unit: 'PIECE' | 'M2' | 'LITRE';
+  unitPrice: number;
+  total: number;
+}
+export interface QuoteRoom {
+  name: string;
+  items: QuoteItem[];
+}
+export interface QuoteSkipped {
+  vendorName: string;
+  itemCount: number;
+  reason: QuoteSkipReason;
+}
+export interface QuotePreview {
+  professional: boolean;
+  currency: string;
+  vendors: { vendorName: string; itemCount: number; total: number; rooms: QuoteRoom[] }[];
+  skipped: QuoteSkipped[];
+}
+export interface QuoteThread {
+  threadId: string;
+  number: number;
+  vendorName: string;
+  vendorSlug: string;
+  itemCount: number;
+  total: number;
+  currency: string;
+  professional: boolean;
+  status: 'SENT' | 'ANSWERED';
+  answeredAt: string | null;
+}
+export interface QuoteRequest {
+  id: string;
+  createdAt: string;
+  note: string | null;
+  threads: QuoteThread[];
+  skipped: QuoteSkipped[];
+}
+
+const quoteRequestsKey = (id: string) => [...projectKey(id), 'quote-requests'] as const;
+
+export const useQuoteRequests = (id: string) =>
+  useQuery({
+    queryKey: quoteRequestsKey(id),
+    queryFn: () => api<QuoteRequest[]>(`/projects/${id}/quote-requests`),
+  });
+
+/** What a click would send now (nothing is sent). */
+export const useQuotePreview = (id: string, homeDesignId: string | null) =>
+  useQuery({
+    queryKey: [...quoteRequestsKey(id), 'preview', homeDesignId],
+    queryFn: () =>
+      api<QuotePreview>(
+        `/projects/${id}/quote-requests/preview?homeDesignId=${encodeURIComponent(homeDesignId!)}`,
+      ),
+    enabled: !!homeDesignId,
+  });
+
+export const useSendQuoteRequest = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { homeDesignId: string; note?: string }) =>
+      api<QuoteRequest>(`/projects/${id}/quote-requests`, { method: 'POST', body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: quoteRequestsKey(id) }),
+  });
+};

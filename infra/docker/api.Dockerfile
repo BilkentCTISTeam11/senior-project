@@ -16,6 +16,7 @@ COPY packages/scene-schema/package.json packages/scene-schema/
 COPY packages/scene-engine/package.json packages/scene-engine/
 COPY packages/jobs/package.json packages/jobs/
 COPY packages/legal/package.json packages/legal/
+COPY packages/photo-model/package.json packages/photo-model/
 COPY packages/catalog-manifest/package.json packages/catalog-manifest/
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 RUN pnpm install --frozen-lockfile --filter @keyif/api... --filter @keyif/worker...

@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { REFEREE_V2_SCORES, type RefereeV2, type RefereeV2Score } from './prompts';
+import { REFEREE_V2_SCORES, type RefereeV2, type RefereeV2Score } from './spike-prompts';
 
 /** How many referee calls one model gets: 1 to 5, 3 unless said otherwise. */
 export function refereeCalls(raw: string | undefined): number {
@@ -38,10 +38,15 @@ export const scoreSpreads = (answers: readonly (RefereeV2 | null)[]): Record<Ref
 /** A spread as one table cell: `82 (78-85)`, or `82` when every call agreed. */
 export const spreadCell = (s: Spread): string | null => (s.median === null ? null : s.min === s.max ? String(s.median) : `${s.median} (${s.min}-${s.max})`);
 
+/** The sides a look's close-up can be of (the worker's `CLOSEUP_VIEWS`), and how many looks a product may have. */
+export const LOOK_VIEWS = ['front', 'left', 'back'] as const;
+export type LookView = (typeof LOOK_VIEWS)[number];
+export const MAX_LOOKS = 8;
+
 export interface LookRef {
   id: string;
   what: string;
-  region: { view: 'front'; x: { min: number; max: number }; y: { min: number; max: number } };
+  region: { view: LookView; x: { min: number; max: number }; y: { min: number; max: number } };
 }
 
 const isSpan = (value: unknown): value is { min: number; max: number } =>
@@ -53,7 +58,7 @@ const isSpan = (value: unknown): value is { min: number; max: number } =>
  * what would make a wrong label or a wrong file name here.
  */
 export function looksOf(json: unknown): LookRef[] {
-  if (!Array.isArray(json) || json.length === 0 || json.length > 6) throw new Error('looks.json must be a list of 1 to 6 looks');
+  if (!Array.isArray(json) || json.length === 0 || json.length > MAX_LOOKS) throw new Error(`looks.json must be a list of 1 to ${MAX_LOOKS} looks`);
   const seen = new Set<string>();
   return json.map((item: unknown, index) => {
     const look = (typeof item === 'object' && item !== null ? item : {}) as { id?: unknown; what?: unknown; region?: { view?: unknown; x?: unknown; y?: unknown } };
@@ -61,8 +66,9 @@ export function looksOf(json: unknown): LookRef[] {
     seen.add(look.id);
     if (typeof look.what !== 'string' || look.what.trim() === '' || look.what.length > 160) throw new Error(`looks.json: look "${look.id}" needs a short text in "what"`);
     const region = look.region;
-    if (!region || region.view !== 'front' || !isSpan(region.x) || !isSpan(region.y)) throw new Error(`looks.json: look "${look.id}" needs a front region with x and y ranges`);
-    return { id: look.id, what: look.what.trim(), region: { view: 'front', x: { min: region.x.min, max: region.x.max }, y: { min: region.y.min, max: region.y.max } } };
+    const view = LOOK_VIEWS.find((side) => side === region?.view);
+    if (!region || !view || !isSpan(region.x) || !isSpan(region.y)) throw new Error(`looks.json: look "${look.id}" needs a front, left or back region with x and y ranges`);
+    return { id: look.id, what: look.what.trim(), region: { view, x: { min: region.x.min, max: region.x.max }, y: { min: region.y.min, max: region.y.max } } };
   });
 }
 
@@ -76,7 +82,8 @@ export const RUN_ID = /^[a-z0-9_-]{1,40}$/;
 /**
  * The cells of earlier runs that can be scored again: every `<spike>/<sourceRun>/<product>/<model>/done.json`, for the
  * given products and, when `models` is given, those models. Folders that are not a builder's cell (`_anchors`, a
- * rescore run's own `rescore`) are passed over. Runs keep the order they were asked in.
+ * rescore run's own `rescore`, an experiment run's own `experiment`) are passed over. Runs keep the order they were
+ * asked in.
  */
 export function sourceCells(spikeDir: string, sourceRuns: readonly string[], products: readonly string[], models: readonly string[] | null): SourceCell[] {
   const cells: SourceCell[] = [];
@@ -86,7 +93,7 @@ export function sourceCells(spikeDir: string, sourceRuns: readonly string[], pro
       const dir = join(spikeDir, sourceRun, product);
       if (!existsSync(dir)) continue;
       for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name === 'rescore') continue;
+        if (!entry.isDirectory() || entry.name.startsWith('_') || entry.name === 'rescore' || entry.name === 'experiment') continue;
         if (models && !models.includes(entry.name)) continue;
         if (existsSync(join(dir, entry.name, 'done.json'))) cells.push({ sourceRun, product, model: entry.name });
       }
@@ -98,13 +105,18 @@ export function sourceCells(spikeDir: string, sourceRuns: readonly string[], pro
 /** The ledger's cell name of one rescored cell: its spend is counted apart from the builder's own cell. */
 export const rescoreCellName = (cell: Pick<SourceCell, 'sourceRun' | 'model'>): string => `rescore/${cell.sourceRun}/${cell.model}`;
 
-/** A hash of everything that decides what a stored referee answer means. Renders are left out: they are not bit-stable. */
-export function inputsHash(parts: { referee: string; effort: string; task: string; schema: unknown; looks: string; draft: string; surface: string; photos: readonly Buffer[] }): string {
+/** A hash of named values (in the order given) and of the photos, each photo by its own hash. */
+export function hashInputs(fields: Readonly<Record<string, unknown>>, photos: readonly Buffer[]): string {
   const hash = createHash('sha256');
-  const { photos, ...rest } = parts;
-  hash.update(JSON.stringify(rest));
+  hash.update(JSON.stringify(fields));
   for (const photo of photos) hash.update(createHash('sha256').update(photo).digest());
   return hash.digest('hex').slice(0, 24);
+}
+
+/** A hash of everything that decides what a stored referee answer means. Renders are left out: they are not bit-stable. */
+export function inputsHash(parts: { referee: string; effort: string; task: string; schema: unknown; looks: string; draft: string; surface: string; photos: readonly Buffer[] }): string {
+  const { photos, ...rest } = parts;
+  return hashInputs(rest, photos);
 }
 
 /** The sources that are newer than what was built from them (`builtMs` null: nothing was built). */

@@ -30,6 +30,16 @@ export function isPanelPath(path: unknown, prefix: PanelPrefix): path is string 
     (path.split('?')[0] === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`));
 }
 
+const SCAN_PRODUCT_PATH = /^\/vendor\/products\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/[^?#]*)?$/i;
+
+/** The product a vendor panel page belongs to (`/vendor/products/<uuid>` or anything below it), else null. Accepts a path or a full URL. */
+export function scanProductIdFromPath(pathOrUrl: string): string | null {
+  const path = /^https?:\/\//i.test(pathOrUrl) ? webPath(pathOrUrl) : pathOrUrl;
+  const pathname = path.split(/[?#]/)[0]!.replace(/\/+$/, '');
+  if (!isPanelLocation(pathname, '/vendor')) return null;
+  return SCAN_PRODUCT_PATH.exec(pathname)?.[1]?.toLowerCase() ?? null;
+}
+
 function webPath(url: string): string {
   const authority = /^https?:\/\/[^/?#\s]+/i.exec(url)?.[0];
   return authority ? url.slice(authority.length) || '/' : '';

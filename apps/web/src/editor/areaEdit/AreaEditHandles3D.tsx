@@ -65,11 +65,11 @@ export function HandleDisc({
       </mesh>
       <mesh renderOrder={41} raycast={() => null}>
         <circleGeometry args={[DOT_PX + 2, 20]} />
-        <meshBasicMaterial color="#ffffff" depthTest={false} depthWrite={false} transparent />
+        <meshBasicMaterial color="#ffffff" depthTest={false} depthWrite={false} transparent toneMapped={false} />
       </mesh>
       <mesh renderOrder={42} raycast={() => null} name={mid ? 'area-handle-mid' : 'area-handle-dot'}>
         <circleGeometry args={[mid ? DOT_PX - 2 : DOT_PX, 20]} />
-        <meshBasicMaterial color={mid ? GREY : BLUE} depthTest={false} depthWrite={false} transparent />
+        <meshBasicMaterial color={mid ? GREY : BLUE} depthTest={false} depthWrite={false} transparent toneMapped={false} />
       </mesh>
     </group>
   );
@@ -290,7 +290,7 @@ function DragPreview3D({ previewY }: { previewY?: () => number | null }) {
   return (
     <>
       <lineSegments ref={lineRef} geometry={geometry} frustumCulled={false} renderOrder={39} raycast={() => null} name="area-edit-preview-3d" {...renderExclude('line')}>
-        <lineBasicMaterial color={BLUE} depthTest={false} depthWrite={false} transparent />
+        <lineBasicMaterial color={BLUE} depthTest={false} depthWrite={false} transparent toneMapped={false} />
       </lineSegments>
       <group ref={labelPos} {...renderExclude('label')}>
         <Html {...renderExclude('label')} zIndexRange={Z_RANGE} pointerEvents="none" style={{ transform: 'translate(14px, -50%)' }}>

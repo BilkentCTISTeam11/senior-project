@@ -36,6 +36,8 @@ export function liveConfig(): AppConfigService {
   // OC-04 04b: the capture ceilings (all capture features; one vendor) sit inside it; capture is off while either is 0.
   process.env.AI_CAPTURE_MONTHLY_BUDGET_USD = '0.25';
   process.env.AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD = '0.25';
+  // OC-10a part 5: the build features' own ceiling, inside the capture ceiling; they are off while it is 0.
+  process.env.AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD = '0.25';
   cached = new AppConfigService(new ConfigService(validateEnv(process.env)));
   return cached;
 }

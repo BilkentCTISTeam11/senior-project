@@ -1,0 +1,13 @@
+{
+  "stage": "done",
+  "fitted": { "width": 0.8, "depth": 0.4, "height": 0.9 },
+  "declared": { "width": 0.8, "depth": 0.4, "height": 0.9 },
+  "unseen": [],
+  "declaredUnseen": [],
+  "bottomVisible": false,
+  "declaredDisagrees": false,
+  "templateMatch": true,
+  "alignedFrames": 4,
+  "droppedFrames": 0,
+  "estimatedSides": []
+}

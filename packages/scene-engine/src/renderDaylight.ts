@@ -5,6 +5,9 @@
  * on on/off. What the engine cannot know enters as `RenderWebFacts`. All preset numbers are CHOSEN, NOT MEASURED.
  * Known limit: `RoomOpening` has no inside/outside field, so an open INTERIOR door (or a passage) currently emits full daylight exactly like
  * the live fills do; each opening carries `exposure` ('UNKNOWN' for doors and passages) and the owner decision for 8i-1 is pending.
+ * LV-9 Faz 1a: the web Render/bake rig now turns the direct sun into a real DirectionalLight when a glazed opening faces it
+ * (`openingSunLux`); the opening rect then carries only the sky plus the sun share a curtain diffuses (`openingSkyEmission`).
+ * `openingEmission` (sun + sky in the rect) stays the model of the live fills and of the night/no-sun cases.
  */
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { type CeilingExposure, ceilingOpeningWell } from './ceilingOpenings';
@@ -307,4 +310,31 @@ export function openingEmission(daylight: Pick<RenderDaylight, 'sun' | 'sky'>, o
   if (!(total > 0) || !Number.isFinite(total)) return { nits: 0, colour: daylight.sky.colour };
   const mix = (i: 0 | 1 | 2) => (daylight.sun.colour[i] * direct + daylight.sky.colour[i] * diffuse) / total;
   return { nits: (clamp(opening.transmission, 0, 1) * total) / Math.PI, colour: [mix(0), mix(1), mix(2)] };
+}
+
+/** LV-9 1a: direct sun lux on the OUTSIDE of an opening (`lux * max(0, toSun . outward)`); the renderer brings it in as a directional sun. */
+export function openingSunLux(daylight: Pick<RenderDaylight, 'sun'>, opening: Pick<RenderDaylightOpening, 'normal'>): number {
+  const outward = scale(opening.normal, -1);
+  const toSun = daylight.sun.toSun;
+  const lux = daylight.sun.illuminanceLux * Math.max(0, toSun[0] * outward[0] + toSun[1] * outward[1] + toSun[2] * outward[2]);
+  return Number.isFinite(lux) ? lux : 0;
+}
+
+/**
+ * LV-9 1a: the opening's rect emitter once the sun is its own directional light: the SKY share only (`transmission * E_sky / pi`), plus
+ * `diffusedSunShare` (0..1) of the direct sun when a curtain in front of the opening scatters it (the curtain meshes then block the sharp
+ * sun). `openingEmission` stays the total (white point, tests); never add both.
+ */
+export function openingSkyEmission(
+  daylight: Pick<RenderDaylight, 'sun' | 'sky'>,
+  opening: Pick<RenderDaylightOpening, 'normal' | 'transmission'>,
+  diffusedSunShare = 0,
+): { nits: number; colour: RenderRgb } {
+  const outward = scale(opening.normal, -1);
+  const diffuse = daylight.sky.illuminanceLux * ((1 + outward[1]) / 2) * clamp(opening.transmission, 0, 1);
+  const sun = openingSunLux(daylight, opening) * clamp(diffusedSunShare, 0, 1);
+  const total = diffuse + sun;
+  if (!(total > 0) || !Number.isFinite(total)) return { nits: 0, colour: daylight.sky.colour };
+  const mix = (i: 0 | 1 | 2) => (daylight.sun.colour[i] * sun + daylight.sky.colour[i] * diffuse) / total;
+  return { nits: total / Math.PI, colour: [mix(0), mix(1), mix(2)] };
 }

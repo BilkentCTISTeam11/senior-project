@@ -64,6 +64,14 @@ export const renderTagOf = (object: { userData?: Record<string, unknown> }): Ren
 export const renderReasonOf = (object: { userData?: Record<string, unknown> }): string =>
   typeof object.userData?.renderReason === 'string' ? object.userData.renderReason : 'untyped';
 
+/**
+ * S7-07d: an object of the render scene whose live colour write is closed by the lamp-glow gate (lighting is shown only in the
+ * bake): a switched-on lamp's flush disc before a bake is applied. The render keeps it (a lamp emitter, `renderFromBasic`); the live
+ * lint excuses its `colorWrite = false` (the render clone writes colour). Frozen and shared.
+ */
+export const GATED_GLOW_TAG: RenderUserData = Object.freeze({ gatedGlow: true });
+export const isGatedGlow = (object: { userData?: Record<string, unknown> }): boolean => object.userData?.gatedGlow === true;
+
 /** LV-8i: a material's resting opacity for the hand-over, or undefined when nothing was stored (leave it as it is). */
 export function restOpacityOf(userData: Record<string, unknown>): number | undefined {
   const rest = userData.renderRest;

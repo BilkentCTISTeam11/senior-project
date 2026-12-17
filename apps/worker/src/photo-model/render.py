@@ -1,8 +1,17 @@
 """OC-01 photo-model renders.
 
-Arguments after `--`: work dir, mode (views | masks), size in px, samples, declared width, depth, height in metres,
-then for masks a comma-separated list of yaw angles in degrees, and for views optionally a list of close-ups:
-`x,y,scale,width,height` each, separated by `;` (see `closeups.ts`, which works them out).
+Arguments after `--`, in one of two forms (OC-10a part 3b):
+ - the worker's Blender path (`convert.ts` `blenderWorkspace`, every mode of it: runner, docker, local): the model's
+   path, the path of the first output, then the arguments below. Outputs are written beside the first output, under
+   the names the job asked for (`front.png`, `front_left.png`, ...);
+ - the CLI's local runner (`blender/runner.ts`): the work directory, which holds `model.glb` and takes the outputs,
+   then the arguments below.
+The first argument tells which: a directory is the second form.
+
+The arguments: mode (views | masks), size in px, samples, declared width, depth, height in metres, then for masks a
+comma-separated list of yaw angles in degrees, and for views optionally a list of close-ups:
+`x,y,scale,width,height[,left|back]` each, separated by `;` (see `closeups.ts`, which works them out). The
+production render job asks for the six overall views only: no close-ups, no masks.
 
 glTF (x, y, z) is Blender (x, -z, y): the product's front (+Z in glTF) faces Blender -Y. The six views and the masks
 frame a box of the declared size whose floor centre is the origin, so a built model and a reference model are framed
@@ -14,22 +23,40 @@ import bpy, sys, os, math
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:]
-work, mode = argv[0], argv[1]
-size, samples = int(argv[2]), int(argv[3])
-width, depth, height = (float(value) for value in argv[4:7])
+if os.path.isdir(argv[0]):
+    work, model = argv[0], os.path.join(argv[0], 'model.glb')
+    argv = argv[1:]
+else:
+    model, work = argv[0], os.path.dirname(argv[1])
+    argv = argv[2:]
+# From here on `argv` starts at the mode, whichever form was used: the indices below are one less than they were.
+mode = argv[0]
+# OC-22: `look=detailed` (the DETAILED engine's versions only, after the declared size; the close-up list, when there is
+# one, stays the seventh argument) lights the studio as the owner's reference render did, so a photo swatch's grain stays
+# visible under a gloss coat. Without it every line below runs exactly as before (FAST renders are unchanged).
+DETAILED_LOOK = 'look=detailed'
+detailed = mode == 'views' and DETAILED_LOOK in argv[6:]
+if detailed:
+    argv = argv[:6] + [value for value in argv[6:] if value != DETAILED_LOOK]
+size, samples = int(argv[1]), int(argv[2])
+width, depth, height = (float(value) for value in argv[3:6])
 if mode not in ('views', 'masks'):
     raise SystemExit('unknown mode')
-yaws = [float(value) for value in argv[7].split(',')] if mode == 'masks' and len(argv) > 7 else [0.0]
+yaws = [float(value) for value in argv[6].split(',')] if mode == 'masks' and len(argv) > 6 else [0.0]
 # Close-ups: where each looks (metres to the right of the origin and above the floor), how many metres its longer
 # side covers, and its size in pixels.
 closeups = []
-if mode == 'views' and len(argv) > 7 and argv[7]:
-    for entry in argv[7].split(';'):
-        x, y, scale, wide, high = entry.split(',')
-        closeups.append((float(x), float(y), float(scale), int(wide), int(high)))
+if mode == 'views' and len(argv) > 6 and argv[6]:
+    for entry in argv[6].split(';'):
+        fields = entry.split(',')
+        x, y, scale, wide, high = fields[:5]
+        view = fields[5] if len(fields) > 5 else 'front'
+        if view not in ('front', 'left', 'back'):
+            raise SystemExit('unknown close-up view')
+        closeups.append((float(x), float(y), float(scale), int(wide), int(high), view))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=os.path.join(work, 'model.glb'))
+bpy.ops.import_scene.gltf(filepath=model)
 scene = bpy.context.scene
 scene.render.engine = 'CYCLES'
 # The device is not set here: the worker's GPU prelude (blender/keyif_blender_gpu.py) puts Cycles on the GPU when
@@ -57,6 +84,34 @@ def nodes_of(datablock):
     except Exception:
         pass
     return datablock.node_tree
+
+
+# The studio light, and the room that reflected rays see instead of it (see the world below).
+STUDIO_STRENGTH = 0.5
+ROOM_STRENGTH = 3.0
+# Non-metals at least this rough are matte or satin: they do not mirror the room.
+MATTE_ROUGHNESS = 0.3
+
+
+def temper_sheen(material, factor):
+    """Scales the specular of an opaque, matte or satin non-metal; leaves every other material as it is."""
+    tree = getattr(material, 'node_tree', None)
+    if tree is None:
+        return
+    for node in tree.nodes:
+        if node.type != 'BSDF_PRINCIPLED':
+            continue
+        def value(name, fallback):
+            socket = node.inputs.get(name)
+            return fallback if socket is None or socket.is_linked else socket.default_value
+        transmission = value('Transmission Weight', value('Transmission', 0))
+        if value('Metallic', 0) >= 0.5 or value('Roughness', 0.5) < MATTE_ROUGHNESS or value('Alpha', 1) < 0.999 or transmission > 0:
+            continue
+        for name in ('Specular IOR Level', 'Specular'):
+            socket = node.inputs.get(name)
+            if socket is not None and not socket.is_linked:
+                socket.default_value = socket.default_value * factor
+                break
 
 
 def direction(azimuth, elevation):
@@ -90,6 +145,91 @@ def render(name, cam):
     bpy.ops.render.render(write_still=True)
 
 
+# OC-22, the DETAILED look: the world's strength, and the reference render's lights (name, place in metres from the
+# floor centre, size in metres, power in W) for a product of radius `DETAILED_RADIUS` (its 640 x 640 x 660 mm table).
+DETAILED_WORLD_STRENGTH = 0.25
+DETAILED_RADIUS = 0.562
+DETAILED_LIGHTS = (
+    ('key', (1.6, -1.8, 2.4), 1.8, 140),
+    ('fill', (-2.0, -0.8, 1.4), 2.5, 45),
+    ('rim', (0, 2.2, 2.0), 3.0, 60),
+)
+
+
+def key_light(key_power):
+    data = bpy.data.lights.new('key', 'AREA')
+    data.shape = 'DISK'
+    data.size = radius * 2
+    data.energy = key_power * radius * radius
+    light = bpy.data.objects.new('key', data)
+    scene.collection.objects.link(light)
+    light.location = target + direction(-35, 50) * radius * 3
+    light.rotation_euler = (target - light.location).to_track_quat('-Z', 'Y').to_euler()
+
+
+def detailed_lights():
+    """OC-22: the reference render's three area lights (key, fill, rim), scaled with the product: the reference lit a
+    table of radius `DETAILED_RADIUS` from these places (metres from the floor centre) at these powers (W)."""
+    scale = radius / DETAILED_RADIUS
+    aim = Vector((0, 0, 0.3 * scale))
+    for name, place, extent, power in DETAILED_LIGHTS:
+        data = bpy.data.lights.new(name, 'AREA')
+        data.size = extent * scale
+        data.energy = power * scale * scale
+        light = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(light)
+        light.location = Vector(place) * scale
+        light.rotation_euler = (aim - light.location).to_track_quat('-Z', 'Y').to_euler()
+
+
+def floor_and_cameras(add_lights):
+    """The floor, the lights `add_lights` makes, the six views and the close-ups, in that order."""
+    # A matte floor gives the product a contact shadow.
+    half = radius * 12
+    mesh = bpy.data.meshes.new('floor')
+    mesh.from_pydata([(-half, -half, 0), (half, -half, 0), (half, half, 0), (-half, half, 0)], [], [(0, 1, 2, 3)])
+    floor = bpy.data.objects.new('floor', mesh)
+    scene.collection.objects.link(floor)
+    material = bpy.data.materials.new('floor')
+    shader = nodes_of(material).nodes.get('Principled BSDF')
+    if shader:
+        shader.inputs['Base Color'].default_value = (0.5, 0.5, 0.5, 1)
+        shader.inputs['Roughness'].default_value = 0.9
+    mesh.materials.append(material)
+    add_lights()
+    for name, azimuth, elevation in (
+        ('front', 0, 6),
+        ('front_left', -35, 16),
+        ('front_right', 35, 16),
+        ('left', -90, 6),
+        ('top_front', 20, 55),
+        ('back_left', -145, 16),
+    ):
+        render(name, camera(name, azimuth, elevation))
+    # Close-ups last, in the same studio and light: an orthographic camera straight in front of its rectangle.
+    # `ortho_scale` spans the longer side of the image (sensor fit is automatic).
+    for index, (x, y, scale, wide, high, view) in enumerate(closeups):
+        name = 'closeup_%d' % index
+        data = bpy.data.cameras.new(name)
+        data.type = 'ORTHO'
+        data.ortho_scale = scale
+        data.clip_start = 0.01
+        data.clip_end = max(100, ORTHO_DISTANCE * 4)
+        cam = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(cam)
+        # In front the camera stands at -Y looking +Y; on the left at -X looking +X; behind at +Y looking -Y. `x` is
+        # along the scene's X axis for the front and the back, along its Y axis for the left.
+        if view == 'left':
+            cam.location, looking = Vector((-ORTHO_DISTANCE, x, y)), Vector((1, 0, 0))
+        elif view == 'back':
+            cam.location, looking = Vector((x, ORTHO_DISTANCE, y)), Vector((0, -1, 0))
+        else:
+            cam.location, looking = Vector((x, -ORTHO_DISTANCE, y)), Vector((0, 1, 0))
+        cam.rotation_euler = looking.to_track_quat('-Z', 'Y').to_euler()
+        scene.render.resolution_x, scene.render.resolution_y = wide, high
+        render(name, cam)
+
+
 world = bpy.data.worlds.new('studio')
 scene.world = world
 tree = nodes_of(world)
@@ -97,7 +237,23 @@ background = tree.nodes.get('Background') or tree.nodes.new('ShaderNodeBackgroun
 output = tree.nodes.get('World Output') or tree.nodes.new('ShaderNodeOutputWorld')
 tree.links.new(background.outputs[0], output.inputs[0])
 
-if mode == 'views':
+if mode == 'views' and detailed:
+    scene.view_settings.view_transform = 'Standard'
+    # OC-22, the DETAILED look (the owner's reference render, `combo.py` of 2026-12-14): a dim, even world lights the
+    # product and is all a gloss coat reflects (no bright room: its glare hid the grain of a photo swatch), three area
+    # lights model it, and the camera sees the same plain backdrop as every other render.
+    background.inputs['Color'].default_value = (0.8, 0.8, 0.82, 1)
+    background.inputs['Strength'].default_value = DETAILED_WORLD_STRENGTH
+    backdrop = tree.nodes.new('ShaderNodeBackground')
+    backdrop.inputs['Color'].default_value = (0.74, 0.74, 0.76, 1)
+    rays = tree.nodes.new('ShaderNodeLightPath')
+    mix = tree.nodes.new('ShaderNodeMixShader')
+    tree.links.new(rays.outputs['Is Camera Ray'], mix.inputs[0])
+    tree.links.new(background.outputs[0], mix.inputs[1])
+    tree.links.new(backdrop.outputs[0], mix.inputs[2])
+    tree.links.new(mix.outputs[0], output.inputs[0])
+    floor_and_cameras(detailed_lights)
+elif mode == 'views':
     scene.view_settings.view_transform = 'Standard'
     # Mirror, chrome and gloss look like what they are only when there is something to reflect: Blender's bundled
     # studio environment (CC0) lights the scene, while the camera itself sees a plain backdrop.
@@ -113,7 +269,7 @@ if mode == 'views':
         grey = tree.nodes.new('ShaderNodeRGBToBW')
         tree.links.new(environment.outputs['Color'], grey.inputs['Color'])
         tree.links.new(grey.outputs['Val'], background.inputs['Color'])
-        background.inputs['Strength'].default_value = 0.5
+        background.inputs['Strength'].default_value = STUDIO_STRENGTH
         backdrop = tree.nodes.new('ShaderNodeBackground')
         backdrop.inputs['Color'].default_value = (0.74, 0.74, 0.76, 1)
         rays = tree.nodes.new('ShaderNodeLightPath')
@@ -121,16 +277,23 @@ if mode == 'views':
         lit = background.outputs[0]
         # A mirror in an empty studio reflects a dark void above a grey floor and reads as a two-tone brown slab. What a
         # mirror, chrome or gloss surface reflects is therefore a room: Blender's bundled interior environment (CC0),
-        # seen by reflected rays only. Every surface has a faint reflection, so matte surfaces and the floor come out
-        # a little lighter and warmer than under the studio light alone (measured: about 5 % on a matte white box):
-        # renders made before this change are not strictly comparable with later ones.
+        # seen by reflected rays only. The floor has a faint reflection of it and comes out a little lighter and warmer
+        # than under the studio light alone: renders made before this change are not strictly comparable with later ones.
         interior = os.path.join(os.path.dirname(studio), 'interior.exr')
         if os.path.exists(interior):
             room = tree.nodes.new('ShaderNodeTexEnvironment')
             room.image = bpy.data.images.load(interior)
             reflected = tree.nodes.new('ShaderNodeBackground')
             tree.links.new(room.outputs['Color'], reflected.inputs['Color'])
-            reflected.inputs['Strength'].default_value = 3.0
+            reflected.inputs['Strength'].default_value = ROOM_STRENGTH
+            # The room is this bright so that a mirror reads as one. A surface that is not meant to mirror it saw it as
+            # bright in its sheen: a near-black powder-coated bar came out mid-grey and metallic (measured on a 50 mm
+            # #1e1e20 bar: 85 of 255, now 41; chrome and mirror unchanged; a matte white box 225, now 222). So the
+            # specular of an opaque matte or satin non-metal is scaled by the studio's strength over the room's: it
+            # sees the room as bright as the light that lights it. Mirror, chrome, brushed metal, gloss and glass keep
+            # theirs. Renders made before this change show such surfaces lighter.
+            for material in bpy.data.materials:
+                temper_sheen(material, STUDIO_STRENGTH / ROOM_STRENGTH)
             glossy = tree.nodes.new('ShaderNodeMixShader')
             tree.links.new(rays.outputs['Is Glossy Ray'], glossy.inputs[0])
             tree.links.new(background.outputs[0], glossy.inputs[1])
@@ -145,50 +308,7 @@ if mode == 'views':
         background.inputs[0].default_value = (0.74, 0.74, 0.76, 1)
         background.inputs[1].default_value = 0.35
         key_power = 60
-    # A matte floor gives the product a contact shadow.
-    half = radius * 12
-    mesh = bpy.data.meshes.new('floor')
-    mesh.from_pydata([(-half, -half, 0), (half, -half, 0), (half, half, 0), (-half, half, 0)], [], [(0, 1, 2, 3)])
-    floor = bpy.data.objects.new('floor', mesh)
-    scene.collection.objects.link(floor)
-    material = bpy.data.materials.new('floor')
-    shader = nodes_of(material).nodes.get('Principled BSDF')
-    if shader:
-        shader.inputs['Base Color'].default_value = (0.5, 0.5, 0.5, 1)
-        shader.inputs['Roughness'].default_value = 0.9
-    mesh.materials.append(material)
-    data = bpy.data.lights.new('key', 'AREA')
-    data.shape = 'DISK'
-    data.size = radius * 2
-    data.energy = key_power * radius * radius
-    light = bpy.data.objects.new('key', data)
-    scene.collection.objects.link(light)
-    light.location = target + direction(-35, 50) * radius * 3
-    light.rotation_euler = (target - light.location).to_track_quat('-Z', 'Y').to_euler()
-    for name, azimuth, elevation in (
-        ('front', 0, 6),
-        ('front_left', -35, 16),
-        ('front_right', 35, 16),
-        ('left', -90, 6),
-        ('top_front', 20, 55),
-        ('back_left', -145, 16),
-    ):
-        render(name, camera(name, azimuth, elevation))
-    # Close-ups last, in the same studio and light: an orthographic camera straight in front of its rectangle.
-    # `ortho_scale` spans the longer side of the image (sensor fit is automatic).
-    for index, (x, y, scale, wide, high) in enumerate(closeups):
-        name = 'closeup_%d' % index
-        data = bpy.data.cameras.new(name)
-        data.type = 'ORTHO'
-        data.ortho_scale = scale
-        data.clip_start = 0.01
-        data.clip_end = max(100, ORTHO_DISTANCE * 4)
-        cam = bpy.data.objects.new(name, data)
-        scene.collection.objects.link(cam)
-        cam.location = Vector((x, -ORTHO_DISTANCE, y))
-        cam.rotation_euler = Vector((0, 1, 0)).to_track_quat('-Z', 'Y').to_euler()
-        scene.render.resolution_x, scene.render.resolution_y = wide, high
-        render(name, cam)
+    floor_and_cameras(lambda: key_light(key_power))
 else:
     # Alpha is the silhouette and the red channel is depth, both from one opaque material on everything: glass and
     # a solid door count alike. Raw values and 16 bits keep the depth linear: 0 is one radius in front of the target,

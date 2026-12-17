@@ -1,10 +1,11 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
-import { BufferAttribute, Color, FrontSide, PlaneGeometry, type Mesh } from 'three';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { BufferAttribute, Color, FrontSide, PlaneGeometry, type Mesh, type MeshBasicMaterial } from 'three';
 import { ceilingVisible, resolveExterior } from '@keyif/scene-engine';
 import { type RoomOpening, type SceneDocument } from '@keyif/scene-schema';
 import { renderExclude } from '../render/renderTags';
 import { useOpeningGlass } from './glazedOpenings';
+import { useBakedOverlayScale } from './liveCamera';
 import { opensOnNightSky, windowNightSkyCard, windowNightSkyColors } from './windowNightSkyMath';
 
 /**
@@ -14,6 +15,8 @@ import { opensOnNightSky, windowNightSkyCard, windowNightSkyColors } from './win
  * front side only, facing the room: from outside the house it is culled. Hidden while the camera is above the ceiling (dollhouse, top
  * view: the backdrop there stays as it was, spec L4), with the shell's hysteresis. Tagged `sky-card` like the skylight's: the Render
  * view drops it (it has its own sky), presentation mode keeps it (policy `content`). It never takes a pointer.
+ * S7-07c (architect D13): it stands for the light outside and ignores the camera exposure, so under the baked camera its colour is
+ * scaled by `min(1, share)` (`useBakedOverlayScale`): a dim baked night dims the sky with the room.
  */
 export function WindowNightSky({
   opening,
@@ -53,6 +56,11 @@ export function WindowNightSky({
   }, [shown, card.width, card.height]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
   const mesh = useRef<Mesh | null>(null);
+  const material = useRef<MeshBasicMaterial | null>(null);
+  const overlayScale = useBakedOverlayScale();
+  useLayoutEffect(() => {
+    material.current?.color.setScalar(Number.isFinite(overlayScale) && overlayScale >= 0 ? Math.min(1, overlayScale) : 1);
+  }, [overlayScale, geometry]);
   const below = useRef(true);
   // The opening's group sits at the opening's centre: the camera height is compared with the ceiling in world space.
   useFrame(({ camera }) => {
@@ -71,7 +79,7 @@ export function WindowNightSky({
       raycast={() => null}
       renderOrder={-1}
     >
-      <meshBasicMaterial vertexColors side={FrontSide} fog={false} toneMapped={false} transparent userData={{ base: 1 }} />
+      <meshBasicMaterial ref={material} vertexColors side={FrontSide} fog={false} toneMapped={false} transparent userData={{ base: 1 }} />
     </mesh>
   );
 }
