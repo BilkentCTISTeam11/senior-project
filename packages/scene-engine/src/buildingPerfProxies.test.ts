@@ -27,10 +27,16 @@ describe('R3.7 build time of the massing and the meshes (scaled by PERF_BUDGET_S
     expect(b).toBeLessThanOrEqual(perfBudget(150));
   });
 
-  it('stress: 400 unit-levels at 32 vertices has only a tripwire (about 4x the R3.7 build time, a finding in P3-gates.md)', () => {
-    const t = bestBuildMs(() => syntheticBuilding(50, 8, 1, { vertices: 32, stacked: true }), 2);
-    console.info(`[R3-9 engine build] 400 unit-levels at 32 vertices ${t.toFixed(1)} ms (tripwire ${perfBudget(1500)} ms)`);
-    expect(t).toBeLessThanOrEqual(perfBudget(1500));
+  // The stress profile is about 10x the 50 x 8 build at 32 vertices (593 / 62 ms on the author's Mac, 8-12x in a 4-core container
+  // where it takes 1.2-1.9 s). A fixed 1.5 s tripwire measured the machine, so the tripwire is relative to that build, timed in the
+  // same test: a regression in the stacked path still shows, on any machine. 25x leaves room for the noise of a loaded runner.
+  it('stress: 400 unit-levels at 32 vertices has only a tripwire (about 10x the 50 x 8 build, a finding in P3-gates.md)', () => {
+    const base = bestBuildMs(() => syntheticBuilding(50, 8, 1, { vertices: 32 }), 5);
+    const t = bestBuildMs(() => syntheticBuilding(50, 8, 1, { vertices: 32, stacked: true }), 3);
+    console.info(
+      `[R3-9 engine build] 400 unit-levels at 32 vertices ${t.toFixed(1)} ms, ${(t / base).toFixed(1)}x the 50 x 8 build of ${base.toFixed(1)} ms (tripwire 25x)`,
+    );
+    expect(t).toBeLessThanOrEqual(base * 25);
   });
 });
 

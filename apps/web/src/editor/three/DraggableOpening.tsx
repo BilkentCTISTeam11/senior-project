@@ -125,6 +125,7 @@ export function DraggableOpening({
           renderOrder={20}
           depthTest={false}
           depthWrite={false}
+          toneMapped={false}
           // See the same prop on ItemOutline (PlacedItemMesh.tsx): drei's Line material defaults to
           // opaque, so without this the fading wall it sits inside (transparent, drawn in the later
           // pass) paints right over it regardless of depthTest/renderOrder.

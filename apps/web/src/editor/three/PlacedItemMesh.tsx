@@ -1,4 +1,4 @@
-import { renderExclude, renderKeep, renderTag } from '../render/renderTags';
+import { GATED_GLOW_TAG, renderExclude, renderKeep, renderTag } from '../render/renderTags';
 import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { pointerRay } from './pointerRay';
@@ -55,6 +55,7 @@ import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
 import { requestLampShadowRefresh } from './lampShadows';
+import { useLampGlowShown } from './lampGlowGate';
 import { filterRecessRaycast } from './recessMaterials';
 import { useRecessMasks } from './useRecessMasks';
 import { setRecessRenderRefused } from './recessRenderIssues';
@@ -226,15 +227,15 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <ConfiguredItemMesh
           item={props.item}
           cutouts={cutouts}
-          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+          fallback={<Proxy product={props.product} tone="placeholder" cutouts={cutouts} />}
         />
       ) : url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
           key={props.product.id}
-          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+          fallback={<Proxy product={props.product} tone="placeholder" cutouts={cutouts} />}
         >
           <Suspense
-            fallback={<Proxy product={props.product} tone="loading" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+            fallback={<Proxy product={props.product} tone="loading" cutouts={cutouts} />}
           >
             <Model
               url={shownUrl}
@@ -250,7 +251,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           </Suspense>
         </ModelErrorBoundary>
       ) : (
-        <Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
+        <Proxy product={props.product} tone="placeholder" cutouts={cutouts} />
       )}
       {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
       {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
@@ -766,11 +767,16 @@ function displayDegrees(radians: number): string {
  * opaque objects (`renderOrder` 1), in front of its own fixture's base (4 mm below it). Unchanged strength: unlit and not tone mapped, a
  * full-brightness disc is already near white over the display base.
  */
-const ON_DISC_TAG = Object.freeze({});
+const ON_DISC_TAG = GATED_GLOW_TAG;
 const OFF_DISC_TAG = renderExclude('glow-halo').userData;
 function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; color: string; brightness: number }) {
+  // S7-07d: the disc of an on lamp draws only while a bake is applied. Read here (review 2), so a gate flip re-renders the discs only.
+  const shown = useLampGlowShown();
   const tinted = useMemo(() => new Color(color).multiplyScalar(brightness), [color, brightness]);
-  const drawn = brightness > 0;
+  // S7-07d: the render tag follows on/off (Render and the bake keep the flush emitter, and the disc keeps its place in the item-mesh
+  // index), the colour write follows on/off AND the bake gate: before a bake an on disc is in the scene but draws nothing (`gatedGlow`).
+  const on = brightness > 0;
+  const drawn = on && shown;
   return (
     <mesh
       name="fixture-disc"
@@ -780,7 +786,7 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
       castShadow={false}
       receiveShadow={false}
       renderOrder={1}
-      userData={drawn ? ON_DISC_TAG : OFF_DISC_TAG}
+      userData={on ? ON_DISC_TAG : OFF_DISC_TAG}
     >
       {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
       <meshBasicMaterial color={tinted} toneMapped={false} colorWrite={drawn} depthWrite={false} />
@@ -928,7 +934,7 @@ export function Model({
         );
         if (glass) glassMeshes.push(o);
         const shadowless = glass || !castShadows;
-        // A fixture's castShadow is then driven by the layout effect below (CV2-14b), so a toggle never re-clones the model.
+        // S7-07d D4: set once here; a lamp switch or the bake gate never changes it (a lamp casts like any model, on or off).
         mesh.castShadow = !shadowless;
         mesh.receiveShadow = true;
         // A mesh literally named "Glow" (SPOT/LED_STRIP GLBs generated for task 11) is this
@@ -974,6 +980,10 @@ export function Model({
     setEditorMetalEnvIntensity(model.metals, exteriorMode);
   }, [model, exteriorMode]);
   const emissionRef = useRef(emission);
+  // Declared before the tint effect: a fresh clone's emissive colour is built from its final tint with the current light colour.
+  useLayoutEffect(() => {
+    emissionRef.current = emission;
+  }, [emission]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
   // Loaded (or re-cloned) geometry changes what a static lamp shadow map should show.
@@ -1016,14 +1026,8 @@ export function Model({
     };
   }, [model, variantValue]);
 
-  // An `on` fixture casts no shadow and its glow follows on/off and the light colour (CV2-14b); neither re-clones or recompiles.
-  // Declared after the tint effect so a fresh clone's emissive colour is built from its final tint.
-  useLayoutEffect(() => {
-    emissionRef.current = emission;
-    if (model.parts.length === 0) return;
-    const { shadowChanged } = applyFixtureEmission(model.parts, emission);
-    if (shadowChanged) requestLampShadowRefresh();
-  }, [model, emission]);
+  // A fixture's glow follows on/off and the light colour (CV2-14b) and shows only while a bake is applied (S7-07d gate): `LampGlow`,
+  // mounted only for a model with lamp parts, so a gate flip re-renders lamp items only (review 2), never every `Model`.
 
   // CV2-21d: the layer's open fraction eases the panels (or the whole pair, fallback C) toward their stack sides.
   const panelApply = useCallback((fraction: number) => model.panelRig?.set(fraction), [model]);
@@ -1057,13 +1061,34 @@ export function Model({
     syncEmissiveTint(model.parts, emissionRef.current);
     if (progress === 1) transition.current = null;
   });
+  const lampGlow = model.parts.length > 0 ? <LampGlow parts={model.parts} emission={emission} /> : null;
   if (slide && model.rig) return (
     <>
       <primitive object={model.scene} />
       <SlideMover rig={model.rig} open={slide.open} />
+      {lampGlow}
     </>
   );
-  return <primitive object={model.scene} />;
+  return (
+    <>
+      <primitive object={model.scene} />
+      {lampGlow}
+    </>
+  );
+}
+
+/**
+ * S7-07d (review 2): a lamp model's glow (on/off, light colour) behind the lamp-glow gate. The only `Model` part that reads the gate, and
+ * mounted only for a model with lamp parts. Its layout effect runs before `Model`'s own (child first); `Model`'s tint effect then re-syncs
+ * the emissive tint from the final colour (`syncEmissiveTint`). No re-clone, no recompile, and shadows are not touched (a lamp casts like
+ * any model, on or off).
+ */
+function LampGlow({ parts, emission }: { parts: readonly FixturePart[]; emission: FixtureEmission }) {
+  const shown = useLampGlowShown();
+  useLayoutEffect(() => {
+    applyFixtureEmission(parts, emission, shown);
+  }, [parts, emission, shown]);
+  return null;
 }
 
 /** CV2-16g1b-1b-render: animates a slide product's moving parts; mounted only for a sliding model, so every other `Model` adds no frame work. */
@@ -1080,12 +1105,10 @@ function SlideMover({ rig, open }: { rig: SlideRig; open: boolean }) {
 function Proxy({
   product,
   tone,
-  emits = false,
   cutouts,
 }: {
   product: EditorProduct;
   tone: 'loading' | 'placeholder';
-  emits?: boolean;
   cutouts: readonly RecessCutout[];
 }) {
   const size = geometricSize(product);
@@ -1106,8 +1129,8 @@ function Proxy({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id, product.thumbnailUrl, tone]);
 
-  if (!texture) return <SimpleProxyBox size={size} tone={tone} emits={emits} cutouts={cutouts} />;
-  return <PhotoProxyBox size={size} texture={texture} emits={emits} cutouts={cutouts} />;
+  if (!texture) return <SimpleProxyBox size={size} tone={tone} cutouts={cutouts} />;
+  return <PhotoProxyBox size={size} texture={texture} cutouts={cutouts} />;
 }
 
 type ProxySize = ReturnType<typeof geometricSize>;
@@ -1115,12 +1138,10 @@ type ProxySize = ReturnType<typeof geometricSize>;
 function SimpleProxyBox({
   size,
   tone,
-  emits,
   cutouts,
 }: {
   size: ProxySize;
   tone: 'loading' | 'placeholder';
-  emits: boolean;
   cutouts: readonly RecessCutout[];
 }) {
   const [mesh, setMesh] = useState<Mesh | null>(null);
@@ -1136,7 +1157,7 @@ function SimpleProxyBox({
     [tone],
   );
   return (
-    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow={!emits}>
+    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshStandardMaterial
         color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -1151,12 +1172,10 @@ function SimpleProxyBox({
 function PhotoProxyBox({
   size,
   texture,
-  emits,
   cutouts,
 }: {
   size: ProxySize;
   texture: Texture;
-  emits: boolean;
   cutouts: readonly RecessCutout[];
 }) {
   const [mesh, setMesh] = useState<Mesh | null>(null);
@@ -1179,7 +1198,7 @@ function PhotoProxyBox({
   }, [texture]);
   useEffect(() => () => faces.forEach((m) => m.dispose()), [faces]);
   return (
-    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emits} material={faces}>
+    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow material={faces}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
     </mesh>
   );
@@ -1207,7 +1226,8 @@ function SelectionRing({
       <meshBasicMaterial visible={false} />
       <mesh>
         <planeGeometry args={[size.width + pad * 2, size.depth + pad * 2]} />
-        <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
+        {/* S7-07a §9 item 8: a UI overlay keeps its colour under the baked camera's ACES. */}
+        <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} toneMapped={false} />
       </mesh>
     </mesh>
   );
@@ -1222,11 +1242,11 @@ function FloorTargetMarker({ itemY }: { itemY: number }) {
     <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]} {...renderExclude('helper')}>
       <mesh raycast={() => null}>
         <ringGeometry args={[0.1, 0.13, 40]} />
-        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
       </mesh>
       <mesh raycast={() => null}>
         <circleGeometry args={[0.025, 20]} />
-        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );
@@ -1463,7 +1483,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
       <mesh renderOrder={10} {...handlers}>
         <cylinderGeometry args={[HANDLE_RADIUS, HANDLE_RADIUS, HANDLE_LENGTH, 12]} />
         {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
-        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
+        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} toneMapped={false} />
       </mesh>
       {coarse && <TouchHandleProxy {...handlers} />}
       {hanging && active && room && <DropReadout cm={dropCm(dropOf(room, item, size))} />}

@@ -1,7 +1,7 @@
 /**
  * S7-03 (Işık-3) + S7-05 (Işık-5): Deterministic, DOM/WebGPU-free UV2 lightmap atlas planner.
- * Shared between `apps/web` (WebGPU baker + WebGL walkthrough) and `apps/mobile` (iPhone walkthrough)
- * so both platforms generate byte-identical `uv1` lightmap coordinates for room shells and placed items.
+ * Shared by the WebGPU baker and the WebGL walkthrough binder (`apps/web`, desktop and the phone WebView) so both generate
+ * byte-identical `uv1` lightmap coordinates for room shells and placed items.
  */
 
 export interface AtlasChartInput {
@@ -10,6 +10,8 @@ export interface AtlasChartInput {
   /** Physical width and height in metres (used to allocate proportional texels). */
   widthM: number;
   heightM: number;
+  /** S7-06b: this chart's own texel density (defaults to the plan's `targetTexelsPerMetre`); scaled together on overflow. */
+  texelsPerMetre?: number;
 }
 
 export interface PackedAtlasChart {
@@ -36,6 +38,12 @@ export interface LightmapAtlasPlan {
 
 export const DEFAULT_SHELL_TEXELS_PER_METRE = 28;
 export const DEFAULT_ITEMS_TEXELS_PER_METRE = 10;
+/** S7-06b: room-facing shell surfaces (floor, inner walls, ceiling, reveals, baseboards). */
+export const SHELL_ROOM_TEXELS_PER_METRE = 84;
+/** S7-06b: shell surfaces never seen from inside the room (outer walls, caps, slab bottoms and edges, roof rims). */
+export const SHELL_HIDDEN_TEXELS_PER_METRE = 6;
+/** S7-06c: placed items (unwrapped charts). */
+export const ITEMS_TEXELS_PER_METRE = 36;
 export const DEFAULT_GUTTER_PX = 2;
 export const MIN_CHART_PX = 8;
 
@@ -95,6 +103,36 @@ function tryShelfPack(
   return out;
 }
 
+/** The packer's box order: `(height DESC, width DESC, key ASC)`. */
+const compareBoxes = (a: RawBox, b: RawBox): number => b.h - a.h || b.w - a.w || a.key.localeCompare(b.key);
+
+/** Clamped power-of-two atlas cap of the planner (256..2048). */
+const atlasCap = (maxResolution: number): number => Math.max(256, Math.min(2048, nextPow2(maxResolution)));
+
+/**
+ * S7-06b: every input keeps its own density (`texelsPerMetre`, default `target`); on overflow one factor scales them all,
+ * so the classes keep their ratio. `tpm` is the density of an input at the default (`target`) rate. `sortedInputs` are
+ * sorted by key; the boxes come back in the packer's order.
+ */
+function chartBoxesAt(
+  sortedInputs: readonly AtlasChartInput[],
+  target: number,
+  tpm: number,
+  maxRes: number,
+  gutterPx: number,
+): RawBox[] {
+  return sortedInputs
+    .map((item) => {
+      const own = (item.texelsPerMetre ?? target) * (tpm / target);
+      return {
+        key: item.key,
+        w: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.widthM) * own))),
+        h: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.heightM) * own))),
+      };
+    })
+    .sort(compareBoxes);
+}
+
 /**
  * Packs physical surfaces into a power-of-two square atlas `<= maxResolution`.
  * If the target texel density overflows `maxResolution`, uniformly scales texel density down via
@@ -105,23 +143,17 @@ export function planLightmapAtlas(
   options: { maxResolution: number; targetTexelsPerMetre: number; gutterPx?: number },
 ): LightmapAtlasPlan {
   const gutterPx = options.gutterPx ?? DEFAULT_GUTTER_PX;
-  const maxRes = Math.max(256, Math.min(2048, nextPow2(options.maxResolution)));
+  const maxRes = atlasCap(options.maxResolution);
   if (inputs.length === 0) {
     return { width: 256, height: 256, texelsPerMetre: options.targetTexelsPerMetre, gutterPx, charts: [] };
   }
 
   const sortedInputs = [...inputs].sort((a, b) => a.key.localeCompare(b.key));
-  const makeBoxes = (tpm: number): RawBox[] =>
-    sortedInputs
-      .map((item) => ({
-        key: item.key,
-        w: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.widthM) * tpm))),
-        h: Math.max(MIN_CHART_PX, Math.min(maxRes - 2 * gutterPx, Math.round(Math.max(0.05, item.heightM) * tpm))),
-      }))
-      .sort((a, b) => b.h - a.h || b.w - a.w || a.key.localeCompare(b.key));
+  const target = options.targetTexelsPerMetre;
+  const makeBoxes = (tpm: number): RawBox[] => chartBoxesAt(sortedInputs, target, tpm, maxRes, gutterPx);
 
   // Try fitting at target density in the smallest power-of-two size <= maxRes first.
-  const targetBoxes = makeBoxes(options.targetTexelsPerMetre);
+  const targetBoxes = makeBoxes(target);
   for (let size = 256; size <= maxRes; size *= 2) {
     const packed = tryShelfPack(targetBoxes, size, size, gutterPx);
     if (packed) {
@@ -155,6 +187,114 @@ export function planLightmapAtlas(
   }
 
   return { width: maxRes, height: maxRes, texelsPerMetre: bestTpm, gutterPx, charts: bestCharts };
+}
+
+/**
+ * S7-07b (§8 B4): the shell atlas with a reserved block for the baked reflection probe (`3P × 2P` pixels, layout in the web
+ * app's `probeCodec.ts`).
+ *
+ * - The block is a fixed-pixel box: density scaling never shrinks it.
+ * - The atlas size is the no-probe plan's size: it never grows (512 → 1024) for the probe.
+ * - Charts are packed at the no-probe plan's density; up to `PROBE_MAX_DENSITY_LOSS` of it may be given up so the block
+ *   fits. Otherwise the next smaller face is tried (`probeFaceSizesFor`), then no probe (the no-probe plan is returned).
+ * - The block sits inside a box padded by `PROBE_BLOCK_MARGIN_PX` on every side, packed like a chart (so the packer's
+ *   gutter comes on top): no chart, and none of a chart's dilated texels (`encodeLightmap` dilates 4 px into empty
+ *   texels), lands in the block. The block is written after the lightmap is encoded.
+ */
+export const PROBE_BLOCK_MARGIN_PX = 4;
+/** B4: the most chart density the probe may cost (a share of the no-probe plan's density). */
+export const PROBE_MAX_DENSITY_LOSS = 0.05;
+/** Key of the reserved box inside the packer; never a chart key (chart keys are `shell:` / `item:` / test names). */
+const PROBE_BOX_KEY = '\u0000probe-block';
+
+/** B4: probe face sizes to try, best first, for an atlas of `atlasSize` pixels: 128 then 64 on 1024 and 2048, 64 on 512. */
+export function probeFaceSizesFor(atlasSize: number): number[] {
+  if (atlasSize >= 1024) return [128, 64];
+  if (atlasSize >= 512) return [64];
+  return [];
+}
+
+/** The probe block's top-left pixel and face size P inside the shell atlas. */
+export interface ProbeBlockReservation {
+  x: number;
+  y: number;
+  face: number;
+}
+
+export interface LightmapAtlasPlanWithProbe {
+  /** The plan the bake uses: charts only (the block is not a chart). Equal to `base` when no probe was reserved. */
+  plan: LightmapAtlasPlan;
+  /** The block, or null when no face size fits. */
+  probe: ProbeBlockReservation | null;
+  /** The no-probe plan (same size as `plan`). */
+  base: LightmapAtlasPlan;
+  /** `1 − plan.texelsPerMetre / base.texelsPerMetre` (0 without a probe). */
+  densityLoss: number;
+}
+
+export function planLightmapAtlasWithProbe(
+  inputs: readonly AtlasChartInput[],
+  options: {
+    maxResolution: number;
+    targetTexelsPerMetre: number;
+    gutterPx?: number;
+    maxDensityLoss?: number;
+    marginPx?: number;
+    /** Restricts the face sizes (e.g. `[]` when the room has no probe position); default `probeFaceSizesFor(size)`. */
+    faceSizes?: readonly number[];
+  },
+): LightmapAtlasPlanWithProbe {
+  const base = planLightmapAtlas(inputs, options);
+  const none: LightmapAtlasPlanWithProbe = { plan: base, probe: null, base, densityLoss: 0 };
+  if (inputs.length === 0 || base.charts.length === 0) return none;
+  const gutterPx = base.gutterPx;
+  const margin = Math.max(0, Math.ceil(options.marginPx ?? PROBE_BLOCK_MARGIN_PX));
+  const maxLoss = Math.min(1, Math.max(0, options.maxDensityLoss ?? PROBE_MAX_DENSITY_LOSS));
+  const size = base.width;
+  const maxRes = atlasCap(options.maxResolution);
+  const target = options.targetTexelsPerMetre;
+  const d0 = base.texelsPerMetre;
+  const sortedInputs = [...inputs].sort((a, b) => a.key.localeCompare(b.key));
+  const allowed = probeFaceSizesFor(size).filter((f) => !options.faceSizes || options.faceSizes.includes(f));
+
+  for (const face of allowed) {
+    const box: RawBox = { key: PROBE_BOX_KEY, w: 3 * face + 2 * margin, h: 2 * face + 2 * margin };
+    if (box.w + 2 * gutterPx > size || box.h + 2 * gutterPx > size) continue;
+    const packAt = (tpm: number): PackedAtlasChart[] | null =>
+      tryShelfPack([...chartBoxesAt(sortedInputs, target, tpm, maxRes, gutterPx), box].sort(compareBoxes), size, size, gutterPx);
+
+    let tpm = d0;
+    let packed = packAt(d0);
+    if (!packed) {
+      // Not at the no-probe density: the lowest allowed density must fit, then a binary search between the two.
+      const lowest = d0 * (1 - maxLoss);
+      packed = maxLoss > 0 ? packAt(lowest) : null;
+      if (!packed) continue;
+      tpm = lowest;
+      let lo = lowest;
+      let hi = d0;
+      for (let iter = 0; iter < 12; iter++) {
+        const mid = (lo + hi) / 2;
+        const attempt = packAt(mid);
+        if (attempt) {
+          packed = attempt;
+          tpm = mid;
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+    }
+    const reserved = packed.find((c) => c.key === PROBE_BOX_KEY)!;
+    const charts = packed.filter((c) => c.key !== PROBE_BOX_KEY);
+    return {
+      plan: { width: size, height: size, texelsPerMetre: tpm, gutterPx, charts },
+      probe: { x: reserved.px + margin, y: reserved.py + margin, face },
+      base,
+      densityLoss: d0 > 0 ? 1 - tpm / d0 : 0,
+    };
+  }
+  return none;
 }
 
 export function planShellAtlas(
@@ -353,4 +493,110 @@ export function generatePlanarUv1(
   }
 
   return uv1;
+}
+
+export interface LightmapSurfaceAnalysis {
+  /** True when every non-degenerate face normal is within `PLANAR_COS` of the area-weighted mean normal. */
+  planar: boolean;
+  /** Deterministic in-plane axes (see `planeAxes` in `lightmapUnwrap.ts`), valid when `planar`. */
+  axisU: [number, number, number];
+  axisV: [number, number, number];
+  /** Extents along the axes in metres. */
+  spanU: number;
+  spanV: number;
+  /** Total triangle area in m². */
+  area: number;
+}
+
+/** S7-06b: faces this close to the mean normal count as one plane (≈ 2.6°). Decisions use only IEEE-exact operations
+ * (+ − × ÷ sqrt), so the baker and a binder on another engine agree. */
+export const PLANAR_COS = 0.999;
+
+const round6 = (v: number): number => Math.round(v * 1e6) / 1e6 || 0;
+
+/**
+ * S7-06b: is a (world-space, non-indexed) shell mesh one plane, and on which axes? Planar shell meshes get a single planar
+ * chart (`generatePlanarUv1`) instead of the 3 × 2 box grid, which used one tile = 1/6 of the chart for a flat wall.
+ */
+export function analyzeLightmapSurface(positions: ArrayLike<number>): LightmapSurfaceAnalysis {
+  const triCount = Math.floor(positions.length / 9);
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let area = 0;
+  const normals: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 9;
+    const e1x = positions[o + 3]! - positions[o]!;
+    const e1y = positions[o + 4]! - positions[o + 1]!;
+    const e1z = positions[o + 5]! - positions[o + 2]!;
+    const e2x = positions[o + 6]! - positions[o]!;
+    const e2y = positions[o + 7]! - positions[o + 1]!;
+    const e2z = positions[o + 8]! - positions[o + 2]!;
+    const cx = e1y * e2z - e1z * e2y;
+    const cy = e1z * e2x - e1x * e2z;
+    const cz = e1x * e2y - e1y * e2x;
+    const len = Math.sqrt(cx * cx + cy * cy + cz * cz);
+    if (len < 2e-12) continue;
+    area += len / 2;
+    sx += cx;
+    sy += cy;
+    sz += cz;
+    normals.push(cx / len, cy / len, cz / len);
+  }
+  const ml = Math.sqrt(sx * sx + sy * sy + sz * sz);
+  const none: LightmapSurfaceAnalysis = { planar: false, axisU: [1, 0, 0], axisV: [0, 1, 0], spanU: 0, spanV: 0, area };
+  if (!(ml > 0) || normals.length === 0) return none;
+  const n: [number, number, number] = [sx / ml, sy / ml, sz / ml];
+  for (let i = 0; i < normals.length; i += 3) {
+    if (normals[i]! * n[0] + normals[i + 1]! * n[1] + normals[i + 2]! * n[2] < PLANAR_COS) return none;
+  }
+  // Axes snapped to a 1e-6 grid after normalising (same rule as the item unwrapper's `planeAxes`).
+  const ref: [number, number, number] = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [0, 0, -1];
+  const d = ref[0] * n[0] + ref[1] * n[1] + ref[2] * n[2];
+  let vx = ref[0] - d * n[0];
+  let vy = ref[1] - d * n[1];
+  let vz = ref[2] - d * n[2];
+  const vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+  vx /= vl;
+  vy /= vl;
+  vz /= vl;
+  let ux = vy * n[2] - vz * n[1];
+  let uy = vz * n[0] - vx * n[2];
+  let uz = vx * n[1] - vy * n[0];
+  const ul = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+  ux /= ul;
+  uy /= ul;
+  uz /= ul;
+  const axisU: [number, number, number] = [round6(ux), round6(uy), round6(uz)];
+  const axisV: [number, number, number] = [round6(vx), round6(vy), round6(vz)];
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  const vertexCount = triCount * 3;
+  for (let i = 0; i < vertexCount; i++) {
+    const x = positions[i * 3]!;
+    const y = positions[i * 3 + 1]!;
+    const z = positions[i * 3 + 2]!;
+    const u = x * axisU[0] + y * axisU[1] + z * axisU[2];
+    const v = x * axisV[0] + y * axisV[1] + z * axisV[2];
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  // Same normal is not enough: stacked parallel layers (a stepped floor merged into one mesh) would share texels. Every
+  // vertex must also lie on one plane, within 1e-4 of the larger span (review S7-06 #2).
+  let minW = Infinity;
+  let maxW = -Infinity;
+  for (let i = 0; i < vertexCount; i++) {
+    const w = positions[i * 3]! * n[0] + positions[i * 3 + 1]! * n[1] + positions[i * 3 + 2]! * n[2];
+    if (w < minW) minW = w;
+    if (w > maxW) maxW = w;
+  }
+  const spanU = maxU - minU;
+  const spanV = maxV - minV;
+  if (maxW - minW > Math.max(1e-5, 1e-4 * Math.max(spanU, spanV))) return { ...none, area };
+  return { planar: true, axisU, axisV, spanU, spanV, area };
 }

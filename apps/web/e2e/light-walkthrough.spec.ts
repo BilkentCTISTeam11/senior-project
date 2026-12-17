@@ -123,7 +123,30 @@ const prebaked = {
   createdAt: '2026-12-08T00:00:00.000Z',
 };
 
-async function setupMocks(page: Page) {
+/** S7-07a: the same scene baked with manifest v2, carrying the baked camera's exposure fields. */
+const prebakedV2 = {
+  ...prebaked,
+  id: 'walk-bake-v2',
+  manifest: {
+    version: 2,
+    encoding: { headroom: 8, knee: 4 },
+    uvAlgo: 1,
+    day: { displayExposure: 0.03, keyIrradiance: 66, adaptation: 1, displayLogLuminance: 0.45, whiteBalance: [1, 1, 1] },
+    // S7-07c layout C: night texels at the day key (k = 2 / 40), a day-like log-average; the night share (40 lx → 0.396) is the camera's.
+    night: { displayExposure: 0.05, keyIrradiance: 40, adaptation: 0.396, displayLogLuminance: 0.45, whiteBalance: [0.9, 1, 1.3] },
+    shellCharts: [{ key: 'shell:floor:0', u0: 0, v0: 0, u1: 1, v1: 1, uv: 'box' }],
+    itemCharts: [],
+    samplesPerTexel: 32,
+    durationMs: 1000,
+    nightHasLitFixtures: true,
+  },
+};
+
+/** three's tone mapping constants (r186). */
+const NEUTRAL_TONE_MAPPING = 7;
+const ACES_FILMIC_TONE_MAPPING = 4;
+
+async function setupMocks(page: Page, bake: typeof prebaked | typeof prebakedV2 = prebaked) {
   await page.addInitScript((tok: string) => {
     localStorage.setItem('keyif.auth', JSON.stringify({ state: { accessToken: tok }, version: 0 }));
     localStorage.setItem('keyif.editor.walkthroughHintSeen', 'true');
@@ -155,7 +178,7 @@ async function setupMocks(page: Page) {
     if (path === `/designs/${design.id}/bakes`) {
       return route.fulfill({
         json: {
-          bakes: [prebaked],
+          bakes: [bake],
           limits: { maxResolution: 1024, maxPerDesign: 2 },
         },
       });
@@ -225,6 +248,74 @@ test.describe('Işık-5 walkthrough with baked lightmaps & Day/Night switch', ()
     // Exit walkthrough -> verify Day/Night switch did NOT invalidate the bake
     await page.getByRole('button', { name: /Turdan çık/i }).first().click();
     await expect(page.getByTestId('bake-stale-banner')).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
+});
+
+/**
+ * Exposes the live R3F root and the editor store on `window` (dev server modules, as in `cv220-baseline.spec.ts`), so the
+ * test can read the renderer's tone mapping.
+ */
+async function installProbe(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const resources = performance.getEntriesByType('resource').map((e) => e.name);
+          const fiber = resources.find((n) => n.includes('/@react-three_fiber.js'));
+          const storePath = resources.find((n) => n.includes('/src/editor/editor.store.ts'));
+          if (!fiber || !storePath) return false;
+          const { _roots } = await import(/* @vite-ignore */ fiber);
+          const { useEditorStore } = await import(/* @vite-ignore */ storePath);
+          const w = window as unknown as Record<string, unknown>;
+          w.__store = useEditorStore;
+          w.__root = () => _roots.get(document.querySelector('canvas'))?.store.getState();
+          return Boolean((w.__root as () => unknown)());
+        }),
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+}
+
+const toneMapping = (page: Page) =>
+  page.evaluate(() => {
+    const root = (window as unknown as { __root: () => { gl: { toneMapping: number; toneMappingExposure: number } } | undefined }).__root();
+    return root ? { toneMapping: root.gl.toneMapping, exposure: root.gl.toneMappingExposure } : null;
+  });
+
+test.describe('S7-07a baked camera (v2 bake)', () => {
+  test('uses ACES at the baked exposure in perspective modes and the walkthrough, Neutral again in the plan view', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    await setupMocks(page, prebakedV2);
+    await page.goto(`/editor/${design.id}`);
+    await installProbe(page);
+
+    // e = 0.18 · 1 / 0.45 = 0.4 by day; the renderer gets 1.21 · e.
+    await expect.poll(async () => (await toneMapping(page))?.toneMapping, { timeout: 30_000 }).toBe(ACES_FILMIC_TONE_MAPPING);
+    expect((await toneMapping(page))!.exposure).toBeCloseTo(1.21 * 0.4, 6);
+
+    const cameraBtn = page.getByRole('button', { name: /Kamera/i }).first();
+    await cameraBtn.click();
+    await page
+      .getByRole('menuitemradio', { name: /Odada gez/i })
+      .or(page.getByRole('menuitem', { name: /Odada gez/i }))
+      .first()
+      .click();
+    await expect(page.getByTestId('walkthrough-day-night-toggle')).toBeVisible({ timeout: 10_000 });
+    expect((await toneMapping(page))!.toneMapping).toBe(ACES_FILMIC_TONE_MAPPING);
+
+    // Night: only the exposure changes (e = 0.18 · 0.396 / 0.45 ≈ 0.158, the day's 0.4 times the share).
+    await page.getByTestId('walkthrough-mode-night').click();
+    await expect.poll(async () => (await toneMapping(page))?.exposure).toBeCloseTo((1.21 * 0.18 * 0.396) / 0.45, 6);
+    expect((await toneMapping(page))!.toneMapping).toBe(ACES_FILMIC_TONE_MAPPING);
+    await page.getByTestId('walkthrough-mode-day').click();
+
+    await page.getByRole('button', { name: /Turdan çık/i }).first().click();
+    // The orthographic plan canvas keeps the legibility rig.
+    await page.evaluate(() => (window as unknown as { __store: { getState: () => { setCameraMode: (m: string) => void } } }).__store.getState().setCameraMode('TOP_DOWN'));
+    await expect.poll(async () => (await toneMapping(page))?.toneMapping, { timeout: 15_000 }).toBe(NEUTRAL_TONE_MAPPING);
+    expect((await toneMapping(page))!.exposure).toBe(1);
     expect(pageErrors).toEqual([]);
   });
 });

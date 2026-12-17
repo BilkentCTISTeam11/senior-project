@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setLampGlowGate } from './lampGlowGate';
 
 /**
  * S1-03a display lighting acceptance (docs/tasks/S1-03-display-lighting.md §4.1): a sealed 5.2 × 4.1 × 2.7 "Salon" with white paint and
@@ -124,7 +125,8 @@ const room = { id: 'r1', name: 'Salon', source: 'CONFIGURATOR_RECT', area: W * D
  * S1-03b: the same Salon with 20 lamps (the seed's CC0 lighting GLBs, sizes as in seed/catalog.json): 8 recessed and 2 track spots, 2
  * pendants, a chandelier, 2 floor lamps, 2 table lamps, 2 wall sconces and a ceiling LED strip, every kind in the desktop frame. The wall
  * patches are read with the halo mesh hidden for that one frame (a halo is a screen-space glow drawn over whatever is behind it, not light
- * on the wall): what is measured is whether the lamps light the walls, which they must not any more.
+ * on the wall): what is measured is whether the lamps light the walls, which they must not any more. S7-07d: before a bake no lamp glows (no
+ * halo); the halo visibility is measured with the test-only bake gate open (`lampGlowGate.ts`), which also dims the rig like an applied bake.
  */
 const FIXTURE_PRODUCTS: Spec[] = [
   { id: 'p-spot', file: 'spot-recessed.glb', name: 'Gömme spot', categorySlug: 'spot', width: 0.09, depth: 0.09, height: 0.06, fixtureType: 'SPOT', anchorType: 'CEILING' },
@@ -623,7 +625,7 @@ const setAllLamps = async (page: Page, on: boolean) => {
 /** Minimum luma rise of an on lamp's halo core over the same pixels with the lamps off: by day (bright walls) and at night. */
 const HALO_VISIBLE_MIN = { day: 10, night: 15 } as const;
 
-test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow map or program; walls stay on target; every on lamp is visible', async ({ page }, info) => {
+test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow map or program; walls stay on target; S7-07d: plain before a bake, every on lamp visible with the bake gate open', async ({ page }, info) => {
   const view = info.project.name === 'desktop' ? 'desktop' : 'mobile';
   await open(page, view, 'd2');
   const cdp = await page.context().newCDPSession(page);
@@ -634,19 +636,33 @@ test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow ma
       await page.evaluate(() => (window as any).__store.getState().setExteriorLight({ mode: 'MOON', intensity: 0.1, colorTemp: 6500 }, { transient: false }));
       await page.waitForTimeout(1500);
     }
+    // S7-07d: no bake applied: lamps on or off look the same (no glow, no halo); the rig and walls are the unbaked legibility rig.
     await setAllLamps(page, true);
     const onFacts = await rigFacts(page);
-    const quads = await haloQuads(page);
-    const onImg = await frame(page, `fixtures-${mode}`);
-    const onWalls = await measure(page, await frameWithoutHalos(page), view);
-    const onWallsWithHalos = await measure(page, onImg, view);
+    const plainQuads = await haloQuads(page);
+    const onImg = await frame(page, `fixtures-${mode}-plain`);
+    const onWalls = await measure(page, onImg, view);
     await setAllLamps(page, false);
     const offFacts = await rigFacts(page);
-    const offQuads = await haloQuads(page);
     const offImg = await frame(page, `fixtures-${mode}-off`);
     const offWalls = await measure(page, offImg, view);
     await setAllLamps(page, true);
     const againFacts = await rigFacts(page);
+
+    // The bake gate opened (test-only flip, `lampGlowGate.ts`). It also does what an applied bake does to the rig (fill and key dimmed,
+    // no key shadow), so the walls are not measured in this state: only each lamp's halo rise, gate-open on vs gate-open off.
+    await setLampGlowGate(page, true);
+    await setAllLamps(page, true);
+    const gateFacts = await rigFacts(page);
+    const quads = await haloQuads(page);
+    const gateOnImg = await frame(page, `fixtures-${mode}`);
+    const gateOnWallsWithHalos = await measure(page, gateOnImg, view);
+    await setAllLamps(page, false);
+    const offQuads = await haloQuads(page);
+    const gateOffImg = await frame(page, `fixtures-${mode}-gate-off`);
+    await setAllLamps(page, true);
+    await setLampGlowGate(page, false);
+    await page.waitForTimeout(600);
 
     // Reported: how far (CSS px) each wall patch is from the nearest halo edge (negative = a halo glows over it).
     const patches = await project(page, [...PATCHES[view].back, ...PATCHES[view].left]);
@@ -655,11 +671,15 @@ test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow ma
       visibleQuads.length ? Math.round(Math.min(...visibleQuads.map((q) => Math.hypot(p![0] - q.cx, p![1] - q.cy) - q.r - HALF))) : null,
     );
 
-    const onCores = haloCores(onImg, quads);
-    const offCores = haloCores(offImg, quads);
+    const onCores = haloCores(gateOnImg, quads);
+    const offCores = haloCores(gateOffImg, quads);
     const rise = Object.fromEntries(
       quads.map((_, k) => [quadName(k), onCores[k] === null ? null : Math.round((onCores[k]! - offCores[k]!) * 10) / 10]),
     );
+    // S7-07d: the same pixels before a bake, lamps on vs off: no rise at all.
+    const plainOnCores = haloCores(onImg, quads);
+    const plainOffCores = haloCores(offImg, quads);
+    const plainRise = quads.map((_, k) => (plainOnCores[k] === null ? null : Math.abs(plainOnCores[k]! - plainOffCores[k]!)));
 
     let timing: { cpuThrottle: number; onMs: { median: number; p90: number }; offMs: { median: number; p90: number }; deltaMedianMs: number } | undefined;
     if (mode === 'day') {
@@ -672,7 +692,7 @@ test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow ma
       timing = { cpuThrottle: 4, onMs: on, offMs: off, deltaMedianMs: Math.round((on.median - off.median) * 100) / 100 };
     }
 
-    result[mode] = { onFacts, offFacts, againFacts, quads: quads.length, offQuads: offQuads.length, onWalls, onWallsWithHalos, offWalls, clearance, rise, timing };
+    result[mode] = { onFacts, offFacts, againFacts, gateFacts, quads: quads.length, plainQuads: plainQuads.length, offQuads: offQuads.length, onWalls, gateOnWallsWithHalos, offWalls, clearance, rise, plainRise, timing };
     console.log(JSON.stringify({ project: info.project.name, mode, ...(result[mode] as object) }));
     if (shots) writeFileSync(join(shots, `${info.project.name}-fixtures-numbers.json`), `${JSON.stringify(result, null, 2)}\n`);
 
@@ -684,11 +704,15 @@ test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow ma
       expect(facts.casters).toBe(1);
       expect(facts.mapSize).toBe(info.project.name === 'desktop' ? 2048 : 1024);
     }
+    // The gate open: the same three lights, the key casts none (an applied bake's rig).
+    expect(gateFacts.lights).toEqual({ HemisphereLight: 1, AmbientLight: 1, DirectionalLight: 1 });
+    expect(gateFacts.anyCasters).toBe(0);
     // No shader program is added or dropped by switching 20 lamps (off after on, and on again).
     expect(onFacts.programs).toBeGreaterThan(0);
     expect(offFacts.programs).toBe(onFacts.programs);
     expect(againFacts.programs).toBe(onFacts.programs);
-    // One quad per on lamp (the strip in four), none when all are off.
+    // S7-07d: no halo before a bake; with the gate open one quad per on lamp (the strip in four), none when all are off.
+    expect(plainQuads.length).toBe(0);
     expect(quads.length).toBe(FIXTURE_ITEMS.length + 3);
     expect(offQuads.length).toBe(0);
 
@@ -700,11 +724,14 @@ test('S1-03b fixture independence: 20 lamps on vs off change no light, shadow ma
       }
       expect(Math.abs(walls.back - walls.left)).toBeLessThanOrEqual(20);
     }
-    // Lamps no longer light the walls: on and off read the same (render noise and the lamps' own key shadows only).
+    // Lamps do not light the walls: on and off read the same (render noise only; D4: a lamp casts the same key shadow on or off).
     expect(Math.abs(onWalls.back - offWalls.back)).toBeLessThanOrEqual(3);
     expect(Math.abs(onWalls.left - offWalls.left)).toBeLessThanOrEqual(3);
+    // S7-07d: before a bake an on lamp's halo region is the same as off (render noise only).
+    for (const r of plainRise) if (r !== null) expect(r).toBeLessThanOrEqual(3);
 
-    // Per fixture: the halo region of an on lamp is brighter than the same pixels with the lamps off.
+    // Per fixture, gate open: the halo region of an on lamp is brighter than the same pixels with the lamps off. The thresholds were
+    // calibrated on the undimmed rig; the dimmed (baked) rig gives a darker background, so an additive halo rises at least as much.
     const visible = Object.entries(rise).filter(([, r]) => r !== null) as [string, number][];
     for (const [name, r] of visible) expect(r, `${mode} ${name}`).toBeGreaterThanOrEqual(HALO_VISIBLE_MIN[mode]);
     // Every kind of lamp is checked on the desktop frame (the phone's narrow portrait frame sees a few).

@@ -1,7 +1,8 @@
 import type { Material, Mesh, MeshStandardMaterial, Object3D } from 'three';
+import { fixtureGlowBase } from '../three/fixtureEmission';
 import { isGlassName } from '../three/glassMaterial';
 import { SELECTION_EMISSIVE_HEX } from '../render/renderMaterials';
-import { placedItemIdOf, renderTagOf, restOpacityOf } from '../render/renderTags';
+import { capturedIdOf, placedItemIdOf, renderTagOf, restOpacityOf } from '../render/renderTags';
 
 /**
  * S7-05 (Architect B1): Shared lightmap receiver collector used by BOTH `bakeSession.ts` (on
@@ -31,7 +32,9 @@ export function isEmissiveGlowMesh(mesh: Mesh): boolean {
   const mats = materialsOf(mesh);
   return mats.some((m) => {
     const std = m as MeshStandardMaterial | undefined;
-    if (!std || typeof std.emissiveIntensity !== 'number' || std.emissiveIntensity <= 0.01) return false;
+    // S7-07a review finding 5: classify by the unscaled glow (the baked camera multiplies fixture glow while active).
+    const intensity = fixtureGlowBase(std) ?? std?.emissiveIntensity;
+    if (!std || typeof intensity !== 'number' || intensity <= 0.01) return false;
     // Reviewer fix #3: editor selection highlight is a UI cue stripped by buildRenderScene, never real light.
     if (std.emissive && std.emissive.getHex() === SELECTION_EMISSIVE_HEX && !std.emissiveMap) return false;
     return Boolean(std.emissive && (std.emissive.r + std.emissive.g + std.emissive.b > 0.01 || std.emissiveMap));
@@ -51,12 +54,33 @@ export function isTransmissiveMesh(mesh: Mesh): boolean {
   });
 }
 
+/** S7-06b: `hidden` = a shell surface never seen from inside the room (outer walls, caps, slab bottoms and edges). */
+export type BakeLightmapClass = 'room' | 'hidden';
+
+/** S7-06b: the userData flag RoomShell sets on hidden shell meshes (read from the mesh or its nearest ancestor). */
+export const LIGHTMAP_HIDDEN = 'hidden';
+export const lightmapClassOf = (obj: Object3D): BakeLightmapClass | undefined =>
+  obj.userData?.lightmapClass === LIGHTMAP_HIDDEN ? 'hidden' : obj.userData?.lightmapClass === 'room' ? 'room' : undefined;
+
 export interface BakeReceiverEntry {
   key: string;
   mesh: Mesh;
+  /** S7-06b: receiver class (items are always `room`). */
+  lightmapClass: BakeLightmapClass;
 }
 
-export function collectBakeReceivers(root: Object3D): {
+export interface CollectBakeReceiversOptions {
+  /**
+   * S7-03/05 key scheme, for binding v1 bakes: captured objects are collected as shell (`shell:<name>:<n>`). Without it
+   * (S7-06, architect B1) a captured group is an item: `item:captured:<id>:mesh:<n>`, unwrapped at the item density.
+   */
+  legacy?: boolean;
+}
+
+export function collectBakeReceivers(
+  root: Object3D,
+  options: CollectBakeReceiversOptions = {},
+): {
   shellMeshes: BakeReceiverEntry[];
   itemMeshes: BakeReceiverEntry[];
 } {
@@ -64,8 +88,9 @@ export function collectBakeReceivers(root: Object3D): {
   const itemMeshes: BakeReceiverEntry[] = [];
   const itemMeshCounters = new Map<string, number>();
   let shellIdx = 0;
+  const legacy = options.legacy === true;
 
-  const visit = (obj: Object3D, parentItemId: string | undefined) => {
+  const visit = (obj: Object3D, parentItemId: string | undefined, parentClass: BakeLightmapClass) => {
     const flags = obj as unknown as Flags;
     const tag = renderTagOf(obj);
     if (tag === 'exclude') return;
@@ -74,31 +99,38 @@ export function collectBakeReceivers(root: Object3D): {
     if (!obj.visible && tag !== 'keep') return;
     if (flags.isLine || flags.isLineSegments2 || flags.isPoints || flags.isSprite) return;
 
-    const itemId = placedItemIdOf(obj) ?? parentItemId;
+    const capturedId = legacy ? undefined : capturedIdOf(obj);
+    const itemId = placedItemIdOf(obj) ?? (capturedId !== undefined ? `captured:${capturedId}` : undefined) ?? parentItemId;
+    const lightmapClass = lightmapClassOf(obj) ?? parentClass;
 
     if (flags.isMesh) {
       const mesh = obj as Mesh;
       if (mesh.geometry && obj.userData.renderPlaceholder !== 'loading') {
         const mats = materialsOf(mesh);
         const behindWall = mats.length > 0 && mats.every((m) => m.polygonOffset && m.polygonOffsetFactor > 0);
-        if (!behindWall && !isEmissiveGlowMesh(mesh) && !isTransmissiveMesh(mesh)) {
+        const receives = !behindWall && !isEmissiveGlowMesh(mesh) && !isTransmissiveMesh(mesh);
+        // v2 (review S7-06): the index counts every drawable mesh, receiver or not. The bake clone turns a lit lamp's
+        // shade/glow meshes into emitters (skipped there) while the live scene still sees them as plain meshes; counting
+        // only receivers shifted every later mesh of that lamp onto another chart. v1 keys keep the old counting.
+        if (receives || !legacy) {
           if (itemId) {
             const idx = itemMeshCounters.get(itemId) ?? 0;
             itemMeshCounters.set(itemId, idx + 1);
-            itemMeshes.push({ key: `item:${itemId}:mesh:${idx}`, mesh });
+            if (receives) itemMeshes.push({ key: `item:${itemId}:mesh:${idx}`, mesh, lightmapClass: 'room' });
           } else {
             const baseName = mesh.name ? mesh.name.replace(/[^a-zA-Z0-9:_-]/g, '_') : 'shell';
-            shellMeshes.push({ key: `shell:${baseName}:${shellIdx++}`, mesh });
+            const idx = shellIdx++;
+            if (receives) shellMeshes.push({ key: `shell:${baseName}:${idx}`, mesh, lightmapClass });
           }
         }
       }
     }
 
     for (const child of obj.children) {
-      visit(child, itemId);
+      visit(child, itemId, lightmapClass);
     }
   };
 
-  visit(root, undefined);
+  visit(root, undefined, 'room');
   return { shellMeshes, itemMeshes };
 }

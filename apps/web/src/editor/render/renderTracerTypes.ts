@@ -1,9 +1,10 @@
 import type { PerspectiveCamera, Scene } from 'three';
+import type { KeySampleGrid, KeySamples } from './exposure';
 import type { LimitRow, RenderCapabilityReason } from './gpuCapability';
 
 /**
  * LV-8i-1c: the interface of the lazy tracer chunk (`renderTracer.ts`, the ONLY module that imports the path tracer, `three/webgpu` or the
- * denoiser). Types only: this file imports nothing at runtime, so the session and the UI can be built (and tested) without a GPU by handing
+ * denoiser). Types and one pure helper: this file imports nothing at runtime, so the session and the UI can be built (and tested) without a GPU by handing
  * them an object of this shape.
  */
 
@@ -11,6 +12,16 @@ export type TracerFaultKind = 'DEVICE_LOST' | 'GPU_ERROR';
 export interface TracerFault {
   kind: TracerFaultKind;
   message: string;
+}
+
+/**
+ * S7-07b review (finding 2): the fault that fails a bake denoise which started when `faults` held `since` entries. A lost
+ * device is final whenever it happened; any other fault counts only if it was raised after the denoise started, so a GPU
+ * validation error in one pass (e.g. the probe's guide rasterization) does not send every later denoise to the raw
+ * fallback. Null when the denoise may go on. Pure (no runtime import), so it is tested without a GPU.
+ */
+export function bakeDenoiseFault(faults: readonly TracerFault[], since: number): TracerFault | null {
+  return faults.find((f) => f.kind === 'DEVICE_LOST') ?? faults[since] ?? null;
 }
 
 /** Per-pixel sample counts the tracer has reached so far (`avg` is what progress shows). */
@@ -39,6 +50,12 @@ export interface TracerApi {
   denoise(options: { signal: AbortSignal; timeoutMs: number }): Promise<Float32Array>;
   /** Device lost (not caused by `dispose`) and uncaptured GPU validation errors. */
   onFault(listener: (fault: TracerFault) => void): void;
+  /**
+   * S7-07c (architect S1): after `build`, casts the night key rays from the render camera on the tracer's own scene and
+   * per-geometry BVHs (`renderKeySamples.ts`): first hit over every mesh, so items and hidden shell occlude and glass drops
+   * the sample. Synchronous, CPU only. Optional: a tracer without it leaves the session on the picture estimate.
+   */
+  keySamples?(grid: KeySampleGrid): KeySamples;
   /** Releases the tracer, BVH, targets, renderer and the device. Safe to call twice; never throws. */
   dispose(): Promise<void>;
 }
@@ -65,10 +82,20 @@ export interface BakeTracerApi {
   setAtlas(atlas: BakeAtlasTextures): void;
   /** Updates scene lights (e.g. Day -> Night) on the existing BVH and resets accumulation. */
   updateLights(): void;
+  /**
+   * S7-07b (§8 B3): switches the output to a `width × height` perspective view of `camera` on the same BVH (the reflection
+   * probe's cube faces), resetting accumulation. `readHdr` / `denoise` then return the view, rows top down. Calling it
+   * again with the same camera object after moving it only updates the camera (no kernel rebuild). `setAtlas` switches
+   * back to an atlas. Optional: a tracer without it bakes no probe.
+   */
+  setView?(camera: PerspectiveCamera, width: number, height: number): void;
   sample(): Promise<void>;
   counts(): Promise<SampleCounts>;
   readHdr(): Promise<Float32Array>;
-  /** Calls `OIDNDenoiser.denoise(target, oidnAlbedoTex, oidnNormalTex)` directly with UV2 guides (B-1). */
+  /**
+   * Atlas: calls `OIDNDenoiser.denoise(target, oidnAlbedoTex, oidnNormalTex)` directly with UV2 guides (B-1). View
+   * (`setView`): rasterized albedo/normal guides of the view, as the Render tracer does (lights lifted out for that pass).
+   */
   denoise(options: { signal: AbortSignal; timeoutMs: number }): Promise<Float32Array>;
   onFault(listener: (fault: TracerFault) => void): void;
   dispose(): Promise<void>;

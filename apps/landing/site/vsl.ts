@@ -161,7 +161,7 @@ function visualHtml(scene: Scene, ctx: VslContext): { html: string; clip: boolea
       return { html: placeholderBox(v.label ?? v.ref, pending), clip: false };
     }
     case 'title': {
-      const mark = `<img class="vsl__wordmark" src="/brand/renoda-wordmark-light.svg" alt="Renoda" width="840" height="208">`;
+      const mark = `<img class="vsl__wordmark" src="/brand/renoda-wordmark-light.svg" alt="Renoda" width="703" height="200">`;
       if (v.ref === 'tools') {
         const words = ctx.page === 'studio' ? ctx.t.studio.tools : [];
         return {

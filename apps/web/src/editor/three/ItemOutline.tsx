@@ -66,6 +66,8 @@ export function ShellEdgesLine({ selected, lineWidth, opacity = 1 }: { selected:
       renderOrder={20}
       depthTest={false}
       depthWrite={false}
+      // S7-07a §9 item 8: the outline keeps its colour under the baked camera's ACES.
+      toneMapped={false}
       // drei's Line material defaults to opaque, which three.js draws in the opaque pass —
       // *before* the fading walls' transparent pass, so a wall drawn afterwards paints right
       // over this outline regardless of depthTest/renderOrder. Marking it transparent moves it

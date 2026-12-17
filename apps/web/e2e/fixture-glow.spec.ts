@@ -1,10 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
+import { expectHalos, expectNoHalos, setLampGlowGate } from './lampGlowGate';
 import path from 'node:path';
 
 test.beforeEach(keepModuleEntries);
 
 /**
+ * S7-07d: lighting is shown only in the bake: before one is applied an on lamp looks like an off one; the glow assertions run after the
+ * test-only bake-gate flip (`lampGlowGate.ts`, which also dims the rig).
  * CV2-14b/d: `on` fixtures glow, one button turns every lamp on/off. S1-03b: no lamp is a light object in the live view, so the
  * "glow only" marking (lamps outside the 6 light slots) is gone: every on lamp is "on". Uses ONE fixed throwaway account (registered on first run, reused afterwards) and a throwaway room and design
  * that are deleted after each run. Set FIXTURE_GLOW_SHOTS to a directory to also write the evening-preset screenshots.
@@ -251,7 +254,7 @@ async function openLamps(page: Page) {
 
 const MASTER = 'Tüm lambaları aç/kapat';
 
-test('evening preset: lamps glow when on and not when off; the panel has no "glow only" state', async ({
+test('evening preset: S7-07d plain lamps before a bake; with the bake gate open lamps glow when on and not when off; no "glow only" state', async ({
   page,
   request,
 }) => {
@@ -259,8 +262,11 @@ test('evening preset: lamps glow when on and not when off; the panel has no "glo
   const fixtures = await setup(request);
   try {
     await open(page, fixtures);
-    await shot(page, 'evening-on.png');
-    const wholeOn = await luminance(page, await page.screenshot());
+    // S7-07d: no bake applied: every lamp is on, none glows (no halo).
+    await expectNoHalos(page);
+    await shot(page, 'evening-on-plain.png');
+    // The canvas only (review 2): the plain on/off comparison must not depend on the page around it.
+    const plainOn = await luminance(page, await page.locator('canvas').first().screenshot());
 
     // The selection toolbar's bulb says on or off (S1-03b: no lamp is a light object, so "casts light" and "glow only" are one state).
     for (const id of ['chandelier', 'sconce', 'tablelamp']) {
@@ -298,17 +304,31 @@ test('evening preset: lamps glow when on and not when off; the panel has no "glo
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'false');
     await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
-    await shot(page, 'evening-off.png');
+    // Review 2: the sheet must be gone before the canvas is compared with the plain "on" shot.
+    await expect(page.getByRole('dialog', { name: 'Aydınlatma' })).toBeHidden();
+    await frames(page, 6);
+    await shot(page, 'evening-off-plain.png');
+    const plainOff = await luminance(page, await page.locator('canvas').first().screenshot());
+    // S7-07d: before a bake an on lamp looks exactly like the same lamp off.
+    expect(Math.abs(plainOff - plainOn)).toBeLessThan(0.5);
+
+    // The bake gate opened (test-only flip; it also dims the rig, so only same-gate states are compared): the glow follows on/off.
+    await setLampGlowGate(page, true);
+    await frames(page, 6);
     const wholeOff = await luminance(page, await page.screenshot());
+    const lamps = await openLamps(page);
+    await lamps.getByRole('button', { name: MASTER }).click();
+    await lamps.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+    await expectHalos(page);
+    await frames(page, 6);
+    await shot(page, 'evening-on.png');
+    const wholeOn = await luminance(page, await page.screenshot());
     // Evening preset only (CV2-14 §5): tone mapping and SwiftShader make daylight luminance meaningless.
     expect(wholeOff).toBeLessThan(wholeOn);
-    console.log(`luminance whole viewport on/off ${wholeOn.toFixed(1)} / ${wholeOff.toFixed(1)}`);
+    console.log(`luminance whole viewport plain on/off ${plainOn.toFixed(1)} / ${plainOff.toFixed(1)}; gate open on/off ${wholeOn.toFixed(1)} / ${wholeOff.toFixed(1)}`);
 
-    // Side views of the ceiling fixtures (evidence for the flush disc and the glowing hung fixtures).
+    // Side views of the ceiling fixtures (evidence for the flush disc and the glowing hung fixtures; the gate is open, lamps on).
     if (SHOTS) {
-      const again = await openLamps(page);
-      await again.getByRole('button', { name: MASTER }).click();
-      await again.getByRole('button', { name: 'Kapat', exact: true }).last().click();
       for (const wall of [0, 1, 2, 3]) {
         await onStore(page, 'camera', wall);
         await shot(page, `evening-elevation-wall${wall}.png`);
@@ -326,6 +346,10 @@ test.describe('390 px phone', () => {
     const fixtures = await setup(request);
     try {
       await open(page, fixtures);
+      // S7-07d: plain before a bake, glowing with the bake gate open (phones follow the same rule, owner 2026-12-14).
+      await expectNoHalos(page);
+      await setLampGlowGate(page, true);
+      await expectHalos(page);
       await shot(page, 'evening-on-390.png');
       const panel = await openLamps(page);
       const master = panel.getByRole('button', { name: MASTER });
@@ -347,6 +371,8 @@ test('day preset screenshots (manual evidence)', async ({ page, request }) => {
   const fixtures = await setup(request, 'SUN', false);
   try {
     await open(page, fixtures);
+    await shot(page, 'day-on-plain.png');
+    await setLampGlowGate(page, true);
     await shot(page, 'day-on.png');
     const panel = await openLamps(page);
     await panel.getByRole('button', { name: MASTER }).click();

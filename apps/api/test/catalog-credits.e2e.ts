@@ -336,7 +336,7 @@ describe('catalog credits (CV2-05g)', () => {
     expect(model.images[0].sourceUrl).toMatch(/^https:\/\/amazon-berkeley-objects/);
     expect(model.images[1].sourceUrl).toBeNull();
     expect(model.images[1].licenceUrl).toBe('https://creativecommons.org/licenses/by/4.0/');
-    expect(model.attribution).toBe('Amazon.com');
+    expect(model.attribution).toBe('Amazon.com — CC BY 4.0');
     const body = JSON.stringify(res.body);
     for (const secret of [...PRIVATE, 'javascript:', `e2e/${stamp}`, 'object_key']) {
       expect(body).not.toContain(secret);

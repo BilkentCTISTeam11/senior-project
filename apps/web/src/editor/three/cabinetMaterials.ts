@@ -5,7 +5,8 @@ import { CanvasTexture, Color, DataTexture, LinearFilter, LinearMipmapLinearFilt
 import { CABINET_FINISH_LOOKS, cabinetFinishOf, type CabinetMaterialDef, type CabinetLook } from '../materials';
 import { useEditorStore } from '../editor.store';
 import { editorEnvironment } from './editorEnvironment';
-import { displayBase } from './displayRig';
+import { cabinetEnvIntensityOf, cabinetEnvStrength } from './editorMaterial';
+import { isBakedProbeBound } from './bakedProbe';
 import { applyGlassFresnel } from './glassMaterial';
 import { applyEdgeBand } from './edgeBand';
 import { grainLine, rgba, rng, shade } from './surfaceTextures';
@@ -290,31 +291,16 @@ export function colorLuminance(css: string): number {
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
-/** How much of its strength a light surface loses to the environment: little by day, a lot at night (the room is not lit then). */
-const ALBEDO_ENV_CUT_DAY = 0.2;
-const ALBEDO_ENV_CUT_NIGHT = 0.6;
-
-/**
- * CV3-09m: strength of the room environment on one cabinet material. The environment lights the surface diffusely too, so a white
- * front catches the most of it and, with the fixed bright room, glowed at night. The strength follows the base light (squared at night,
- * since the lamps and the moon are far weaker than the fixed environment) and a light colour (high luminance) loses part of it.
- * By day only a mild albedo cut applies, so the 09r-1 look stays close. Pure; `baseStrength` is the finish class's day strength.
- */
-export function cabinetEnvStrength(baseStrength: number, luminance: number, mode: ExteriorMode): number {
-  // S1-03a: the display rig's base as a share of the day's (1 by day, 0.5 at night).
-  const ratio = displayBase(mode);
-  const night = mode === 'MOON';
-  const lightFactor = ratio * ratio;
-  const cut = night ? ALBEDO_ENV_CUT_NIGHT : ALBEDO_ENV_CUT_DAY;
-  const lum = Math.min(1, Math.max(0, luminance));
-  return baseStrength * lightFactor * (1 - cut * lum);
-}
+// S7-07b: `cabinetEnvStrength` lives in `editorMaterial.ts` (the probe binder recomputes it on restore); re-exported here.
+export { cabinetEnvStrength } from './editorMaterial';
 
 /** Day or night strength of the environment on cabinet materials: a uniform only, nothing is recompiled. */
 export function setCabinetEnvIntensity(materials: Iterable<MeshStandardMaterial>, mode: ExteriorMode): void {
   for (const material of materials) {
-    const data = material.userData as { cabinetEnvIntensity?: number; cabinetAlbedo?: number };
-    if (data.cabinetEnvIntensity !== undefined) material.envMapIntensity = cabinetEnvStrength(data.cabinetEnvIntensity, data.cabinetAlbedo ?? 0.5, mode);
+    // S7-07b §8 B1: the baked probe owns a bound material's strength; the binder recomputes this value on restore.
+    if (isBakedProbeBound(material)) continue;
+    const owned = cabinetEnvIntensityOf(material, mode);
+    if (owned !== undefined) material.envMapIntensity = owned;
   }
 }
 

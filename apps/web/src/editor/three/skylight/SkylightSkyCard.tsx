@@ -1,10 +1,11 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
-import { CanvasTexture, DoubleSide, SRGBColorSpace, type Mesh } from 'three';
+import { CanvasTexture, Color, DoubleSide, SRGBColorSpace, type Mesh } from 'three';
 import { ceilingVisible, resolveExterior, roomBounds, sceneBackground, type CeilingExposure } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { cameraNearRoom, SKY_CARD_HEIGHT, SKY_CARD_MARGIN, skyCardVisible, skyGradient } from './skylightSky';
 import { renderExclude } from '../../render/renderTags';
+import { useBakedOverlayScale } from '../liveCamera';
 
 /**
  * LV-8g-2 THROWAWAY (spec §4.4.1; LV-8i replaces it): a procedural gradient card above the skylights so the opening shows a sky instead of the flat scene
@@ -13,6 +14,8 @@ import { renderExclude } from '../../render/renderTags';
  * `MeshBasicMaterial` (no lighting, no fog, no tone mapping), a canvas radial gradient (no download). Drawn only while the room has a skylight, its
  * exposure is not COVERED and the camera is below the ceiling plane (the shell's `ceilingVisible`, with its hysteresis): above the ceiling (TOP_3D,
  * dollhouse) the card at ceiling + 3 m would sit in front of the camera, so the mesh is hidden. MOON darkens it. It never takes a pointer.
+ * S7-07c (D13): it ignores the exposure (`toneMapped={false}`), so under the baked camera its colour is multiplied by the store's
+ * `overlayScale` (min(1, night share); 1 elsewhere), through the declarative `color` prop (an imperative change would be reset by it).
  */
 export function SkylightSkyCard({
   openings,
@@ -52,6 +55,12 @@ export function SkylightSkyCard({
     return tex;
   }, [moon, background]);
   useEffect(() => () => texture?.dispose(), [texture]);
+  const overlayScale = useBakedOverlayScale();
+  const flat = texture ? null : skyGradient(moon, background).mid;
+  const color = useMemo(() => {
+    const s = Number.isFinite(overlayScale) && overlayScale >= 0 ? Math.min(1, overlayScale) : 1;
+    return new Color(flat ?? '#ffffff').multiplyScalar(s);
+  }, [flat, overlayScale]);
   useFrame(({ camera }) => {
     if (!mesh.current) return;
     below.current = ceilingVisible(camera.position.y, ceilingHeight, below.current);
@@ -62,7 +71,7 @@ export function SkylightSkyCard({
   return (
     <mesh ref={mesh} name="skylight-sky-card" {...renderExclude('sky-card')} position={[centre[0], ceilingHeight + SKY_CARD_HEIGHT, centre[1]]} rotation={[Math.PI / 2, 0, 0]} raycast={() => null} renderOrder={-1}>
       <planeGeometry args={[size, size]} />
-      <meshBasicMaterial map={texture} color={texture ? '#ffffff' : skyGradient(moon, background).mid} side={DoubleSide} fog={false} toneMapped={false} depthWrite={false} />
+      <meshBasicMaterial map={texture} color={color} side={DoubleSide} fog={false} toneMapped={false} depthWrite={false} />
     </mesh>
   );
 }

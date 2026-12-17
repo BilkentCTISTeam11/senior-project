@@ -2,13 +2,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BULK_VENDOR_SLUG } from './bulk-import';
-import { ACIK_KATALOG_VENDOR_SLUG, isTestListingTitle, NON_COMMERCIAL_SOURCES, TEST_LISTING_PATTERN } from './display-only';
+import { ABO_ATTRIBUTION, ACIK_KATALOG_VENDOR_SLUG, isTestListingTitle, NON_COMMERCIAL_SOURCES, TEST_LISTING_PATTERN } from './display-only';
 
 describe('S5 display-only constants', () => {
-  it('the bulk vendor is the Açık Katalog vendor and ABO is non-commercial', () => {
+  it('the bulk vendor is the Açık Katalog vendor and ABO is display-only', () => {
     expect(BULK_VENDOR_SLUG).toBe(ACIK_KATALOG_VENDOR_SLUG);
     expect(ACIK_KATALOG_VENDOR_SLUG).toBe('renoda-acik-katalog');
     expect(NON_COMMERCIAL_SOURCES).toEqual(['abo']);
+  });
+
+  it('pins the single ABO attribution line (CC BY 4.0)', () => {
+    expect(ABO_ATTRIBUTION).toBe('Amazon.com — CC BY 4.0');
   });
 
   it.each([
