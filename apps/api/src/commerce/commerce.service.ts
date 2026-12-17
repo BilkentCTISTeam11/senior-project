@@ -7,6 +7,7 @@ import { commerceListings, lineQuote, requireLineQuote } from './listing';
 import { MADE_TO_ORDER_CONSENT_VERSION, lockCommerceApprovals, requiresMadeToOrderConsent } from './made-to-order';
 import { commissionRates } from './commission';
 import { isCommerceSerializationConflict } from './payments/payment-transactions';
+import { isDisplayOnly } from '../catalog/display-only';
 import { buyerCanConfirmDelivery } from './buyer-delivery.service';
 import { eligibleClaimKinds } from './order-claims.service';
 import { claimOutcomeDetail, claimOutcomeReceipt } from './claim-outcome.dto';
@@ -101,13 +102,18 @@ export class CommerceService {
 
   private async cartResponse(tx: Transaction, buyerId: string, revision: number, lines: CommerceCartLine[]) {
     const products = await commerceListings(tx, lines.map(({ productId }) => productId));
-    const quotes = lines.map((line) => lineQuote(products.get(line.productId), line.selection, line.quantity));
+    // S5: a product that became display-only is hidden from the cart answer; its row stays stored, it is not deleted.
+    const visible = lines.filter((line) => {
+      const product = products.get(line.productId);
+      return !(product && isDisplayOnly(product));
+    });
+    const quotes = visible.map((line) => lineQuote(products.get(line.productId), line.selection, line.quantity));
     const valid = quotes.filter((line) => line !== null);
-    const quoteToken = lines.length > 0 && valid.length === lines.length ? this.signQuote(buyerId, revision, valid) : null;
+    const quoteToken = visible.length > 0 && valid.length === visible.length ? this.signQuote(buyerId, revision, valid) : null;
     return {
       revision,
       currency,
-      lines: lines.map(({ id, productId, selection, quantity }, index) => ({
+      lines: visible.map(({ id, productId, selection, quantity }, index) => ({
         id, productId, variantId: selection || null, quantity,
         quote: quotes[index] ? serializeLine(quotes[index]) : null,
       })),
@@ -175,7 +181,14 @@ export class CommerceService {
       }
 
       this.assertRevision(cart.revision, revision);
-      const lines = await this.cartLines(tx, cart.id);
+      const stored = await this.cartLines(tx, cart.id);
+      if (!stored.length) throw new ConflictException({ code: 'COMMERCE_CART_EMPTY' });
+      const allProducts = await commerceListings(tx, stored.map(({ productId }) => productId));
+      // Hidden display-only rows are not quoted or ordered, and they stay stored in the cart.
+      const lines = stored.filter((line) => {
+        const product = allProducts.get(line.productId);
+        return !(product && isDisplayOnly(product));
+      });
       if (!lines.length) throw new ConflictException({ code: 'COMMERCE_CART_EMPTY' });
       const productIds = lines.map(({ productId }) => productId);
       await lockCommerceApprovals(tx, productIds);
@@ -220,7 +233,7 @@ export class CommerceService {
         },
         include: checkoutInclude,
       });
-      await tx.commerceCartLine.deleteMany({ where: { cartId: cart.id } });
+      await tx.commerceCartLine.deleteMany({ where: { id: { in: lines.map((line) => line.id) } } });
       await tx.commerceCart.update({ where: { id: cart.id }, data: { revision: { increment: 1 } } });
       return checkoutResponse(checkout);
     });
