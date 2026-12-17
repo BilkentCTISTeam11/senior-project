@@ -3,24 +3,21 @@ import { _roots, act, advance, createRoot, events, extend, type ReconcilerRoot }
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { type Group, type InstancedMesh, type Light, type Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
-import { fixtureOn } from '@keyif/scene-engine';
+import { fixtureOn, renderLights } from '@keyif/scene-engine';
 import type { PlacedItem } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { useBakeStore } from '../bake/bake.store';
+import { appliedTestBake } from '../bake/bakeTestKit';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product, room, sceneOf, state } from '../recessTestKit';
-import { fixtureProps } from './fixtureLights';
+import { fixtureDimsOf, fixtureProps } from './fixtureLights';
+import { LightingContext, lightingModeFor } from './lampGlowGate';
 import { FixtureHalos } from './FixtureHalos';
 import { HALO_OPACITY } from './fixtureHalo';
 import { Lights } from './Lights';
 import { PlacedItemMesh } from './PlacedItemMesh';
 
-/**
- * S1-03b fixture independence (spec §4.1) on the mounted live rig: the display rig, the 20 fixtures of a living room and their glow halos in a
- * real R3F tree (stubbed renderer, procedural GLBs). With the same products, all lamps on vs all off: the three.js lights are the same objects
- * (hemisphere + ambient + one directional = 3), exactly one of them casts a shadow, and the halos are one InstancedMesh whose instance count
- * follows the lamps. `renderer.info.programs` needs a real WebGL context: measured in Playwright (`e2e/display-lighting.spec.ts`).
- */
+/** LV-10: real R3F scene graph with a stub renderer. Exercise placement, live and baked transitions. */
 vi.mock('../../lib/device', () => ({ isTouchFirst: () => false, deviceTier: () => 'desktop' }));
 vi.mock('./proxyTexture', () => ({ loadProxyTexture: () => new Promise(() => {}) }));
 vi.mock('@react-three/drei', async () => {
@@ -102,11 +99,13 @@ function LiveRig() {
   const scene = useEditorStore((s) => s.scene);
   const roomDoc = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
+  const camera = useEditorStore((s) => s.cameraMode);
+  const mode = useBakeStore((s) => lightingModeFor(s, camera));
   if (!scene || !roomDoc) return null;
   const overrides = new Map(scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]));
   return (
-    <>
-      <Lights room={roomDoc} scene={scene} tier="desktop" />
+    <LightingContext.Provider value={mode}>
+      <Lights room={roomDoc} scene={scene} tier="desktop" inventory={renderLights({ room: roomDoc, scene, fixtures: fixtureDimsOf(products) })} />
       {scene.items.map((item) => (
         <PlacedItemMesh
           key={item.id}
@@ -120,7 +119,7 @@ function LiveRig() {
         />
       ))}
       <FixtureHalos room={roomDoc} scene={scene} products={products} />
-    </>
+    </LightingContext.Provider>
   );
 }
 
@@ -206,70 +205,48 @@ afterEach(async () => {
 });
 /** S7-07d: lighting is shown only in the bake; this opens the lamp-glow gate as an applied bake does (the rig dims, the key casts none). */
 const applyBakeGate = async () => {
-  await act(async () => useBakeStore.setState({ lightmapApplied: true, signaturePending: false }));
+  await act(async () => useBakeStore.setState(appliedTestBake()));
   await frames(3);
 };
 
-describe('S1-03b: fixtures add no light to the live rig', () => {
-  it('20 fixtures on vs off: the same 3 lights (hemisphere, ambient, one directional); S7-07d: no glow before a bake, the halos are one InstancedMesh', async () => {
+describe('LV-10: fixture preview and baked binding', () => {
+  const emitting = () => facts().lights.filter((l) => l.userData.fixture && l.intensity > 0);
+
+  it('uses bounded direct samples in both perspective modes and never overlaps a bound bake', async () => {
     await mount();
     expect(FIXTURES).toHaveLength(20);
-    // S7-07d: before a bake is applied every lamp is on but nothing glows: no halo, no drawn disc (mounted, tagged gatedGlow).
     const plain = facts();
-    expect(plain.byType).toEqual({ HemisphereLight: 1, AmbientLight: 1, DirectionalLight: 1 });
-    expect(plain.lights).toHaveLength(3);
-    expect(plain.casters).toEqual(['DirectionalLight']);
-    expect(plain.halos).toHaveLength(1);
+    expect(plain.byType).toMatchObject({ PointLight: 8, SpotLight: 4 });
+    expect(plain.casters.filter((l) => l === 'PointLight')).toHaveLength(3);
     expect(plain.halos[0]!.count).toBe(0);
-    expect(plain.drawnDiscs).toBe(0);
-    const disc = sceneRoot().getObjectByName('fixture-disc')!;
-    expect(disc.userData).toEqual({ gatedGlow: true });
-    // D4: a lamp casts like any model, on or off (the lamps' bodies under the key).
+    expect(plain.drawnDiscs).toBe(1);
     const casting = castingFixtureMeshes();
     expect(casting).toBeGreaterThan(0);
-
-    // The bake applied: the glow comes back on the same objects (nothing mounted or remounted).
+    const initial = emitting().map((l) => l.userData.fixture);
+    // The four other point fixtures must keep a direct slot even if the chandelier alone would consume five.
+    expect(initial.filter((id) => id === 'chandelier-0')).toHaveLength(4);
+    expect(new Set(emitting().filter((l) => l.type === 'PointLight').map((l) => l.userData.fixture)).size).toBe(5);
+    await act(async () => useEditorStore.setState({ cameraMode: 'WALKTHROUGH' }));
+    await frames(2);
+    expect(emitting().map((l) => l.userData.fixture)).toEqual(initial);
     await applyBakeGate();
-    const on = facts();
-    expect(on.lights.map((light) => light.uuid)).toEqual(plain.lights.map((light) => light.uuid));
-    // The applied bake also switches the key's shadow off (Lights: castShadow = !lightmapApplied).
-    expect(on.casters).toEqual([]);
-    expect(on.halos[0]).toBe(plain.halos[0]);
-    // One quad per lamp, the 1.5 m strip in four 0.4 m steps: 19 + 4.
-    expect(on.halos[0]!.count).toBe(23);
-    // The panel's light disc draws while on.
-    expect(on.drawnDiscs).toBe(1);
-    expect(castingFixtureMeshes()).toBe(casting);
-
-    await act(async () => state().setAllFixturesOn(false));
-    await frames(3);
-    const off = facts();
-    expect(off.lights).toHaveLength(3);
-    // The very same light objects: nothing was mounted, unmounted or swapped.
-    expect(off.lights.map((light) => light.uuid)).toEqual(on.lights.map((light) => light.uuid));
-    // The same halo mesh, still mounted (its program exists either way), drawing nothing.
-    expect(off.halos).toHaveLength(1);
-    expect(off.halos[0]).toBe(on.halos[0]);
-    expect(off.halos[0]!.count).toBe(0);
-    // Its disc stays mounted but draws nothing (and leaves the render: the off tag).
-    expect(off.drawnDiscs).toBe(0);
-    expect(sceneRoot().getObjectByName('fixture-disc')!.userData).toMatchObject({ render: 'exclude', renderReason: 'glow-halo' });
-    expect(castingFixtureMeshes()).toBe(casting);
-
-    await act(async () => state().setAllFixturesOn(true));
-    await frames(3);
-    const back = facts();
-    expect(back.lights.map((light) => light.uuid)).toEqual(on.lights.map((light) => light.uuid));
-    expect(back.halos[0]).toBe(on.halos[0]);
-    expect(back.halos[0]!.count).toBe(23);
-    expect(back.drawnDiscs).toBe(1);
-
-    // The bake removed (stale): plain again, on the same mesh.
-    await act(async () => useBakeStore.setState({ lightmapApplied: false }));
-    await frames(3);
-    expect(facts().halos[0]).toBe(on.halos[0]);
+    expect(emitting()).toHaveLength(0);
+    expect(facts().casters).toEqual([]);
     expect(facts().halos[0]!.count).toBe(0);
+    expect(facts().drawnDiscs).toBe(1);
+    await act(async () => useBakeStore.getState().holdSignature());
+    await frames(1);
+    expect(emitting()).toHaveLength(0);
     expect(facts().drawnDiscs).toBe(0);
+    await act(async () => useBakeStore.getState().setLightmapApplied(false));
+    await frames(2);
+    expect(emitting().map((l) => l.userData.fixture)).toEqual(initial);
+    expect(castingFixtureMeshes()).toBe(casting);
+    await act(async () => useBakeStore.getState().setLightingView('placement'));
+    await frames(1);
+    expect(facts().lights).toHaveLength(3);
+    expect(facts().drawnDiscs).toBe(0);
+    expect(emitting()).toHaveLength(0);
   });
 
   it('the halo strength is day/night (userData.base, as ledLook), stronger at night; never pickable, no shadow, no depth write, not tone mapped', async () => {
@@ -292,18 +269,26 @@ describe('S1-03b: fixtures add no light to the live rig', () => {
     expect(HALO_OPACITY.night).toBeGreaterThan(HALO_OPACITY.day);
   });
 
-  it('a dimmed lamp scales its quad, an off one drops it', async () => {
+  it('isolates a fixture locally, respects dimming and Kelvin, and has no pivot billboard', async () => {
     await mount();
-    await applyBakeGate();
-    const halo = facts().halos[0]!;
-    const colourOf = (k: number) => new THREE.Color().fromBufferAttribute(halo.instanceColor!, k);
-    const index = 10; // pendant-0: items come in scene order, the 9 spots and the panel first
-    const full = colourOf(index).r;
-    await act(async () => state().setFixtureLight('pendant-0', { intensity: 0.5 }));
+    const before = state().scene;
+    await act(async () => useBakeStore.getState().setSolo('chandelier-0'));
     await frames(2);
-    expect(colourOf(index).r).toBeCloseTo(full * 0.5, 5);
-    await act(async () => state().setFixtureLight('pendant-0', { on: false }));
+    expect(state().scene).toBe(before);
+    const lights = () => facts().lights.filter((l) => l.userData.fixture === 'chandelier-0');
+    const first = lights();
+    expect(first).toHaveLength(5);
+    const full = first[0]!.intensity;
+    expect(first[0]!.color.r).toBeGreaterThan(first[0]!.color.b);
+    expect(facts().halos[0]!.count).toBe(0);
+    await act(async () => state().setFixtureLight('chandelier-0', { intensity: 0.5, colorTemp: 6500 }));
     await frames(2);
-    expect(halo.count).toBe(22);
+    expect(lights()[0]).toBe(first[0]);
+    expect(lights()[0]!.intensity).toBeCloseTo(full * 0.5, 6);
+    expect(lights()[0]!.color.b / lights()[0]!.color.r).toBeGreaterThan(0.9);
+    await act(async () => state().setAllFixturesOn(false));
+    await frames(2);
+    expect(emitting()).toHaveLength(0);
+    expect(facts().drawnDiscs).toBe(0);
   });
 });

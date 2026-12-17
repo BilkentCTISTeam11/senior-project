@@ -1,11 +1,15 @@
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type DirectionalLight } from 'three';
-import { exteriorLight, lightBudget, resolveExterior, type DeviceTier } from '@keyif/scene-engine';
+import { exteriorLight, lightBudget, polygonArea, resolveExterior, type DeviceTier, type RenderLight } from '@keyif/scene-engine';
 import { type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { deviceTier } from '../../lib/device';
 import { useEditorStore } from '../editor.store';
 import { useBakeStore } from '../bake/bake.store';
+import { lightingAtTime } from '../lightingTime';
+import { LightingContext } from './lampGlowGate';
+import { PreviewRig } from './PreviewRig';
+import { PreviewDaylight, previewSun } from './previewDaylight';
 import { onLampShadowRefresh } from './lampShadows';
 import {
   displayBaseLights,
@@ -17,28 +21,33 @@ export function Lights({
   room,
   scene,
   tier: forcedTier,
+  inventory,
 }: {
   room: RoomDocument;
   scene: SceneDocument;
   /** Test hook; production reads the device once for the session. */
   tier?: DeviceTier;
+  inventory?: readonly RenderLight[];
 }) {
   const [sessionTier] = useState(deviceTier);
   const tier = forcedTier ?? sessionTier;
   const lightmapApplied = useBakeStore((s) => s.lightmapApplied);
   const viewMode = useBakeStore((s) => s.viewMode);
-  const exterior = useMemo(() => {
-    const resolved = resolveExterior(scene.lighting);
-    if (!viewMode) return resolved;
-    return { ...resolved, mode: (viewMode === 'night' ? 'MOON' : 'SUN') as 'SUN' | 'MOON' };
-  }, [scene.lighting, viewMode]);
+  const solo = useBakeStore((s) => s.soloId);
+  const live = useContext(LightingContext) === 'live' && !lightmapApplied;
+  const exterior = useMemo(() => resolveExterior(lightingAtTime(scene.lighting, viewMode)), [scene.lighting, viewMode]);
   const budget = useMemo(() => lightBudget(tier), [tier]);
+  const night = exterior.mode === 'MOON';
+  const area = polygonArea(room.floorPolygon);
+  const daylight = useContext(PreviewDaylight);
+  const sun = useMemo(() => previewSun(daylight, area), [daylight, area]);
   return (
     <>
-      {/* S1-03a: the display rig (`displayRig.ts`). S7-05: when baked lightmaps are actively bound (`lightmapApplied`),
-          attenuate display fill (0.08x) and key light (0.15x, no castShadow) to prevent double-lighting. */}
-      <KeyLight room={room} exterior={exterior} budget={budget} tier={tier} lightmapApplied={lightmapApplied} />
-      <DisplayBase mode={exterior.mode} lightmapApplied={lightmapApplied} />
+      <KeyLight room={room} exterior={exterior} budget={budget} tier={tier} lightmapApplied={lightmapApplied}
+        sun={sun} scale={live ? (sun?.direct && !solo ? 1 : 0) : 1} />
+      <DisplayBase mode={exterior.mode} lightmapApplied={lightmapApplied}
+        previewScale={live ? (solo ? 0.025 : (night ? 0.105 : 0.085 + 0.46 * (sun?.sky ?? 0))) : 1} />
+      {live && inventory && <PreviewRig inventory={inventory} tier={tier} area={area} night={night} />}
     </>
   );
 }
@@ -82,14 +91,16 @@ export const VIEW_ONLY_KEYS: ReadonlySet<string> = new Set([
  * luminance through `gain`). The budget is worked out in `displayRig.ts`.
  */
 function DisplayBase({
+  previewScale,
   mode,
   lightmapApplied,
 }: {
+  previewScale: number;
   mode: ReturnType<typeof resolveExterior>['mode'];
   lightmapApplied: boolean;
 }) {
   const base = displayBaseLights(mode);
-  const scale = lightmapApplied ? 0.08 : 1;
+  const scale = lightmapApplied ? 0.08 : previewScale;
   return (
     <>
       <hemisphereLight
@@ -104,11 +115,12 @@ function DisplayBase({
 }
 
 /**
- * S1-03a: the key light. Follows the sun handle's azimuth with its elevation clamped to 40…60° and a capped intensity
- * (`keyLight`), aimed at the room centre; its one shadow map (2048 desktop / 1024 touch) is cast by products only: the
- * shell's shadow stand-ins are gone, so nothing puts the room's interior in the shade.
+ * Placement keeps the legibility key. Live inspection uses the actual solar elevation and the
+ * non-fading shell. The bake already includes directional light and owns it exclusively.
  */
 function KeyLight({
+  scale,
+  sun,
   room,
   exterior,
   budget,
@@ -117,6 +129,8 @@ function KeyLight({
 }: {
   room: RoomDocument;
   exterior: ReturnType<typeof resolveExterior>;
+  scale: number;
+  sun: ReturnType<typeof previewSun>;
   budget: ReturnType<typeof lightBudget>;
   tier: DeviceTier;
   lightmapApplied: boolean;
@@ -124,11 +138,11 @@ function KeyLight({
   const light = useRef<DirectionalLight | null>(null);
   const params = useMemo(
     () =>
-      exteriorLight(room, keyLight(exterior), {
+      exteriorLight(room, sun ? { direction: sun.direction, intensity: sun.direct, color: exterior.color } : keyLight(exterior), {
         ...budget,
         exteriorShadowMapSize: displayShadowMapSize(tier),
       }),
-    [room, exterior, budget, tier],
+    [room, exterior, budget, tier, sun],
   );
   // The sun's shadow camera is fixed to the room, so its map does not depend on the view: it is drawn on demand, not
   // every frame (CV3-02b review 3a). Any editor store change (items, room, structure and opening drafts, products,
@@ -175,7 +189,7 @@ function KeyLight({
     pending.current -= 1;
     sun.shadow.needsUpdate = true;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     pending.current = SUN_SHADOW_REFRESH_FRAMES;
     if (!light.current) return;
     light.current.target.position.set(...params.target);
@@ -183,14 +197,14 @@ function KeyLight({
     // three builds the shadow camera's projection once, when the map is created: a room that grew or
     // shrank since then would keep the old frustum and lose the shadows of the items outside it.
     light.current.shadow.camera.updateProjectionMatrix();
-  }, [params]);
+  }, [params, scale, lightmapApplied]);
   return (
     <directionalLight
       ref={light}
       position={params.position}
-      intensity={params.intensity * (lightmapApplied ? 0.15 : 1)}
-      color={params.color}
-      castShadow={!lightmapApplied}
+      intensity={lightmapApplied ? 0 : params.intensity * scale}
+      color={sun?.color ?? params.color}
+      castShadow={!lightmapApplied && scale > 0}
       shadow-mapSize={[params.shadow.mapSize, params.shadow.mapSize]}
       shadow-camera-left={params.shadow.left}
       shadow-camera-right={params.shadow.right}

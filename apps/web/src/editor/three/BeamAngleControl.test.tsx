@@ -57,7 +57,8 @@ describe('S7-02 BeamAngleControl (unified spot profile selector)', () => {
 
     act(() => root.render(<BeamAngleControl item={item} scene={useEditorStore.getState().scene} />));
     const select = host.querySelector('select')!;
-    expect([...select.options].map((o) => o.value)).toEqual([...LIGHT_TYPE_ALLOWED_PROFILES.spot]);
+    expect(select.value).toBe('analytic');
+    expect([...select.options].filter((o) => !o.disabled).map((o) => o.value)).toEqual([...LIGHT_TYPE_ALLOWED_PROFILES.spot]);
 
     act(() => {
       select.value = 'spot-36';

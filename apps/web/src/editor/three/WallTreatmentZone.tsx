@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import type { MeshStandardMaterial } from 'three';
-import { CABINET_MATERIAL_KEYS, resolveExterior, type ResolvedWallZone } from '@keyif/scene-engine';
+import { CABINET_MATERIAL_KEYS, type ResolvedWallZone } from '@keyif/scene-engine';
 import type { MaterialRef, WallPanelStyle } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { useBakeStore } from '../bake/bake.store';
+import { useExteriorMode } from '../lightingView';
 import { cabinetLookOf, type CabinetLook } from '../materials';
 import type { Rect } from '../designWalls/wallFrame';
 import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
@@ -60,9 +62,10 @@ export function WallTreatmentZone({
   surface: (finish: MaterialRef) => ReactNode;
 }) {
   const environment = useCabinetEnvironment();
-  const lighting = useEditorStore((s) => s.scene?.lighting);
+  const lighting = useEditorStore((s) => (s.aiPreview ?? s.scene)?.lighting);
+  const localTime = useBakeStore((s) => s.viewMode);
   const ledOn = builtInLedOn(lighting);
-  const washOpacity = ledWashOpacity(lighting?.preset, lighting ? resolveExterior(lighting).mode : 'SUN');
+  const washOpacity = ledWashOpacity(localTime ? undefined : lighting?.preset, useExteriorMode());
 
   const geo = useMemo(() => wallTreatmentGeometry(zone, wall, { openings, ceilingHeight, finishKey: finishKeyOf }), [zone, wall, openings, ceilingHeight]);
   useEffect(() => () => disposeWallTreatment(geo), [geo]);

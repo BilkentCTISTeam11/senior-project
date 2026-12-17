@@ -13,10 +13,8 @@ import { type EditorProduct } from '../editor.api';
 import { fixtureDimsOf } from './fixtureLights';
 
 /**
- * S1-03b (spec §3 "Fixtures", L3): the live view adds no light object for a lamp. A switched-on fixture keeps its emissive body and gets a
- * glow halo: a camera-facing additive quad drawn by ONE InstancedMesh for every fixture of the scene (`FixtureHalos`), so neither the light
- * count, the shadow casters nor the shader programs depend on how many lamps are on. Pure data here (sources, sizes, strengths, the
- * gradient), the component only places the quads.
+ * A scanned light with no product geometry can still use a small additive marker. Modelled
+ * fixtures only light up on their real surfaces. The preview and offline lights are separate.
  */
 
 /**
@@ -24,11 +22,11 @@ import { fixtureDimsOf } from './fixtureLights';
  * ≈ 190-200/255, so an additive quad has ≈ 55-65 levels of headroom); at night (walls ≈ 135) it is stronger. Tuned on the S1-03b
  * Playwright room (validation §7).
  */
-export const HALO_OPACITY = { day: 0.55, night: 0.85 } as const;
+export const HALO_OPACITY = { day: 0.14, night: 0.2 } as const;
 export const haloOpacity = (mode: ExteriorMode): number => (mode === 'MOON' ? HALO_OPACITY.night : HALO_OPACITY.day);
 
 /** How far (m) a halo is pulled toward the camera from its light point, so the fixture's own body does not hide it. */
-export const HALO_CAMERA_OFFSET = 0.15;
+export const HALO_CAMERA_OFFSET = 0.015;
 /** Spacing (m) of the halos along a long LINEAR / LED_STRIP body, and their diameter. */
 export const HALO_STRIP_STEP = 0.4;
 /** Halo quads of the gradient texture. */
@@ -96,9 +94,7 @@ function pointsOf(draft: FixtureDraft): [number, number, number][] {
 }
 
 /**
- * Every halo of the scene: every switched-on fixture (placed items, default spots, captured lights; the engine's stage-1 `fixtureDrafts`:
- * the own switch, the default-spots and scanned-lights switches, no budget, no merge, no cap: captured lights are NOT limited to the live
- * light budget's `MAX_CAPTURED_LIGHTS`, which applies only in the engine's stage 2), in a stable order.
+ * Active scanned lights in draft order, independent of direct light capacity.
  */
 export function haloSources(
   room: RoomDocument | null | undefined,
@@ -108,6 +104,8 @@ export function haloSources(
   if (!room || !scene) return [];
   const drafts = fixtureDrafts({ room, scene, fixtures: fixtureDimsOf(products) });
   return drafts.flatMap((draft) => {
+    // LV-10: only captured boxes lack a luminaire model. Never draw a floating core over a placed product.
+    if (!draft.captured) return [];
     const brightness = haloBrightness(draft.intensityMul);
     if (brightness <= 0) return [];
     const categorySlug = draft.productId === undefined ? undefined : products[draft.productId]?.categorySlug;

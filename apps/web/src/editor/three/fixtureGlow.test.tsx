@@ -8,6 +8,7 @@ import { fixtureGlow, kelvinToHex } from '@keyif/scene-engine';
 import type { PlacedItem } from '@keyif/scene-schema';
 import { type EditorProduct } from '../editor.api';
 import { useBakeStore } from '../bake/bake.store';
+import { appliedTestBake } from '../bake/bakeTestKit';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product, sceneOf, state } from '../recessTestKit';
 import { fixtureProps } from './fixtureLights';
@@ -27,6 +28,7 @@ vi.mock('@react-three/drei', async () => {
   return {
     Edges: () => null,
     useGLTF: (url: string) => {
+      if (url.includes('broken-fixture')) throw new Error('Unavailable fixture');
       const cached = cache.get(url);
       if (cached) return cached;
       const scene = new Group();
@@ -155,7 +157,7 @@ beforeEach(() => {
   window.matchMedia ??= (() => ({ matches: false })) as unknown as typeof window.matchMedia;
   cache.clear();
   // S7-07d: these cases test the glow itself, which shows only while a bake is applied (the gate is tested in its own block below).
-  useBakeStore.setState({ lightmapApplied: true, signaturePending: false });
+  useBakeStore.setState(appliedTestBake());
   canvas = document.createElement('canvas');
   canvas.getBoundingClientRect = () => ({ ...SIZE, x: 0, y: 0, right: SIZE.width, bottom: SIZE.height }) as DOMRect;
 });
@@ -166,6 +168,26 @@ afterEach(async () => {
 });
 
 describe('fixture self-glow (CV2-14b)', () => {
+  it('never surrounds a lamp with a shadow-casting box, while a furniture stand-in keeps its shadow', async () => {
+    const missing = { asset: null, assetVersions: [] };
+    await mount([lamp('ch', 'CHANDELIER', missing), lamp('chair', 'NONE', missing)], [placed('l1', 'ch', 1, 1), placed('f1', 'chair', 3, 1)]);
+    expect(bodyOf(1, 1).castShadow).toBe(false);
+    expect(bodyOf(1, 1).userData).toMatchObject({ renderPlaceholder: 'placeholder', fixtureProxy: true });
+    expect(bodyOf(3, 1).castShadow).toBe(true);
+    expect(bodyOf(3, 1).userData.fixtureProxy).toBe(false);
+  });
+
+  it('distinguishes a failed model from an intentionally model-free luminaire', async () => {
+    const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await mount([lamp('broken-fixture', 'CHANDELIER')], [placed('l1', 'broken-fixture', 1, 1)]);
+      expect(bodyOf(1, 1).castShadow).toBe(false);
+      expect(bodyOf(1, 1).userData.renderPlaceholder).toBe('failed-fixture');
+    } finally {
+      logger.mockRestore();
+    }
+  });
+
   it('an on fixture glows with its own map; the toggle changes only the uniforms, never the clone or the program', async () => {
     await mount([lamp('floor', 'FLOOR_LAMP')], [placed('l1', 'floor', 2, 2)]);
     const body = bodyOf(2, 2);
@@ -583,7 +605,7 @@ describe('S7-07d: lighting is shown only in the bake (the lamp-glow gate)', () =
 });
 
 describe('S7-07d: the halos follow the gate in the frame loop', () => {
-  it('more than 64 lit spots: the gate opening and closing never remounts the halo mesh (capacity and sources are not gated)', async () => {
+  it('placed spots never get additive pivot halos when the gate opens or closes', async () => {
     useBakeStore.setState({ lightmapApplied: false, signaturePending: false });
     const spot = lamp('spot', 'SPOT', { anchorType: 'CEILING', height: 0.05 });
     const items = Array.from({ length: 70 }, (_, i) => placed(`s${i}`, 'spot', 0.5 + (i % 10) * 0.4, 0.5 + Math.floor(i / 10) * 0.4, { anchor: 'CEILING', position: { x: 0.5 + (i % 10) * 0.4, y: 2.9, z: 0.5 + Math.floor(i / 10) * 0.4 } }));
@@ -608,20 +630,20 @@ describe('S7-07d: the halos follow the gate in the frame loop', () => {
     const halos = () => sceneRoot().getObjectByName('fixture-halos') as InstancedMesh;
     await frame();
     const mesh = halos();
-    expect(mesh.instanceMatrix.count).toBe(128);
+    expect(mesh.instanceMatrix.count).toBe(64);
     expect(mesh.count).toBe(0);
     await act(async () => useBakeStore.setState({ lightmapApplied: true }));
     await frame();
     expect(halos()).toBe(mesh);
-    expect(mesh.count).toBe(70);
+    expect(mesh.count).toBe(0);
     await act(async () => useBakeStore.setState({ lightmapApplied: false }));
     await frame();
     expect(halos()).toBe(mesh);
     expect(mesh.count).toBe(0);
     // Review 2: while the count stays 0 nothing is uploaded again.
-    const uploaded = [mesh.instanceMatrix.version, mesh.instanceColor!.version];
+    const uploaded = [mesh.instanceMatrix.version, mesh.instanceColor?.version];
     await frame();
     await frame();
-    expect([mesh.instanceMatrix.version, mesh.instanceColor!.version]).toEqual(uploaded);
+    expect([mesh.instanceMatrix.version, mesh.instanceColor?.version]).toEqual(uploaded);
   });
 });

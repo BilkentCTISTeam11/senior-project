@@ -81,7 +81,7 @@ import { ceilingPlaneGeometry } from './ceilingHoleGeometry';
 import { arcVisible } from './doorArc';
 import { slidePose, slideSpecOf, type SlidePose, type SlideProductSpec } from './slidingProduct';
 import { draggedStructure } from '../structures';
-import { toGeometry } from './meshData';
+import { localCeilingGeometry, toGeometry } from './meshData';
 import { frameTopDraw } from './frameTopDraw';
 import { SkylightWells } from './skylight/SkylightWells';
 import { useSkylightStatus } from './skylight/skylightStatus';
@@ -89,6 +89,7 @@ import { SkylightSkyCard } from './skylight/SkylightSkyCard';
 import { WindowNightSky } from './WindowNightSky';
 import { ceilingCutRings, skylightMeshes, skylightRings } from './skylight/skylightGeometry';
 import { requestLampShadowRefresh } from './lampShadows';
+import { PreviewShell } from './previewDaylight';
 import { isMultiTouchGesture } from './touchGesture';
 import { PlacementHintLine } from './PlacementHintLine';
 
@@ -130,7 +131,7 @@ function SurfaceMaterial({
   fading?: boolean;
   /** A surface whose opacity is driven per frame from outside (the ceiling), so it must start transparent. */
   transparent?: boolean;
-  /** A surface seen from its back face (the ceiling reuses the upward-facing floor geometry). */
+  /** A surface also seen from its back face (e.g. a cutaway ceiling). */
   doubleSided?: boolean;
   /**
    * LV-8c: a surface lying exactly on a wall's inner face (the wall caps of a platform or a dropped ceiling): pushed back in
@@ -575,10 +576,12 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     const options = { ...(wallNiches.length > 0 ? { niches: wallNiches } : {}), ...(wallThicknesses ? { wallThicknesses } : {}) };
     return extrudeRoom(shellRoom, undefined, Object.keys(options).length > 0 ? options : undefined);
   }, [shellRoom, wallNiches]);
-  // P3-6i: a stairwell cuts the floor (same object back without rings). The UNCUT `geometry.floor` stays the base of the
-  // room's own ceiling and its shadow caster; the cut floor feeds the floor, its underside, the overlays and its caster.
+  // A stairwell only cuts the floor, its underside, overlays and caster. The ceiling has its own winding and cuts.
   const cut = useMemo(() => applyStairwellCut(geometry, shellRoom, stairView.floorRings), [geometry, shellRoom, stairView.floorRings]);
   const floorGeo = useMemo(() => toGeometry(geometry.floor), [geometry]);
+  // LV-10: a double-sided floor looks fine from below, but a bake traces from its +Y normal, outside the room.
+  // The engine already supplies the correctly wound ceiling in room coordinates. Keep the mesh translation exactly once.
+  const ceilingGeo = useMemo(() => localCeilingGeometry(geometry.ceiling, room.ceilingHeight), [geometry, room.ceilingHeight]);
   const cutFloorGeo = useMemo(() => (cut === geometry ? floorGeo : toGeometry(cut.floor)), [cut, geometry, floorGeo]);
   const floorHoleSidesGeo = useMemo(() => (cut.floorHoleSides ? toGeometry(cut.floorHoleSides) : null), [cut]);
   // Task 14: the floor/ceiling slab's own thickness — underside, topside, and perimeter edge.
@@ -700,7 +703,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     () =>
       ceilingCut && {
         // The mesh sits at `ceilingHeight`; the engine's ceiling plane is already at that height in room coordinates.
-        ceiling: toGeometry(ceilingCut.ceiling).translate(0, -room.ceilingHeight, 0),
+        ceiling: localCeilingGeometry(ceilingCut.ceiling, room.ceilingHeight),
         holeSides: toGeometry(ceilingCut.holeSides),
       },
     [ceilingCut, room.ceilingHeight],
@@ -719,7 +722,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     [ceilingCutGeos],
   );
   // A skylight room draws the cut ceiling (stairwell and skylight rings) unless recess holes own the plane; every other room keeps today's choice.
-  const flatCeilingGeo = skylights.length > 0 && recessHoleCount === 0 && ceilingCutGeos ? ceilingCutGeos.ceiling : (holeGeos.get('flat') ?? ceilingCutGeos?.ceiling ?? floorGeo);
+  const flatCeilingGeo = skylights.length > 0 && recessHoleCount === 0 && ceilingCutGeos ? ceilingCutGeos.ceiling : (holeGeos.get('flat') ?? ceilingCutGeos?.ceiling ?? ceilingGeo);
   // LV-8g-2: the shaft above the slab and the glass pane (nothing without an opening).
   const skylightGeos = useMemo(() => {
     const m = skylightMeshes(room, skylights);
@@ -865,6 +868,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
   useEffect(
     () => () => {
       floorGeo.dispose();
+      ceilingGeo.dispose();
       floorBottomGeo.dispose();
       floorEdgeGeo.dispose();
       ceilingEdgeGeo.dispose();
@@ -912,6 +916,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
     },
     [
       floorGeo,
+      ceilingGeo,
       floorBottomGeo,
       floorEdgeGeo,
       ceilingEdgeGeo,
@@ -1257,6 +1262,7 @@ export function RoomShell({ room, scene, stairView = EMPTY_ROOM_STAIR_VIEW }: { 
 
   return (
     <group>
+      <PreviewShell room={openingsRoom} walls={walls} wallGeos={wallGeos} ceiling={ceilingGeo} cut={flatCeilingGeo} />
       <mesh
         ref={keepRef(floorMesh)}
         geometry={cutFloorGeo}

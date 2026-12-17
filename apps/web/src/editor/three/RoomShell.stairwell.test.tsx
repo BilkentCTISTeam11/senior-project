@@ -102,15 +102,16 @@ beforeEach(() => {
 afterEach(() => { cleanups.length = 0; });
 
 describe('RoomShell without stairwell rings', () => {
-  it('draws the shell exactly as before: no hole sides, whole floor and ceiling, one geometry for floor and ceiling', () => {
+  it('keeps a whole floor and independent, inward-facing ceiling with no hole sides', () => {
     for (const view of [undefined, EMPTY_ROOM_STAIR_VIEW]) {
       const root = render(lower(), view);
       expect(meshNamed(root, 'shell-floor-hole-sides')).toHaveLength(0);
       expect(meshNamed(root, 'shell-ceiling-hole-sides')).toHaveLength(0);
       expect(areaXZ(geometryOf(floorMesh(root)))).toBeCloseTo(12, 5);
       expect(areaXZ(geometryOf(meshNamed(root, 'shell-ceiling')[0]!))).toBeCloseTo(12, 5);
-      // The cut floor IS the uncut floor: the floor and the ceiling share one geometry.
-      expect(geometryOf(meshNamed(root, 'shell-ceiling')[0]!)).toBe(geometryOf(floorMesh(root)));
+      const ceiling = geometryOf(meshNamed(root, 'shell-ceiling')[0]!);
+      expect(ceiling).not.toBe(geometryOf(floorMesh(root)));
+      expect(ceiling.getAttribute('normal').getY(0)).toBe(-1);
     }
   });
 });

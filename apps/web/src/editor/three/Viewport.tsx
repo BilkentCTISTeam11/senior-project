@@ -5,7 +5,7 @@ import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MathUtils } from 'three';
-import { effectiveRoom, fixtureOn, sceneBackground } from '@keyif/scene-engine';
+import { effectiveRoom, fixtureOn, renderLights, sceneBackground } from '@keyif/scene-engine';
 import { type CameraMode, useEditorStore } from '../editor.store';
 import { useFrozenDuringRunDrag } from '../useFrozenDuringRunDrag';
 import { groupMemberIds } from '../modularEditing';
@@ -29,9 +29,12 @@ import { RunPartsLayer } from './RunPartsLayer';
 import { KitchenGhost } from './KitchenGhost';
 import { KitchenTargetChips } from './KitchenTargetChips';
 import { WalkthroughRig } from './WalkthroughRig';
-import { fixtureProps } from './fixtureLights';
+import { fixtureDimsOf, fixtureProps } from './fixtureLights';
 import { FixtureHalos } from './FixtureHalos';
+import { lightingAtTime } from '../lightingTime';
 import { Lights } from './Lights';
+import { LightingContext, LightItem, lightingModeFor } from './lampGlowGate';
+import { PreviewDaylight, usePreviewDaylight } from './previewDaylight';
 import { captureSize, registerCapture } from '../share/image';
 import { SunHandle } from './SunHandle';
 import { DISPLAY_SHADOWS } from './displayRig';
@@ -126,6 +129,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   // AI-06: while a proposal is under review the merged preview scene is drawn instead of the real one.
   const scene = useEditorStore((s) => s.aiPreview ?? s.scene);
   const bakeViewMode = useBakeStore((s) => s.viewMode);
+  const solo = useBakeStore((s) => s.soloId);
   const aiLocked = useEditorStore((s) => s.aiPhase !== 'idle');
   const products = useEditorStore((s) => s.products);
   const selectedCapturedId = useEditorStore((s) => s.selectedCapturedId);
@@ -135,6 +139,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const groupMembers = useMemo(() => groupMemberIds(scene, selectedCompositionId), [scene, selectedCompositionId]);
   const validation = useEditorStore((s) => s.aiPreviewValidation ?? s.validation);
   const mode = useEditorStore((s) => s.cameraMode);
+  const lightingMode = useBakeStore((s) => lightingModeFor(s, mode));
+  const daylight = usePreviewDaylight(room, scene, products, bakeViewMode, lightingMode === 'live' && !solo);
   const sheet = useEditorStore((s) => s.sheet);
   const wallPick = useEditorStore((s) => s.wallPick);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
@@ -148,7 +154,11 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const { invalidate } = useThree();
   // CV3-05a3 (§8): a run drag moves kitchen modules only; the room shell (walls, floor, ceiling, openings) reads none of
   // that, so it keeps the scene it had when the drag began and re-renders nothing per move.
-  const shellScene = useFrozenDuringRunDrag((s) => s.aiPreview ?? s.scene);
+  const frozenShellScene = useFrozenDuringRunDrag((s) => s.aiPreview ?? s.scene);
+  const shellScene = useMemo(() => {
+    if (!frozenShellScene || !bakeViewMode) return frozenShellScene;
+    return { ...frozenShellScene, lighting: lightingAtTime(frozenShellScene.lighting, bakeViewMode) };
+  }, [frozenShellScene, bakeViewMode]);
   useEffect(
     () => invalidate(),
     [
@@ -178,6 +188,11 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const designZones = scene?.designZones;
   const walkRoom = useMemo(() => (room ? effectiveRoom(room, { designZones }) : room), [room, designZones]);
   const captured = useEditorStore(selectEffectiveCapturedObjects);
+  const inventory = useMemo(() => room && scene ? renderLights({ room, scene, fixtures: fixtureDimsOf(products) }) : [], [room, scene, products]);
+  const lampKelvin = useMemo(() => new Map(inventory.map((light) => [light.id, light.cctK])), [inventory]);
+  useEffect(() => {
+    if (solo && !scene?.items.some((item) => item.id === solo)) useBakeStore.getState().setSolo(null);
+  }, [scene, solo]);
   // Task 59: a marker shows while its issue is fresh, the issues panel is open, or the item is hovered or selected.
   const { blocked, warned } = useVisibleIssueIds();
   useEffect(() => invalidate(), [blocked, warned, invalidate]);
@@ -190,22 +205,10 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
     scene.lighting.fixtures?.map((fixture) => [fixture.itemId, fixture]),
   );
 
-  // Architect B3: honor local readOnly Day/Night viewMode override in scene background.
-  const effectiveLighting = bakeViewMode
-    ? {
-        ...scene.lighting,
-        exterior: {
-          azimuth: scene.lighting.exterior?.azimuth ?? 140,
-          elevation: scene.lighting.exterior?.elevation ?? 45,
-          intensity: scene.lighting.exterior?.intensity ?? 1,
-          ...(scene.lighting.exterior?.colorTemp ? { colorTemp: scene.lighting.exterior.colorTemp } : {}),
-          mode: (bakeViewMode === 'night' ? 'MOON' : 'SUN') as 'SUN' | 'MOON',
-        },
-      }
-    : scene.lighting;
+  const effectiveLighting = lightingAtTime(scene.lighting, bakeViewMode);
 
   return (
-    <>
+    <LightingContext.Provider value={lightingMode}><PreviewDaylight.Provider value={daylight}>
       <color attach="background" args={[sceneBackground(effectiveLighting)]} />
       <CursorController editable={canvasInteractive} mode={mode} />
       <PointerCaptureSafetyNet />
@@ -213,7 +216,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <ClickGestureTracker />
       <SurfacePicker />
       <CaptureView />
-      <Lights room={room} scene={scene} />
+      <Lights room={room} scene={scene} inventory={inventory} />
       <BakeLightmapLayer />
       {/* S7-07a: Render's camera (ACES, baked exposure) while a v2 bake is applied in a perspective mode. */}
       <BakedCamera />
@@ -251,8 +254,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
         const product = products[item.productId];
         if (!product) return null;
         return (
+          <LightItem.Provider key={item.id} value={item.id}>
           <PlacedItemMesh
-            key={item.id}
             item={item}
             product={product}
             selected={item.id === selectedId}
@@ -264,14 +267,15 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
             {...fixtureProps(
               product,
               // CV2-16c2: "on" also follows the default-spots switch, so a switched-off default spot does not glow.
-              { ...fixtureOverrides.get(item.id), on: fixtureOn(scene, item) },
+              { ...fixtureOverrides.get(item.id), colorTemp: lampKelvin.get(item.id), on: fixtureOn(scene, item) },
             )}
           />
+          </LightItem.Provider>
         );
       })}
-      {/* S1-03b: every switched-on fixture's glow halo, one draw for all (no fixture is a light object). */}
+      {/* Capture proxies only. Placed luminaires show their actual diffusers. */}
       <FixtureHalos room={room} scene={scene} products={products} />
-    </>
+    </PreviewDaylight.Provider></LightingContext.Provider>
   );
 }
 

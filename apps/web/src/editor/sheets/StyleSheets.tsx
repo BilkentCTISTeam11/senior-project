@@ -14,6 +14,8 @@ import {
   openingHoleOf,
   WALL_THICKNESS,
   resolveExterior,
+  renderExterior,
+  renderLights,
   railMount,
   openingTakesCurtainRail,
   railOverOpening,
@@ -47,6 +49,9 @@ import { cn } from '../../lib/cn';
 import { cctLabelKey } from '../lightOptics';
 import { FixtureProfileControls, RowCaption } from './SpotLightControls';
 import { BakeSection } from '../bake/BakeSection';
+import { fixtureDimsOf } from '../three/fixtureLights';
+import { useBakeStore } from '../bake/bake.store';
+import { LightingInspection } from './LightingInspection';
 import { BuiltInLedControls, CapturedLightsControls, DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
 import { SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
 import { hasFittableCandidate, OpeningProductPicker, useOpeningCandidates } from './OpeningProductPicker';
@@ -1333,8 +1338,22 @@ function LightingTab() {
   const scene = useEditorStore((s) => s.scene);
   const room = useEditorStore((s) => s.room);
   const products = useEditorStore((s) => s.products);
-  const setExteriorLight = useEditorStore((s) => s.setExteriorLight);
-  const resetExteriorLight = useEditorStore((s) => s.resetExteriorLight);
+  const editExterior = useEditorStore((s) => s.setExteriorLight);
+  const resetExterior = useEditorStore((s) => s.resetExteriorLight);
+  const setViewMode = useBakeStore((s) => s.setViewMode);
+  const soloId = useBakeStore((s) => s.soloId);
+  const setSolo = useBakeStore((s) => s.setSolo);
+  const inventory = useMemo(() => new Map(room && scene
+    ? renderLights({ room, scene, fixtures: fixtureDimsOf(products) }).map((light) => [light.id, light]) : []),
+    [room, scene, products]);
+  const setExteriorLight: typeof editExterior = (patch, options) => {
+    setViewMode(null);
+    editExterior(patch, options);
+  };
+  const resetExteriorLight = () => {
+    setViewMode(null);
+    resetExterior();
+  };
   const setFixtureLight = useEditorStore((s) => s.setFixtureLight);
   const setAllFixturesOn = useEditorStore((s) => s.setAllFixturesOn);
   if (!scene || !room) return null;
@@ -1342,8 +1361,8 @@ function LightingTab() {
     (i) => products[i.productId]?.fixtureType && products[i.productId]!.fixtureType !== 'NONE',
   );
   const exterior = resolveExterior(scene.lighting);
-  // S1-03b (L3): every switched-on lamp glows the same way in the live view (no lamp is a light object, none casts a shadow), so there is
-  // no "glow only" state, no light-quality switch and no shadow badge. CV2-16c2: "on" also follows the default-spots switch (`fixtureOn`).
+  const exteriorKelvin = renderExterior(scene.lighting).sun.cctK;
+  // Every power control follows the design-wide default-spots switch.
   const isOn = (id: string) => {
     const item = fixtures.find((fixture) => fixture.id === id);
     return item ? fixtureOn(scene, item) : true;
@@ -1354,6 +1373,7 @@ function LightingTab() {
   const allOn = switchable.length > 0 && onCount === switchable.length;
   return (
     <>
+      <LightingInspection inventory={inventory} polygon={room.floorPolygon} />
       <LowLightBanner />
       <button type="button" onClick={() => openCatalog('aydinlatma')} className="mb-3 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white">
         {t('editor.addLightingProduct')}
@@ -1370,6 +1390,7 @@ function LightingTab() {
             {t('editor.resetExterior')}
           </button>
         </div>
+        <p className="text-xs text-ink-600">{t('editor.lightSavedSun')}</p>
         <div
           role="radiogroup"
           aria-label={t('editor.exteriorMode')}
@@ -1379,10 +1400,10 @@ function LightingTab() {
             type="button"
             role="radio"
             aria-checked={exterior.mode !== 'MOON'}
-            onClick={() =>
-              exterior.mode === 'MOON' &&
-              setExteriorLight({ mode: 'SUN', ...DAY_PRESET }, { transient: false })
-            }
+            onClick={() => {
+              if (exterior.mode === 'MOON') setExteriorLight({ mode: 'SUN', ...DAY_PRESET }, { transient: false });
+              else setViewMode(null);
+            }}
             className={cn(
               'flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition-shadow',
               exterior.mode !== 'MOON'
@@ -1397,10 +1418,10 @@ function LightingTab() {
             type="button"
             role="radio"
             aria-checked={exterior.mode === 'MOON'}
-            onClick={() =>
-              exterior.mode !== 'MOON' &&
-              setExteriorLight({ mode: 'MOON', ...NIGHT_PRESET }, { transient: false })
-            }
+            onClick={() => {
+              if (exterior.mode !== 'MOON') setExteriorLight({ mode: 'MOON', ...NIGHT_PRESET }, { transient: false });
+              else setViewMode(null);
+            }}
             className={cn(
               'flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ring-1 transition-shadow',
               exterior.mode === 'MOON'
@@ -1481,13 +1502,13 @@ function LightingTab() {
           />
         </label>
         <label className="mt-3 block text-xs font-medium text-ink-700">
-          {t('editor.colorTemperature')} · {scene.lighting.exterior?.colorTemp ?? 6500} K
+          {t('editor.colorTemperature')} · {exteriorKelvin} K
           <input
             type="range"
             min={2000}
             max={6500}
             step={100}
-            value={scene.lighting.exterior?.colorTemp ?? 6500}
+            value={exteriorKelvin}
             aria-label={t('editor.colorTemperature')}
             onChange={(event) =>
               setExteriorLight(
@@ -1551,6 +1572,8 @@ function LightingTab() {
             const heldOff = scene.lighting.defaultSpotsOn === false && isDefaultSpot(scene, fixture);
             const intensity = light?.intensity ?? 1;
             const percent = Math.round(intensity * 100);
+            const source = inventory.get(fixture.id);
+            const solo = soloId === fixture.id;
             const product = products[fixture.productId]!;
             const updateBrightness = (value: string, transient: boolean) =>
               setFixtureLight(fixture.id, { intensity: Number(value) / 100 }, { transient });
@@ -1601,10 +1624,21 @@ function LightingTab() {
                     className="mt-2 min-h-11 w-full accent-amber-500"
                   />
                 </label>
-                {/* S1-03b (L3) + S7-02 (Işık-2): light profiles change the render and light bake, not the live view. */}
-                <p data-testid="render-only-note" className="mt-3 text-xs text-ink-500">
-                  {t('editor.renderOnlyNote')}
-                </p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs tabular-nums text-ink-700" data-testid="fixture-flux">
+                    {source ? t(source.estimated ? 'editor.lightEstimatedFlux' : 'editor.lightProductFlux',
+                      { lm: Math.round(source.lumens), k: source.cctK }) : t('editor.off')}
+                  </span>
+                  <button
+                    type="button" data-testid="lighting-solo" aria-pressed={solo}
+                    disabled={!solo && (!on || !source?.lumens)}
+                    className="min-h-11 rounded-lg px-3 text-xs font-medium ring-1 ring-ink-200 disabled:opacity-40 aria-pressed:bg-emerald-700 aria-pressed:text-white"
+                    onClick={() => setSolo(solo ? null : fixture.id)}
+                  >
+                    {t(solo ? 'editor.lightEndSolo' : 'editor.lightSolo')}
+                  </button>
+                </div>
+                {product.fixtureType === 'CHANDELIER' && <p className="mt-1 text-xs text-ink-600">{t('editor.lightBulbHint')}</p>}
                 <FixtureProfileControls
                   item={fixture}
                   product={product}
@@ -1628,6 +1662,7 @@ function LightingTab() {
                           { label: t('editor.cct3000'), value: 3000 },
                           { label: t('editor.neutral'), value: 4000 },
                           { label: t('editor.cool'), value: 5500 },
+                          { label: '6500 K', value: 6500 },
                         ]),
                   ].map((temperature) => (
                     <button
@@ -1653,8 +1688,6 @@ function LightingTab() {
       )}
       {/* S7-03 (Işık-3): client WebGPU lightmap bake (desktop) or phone sync notice. */}
       <BakeSection />
-      {/* S1-03b (owner): no "priority shadow source" picker: no lamp is a light in the live view; the stored `lighting.fixtureItemId`
-          is kept as is (schema unchanged) and no longer edited here. */}
       <p className="mt-5 text-xs text-ink-500">{t('editor.lightingNote')}</p>
     </>
   );

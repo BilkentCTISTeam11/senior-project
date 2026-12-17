@@ -34,7 +34,7 @@ export function BeamAngleControl({ item, scene }: { item: PlacedItem; scene: Sce
       <select
         aria-label={t('editor.lightProfileCaption')}
         title={t('editor.lightProfileCaption')}
-        value={activeId ?? ''}
+        value={activeId === undefined ? 'analytic' : activeId ?? ''}
         onChange={(event) => {
           const val = event.target.value;
           setFixtureLight(item.id, { profileId: val === '' ? null : val });
@@ -42,6 +42,7 @@ export function BeamAngleControl({ item, scene }: { item: PlacedItem; scene: Sce
         onKeyDown={(event) => event.stopPropagation()}
         className="max-w-[11rem] truncate bg-transparent text-xs outline-none"
       >
+        {activeId === undefined && <option disabled value="analytic">{t('editor.analyticProfile')}</option>}
         {choices.map((choice) =>
           choice.kind === 'custom' ? (
             <option key="custom-ies" value="">
