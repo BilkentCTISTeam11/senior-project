@@ -19,7 +19,7 @@ export function chandelierShadow(mesh: Mesh): MeshDistanceMaterial | undefined {
     const source = camera.userData.previewFixture;
     let own = false;
     if (typeof source === 'string' && source) {
-      for (let parent: Object3D | null = this; parent; parent = parent.parent) {
+      for (let parent: Object3D | null = this.parent; parent; parent = parent.parent) {
         const id = placedItemIdOf(parent);
         if (id) { own = source === id; break; }
       }
