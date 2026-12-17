@@ -9,6 +9,7 @@ import { CAPTURE_CONSENT_TEXT_VERSION } from '../../i18n';
 import { useCaptureStore } from '../../capture/store';
 import { deleteRoomScans, usePurgeWithdrawnRoomScans } from '../../capture/rawScans';
 import { purgeHomeCaptures } from '../../capture/homeCaptureControl';
+import { deleteProductDepthRecordings } from '../../objectCapture/depthCapture';
 import { DetectorConsentSettings } from '../../capture/DetectorConsentSettings';
 import { detectorConsentRowsShown } from '../../capture/DetectorConsentSettings';
 import { useSession } from '../../auth/session';
@@ -38,7 +39,9 @@ export default function Settings() {
     try {
       if (ownerKey) {
         const before = Date.now();
-        const results = await Promise.allSettled([deleteRoomScans(ownerKey, before), purgeHomeCaptures(ownerKey, before)]);
+        const results = await Promise.allSettled([deleteRoomScans(ownerKey, before), purgeHomeCaptures(ownerKey, before),
+          // OC-12 P2.5 review I3: and every product capture recording of this owner.
+          deleteProductDepthRecordings(ownerKey)]);
         if (results.some((result) => result.status === 'rejected') && useSession.getState().principal?.id === ownerKey) {
           toast.show(t('common.error'));
         }

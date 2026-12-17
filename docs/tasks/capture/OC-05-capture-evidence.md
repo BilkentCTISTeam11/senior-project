@@ -270,3 +270,16 @@ Open questions and limits after the review:
 - Consent records what a client reported the user accepted.
 - Until the bucket exists in production the feature is off there, and OC-08's pre-check and judge have nothing to
   look at.
+
+## First live deploy (2026-11-14)
+
+Deployed with `473e6d4c`. The migration ran (table `capture_evidence`, empty), the routes are mapped, and the
+start-up check wrote and deleted its object in the owner's R2 bucket `renoda-evidence` with the bucket's own token.
+Writes nevertheless stayed off: Cloudflare R2's S3 endpoint answers a request without credentials with **400**
+`InvalidArgument: Authorization`, not 403, and the check counted only 401, 403 and 404 as closed (it was built
+against MinIO). The asset domain answered a clean 404. No client uploads evidence yet, so nothing was lost.
+
+Fixed after the deploy: a 400 whose body is that error document counts as closed (`UNSIGNED_REFUSED` in
+`evidence-storage.service.ts`); any other 400, the same document on another status, and the document hidden behind
+two kilobytes of padding stay `unverified`. It takes effect with the next deploy. The upload route's OpenAPI summary
+now names what the code accepts (baseline JPEG, 2 MB, 25 megapixels).

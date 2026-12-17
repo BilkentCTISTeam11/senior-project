@@ -2,11 +2,15 @@ import { config as loadEnv } from 'dotenv';
 import { z } from 'zod';
 import { parseBlenderGpuDevices } from './blender/gpu.js';
 
-loadEnv({ path: ['.env', '../../.env'], quiet: true });
+// KEYIF_NO_DOTENV=1 skips the files, as in the API (tests that build the config from a stubbed env set it).
+if (process.env.KEYIF_NO_DOTENV !== '1') loadEnv({ path: ['.env', '../../.env'], quiet: true });
 
 const bool = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((v) => v === true || v === 'true' || v === '1');
+
+/** The sha256 of the pinned forma binary; the same constant as `FORMA_BINARY_SHA256` of `photo-model/sculpt-local.ts` (a test compares them). */
+export const FORMA_PINNED_SHA256 = 'e6d845b1abe43d9f451cdbc8d310b336783b13895e4e7dd2a5cb284b6d88067b';
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -55,7 +59,53 @@ const schema = z.object({
   SCAN_CHECKPOINT_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(480_000),
   /** Repair version for new vendor scans (OC-07): v1 today's repair, v2 turns to the declared footprint and closes an open back. Stored children keep their own version. */
   SCAN_REPAIR_VERSION: z.enum(['v1', 'v2']).default('v1'),
+  /**
+   * OC-11 floor removal (docs/tasks/capture/OC-11-floor-removal.md): with `on` and v2, a new vendor scan's analysis also
+   * measures a floor fused under the product, and a v2 child removes it when the measurement says so. `off` (the default):
+   * the analysis is exactly v2's. Stored children keep what their analysis measured.
+   */
+  SCAN_REPAIR_FLOOR_REMOVAL: z.enum(['off', 'on']).default('off'),
+  /**
+   * OC-11 slice 2a (the AI refinement layer, plan rule 32): with `true` and `SCAN_REPAIR_VERSION=v2`, every analysed root
+   * vendor scan gets one `refine-v1` child at the checkpoint, in place of the v2 child and whatever v2's strategy says. The
+   * child's run is then passed between this worker (PREPARE, apply, finalise) and the API's runner (`CAPTURE_REFINE`).
+   * `false` (the default): nothing changes. Stored runs finish whatever this says now.
+   */
+  SCAN_REFINE_ENABLED: bool.default(false),
+  /** OC-11 slice 2a: a run's time budget from PREPARE's end (R6.4); after it the run is finalised with what was accepted. */
+  SCAN_REFINE_DEADLINE_MINUTES: z.coerce.number().int().min(5).max(120).default(20),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+  /**
+   * OC-10a: jobs at a time on the photo-model queue (`photo-model-scan`, `photo-model-render`), apart from the asset queue's
+   * `WORKER_CONCURRENCY`. Blender runs one job at a time whatever this says (the process's one Blender line); a photo-model job
+   * starts only while no asset job is in flight (`QueueGate`). 1 (the default) keeps at most one photo-model job in the
+   * Blender line; 2 lets a GLB scan be measured (no Blender) while a render waits. More would only queue renders in memory.
+   */
+  PHOTO_MODEL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
+  /**
+   * OC-17 (spec §8): where the DETAILED engine's build job runs forma and the agent's Python, which is model-written code.
+   * `off` (the default): the sculpt queue is not consumed. `local`: one locked-down docker container per step, for the test
+   * stack only, REFUSED with NODE_ENV=production (below). `runner`: the `sculpt` sidecar (part B2), mandatory in production.
+   */
+  SCULPT_MODE: z.enum(['off', 'local', 'runner']).default('off'),
+  /** Local mode needs this explicit yes besides the mode (an allow-list): it runs model-written code in this host's docker. */
+  SCULPT_LOCAL_ALLOW: bool.default(false),
+  /**
+   * Local mode: the forma binary (v0.4.6, linux x86_64 musl). The sha256 it must have is a constant of the code
+   * (`FORMA_BINARY_SHA256`); FORMA_SHA256 cannot move the pin, it can only state it, and any other value is refused.
+   */
+  FORMA_BIN: z.string().startsWith('/').optional(),
+  FORMA_SHA256: z.literal(FORMA_PINNED_SHA256).default(FORMA_PINNED_SHA256),
+  /** Local mode: the two sandbox images, by digest only (`python@sha256:…`, `busybox@sha256:…`), present locally (never pulled). */
+  SCULPT_PYTHON_IMAGE: z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,199}@sha256:[0-9a-f]{64}$/).optional(),
+  SCULPT_FORMA_IMAGE: z.string().regex(/^[a-z0-9][a-z0-9._/-]{0,199}@sha256:[0-9a-f]{64}$/).optional(),
+  /** Local mode: the docker CLI. */
+  SCULPT_DOCKER_BIN: z.string().startsWith('/').default('/usr/bin/docker'),
+  /** Runner mode (part B2): the sidecar's socket and the secret the worker presents to it first on every connection (32 to 256 characters). */
+  SCULPT_SOCKET_PATH: z.string().startsWith('/').default('/run/keyif-sculpt/sculpt.sock'),
+  SCULPT_RUNNER_TOKEN: z.string().optional(),
+  /** OC-17: jobs at a time on the sculpt queue. Local mode runs one whatever this says (its sandbox takes one step at a time). */
+  PHOTO_MODEL_SCULPT_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
   ROOM_CAPTURE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   WORKER_TMP_DIR: z.string().default('./tmp'),
 }).superRefine((env, ctx) => {
@@ -70,6 +120,22 @@ const schema = z.object({
     parseBlenderGpuDevices(env.BLENDER_GPU_DEVICES);
   } catch (error) {
     ctx.addIssue({ code: 'custom', path: ['BLENDER_GPU_DEVICES'], message: (error as Error).message });
+  }
+  // OC-17: the local sandbox is a developer's docker on the test stack. Production runs model-written code only in the
+  // sidecar, so the worker does not start with the local mode there.
+  if (env.SCULPT_MODE === 'local') {
+    if (env.NODE_ENV === 'production') {
+      ctx.addIssue({ code: 'custom', path: ['SCULPT_MODE'], message: 'local is refused with NODE_ENV=production (production needs the sculpt sidecar: SCULPT_MODE=runner)' });
+    }
+    if (!env.SCULPT_LOCAL_ALLOW) ctx.addIssue({ code: 'custom', path: ['SCULPT_LOCAL_ALLOW'], message: 'must be 1 when SCULPT_MODE is local (it runs model-written code in this host\'s docker)' });
+    for (const name of ['FORMA_BIN', 'SCULPT_PYTHON_IMAGE', 'SCULPT_FORMA_IMAGE'] as const) {
+      if (!env[name]) ctx.addIssue({ code: 'custom', path: [name], message: 'must be set when SCULPT_MODE is local' });
+    }
+  }
+  const sculptToken = Buffer.byteLength(env.SCULPT_RUNNER_TOKEN ?? '', 'utf8');
+  if (env.SCULPT_MODE === 'runner' && (sculptToken < 32 || sculptToken > 256)) {
+    ctx.addIssue({ code: 'custom', path: ['SCULPT_RUNNER_TOKEN'],
+      message: 'must be set to 32 to 256 characters when SCULPT_MODE is runner (make one with: openssl rand -hex 32)' });
   }
 });
 

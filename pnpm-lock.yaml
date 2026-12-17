@@ -148,6 +148,12 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1129.0
         version: 3.1129.0
+      '@gltf-transform/core':
+        specifier: 4.5.0
+        version: 4.5.0
+      '@gltf-transform/extensions':
+        specifier: 4.5.0
+        version: 4.5.0
       '@keyif/catalog-manifest':
         specifier: workspace:*
         version: link:../../packages/catalog-manifest
@@ -157,6 +163,9 @@ importers:
       '@keyif/legal':
         specifier: workspace:*
         version: link:../../packages/legal
+      '@keyif/photo-model':
+        specifier: workspace:*
+        version: link:../../packages/photo-model
       '@keyif/scene-engine':
         specifier: workspace:*
         version: link:../../packages/scene-engine
@@ -257,9 +266,6 @@ importers:
         specifier: 4.6.1
         version: 4.6.1
     devDependencies:
-      '@gltf-transform/core':
-        specifier: 4.5.0
-        version: 4.5.0
       '@nestjs/cli':
         specifier: 12.0.0
         version: 12.0.0(@swc/cli@0.8.1(@swc/core@1.16.2)(chokidar@5.0.0)(supports-color@10.2.2))(@swc/core@1.16.2)(@types/node@22.20.2)(prettier@3.9.6)
@@ -384,6 +390,12 @@ importers:
       expo-image:
         specifier: ~57.0.5
         version: 57.0.5(expo@57.0.26)(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/jest-preset@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3)
+      expo-image-manipulator:
+        specifier: ~57.0.22
+        version: 57.0.22(expo@57.0.26)
+      expo-image-picker:
+        specifier: ~57.0.21
+        version: 57.0.21(expo@57.0.26)
       expo-linking:
         specifier: ~57.0.11
         version: 57.0.11(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/jest-preset@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2)
@@ -665,6 +677,9 @@ importers:
       '@keyif/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
+      '@keyif/photo-model':
+        specifier: workspace:*
+        version: link:../../packages/photo-model
       '@keyif/scene-engine':
         specifier: workspace:*
         version: link:../../packages/scene-engine
@@ -763,6 +778,10 @@ importers:
         version: 5.0.0(@opentelemetry/api@1.10.0)(@types/node@22.20.2)(jsdom@20.0.3(supports-color@10.2.2))(vite@8.3.0(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/jobs:
+    dependencies:
+      zod:
+        specifier: 4.6.1
+        version: 4.6.1
     devDependencies:
       tsup:
         specifier: 8.5.1
@@ -779,6 +798,31 @@ importers:
       tsup:
         specifier: 8.5.1
         version: 8.5.1(@swc/core@1.16.2)(jiti@2.7.0)(postcss@8.5.28)(supports-color@10.2.2)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.0
+        version: 5.0.0(@opentelemetry/api@1.10.0)(@types/node@22.20.2)(jsdom@20.0.3(supports-color@10.2.2))(vite@8.3.0(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.0))
+
+  packages/photo-model:
+    dependencies:
+      '@keyif/scene-engine':
+        specifier: workspace:*
+        version: link:../scene-engine
+      sharp:
+        specifier: 0.35.4
+        version: 0.35.4(@types/node@22.20.2)
+      zod:
+        specifier: 4.6.1
+        version: 4.6.1
+    devDependencies:
+      tsup:
+        specifier: 8.5.1
+        version: 8.5.1(@swc/core@1.16.2)(jiti@2.7.0)(postcss@8.5.28)(supports-color@10.2.2)(tsx@4.23.13)(typescript@5.9.3)(yaml@2.9.0)
+      tsx:
+        specifier: 4.23.13
+        version: 4.23.13
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -5656,6 +5700,21 @@ packages:
       expo: '*'
       react: '*'
       react-native: '*'
+
+  expo-image-loader@57.0.1:
+    resolution: {integrity: sha512-uhrZKLT/cTl2mXyR28kPpVkS5O+PK9N1QA/07IFM4f5T4g0lTW1JHT3NEWwEEsGFldPmVX4j7LwUVVZxE+woug==}
+    peerDependencies:
+      expo: '*'
+
+  expo-image-manipulator@57.0.22:
+    resolution: {integrity: sha512-GXvxbCIMCBk0JruD/lj+fvhSeAvqIoBvgLspx6fZAHOrwE0/mQWSmHb7gNHEEX6pQM10qdacgoio1V3hVYoFrw==}
+    peerDependencies:
+      expo: '*'
+
+  expo-image-picker@57.0.21:
+    resolution: {integrity: sha512-DRAqZyzbAgpBRFIzqsIeGvCVxzEWg0KmqN5nMC8nPca00BLPJ/8ubdMmPFMMuilP4JI5xZV9rKp5H1bjycUyCg==}
+    peerDependencies:
+      expo: '*'
 
   expo-image@57.0.5:
     resolution: {integrity: sha512-jOm5lofaIKXhQ7i0Hz3I5JuNULw/aghmpIPZXddwQcEtw8+wUhlozq3M7LbsOrcsBEapcG4jFs85DsfuFoz1tQ==}
@@ -15470,6 +15529,20 @@ snapshots:
       expo: 57.0.26(a4eae9684ca77b1f76e5bbecfeaedb94)
       react: 19.2.3
       react-native: 0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/jest-preset@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.2.3)(supports-color@10.2.2)
+
+  expo-image-loader@57.0.1(expo@57.0.26):
+    dependencies:
+      expo: 57.0.26(a4eae9684ca77b1f76e5bbecfeaedb94)
+
+  expo-image-manipulator@57.0.22(expo@57.0.26):
+    dependencies:
+      expo: 57.0.26(a4eae9684ca77b1f76e5bbecfeaedb94)
+      expo-image-loader: 57.0.1(expo@57.0.26)
+
+  expo-image-picker@57.0.21(expo@57.0.26):
+    dependencies:
+      expo: 57.0.26(a4eae9684ca77b1f76e5bbecfeaedb94)
+      expo-image-loader: 57.0.1(expo@57.0.26)
 
   expo-image@57.0.5(expo@57.0.26)(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(@react-native/jest-preset@0.86.3(@babel/core@7.29.7(supports-color@10.2.2))(react@19.2.3)(supports-color@10.2.2))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(@types/react@19.3.0)(react@19.2.3)(supports-color@10.2.2))(react@19.2.3):
     dependencies:

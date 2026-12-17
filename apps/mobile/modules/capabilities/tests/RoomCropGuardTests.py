@@ -148,7 +148,31 @@ class RoomCropGuardTests(unittest.TestCase):
         users = sorted(p.name for p in IOS.glob('*.swift') if 'sceneDepth' in p.read_text(encoding='utf-8') or 'smoothedSceneDepth' in p.read_text(encoding='utf-8'))
         # The DEBUG probe only reads availability booleans. Merge with P3/LV: LevelProbeMath.swift (the LV level probe, owner-approved
         # depth channel B) names sceneDepth too; it must stay DEBUG-only as a whole file.
-        self.assertEqual(users, ['LevelProbeMath.swift', 'RoomFrameProbe.swift', 'RoomFrameTap.swift'])
+        # OC-12 S4 (plan rule 39 d, owner-approved 2026-11-26): the test-stack product depth capture stores raw depth maps for the
+        # server fit. It is the one writer: its files go only through ProductDepthCaptureStore, which only the capture and the bridge use.
+        self.assertEqual(users, ['LevelProbeMath.swift', 'ProductDepthCapture.swift', 'RoomFrameProbe.swift', 'RoomFrameTap.swift'])
+        product = (IOS / 'ProductDepthCapture.swift').read_text(encoding='utf-8')
+        for token in ('FileManager', 'NSLog', 'print(', 'os_log', 'Logger'):
+            self.assertNotIn(token, product, token)
+        store_users = sorted(p.name for p in IOS.glob('*.swift') if 'ProductDepthCaptureStore' in p.read_text(encoding='utf-8'))
+        self.assertEqual(store_users, ['CapabilitiesModule.swift', 'ProductDepthCapture.swift', 'ProductDepthCaptureStore.swift'])
+        # OC-12 S4R-2: the guided capture's maths stays pure (host-tested, no camera, file or UI framework); Vision's
+        # foreground mask and the high-resolution still are used by the guided capture alone, one still at a time.
+        maths = (IOS / 'ProductCaptureMath.swift').read_text(encoding='utf-8')
+        for token in ('import ARKit', 'import UIKit', 'import Vision', 'FileManager', 'sceneDepth', 'print(', 'NSLog', 'Logger'):
+            self.assertNotIn(token, maths, token)
+        swift = {p.name: p.read_text(encoding='utf-8') for p in IOS.glob('*.swift')}
+        # OC-12 §19: the test build's diagnostics file holds whitelisted numbers and words only (no image, depth, owner or
+        # free text), and only the guided capture writes it.
+        diagnostics = swift['ProductDepthDiagnostics.swift']
+        for token in ('import ARKit', 'import UIKit', 'import Vision', 'CVPixelBuffer', 'sceneDepth', 'ownerKey', 'userId', 'print(', 'NSLog', 'os_log', 'Logger'):
+            self.assertNotIn(token, diagnostics, token)
+        self.assertEqual(sorted(n for n, t in swift.items() if 'ProductDepthDiagnostics(' in t or 'ProductDepthDiagnostics.standard' in t),
+                         ['ProductDepthCapture.swift', 'ProductDepthDiagnostics.swift'])
+        self.assertEqual(sorted(n for n, t in swift.items() if 'VNGenerateForegroundInstanceMaskRequest' in t), ['ProductDepthCapture.swift'])
+        self.assertEqual(sorted(n for n, t in swift.items() if 'captureHighResolutionFrame' in t), ['ProductDepthCapture.swift'])
+        self.assertEqual(product.count('session.captureHighResolutionFrame'), 1)
+        self.assertIn('guard !capturing else', product)
         level = (IOS / 'LevelProbeMath.swift').read_text(encoding='utf-8').strip()
         self.assertTrue(level.startswith('#if DEBUG') and level.endswith('#endif'), 'LevelProbeMath.swift must be wrapped in #if DEBUG')
         tap = (IOS / 'RoomFrameTap.swift').read_text(encoding='utf-8')

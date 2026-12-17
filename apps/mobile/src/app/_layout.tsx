@@ -18,6 +18,7 @@ import { isCustomer } from '../auth/roles';
 import { useHomeCaptureUploads } from '../capture/useHomeCaptureUploads';
 import { installDetectorModelSessionClear } from '../capture/detectorState';
 import { DetectorConsentSweep } from '../capture/DetectorConsentSweep';
+import { useEvidenceHousekeeping } from '../objectCapture/useEvidenceHousekeeping';
 import { AppLockGate } from '../auth/AppLockGate';
 
 void SplashScreen.preventAutoHideAsync();
@@ -30,6 +31,8 @@ export default function RootLayout() {
   const role = useSession((state) => state.principal?.role);
   const customer = isCustomer(role);
   useHomeCaptureUploads();
+  // OC-06: scan photos of another user, or older than their limits, go on sign-in and on every return to the foreground.
+  useEvidenceHousekeeping();
   useEffect(() => {
     void useSession.getState().bootstrap().catch(() => {});
     return onSessionExpired((reason) => toast.show(i18n.t(reason === 'suspended' ? 'roleShell.accountSuspended' : 'login.sessionExpired')));
@@ -76,6 +79,8 @@ export default function RootLayout() {
             <Stack.Screen name="(vendor)" />
             <Stack.Screen name="vendor-scan/index" options={{ gestureEnabled: false }} />
             <Stack.Screen name="vendor-scan/status" />
+            {/* OC-12 S4R-5: the test-stack guided capture (EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1 only). */}
+            <Stack.Screen name="vendor-scan/guided" options={{ gestureEnabled: false }} />
             <Stack.Screen name="vendor-panel" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
           </Stack.Protected>
           <Stack.Protected guard={role === 'ADMIN'}>

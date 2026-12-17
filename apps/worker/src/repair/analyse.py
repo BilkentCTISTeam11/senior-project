@@ -457,10 +457,477 @@ def facing_of(normal):
         return 'right' if normal.x > 0 else 'left'
     return 'top' if normal.y > 0 else 'bottom'
 
-def analyse_v2(src, declared):
-    """The v1 report plus: the alignment, the open back in the aligned frame, and large openings left alone."""
+# ---- Colour of source faces (moved from repair.py; repair.py is concatenated after this file and uses them) ------
+MAX_IMAGE_PIXELS = 4096 * 4096
+IMAGE_CACHE = {}
+
+def source_corners(bm, face):
+    """(material, [(glTF position, uv)]) of the source polygon behind a welded face, or None."""
+    obj_layer = bm.faces.layers.int.get('keyif_obj')
+    poly_layer = bm.faces.layers.int.get('keyif_poly')
+    if obj_layer is None or poly_layer is None:
+        return None
+    object_index = face[obj_layer]
+    polygon_index = face[poly_layer]
+    if object_index < 0 or object_index >= len(SOURCE_OBJECTS):
+        return None
+    obj = bpy.data.objects.get(SOURCE_OBJECTS[object_index])
+    if obj is None or obj.type != 'MESH' or polygon_index < 0 or polygon_index >= len(obj.data.polygons):
+        return None
+    mesh = obj.data
+    polygon = mesh.polygons[polygon_index]
+    uv_layer = mesh.uv_layers.active
+    corners = []
+    for loop_index in polygon.loop_indices:
+        position = gltf(obj.matrix_world @ mesh.vertices[mesh.loops[loop_index].vertex_index].co)
+        corners.append((position, uv_layer.data[loop_index].uv.copy() if uv_layer else None))
+    material = mesh.materials[polygon.material_index] if polygon.material_index < len(mesh.materials) else None
+    return material, corners
+
+def corner_uv(corners, position):
+    best = min(corners, key=lambda c: (c[0]-position).length)
+    if (best[0]-position).length <= 1e-4 and best[1] is not None:
+        return best[1]
+    return None
+
+def componentwise(a, b):
+    return Vector((a[0]*b[0], a[1]*b[1], a[2]*b[2]))
+
+def find_image(socket, depth=3):
+    """(image, colour multiplier) feeding a colour socket, or (None, None).
+
+    The glTF importer multiplies the texture by baseColorFactor with a Mix(MULTIPLY) node when the factor is not
+    white, so the unlinked colour input of such a node is the factor that must be applied to every texel."""
+    for link in socket.links:
+        node = link.from_node
+        if node.type == 'TEX_IMAGE' and node.image:
+            return node.image, Vector((1.0,1.0,1.0))
+        if depth <= 0:
+            continue
+        if node.type in {'MIX', 'MIX_RGB'} and getattr(node, 'blend_type', '') == 'MULTIPLY':
+            image = None
+            multiplier = Vector((1.0,1.0,1.0))
+            for candidate in node.inputs:
+                if candidate.type != 'RGBA' or not getattr(candidate, 'enabled', True):
+                    continue
+                if candidate.is_linked:
+                    found, inner = find_image(candidate, depth-1)
+                    if found:
+                        image = found
+                        multiplier = componentwise(multiplier, inner)
+                else:
+                    multiplier = componentwise(multiplier, candidate.default_value)
+            if image:
+                return image, multiplier
+        for candidate in node.inputs:
+            if candidate.is_linked:
+                image, multiplier = find_image(candidate, depth-1)
+                if image:
+                    return image, multiplier
+    return None, None
+
+def material_colour(material):
+    """(linear base colour factor, base colour image or None, texel multiplier); 50% grey when nothing is known."""
+    one = Vector((1.0,1.0,1.0))
+    if material is None:
+        return Vector((0.5,0.5,0.5)), None, one
+    factor = Vector(material.diffuse_color[:3])
+    image = None
+    multiplier = one
+    if material.use_nodes and material.node_tree:
+        shader = next((n for n in material.node_tree.nodes if n.type=='BSDF_PRINCIPLED'), None)
+        if shader:
+            socket = shader.inputs['Base Color']
+            factor = Vector(socket.default_value[:3])
+            image, found = find_image(socket)
+            if image:
+                multiplier = found
+    return factor, image, multiplier
+
+def image_pixels(image):
+    if image.name in IMAGE_CACHE:
+        return IMAGE_CACHE[image.name]
+    result = None
+    try:
+        import numpy
+        width, height = image.size
+        if width > 0 and height > 0 and width * height <= MAX_IMAGE_PIXELS:
+            data = numpy.empty(len(image.pixels), dtype=numpy.float32)
+            image.pixels.foreach_get(data)
+            channels = len(data) // (width * height)
+            if channels >= 3:
+                result = (width, height, channels, data)
+    except Exception:
+        result = None
+    IMAGE_CACHE[image.name] = result
+    return result
+
+def srgb_to_linear(value):
+    return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+def sample_texture(image, uv):
+    """Texel colour in LINEAR space (what Principled 'Base Color' and glTF baseColorFactor use).
+
+    Image.pixels returns the stored values without colour management: for an 8-bit sRGB image they are
+    sRGB-encoded, so they are decoded here. Float images hold linear values already."""
+    pixels = image_pixels(image)
+    if not pixels:
+        return None
+    width, height, channels, data = pixels
+    x = min(width-1, max(0, int((uv[0] % 1.0) * width)))
+    y = min(height-1, max(0, int((uv[1] % 1.0) * height)))
+    i = (y * width + x) * channels
+    rgb = [float(data[i]), float(data[i+1]), float(data[i+2])]
+    if not image.is_float and image.colorspace_settings.name == 'sRGB':
+        rgb = [srgb_to_linear(min(1.0, max(0.0, c))) for c in rgb]
+    return Vector(rgb)
+
+# ---- OC-11 floor removal: measuring a fused floor layer (docs/tasks/capture/OC-11-floor-removal.md) -------------
+# This only MEASURES. Whether the layer is a fused floor is decided in heuristic.ts (detectFusedFloor) from these numbers.
+# Heights in the evidence are above the model's lowest point.
+FLOOR_CELL = 0.005
+FLOOR_MAX_CELLS = 60000
+FLOOR_MAX_HITS = 64
+FLOOR_MAX_TOP = 0.05
+FLOOR_AIR = 0.03
+FLOOR_WINDOW_MM = 6
+FLOOR_BAND = 0.003
+FLOOR_CORE = 0.03
+FLOOR_SUPPORT_RISE = 0.01
+FLOOR_SUPPORT_REACH = 0.015
+FLOOR_STRAY_GROW = 0.04
+FLOOR_CUT_MARGIN = 0.001
+FLOOR_ABOVE_MARGIN = 0.01
+FLOOR_PROJECTION_CELL = 0.004
+FLOOR_PROFILE_STEP = 0.001
+FLOOR_PROFILE_LEVELS = 70
+FLOOR_FLAT_BAND = 0.03
+FLOOR_FLAT_COS = 0.9995
+FLOOR_PROJECTION_MAX_CELLS = 40000
+FLOOR_REST_ABOVE = 0.05
+FLOOR_COLOUR_SAMPLES = 2000
+# Off the cell centres, so that a ray does not run exactly along the edges of an axis-aligned grid mesh.
+FLOOR_JITTER = 1.37e-6
+
+def quantile(values, share):
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    position = share * (len(ordered) - 1)
+    low = int(math.floor(position))
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+def column_intervals(tree, x, z, start):
+    """Solid intervals [(bottom, top, top face index, bottom face normal y)] along a vertical ray from below the model,
+    from the hit normals: a hit on a face that looks down enters the solid, one that looks up leaves it."""
+    intervals = []
+    depth = 0
+    bottom = None
+    below = None
+    origin = Vector((x, start, z))
+    up = Vector((0.0, 1.0, 0.0))
+    for _hit in range(FLOOR_MAX_HITS):
+        location, normal, index, _distance = tree.ray_cast(origin, up)
+        if location is None:
+            break
+        if normal.y < 0:
+            if depth == 0:
+                bottom = location.y
+                below = normal.y
+            depth += 1
+        else:
+            depth -= 1
+            if depth == 0 and bottom is not None:
+                intervals.append((bottom, location.y, index, below))
+                bottom = None
+            depth = max(depth, 0)
+        origin = Vector((x, location.y + 1e-6, z))
+    return intervals
+
+def projection_profile(tree, lo, hi):
+    """Areas of the model above each level lowest + k mm (k = 0 .. FLOOR_PROFILE_LEVELS - 1) seen from the top, the
+    front (along z) and the side (along x), counted on a grid; rows 1 mm apart in that band, coarser above it. Areas
+    above a height over the lowest point are translation-invariant, so a recentred and regrounded child compares with its
+    root at the matching level."""
+    def cell_for(a, b):
+        return max(FLOOR_PROJECTION_CELL, math.sqrt(max(a * b, 1e-9) / FLOOR_PROJECTION_MAX_CELLS))
+    width, depth, top, lowest = hi[0]-lo[0], hi[2]-lo[2], hi[1], lo[1]
+    levels = FLOOR_PROFILE_LEVELS
+    band = levels * FLOOR_PROFILE_STEP
+    profile = dict(step=FLOOR_PROFILE_STEP, top=[0.0] * levels, front=[0.0] * levels, side=[0.0] * levels)
+    cell = cell_for(width, depth)
+    nx, nz = max(1, int(math.ceil(width / cell))), max(1, int(math.ceil(depth / cell)))
+    heights = []
+    down = Vector((0.0, -1.0, 0.0))
+    for i in range(nx):
+        for k in range(nz):
+            hit = tree.ray_cast(Vector((lo[0] + (i+0.5)*cell + FLOOR_JITTER, top + 0.01, lo[2] + (k+0.5)*cell + FLOOR_JITTER)), down)
+            if hit[0] is not None:
+                heights.append(hit[0].y - lowest)
+    heights.sort()
+    import bisect
+    profile['top'] = [(len(heights) - bisect.bisect_right(heights, k * FLOOR_PROFILE_STEP)) * cell * cell for k in range(levels)]
+    for name, across, low, high, axis in (('front', width, lo[0], hi[2], 2), ('side', depth, lo[2], hi[0], 0)):
+        cell = cell_for(across, max(top - lowest, 1e-3))
+        na = max(1, int(math.ceil(across / cell)))
+        direction = Vector((0.0, 0.0, -1.0)) if axis == 2 else Vector((-1.0, 0.0, 0.0))
+        def row(y, size):
+            count = 0
+            for i in range(na):
+                a = low + (i+0.5)*cell + FLOOR_JITTER
+                origin = Vector((a, y, high + 0.01)) if axis == 2 else Vector((high + 0.01, y, a))
+                if tree.ray_cast(origin, direction)[0] is not None:
+                    count += 1
+            return count * cell * size
+        # Above the band, rows from the top down, so that a root and its child (same top, different lowest) are sampled
+        # alike where they are alike; the row that meets the band is as tall as what is left.
+        above_band = 0.0
+        upper = top
+        while upper > lowest + band + 1e-9:
+            lower = max(lowest + band, upper - cell)
+            above_band += row((upper + lower) / 2 + FLOOR_JITTER, upper - lower)
+            upper = lower
+        fine = [row(lowest + (r+0.5)*FLOOR_PROFILE_STEP + FLOOR_JITTER, FLOOR_PROFILE_STEP) for r in range(levels)]
+        running = above_band
+        for k in range(levels - 1, -1, -1):
+            running += fine[k]
+            profile[name][k] = running
+    return profile
+
+def face_colour(bm, index):
+    """Linear texel colour at the UV centre of a welded face, or None when no texture can be read there."""
+    bm.faces.ensure_lookup_table()
+    if index is None or index < 0 or index >= len(bm.faces):
+        return None
+    info = source_corners(bm, bm.faces[index])
+    if not info:
+        return None
+    material, corners = info
+    uvs = [uv for _position, uv in corners if uv is not None]
+    _factor, image, multiplier = material_colour(material)
+    if not image or not uvs:
+        return None
+    texel = sample_texture(image, sum(uvs, Vector((0.0, 0.0))) / len(uvs))
+    return componentwise(texel, multiplier) if texel is not None else None
+
+def mean_colour(bm, indices):
+    sampled = [c for c in (face_colour(bm, i) for i in indices[::max(1, math.ceil(len(indices) / FLOOR_COLOUR_SAMPLES))]) if c is not None]
+    return sum(sampled, Vector((0.0, 0.0, 0.0))) / len(sampled) if sampled else None
+
+def fused_floor(bm, report):
+    """Evidence of a thin, flat layer at the bottom of a model with air above it (OC-11 floor removal). The model is closed,
+    or (2026-11-26, the owner's partial scan: the capture box cut the floor at its edge, leaving a slit 1 cm up) its only
+    open edges lie in the floor band, at most FLOOR_MAX_TOP above the lowest point: a vertical ray's entries and exits stay
+    paired there, and the cut, above them, removes them (`detectFusedFloor` asks for them below the cut; `floor_caps`
+    refuses any loop off the cut plane)."""
+    bounds = report['bounds']
+    lo, hi = bounds['min'], bounds['max']
+    lowest = lo[1]
+    evidence = dict(measured=False, reason=None, cell=FLOOR_CELL, lowest=lowest,
+                    footprintArea=bounds['width'] * bounds['depth'], layer=None, above=None, profile=None, flatBottom=None,
+                    openEdges=report['boundaryEdgeCount'], openTop=None)
+    if report['nonManifoldEdgeCount'] or report['safetyLimitsHit'] or not bm.faces:
+        evidence['reason'] = 'FLOOR_OPEN_MESH'
+        return evidence
+    if report['boundaryEdgeCount']:
+        heights = [v.co.y for e in bm.edges if len(e.link_faces) == 1 for v in e.verts]
+        evidence['openTop'] = (max(heights) - lowest) if heights else None
+        if not heights or evidence['openTop'] > FLOOR_MAX_TOP:
+            evidence['reason'] = 'FLOOR_OPEN_MESH'
+            return evidence
+    bm.faces.ensure_lookup_table()
+    tree = BVHTree.FromBMesh(bm, epsilon=0.0)
+    evidence['profile'] = projection_profile(tree, lo, hi)
+    cell = max(FLOOR_CELL, math.sqrt(max(bounds['width'] * bounds['depth'], 1e-9) / FLOOR_MAX_CELLS))
+    evidence['cell'] = cell
+    nx = max(1, int(math.ceil(bounds['width'] / cell)))
+    nz = max(1, int(math.ceil(bounds['depth'] / cell)))
+    columns = {}
+    for i in range(nx):
+        for k in range(nz):
+            intervals = column_intervals(tree, lo[0] + (i+0.5)*cell + FLOOR_JITTER, lo[2] + (k+0.5)*cell + FLOOR_JITTER, lowest - 0.01)
+            if intervals:
+                columns[(i, k)] = [(b - lowest, t - lowest, f, below) for b, t, f, below in intervals]
+    evidence['measured'] = True
+    # Flat bottom: cells near the lowest point whose underside is a level face (a flat cap left by a cut, a made base),
+    # and the width of the widest such strip (twice its deepest cell's chessboard distance from a cell that is not flat).
+    flat = {key for key, intervals in columns.items() if intervals[0][0] <= FLOOR_FLAT_BAND and intervals[0][3] <= -FLOOR_FLAT_COS}
+    steps = 0
+    if flat:
+        rim = [c for c in flat if any((c[0]+di, c[1]+dk) not in flat for di in (-1, 0, 1) for dk in (-1, 0, 1))]
+        found = {c: 1 for c in rim}
+        frontier = list(rim)
+        while frontier:
+            following = []
+            for i, k in frontier:
+                for di in (-1, 0, 1):
+                    for dk in (-1, 0, 1):
+                        c = (i+di, k+dk)
+                        if c in flat and c not in found:
+                            found[c] = found[(i, k)] + 1
+                            following.append(c)
+            frontier = following
+        steps = max(found.values())
+    evidence['flatBottom'] = dict(area=len(flat) * cell * cell, width=(2 * steps - 1) * cell if steps else 0.0)
+    candidates = {}
+    for key, intervals in columns.items():
+        bottom, top, _face, _below = intervals[0]
+        if top <= FLOOR_MAX_TOP and (len(intervals) == 1 or intervals[1][0] - top >= FLOOR_AIR):
+            candidates[key] = top
+    if not candidates:
+        evidence['reason'] = 'FLOOR_NO_LAYER'
+        return evidence
+    bins = {}
+    for top in candidates.values():
+        bins[int(top * 1000)] = bins.get(int(top * 1000), 0) + 1
+    best = max(sorted(bins), key=lambda b: (sum(bins.get(b + d, 0) for d in range(FLOOR_WINDOW_MM)), -b))
+    window = [top for top in candidates.values() if best <= int(top * 1000) < best + FLOOR_WINDOW_MM]
+    centre = quantile(window, 0.5)
+    layer_cells = {key for key, top in candidates.items() if abs(top - centre) <= FLOOR_BAND}
+    # The largest 4-connected group; among equal ones the first in grid order.
+    region = set()
+    seen = set()
+    for start in sorted(layer_cells):
+        if start in seen:
+            continue
+        group = {start}
+        seen.add(start)
+        stack = [start]
+        while stack:
+            i, k = stack.pop()
+            for n in ((i+1, k), (i-1, k), (i, k+1), (i, k-1)):
+                if n in layer_cells and n not in seen:
+                    seen.add(n); group.add(n); stack.append(n)
+        if len(group) > len(region):
+            region = group
+    def distances(sources, passable):
+        """Chessboard steps from `sources` over the cells for which passable(cell) is true."""
+        found = {c: 0 for c in sources}
+        frontier = list(sources)
+        while frontier:
+            following = []
+            for i, k in frontier:
+                for di in (-1, 0, 1):
+                    for dk in (-1, 0, 1):
+                        n = (i+di, k+dk)
+                        if n not in found and -1 <= n[0] <= nx and -1 <= n[1] <= nz and passable(n):
+                            found[n] = found[(i, k)] + 1
+                            following.append(n)
+            frontier = following
+        return found
+    # Erosion: the region's cells further than FLOOR_CORE from any cell outside it.
+    outside = [(i, k) for i in range(-1, nx+1) for k in range(-1, nz+1) if (i, k) not in region]
+    inward = distances(outside, lambda c: c in region)
+    core_steps = int(math.ceil(FLOOR_CORE / cell))
+    core = sum(1 for c in region if inward.get(c, 0) > core_steps)
+    tops = [columns[c][0][1] for c in region]
+    bottoms = [columns[c][0][0] for c in region]
+    # Least-squares plane top = a x + b z + c through the layer's top points: its tilt.
+    sx = sz = sy = sxx = szz = sxz = sxy = szy = 0.0
+    for (i, k) in region:
+        x, z, y = (i+0.5)*cell, (k+0.5)*cell, columns[(i, k)][0][1]
+        sx += x; sz += z; sy += y; sxx += x*x; szz += z*z; sxz += x*z; sxy += x*y; szy += z*y
+    matrix = Matrix(((sxx, sxz, sx), (sxz, szz, sz), (sx, sz, float(len(region)))))
+    tilt = None
+    try:
+        a, b, _c = matrix.inverted() @ Vector((sxy, szy, sy))
+        tilt = math.degrees(math.atan(math.hypot(a, b)))
+    except ValueError:
+        tilt = None
+    top = quantile(tops, 0.5)
+    # Supports: cells near the layer (within FLOOR_SUPPORT_REACH; between the layer and a tube the reconstruction often
+    # rounds the joint) whose first interval starts in the layer's height and rises clearly above it.
+    supports = set()
+    around = set(region)
+    frontier = list(region)
+    for _step in range(int(math.ceil(FLOOR_SUPPORT_REACH / cell))):
+        following = []
+        for i, k in frontier:
+            for c in ((i+1, k), (i-1, k), (i, k+1), (i, k-1)):
+                if c not in around:
+                    around.add(c)
+                    following.append(c)
+        frontier = following
+    for c in around - region:
+        if c in columns:
+            bottom, rise, _face, _below = columns[c][0]
+            if bottom <= top + FLOOR_SUPPORT_RISE and rise > top + FLOOR_SUPPORT_RISE:
+                supports.add(c)
+    # Where the supports' own undersides are seen beside the layer: the height their rounded closure should reach again;
+    # and their height there (bottom to top: a lying tube's diameter).
+    support_bottoms = [columns[c][0][0] for c in supports]
+    support_heights = [columns[c][0][1] - columns[c][0][0] for c in supports]
+    cut = quantile(tops, 0.95) + FLOOR_CUT_MARGIN
+    # Cells reaching below the cut are the layer and what stands in it (the supports, and where a support runs on, such as
+    # a sled's runner curving up into its front tube). A group of such cells that does not reach the layer grown by
+    # FLOOR_STRAY_GROW is another contact with the floor that the cut would trim: a stray.
+    low = {key for key, intervals in columns.items() if intervals[0][0] < cut}
+    grow = int(math.ceil(FLOOR_STRAY_GROW / cell))
+    near = set(region)
+    frontier = list(region)
+    for _step in range(grow):
+        following = []
+        for i, k in frontier:
+            for di in (-1, 0, 1):
+                for dk in (-1, 0, 1):
+                    c = (i+di, k+dk)
+                    if c not in near:
+                        near.add(c)
+                        following.append(c)
+        frontier = following
+    reached = {c for c in low if c in near}
+    frontier = list(reached)
+    while frontier:
+        following = []
+        for i, k in frontier:
+            for di in (-1, 0, 1):
+                for dk in (-1, 0, 1):
+                    c = (i+di, k+dk)
+                    if c in low and c not in reached:
+                        reached.add(c)
+                        following.append(c)
+        frontier = following
+    stray = len(low - reached)
+    layer_colour = mean_colour(bm, sorted(columns[c][0][2] for c in region))
+    above_level = lowest + cut + FLOOR_REST_ABOVE
+    rest_faces = sorted({intervals[-1][2] for intervals in columns.values() if intervals[-1][1] + lowest > above_level})
+    rest_colour = mean_colour(bm, rest_faces)
+    colour = None
+    if layer_colour is not None and rest_colour is not None:
+        colour = dict(layer=list(layer_colour), rest=list(rest_colour), contrast=(layer_colour - rest_colour).length)
+    evidence['layer'] = dict(
+        top=top, cut=cut, cells=len(region), area=len(region) * cell * cell, coreArea=core * cell * cell,
+        topSpread=quantile(tops, 0.9) - quantile(tops, 0.1), tilt=tilt,
+        underside=dict(p10=quantile(bottoms, 0.1), p50=quantile(bottoms, 0.5), p90=quantile(bottoms, 0.9)),
+        thickness=quantile([t - b for t, b in zip(tops, bottoms)], 0.5),
+        supportCells=len(supports), supportArea=len(supports) * cell * cell, strayLowCells=stray, colour=colour,
+        supportBottom=dict(p10=quantile(support_bottoms, 0.1), p50=quantile(support_bottoms, 0.5)) if support_bottoms else None,
+        supportHeight=quantile(support_heights, 0.5) if support_heights else None,
+        # The plan area of what the cut passes through outside the layer: what a flat closure would cover.
+        cutSection=sum(1 for key, intervals in columns.items() if key not in region and intervals[0][0] < cut < intervals[0][1]) * cell * cell)
+    # What the child must keep: the profile's areas at the level cut + 1 cm, and the extents there.
+    level = min(FLOOR_PROFILE_LEVELS - 1, int(round((cut + FLOOR_ABOVE_MARGIN) / FLOOR_PROFILE_STEP)))
+    above_points = [v.co for v in bm.verts if v.co.y > lowest + cut + FLOOR_ABOVE_MARGIN]
+    evidence['above'] = dict(level=level * FLOOR_PROFILE_STEP, top=evidence['profile']['top'][level],
+        front=evidence['profile']['front'][level], side=evidence['profile']['side'][level],
+        width=(max(p.x for p in above_points) - min(p.x for p in above_points)) if above_points else 0.0,
+        depth=(max(p.z for p in above_points) - min(p.z for p in above_points)) if above_points else 0.0)
+    return evidence
+
+def analyse_v2(src, declared, options=None):
+    """The v1 report plus: the alignment, the open back in the aligned frame, and large openings left alone. With the
+    option `floor` (OC-11, behind SCAN_REPAIR_FLOOR_REMOVAL), also the evidence of a fused floor layer; without it the
+    report has no such key."""
     report = analyse(src)
     report.update(schemaVersion=2, selector='heuristic-v2', declared=declared, alignment=None, openBack=None, unsupported=[])
+    if options and options.get('floor'):
+        # Measured in the file's own frame (no turn), before anything below can return early.
+        bm, _mesh_count, _triangles = analysis_geometry()
+        try:
+            report['fusedFloor'] = fused_floor(bm, report)
+        finally:
+            bm.free()
     if report['safetyLimitsHit']:
         return report
     bm, _mesh_count, _triangles = analysis_geometry()
@@ -502,5 +969,12 @@ if __name__ == '__main__' and len(sys.argv[sys.argv.index('--')+1:]) == 4 and sy
     _mode, src, dst, encoded_declared = sys.argv[sys.argv.index('--')+1:]
     load(src)
     encoded = json.dumps(analyse_v2(src, json.loads(encoded_declared)),allow_nan=False)
+    with open(dst,'w') as f:
+        f.write(encoded)
+# OC-11: the same with an options argument (JSON of fixed keys, never Python source): {"floor": true}.
+if __name__ == '__main__' and len(sys.argv[sys.argv.index('--')+1:]) == 5 and sys.argv[sys.argv.index('--')+1] == 'analyse-v2':
+    _mode, src, dst, encoded_declared, encoded_options = sys.argv[sys.argv.index('--')+1:]
+    load(src)
+    encoded = json.dumps(analyse_v2(src, json.loads(encoded_declared), json.loads(encoded_options)),allow_nan=False)
     with open(dst,'w') as f:
         f.write(encoded)

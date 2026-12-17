@@ -65,6 +65,9 @@ const webSamples: unknown[] = [...buildingOpenSamples, deselect, cleared, JSON.s
   { type: 'nav', path: '/rooms' }, { type: 'nav', path: `/${'a'.repeat(2047)}` }, { type: 'nav', path: `/${'a'.repeat(2048)}` }, { type: 'nav', path: '/x', state: { pad: 'x'.repeat(33 * 1024) } }, JSON.stringify({ type: 'nav', path: '/x', state: { pad: 'x'.repeat(33 * 1024) } }), 'x'.repeat(33 * 1024),
   { type: 'error', message: 'e'.repeat(2000) }, { type: 'error', message: 'e'.repeat(2001) }, { type: 'auth/refresh', requestId: 'r'.repeat(128) }, { type: 'auth/refresh', requestId: 'r'.repeat(129) },
   { type: 'ready', pad: 'x'.repeat(33 * 1024) }, { type: 'ready' },
+  // Vendor panel → app: start the 3D scan for this product
+  { type: 'scan', productId: '0f8c3a52-1b2d-4c3e-9f00-a1b2c3d4e5f6' }, JSON.stringify({ type: 'scan', productId: '0F8C3A52-1B2D-4C3E-9F00-A1B2C3D4E5F6' }),
+  { type: 'scan', productId: 'new' }, { type: 'scan', productId: '' }, { type: 'scan' }, { type: 'scan', productId: '0f8c3a52-1b2d-4c3e-9f00-a1b2c3d4e5f6', extra: 1 },
   // M4: auth/stepUp is page -> host only
   ...stepUpSamples];
 

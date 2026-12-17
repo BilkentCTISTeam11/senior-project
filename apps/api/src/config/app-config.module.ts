@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { resolve } from 'node:path';
 import { AppConfigService } from './app-config.service';
+import { dotenvDisabled, envFilePaths } from './env-file';
 import { validateEnv } from './env.schema';
 
 @Global()
@@ -10,8 +10,9 @@ import { validateEnv } from './env.schema';
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
-      // Repo-root .env is shared by api and worker; app-local .env overrides it.
-      envFilePath: [resolve(process.cwd(), '.env'), resolve(process.cwd(), '../../.env')],
+      // Repo-root .env is shared by api and worker; app-local .env overrides it. KEYIF_NO_DOTENV=1 reads none (env-file.ts).
+      envFilePath: envFilePaths(),
+      ignoreEnvFile: dotenvDisabled(),
       validate: validateEnv,
     }),
   ],

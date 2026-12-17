@@ -36,12 +36,19 @@ vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRo
 vi.mock('../../admin/components/AdminPage', () => ({
   AdminPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: Record<string, unknown>) => (o?.value ? `${key}:${o.value}` : key) }) }));
+// `i18n` is what the capture components read (OC-09 D7); with a `t` that echoes keys they find no text and render no label.
+vi.mock('react-i18next', () => {
+  const t = (key: string, o?: Record<string, unknown>) => (o?.value ? `${key}:${o.value}` : key);
+  return { useTranslation: () => ({ t, i18n: { language: 'tr', exists: () => true, t } }) };
+});
+// The photo and pre-check cards load their own data (their tests: model/EvidencePhotosCard.test.tsx, model/PrecheckHistoryCard.test.tsx).
+vi.mock('./model/EvidencePhotosCard', () => ({ EvidencePhotosCard: () => <div data-testid="evidence-card" /> }));
+vi.mock('./model/PrecheckHistoryCard', () => ({ PrecheckHistoryCard: () => <div data-testid="precheck-card" /> }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const asset = (extra: Record<string, unknown> = {}) => ({
   id: 'a1', version: 2, tier: 'TIER3_VENDOR_SCAN', status: 'VALIDATED', fileSize: 1, triangleCount: 1, createdAt: '2026-10-27T10:00:00.000Z',
-  updatedAt: '2026-10-27T10:00:00.000Z', glbUrl: null, boundsWidth: 0.6, boundsDepth: 0.5, boundsHeight: 0.3, rejectionReason: null,
+  updatedAt: '2026-10-27T10:00:00.000Z', previewUrl: null, boundsWidth: 0.6, boundsDepth: 0.5, boundsHeight: 0.3, rejectionReason: null,
   recessDepth: null, recessShape: null, versions: [], modelRequest: null, comparison: null,
   product: { id: 'p', name: 'Evye', slug: 'evye', width: 0.6, depth: 0.5, height: 0.3, anchorType: 'SURFACE', fixtureType: 'NONE', vendor: { id: 'v', companyName: 'V' } },
   ...extra,

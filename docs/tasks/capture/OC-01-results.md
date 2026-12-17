@@ -184,8 +184,88 @@ The owner's direction after seeing it: build in layers with a check after each (
 part, then materials, then a comparison against the photos), and choose materials and textures as deliberately as in
 the catalogue-photo runs. That is the next step of the spike before it becomes OC-08 and OC-10.
 
+### The instrument (OC-01c step A, run `rescore-a1`, 2026-11-13)
+
+The four stored wardrobe drafts were built again with today's builder and scored by the new referee, three calls
+each, on six composed looks (photo crop beside the render close-up of the same part) and one sheet of renders.
+
+| Draft | Detail | Layout | Materials | Score | Old referee |
+| --- | --- | --- | --- | --- | --- |
+| owner-1a (plain fronts) | 38 (38-42) | 84 (80-85) | 80 (80-82) | 72 (70-72) | 84 |
+| owner-1b (plain fronts) | 42 (42-45) | 85 (80-86) | 82 (80-84) | 71 (70-72) | 78 |
+| owner-3a (front detail) | 78 (76-80) | 88 (86-88) | 80 (80-82) | 84 (82-84) | 80 |
+| owner-3b (front detail) | 78 (74-80) | 89 (87-89) | 83 (82-84) | 85 (82-85) | 87 |
+
+Median, and the range of the three calls. The `detail` sub-score separates the two pairs by about 36 points with a
+range of at most 6 inside a model, which is the check step A asked for; the old referee had the plain `owner-1a`
+above the detailed `owner-3a`. `materials` does not move, as it should not: the materials are the same. Cost 0.56
+USD for twelve calls (ledger 8.29 of 30).
+
+Found while the looks were written: the declared width does not fit the photos. The wardrobe is about 1.2 times as
+wide as it is high in the frontal photo and in the catalogue cut-out, and 2064 x 2160 mm is 0.96. With a height of
+2160 the width would be about 2600 mm. The size came from the retailer's page; the owner is asked for the real
+width. Until then every model of this product is too narrow, alike in all runs, and `layout` carries that. A
+pre-check that compares the declared proportions with a frontal photo belongs in OC-08.
+
+### The experiment (OC-01c step B, run `experiment-b1`, 2026-11-14)
+
+The two detailed wardrobe drafts (`owner-3a`, `owner-3b`, round 0) through four arms, each scored three times by the
+referee v2 on six looks and a sheet of renders. Median and range.
+
+| Draft | Arm | What happened | Score | Layout | Detail | Materials | Diff (structure/detail/materials/other) | Call USD |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 3a | stored | built again, no call | 84 (82-84) | 88 | 80 (78-80) | 80 (75-80) | - | - |
+| 3a | review | Opus, given the looks: accept, no revision | = stored | | | | - | 0.21 |
+| 3a | detail | Opus, detail-only task | 83 (82-85) | 88 (86-88) | 76 (76-80) | 80 | 0/17/0/0 | 0.10 |
+| 3a | cheap | Sonnet, a fresh blueprint | 84 (82-85) | 88 | 78 (72-80) | 80 (80-82) | 8/0/6/2 | 0.09 |
+| 3b | stored | built again, no call | 84 (83-84) | 88 (86-88) | 78 (78-80) | 82 (80-84) | - | - |
+| 3b | review | Opus, given the looks: accept, no revision | = stored | | | | - | 0.21 |
+| 3b | detail | Opus, detail-only task | 83 (80-84) | 88 (86-89) | 78 (72-80) | 76 (76-80) | 0/13/0/0 | 0.10 |
+| 3b | cheap | Sonnet, a fresh blueprint | 80 (78-80) | 86 (86-88) | 68 (63-70) | 78 (74-78) | 5/4/7/2 | 0.09 |
+
+The instrument held: the `stored` arm of 3b gives detail 78 (78-80) as in the rescore (78, 74-80).
+
+What it says:
+
+- **Looking closely did not change the review.** Given the photo close-ups beside the render close-ups, the
+  unrestricted review accepted both drafts with three minor points each (grip proportions, frame a little heavy,
+  plinth 15 mm high, lacquer a little glossier than modelled). It wrote no revision, so it also changed nothing outside
+  its layer.
+- **The detail-only step kept to its layer exactly** (no structure or material field changed in either draft) and made
+  sensible small corrections (a smaller grip, a thinner frame, handle length), but the referee cannot tell them apart:
+  detail 76 and 78 against 80 and 78, inside the range of three calls. Looked at, the grip is a little closer to the
+  photo; the remaining difference (a rounded square grip between two inset panels) is below what the vocabulary can
+  say or the photos show sharply.
+- **So the limit is the evidence and the vocabulary, not the flow** (the third outcome of OC-01c section B). The layer
+  merge is not built. Looks and close-up renders stay as instruments; the next test of rule 10 is real close-up photos
+  sent as files.
+- **A cheaper model:** Sonnet's own first blueprint matched Opus on one draft (detail 78 against 80) and fell behind on
+  the other (68), at 0.09 USD against 0.22 to 0.57 for Opus's first blueprints. Two samples of one product are not
+  enough to route by complexity; the owner's new shots are the test set for that.
+- **A builder fault found:** the detail arm of 3b set an 8 mm frame, and the edge handles, now rooted inside the front
+  (OC-01b review fix), then share a side plane with the frame bar: four `COPLANAR_OVERLAP` issues. To fix in the
+  builder (keep the profile clear of the frame bar's inner face).
+
+Cost of the run 1.70 USD; ledger 9.99 of 30.
+
 ## Next
 
 1. The owner's showroom and home shots, same procedure, Opus as builder, two samples per product for the noise.
 2. Surface: swatch material and the front photo on those shots.
 3. Then OC-03 (editor environment map) and the OC-02 spec, as planned.
+
+## Corta chair, hybrid route: accepted by the owner at v9 (2026-11-14)
+
+The owner rated the raw phone scan 2 of 5. The hybrid route (scan as a measurement, model built from his photos, a
+frame layer from scan landmarks, code checks) reached a model he accepted after nine versions.
+
+- v1–v3: bowl, cords, cushion, textures (builder gained rings, cords, sag, hub, dome, restsOn).
+- v4–v9: the frame layer. Each round was one owner sentence, often with a crop: three legs; every bar end connected;
+  three bars on the hub ring; legs join the side arms; Y junction at the back; L bend at the top; equal arm pieces;
+  straight front legs. Each became a check or a constraint in code (`checkConnections`, stated counts, `equalLegs`,
+  `straight`, the arm fitted to the leg's line), not only a prompt line.
+- Two faults were our code's, not the model's: a mirrored texture tile drew an X on plain linen (now always wrapped),
+  and a rigid cushion floated over a lopsided bowl (now laid onto the cords). Rule 19 came from these.
+- The referee did not follow the owner: v5/v6 scored 80, the accepted line v7 scored 72 (rule 21).
+- Cost: the six frame rounds (v4–v9) came to 4.67 USD including referee calls, 0.28–1.32 USD each; the ledger stands at 21.03 of 30. The cost of v1–v3 was not separated out.
+- What the product needs from this (OC-10a): the same loop for a vendor — compare, mark, one sentence, one round.

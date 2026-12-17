@@ -33,7 +33,12 @@ export interface GenerateParametricJob {
 }
 
 /** Repair algorithms a stored child can carry. A child keeps the version it was made with (OC-07). */
-export const REPAIR_ALGORITHM_VERSIONS = ['heuristic-v1', 'heuristic-v2'] as const;
+/**
+ * OC-11 slice 2a: `refine-v1` is the AI refinement layer's child (one per root scan, made at the checkpoint in place of the v2
+ * child when the worker's `SCAN_REFINE_ENABLED` is on). Its `repair-asset` job is the layer's PREPARE step; the rest of the
+ * run is the refine jobs of `@keyif/jobs/photo-model` (`refine-jobs.ts`).
+ */
+export const REPAIR_ALGORITHM_VERSIONS = ['heuristic-v1', 'heuristic-v2', 'refine-v1'] as const;
 export type RepairAlgorithmVersion = typeof REPAIR_ALGORITHM_VERSIONS[number];
 
 /** Immutable child identity; source bytes and strategy are re-read from persisted rows. */
@@ -97,6 +102,10 @@ export const ROOM_CAPTURE_JOB_OPTIONS = {
   removeOnComplete: { age: 24 * 3600, count: 500 },
   removeOnFail: { age: 7 * 24 * 3600 },
 };
+
+// OC-10a part 3c: the photo-model run's two worker jobs and the key scheme of its files are the entry
+// `@keyif/jobs/photo-model` (src/photo-model.ts). They are not re-exported here: this file is bundled alone into the
+// offline catalogue inspector (apps/worker/scripts/build-catalog-inspector.mjs), which admits no other file and no zod.
 
 // ───────────────────────── M9-4 scan-to-editor matcher (docs/tasks/mobile/M9-4-scan-to-editor-matcher-worker.md) ─────────────────────────
 

@@ -6,8 +6,17 @@ import { VendorOverview } from '../vendor/VendorOverview';
 import i18n from '../i18n';
 import { Platform } from 'react-native';
 import { getObjectCaptureSupport } from '../objectCapture/objectCapture';
+// OC-19: the scan is behind its build flag (off by default); these tests run the test stack's build with it on.
+process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
 
 jest.mock('../objectCapture/objectCapture', () => ({ getObjectCaptureSupport: jest.fn() }));
+// OC-19: the guided capture's own gate has its tests (objectCaptureVendorBuild); here only whether its entry shows.
+let mockGuidedShown = false;
+jest.mock('../objectCapture/depthCapture', () => ({
+  ...jest.requireActual('../objectCapture/depthCapture'),
+  guidedEntryShown: (status: string | undefined) => mockGuidedShown && status === 'APPROVED',
+  guidedCaptureBuild: () => (mockGuidedShown ? 'vendor' : null),
+}));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
 const mockRefetch = jest.fn();
 const mockUnreadRefetch = jest.fn();
@@ -133,6 +142,25 @@ it.each(['OWNER', 'MEMBER'] as const)('shows the scan card for an approved iOS %
     expect(screen.getByText('Web tools')).toBeTruthy();
     await screen.unmount();
   } finally { Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS }); }
+});
+it('OC-19: hides the scan card on a supported iPhone while the scan build flag is off; the guided capture entry stays', async () => {
+  const originalOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+  delete process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN;
+  try {
+    jest.mocked(getObjectCaptureSupport).mockReturnValue('supported');
+    mockGuidedShown = true;
+    const screen = await render(wrap());
+    expect(screen.getByText('Test Store')).toBeTruthy();
+    expect(screen.queryByTestId('scan-product-entry')).toBeNull();
+    // The launch build: the guided photo capture's entry stays.
+    expect(screen.getByTestId('guided-capture-entry')).toBeTruthy();
+    await screen.unmount();
+  } finally {
+    mockGuidedShown = false;
+    process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+  }
 });
 it.each(['web', 'android'] as const)('hides the card on %s even with a supported native mock', async (os) => {
   const originalOS = Platform.OS;

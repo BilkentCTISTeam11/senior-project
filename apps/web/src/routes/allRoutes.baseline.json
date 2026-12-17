@@ -63,6 +63,7 @@
   "  products/new",
   "  products/:id",
   "  products/:id/model",
+  "  products/:id/photo-model",
   "  3d-support",
   "  stock",
   "  stock/import",

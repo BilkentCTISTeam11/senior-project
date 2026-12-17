@@ -21,10 +21,13 @@ vi.mock('../../vendor/products.api', () => ({
   useVendorAssets: () => ({ data: { budget: { maxTriangles: 50000, maxFileBytes: 5e6, maxTexturePx: 2048 }, assets: mocks.assets }, isPending: false, isError: false }),
   useUploadAsset: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useMakeAssetCurrent: () => ({ mutate: vi.fn(), isPending: false, isError: mocks.makeCurrentError !== null, error: mocks.makeCurrentError }),
+  useRecheckAssetSize: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
 }));
 vi.mock('../../vendor/model.api', () => ({
   useSetAssetRecess: () => ({ mutate: mocks.save, isPending: mocks.pending, isError: mocks.saveError !== null, error: mocks.saveError, isSuccess: false }),
 }));
+// OC-10a part 11: the link asks the API whether the photo model is open; it has its own tests.
+vi.mock('./photoModel/PhotoModelLink', () => ({ PhotoModelLink: () => null }));
 vi.mock('../../api/client', () => ({ isApiError: (e: unknown) => e instanceof Error && 'code' in e }));
 const apiError = (code: string, statusCode: number) => Object.assign(new Error(code), { code, statusCode });
 vi.mock('react-router', async (original) => ({ ...(await original<typeof ReactRouter>()), useParams: () => ({ id: 'p' }) }));

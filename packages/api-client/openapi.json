@@ -60,6 +60,159 @@
         ],
         "type": "object"
       },
+      "AdminAssetEvidenceResponse": {
+        "properties": {
+          "canViewFrames": {
+            "description": "Whether the calling admin's role may open the photos (the roles that may approve or reject a model)",
+            "type": "boolean"
+          },
+          "sets": {
+            "description": "The live sets of the scan (of the root scan for a repaired version), newest first; today at most one",
+            "items": {
+              "$ref": "#/components/schemas/AdminEvidenceSet"
+            },
+            "type": "array"
+          },
+          "storage": {
+            "description": "OFF: photo storage is switched off or not ready; no frame can be read",
+            "enum": [
+              "ON",
+              "OFF"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage",
+          "canViewFrames",
+          "sets"
+        ],
+        "type": "object"
+      },
+      "AdminEvidenceFrame": {
+        "properties": {
+          "bytes": {
+            "description": "Size of the stored JPEG",
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "index": {
+            "description": "The frame number in `…/frames/:index`",
+            "maximum": 11,
+            "minimum": 0,
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "index",
+          "width",
+          "height",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "AdminEvidenceSet": {
+        "properties": {
+          "aiUsable": {
+            "description": "Whether the AI judge may use this set (its consent version reaches the required one)",
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "description": "The OBJECT_CAPTURE consent text version the uploader accepted",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the set stops being readable (30 days after the upload, or earlier: approval, withdrawal)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "frameCount": {
+            "maximum": 12,
+            "minimum": 1,
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "What the photos are: frames kept beside a scan. (A product photo set has no asset and is not listed here.)",
+            "enum": [
+              "SCAN_FRAMES"
+            ],
+            "type": "string"
+          },
+          "viewedAt": {
+            "description": "When the calling admin first opened it",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "viewedByMe": {
+            "description": "Whether the calling admin has opened this set (their audited first look exists)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "purpose",
+          "createdAt",
+          "expiresAt",
+          "frameCount",
+          "consentVersion",
+          "aiUsable",
+          "viewedByMe",
+          "viewedAt"
+        ],
+        "type": "object"
+      },
+      "AdminEvidenceViewResponse": {
+        "properties": {
+          "evidenceId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "firstView": {
+            "description": "True when this call wrote the audit record (the calling admin's first look at this set)",
+            "type": "boolean"
+          },
+          "frames": {
+            "description": "The frames, in order. Each is the stored photo (at most 1280 px); there is no smaller rendition.",
+            "items": {
+              "$ref": "#/components/schemas/AdminEvidenceFrame"
+            },
+            "type": "array"
+          },
+          "viewedAt": {
+            "description": "When the calling admin first opened the set",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "firstView",
+          "viewedAt",
+          "expiresAt",
+          "frames"
+        ],
+        "type": "object"
+      },
       "AdminFamilyMemberResponse": {
         "properties": {
           "axis": {
@@ -176,6 +329,224 @@
           "axis",
           "visibleCount",
           "members"
+        ],
+        "type": "object"
+      },
+      "AdminPrecheckHistoryResponse": {
+        "properties": {
+          "declared": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeclaredSizeDto"
+              }
+            ],
+            "description": "The size declared now, in metres: what every `vendor.size` below was compared with"
+          },
+          "limit": {
+            "description": "The bound applied; `prechecks` holds at most this many",
+            "type": "number"
+          },
+          "prechecks": {
+            "description": "Newest first",
+            "items": {
+              "$ref": "#/components/schemas/AdminPrecheckItem"
+            },
+            "type": "array"
+          },
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "declared",
+          "limit",
+          "prechecks"
+        ],
+        "type": "object"
+      },
+      "AdminPrecheckItem": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "declaredRatios": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeclaredRatios"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The two declared ratios `read.frontRatio` is compared with now"
+          },
+          "id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "promptVersion": {
+            "type": "string"
+          },
+          "read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminPrecheckRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the model read from the photos, as stored; null for a row that cannot be read back"
+          },
+          "source": {
+            "description": "The stored source; null when it is not one of the list (never a default)",
+            "enum": [
+              "PHOTOS",
+              "SCAN_FRAMES",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturePrecheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the vendor is told of this pre-check (the vendor projection itself), with the size declared now"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "source",
+          "promptVersion",
+          "model",
+          "read",
+          "vendor",
+          "declaredRatios"
+        ],
+        "type": "object"
+      },
+      "AdminPrecheckRead": {
+        "properties": {
+          "blockers": {
+            "items": {
+              "enum": [
+                "THIN_PARTS",
+                "SEE_THROUGH",
+                "MIRROR",
+                "CHROME",
+                "HIGH_GLOSS"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "complexity": {
+            "enum": [
+              "SIMPLE",
+              "MEDIUM",
+              "COMPLEX",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conditions": {
+            "items": {
+              "enum": [
+                "REMOVE_ITEMS_ON_PRODUCT",
+                "MORE_LIGHT",
+                "LEFT_SIDE_DARK",
+                "RIGHT_SIDE_DARK",
+                "AGAINST_WALL_USE_FIXED_MODE",
+                "CLEAR_SURROUNDINGS"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "frontRatio": {
+            "description": "Width over height of the front face as read from the first photo",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "frontal": {
+            "description": "Whether the first photo is a straight view of the front",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "photoSlots": {
+            "items": {
+              "enum": [
+                "FRONT",
+                "DIAGONAL_LEFT",
+                "DIAGONAL_RIGHT",
+                "SIDE",
+                "BACK",
+                "CLOSEUP",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "reflective": {
+            "enum": [
+              "NONE",
+              "PARTS",
+              "MAIN_SURFACE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "description": "The model's own route (the proposal after the blocker rule is `vendor.route`)",
+            "enum": [
+              "SCAN",
+              "PHOTO",
+              "EITHER"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "route",
+          "complexity",
+          "reflective",
+          "blockers",
+          "frontal",
+          "frontRatio",
+          "conditions",
+          "photoSlots"
         ],
         "type": "object"
       },
@@ -1103,7 +1474,8 @@
             "enum": [
               "TIER1_TEAM",
               "TIER2_PARAMETRIC",
-              "TIER3_VENDOR_SCAN"
+              "TIER3_VENDOR_SCAN",
+              "TIER3_PHOTO_MODEL"
             ],
             "type": "string"
           },
@@ -3570,6 +3942,107 @@
         ],
         "type": "object"
       },
+      "CaptureLeaveCheckAdvice": {
+        "properties": {
+          "code": {
+            "description": "A client leaves out any code it has no sentence for (a newer server).",
+            "enum": [
+              "RESHOOT_MORE_LIGHT",
+              "RESHOOT_SOFTER_LIGHT",
+              "RESHOOT_SIDE_PASS",
+              "RESHOOT_SLOWER",
+              "RESHOOT_CLEAR_SURROUNDINGS",
+              "REMOVE_ITEMS_ON_PRODUCT",
+              "ADD_CLOSEUP",
+              "USE_PHOTO_ROUTE",
+              "MORE_LIGHT",
+              "LEFT_SIDE_DARK",
+              "RIGHT_SIDE_DARK",
+              "AGAINST_WALL_USE_FIXED_MODE",
+              "CLEAR_SURROUNDINGS",
+              "CHECK_SIZE",
+              "PHOTO_NOT_FRONTAL",
+              "SHOOT_BLURRED",
+              "TAKE_CLOSEUP",
+              "SIDE_NOT_SHOT"
+            ],
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/CaptureLeaveCheckAdviceParams"
+          }
+        },
+        "required": [
+          "code",
+          "params"
+        ],
+        "type": "object"
+      },
+      "CaptureLeaveCheckAdviceParams": {
+        "properties": {
+          "part": {
+            "enum": [
+              "HANDLE",
+              "LEG",
+              "EDGE",
+              "SURFACE",
+              "BACK",
+              "TOP",
+              "FRONT"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CaptureLeaveCheckDto": {
+        "properties": {
+          "assetId": {
+            "description": "The root scan whose stored reference photos (the evidence upload's) are checked",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ],
+        "type": "object"
+      },
+      "CaptureLeaveCheckResponse": {
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/CaptureLeaveCheckAdvice"
+            },
+            "type": "array"
+          },
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "evidenceId": {
+            "description": "The photo set that was checked",
+            "format": "uuid",
+            "type": "string"
+          },
+          "frames": {
+            "description": "How many photos were checked",
+            "type": "number"
+          },
+          "readable": {
+            "description": "False when the photos could not be read: there is no advice, and a client shows nothing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "checkedAt",
+          "frames",
+          "readable",
+          "advice"
+        ],
+        "type": "object"
+      },
       "CapturePositionDto": {
         "properties": {
           "x": {
@@ -3586,6 +4059,187 @@
           "x",
           "y",
           "z"
+        ],
+        "type": "object"
+      },
+      "CapturePrecheckAdvice": {
+        "properties": {
+          "code": {
+            "enum": [
+              "RESHOOT_MORE_LIGHT",
+              "RESHOOT_SOFTER_LIGHT",
+              "RESHOOT_SIDE_PASS",
+              "RESHOOT_SLOWER",
+              "RESHOOT_CLEAR_SURROUNDINGS",
+              "REMOVE_ITEMS_ON_PRODUCT",
+              "ADD_CLOSEUP",
+              "USE_PHOTO_ROUTE",
+              "MORE_LIGHT",
+              "LEFT_SIDE_DARK",
+              "RIGHT_SIDE_DARK",
+              "AGAINST_WALL_USE_FIXED_MODE",
+              "CLEAR_SURROUNDINGS",
+              "CHECK_SIZE",
+              "PHOTO_NOT_FRONTAL",
+              "SHOOT_BLURRED",
+              "TAKE_CLOSEUP",
+              "SIDE_NOT_SHOT"
+            ],
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": false,
+            "description": "Always empty for a pre-check",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "params"
+        ],
+        "type": "object"
+      },
+      "CapturePrecheckLatestResponse": {
+        "properties": {
+          "precheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapturePrecheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest pre-check of the product, or null"
+          }
+        },
+        "required": [
+          "precheck"
+        ],
+        "type": "object"
+      },
+      "CapturePrecheckPhotos": {
+        "properties": {
+          "missingFromThese": {
+            "description": "Of these one or two photos only: the photo route's required views that none of them shows; each inner list is satisfied by any one of its slots. It says nothing about photos taken earlier (what a whole photo set lacks is the photo-set route's answer).",
+            "items": {
+              "items": {
+                "enum": [
+                  "FRONT",
+                  "DIAGONAL_LEFT",
+                  "DIAGONAL_RIGHT",
+                  "SIDE",
+                  "BACK",
+                  "CLOSEUP"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "slots": {
+            "description": "One entry per photo sent, in order: the view it shows, or null",
+            "items": {
+              "enum": [
+                "FRONT",
+                "DIAGONAL_LEFT",
+                "DIAGONAL_RIGHT",
+                "SIDE",
+                "BACK",
+                "CLOSEUP",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "slots",
+          "missingFromThese"
+        ],
+        "type": "object"
+      },
+      "CapturePrecheckResponse": {
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/CapturePrecheckAdvice"
+            },
+            "type": "array"
+          },
+          "blockers": {
+            "items": {
+              "enum": [
+                "THIN_PARTS",
+                "SEE_THROUGH",
+                "MIRROR",
+                "CHROME",
+                "HIGH_GLOSS"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Null when the answer could not be stored",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photos": {
+            "$ref": "#/components/schemas/CapturePrecheckPhotos"
+          },
+          "route": {
+            "description": "The proposed route. A proposal: nothing is locked by it.",
+            "enum": [
+              "SCAN",
+              "PHOTO",
+              "EITHER"
+            ],
+            "type": "string"
+          },
+          "scanWarning": {
+            "description": "A scan of this product is expected to fail: warn, propose photos, and keep \"scan anyway\" behind a confirm. The API never refuses a scan because of it.",
+            "type": "boolean"
+          },
+          "size": {
+            "description": "The declared size against the first photo, compared at this read",
+            "enum": [
+              "OK",
+              "MISMATCH",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "PHOTOS",
+              "SCAN_FRAMES"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "source",
+          "route",
+          "scanWarning",
+          "blockers",
+          "size",
+          "advice",
+          "photos"
         ],
         "type": "object"
       },
@@ -9198,6 +9852,40 @@
         },
         "type": "object"
       },
+      "DeclaredRatios": {
+        "properties": {
+          "depthOverHeight": {
+            "type": "number"
+          },
+          "widthOverHeight": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "widthOverHeight",
+          "depthOverHeight"
+        ],
+        "type": "object"
+      },
+      "DeclaredSizeDto": {
+        "properties": {
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "depth",
+          "height"
+        ],
+        "type": "object"
+      },
       "DeleteAccountDto": {
         "properties": {
           "password": {
@@ -9845,6 +10533,11 @@
       },
       "EvidenceUploadResponse": {
         "properties": {
+          "assetId": {
+            "description": "The version the photos are kept beside: the `assetId` sent, or the newest version of that same scan when a size re-check has made one since (its photos go there)",
+            "format": "uuid",
+            "type": "string"
+          },
           "expiresAt": {
             "description": "When the photos are deleted at the latest",
             "format": "date-time",
@@ -9861,6 +10554,7 @@
         },
         "required": [
           "id",
+          "assetId",
           "frames",
           "expiresAt"
         ],
@@ -10530,7 +11224,8 @@
               "DETECTOR",
               "OBJECT_PHOTOS",
               "OBJECT_PHOTOS_GEN",
-              "TRAINING"
+              "TRAINING",
+              "OBJECT_CAPTURE"
             ],
             "type": "string"
           }
@@ -15646,18 +16341,63 @@
       },
       "ObjectCaptureConsentResponse": {
         "properties": {
+          "enabled": {
+            "description": "False while evidence storage is off; the client then hides the consent step and sends no frames",
+            "type": "boolean"
+          },
+          "grantable": {
+            "description": "False while this person's grant of the latest text would be refused: no text; in production a draft or a text not yet in effect; or the person is not a member of an approved vendor",
+            "type": "boolean"
+          },
           "latest": {
-            "description": "Current OBJECT_CAPTURE text version",
+            "description": "Current OBJECT_CAPTURE text version (the only one that can be granted)",
             "type": "integer"
           },
+          "productPhotos": {
+            "description": "This person's grant for product photos (version 2 or later), decided as every upload decides it: CURRENT, OUTDATED or NONE. Absent from an older server.",
+            "enum": [
+              "CURRENT",
+              "OUTDATED",
+              "NONE"
+            ],
+            "type": "string"
+          },
           "required": {
-            "description": "Oldest OBJECT_CAPTURE text version an upload may carry",
+            "description": "Oldest OBJECT_CAPTURE text version an active grant needs for an evidence upload",
             "type": "integer"
+          },
+          "scanFrames": {
+            "description": "This person's grant for scan frames, decided as every upload decides it: CURRENT, OUTDATED (granted, but not to a text that counts now: ask again) or NONE. Absent from an older server.",
+            "enum": [
+              "CURRENT",
+              "OUTDATED",
+              "NONE"
+            ],
+            "type": "string"
           }
         },
         "required": [
           "required",
-          "latest"
+          "latest",
+          "enabled",
+          "grantable"
+        ],
+        "type": "object"
+      },
+      "ObjectCaptureWithdrawResponse": {
+        "properties": {
+          "expiredSets": {
+            "description": "Live photo sets of the caller that this call expired.",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "description": "False when there was no active consent (a repeat); nothing was recorded.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "withdrawn",
+          "expiredSets"
         ],
         "type": "object"
       },
@@ -16915,6 +17655,1239 @@
           "licenceUrl",
           "sourceUrl",
           "changes"
+        ],
+        "type": "object"
+      },
+      "PhotoModelAcceptBody": {
+        "properties": {
+          "comparedLayers": {
+            "additionalProperties": {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "description": "Part 10: for each unchecked layer (version.uncheckedLayers): layer -> true (compared with the photos). Only this version's unchecked layers.",
+            "type": "object"
+          },
+          "confirmations": {
+            "additionalProperties": {
+              "enum": [
+                "PRODUCT_IS_LIKE_THIS",
+                "ACCEPTED_AS_IS"
+              ],
+              "type": "string"
+            },
+            "description": "Part 10: for each failed check (level FAIL) whose question was not answered: its code -> \"PRODUCT_IS_LIKE_THIS\" (the vendor confirms the product is like this) or \"ACCEPTED_AS_IS\" (a row whose action is TEAM: the vendor accepts it as it is). Either word confirms the code; the statement RECORDED is the server's own, from the version's rows: ACCEPTED_AS_IS when every FAIL row of the code is TEAM, else PRODUCT_IS_LIKE_THIS. Only codes of this version's FAIL rows.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "PhotoModelAnswerBody": {
+        "properties": {
+          "answer": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "By the question's kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters); nothing beside the one field",
+            "type": "object"
+          },
+          "questionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "PhotoModelAnswersBody": {
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelAnswerBody"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array"
+          },
+          "versionId": {
+            "description": "The newest rendered version, whose questions are answered; refused when it is not the newest",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "type": "object"
+      },
+      "PhotoModelCapsResetResponse": {
+        "properties": {
+          "productId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "roundsLeft": {
+            "description": "Correction rounds the product may start after the reset",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "Runs of the product whose use was forgiven",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "productId",
+          "runs",
+          "roundsLeft"
+        ],
+        "type": "object"
+      },
+      "PhotoModelCheckResponse": {
+        "properties": {
+          "action": {
+            "description": "What the vendor can do about the row, from the row alone: ANSWER (the row opens a question of its code; look for it among the version's questions), CORRECT (change it with a correction, or confirm the product is like this), RESHOOT (add the photo asked for), TEAM (a fault of the system, not of the product or the photos: the team looks at it; nothing the vendor does changes it), NONE",
+            "enum": [
+              "ANSWER",
+              "CORRECT",
+              "RESHOOT",
+              "TEAM",
+              "NONE"
+            ],
+            "type": "string"
+          },
+          "code": {
+            "description": "The check's code; a client leaves out a code it has no text for",
+            "type": "string"
+          },
+          "layer": {
+            "description": "size, structure, frame, detail, materials, file, photos or counts (counts stated by the vendor that no check counted)",
+            "type": "string"
+          },
+          "level": {
+            "description": "FAIL blocks acceptance until the vendor answers or confirms; FLAG is shown; NOT_CHECKED: nothing checked this layer",
+            "enum": [
+              "FAIL",
+              "FLAG",
+              "OK",
+              "NOT_CHECKED"
+            ],
+            "type": "string"
+          },
+          "question": {
+            "description": "The row opens a question to the vendor",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Only on a FRAME_UNMEASURED row that is NOT_CHECKED: why the frame is not measured. Plan rule 32(f): a scan is never the photo route's measurement, and a stored scan reason reads NOT_MEASURED",
+            "enum": [
+              "NOT_THIN_FRAME",
+              "FRAME_LAYER_FAILED",
+              "BUDGET",
+              "PRODUCT_LIMIT",
+              "FEET_UNMATCHED",
+              "NOT_MEASURED"
+            ],
+            "type": "string"
+          },
+          "reshoot": {
+            "description": "The row asks for a photo (a close-up, or a missing view)",
+            "type": "boolean"
+          },
+          "sources": {
+            "description": "Only on a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG: what it found. COUNT_DIFFERS: STATED (the stated leg count), SCAN (legacy, on versions made before plan rule 32(f): fewer bars on the floor than the scan's feet). PARTS_REMOVED: PARTS (parts that disappeared), FRAME_BARS (fewer bars than the measured frame corrected), FRAME_BARS_DRAFTED (fewer pieces than the drafted frame: a FLAG)",
+            "items": {
+              "enum": [
+                "STATED",
+                "SCAN",
+                "PARTS",
+                "FRAME_BARS",
+                "FRAME_BARS_DRAFTED"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "layer",
+          "level",
+          "question",
+          "reshoot",
+          "action"
+        ],
+        "type": "object"
+      },
+      "PhotoModelCorrectionBody": {
+        "properties": {
+          "baseVersionId": {
+            "description": "The version to correct (any rendered version of the run: that is how a vendor goes back); default the newest",
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "description": "One layer per round. FRAME runs as a PARTS round restricted to the frame's parts (plan rule 32(f): no scan measures the frame)",
+            "enum": [
+              "PARTS",
+              "SURFACE",
+              "FRAME"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelCorrectionPointBody"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "layer",
+          "points"
+        ],
+        "type": "object"
+      },
+      "PhotoModelCorrectionPointBody": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "maximum": 99,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Stated counts (keys LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS, BARS_AT_MARK; whole numbers 0 to 99); BARS_AT_MARK needs a mark",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelPhotoMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A rectangle on a photo of the live set"
+          },
+          "render": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelRenderMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A rectangle on one of the six views of the base version"
+          },
+          "text": {
+            "description": "One sentence in the vendor's language, at most 300 characters after control and invisible characters are taken out",
+            "maxLength": 300,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "PhotoModelLimitsResponse": {
+        "properties": {
+          "allowance": {
+            "description": "What the product may still use, in words: USED_UP once no round may start for it. Never an amount",
+            "enum": [
+              "AVAILABLE",
+              "USED_UP"
+            ],
+            "type": "string"
+          },
+          "canCorrect": {
+            "description": "A correction, answers or added photos would be taken as a round now",
+            "type": "boolean"
+          },
+          "layers": {
+            "description": "The layers a correction may name",
+            "items": {
+              "enum": [
+                "PARTS",
+                "SURFACE",
+                "FRAME"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reached": {
+            "description": "Which cap stops a new round, or null",
+            "enum": [
+              "ROUNDS",
+              "SPEND",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roundsLeft": {
+            "type": "integer"
+          },
+          "whenReached": {
+            "description": "What the vendor can do once a cap is reached: accept a version that exists, or ask the team; empty otherwise",
+            "items": {
+              "enum": [
+                "ACCEPT_EXISTING",
+                "ASK_TEAM"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "roundsLeft",
+          "allowance",
+          "reached",
+          "whenReached",
+          "canCorrect",
+          "layers"
+        ],
+        "type": "object"
+      },
+      "PhotoModelPhotoMarkResponse": {
+        "properties": {
+          "index": {
+            "description": "The photo's number in the set, from 0",
+            "type": "integer"
+          },
+          "rect": {
+            "$ref": "#/components/schemas/PhotoModelRectResponse"
+          }
+        },
+        "required": [
+          "index",
+          "rect"
+        ],
+        "type": "object"
+      },
+      "PhotoModelQuestionResponse": {
+        "properties": {
+          "code": {
+            "description": "A check's question has its text in the client, by this code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "COUNT",
+              "CHOICE",
+              "YES_NO",
+              "TEXT"
+            ],
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "params": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Numbers and flags for the question's text",
+            "type": "object"
+          },
+          "photoIndex": {
+            "description": "The photo of the set the question is about",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source": {
+            "enum": [
+              "CHECK",
+              "MODEL"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "Only for source MODEL: the sentence as it was written for this product. Untrusted text: show it as plain text",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versionId": {
+            "description": "Null for the size question, which belongs to the run",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "versionId",
+          "source",
+          "code",
+          "kind",
+          "options",
+          "photoIndex",
+          "text",
+          "params"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRectResponse": {
+        "properties": {
+          "h": {
+            "description": "Height, a share of the image height; y + h ≤ 1",
+            "type": "number"
+          },
+          "w": {
+            "description": "Width, a share of the image width; x + w ≤ 1",
+            "type": "number"
+          },
+          "x": {
+            "description": "Left edge, a share of the image width (0 to 1)",
+            "type": "number"
+          },
+          "y": {
+            "description": "Top edge, a share of the image height (0 to 1)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRenderMarkResponse": {
+        "properties": {
+          "rect": {
+            "$ref": "#/components/schemas/PhotoModelRectResponse"
+          },
+          "versionId": {
+            "description": "The version whose view was marked (the round's base)",
+            "format": "uuid",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "front",
+              "front_left",
+              "front_right",
+              "left",
+              "top_front",
+              "back_left"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "versionId",
+          "view",
+          "rect"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRenderResponse": {
+        "properties": {
+          "path": {
+            "description": "The route of this API (from /api/v1) that answers the image (PNG) to the product's vendor; fetch it with the session, it is never a storage link",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "front",
+              "front_left",
+              "front_right",
+              "left",
+              "top_front",
+              "back_left"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "path"
+        ],
+        "type": "object"
+      },
+      "PhotoModelResponse": {
+        "properties": {
+          "canStart": {
+            "description": "The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending)",
+            "type": "boolean"
+          },
+          "engines": {
+            "description": "OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets)",
+            "items": {
+              "enum": [
+                "FAST",
+                "DETAILED"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limits": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelLimitsResponse"
+              }
+            ],
+            "description": "Part 9: the product's caps in words, and what the vendor can do"
+          },
+          "roundsLeft": {
+            "description": "Correction rounds the product may still start, over all of its runs",
+            "type": "integer"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelRunResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The product's live run, else its latest ended one, else null"
+          }
+        },
+        "required": [
+          "run",
+          "engines",
+          "roundsLeft",
+          "canStart",
+          "limits"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRoundAnswerResponse": {
+        "properties": {
+          "answer": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "The answer as given: { count } | { choice } | { yes } | { text }",
+            "type": "object"
+          },
+          "code": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "COUNT",
+              "CHOICE",
+              "YES_NO",
+              "TEXT"
+            ],
+            "type": "string"
+          },
+          "questionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "text": {
+            "description": "The question as it was shown, for a MODEL question (untrusted text: show it as plain text); null for a CHECK question (its text is the client's, by code)",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "questionId",
+          "code",
+          "kind",
+          "answer",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRoundPointResponse": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "maximum": 99,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Stated counts by closed key (keys LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS, BARS_AT_MARK; whole numbers 0 to 99)",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelPhotoMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "render": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelRenderMarkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "description": "The vendor's own sentence, as stored (control characters taken out)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "photo",
+          "render",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRoundResponse": {
+        "properties": {
+          "answers": {
+            "description": "An ANSWER round's answers",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRoundAnswerResponse"
+            },
+            "type": "array"
+          },
+          "baseVersionId": {
+            "description": "The version the round started from",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "description": "When it was sent; null for a working round with nothing stored yet",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "FRAME",
+              "PARTS",
+              "SURFACE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "enum": [
+              "CORRECTION",
+              "ANSWER",
+              "PHOTOS_ADDED"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "description": "A CORRECTION's points, in the vendor's order",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRoundPointResponse"
+            },
+            "type": "array"
+          },
+          "ranAs": {
+            "description": "Only on a round of layer FRAME: FRAME when the frame layer took the round, PARTS when it ran as a parts correction, read from the version it wrote (also a FAILED one); null when no version of the round is stored (working, or failed before its render)",
+            "enum": [
+              "FRAME",
+              "PARTS",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why a FAILED round failed (the words of run.reason); null for other states, and null when nothing stored says it (an earlier round that failed before its render)",
+            "enum": [
+              "CANCELLED_BY_VENDOR",
+              "PHOTOS_REPLACED",
+              "PHOTOS_GONE",
+              "CONSENT_WITHDRAWN",
+              "PRODUCT_GONE",
+              "ENDED_BY_TEAM",
+              "NOT_READY",
+              "PHOTOS_UNREADABLE",
+              "PHOTOS_CHANGED",
+              "COULD_NOT_BUILD",
+              "COULD_NOT_RENDER",
+              "PRODUCT_LIMIT",
+              "SERVICE_UNAVAILABLE",
+              "INTERNAL",
+              "MODEL_APPROVED",
+              "MODEL_TURNED_DOWN",
+              "MODEL_NOT_PROCESSED",
+              "MODEL_TURNED_DOWN_BY_TEAM",
+              "MODEL_TURNED_DOWN_BY_CHECKS",
+              "MODEL_TURNED_DOWN_CONSENT_GONE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "WORKING: under way; DONE: it made versionId; FAILED: it made no version (the run is READY again with run.reason; the round is counted)",
+            "enum": [
+              "WORKING",
+              "DONE",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "versionId": {
+            "description": "The version the round made",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versionN": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "origin",
+          "layer",
+          "baseVersionId",
+          "createdAt",
+          "state",
+          "reason",
+          "versionId",
+          "versionN",
+          "points",
+          "answers"
+        ],
+        "type": "object"
+      },
+      "PhotoModelRunResponse": {
+        "properties": {
+          "canCancel": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "engine": {
+            "description": "OC-17: the run's engine, chosen at its start",
+            "enum": [
+              "FAST",
+              "DETAILED"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before",
+            "format": "date-time",
+            "type": "string"
+          },
+          "filesPurged": {
+            "type": "boolean"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hint": {
+            "description": "OC-21: the material hint given at the start (e.g. \"ayaklar şampanya altını #CDB696\"); null without one. Untrusted text: show it as plain text",
+            "maxLength": 200,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "inReview": {
+            "description": "An accepted model of this run is on its way to or in the team's review: corrections, answers, added photos, cancel and accept answer 409 PHOTO_MODEL_IN_REVIEW meanwhile",
+            "type": "boolean"
+          },
+          "questions": {
+            "description": "Open questions of the newest version, and the size question while the run waits for it",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelQuestionResponse"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why the run ended, or why its last round failed while earlier versions stand",
+            "enum": [
+              "CANCELLED_BY_VENDOR",
+              "PHOTOS_REPLACED",
+              "PHOTOS_GONE",
+              "CONSENT_WITHDRAWN",
+              "PRODUCT_GONE",
+              "ENDED_BY_TEAM",
+              "NOT_READY",
+              "PHOTOS_UNREADABLE",
+              "PHOTOS_CHANGED",
+              "COULD_NOT_BUILD",
+              "COULD_NOT_RENDER",
+              "PRODUCT_LIMIT",
+              "SERVICE_UNAVAILABLE",
+              "INTERNAL",
+              "MODEL_APPROVED",
+              "MODEL_TURNED_DOWN",
+              "MODEL_NOT_PROCESSED",
+              "MODEL_TURNED_DOWN_BY_TEAM",
+              "MODEL_TURNED_DOWN_BY_CHECKS",
+              "MODEL_TURNED_DOWN_CONSENT_GONE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resumeAt": {
+            "description": "WAITING_BUDGET: when the run goes on by itself",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rounds": {
+            "description": "Part 9: the run's rounds after the first, oldest first (a round not stored yet last)",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRoundResponse"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "WORKING",
+              "WAITING_BUDGET",
+              "WAITING_ANSWER",
+              "READY",
+              "ACCEPTED",
+              "FAILED",
+              "CANCELLED",
+              "EXPIRED"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "description": "Where a working or waiting run is",
+            "enum": [
+              "PREPARING",
+              "DRAFTING",
+              "BUILDING",
+              "RENDERING",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "versions": {
+            "description": "Rendered versions, newest first",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelVersionResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "engine",
+          "hint",
+          "status",
+          "step",
+          "reason",
+          "resumeAt",
+          "createdAt",
+          "finishedAt",
+          "expiresAt",
+          "filesPurged",
+          "canCancel",
+          "inReview",
+          "versions",
+          "questions",
+          "rounds"
+        ],
+        "type": "object"
+      },
+      "PhotoModelSizeAnswerBody": {
+        "properties": {
+          "choice": {
+            "enum": [
+              "KEEP_ENTERED",
+              "USE_SCAN",
+              "NEW_SIZE"
+            ],
+            "type": "string"
+          },
+          "size": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoModelSizeBody"
+              }
+            ],
+            "description": "Required for NEW_SIZE"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "type": "object"
+      },
+      "PhotoModelSizeBody": {
+        "properties": {
+          "depth": {
+            "description": "metres, 0.01 to 20",
+            "type": "number"
+          },
+          "height": {
+            "description": "metres, 0.01 to 20",
+            "type": "number"
+          },
+          "width": {
+            "description": "metres, 0.01 to 20",
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "depth",
+          "height"
+        ],
+        "type": "object"
+      },
+      "PhotoModelStartBody": {
+        "properties": {
+          "engine": {
+            "description": "Left out (or no body at all): DETAILED when `engines` of the GET lists it, else FAST",
+            "enum": [
+              "FAST",
+              "DETAILED"
+            ],
+            "type": "string"
+          },
+          "hint": {
+            "description": "OC-21: an optional material hint, one line of at most 200 characters (a hex colour such as #CDB696 for a named part is used exactly by the DETAILED engine)",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PhotoModelVersionResponse": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "band": {
+            "description": "From the checks alone: RESHOOT when a check asks for a photo, NEEDS_WORK when a check failed or a question is open, else GOOD",
+            "enum": [
+              "GOOD",
+              "NEEDS_WORK",
+              "RESHOOT"
+            ],
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelCheckResponse"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "engine": {
+            "description": "OC-17: the engine that made the version",
+            "enum": [
+              "FAST",
+              "DETAILED"
+            ],
+            "type": "string"
+          },
+          "glbPath": {
+            "description": "The route of this API that answers the GLB to the product's vendor; null once the files are deleted",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "FRAME",
+              "PARTS",
+              "SURFACE",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "n": {
+            "description": "The version's number in its run, from 1: its order in time, nothing else",
+            "type": "integer"
+          },
+          "origin": {
+            "enum": [
+              "FIRST",
+              "CORRECTION",
+              "ANSWER",
+              "PHOTOS_ADDED"
+            ],
+            "type": "string"
+          },
+          "parentVersionId": {
+            "description": "The version this one was made from (the round's base); null for the first model",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ranAs": {
+            "description": "Only on a version of layer FRAME: FRAME when the frame layer took the round, PARTS when it ran as a parts correction (the frame guarantee did not apply)",
+            "enum": [
+              "FRAME",
+              "PARTS"
+            ],
+            "type": "string"
+          },
+          "renders": {
+            "description": "The six views; empty once the files are deleted",
+            "items": {
+              "$ref": "#/components/schemas/PhotoModelRenderResponse"
+            },
+            "type": "array"
+          },
+          "uncheckedLayers": {
+            "description": "Layers nothing checked: the vendor compares these with the photos",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "engine",
+          "n",
+          "parentVersionId",
+          "origin",
+          "layer",
+          "createdAt",
+          "band",
+          "checks",
+          "uncheckedLayers",
+          "renders",
+          "glbPath",
+          "accepted"
+        ],
+        "type": "object"
+      },
+      "PhotoSetPhotoResponse": {
+        "properties": {
+          "height": {
+            "type": "integer"
+          },
+          "index": {
+            "description": "The photo's number in the set, from 0; it never changes",
+            "type": "integer"
+          },
+          "slot": {
+            "enum": [
+              "FRONT",
+              "DIAGONAL_LEFT",
+              "DIAGONAL_RIGHT",
+              "SIDE",
+              "BACK",
+              "CLOSEUP",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "description": "Pixels as stored (at most 2048 on the long side)",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "slot",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "PhotoSetReadResponse": {
+        "properties": {
+          "photoSet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoSetResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The product's live photo set, or null"
+          }
+        },
+        "required": [
+          "photoSet"
+        ],
+        "type": "object"
+      },
+      "PhotoSetResponse": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "When the photos are deleted at the latest; adding photos does not move it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "frontIndex": {
+            "description": "The number of the front photo: the first photo whose view is FRONT. It does not change when photos are added",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Withdraw the set with DELETE vendor/capture-evidence/{id}",
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxPhotos": {
+            "type": "integer"
+          },
+          "missing": {
+            "description": "The required views no photo of the set shows; each inner list is satisfied by any one of its slots. Empty for a complete set.",
+            "items": {
+              "items": {
+                "enum": [
+                  "FRONT",
+                  "DIAGONAL_LEFT",
+                  "DIAGONAL_RIGHT",
+                  "SIDE",
+                  "BACK",
+                  "CLOSEUP"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoSetPhotoResponse"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt",
+          "photos",
+          "frontIndex",
+          "missing",
+          "maxPhotos"
         ],
         "type": "object"
       },
@@ -18470,7 +20443,8 @@
             "enum": [
               "TIER1_TEAM",
               "TIER2_PARAMETRIC",
-              "TIER3_VENDOR_SCAN"
+              "TIER3_VENDOR_SCAN",
+              "TIER3_PHOTO_MODEL"
             ],
             "type": "string"
           },
@@ -27469,6 +29443,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "OC-11 A, with status ADMIN_REVIEW only: `open` (the default) leaves out the scans the score gate holds and those whose judgement is expected within minutes; `held` lists the held ones; `waiting` the ones being checked. While the gate is not `on`, `open` is everything and `waiting` is empty.",
+            "in": "query",
+            "name": "queue",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "enum": [
+                "open",
+                "held",
+                "waiting"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -27481,7 +29470,27 @@
             "bearer": []
           }
         ],
-        "summary": "Asset versions by status (default: waiting for admin review), oldest first",
+        "summary": "Asset versions by status (default: waiting for admin review), oldest first. OC-11 A: `queue` splits the review list (open, held by the AI check, being checked)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/review-queues": {
+      "get": {
+        "operationId": "AdminAssetsController_reviewQueues_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-11 A: how many versions in review are in each queue of the score gate (open, held, waiting), and the gate's mode",
         "tags": [
           "admin"
         ]
@@ -27510,7 +29519,7 @@
             "bearer": []
           }
         ],
-        "summary": "A20: one version with its validation figures, the listing size and the version history",
+        "summary": "A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge's note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, DAILY_CAP, VENDOR_BUDGET, REPAIR_CHILD, QUEUED, RETRY, HELD, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done. REPAIR_CHILD means: this version, or its repaired child, will be judged. A waiting row that the judge would skip (approved meanwhile, its photos gone, superseded) reads NONE",
         "tags": [
           "admin"
         ]
@@ -27550,6 +29559,250 @@
           }
         ],
         "summary": "Approve a version under review: it becomes VALIDATED and the product’s current model",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/evidence": {
+      "get": {
+        "operationId": "AdminAssetEvidenceController_sets_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAssetEvidenceResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: the live shoot-photo sets of a version (metadata only: no photo, no link). Readable by every catalog admin role.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/frames/{index}": {
+      "get": {
+        "operationId": "AdminAssetEvidenceController_frame_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidenceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The stored frame (JPEG, at most 1280 px)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store` and no ETag, on errors too. 403 EVIDENCE_ROLE_FORBIDDEN for a read-only role (although this is a GET); 403 EVIDENCE_VIEW_REQUIRED until the calling admin has opened the set with `POST …/view`; 404 when the set is not live any more, is not this version's, or has no such frame (then drop every photo of the set); 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per admin.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/view": {
+      "post": {
+        "operationId": "AdminAssetEvidenceController_view_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "evidenceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvidenceViewResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: open a photo set (\"Show photos\"). Writes the audit record `evidence.view` the first time the calling admin opens this set and returns the frame list; later calls write nothing. Only for roles that may approve or reject a model: 403 ADMIN_AREA_FORBIDDEN / EVIDENCE_ROLE_FORBIDDEN for a read-only role. 404 when the set is not live (expired, withdrawn, approved, product deleted) or is not this version's; 503 EVIDENCE_STORAGE_UNAVAILABLE while photo storage is off; 429 above 20 a minute per admin.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/judge": {
+      "post": {
+        "operationId": "AdminAssetsController_judge_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-08: ask the AI judge for a new judgement of a version under review (at most 3 a day per version; audited)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/photo-model/glb": {
+      "get": {
+        "operationId": "AdminAssetPhotoModelController_glb_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "model/gltf-binary": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Binary glTF (at most 6 MiB)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-10a: the normalised GLB of the accepted photo-model version behind this asset (the run's own file; the asset's processed copy is the detail's previewUrl). Private, no-store, no ETag. 403 PHOTO_MODEL_ROLE_FORBIDDEN for a read-only role; 404 as the renders; 503 PHOTO_MODEL_FILE_UNAVAILABLE.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/photo-model/renders/{view}": {
+      "get": {
+        "operationId": "AdminAssetPhotoModelController_render_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The render (PNG, 768 px)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-10a: one of the six renders of the accepted photo-model version behind this asset, as PNG bytes through the API. `Cache-Control: private, no-store`, no ETag, on errors too. 403 PHOTO_MODEL_ROLE_FORBIDDEN for a read-only role (although this is a GET); 404 when the asset was not made by an accept, the view is unknown or the run's files are deleted; 503 PHOTO_MODEL_FILE_UNAVAILABLE.",
         "tags": [
           "admin"
         ]
@@ -27635,6 +29888,35 @@
           }
         ],
         "summary": "Reject a version under review with a reason shown to the vendor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/assets/{id}/release-hold": {
+      "post": {
+        "operationId": "AdminAssetsController_releaseHold_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-11 A: pull a scan the score gate holds into review (audited). 409 REVIEW_HOLD_NOT_FOUND when it is not held, 409 ASSET_NOT_IN_REVIEW when decided",
         "tags": [
           "admin"
         ]
@@ -31431,6 +33713,89 @@
           }
         ],
         "summary": "Take a product down: hidden from customers until restored; reason required, vendor notified",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{productId}/capture-prechecks": {
+      "get": {
+        "operationId": "AdminCapturePrechecksController_history_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrecheckHistoryResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-09: the newest pre-checks of a product (newest first; `limit` 1–50, default 20): what the model read and what the vendor was told. Calls no model. 404 for an unknown or non-object product.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/products/{productId}/photo-model/reset-caps": {
+      "post": {
+        "operationId": "AdminPhotoModelController_reset_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelCapsResetResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-10a: resets the product's photo-model caps (rounds and spend over all of its runs) to zero. Catalog admins that may decide on models; audited (`photo_model.caps_reset`). 403 ADMIN_AREA_FORBIDDEN for a read-only role; 404 for an unknown product.",
         "tags": [
           "admin"
         ]
@@ -46685,6 +49050,110 @@
         ]
       }
     },
+    "/api/v1/vendor/consents/object-capture/grant": {
+      "post": {
+        "operationId": "VendorConsentsController_grant_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantConsentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantedConsentResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED (unknown version or locale, hash mismatch), CONSENT_OUTDATED, CONSENT_TEXT_NOT_APPROVED."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": "VENDOR_NOT_APPROVED, VENDOR_MEMBERSHIP_ENDED, ROLE_FORBIDDEN."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Grant OBJECT_CAPTURE consent (scan photos kept beside a scan and sent to the AI check) for the latest text. Idempotent. Approved vendors only; production refuses a draft text (CONSENT_TEXT_NOT_APPROVED)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/consents/object-capture/withdraw": {
+      "post": {
+        "operationId": "VendorConsentsController_withdraw_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectCaptureWithdrawResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw OBJECT_CAPTURE consent. Every live photo set the caller uploaded expires at once (the evidence sweep deletes the photos). Repeating it is fine. Allowed for every vendor status",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/documents": {
       "get": {
         "operationId": "VendorDocumentsController_list_v1",
@@ -47639,6 +50108,384 @@
         ]
       }
     },
+    "/api/v1/vendor/product-captures/ai": {
+      "post": {
+        "operationId": "VendorProductCaptureAiController_ai_v1",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "images": {
+                    "description": "JPEG stills cropped to the product mask, long side ≤ 1024 px (768 expected), each ≤ 1 MB: 1–2 for recognise, exactly 1 for guide",
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "request": {
+                    "description": "JSON text (at most 8 KB), read strictly (unknown keys refused): { kind: \"recognise\" | \"guide\", locale?: \"tr\" | \"en\", hints?: { [key: a–z/_ ≤ 32]: string ≤ 200 } (≤ 8), confirmedSize?: { width, depth, height } in metres (0.05–5), guide only: product?: string ≤ 40, parts: role[] (required), coverage: { sidesSeen: side[], partsSeen: role[] } (required) }. Roles: runner, bend, upright, arm, seat, back, leg, body, plinth, door, cushion. Sides: front, back, left, right, top, bottom. (packages/photo-model/src/fit/capture-ai.ts)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "request",
+                  "images"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "answer": {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "confidence": {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "faces": {
+                              "description": "§21.2: one per still sent, in their order",
+                              "items": {
+                                "properties": {
+                                  "face": {
+                                    "enum": [
+                                      "front",
+                                      "back",
+                                      "left",
+                                      "right",
+                                      "top",
+                                      "bottom",
+                                      "unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "faceConfidence": {
+                                    "maximum": 1,
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  "faceYawDeg": {
+                                    "maximum": 180,
+                                    "minimum": -180,
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "face",
+                                  "faceYawDeg",
+                                  "faceConfidence"
+                                ],
+                                "title": "CaptureAiFace",
+                                "type": "object"
+                              },
+                              "maxItems": 2,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "parts": {
+                              "items": {
+                                "enum": [
+                                  "runner",
+                                  "bend",
+                                  "upright",
+                                  "arm",
+                                  "seat",
+                                  "back",
+                                  "leg",
+                                  "body",
+                                  "plinth",
+                                  "door",
+                                  "cushion"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "product": {
+                              "maxLength": 40,
+                              "type": "string"
+                            },
+                            "reason": {
+                              "maxLength": 200,
+                              "type": "string"
+                            },
+                            "template": {
+                              "enum": [
+                                "cantilever_chair",
+                                "four_leg_chair",
+                                "box_cabinet",
+                                "armchair",
+                                "none"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "product",
+                            "parts",
+                            "template",
+                            "confidence",
+                            "reason",
+                            "faces"
+                          ],
+                          "title": "CaptureRecognition",
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "blurred": {
+                              "type": "boolean"
+                            },
+                            "face": {
+                              "enum": [
+                                "front",
+                                "back",
+                                "left",
+                                "right",
+                                "top",
+                                "bottom",
+                                "unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "faceConfidence": {
+                              "maximum": 1,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "faceYawDeg": {
+                              "maximum": 180,
+                              "minimum": -180,
+                              "type": "number"
+                            },
+                            "next": {
+                              "anyOf": [
+                                {
+                                  "oneOf": [
+                                    {
+                                      "properties": {
+                                        "reason": {
+                                          "maxLength": 120,
+                                          "type": "string"
+                                        },
+                                        "side": {
+                                          "enum": [
+                                            "front",
+                                            "back",
+                                            "left",
+                                            "right",
+                                            "top",
+                                            "bottom"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "side",
+                                        "reason"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "properties": {
+                                        "part": {
+                                          "enum": [
+                                            "runner",
+                                            "bend",
+                                            "upright",
+                                            "arm",
+                                            "seat",
+                                            "back",
+                                            "leg",
+                                            "body",
+                                            "plinth",
+                                            "door",
+                                            "cushion"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "maxLength": 120,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "part",
+                                        "reason"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "partsSeen": {
+                              "items": {
+                                "enum": [
+                                  "runner",
+                                  "bend",
+                                  "upright",
+                                  "arm",
+                                  "seat",
+                                  "back",
+                                  "leg",
+                                  "body",
+                                  "plinth",
+                                  "door",
+                                  "cushion"
+                                ],
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "blurred",
+                            "partsSeen",
+                            "next",
+                            "face",
+                            "faceYawDeg",
+                            "faceConfidence"
+                          ],
+                          "title": "CaptureGuidance",
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "enum": [
+                        "recognise",
+                        "guide"
+                      ],
+                      "type": "string"
+                    },
+                    "ms": {
+                      "description": "The model call's wall time",
+                      "type": "integer"
+                    },
+                    "usd": {
+                      "description": "The call's cost from its usage at the repo price table",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "answer",
+                    "usd",
+                    "ms"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The parsed answer, its cost and the model call's time"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-12 §20.3, TEST STACK ONLY: the capture flow's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts, the template and one face per still) and guide (blurred?, the parts the still shows, the next side or part, the still's face, §21.2). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after.",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/product-captures/skeleton": {
+      "post": {
+        "operationId": "VendorProductCaptureController_skeleton_v1",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "files": {
+                    "description": "The NNN.depth and NNN.conf files the manifest names, each once, file name as named",
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 80,
+                    "type": "array"
+                  },
+                  "manifest": {
+                    "description": "The capture manifest v2 as JSON text (OC-12 §12.3)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "manifest"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The SkeletonResult (packages/photo-model/src/fit/skeleton.ts)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-12 S7a, test stack only: a guided capture's depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, declared-size disagreement, template match). Run in a thread of its own, one at a time, 20 s at most; stores nothing; calls no model. 404 NOT_FOUND for every caller while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false (before authentication); needs the caller's OBJECT_CAPTURE consent (400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED, before the body is read); 400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; 429 above 10 a minute per account. With ?model=glb a done, matching fit also carries its model for the preview (`model: { format: \"glb\", base64, bytes }`); otherwise there is no `model` key.",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/product-captures/submit": {
+      "post": {
+        "operationId": "VendorProductCaptureController_submit_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OC-12, TEST STACK ONLY: store a guided capture for review (\"Onaya gönder\"). 404 while PRODUCT_DEPTH_CAPTURE_API_ENABLED or PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED is off (never on in production); 403 SUBMIT_NOT_OPEN off the test list; the skeleton route's 400s; 409 SUBMIT_NOT_READY unless the result is done and its template matches. Kept 30 days; deleted on consent withdrawal.",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products": {
       "get": {
         "operationId": "VendorProductsController_list_v1",
@@ -48316,6 +51163,10 @@
             "multipart/form-data": {
               "schema": {
                 "properties": {
+                  "captureFacts": {
+                    "description": "Optional (OC-07 07e): JSON {schemaVersion:1, userCompletedScanPass, shotsTaken, scanPasses, completedScanPasses} from the phone. Absent = unknown. schemaVersion 2 (OC-11 spike, flag-gated phone build) adds framePosesStatus and framePoses: the camera pose of each kept evidence frame, numbers only.",
+                    "type": "string"
+                  },
                   "file": {
                     "format": "binary",
                     "type": "string"
@@ -48471,6 +51322,43 @@
         ]
       }
     },
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/size-recheck": {
+      "post": {
+        "operationId": "VendorAssetsController_sizeRecheck_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Re-check a scan turned down for its size alone against the current listed size, from the stored file (OC-00 rule 28 b). 202 with the new version (created: true) or with the version a repeat finds still on its way (created: false). 409 ASSET_RECHECK_NOT_ALLOWED (details.reason NOT_A_SIZE_REJECTION, CHECK_RUNNING, SIZE_UNCHANGED, SUPERSEDED, CHILD_DECIDED), ASSET_RECHECK_BUSY, ASSET_RECHECK_FILE_GONE; 403 VENDOR_MEMBERSHIP_ENDED, VENDOR_NOT_APPROVED; 503 QUEUE_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
     "/api/v1/vendor/products/{productId}/capture-evidence": {
       "post": {
         "operationId": "VendorCaptureEvidenceController_upload_v1",
@@ -48493,9 +51381,6 @@
                     "format": "uuid",
                     "type": "string"
                   },
-                  "consentVersion": {
-                    "type": "integer"
-                  },
                   "frames": {
                     "items": {
                       "format": "binary",
@@ -48507,7 +51392,6 @@
                 },
                 "required": [
                   "assetId",
-                  "consentVersion",
                   "frames"
                 ],
                 "type": "object"
@@ -48533,7 +51417,778 @@
             "bearer": []
           }
         ],
-        "summary": "Keep 1–12 photos (JPEG, PNG, WebP or AVIF, each ≤ 4 MB) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE",
+        "summary": "Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Sent to a scan that a size re-check has made a newer version of, they are kept beside that newest version (the response's `assetId`), and its rules apply (an approved one is 409 EVIDENCE_ASSET_APPROVED). Needs the caller's current OBJECT_CAPTURE consent (POST vendor/consents/object-capture/grant); the set records its version. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/capture-leave-check": {
+      "post": {
+        "operationId": "VendorCaptureLeaveCheckController_check_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureLeaveCheckDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureLeaveCheckResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check the reference photos already uploaded for a scan (the evidence upload) for missing sides, blur and parts that need a close-up, before the vendor leaves the product. Nothing is uploaded again and nothing is kept. Only the person who uploaded the photos, with a current OBJECT_CAPTURE consent at text version 2 or later. It never blocks or changes a scan: on any error show nothing and go on. 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (OUTDATED also below version 2), SURFACE_SPEC_INVALID; 403 LEAVE_CHECK_NOT_UPLOADER; 404 NOT_FOUND; 409 LEAVE_CHECK_NO_FRAMES; 429 CAPTURE_LEAVE_CHECK_ASSET_LIMIT (3 a scan), CAPTURE_LEAVE_CHECK_DAILY_LIMIT (30 a day per store with the pre-check; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 5 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_LEAVE_CHECK_UNAVAILABLE (also while the version 2 consent text is not released), AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_STORAGE_UNAVAILABLE; 504 AI_TIMEOUT",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/capture-precheck": {
+      "get": {
+        "operationId": "VendorCapturePrecheckController_latest_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapturePrecheckLatestResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The newest pre-check of the product, with the size compared against the size declared now; null when there is none. Calls no model.",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorCapturePrecheckController_check_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "photos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "source": {
+                    "default": "PHOTOS",
+                    "enum": [
+                      "PHOTOS",
+                      "SCAN_FRAMES"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "photos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapturePrecheckResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show \"the check is not available now\". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 10 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model": {
+      "get": {
+        "operationId": "VendorPhotoModelController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The product's model run as its vendor sees it (poll every 2.5 s while it works): status, progress step, rendered versions with their checks, band and links, open questions, rounds left, and the date a waiting run goes on. Never a score or an amount. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorPhotoModelController_start_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelStartBody"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Build my model\": starts a run from the product's photo set and its declared size (plan rule 32(f): the product's scan is never used). Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt). OC-17: the body is optional, { engine?: FAST | DETAILED, hint?: string (OC-21, one line, at most 200 characters) } and nothing else (400 PHOTO_MODEL_START_INVALID, details.field engine or hint); a named DETAILED that may not start is 409 PHOTO_MODEL_ENGINE_UNAVAILABLE, or 503 PHOTO_MODEL_PAUSED while it is paused",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/answers": {
+      "post": {
+        "operationId": "VendorPhotoModelController_answer_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelAnswersBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Part 9: answers to open questions of the newest rendered version, as one round (one new version). Closed answers by kind: { count } 0 to 99, { choice } one of the question's options, { yes }; { text } is one sentence of at most 300 characters. Each entry is exactly { questionId, answer }. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ANSWERS_INVALID, BASE_INVALID, QUESTION_UNKNOWN, ANSWER_INVALID (both with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/cancel": {
+      "post": {
+        "operationId": "VendorPhotoModelController_cancel_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancels the product's live run; its renders and file are deleted soon after. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/corrections": {
+      "post": {
+        "operationId": "VendorPhotoModelController_correct_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelCorrectionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Part 9: a correction round: 1 to 5 points of ONE layer (PARTS, SURFACE or FRAME), each one sentence (≤ 300 characters) with an optional photo rectangle, an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). Part 8 and plan rule 32(f): a FRAME round runs as a PARTS round restricted to the frame's parts (no scan measures the frame; its version's FRAME_UNMEASURED row is NOT_CHECKED). Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/size-answer": {
+      "post": {
+        "operationId": "VendorPhotoModelController_answerSize_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelSizeAnswerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Legacy (plan rule 32(f): the run no longer compares the size with a scan, so no run waits for the size and this route answers 409 PHOTO_MODEL_NOT_WAITING). Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan's long and short side go to the larger and the smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product's own (the listing and the model check read it). Not a round. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_NOT_WAITING. Until the size check is calibrated no run waits for the size, and this route answers 409 PHOTO_MODEL_NOT_WAITING for every call.",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/accept": {
+      "post": {
+        "operationId": "VendorPhotoModelController_accept_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoModelAcceptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoModelResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Part 10: accepts a rendered version of the product's live run. It becomes the product's newest 3D model (tier TIER3_PHOTO_MODEL), is checked as an upload is and waits for the team's review; the team sees the model only from now on. Every failed check of the version must be answered or confirmed (\"the product is like this\"), and every unchecked layer ticked as compared with the photos. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN (details.key); 404 when the version is not a version of the live run; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_VERSION_UNAVAILABLE, PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unconfirmedChecks: [{ code, team }], team true when the code is a fault of ours to accept as it is; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE (the model is kept as failed; accept again)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/glb": {
+      "get": {
+        "operationId": "VendorPhotoModelController_glb_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "model/gltf-binary": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The version as binary glTF (at most 6 MiB)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The GLB of a rendered version, through the API, to the product's vendor only (for the compare view). Private, no-store, no ETag. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/renders/{view}": {
+      "get": {
+        "operationId": "VendorPhotoModelController_render_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The render (PNG, 768 px)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One of the six renders of a rendered version, as PNG bytes through the API (never a storage link), to the product's vendor only. `Cache-Control: private, no-store`, no ETag, on errors too. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run, the view is unknown or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-set": {
+      "get": {
+        "operationId": "VendorProductPhotoSetController_read_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSetReadResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The product's photo set: each photo's number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet)",
+        "tags": [
+          "vendor"
+        ]
+      },
+      "post": {
+        "operationId": "VendorProductPhotoSetController_create_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "photos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 12,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "replace": {
+                    "default": "false",
+                    "enum": [
+                      "true",
+                      "false"
+                    ],
+                    "type": "string"
+                  },
+                  "slots": {
+                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slots",
+                  "photos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSetResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored), PHOTO_MODEL_IN_REVIEW (a model built from the present set is being reviewed)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-set/photos": {
+      "post": {
+        "operationId": "VendorProductPhotoSetController_append_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "photos": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 12,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "slots": {
+                    "description": "The view of each photo, comma-separated, in the order of the files (for example \"FRONT,DIAGONAL_LEFT,SIDE\"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slots",
+                  "photos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoSetResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. When a model run uses the set and is idle, the photos are a round of that run (PHOTOS_ADDED: one new version, counted against the product's rounds). 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 503 PHOTO_MODEL_PAUSED (a run would take the photos and new rounds are paused); 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set, or a round is queued), PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_RUN_ENDING (the run's files are about to be deleted), PHOTO_MODEL_IN_REVIEW (a model of the run waits for an admin)",
+        "tags": [
+          "vendor"
+        ]
+      }
+    },
+    "/api/v1/vendor/products/{productId}/photo-set/photos/{index}": {
+      "get": {
+        "operationId": "VendorProductPhotoSetController_photo_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "productId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The stored photo (JPEG, at most 2048 px on the long side)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One stored photo of the product's LIVE photo set, as JPEG bytes through the API (never a storage link), to the users of the vendor that owns the product (the readers the consent text names). `Cache-Control: private, no-store`, no ETag, on errors too. Same locks as reading the set: 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the product has no live set, the index is outside it, or the set ended while it was read; 400 when the index is not a number; 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per account.",
         "tags": [
           "vendor"
         ]
