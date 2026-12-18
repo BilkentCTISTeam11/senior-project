@@ -24,8 +24,13 @@ const isLamp = (i: PlacedItem, dims: Dims): boolean => {
 const footOf = (i: PlacedItem, d: { width: number; depth: number }, at = i.position, rot = i.rotationY): Vec2[] =>
   footprintCorners({ cx: at.x, cz: at.z, width: d.width, depth: d.depth, rotationY: rot });
 
-export function guardFloorLamps(scene: SceneDocument, room: RoomDocument, dims: Dims): { scene: SceneDocument; moved: number } {
-  const lamps = scene.items.filter((i) => i.origin === 'AI' && i.anchor === 'FLOOR' && isLamp(i, dims));
+/**
+ * `createdIds` are the ids of the items this proposal run created (not in the starting scene). Only those lamps are ever moved: an item
+ * that already existed keeps its pose whatever its origin (an AI lamp from an earlier run is the user's furniture now). Without the set
+ * nothing is moved.
+ */
+export function guardFloorLamps(scene: SceneDocument, room: RoomDocument, dims: Dims, createdIds: ReadonlySet<string> = new Set()): { scene: SceneDocument; moved: number } {
+  const lamps = scene.items.filter((i) => createdIds.has(i.id) && i.origin === 'AI' && i.anchor === 'FLOOR' && isLamp(i, dims));
   if (lamps.length === 0) return { scene, moved: 0 };
   const poly = room.floorPolygon;
   const seats = scene.items.filter((i) => SEATING.includes(itemDims(i, dims)?.categorySlug ?? '') && i.anchor === 'FLOOR')

@@ -180,7 +180,7 @@ function resolveOtherTarget(ctx: ResolveContext, descriptor: { category: string 
  * "all the way" and "each other" are idioms. NOT cues: together / birlikte / hep, plural without a quantifier, a cue in another clause. Over-clarifying is
  * the documented price ("sandalyeyi sağa al, ikisini de" asks). No mention found in the user text: fail closed (ask).
  */
-const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ö/g, 'o').normalize('NFD').replace(/[̀-ͯ]/g, '');
+export const fold = (text: string) => text.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ö/g, 'o').normalize('NFD').replace(/[̀-ͯ]/g, '');
 const CLAUSE_WORDS = new Set(['and', 'but', 'then', 'while', 'also', 've', 'ama', 'sonra', 'fakat', 'ayrica']);
 /** Folded tokens of the text, grouped in clauses. */
 function clausesOf(text: string): string[][] {
@@ -207,14 +207,14 @@ const AFTER_SKIP = new Set(['de', 'da', 'of', 'them', 'the']);
 const REF_BEFORE = new Set(['near', 'next', 'beside', 'by', 'with', 'between', 'behind', 'from', 'toward', 'towards', 'than', 'nearest']);
 const REF_AFTER = new Set(['yanina', 'yaninda', 'yanindaki', 'onune', 'onunde', 'arkasina', 'arkasinda', 'karsisina', 'ustune', 'altina', 'arasina', 'yakinina', 'yakin']);
 const stemOf = (word: string) => (word.length >= 5 ? word.slice(0, -1) : word);
-interface Mentions { tr: string | undefined; /** FIX-01 R3: the full folded head noun, for the Turkish plural check (the stem above is for inflection matching only). */ head: string | undefined; en: string[][] }
-const mentionsOf = (category: string): Mentions => {
+export interface Mentions { tr: string | undefined; /** FIX-01 R3: the full folded head noun, for the Turkish plural check (the stem above is for inflection matching only). */ head: string | undefined; en: string[][] }
+export const mentionsOf = (category: string): Mentions => {
   const head = fold(category.split('-').pop() ?? '');
   return { tr: head.length >= 3 ? stemOf(head) : undefined, head: head.length >= 3 ? head : undefined, en: (EN_ALIASES[category] ?? []).map((alias) => alias.split(' ')) };
 };
 const enWord = (token: string, word: string) => token === word || token === `${word}s` || token === `${word}es`;
 /** Length of the mention that starts at tokens[i] (0 = none). */
-function mentionAt(tokens: readonly string[], i: number, m: Mentions): number {
+export function mentionAt(tokens: readonly string[], i: number, m: Mentions): number {
   if (m.tr && tokens[i]!.startsWith(m.tr)) return 1;
   for (const phrase of [...m.en].sort((a, b) => b.length - a.length)) {
     if (phrase.every((word, k) => tokens[i + k] !== undefined && (k === phrase.length - 1 ? enWord(tokens[i + k]!, word) : tokens[i + k] === word))) return phrase.length;

@@ -55,7 +55,8 @@ import { CandidatePool, completenessOf, globalLayoutScoreMode, hierarchicalLayou
 import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, activeGeneratorRuleIds, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, MIXED_ZONE_CLEARANCE_M, seatingGeneratorEnabled, relationsContextEnabled, placeMixedDiningEnabled, placeViaGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
 import { forgottenDefaults, lampDefaults } from './lamp-default';
 import { guardFloorLamps } from './lamp-guard';
-import { backfillCore, dropUnavailableSlots, filterBySizeEnvelope, roomRectFit, selectRugs, type BackfillResult } from './room-core';
+import { mergeScope, parseUserScope } from './scope-guard';
+import { backfillCore, dropOutOfScopeSlots, dropUnavailableSlots, filterBySizeEnvelope, roomRectFit, selectRugs, type BackfillResult } from './room-core';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -729,7 +730,7 @@ export class ProposalPipeline {
     const complete = mode === 'FULL_ROOM' && input.roomCompleteness === true;
     const liveCategories = input.catalogueCategories?.length ? new Set(input.catalogueCategories) : null;
     if (mode !== 'PLACE_ONLY') {
-      const stage = briefStage(input.styles);
+      const stage = complete ? briefStage(input.styles, true) : briefStage(input.styles);
       const parsed = await runner.run({
         // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; AI-18 3.4: 3072 truncated an AI-17 h4 brief (3,318
         // tokens), so the first attempt is 4096. The retry stays at the 'brief' cap.
@@ -764,7 +765,17 @@ export class ProposalPipeline {
         // RD-4: a slot whose category has no live product never reaches candidates or selection, unless the user named it.
         const live = dropUnavailableSlots(brief, input.catalogueCategories);
         brief = live.brief;
-        const filled = backfillCore(brief, {
+        // RD-4 fix: the user's scope (typed `excluded` of the model plus the deterministic text parse) wins over completeness: unnamed slots
+        // of excluded categories / kept surfaces are dropped, a narrow request ("sadece bir halı") is never filled up, and the backfill
+        // never adds a finish for a kept surface or over an existing finish.
+        const scope = mergeScope(parseUserScope(input.brief), brief.excluded);
+        const inScope = dropOutOfScopeSlots(brief, scope);
+        brief = inScope.brief;
+        const finished = new Set<string>();
+        if (working.floor.productId) finished.add('FLOOR');
+        if (working.defaultWall.productId || (working.walls ?? []).length > 0) finished.add('WALL');
+        const filled = scope.narrow ? { brief, added: [], skipped: { present: 0, noWindow: 0, unavailable: 0, floorFull: 0, itemsFull: 0, slotsFull: 0, narrow: 1 } } : backfillCore(brief, {
+          excludedCategories: scope.excludedCategories, keptSurfaces: scope.keptSurfaces, finishedSurfaces: finished,
           room, existingCategories: new Set(existing.map((e) => existingItemRow(e, baseCatalog.dims).category)),
           pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
           maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
@@ -987,7 +998,9 @@ export class ProposalPipeline {
         scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
         // RD-4: a standing lamp that ended in the middle of the floor (far from seating and walls) is moved beside the seating or into a corner.
         if (complete) {
-          const guarded = guardFloorLamps(scene, room, catalog.dims);
+          // Only lamps this run created (ids absent from the starting scene) are ever moved.
+          const startIds = new Set(working.items.map((i) => i.id));
+          const guarded = guardFloorLamps(scene, room, catalog.dims, new Set(scene.items.filter((i) => !startIds.has(i.id)).map((i) => i.id)));
           scene = guarded.scene;
           const rec = this.completenessRecords.get(input);
           if (rec) rec.lampsMoved = guarded.moved;

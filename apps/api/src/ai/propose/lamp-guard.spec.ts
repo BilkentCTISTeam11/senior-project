@@ -17,11 +17,12 @@ const item = (id: string, productId: string, x: number, z: number, rotationY = 0
   id, productId, variantId: null, assetVersion: 1, position: { x, y: 0, z }, rotationY, anchor: 'FLOOR', origin: 'AI',
 }) as unknown as PlacedItem;
 const sceneOf = (items: PlacedItem[]) => ({ ...emptyScene('00000000-0000-4000-8000-000000000001'), items }) as SceneDocument;
+const CREATED = new Set(['s7']);
 const layout = (lamp: PlacedItem) => sceneOf([item('s1', 'sofa', 1.39, 2.1, Math.PI / 2), item('s2', 'table', 3.47, 2.1, Math.PI / 2), item('s5', 'rug', 3.37, 2.15), item('s3', 'tv', 5.17, 2.1, -Math.PI / 2), lamp]);
 
 describe('RD-4 floor lamp guard (the traced layout: lamp at 3.78, 2.94 in the middle of the rug)', () => {
   it('moves a stranded lamp beside the sofa, clear of every other floor item', () => {
-    const out = guardFloorLamps(layout(item('s7', 'lamp', 3.78, 2.94)), room, dims);
+    const out = guardFloorLamps(layout(item('s7', 'lamp', 3.78, 2.94)), room, dims, CREATED);
     expect(out.moved).toBe(1);
     const lamp = out.scene.items.find((i) => i.id === 's7')!;
     expect(Math.hypot(lamp.position.x - 1.39, lamp.position.z - 2.1)).toBeLessThan(1.9);
@@ -29,22 +30,28 @@ describe('RD-4 floor lamp guard (the traced layout: lamp at 3.78, 2.94 in the mi
     expect(lamp.position.z === 2.1).toBe(false);
   });
   it('leaves a lamp beside seating or near a wall alone', () => {
-    expect(guardFloorLamps(layout(item('s7', 'lamp', 1.39, 3.45)), room, dims).moved).toBe(0);
-    expect(guardFloorLamps(layout(item('s7', 'lamp', 3.8, 4.0)), room, dims).moved).toBe(0);
+    expect(guardFloorLamps(layout(item('s7', 'lamp', 1.39, 3.45)), room, dims, CREATED).moved).toBe(0);
+    expect(guardFloorLamps(layout(item('s7', 'lamp', 3.8, 4.0)), room, dims, CREATED).moved).toBe(0);
   });
   it('falls back to the corner nearest the seating when both sides of the sofa are taken, and leaves the lamp when nothing fits', () => {
     const blocked = sceneOf([
       item('s1', 'sofa', 1.39, 2.1, Math.PI / 2), item('b1', 'table', 1.39, 3.45), item('b2', 'table', 1.39, 0.75), item('s7', 'lamp', 3.78, 2.94),
     ]);
-    const out = guardFloorLamps(blocked, room, dims);
+    const out = guardFloorLamps(blocked, room, dims, CREATED);
     expect(out.moved).toBe(1);
     const lamp = out.scene.items.find((i) => i.id === 's7')!;
     expect([lamp.position.x < 0.5 || lamp.position.x > 4.9, lamp.position.z < 0.5 || lamp.position.z > 3.7]).toEqual([true, true]);
     const tiny = { ...room, floorPolygon: [[0, 0], [1, 0], [1, 1], [0, 1]] } as RoomDocument;
-    expect(guardFloorLamps(sceneOf([item('s1', 'sofa', 0.5, 0.5), item('s7', 'lamp', 0.5, 0.9)]), tiny, dims).moved).toBe(0);
+    expect(guardFloorLamps(sceneOf([item('s1', 'sofa', 0.5, 0.5), item('s7', 'lamp', 0.5, 0.9)]), tiny, dims, CREATED).moved).toBe(0);
   });
   it('ignores a scene without seating', () => {
-    expect(guardFloorLamps(sceneOf([item('s7', 'lamp', 3.78, 2.94)]), room, dims).moved).toBe(0);
+    expect(guardFloorLamps(sceneOf([item('s7', 'lamp', 3.78, 2.94)]), room, dims, CREATED).moved).toBe(0);
+  });
+  it('never moves a lamp that was in the scene before the run (not in createdIds), whatever its origin', () => {
+    const scene = layout(item('s7', 'lamp', 3.78, 2.94));
+    expect(guardFloorLamps(scene, room, dims, new Set()).moved).toBe(0);
+    expect(guardFloorLamps(scene, room, dims).moved).toBe(0);
+    expect(guardFloorLamps(scene, room, dims, new Set(['s1'])).moved).toBe(0);
   });
 });
 

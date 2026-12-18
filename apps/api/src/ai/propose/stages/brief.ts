@@ -63,7 +63,23 @@ export function makeBriefSchema(styles: readonly [string, ...string[]]) {
     unmet: z.array(z.string().max(60)),
   }).strict();
 }
-export type Brief = z.infer<ReturnType<typeof makeBriefSchema>>;
+/**
+ * RD-4 fix (flag-on schema only): the user's scope as the model read it. `categories` are the categories the user forbade or does not
+ * want added, `surfaces` the finishes the user wants kept untouched, `scope` is `specific` when only particular items are asked for.
+ * Optional and absent from the flag-off schema (flag-off provider schema and prompt stay byte-identical); the server merges it with a
+ * deterministic parse of the user's text (`scope-guard.ts`).
+ */
+export const BriefExcludedSchema = z.object({
+  categories: z.array(z.enum(CATEGORY_SLUGS)),
+  surfaces: z.array(z.enum(['FLOOR', 'WALL', 'CEILING'])),
+  scope: z.enum(['whole_room', 'specific']),
+}).strict();
+export type BriefExcluded = z.infer<typeof BriefExcludedSchema>;
+
+/** The flag-on brief schema: the base object plus the optional `excluded` field. Still strict. */
+export const makeCompleteBriefSchema = (styles: readonly [string, ...string[]]) => makeBriefSchema(styles).extend({ excluded: BriefExcludedSchema.optional() });
+
+export type Brief = z.infer<ReturnType<typeof makeBriefSchema>> & { excluded?: BriefExcluded };
 export type BriefSlot = z.infer<typeof BriefSlotSchema>;
 
 /** Server bounds of the brief's style and accent lists (AI-07 E8, review M4): applied by {@link trimBrief}, never by the schema. */
@@ -101,14 +117,14 @@ export function trimBrief(brief: Brief): { brief: Brief; trimmed: Omit<BriefTrim
 /** The output enum: the curated vocabulary plus the vetted extra tags (see `allowedStyles`). */
 export const sortedStyles = (extra: readonly string[]): [string, ...string[]] => allowedStyles(extra);
 
-const providerCache = new Map<string, { zod: ReturnType<typeof makeBriefSchema>; provider: ProviderSchema }>();
-/** `extraStyles` are catalogue tags beyond the curated vocabulary; they join the enum but never the trusted prompt. */
-export function briefStage(extraStyles: readonly string[]) {
+const providerCache = new Map<string, { zod: z.ZodType<Brief>; provider: ProviderSchema }>();
+/** `extraStyles` are catalogue tags beyond the curated vocabulary; they join the enum but never the trusted prompt. `complete` (RD-4 flag on) adds the optional `excluded` field. */
+export function briefStage(extraStyles: readonly string[], complete = false) {
   const list = sortedStyles(extraStyles);
-  const key = list.join('\u0000');
+  const key = (complete ? 'complete\u0001' : '') + list.join('\u0000');
   let hit = providerCache.get(key);
   if (!hit) {
-    const zod = makeBriefSchema(list);
+    const zod: z.ZodType<Brief> = complete ? makeCompleteBriefSchema(list) : makeBriefSchema(list);
     hit = { zod, provider: providerSchema(zod) };
     if (providerCache.size > 8) providerCache.clear();
     providerCache.set(key, hit);
@@ -165,7 +181,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * AI-12 F4 (m9): the brief stage's `parse`. The off-topic check runs BEFORE strict validation, so an off-topic answer is accepted
  * after one call even when its other fields are invalid: no `AI_INVALID_OUTPUT`, no paid retry, no `RETRIES_EXHAUSTED`.
  */
-export const briefParser = (zod: ReturnType<typeof makeBriefSchema>) => (json: unknown): Brief | typeof OFF_TOPIC =>
+export const briefParser = (zod: z.ZodType<Brief>) => (json: unknown): Brief | typeof OFF_TOPIC =>
   isRecord(json) && json.onTopic === false ? OFF_TOPIC : zod.parse(json);
 
 const MAX_NEW_RULE = '- "maxNewItems" is an upper limit, not a goal: plan only what this room and the user\'s wishes need; most rooms need far fewer. Keep "slots" to what the price band can fund (when there is one); fewer, better choices beat a long list. Never exceed maxNewItems object items in total.';
@@ -174,8 +190,9 @@ const MAX_NEW_RULE = '- "maxNewItems" is an upper limit, not a goal: plan only w
  * the room already has comes from "existing", what is not in the catalogue from the data block's "unavailableCategories".
  */
 const COMPLETE_RULES = [
-  '- COMPLETE ROOM (the data block says "furnishing":"complete"): design the WHOLE room as a livable room of its type, not a minimal one. "maxNewItems" is still a ceiling, but within it plan: every CORE entry of the room type below that "existing" and "pinned" do not already cover, a wall finish and a floor finish (surface slots), a ceiling light, curtains when the room has a window, and 1 to 3 decor or textile pieces that suit the style (plant, mirror, picture, lamp, cushions).',
+  '- COMPLETE ROOM (the data block says "furnishing":"complete"; only when "excluded.scope" is "whole_room", see SCOPE): design the WHOLE room as a livable room of its type, not a minimal one. "maxNewItems" is still a ceiling, but within it plan: every CORE entry of the room type below that "existing" and "pinned" do not already cover, a wall finish and a floor finish (surface slots), a ceiling light, curtains when the room has a window, and 1 to 3 decor or textile pieces that suit the style (plant, mirror, picture, lamp, cushions).',
   '- CORE entries (table below): "a|b" means one of these categories (choose the first that is allowed); ":WALL" / ":FLOOR" is the surfaceTarget of a finish slot. Never plan a category listed in "unavailableCategories". Respect capacity.floorItems, the price band and the user\'s wishes first; when space or maxNewItems is short keep the core and drop decor first.',
+  '- SCOPE (always fill "excluded" in this mode): "excluded.scope" is "specific" when the user asks only for particular items or changes ("sadece bir halı öner", "yalnızca perde", "only a rug"); then the COMPLETE ROOM rule and the CORE table do not apply: plan only what was asked. Otherwise "whole_room". "excluded.categories" lists every CATEGORY the user forbade or does not want ("TV ünitesi ekleme", "perde istemiyorum", "no curtains"). "excluded.surfaces" lists FLOOR, WALL or CEILING when the user wants that surface kept as it is ("zemini koru", "duvara dokunma", "keep the floor"). Never plan an excluded category, and never plan a finish for an excluded surface. Use empty lists when nothing applies.',
 ];
 
 /**

@@ -67,13 +67,22 @@ export interface BackfillInput {
   floorItems: number | null;
   /** Categories with at least one live product; absent or empty = unknown, nothing is filtered. */
   availableCategories?: readonly string[];
+  /** RD-4 fix: categories the user forbade (typed `excluded` plus the text parse); never added, whatever the room type's core says. */
+  excludedCategories?: ReadonlySet<string>;
+  /** RD-4 fix: surfaces the user wants kept ("zemini koru", "duvara dokunma"); no finish slot is added for them. */
+  keptSurfaces?: ReadonlySet<string>;
+  /**
+   * RD-4 fix: surfaces that already carry a chosen finish product in the starting scene. The backfill only fills what is bare: it never
+   * replaces an existing finish (the model's own surface slots still can, when the user asked for finishes or redesigns the room).
+   */
+  finishedSurfaces?: ReadonlySet<string>;
 }
 
 export interface BackfillResult {
   brief: Brief;
   /** Counts only (trace): categories added, and entries skipped by reason. */
   added: { category: string; count: number }[];
-  skipped: { present: number; noWindow: number; unavailable: number; floorFull: number; itemsFull: number; slotsFull: number };
+  skipped: { present: number; noWindow: number; unavailable: number; floorFull: number; itemsFull: number; slotsFull: number; excluded?: number; existingFinish?: number; narrow?: number };
 }
 
 /**
@@ -83,7 +92,7 @@ export interface BackfillResult {
  * live product is replaced by the next listed one or skipped.
  */
 export function backfillCore(brief: Brief, input: BackfillInput): BackfillResult {
-  const skipped = { present: 0, noWindow: 0, unavailable: 0, floorFull: 0, itemsFull: 0, slotsFull: 0 };
+  const skipped: BackfillResult["skipped"] = { present: 0, noWindow: 0, unavailable: 0, floorFull: 0, itemsFull: 0, slotsFull: 0 };
   const entries = ROOM_CORE[brief.roomType];
   if (!entries) return { brief, added: [], skipped };
   const live = input.availableCategories?.length ? new Set(input.availableCategories) : null;
@@ -105,8 +114,13 @@ export function backfillCore(brief: Brief, input: BackfillInput): BackfillResult
       ? surfaceTargets.has(e.target) || names.some((n) => input.pinnedCategories.has(n))
       : names.some((n) => planned.has(n) || input.existingCategories.has(n) || input.pinnedCategories.has(n));
     if (present) { skipped.present += 1; continue; }
+    // RD-4 fix: the user's scope wins over completeness.
+    if (e.target ? input.keptSurfaces?.has(e.target) || e.add.every((c) => input.excludedCategories?.has(c)) : e.add.every((c) => input.excludedCategories?.has(c))) {
+      skipped.excluded = (skipped.excluded ?? 0) + 1; continue;
+    }
+    if (e.target && input.finishedSurfaces?.has(e.target)) { skipped.existingFinish = (skipped.existingFinish ?? 0) + 1; continue; }
     if (e.needsWindow && !hasWindow) { skipped.noWindow += 1; continue; }
-    const category = e.add.find((c) => !live || live.has(c));
+    const category = e.add.find((c) => (!live || live.has(c)) && !input.excludedCategories?.has(c));
     if (!category) { skipped.unavailable += 1; continue; }
     if (slots.length >= MAX_BRIEF_SLOTS) { skipped.slotsFull += 1; continue; }
     let count = 1;
@@ -199,6 +213,18 @@ export function selectRugs<T extends { kind: string; dimsM?: readonly number[] }
   const big = fitting.filter((c) => c.kind !== 'OBJECT' || !c.dimsM
     || (Math.max(c.dimsM[0]!, c.dimsM[1]!) >= long - 1e-9 && Math.min(c.dimsM[0]!, c.dimsM[1]!) >= RUG_MIN_SHORT_M - 1e-9));
   return big.length > 0 ? big : fitting;
+}
+
+/**
+ * RD-4 fix: removes the model's own slots that break the user's scope: an unnamed slot of an excluded category, and an unnamed finish
+ * slot for a kept surface (a named slot is the user's explicit ask and stays). Keeps the brief when it would become empty. Pure.
+ */
+export function dropOutOfScopeSlots(brief: Brief, scope: { excludedCategories: ReadonlySet<string>; keptSurfaces: ReadonlySet<string> }): { brief: Brief; dropped: number } {
+  const keptTarget = (s: BriefSlot) => (s.surfaceTarget === 'ACCENT_WALL' ? 'WALL' : s.surfaceTarget);
+  const out = (s: BriefSlot) => !s.named && (scope.excludedCategories.has(s.category) || (isSurfaceCategory(s.category) && scope.keptSurfaces.has(keptTarget(s))));
+  const slots = brief.slots.filter((s) => !out(s));
+  const dropped = brief.slots.length - slots.length;
+  return slots.length > 0 && dropped > 0 ? { brief: { ...brief, slots }, dropped } : { brief, dropped: 0 };
 }
 
 /**
