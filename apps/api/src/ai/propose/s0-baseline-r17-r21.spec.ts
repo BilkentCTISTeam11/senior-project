@@ -1,20 +1,34 @@
 import { summarizeCost, type PricedProduct } from '@keyif/scene-engine';
 import { emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
-import { describe, expect, it } from 'vitest';
-import { FakeAi, FakeUsage, World, uuid, type Responder } from './__fixtures__/world';
-import { guardFloorLamps } from './lamp-guard';
+import { isDeepStrictEqual } from 'node:util';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from './__fixtures__/world';
 import { ProposalPipeline, inlineLayoutRunner, type PipelineInput } from './pipeline';
+import { AiProposalFailedException } from './propose.errors';
+import type { ProposalCore } from './propose.types';
 import { DEFAULT_OPTIONS } from './stage-runner';
 
 /**
- * RD S0 baseline, cases R17-R21 of Renoda-AI/04-cases.csv, on the RD-04 snapshot (517d5d941). Provider-free: every AI stage output is
- * scripted (FakeAi); the catalogue is the in-memory `World`. Oracles read the request bodies (what the brief stage and the pipeline were
- * sent) and the final scene / proposal; never the pipeline's own success flags.
+ * RD S0 baseline, cases R17-R21 of Renoda-AI/04-cases.csv (Turkish and English prompt of every case), on the RD-04 snapshot (517d5d941).
+ * Provider-free: every AI stage output is scripted (FakeAi); the catalogue is the in-memory `World`. Oracles read the request bodies (what
+ * the brief stage was sent) and the final scene / proposal; never the pipeline's own success flags.
  *
- * Passing behaviour is a normal test. A reproduced gap is `it.fails(...)` with the case id and the measured value in the comment (the
- * suite stays green while the gap exists; the test flips red the day the gap is fixed, which is the signal to turn it into a normal test).
+ * Passing behaviour is a normal test. A reproduced gap is `it.fails(...)` with the case id and the measured value in the title (the suite
+ * stays green while the gap exists; the test flips red the day the gap is fixed, which is the signal to turn it into a normal test).
+ * A gap test accepts a typed refusal (`AiProposalFailedException`) only where withholding is the case's stated fallback; it never relies on
+ * a thrown TypeError to stay green.
  * Four questions are asserted by separate tests: room produced / every requested item present / usable at destination / authorised to apply.
  */
+
+const LANGS = ['tr', 'en'] as const;
+type Lang = (typeof LANGS)[number];
+/** 04-cases.csv, columns "prompt_tr" and "prompt_en". */
+const PROMPT: Record<'R17' | 'R18' | 'R20' | 'R21', Record<Lang, string>> = {
+  R17: { tr: 'Sadece yeni alacaklarım en fazla 90.000 TL olsun. Zemini koru.', en: 'Spend at most TRY 90,000 on new purchases only. Keep the floor.' },
+  R18: { tr: "Mevcutlar dahil salon toplamı 90.000 TL'yi geçmesin.", en: 'Keep the whole room including retained furniture below or equal to TRY 90,000.' },
+  R20: { tr: 'TV ünitesi ve perde ekleme, duvara ve zemine dokunma.', en: 'Do not add a TV stand or curtains. Leave walls and floor untouched.' },
+  R21: { tr: 'Mevcut eşyalarımı taşıma, sadece bir halı öner.', en: 'Suggest a rug without moving existing furniture.' },
+};
 
 // ── scripted stages ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -24,12 +38,12 @@ const briefOut = (slots: Slot[]) => ({
   budgetShare: { floor: 0.1, wall: 0.05, ceiling: 0.02, openings: 0.08, lighting: 0.1, furniture: 0.55, appliance: 0, textile: 0.1 },
   slots: slots.map((s) => ({ surfaceTarget: 'NONE', count: 1, priority: 3, mustHave: false, named: false, colours: [], ...s })), summary: 'Sakin bir salon.', unmet: [],
 });
-/** The most expensive candidate of every slot: forces the server-side budget to do the work. */
+/** The most expensive candidate of every slot: forces the server-side budget to do the work and makes a re-picked finish differ from a cheap one. */
 const pickDearest: Responder = (request) => {
   const data = JSON.parse((request.messages[0]!.content[1] as { text: string }).text.split('\n')[1]!) as { candidates: Record<string, { c: string; priceTry: number }[]> };
   return { picks: Object.entries(data.candidates).map(([slotId, rows]) => ({ slotId, choice: [...rows].sort((a, b) => b.priceTry - a.priceTry)[0]!.c, variant: 'base', reason: 'STYLE_MATCH', note: '' })) };
 };
-/** Relations of the new items: wall furniture on free walls, rug under the first existing sofa, everything else beside a wall. */
+/** Relations of the new items: rug under the first existing sofa, coffee table centred on it, wall furniture on the east wall, the rest beside a wall. */
 const relations: Responder = (request) => {
   const t = JSON.parse((request.messages[0]!.content[0] as { text: string }).text) as { items: { alias: string; category: string }[]; fixed?: { alias: string; category: string }[] };
   const sofa = (t.fixed ?? []).find((f) => f.category === 'kanepe')?.alias;
@@ -40,10 +54,31 @@ const relations: Responder = (request) => {
 };
 
 const PI = Math.PI;
-const pose = (i: PlacedItem) => ({ x: i.position.x, y: i.position.y, z: i.position.z, rotationY: i.rotationY, anchor: i.anchor, wallIndex: i.wallIndex, parentItemId: i.parentItemId ?? null });
+
+/** Isolate the pipeline from ambient shell AI_* flags so every run sees the production defaults. */
+const AMBIENT_AI_ENV = [
+  'AI_SEATING_GROUPS', 'AI_PLACE_VIA_GENERATOR', 'AI_PLACE_MIXED_DINING', 'AI_RELATIONS_CONTEXT', 'AI_SEATING_GENERATOR',
+  'AI_DESIGN_RULES', 'AI_DESIGN_RULES_OVERRIDES', 'AI_HIERARCHICAL_LAYOUT', 'AI_GLOBAL_LAYOUT_SCORE', 'AI_RELATION_GRAPH',
+  'AI_TARGETED_MOVE', 'AI_TARGETED_EXECUTOR', 'AI_ACTION_PLAN_EXECUTOR', 'AI_PLAN_REPLAN', 'AI_TOOL_RECOVERY', 'AI_SEMANTIC_CORRECTION',
+] as const;
+beforeEach(() => { for (const key of AMBIENT_AI_ENV) vi.stubEnv(key, ''); });
+afterEach(() => { vi.unstubAllEnvs(); });
+afterAll(() => { vi.restoreAllMocks(); });
+
+/** A World that also knows a table lamp (a SURFACE-anchored child) so a support link can be part of the fixture. */
+const TABLE_LAMP: WorldProduct = {
+  id: uuid(9001), name: 'Masa Lambası', category: 'masa-lambasi', kind: 'OBJECT', price: 3_900, dims: [0.3, 0.3, 0.5], anchor: 'SURFACE', allowed: ['SURFACE'], assetVersion: 2, fixtureType: 'TABLE_LAMP',
+  tags: { style: ['modern'], colour: ['gri'], material: ['kumaş'] },
+};
+function makeWorld(): World {
+  const w = new World();
+  w.products.push(TABLE_LAMP);
+  w.byId.set(TABLE_LAMP.id, TABLE_LAMP);
+  return w;
+}
 
 interface Rig { world: World; ai: FakeAi; pipeline: ProposalPipeline }
-function rig(slots: Slot[], world = new World()): Rig {
+function rig(slots: Slot[], world = makeWorld()): Rig {
   const usage = new FakeUsage();
   const ai = new FakeAi(usage, { brief: () => briefOut(slots), selection: pickDearest, relations, 'layout-repair': () => ({ relations: [] }) });
   const pipeline = new ProposalPipeline({ ai, usage, candidates: world.candidates, products: world.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: world.catalog } as never,
@@ -66,16 +101,20 @@ const item = (id: string, productId: string, x: number, z: number, rotationY: nu
 
 /**
  * A furnished living room (5.4 x 4.2 m template, door north wall, window south wall): a manual sofa on the west wall, a manual lamp and a
- * lamp left by an earlier AI run, both stranded far from seating and walls, plus existing floor and wall finishes.
+ * lamp left by an earlier AI run, both stranded far from seating and walls, a manual coffee table carrying a manual table lamp (support
+ * link), plus existing floor and wall finishes. The existing finishes are NOT the ones `pickDearest` would pick (Beyaz paint, Ceviz
+ * parquet; the dearest are Gri and Lüks; R17 starts from Gri because its cap forces the cheapest, Beyaz), so a finish slot that is added and billed also changes the scene.
  */
-function furnished(world: World, extra: PlacedItem[] = []): SceneDocument {
+function furnished(world: World, wall: 0 | 1 = 0, extra: PlacedItem[] = []): SceneDocument {
   const p = (c: string, i = 0) => world.product(c, i);
   return {
-    ...emptyScene(roomId), floor: { key: 'floor/ceviz', productId: p('parke', 1).id }, defaultWall: { key: 'wall/gri', productId: p('boya', 1).id },
+    ...emptyScene(roomId), floor: { key: 'floor/ceviz', productId: p('parke', 1).id }, defaultWall: { key: 'wall/x', productId: p('boya', wall).id },
     items: [
       item('ex-sofa', p('kanepe').id, 0.6, 2.6, PI / 2, 'MANUAL'),
       item('ex-lamp-ai', p('lambader').id, 3.6, 1.8, 0, 'AI'),
       item('ex-lamp-manual', p('lambader').id, 4.2, 3.0, 0, 'MANUAL'),
+      item('ex-table', p('sehpa').id, 4.5, 3.8, 0, 'MANUAL'),
+      item('ex-table-lamp', TABLE_LAMP.id, 4.5, 3.8, 0, 'MANUAL', { anchor: 'SURFACE', parentItemId: 'ex-table', position: { x: 4.5, y: 0.4, z: 3.8 } }),
       ...extra,
     ],
   };
@@ -85,38 +124,70 @@ function furnished(world: World, extra: PlacedItem[] = []): SceneDocument {
 
 const pricedMap = async (world: World, scenes: SceneDocument[]): Promise<ReadonlyMap<string, PricedProduct>> =>
   (await world.catalog.catalogForProductIds([...scenes.flatMap((s) => s.items.map((i) => i.productId)), ...world.products.map((p) => p.id)])).priced;
-const unitPrice = (w: World, productId: string, variantId: string | null): number => {
-  const p = w.byId.get(productId)!;
-  return p.price + (variantId ? (p.variants ?? []).find((v) => v.id === variantId)?.delta ?? 0 : 0);
+/** List price + variant delta, or null (unknown) for a product the world does not know or a variant it does not list. Unknown is never 0. */
+const unitPrice = (w: World, productId: string, variantId: string | null): number | null => {
+  const p = w.byId.get(productId);
+  if (!p) return null;
+  if (!variantId) return p.price;
+  const v = (p.variants ?? []).find((x) => x.id === variantId);
+  return v ? p.price + v.delta : null;
 };
+const must = (n: number | null): number => { if (n === null) throw new Error('oracle: unknown price where a known one is required'); return n; };
 const finishKey = (r: SceneDocument['floor'] | undefined) => (r ? `${r.productId ?? ''}|${r.variantId ?? ''}|${r.key}` : '');
-/** The finishes of `after` that differ from `before`, as a scene `summarizeCost` can price (surfaces only). */
-const changedFinishes = (before: SceneDocument, after: SceneDocument): SceneDocument => ({
-  ...emptyScene(roomId),
-  ...(finishKey(after.floor) !== finishKey(before.floor) ? { floor: after.floor } : {}),
-  ...(finishKey(after.defaultWall) !== finishKey(before.defaultWall) ? { defaultWall: after.defaultWall } : {}),
-  ...(after.ceiling && finishKey(after.ceiling) !== finishKey(before.ceiling) ? { ceiling: after.ceiling } : {}),
-});
-/** Gross charge of everything `after` adds over `before`: new items x (price + variant), new opening products, changed finishes (surface quantities by summarizeCost). No removal offsets. */
+const wallsKey = (s: SceneDocument) => JSON.stringify((s.walls ?? []).map((w) => [w.wallIndex, finishKey(w.material)] as const).sort((a, b) => a[0] - b[0]));
+const openingsKey = (s: SceneDocument) => JSON.stringify(s.openings.map((o) => [o.openingId, o.productId ?? '', o.variantId ?? '']).sort());
+/** Everything except items that a run may not touch when the user said "leave walls and floor": floor, default wall, ceiling, per-wall finishes, opening products. */
+const surfacesOf = (s: SceneDocument) => [finishKey(s.floor), finishKey(s.defaultWall), finishKey(s.ceiling), wallsKey(s), openingsKey(s)];
+/** The finishes of `after` that differ from `before`, as a scene `summarizeCost` can price: floor, default wall, ceiling, per-wall finishes and opening products. */
+const changedFinishes = (before: SceneDocument, after: SceneDocument): SceneDocument => {
+  const wasWall = new Map((before.walls ?? []).map((w) => [w.wallIndex, finishKey(w.material)]));
+  const wasOpening = new Set(before.openings.map((o) => `${o.openingId}|${o.productId}|${o.variantId ?? ''}`));
+  return {
+    ...emptyScene(roomId),
+    ...(finishKey(after.floor) !== finishKey(before.floor) ? { floor: after.floor } : {}),
+    ...(finishKey(after.defaultWall) !== finishKey(before.defaultWall) ? { defaultWall: after.defaultWall } : {}),
+    ...(after.ceiling && finishKey(after.ceiling) !== finishKey(before.ceiling) ? { ceiling: after.ceiling } : {}),
+    walls: (after.walls ?? []).filter((w) => wasWall.get(w.wallIndex) !== finishKey(w.material)),
+    openings: after.openings.filter((o) => !wasOpening.has(`${o.openingId}|${o.productId}|${o.variantId ?? ''}`)),
+  };
+};
+/** Gross charge of everything `after` adds over `before`: new items x (price + variant), new opening products, changed finishes incl. per-wall (surface quantities by summarizeCost). No removal offsets. */
 async function grossNewCharge(world: World, before: SceneDocument, after: SceneDocument): Promise<number> {
   const known = new Set(before.items.map((i) => i.id));
-  const items = after.items.filter((i) => !known.has(i.id)).reduce((n, i) => n + unitPrice(world, i.productId, i.variantId), 0);
-  const beforeOpenings = new Set(before.openings.map((o) => `${o.openingId}|${o.productId}|${o.variantId ?? ''}`));
-  const openings = after.openings.filter((o) => !beforeOpenings.has(`${o.openingId}|${o.productId}|${o.variantId ?? ''}`)).reduce((n, o) => n + unitPrice(world, o.productId ?? '', o.variantId ?? null), 0);
-  const finishes = summarizeCost(changedFinishes(before, after), await pricedMap(world, [after]), world.room).total;
-  return Math.round((items + openings + finishes) * 100) / 100;
+  const items = after.items.filter((i) => !known.has(i.id)).reduce((n, i) => n + must(unitPrice(world, i.productId, i.variantId)), 0);
+  const openingPrices = changedFinishes(before, after).openings.reduce((n, o) => n + must(unitPrice(world, o.productId ?? '', o.variantId ?? null)), 0);
+  const surfaces = { ...changedFinishes(before, after), openings: [] };
+  const finishes = summarizeCost(surfaces, await pricedMap(world, [after]), world.room).total;
+  return Math.round((items + openingPrices + finishes) * 100) / 100;
+}
+/** Whole-room value by hand: every item at list price (+ variant delta), floor / wall / ceiling / per-wall finishes by summarizeCost, opening products at list price. Null when any price is unknown. */
+async function roomTotal(world: World, s: SceneDocument): Promise<number | null> {
+  const prices = s.items.map((i) => unitPrice(world, i.productId, i.variantId));
+  const openings = s.openings.map((o) => unitPrice(world, o.productId ?? '', o.variantId ?? null));
+  if ([...prices, ...openings].some((x) => x === null)) return null;
+  const finishes = summarizeCost({ ...emptyScene(roomId), floor: s.floor, defaultWall: s.defaultWall, ceiling: s.ceiling, walls: s.walls }, await pricedMap(world, [s]), world.room);
+  if (finishes.unpriced.length > 0) return null;
+  return Math.round(([...prices, ...openings].reduce<number>((n, x) => n + (x as number), 0) + finishes.total) * 100) / 100;
 }
 const categoryOf = (world: World, productId: string) => world.byId.get(productId)?.category;
 const addedCategories = (world: World, before: SceneDocument, after: SceneDocument): string[] => {
   const known = new Set(before.items.map((i) => i.id));
   return after.items.filter((i) => !known.has(i.id)).map((i) => categoryOf(world, i.productId)!).sort();
 };
-/** Existing items that vanished or whose pose / support link differs after the run. */
-const disturbed = (before: SceneDocument, after: SceneDocument): { id: string; from?: ReturnType<typeof pose>; to?: ReturnType<typeof pose> }[] => before.items.flatMap((b) => {
+/** Pre-existing items that vanished or differ in ANY field (pose, support link, product, variant, config, origin ...) after the run. */
+const disturbed = (before: SceneDocument, after: SceneDocument): { id: string; from?: PlacedItem; to?: PlacedItem }[] => before.items.flatMap((b) => {
   const a = after.items.find((i) => i.id === b.id);
-  if (!a) return [{ id: b.id, from: pose(b) }];
-  return JSON.stringify(pose(a)) === JSON.stringify(pose(b)) ? [] : [{ id: b.id, from: pose(b), to: pose(a) }];
+  if (!a) return [{ id: b.id, from: b }];
+  return isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b))) ? [] : [{ id: b.id, from: b, to: a }];
 });
+/** Finish slots (floor / wall / ceiling layers) the proposal carries: each is billed. Opening slots are a separate layer. */
+const surfaceFinishSlots = (out: ProposalCore) => out.slots.filter((s) => ['FLOOR', 'WALL', 'CEILING'].includes(s.layer));
+type Outcome = { out: ProposalCore } | { refused: AiProposalFailedException };
+const attempt = async (run: Promise<ProposalCore>): Promise<Outcome> => {
+  try { return { out: await run }; } catch (e) { if (e instanceof AiProposalFailedException) return { refused: e }; throw e; }
+};
+/** Withholding is the stated fallback of the budget cases; only a budget-related typed refusal counts. */
+const withheld = (o: Outcome): boolean => 'refused' in o && ['BUDGET_TOO_LOW', 'SAVE_RULES'].includes(o.refused.reason);
 /** What the brief stage was sent: block 1 (trusted, JSON) and block 2 (the user's text, untrusted). */
 const briefRequest = (r: Rig) => {
   const content = r.ai.calls.find((c) => c.feature === 'brief')!.request.messages[0]!.content as unknown as { text: string }[];
@@ -124,37 +195,37 @@ const briefRequest = (r: Rig) => {
 };
 
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-// R17  "Sadece yeni alacaklarım en fazla 90.000 TL olsun. Zemini koru."   cap 90 000 on NEW purchases; floor identical
+// R17  cap 90 000 on NEW purchases only; floor identical
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-describe('R17 cap on new purchases only, floor kept (furnished room, selected products and a wall finish near the cap)', () => {
+describe.each(LANGS)('R17 cap on new purchases only, floor kept (%s; furnished room, selected products and a wall finish near the cap)', (lang) => {
   const CAP = 90_000;
-  const BRIEF = 'Sadece yeni alacaklarım en fazla 90.000 TL olsun. Zemini koru.';
-  // The model honours "Zemini koru": no floor slot. Dearest picks of tv unit + rug + 2 coffee tables + wall paint exceed the cap, so the server budget must act.
+  const BRIEF = PROMPT.R17[lang];
+  // The model honours "keep the floor": no floor slot. Dearest picks of tv unit + rug + 2 coffee tables + wall paint exceed the cap, so the server budget must act.
   const slots: Slot[] = [
     { category: 'tv-unitesi', priority: 4 }, { category: 'hali', priority: 3 }, { category: 'sehpa', count: 2, priority: 3 },
     { category: 'boya', surfaceTarget: 'WALL', priority: 2 },
   ];
   const run = async (flag: boolean) => {
     const r = rig(slots);
-    const before = furnished(r.world);
+    const before = furnished(r.world, 1);
     const out = await r.pipeline.run(inputOf(r.world, before, { brief: BRIEF, priceBand: { min: 0, max: CAP }, ...(flag ? completeness(r.world) : {}) }));
     return { r, before, out };
   };
 
-  it('the brief stage is sent the cap as priceBandTry 90 000 and the user text; nothing else carries the cap', async () => {
+  it('the brief stage is sent the cap as priceBandTry 90 000 and the user text; the band has no scope field', async () => {
     const { r } = await run(false);
     const { trusted, untrusted } = briefRequest(r);
     expect(trusted.priceBandTry).toEqual({ min: 0, max: CAP });
-    expect(untrusted).toContain('Sadece yeni alacaklarım');
-    // No scope field: the pipeline input has {min, max} only, so "new purchases only" is not distinguishable from "whole room" on the wire.
+    expect(untrusted).toContain(BRIEF.slice(0, 20));
     expect(Object.keys(trusted.priceBandTry as object).sort()).toEqual(['max', 'min']);
   });
 
-  it('flag off (control): gross new charge incl. quantities and the wall finish stays at or below the cap; reported subtotal equals the independent sum', async () => {
+  it('flag off (control): exactly the requested items and wall finish are added, gross new charge incl. quantity 2 and the wall finish is at or below the cap and equals the reported subtotal', async () => {
     const { r, before, out } = await run(false);
+    expect(addedCategories(r.world, before, out.scene)).toEqual(['hali', 'sehpa', 'sehpa', 'tv-unitesi']);
+    expect(surfaceFinishSlots(out).map((s) => `${s.layer}:${s.category}`)).toEqual(['WALL:boya']);
+    expect(finishKey(out.scene.defaultWall)).not.toBe(finishKey(before.defaultWall));
     const gross = await grossNewCharge(r.world, before, out.scene);
-    const cats = addedCategories(r.world, before, out.scene);
-    expect(cats.filter((c) => c === 'sehpa').length).toBeGreaterThanOrEqual(1);
     expect(gross).toBeGreaterThan(0);
     expect(gross).toBeLessThanOrEqual(CAP);
     expect(out.addedTotalTry).toBeCloseTo(gross, 2);
@@ -162,87 +233,98 @@ describe('R17 cap on new purchases only, floor kept (furnished room, selected pr
     expect(out.band!.max).toBe(CAP);
   });
 
-  it('flag off (control): the floor is identical and every existing item keeps its pose', async () => {
+  it('flag off (control): the floor is identical and every existing item is untouched', async () => {
     const { before, out } = await run(false);
     expect(finishKey(out.scene.floor)).toBe(finishKey(before.floor));
     expect(disturbed(before, out.scene)).toEqual([]);
   });
 
-  it('flag on (RD-4 backfill): gross new charge is still at or below the cap', async () => {
+  it('flag on (RD-4 backfill): gross new charge is positive, at or below the cap, and equals the reported subtotal', async () => {
     const { r, before, out } = await run(true);
-    expect(await grossNewCharge(r.world, before, out.scene)).toBeLessThanOrEqual(CAP);
+    const gross = await grossNewCharge(r.world, before, out.scene);
+    expect(gross).toBeGreaterThan(0);
+    expect(gross).toBeLessThanOrEqual(CAP);
+    expect(out.addedTotalTry).toBeCloseTo(gross, 2);
+    expect(out.band!.proposalTotal).toBeCloseTo(gross, 2);
   });
 
-  // R17 reproduced gap (RD-4 snapshot, flag on): `backfillCore` sees no floor slot in the brief and the existing floor finish is not an input,
-  // so it appends a parke FLOOR slot. Measured below in the baseline doc: the floor product changes and its price enters the subtotal.
-  it.fails('R17 gap: flag on keeps the floor identical ("Zemini koru")', async () => {
+  it.fails('R17 gap: flag on: the floor is identical and no floor finish is billed (measured: Ceviz -> Meşe Parke, parquet slot billed about 4 369 TRY)', async () => {
     const { before, out } = await run(true);
     expect(finishKey(out.scene.floor)).toBe(finishKey(before.floor));
+    expect(surfaceFinishSlots(out).filter((s) => s.layer === 'FLOOR')).toEqual([]);
   });
 });
 
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-// R18  "Mevcutlar dahil salon toplamı 90.000 TL'yi geçmesin."   whole-room basis incl. existing; unpriced variant -> unknown
+// R18  whole-room basis incl. existing; unpriced variant -> unknown
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-describe('R18 cap on the whole room including retained furniture (one existing item with an unpriced variant)', () => {
+describe.each(LANGS)('R18 cap on the whole room including retained furniture (%s)', (lang) => {
   const CAP = 90_000;
+  const BRIEF = PROMPT.R18[lang];
   const slots: Slot[] = [{ category: 'sehpa', priority: 3 }, { category: 'hali', priority: 3 }];
-  /** Existing: sofa 58 900 whose variant id is not in the catalogue (unpriced variant), TV unit 14 900. */
-  const scene = (world: World) => ({ ...furnished(world), items: [
-    item('ex-sofa', world.product('kanepe').id, 0.6, 2.6, PI / 2, 'MANUAL', { variantId: uuid(9999) }),
+  /** Existing, all priced: sofa 58 900 and TV unit 14 900. */
+  const knownScene = (world: World): SceneDocument => ({ ...furnished(world), items: [
+    item('ex-sofa', world.product('kanepe').id, 0.6, 2.6, PI / 2, 'MANUAL'),
     item('ex-tv', world.product('tv-unitesi').id, 3.2, 0.3, 0, 'MANUAL'),
-  ] }) as SceneDocument;
-  const run = async () => {
+  ] });
+  /** The same, but the sofa carries a variant id the catalogue does not list (an unpriced variant). */
+  const variantScene = (world: World): SceneDocument => { const s = knownScene(world); return { ...s, items: [{ ...s.items[0]!, variantId: uuid(9999) }, s.items[1]!] }; };
+  const go = async (make: (w: World) => SceneDocument, mutate?: (r: Rig) => void) => {
     const r = rig(slots);
-    const before = scene(r.world);
-    // What a client can send for this request: the same {min, max} as any cap. There is no field for the basis.
-    const out = await r.pipeline.run(inputOf(r.world, before, { brief: "Mevcutlar dahil salon toplamı 90.000 TL'yi geçmesin.", priceBand: { min: 0, max: CAP } }));
-    return { r, before, out };
-  };
-  /** Whole-room value by hand: existing items at list price (+ known variant delta) + new items + both finishes by summarizeCost. */
-  const roomTotal = async (r: Rig, s: SceneDocument) => {
-    const items = s.items.reduce((n, i) => n + unitPrice(r.world, i.productId, i.variantId), 0);
-    const finishes = summarizeCost({ ...emptyScene(roomId), floor: s.floor, defaultWall: s.defaultWall, ceiling: s.ceiling }, await pricedMap(r.world, [s]), r.world.room).total;
-    return Math.round((items + finishes) * 100) / 100;
+    mutate?.(r);
+    const before = make(r.world);
+    // What a client can send for this request today: the same {min, max} as any cap. There is no field for the basis; wire the whole-room basis field here once PipelineInput adds one.
+    const o = await attempt(r.pipeline.run(inputOf(r.world, before, { brief: BRIEF, priceBand: { min: 0, max: CAP } })));
+    return { r, before, o };
   };
 
-  it('control: new purchases and whole-room cost are reported separately (not conflated) and the response cost covers the complete room', async () => {
-    const { r, before, out } = await run();
-    const gross = await grossNewCharge(r.world, before, out.scene);
-    const room = await roomTotal(r, out.scene);
-    expect(out.addedTotalTry).toBeCloseTo(gross, 2);
-    expect(out.cost.total).toBeCloseTo(room, 0);
-    expect(out.cost.total).toBeGreaterThan(out.addedTotalTry!);
+  it('control (all prices known): new purchases and whole-room cost are separate numbers and the response cost equals the independent whole-room total', async () => {
+    const { r, before, o } = await go(knownScene);
+    if (!('out' in o)) throw new Error('unexpected refusal');
+    const gross = await grossNewCharge(r.world, before, o.out.scene);
+    expect(o.out.addedTotalTry).toBeCloseTo(gross, 2);
+    expect(o.out.cost.total).toBeCloseTo(must(await roomTotal(r.world, o.out.scene)), 0);
+    expect(o.out.cost.total).toBeGreaterThan(o.out.addedTotalTry!);
+    expect(o.out.cost.unpriced).toEqual([]);
+  });
+
+  it('the oracle itself: an unlisted variant is unknown, not free', async () => {
+    const r = rig(slots);
+    expect(await roomTotal(r.world, variantScene(r.world))).toBeNull();
+    expect(unitPrice(r.world, r.world.product('kanepe').id, uuid(9999))).toBeNull();
   });
 
   // R18 reproduced gaps. Measured values are in the baseline doc.
-  it.fails('R18 gap: a capped proposal never has a whole-room total above the cap (measured: room total > 90 000 while band.withinMax is the literal true)', async () => {
-    const { r, out } = await run();
-    expect(await roomTotal(r, out.scene)).toBeLessThanOrEqual(CAP);
+  it.fails('R18 gap: with all prices known a capped proposal either is withheld or its whole-room total is at or below the cap (measured: 149 526.84 with band.withinMax true)', async () => {
+    const { r, o } = await go(knownScene);
+    if (withheld(o)) return;
+    if (!('out' in o)) throw o.refused;
+    expect(must(await roomTotal(r.world, o.out.scene))).toBeLessThanOrEqual(CAP);
   });
-  it.fails('R18 gap: an existing item with an unknown (unpriced) variant is reported unknown, never priced as the base product (measured: cost.unpriced = [])', async () => {
-    const { out } = await run();
-    expect(out.cost.unpriced).toContain('ex-sofa');
+  it.fails('R18 gap: an existing item with an unknown (unpriced) variant is reported unknown, never priced as the base product (measured: cost.unpriced = [] and cost.total counts the base price)', async () => {
+    const { o } = await go(variantScene);
+    if (withheld(o)) return;
+    if (!('out' in o)) throw o.refused;
+    expect(o.out.cost.unpriced).toContain('ex-sofa');
   });
-  it.fails('R18 gap: a priced-less existing item (product absent from the price list) under a whole-room cap: the response must block capped approval, not report withinMax true (measured: unpriced lists it, band.withinMax stays the literal true, no other signal)', async () => {
-    const r = rig(slots);
-    const base = scene(r.world);
-    const before = { ...base, items: [...base.items, item('ex-unknown', r.world.product('lambader').id, 4.2, 3.0, 0, 'MANUAL')] } as SceneDocument;
-    // The catalogue port stops knowing the product: its price is unknown, as for a delisted or vendor-hidden product.
-    const original = r.world.catalog.catalogForProductIds;
-    r.world.catalog.catalogForProductIds = async (ids) => { const c = await original(ids); c.priced.delete(r.world.product('lambader').id); return c; };
-    const out = await r.pipeline.run(inputOf(r.world, before, { brief: "Mevcutlar dahil salon toplamı 90.000 TL'yi geçmesin.", priceBand: { min: 0, max: CAP } }));
-    expect(out.cost.unpriced).toContain('ex-unknown');
-    // the oracle: unknown required price + a cap => no approvable verdict. The response has band.withinMax === true (literal type) whatever the unknown set is.
-    expect((out.band as unknown as { withinMax: unknown }).withinMax).not.toBe(true);
+  it.fails('R18 gap: an unknown required price under a whole-room cap blocks capped approval (measured: cost.unpriced lists the item, band.withinMax stays the literal true)', async () => {
+    const { o } = await go(knownScene, (r) => {
+      // The price list stops knowing the existing sofa: its price is unknown, as for a delisted or vendor-hidden product.
+      const original = r.world.catalog.catalogForProductIds;
+      r.world.catalog.catalogForProductIds = async (ids) => { const c = await original(ids); c.priced.delete(r.world.product('kanepe').id); return c; };
+    });
+    if (withheld(o)) return;
+    if (!('out' in o)) throw o.refused;
+    expect(o.out.cost.unpriced).toContain('ex-sofa'); // precondition: the unknown is visible to the response
+    expect((o.out.band as { withinMax?: unknown } | null)?.withinMax !== true).toBe(true);
   });
 });
 
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-// R20  "TV ünitesi ve perde ekleme, duvara ve zemine dokunma."   exclusions survive backfill
+// R20  exclusions survive backfill
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-describe('R20 exclusions: no TV unit, no curtain, walls and floor untouched (furnished LIVING with a window and finishes)', () => {
-  const BRIEF = 'TV ünitesi ve perde ekleme, duvara ve zemine dokunma.';
+describe.each(LANGS)('R20 exclusions: no TV unit, no curtain, walls and floor untouched (%s; furnished LIVING with a window and finishes)', (lang) => {
+  const BRIEF = PROMPT.R20[lang];
   // The model obeys the exclusions: it plans only a coffee table and a rug.
   const slots: Slot[] = [{ category: 'sehpa', priority: 4 }, { category: 'hali', priority: 3 }];
   const run = async (flag: boolean) => {
@@ -252,53 +334,54 @@ describe('R20 exclusions: no TV unit, no curtain, walls and floor untouched (fur
     return { r, before, out };
   };
 
-  it('the user text reaches the brief stage verbatim; no stage receives a typed exclusion (there is no field for it)', async () => {
+  it('the user text reaches the brief stage; the stage input has no typed exclusion field', async () => {
     const { r } = await run(true);
     const { trusted, untrusted } = briefRequest(r);
-    expect(untrusted).toContain('TV ünitesi ve perde ekleme');
+    expect(untrusted).toContain(BRIEF.slice(0, 20));
     expect(JSON.stringify(trusted)).not.toMatch(/exclu|prohibit|forbid|avoid/i);
     expect(trusted.furnishing).toBe('complete');
   });
 
-  it('flag off (control): room produced, requested coffee table and rug present, no TV unit / curtain, finishes identical, existing items kept', async () => {
+  it('flag off (control): exactly coffee table and rug, no finish slot, floor / walls / ceiling / openings identical, billed = independent sum, existing items untouched', async () => {
     const { r, before, out } = await run(false);
-    const cats = addedCategories(r.world, before, out.scene);
-    expect(cats).toEqual(['hali', 'sehpa']);
-    expect(finishKey(out.scene.floor)).toBe(finishKey(before.floor));
-    expect(finishKey(out.scene.defaultWall)).toBe(finishKey(before.defaultWall));
+    expect(addedCategories(r.world, before, out.scene)).toEqual(['hali', 'sehpa']);
+    expect(surfaceFinishSlots(out)).toEqual([]);
+    expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));
+    expect(out.addedTotalTry).toBeCloseTo(await grossNewCharge(r.world, before, out.scene), 2);
     expect(disturbed(before, out.scene)).toEqual([]);
   });
 
-  it('flag on: room produced and the requested items are present (the exclusion gap is in what else was added, asserted separately)', async () => {
+  it('flag on: room produced and the requested coffee table and rug are present', async () => {
     const { r, before, out } = await run(true);
-    const cats = addedCategories(r.world, before, out.scene);
-    expect(cats).toEqual(expect.arrayContaining(['hali']));
-    expect(out.scene.items.length).toBeGreaterThan(before.items.length);
+    expect(addedCategories(r.world, before, out.scene)).toEqual(expect.arrayContaining(['hali', 'sehpa']));
   });
 
-  // R20 reproduced gaps on the RD-04 snapshot (flag on). Measured: see the baseline doc.
-  it.fails('R20 gap: flag on adds no TV unit and no curtain (measured: tv-unitesi placed; perde planned, unplaced NO_FIT in this catalogue)', async () => {
+  it.fails('R20 gap: flag on: no TV unit and no curtain is added or planned (measured: tv-unitesi and perde placed)', async () => {
     const { r, before, out } = await run(true);
-    const cats = addedCategories(r.world, before, out.scene);
-    expect(cats.filter((c) => c === 'tv-unitesi' || c === 'perde')).toEqual([]);
+    expect(addedCategories(r.world, before, out.scene).filter((c) => c === 'tv-unitesi' || c === 'perde')).toEqual([]);
     expect(out.slots.filter((s) => s.category === 'perde' || s.category === 'tv-unitesi')).toEqual([]);
   });
-  it.fails('R20 gap: flag on leaves walls and floor untouched ("duvara ve zemine dokunma"; measured: boya + parke FINISH slots, floor/wall products replaced)', async () => {
-    const { before, out } = await run(true);
-    expect(finishKey(out.scene.floor)).toBe(finishKey(before.floor));
-    expect(finishKey(out.scene.defaultWall)).toBe(finishKey(before.defaultWall));
+  it.fails('R20 gap: flag on: no wall or floor finish slot is billed and surfaces are unchanged (measured: boya + parke FINISH slots billed, wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
+    const { r, before, out } = await run(true);
+    expect(surfaceFinishSlots(out)).toEqual([]);
+    expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));
+    expect(out.addedTotalTry).toBeCloseTo(await grossNewCharge(r.world, before, out.scene), 2);
   });
-  it('flag on: existing items keep their pose (the exclusion gap does not move furniture other than the AI lamp, see R21)', async () => {
+  it.fails('R20 gap: flag on: exactly coffee table and rug are added (measured: also avize-sarkit, perde, tv-unitesi)', async () => {
+    const { r, before, out } = await run(true);
+    expect(addedCategories(r.world, before, out.scene)).toEqual(['hali', 'sehpa']);
+  });
+  it('flag on: existing items other than the earlier AI lamp keep every field (that lamp is R21)', async () => {
     const { before, out } = await run(true);
     expect(disturbed(before, out.scene).map((d) => d.id).filter((id) => id !== 'ex-lamp-ai')).toEqual([]);
   });
 });
 
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-// R21  "Mevcut eşyalarımı taşıma, sadece bir halı öner."   existing poses fixed through the final post-pass
+// R21  existing poses fixed through the final post-pass
 // ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-describe('R21 authority: existing AI-origin lamp + manual lamp stay put; only a rug is asked for', () => {
-  const BRIEF = 'Mevcut eşyalarımı taşıma, sadece bir halı öner.';
+describe.each(LANGS)('R21 authority: existing AI-origin lamp + manual lamp + a supported lamp stay put; only a rug is asked for (%s)', (lang) => {
+  const BRIEF = PROMPT.R21[lang];
   const slots: Slot[] = [{ category: 'hali', priority: 3 }];
   const run = async (flag: boolean) => {
     const r = rig(slots);
@@ -307,45 +390,36 @@ describe('R21 authority: existing AI-origin lamp + manual lamp stay put; only a 
     return { r, before, out };
   };
 
-  it('flag off (control): rug added, every existing pose and support link identical (AI-origin lamp included)', async () => {
+  it('fixture: a lamp rests on the coffee table (parentItemId) and the AI-origin lamp is stranded', () => {
+    const w = makeWorld();
+    const s = furnished(w);
+    expect(s.items.find((i) => i.id === 'ex-table-lamp')).toMatchObject({ parentItemId: 'ex-table', anchor: 'SURFACE' });
+    expect(s.items.find((i) => i.id === 'ex-lamp-ai')).toMatchObject({ origin: 'AI' });
+  });
+  it('flag off (control): only the rug is added; every existing item (support link, AI-origin lamp included) and every finish are identical', async () => {
     const { r, before, out } = await run(false);
     expect(addedCategories(r.world, before, out.scene)).toEqual(['hali']);
     expect(disturbed(before, out.scene)).toEqual([]);
-  });
-  it('flag on (control): the locked manual lamp and the manual sofa keep their pose', async () => {
-    const { before, out } = await run(true);
-    expect(disturbed(before, out.scene).filter((d) => d.id !== 'ex-lamp-ai')).toEqual([]);
+    expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));
+    expect(out.addedTotalTry).toBeCloseTo(await grossNewCharge(r.world, before, out.scene), 2);
   });
   it('flag on: the rug requested is present (room produced + requested item present)', async () => {
     const { r, before, out } = await run(true);
     expect(addedCategories(r.world, before, out.scene)).toContain('hali');
   });
-
-  // R21 reproduced (RD-04 `guardFloorLamps` selects `origin === 'AI'` without excluding items that existed before the run).
-  it.fails('R21 gap: flag on does not move the pre-existing AI-origin lamp (measured: (3.6, 1.8, rot 0) -> (0.33, 1.2, rot 1.57))', async () => {
+  it('flag on: the locked manual lamp, the manual sofa and the supported lamp keep every field', async () => {
+    const { before, out } = await run(true);
+    expect(disturbed(before, out.scene).filter((d) => d.id !== 'ex-lamp-ai')).toEqual([]);
+  });
+  it.fails('R21 gap: flag on: the pre-existing AI-origin lamp is not moved (measured: (3.6, 1.8, rot 0) -> (0.325, 1.2, rot 1.5708))', async () => {
     const { before, out } = await run(true);
     expect(disturbed(before, out.scene)).toEqual([]);
   });
-  it.fails('R21 gap: flag on adds only the rug ("sadece bir halı"; measured: backfill adds tv-unitesi, avize-sarkit, boya and parke finishes)', async () => {
+  it.fails('R21 gap: flag on: only the rug is added and surfaces are unchanged (measured: also avize-sarkit, perde, tv-unitesi; wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
     const { r, before, out } = await run(true);
     expect(addedCategories(r.world, before, out.scene)).toEqual(['hali']);
-  });
-
-  // The post-pass in isolation: same pose oracle on `guardFloorLamps` alone (RD-4 lamp-guard.ts).
-  describe('guardFloorLamps on its own', () => {
-    const world = new World();
-    const dims = new Map([...world.products].filter((p) => p.dims).map((p) => [p.id, { productId: p.id, width: p.dims![0], depth: p.dims![1], height: p.dims![2], anchorType: p.anchor!, allowedAnchors: p.allowed!, categorySlug: p.category, fixtureType: p.fixtureType ?? 'NONE' } as never]));
-    const before = furnished(world);
-    it('control: never touches a MANUAL lamp', () => {
-      const manualOnly = { ...before, items: before.items.filter((i) => i.id !== 'ex-lamp-ai') };
-      const out = guardFloorLamps(manualOnly, world.room, dims);
-      expect(out.moved).toBe(0);
-      expect(disturbed(manualOnly, out.scene)).toEqual([]);
-    });
-    it.fails('R21 gap: an AI-origin lamp that was in the scene BEFORE the run is moved (measured: moved = 1)', () => {
-      const out = guardFloorLamps(before, world.room, dims);
-      expect(out.moved).toBe(0);
-      expect(disturbed(before, out.scene)).toEqual([]);
-    });
+    expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));
+    expect(surfaceFinishSlots(out)).toEqual([]);
+    expect(out.addedTotalTry).toBeCloseTo(await grossNewCharge(r.world, before, out.scene), 2);
   });
 });
