@@ -3,6 +3,7 @@ import {
   test,
   type Browser,
   type BrowserContext,
+  type Locator,
   type Page,
   type Route,
 } from '@playwright/test';
@@ -17,8 +18,9 @@ import { fileURLToPath } from 'node:url';
  * no database, no AI provider calls, no secrets).
  *
  * Passing current behavior is asserted with normal `test(...)`.
- * Reproduced R35 baseline gaps are pinned with `test.fail(...)` citing Case R35 and the exact
- * measured values so future UX-1/UX-2/UX-3 fixes flip them visibly.
+ * Reproduced R35 baseline gaps assert every precondition first (so precondition failures or
+ * unmatched API mocks fail loudly) and only then call `test.fail(true, ...)` right before the
+ * single gap assertion, so future UX-1/UX-2/UX-3 fixes flip them red visibly.
  */
 
 const DESIGN_ID = '019a1122-1234-7123-8123-123456789abc';
@@ -60,8 +62,8 @@ const REFERENCE_VIEWPORTS = [
   { name: '1440x900', width: 1440, height: 900, phone: false },
 ] as const;
 
-/** Simulate on-screen keyboard by shrinking visual viewport height by ~45% (leaving 55%). */
-const keyboardHeight = (height: number) => Math.round(height * 0.55);
+/** ~45% height reduction (leaving 55%) used for both reduced-viewport stress and visualViewport overlay height. */
+const reducedViewportHeight = (height: number) => Math.round(height * 0.55);
 
 const LONG_ASSISTANT_REPLY = [
   'Oturma odan için 22,68 m² ölçülerine, pencere hizasına ve kapı açılımına uygun, sade ve sıcak tonlarda dengeli bir yerleşim hazırladım. Aşağıda hem kullanım akışını hem de bütçe dağılımını adım adım özetliyorum.',
@@ -107,7 +109,7 @@ function buildProposalResponse() {
   response.designId = DESIGN_ID;
   response.baseVersion = fixture.request.baseVersion;
   response.scene.roomId = ROOM_ID;
-  // Matches real roomDesignForm behavior (priceBand omitted on wire) and evidence/390x844-review.png.
+  // Matches real roomDesignForm behavior (priceBand omitted on wire); budget comparison is covered by R17-R19.
   response.band = null;
   // Injected R35 material warning (same code as 02-experience.md / evidence/review-inputs.json).
   response.warnings = [{ code: 'LAYOUT_QUALITY_FLOOR', itemIds: [] }];
@@ -124,6 +126,7 @@ async function mockApi(page: Page) {
     proposeBodies: [] as unknown[],
     chatPosts: [] as string[],
     acceptCalls: 0,
+    unmatchedRequests: [] as string[],
   };
 
   await page.addInitScript(
@@ -263,7 +266,7 @@ async function mockApi(page: Page) {
       return json(cleanProducts);
     }
 
-    if (path === '/categories' || path.startsWith('/categories/')) {
+    if (path === '/proxy-meshes' || path === '/categories' || path.startsWith('/categories/')) {
       return json([]);
     }
 
@@ -351,10 +354,65 @@ async function mockApi(page: Page) {
       return json({ statusCode: 401, code: 'UNAUTHORIZED' }, 401);
     }
 
-    return json({});
+    // Catch-all fails loudly: record the unmatched request and return 599 so mock drift cannot mask a gap test.
+    state.unmatchedRequests.push(`${method} ${path}`);
+    return json({ error: 'UNMATCHED_R35_MOCK_ROUTE', method, path }, 599);
   });
 
   return state;
+}
+
+/**
+ * Installs an init script that keeps the layout viewport (innerHeight / dvh) fixed while allowing
+ * tests to override `window.visualViewport.height` and `offsetTop` and dispatch `resize`/`scroll`
+ * events — closer to iOS Safari / Android Chrome keyboard overlay behavior than `setViewportSize`.
+ */
+async function installVisualViewportShim(page: Page) {
+  await page.addInitScript(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const proto = Object.getPrototypeOf(vv);
+    const origHeight = Object.getOwnPropertyDescriptor(proto, 'height')?.get;
+    const origOffsetTop = Object.getOwnPropertyDescriptor(proto, 'offsetTop')?.get;
+    const override: { height: number | null; offsetTop: number | null } = {
+      height: null,
+      offsetTop: null,
+    };
+    Object.defineProperty(vv, 'height', {
+      configurable: true,
+      get: () =>
+        override.height !== null ? override.height : (origHeight?.call(vv) ?? window.innerHeight),
+    });
+    Object.defineProperty(vv, 'offsetTop', {
+      configurable: true,
+      get: () => (override.offsetTop !== null ? override.offsetTop : (origOffsetTop?.call(vv) ?? 0)),
+    });
+    (window as unknown as Record<string, unknown>).__r35SetVisualViewport = (next: {
+      height: number | null;
+      offsetTop?: number | null;
+    }) => {
+      override.height = next.height;
+      override.offsetTop = next.offsetTop ?? null;
+      vv.dispatchEvent(new Event('resize'));
+      vv.dispatchEvent(new Event('scroll'));
+    };
+  });
+}
+
+async function setVisualViewportOverlay(
+  page: Page,
+  next: { height: number | null; offsetTop?: number | null },
+) {
+  await page.evaluate((payload) => {
+    const fn = (
+      window as unknown as {
+        __r35SetVisualViewport?: (arg: { height: number | null; offsetTop?: number | null }) => void;
+      }
+    ).__r35SetVisualViewport;
+    if (!fn) throw new Error('R35 visualViewport shim not installed');
+    fn(payload);
+  }, next);
+  await waitForLayoutSettled(page);
 }
 
 interface ElementVisibility {
@@ -369,91 +427,93 @@ interface ElementVisibility {
 }
 
 /**
- * Computes exact visible percentage of an element's DOM box intersected with the visual viewport
- * and every overflow-clipping/scrolling ancestor (and optionally subtracting the review sticky footer).
+ * Computes exact visible percentage of a matched Locator's DOM box intersected with the visual
+ * viewport (including `visualViewport.offsetTop`/`offsetLeft`) and every overflow-clipping or
+ * scrolling ancestor (optionally subtracting the review sticky footer).
  */
-async function measureElement(
-  page: Page,
-  selector: string,
+async function measureLocator(
+  locator: Locator,
   checkFooterOverlap = false,
 ): Promise<ElementVisibility> {
-  return page.evaluate(
-    ({ sel, checkFooter }) => {
-      const el = document.querySelector<HTMLElement>(sel);
-      if (!el) return { present: false, visiblePct: 0, x: 0, y: 0, w: 0, h: 0, clipped: false };
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) {
-        return {
-          present: true,
-          visiblePct: 0,
-          x: Math.round(r.left),
-          y: Math.round(r.top),
-          w: Math.round(r.width),
-          h: Math.round(r.height),
-          clipped: true,
-        };
-      }
-
-      const vw = window.visualViewport?.width ?? window.innerWidth;
-      const vh = window.visualViewport?.height ?? window.innerHeight;
-      let clipLeft = 0;
-      let clipTop = 0;
-      let clipRight = vw;
-      let clipBottom = vh;
-
-      let cur: HTMLElement | null = el.parentElement;
-      while (cur && cur !== document.documentElement) {
-        const cs = getComputedStyle(cur);
-        const clips =
-          cur.tagName === 'DIALOG' ||
-          ['hidden', 'clip', 'scroll', 'auto'].includes(cs.overflow) ||
-          ['hidden', 'clip', 'scroll', 'auto'].includes(cs.overflowX) ||
-          ['hidden', 'clip', 'scroll', 'auto'].includes(cs.overflowY);
-        if (clips) {
-          const pr = cur.getBoundingClientRect();
-          const bl = parseFloat(cs.borderLeftWidth) || 0;
-          const bt = parseFloat(cs.borderTopWidth) || 0;
-          const innerLeft = pr.left + bl;
-          const innerTop = pr.top + bt;
-          const innerRight = cur.clientWidth > 0 ? innerLeft + cur.clientWidth : pr.right;
-          const innerBottom = cur.clientHeight > 0 ? innerTop + cur.clientHeight : pr.bottom;
-          clipLeft = Math.max(clipLeft, innerLeft);
-          clipTop = Math.max(clipTop, innerTop);
-          clipRight = Math.min(clipRight, innerRight);
-          clipBottom = Math.min(clipBottom, innerBottom);
-        }
-        cur = cur.parentElement;
-      }
-
-      let coveredByStickyFooter = false;
-      if (checkFooter) {
-        const footer = document.querySelector<HTMLElement>('[data-testid="ai-footer"]');
-        if (footer && !footer.contains(el)) {
-          const fr = footer.getBoundingClientRect();
-          if (fr.height > 0 && fr.top < clipBottom) {
-            if (r.bottom > fr.top && r.top < fr.bottom) coveredByStickyFooter = true;
-            clipBottom = Math.min(clipBottom, fr.top);
-          }
-        }
-      }
-
-      const visW = Math.max(0, Math.min(r.right, clipRight) - Math.max(r.left, clipLeft));
-      const visH = Math.max(0, Math.min(r.bottom, clipBottom) - Math.max(r.top, clipTop));
-      const area = r.width * r.height;
-      const visiblePct = Math.round(((visW * visH) / area) * 100);
+  if ((await locator.count()) === 0) {
+    return { present: false, visiblePct: 0, x: 0, y: 0, w: 0, h: 0, clipped: false };
+  }
+  return locator.evaluate((el, checkFooter) => {
+    const htmlEl = el as HTMLElement;
+    const r = htmlEl.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
       return {
         present: true,
-        visiblePct,
+        visiblePct: 0,
         x: Math.round(r.left),
         y: Math.round(r.top),
         w: Math.round(r.width),
         h: Math.round(r.height),
-        clipped: visiblePct < 100,
-        coveredByStickyFooter,
+        clipped: true,
       };
-    },
-    { sel: selector, checkFooter: checkFooterOverlap },
-  );
+    }
+
+    const vv = window.visualViewport;
+    const vvLeft = vv?.offsetLeft ?? 0;
+    const vvTop = vv?.offsetTop ?? 0;
+    const vw = vv?.width ?? window.innerWidth;
+    const vh = vv?.height ?? window.innerHeight;
+    let clipLeft = vvLeft;
+    let clipTop = vvTop;
+    let clipRight = vvLeft + vw;
+    let clipBottom = vvTop + vh;
+
+    let cur: HTMLElement | null = htmlEl.parentElement;
+    while (cur && cur !== document.documentElement) {
+      const cs = getComputedStyle(cur);
+      const clips =
+        cur.tagName === 'DIALOG' ||
+        ['hidden', 'clip', 'scroll', 'auto'].includes(cs.overflow) ||
+        ['hidden', 'clip', 'scroll', 'auto'].includes(cs.overflowX) ||
+        ['hidden', 'clip', 'scroll', 'auto'].includes(cs.overflowY);
+      if (clips) {
+        const pr = cur.getBoundingClientRect();
+        const bl = parseFloat(cs.borderLeftWidth) || 0;
+        const bt = parseFloat(cs.borderTopWidth) || 0;
+        const innerLeft = pr.left + bl;
+        const innerTop = pr.top + bt;
+        const innerRight = cur.clientWidth > 0 ? innerLeft + cur.clientWidth : pr.right;
+        const innerBottom = cur.clientHeight > 0 ? innerTop + cur.clientHeight : pr.bottom;
+        clipLeft = Math.max(clipLeft, innerLeft);
+        clipTop = Math.max(clipTop, innerTop);
+        clipRight = Math.min(clipRight, innerRight);
+        clipBottom = Math.min(clipBottom, innerBottom);
+      }
+      cur = cur.parentElement;
+    }
+
+    let coveredByStickyFooter = false;
+    if (checkFooter) {
+      const footer = document.querySelector<HTMLElement>('[data-testid="ai-footer"]');
+      if (footer && !footer.contains(htmlEl)) {
+        const fr = footer.getBoundingClientRect();
+        if (fr.height > 0 && fr.top < clipBottom) {
+          if (r.bottom > fr.top && r.top < fr.bottom) coveredByStickyFooter = true;
+          clipBottom = Math.min(clipBottom, fr.top);
+        }
+      }
+    }
+
+    const visW = Math.max(0, Math.min(r.right, clipRight) - Math.max(r.left, clipLeft));
+    const visH = Math.max(0, Math.min(r.bottom, clipBottom) - Math.max(r.top, clipTop));
+    const area = r.width * r.height;
+    const visiblePct = Math.round(((visW * visH) / area) * 100);
+    return {
+      present: true,
+      visiblePct,
+      x: Math.round(r.left),
+      y: Math.round(r.top),
+      w: Math.round(r.width),
+      h: Math.round(r.height),
+      clipped: visiblePct < 100,
+      coveredByStickyFooter,
+    };
+  }, checkFooterOverlap);
 }
 
 async function openContext(
@@ -470,6 +530,7 @@ async function openContext(
     reducedMotion: 'reduce',
   });
   const page = await context.newPage();
+  await installVisualViewportShim(page);
   return { context, page };
 }
 
@@ -478,7 +539,6 @@ async function waitForLayoutSettled(page: Page) {
     await document.fonts?.ready;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
-  await page.waitForTimeout(250);
 }
 
 /** Opens the editor, opens the Renoda AI panel, and enters the active chat thread cleanly. */
@@ -499,26 +559,36 @@ async function sendChatPrompt(page: Page, prompt: string) {
   await input.press('Enter');
 }
 
+function roomDesignCardCta(page: Page): Locator {
+  return page.getByTestId('room-design-card').getByRole('button', { name: 'Odayı tasarla', exact: true });
+}
+
+function jumpToLatestButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'En yeniye git', exact: true });
+}
+
+function chatThreadMessage(page: Page, text: string): Locator {
+  return page.locator('[role="log"]').getByText(text, { exact: true });
+}
+
 async function sendRoomDesignPromptAndMeasureCard(page: Page) {
   await sendChatPrompt(page, 'Odayı tasarla.');
   const card = page.getByTestId('room-design-card');
   await expect(card).toBeAttached({ timeout: 10_000 });
+  await expect(roomDesignCardCta(page)).toBeAttached({ timeout: 10_000 });
   await waitForLayoutSettled(page);
+  const jumpBtn = jumpToLatestButton(page);
   return {
-    cta: await measureElement(page, '[data-testid="room-design-card"] button'),
-    budget: await measureElement(page, '[data-testid="room-design-budget"]'),
-    cost: await measureElement(page, '[data-testid="room-design-cost"]'),
-    jumpVisible: await page
-      .getByRole('button', { name: 'En yeniye git' })
-      .isVisible()
-      .catch(() => false),
+    cta: await measureLocator(roomDesignCardCta(page)),
+    budget: await measureLocator(page.getByTestId('room-design-budget')),
+    cost: await measureLocator(page.getByTestId('room-design-cost')),
+    jump: await measureLocator(jumpBtn),
+    jumpVisible: await jumpBtn.isVisible().catch(() => false),
   };
 }
 
 async function clickRoomDesignCardToReview(page: Page) {
-  const cardCta = page
-    .getByTestId('room-design-card')
-    .getByRole('button', { name: 'Odayı tasarla' });
+  const cardCta = roomDesignCardCta(page);
   await cardCta.scrollIntoViewIfNeeded();
   await cardCta.click();
   await expect(page.getByTestId('ai-review')).toBeVisible({ timeout: 15_000 });
@@ -526,12 +596,28 @@ async function clickRoomDesignCardToReview(page: Page) {
   await waitForLayoutSettled(page);
 }
 
+async function confirmReviewDiscard(page: Page) {
+  await page.getByTestId('ai-discard').click();
+  // Both confirmation buttons inside the warning Alert (`editor.ai.discard` danger and
+  // `editor.ai.consent.no` secondary) currently share the Turkish label "Vazgeç" without a
+  // dedicated testid; intersect exact role+name with the danger variant class to avoid `.first()`.
+  const confirmBtn = page
+    .getByTestId('ai-footer')
+    .getByRole('status')
+    .getByRole('button', { name: 'Vazgeç', exact: true })
+    .and(page.locator('button.bg-danger-600'));
+  await expect(confirmBtn).toBeVisible();
+  await confirmBtn.click();
+  await expect(page.getByTestId('ai-review')).toHaveCount(0);
+  await waitForLayoutSettled(page);
+}
+
 async function measureReviewState(page: Page) {
-  const apply = await measureElement(page, '[data-testid="ai-apply"]');
-  const warning = await measureElement(page, '[data-testid="ai-quality-floor"]', true);
-  const total = await measureElement(page, '[data-testid="ai-total"]');
-  const footer = await measureElement(page, '[data-testid="ai-footer"]');
-  const strip = await measureElement(page, '[data-testid="ai-panel-proposal-strip"]');
+  const apply = await measureLocator(page.getByTestId('ai-apply'));
+  const warning = await measureLocator(page.getByTestId('ai-quality-floor'), true);
+  const total = await measureLocator(page.getByTestId('ai-total'));
+  const footer = await measureLocator(page.getByTestId('ai-footer'));
+  const strip = await measureLocator(page.getByTestId('ai-panel-proposal-strip'));
   const layout = await page.evaluate(() => {
     const dialog =
       document.querySelector<HTMLElement>('dialog[open]') ??
@@ -546,6 +632,8 @@ async function measureReviewState(page: Page) {
     return {
       viewportW: window.innerWidth,
       viewportH: window.innerHeight,
+      visualViewportH: Math.round(window.visualViewport?.height ?? window.innerHeight),
+      visualViewportOffsetTop: Math.round(window.visualViewport?.offsetTop ?? 0),
       panelRect: dr
         ? {
             x: Math.round(dr.left),
@@ -569,7 +657,7 @@ async function measureReviewState(page: Page) {
 
 test.describe('Case R35 baseline — passing current behaviors', () => {
   for (const vp of REFERENCE_VIEWPORTS) {
-    test(`R35 passing baseline at ${vp.name}: card financial basis, review Apply & price total, prompts, Back draft, keyboard non-phone`, async ({
+    test(`R35 passing (${vp.name}): card arrival financial basis and jump-to-latest affordance`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -577,24 +665,53 @@ test.describe('Case R35 baseline — passing current behaviors', () => {
         const apiState = await mockApi(page);
         await openEditorChat(page);
 
-        // Turn 1 ("Odayı tasarla."): long assistant reply + room_design card with budget & credit basis.
         const cardMetrics = await sendRoomDesignPromptAndMeasureCard(page);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(cardMetrics.cta.present).toBe(true);
+        expect(cardMetrics.budget.present).toBe(true);
+        expect(cardMetrics.cost.present).toBe(true);
+        // After a long assistant reply pins the question to the top, "En yeniye git" appears to scroll down.
+        expect(cardMetrics.jumpVisible, `${vp.name} "En yeniye git" visible on arrival`).toBe(true);
+        expect(cardMetrics.jump.visiblePct).toBe(100);
+
+        // Once scrolled into view, the card exposes budget and credit basis before submission.
         const card = page.getByTestId('room-design-card');
         await card.scrollIntoViewIfNeeded();
         await expect(page.getByTestId('room-design-budget')).toContainText('90.000');
         await expect(page.getByTestId('room-design-cost')).toContainText('2 kredi');
 
-        // Enter AiReview from card.
+        if (process.env.R35_LOG_METRICS) {
+          console.log('R35_CARD_METRIC', JSON.stringify({ viewport: vp.name, cardMetrics }));
+        }
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`R35 passing (${vp.name}): review decision surface at full height and scrollable warning`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        await sendRoomDesignPromptAndMeasureCard(page);
         await clickRoomDesignCardToReview(page);
+
         expect(apiState.proposeBodies).toHaveLength(1);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
         const reviewNormal = await measureReviewState(page);
 
-        // Passing: at full viewport height, primary action (Uygula) and price basis (ai-total) are 100% visible,
-        // no horizontal overflow, and material warning exists in DOM (reachable only by scrolling).
+        // Passing: at full viewport height, primary action (Uygula) and price basis (ai-total) are
+        // present and 100% visible (no hardcoded fixture total), 0px horizontal overflow, and
+        // material warning exists in DOM (reachable by scrolling).
+        expect(reviewNormal.apply.present).toBe(true);
         expect(reviewNormal.apply.visiblePct).toBe(100);
         expect(reviewNormal.layout.applyEnabled).toBe(true);
+        expect(reviewNormal.total.present).toBe(true);
         expect(reviewNormal.total.visiblePct).toBe(100);
-        expect(reviewNormal.layout.totalText).toContain('206.207');
+        await expect(page.getByTestId('ai-total')).toBeVisible();
+        expect(reviewNormal.layout.totalText.length).toBeGreaterThan(0);
         expect(reviewNormal.layout.horizontalOverflowPx).toBe(0);
         expect(reviewNormal.warning.present).toBe(true);
 
@@ -602,41 +719,116 @@ test.describe('Case R35 baseline — passing current behaviors', () => {
         const warningEl = page.getByTestId('ai-quality-floor');
         await warningEl.scrollIntoViewIfNeeded();
         await expect(warningEl).toBeVisible();
-        const scrolledWarning = await measureElement(
-          page,
-          '[data-testid="ai-quality-floor"]',
-          true,
-        );
+        const scrolledWarning = await measureLocator(warningEl, true);
         expect(scrolledWarning.visiblePct).toBeGreaterThan(0);
 
-        // Scroll back to top of review, then test ~45% on-screen keyboard shrink.
-        await page.evaluate(() => {
-          const scroller = document.querySelector('[data-testid="ai-review"]')?.parentElement;
-          if (scroller) scroller.scrollTop = 0;
-        });
-        const kbH = keyboardHeight(vp.height);
-        await page.setViewportSize({ width: vp.width, height: kbH });
-        await waitForLayoutSettled(page);
-        const reviewKb = await measureReviewState(page);
-
-        // Price basis (ai-total) stays 100% visible at keyboard height across all 5 viewports;
-        // on tablet/desktop (>=768px) Apply stays 100% visible too (phones clip Apply; see test.fail below).
-        expect(reviewKb.total.visiblePct).toBe(100);
-        if (!vp.phone) {
-          expect(reviewKb.apply.visiblePct).toBe(100);
+        if (process.env.R35_LOG_METRICS) {
+          console.log('R35_REVIEW_NORMAL_METRIC', JSON.stringify({ viewport: vp.name, reviewNormal }));
         }
+      } finally {
+        await context.close();
+      }
+    });
 
-        // Restore full viewport height; verify thread survives Cancel -> Back -> Chat and accepts prompts 2 & 3.
+    test(`R35 passing (${vp.name}): reduced-viewport stress and visualViewport keyboard-overlay measurements`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+
+        const targetH = reducedViewportHeight(vp.height);
+
+        // 1. Focused chat composer under BOTH emulations:
+        //    (a) reduced-viewport stress (setViewportSize)
+        const composer = page.locator('#assistant-input');
+        await composer.focus();
+        await expect(composer).toBeFocused();
+        await page.setViewportSize({ width: vp.width, height: targetH });
+        await waitForLayoutSettled(page);
+        const composerReduced = await measureLocator(composer);
+        expect(composerReduced.present).toBe(true);
+        expect(composerReduced.visiblePct).toBe(100);
+
+        //    (b) visualViewport keyboard-overlay emulation (layout viewport fixed, visualViewport.height shrunk)
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await waitForLayoutSettled(page);
-        await page.getByTestId('ai-discard').click();
-        await page
-          .locator('[data-testid="ai-footer"] button', { hasText: 'Vazgeç' })
-          .first()
-          .click();
-        await page.getByRole('button', { name: 'Renoda AI başlangıcına dön' }).click();
+        await composer.focus();
+        await expect(composer).toBeFocused();
+        await setVisualViewportOverlay(page, { height: targetH, offsetTop: 0 });
+        const vvChatCheck = await page.evaluate(() => ({
+          innerH: window.innerHeight,
+          vvH: Math.round(window.visualViewport?.height ?? window.innerHeight),
+          vvOffsetTop: Math.round(window.visualViewport?.offsetTop ?? 0),
+        }));
+        expect(vvChatCheck.innerH).toBe(vp.height);
+        expect(vvChatCheck.vvH).toBe(targetH);
+        expect(vvChatCheck.vvOffsetTop).toBe(0);
+        const composerVisualViewport = await measureLocator(composer);
+        expect(composerVisualViewport.present).toBe(true);
+
+        // Reset visualViewport before opening review.
+        await setVisualViewportOverlay(page, { height: null, offsetTop: null });
+        await sendRoomDesignPromptAndMeasureCard(page);
+        await clickRoomDesignCardToReview(page);
+
+        // 2. Review surface under reduced-viewport stress (~45% setViewportSize):
+        await page.setViewportSize({ width: vp.width, height: targetH });
+        await waitForLayoutSettled(page);
+        const reviewReduced = await measureReviewState(page);
+        expect(reviewReduced.layout.viewportH).toBe(targetH);
+        expect(reviewReduced.total.visiblePct).toBe(100);
+        if (!vp.phone) {
+          expect(reviewReduced.apply.visiblePct).toBe(100);
+        }
+
+        // 3. Review surface under visualViewport keyboard-overlay emulation (layout viewport fixed):
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await waitForLayoutSettled(page);
+        await setVisualViewportOverlay(page, { height: targetH, offsetTop: 0 });
+        const reviewVisualViewport = await measureReviewState(page);
+        expect(reviewVisualViewport.layout.viewportH).toBe(vp.height);
+        expect(reviewVisualViewport.layout.visualViewportH).toBe(targetH);
+        expect(reviewVisualViewport.layout.visualViewportOffsetTop).toBe(0);
+        expect(reviewVisualViewport.apply.present).toBe(true);
+        expect(reviewVisualViewport.total.present).toBe(true);
+
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+
+        if (process.env.R35_LOG_METRICS) {
+          console.log(
+            'R35_VIEWPORT_STRESS_METRIC',
+            JSON.stringify({
+              viewport: vp.name,
+              targetH,
+              composerReduced,
+              composerVisualViewport,
+              reviewReduced,
+              reviewVisualViewport,
+            }),
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`R35 passing (${vp.name}): multi-turn prompts after Cancel and Back draft preservation`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        await sendRoomDesignPromptAndMeasureCard(page);
+        await clickRoomDesignCardToReview(page);
+
+        // Cancel review, manually navigate Back -> Chat, verify thread history and prompts 2 & 3.
+        await confirmReviewDiscard(page);
+        await page.getByRole('button', { name: 'Renoda AI başlangıcına dön', exact: true }).click();
         await page.getByRole('button', { name: /Ürün bul \/ sor/ }).click();
-        await expect(page.getByText('Odayı tasarla.').first()).toBeVisible();
+        await expect(chatThreadMessage(page, 'Odayı tasarla.')).toBeVisible();
 
         // Turn 2 ("Neleri değiştirdin?") and Turn 3 ("Vazgeç.").
         await sendChatPrompt(page, 'Neleri değiştirdin?');
@@ -644,25 +836,13 @@ test.describe('Case R35 baseline — passing current behaviors', () => {
         await sendChatPrompt(page, 'Vazgeç.');
         await expect(page.getByText(CANCEL_ACK_REPLY)).toBeVisible({ timeout: 10_000 });
         expect(apiState.acceptCalls).toBe(0);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
 
         // Passing: panel Back button preserves an unsent draft while the panel stays mounted.
         const draft = 'Neleri değiştirdin? Taslak kontrolü';
         await page.locator('#assistant-input').fill(draft);
-        await page.getByRole('button', { name: 'Renoda AI başlangıcına dön' }).click();
+        await page.getByRole('button', { name: 'Renoda AI başlangıcına dön', exact: true }).click();
         await expect(page.locator('#assistant-input')).toHaveValue(draft);
-
-        if (process.env.R35_LOG_METRICS) {
-          console.log(
-            'R35_PASS_METRIC',
-            JSON.stringify({
-              viewport: vp.name,
-              kbViewport: `${vp.width}x${kbH}`,
-              cardMetrics,
-              reviewNormal,
-              reviewKb,
-            }),
-          );
-        }
       } finally {
         await context.close();
       }
@@ -672,175 +852,320 @@ test.describe('Case R35 baseline — passing current behaviors', () => {
 
 test.describe('Case R35 baseline — reproduced gaps (expected failures)', () => {
   for (const vp of REFERENCE_VIEWPORTS) {
-    // Case R35: after a long assistant response + room_design card, the user's question is pinned
-    // to the top of the log (`scrollToQuestion` sets `stuck = false`), leaving the card CTA
-    // ("Odayı tasarla"), budget and credit cost at 0% visible across all 5 reference viewports
-    // (390x844: y=2052, 360x780: y=2148, 768x1024/1280x720/1440x900: y=1722; visiblePct=0%).
-    test.fail(
-      `R35 gap (${vp.name}): room_design CTA and financial basis visible on arrival after long answer`,
-      async ({ browser }) => {
-        const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
-        try {
-          await mockApi(page);
-          await openEditorChat(page);
-          const cardMetrics = await sendRoomDesignPromptAndMeasureCard(page);
-          expect(cardMetrics.cta.visiblePct, `${vp.name} card CTA visible %`).toBe(100);
-          expect(cardMetrics.budget.visiblePct, `${vp.name} card budget visible %`).toBe(100);
-          expect(cardMetrics.cost.visiblePct, `${vp.name} card credit cost visible %`).toBe(100);
-        } finally {
-          await context.close();
-        }
-      },
-    );
+    // Case R35-G1a: after a long assistant response + room_design card, the user's question is
+    // pinned to the top of the log (`scrollToQuestion` sets `stuck = false`), leaving the card
+    // CTA ("Odayı tasarla") at 0% visible on arrival across all 5 reference viewports.
+    test(`R35 gap (${vp.name}): room_design CTA visible on arrival after long answer`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        const cardMetrics = await sendRoomDesignPromptAndMeasureCard(page);
 
-    // Case R35: in AiReview, `Uygula` (`ai-apply`) is 100% visible and enabled in the sticky footer
-    // while the injected `LAYOUT_QUALITY_FLOOR` warning (`ai-quality-floor`) sits at the bottom of
-    // the ~3013-3115 px scroll list with visiblePct=0% (390x844: y=3324, 360x780: y=3308,
-    // 768x1024/1280x720/1440x900: y=3048). Must not allow Apply while critical warning is out of view.
-    test.fail(
-      `R35 gap (${vp.name}): material warning visible when Apply is visible and enabled`,
-      async ({ browser }) => {
-        const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
-        try {
-          await mockApi(page);
-          await openEditorChat(page);
-          await sendRoomDesignPromptAndMeasureCard(page);
-          await clickRoomDesignCardToReview(page);
-          const review = await measureReviewState(page);
-          expect(review.apply.visiblePct).toBe(100);
-          expect(review.layout.applyEnabled).toBe(true);
-          expect(
-            review.warning.visiblePct,
-            `${vp.name} LAYOUT_QUALITY_FLOOR warning visible %`,
-          ).toBe(100);
-        } finally {
-          await context.close();
-        }
-      },
-    );
+        // Preconditions must pass before marking the gap as expected-to-fail.
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(cardMetrics.cta.present, `${vp.name} card CTA present in DOM`).toBe(true);
 
-    // Case R35: Cancel ("Vazgeç") must never leave the chat thread.
-    // Measured across all 5 viewports:
-    // - AiReview footer Cancel (`ai-discard` -> confirm) leaves `view='proposal'` with `phase='idle'`,
-    //   landing on AiForm (`ai-submit` visible, `role="log"` hidden: chatLogVisible=false) and drops focus to BODY.
-    // - ProposalStrip Cancel (`ai-panel-proposal-strip` Vazgeç) calls `panel.show('home')`,
-    //   also hiding the chat thread (`chatLogVisible=false`).
-    test.fail(
-      `R35 gap (${vp.name}): Cancel from review keeps the user in the chat thread`,
-      async ({ browser }) => {
-        const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
-        try {
-          await mockApi(page);
-          await openEditorChat(page);
-          await sendRoomDesignPromptAndMeasureCard(page);
-          await clickRoomDesignCardToReview(page);
+        test.fail(true, `Case R35-G1 (${vp.name}): card CTA is off-screen on arrival`);
+        expect(cardMetrics.cta.visiblePct, `${vp.name} card CTA visible %`).toBe(100);
+      } finally {
+        await context.close();
+      }
+    });
 
-          await page.getByTestId('ai-discard').click();
-          await page
-            .locator('[data-testid="ai-footer"] button', { hasText: 'Vazgeç' })
-            .first()
-            .click();
-          await waitForLayoutSettled(page);
+    // Case R35-G1b: card budget line (`room-design-budget`) is 0% visible on arrival across all 5 viewports.
+    test(`R35 gap (${vp.name}): room_design budget line visible on arrival after long answer`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        const cardMetrics = await sendRoomDesignPromptAndMeasureCard(page);
 
-          const threadMessageVisible = await page.getByText('Odayı tasarla.').first().isVisible();
-          expect(
-            threadMessageVisible,
-            `${vp.name} chat thread message visible after review Cancel`,
-          ).toBe(true);
-        } finally {
-          await context.close();
-        }
-      },
-    );
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(cardMetrics.budget.present, `${vp.name} card budget present in DOM`).toBe(true);
+
+        test.fail(true, `Case R35-G1 (${vp.name}): card budget line is off-screen on arrival`);
+        expect(cardMetrics.budget.visiblePct, `${vp.name} card budget visible %`).toBe(100);
+      } finally {
+        await context.close();
+      }
+    });
+
+    // Case R35-G1c: card credit cost (`room-design-cost`) is 0% visible on arrival across all 5 viewports.
+    test(`R35 gap (${vp.name}): room_design credit cost visible on arrival after long answer`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        const cardMetrics = await sendRoomDesignPromptAndMeasureCard(page);
+
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(cardMetrics.cost.present, `${vp.name} card credit cost present in DOM`).toBe(true);
+
+        test.fail(true, `Case R35-G1 (${vp.name}): card credit cost is off-screen on arrival`);
+        expect(cardMetrics.cost.visiblePct, `${vp.name} card credit cost visible %`).toBe(100);
+      } finally {
+        await context.close();
+      }
+    });
+
+    // Case R35-G2: in AiReview, `Uygula` (`ai-apply`) is 100% visible and enabled in the sticky
+    // footer while the injected `LAYOUT_QUALITY_FLOOR` warning (`ai-quality-floor`) sits at the
+    // bottom of the ~3013-3115 px scroll list with visiblePct=0%.
+    test(`R35 gap (${vp.name}): material warning visible when Apply is visible and enabled`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        await sendRoomDesignPromptAndMeasureCard(page);
+        await clickRoomDesignCardToReview(page);
+        const review = await measureReviewState(page);
+
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(review.apply.present).toBe(true);
+        expect(review.apply.visiblePct).toBe(100);
+        expect(review.layout.applyEnabled).toBe(true);
+        expect(review.warning.present).toBe(true);
+
+        test.fail(true, `Case R35-G2 (${vp.name}): material warning is 0% visible while Apply is enabled`);
+        expect(
+          review.warning.visiblePct,
+          `${vp.name} LAYOUT_QUALITY_FLOOR warning visible %`,
+        ).toBe(100);
+      } finally {
+        await context.close();
+      }
+    });
+
+    // Case R35-G4a: AiReview footer Cancel (`ai-discard` -> confirm) leaves `view='proposal'` with
+    // `phase='idle'`, landing on AiForm (`role="log"` hidden) instead of staying in the chat thread.
+    test(`R35 gap (${vp.name}): Cancel from review keeps the user in the chat thread`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        await sendRoomDesignPromptAndMeasureCard(page);
+        await clickRoomDesignCardToReview(page);
+
+        await confirmReviewDiscard(page);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+
+        const threadMessageVisible = await chatThreadMessage(page, 'Odayı tasarla.').isVisible();
+        test.fail(true, `Case R35-G4 (${vp.name}): review footer Cancel leaves the chat thread`);
+        expect(
+          threadMessageVisible,
+          `${vp.name} chat thread message visible after review Cancel`,
+        ).toBe(true);
+      } finally {
+        await context.close();
+      }
+    });
   }
 
   for (const vp of REFERENCE_VIEWPORTS.filter((v) => v.phone)) {
-    // Case R35 (phone on-screen keyboard, ~45% viewport height shrink):
-    // Measured: at 390x464, `ai-apply` (`y=448, h=48`) is clipped to 33% visible (footer 58%);
-    // at 360x429, `ai-apply` (`y=448, h=48`) is clipped to 0% visible (footer 32%) because
-    // `AiPanel` wraps the review inside `h-[min(76dvh,52rem)]` under Sheet + AiPanelHero + ProposalStrip.
-    test.fail(
-      `R35 gap (${vp.name} keyboard ~45%): primary Apply button remains unclipped`,
-      async ({ browser }) => {
-        const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
-        try {
-          await mockApi(page);
-          await openEditorChat(page);
-          await sendRoomDesignPromptAndMeasureCard(page);
-          await clickRoomDesignCardToReview(page);
+    // Case R35-G3a (reduced-viewport stress, ~45% height reduction via setViewportSize):
+    // `AiPanel` wraps the review inside `h-[min(76dvh,52rem)]` under Sheet + AiPanelHero + ProposalStrip,
+    // clipping `ai-apply` to 33% at 390x464 and 0% at 360x429.
+    test(`R35 gap (${vp.name} reduced-viewport stress ~45%): primary Apply button remains unclipped`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        await sendRoomDesignPromptAndMeasureCard(page);
+        await clickRoomDesignCardToReview(page);
 
-          await page.setViewportSize({ width: vp.width, height: keyboardHeight(vp.height) });
-          await waitForLayoutSettled(page);
+        const targetH = reducedViewportHeight(vp.height);
+        await page.setViewportSize({ width: vp.width, height: targetH });
+        await waitForLayoutSettled(page);
 
-          const reviewKb = await measureReviewState(page);
-          expect(reviewKb.apply.visiblePct, `${vp.name} keyboard Apply visible %`).toBe(100);
-        } finally {
-          await context.close();
-        }
-      },
-    );
+        const reviewReduced = await measureReviewState(page);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(reviewReduced.layout.viewportH).toBe(targetH);
+        expect(reviewReduced.apply.present).toBe(true);
+
+        test.fail(true, `Case R35-G3 (${vp.name} reduced-viewport stress): Apply button is clipped`);
+        expect(
+          reviewReduced.apply.visiblePct,
+          `${vp.name} reduced-viewport stress Apply visible %`,
+        ).toBe(100);
+      } finally {
+        await context.close();
+      }
+    });
+
+    // Case R35-G3b (visualViewport keyboard-overlay emulation, ~45% visualViewport.height shrink
+    // with layout viewport fixed): because AiPanel/AiReview do not adapt to visualViewport resize,
+    // the sticky footer and `ai-apply` stay in the bottom half of the layout viewport (0% visible).
+    test(`R35 gap (${vp.name} visualViewport keyboard overlay ~45%): primary Apply button remains unclipped`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        await sendRoomDesignPromptAndMeasureCard(page);
+        await clickRoomDesignCardToReview(page);
+
+        const targetH = reducedViewportHeight(vp.height);
+        await setVisualViewportOverlay(page, { height: targetH, offsetTop: 0 });
+
+        const reviewVv = await measureReviewState(page);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(reviewVv.layout.viewportH).toBe(vp.height);
+        expect(reviewVv.layout.visualViewportH).toBe(targetH);
+        expect(reviewVv.apply.present).toBe(true);
+
+        test.fail(true, `Case R35-G3 (${vp.name} visualViewport overlay): Apply button covered by keyboard`);
+        expect(
+          reviewVv.apply.visiblePct,
+          `${vp.name} visualViewport keyboard-overlay Apply visible %`,
+        ).toBe(100);
+      } finally {
+        await context.close();
+      }
+    });
+
+    // Case R35-G3c (visualViewport keyboard-overlay emulation, focused chat composer):
+    // keeping layout viewport fixed while shrinking visualViewport.height by ~45% leaves the
+    // focused `#assistant-input` composer covered beneath the overlaid keyboard (0% visible).
+    test(`R35 gap (${vp.name} visualViewport keyboard overlay ~45%): focused chat composer remains unclipped`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+
+        const composer = page.locator('#assistant-input');
+        await composer.focus();
+        await expect(composer).toBeFocused();
+
+        const targetH = reducedViewportHeight(vp.height);
+        await setVisualViewportOverlay(page, { height: targetH, offsetTop: 0 });
+        const vv = await page.evaluate(() => ({
+          innerH: window.innerHeight,
+          vvH: Math.round(window.visualViewport?.height ?? window.innerHeight),
+        }));
+        const composerVv = await measureLocator(composer);
+
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        expect(vv.innerH).toBe(vp.height);
+        expect(vv.vvH).toBe(targetH);
+        expect(composerVv.present).toBe(true);
+
+        test.fail(
+          true,
+          `Case R35-G3 (${vp.name} visualViewport overlay): focused chat composer covered by keyboard`,
+        );
+        expect(
+          composerVv.visiblePct,
+          `${vp.name} visualViewport keyboard-overlay composer visible %`,
+        ).toBe(100);
+      } finally {
+        await context.close();
+      }
+    });
   }
 
-  // Case R35: ProposalStrip Cancel ("Vazgeç") jumps to `home` instead of staying in the chat thread
-  // (measured at 390x844 and 1280x720: `chatLogVisible=false`, home heading visible).
   for (const vp of [REFERENCE_VIEWPORTS[0], REFERENCE_VIEWPORTS[3]]) {
-    test.fail(
-      `R35 gap (${vp.name}): ProposalStrip Cancel keeps the user in the chat thread`,
-      async ({ browser }) => {
-        const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
-        try {
-          await mockApi(page);
-          await openEditorChat(page);
-          await sendRoomDesignPromptAndMeasureCard(page);
-          await clickRoomDesignCardToReview(page);
+    // Case R35-G4b: ProposalStrip Cancel ("Vazgeç") calls `panel.show('home')`, hiding thread messages.
+    test(`R35 gap (${vp.name}): ProposalStrip Cancel keeps the user in the chat thread`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+        await sendRoomDesignPromptAndMeasureCard(page);
+        await clickRoomDesignCardToReview(page);
 
-          await page
-            .getByTestId('ai-panel-proposal-strip')
-            .getByRole('button', { name: 'Vazgeç' })
-            .click();
-          await waitForLayoutSettled(page);
+        const stripCancel = page
+          .getByTestId('ai-panel-proposal-strip')
+          .getByRole('button', { name: 'Vazgeç', exact: true });
+        await expect(stripCancel).toBeVisible();
+        await stripCancel.click();
+        await expect(page.getByTestId('ai-panel-proposal-strip')).toHaveCount(0);
+        await waitForLayoutSettled(page);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
 
-          // `role="log"` stays visible because it wraps AssistantHomeContent; the actual thread messages are hidden.
-          const threadMessageVisible = await page.getByText('Odayı tasarla.').first().isVisible();
-          expect(
-            threadMessageVisible,
-            `${vp.name} chat thread message visible after ProposalStrip Cancel`,
-          ).toBe(true);
-        } finally {
-          await context.close();
-        }
-      },
-    );
+        const threadMessageVisible = await chatThreadMessage(page, 'Odayı tasarla.').isVisible();
+        test.fail(true, `Case R35-G4 (${vp.name}): ProposalStrip Cancel jumps to home instead of chat`);
+        expect(
+          threadMessageVisible,
+          `${vp.name} chat thread message visible after ProposalStrip Cancel`,
+        ).toBe(true);
+      } finally {
+        await context.close();
+      }
+    });
 
-    // Case R35: Back focus & Escape/reopen draft preservation.
-    // Measured at 390x844 and 1280x720:
-    // - Clicking Back (`Renoda AI başlangıcına dön`) unmounts the Back button and drops focus to `document.body`.
-    // - Closing via Escape and reopening via `ai-fab` unmounts `AssistantSession` and loses the unsent draft (`""`).
-    test.fail(
-      `R35 gap (${vp.name}): Back keeps focus off document.body and panel close/reopen keeps draft`,
-      async ({ browser }) => {
-        const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
-        try {
-          await mockApi(page);
-          await openEditorChat(page);
+    // Case R35-G5a: clicking Back (`Renoda AI başlangıcına dön`) unmounts the Back button and
+    // drops `document.activeElement` to `document.body`.
+    test(`R35 gap (${vp.name}): Back from chat keeps focus off document.body`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
 
-          const draft = 'Neleri değiştirdin?';
-          await page.locator('#assistant-input').fill(draft);
-          await page.getByRole('button', { name: 'Renoda AI başlangıcına dön' }).click();
-          await waitForLayoutSettled(page);
+        const backBtn = page.getByRole('button', {
+          name: 'Renoda AI başlangıcına dön',
+          exact: true,
+        });
+        await expect(backBtn).toBeVisible();
+        await backBtn.click();
+        await expect(backBtn).toHaveCount(0);
+        await waitForLayoutSettled(page);
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
 
-          const activeIsBody = await page.evaluate(() => document.activeElement === document.body);
-          expect(activeIsBody, `${vp.name} focus dropped to document.body after Back`).toBe(false);
+        const activeIsBody = await page.evaluate(() => document.activeElement === document.body);
+        test.fail(true, `Case R35-G5 (${vp.name}): Back drops focus to document.body`);
+        expect(activeIsBody, `${vp.name} focus dropped to document.body after Back`).toBe(false);
+      } finally {
+        await context.close();
+      }
+    });
 
-          await page.keyboard.press('Escape');
-          await expect(page.getByTestId('ai-panel')).toHaveCount(0);
-          await page.getByTestId('ai-fab').click();
-          await expect(page.locator('#assistant-input')).toBeVisible();
-          await expect(page.locator('#assistant-input')).toHaveValue(draft);
-        } finally {
-          await context.close();
-        }
-      },
-    );
+    // Case R35-G5b: closing the panel via Escape and reopening via `ai-fab` unmounts
+    // `AssistantSession` and loses the unsent draft (`""`).
+    test(`R35 gap (${vp.name}): Escape close and reopen preserves unsent draft`, async ({
+      browser,
+    }) => {
+      const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
+      try {
+        const apiState = await mockApi(page);
+        await openEditorChat(page);
+
+        const draft = 'Neleri değiştirdin?';
+        const input = page.locator('#assistant-input');
+        await input.fill(draft);
+        await expect(input).toHaveValue(draft);
+
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId('ai-panel')).toHaveCount(0);
+        await page.getByTestId('ai-fab').click();
+        await expect(input).toBeVisible();
+        expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+
+        const reopenedValue = await input.inputValue();
+        test.fail(true, `Case R35-G5 (${vp.name}): Escape close/reopen loses unsent draft`);
+        expect(reopenedValue, `${vp.name} unsent draft after Escape close and reopen`).toBe(draft);
+      } finally {
+        await context.close();
+      }
+    });
   }
 });

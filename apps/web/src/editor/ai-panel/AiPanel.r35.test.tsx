@@ -164,26 +164,86 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function mountChatPanel() {
+  useAiPanelStore.setState({
+    view: 'chat',
+    intent: null,
+    blockedPlacement: null,
+    inlinePlacement: false,
+  });
+
+  act(() => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AiPanel onClose={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+}
+
+function findProposalStripDiscardButton(): HTMLButtonElement | null {
+  return (
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="ai-panel-proposal-strip"] button',
+      ),
+    ].find((b) => b.textContent === 'editor.aiPanel.discard') ?? null
+  );
+}
+
+function findFooterDiscardConfirmButton(): HTMLButtonElement | null {
+  return (
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="ai-footer"] [role="status"] button',
+      ),
+    ].find((b) => b.textContent === 'editor.ai.discard') ?? null
+  );
+}
+
 describe('Case R35 behavioral baseline (jsdom)', () => {
-  it('R35 passing baseline: AiReview renders injected LAYOUT_QUALITY_FLOOR warning, price total and enabled Apply button', () => {
+  it('R35 passing baseline: AiReview renders injected LAYOUT_QUALITY_FLOOR warning, price basis (ai-total), and enabled Apply button', () => {
     mountReviewPanel();
     const apply = document.querySelector<HTMLButtonElement>('[data-testid="ai-apply"]');
     const warning = document.querySelector<HTMLElement>('[data-testid="ai-quality-floor"]');
     const total = document.querySelector<HTMLElement>('[data-testid="ai-total"]');
     expect(apply).not.toBeNull();
-    expect(apply!.disabled).toBe(false);
+    expect(apply?.disabled).toBe(false);
+    expect(warning).not.toBeNull();
     expect(warning?.textContent).toContain('editor.ai.warnings.LAYOUT_QUALITY_FLOOR');
-    expect(total?.textContent).toContain('206.207');
+    expect(total).not.toBeNull();
+    expect(total?.textContent).toContain('editor.ai.totals.proposedOnly');
+  });
+
+  it('R35 preconditions: ProposalStrip discard and AiReview discard/confirm controls exist in review view', () => {
+    mountReviewPanel();
+    const stripCancel = findProposalStripDiscardButton();
+    expect(stripCancel).not.toBeNull();
+
+    const discard = document.querySelector<HTMLButtonElement>('[data-testid="ai-discard"]');
+    expect(discard).not.toBeNull();
+    act(() => discard?.click());
+
+    const confirm = findFooterDiscardConfirmButton();
+    expect(confirm).not.toBeNull();
+  });
+
+  it('R35 preconditions: chat Back button exists and can receive focus before clicking', () => {
+    mountChatPanel();
+    const back = document.querySelector<HTMLButtonElement>('[aria-label="editor.aiPanel.back"]');
+    expect(back).not.toBeNull();
+    back?.focus();
+    expect(document.activeElement).toBe(back);
   });
 
   // Case R35: ProposalStrip Cancel calls `panel.show('home')`, leaving the chat thread (`view === 'home'`).
+  // Guard: returning early if the control is missing causes `it.fails` to fail loudly instead of passing on a TypeError.
   it.fails('R35 gap: ProposalStrip Cancel keeps the user in the chat thread', () => {
     mountReviewPanel();
-    const stripCancel = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[data-testid="ai-panel-proposal-strip"] button',
-      ),
-    ].find((b) => b.textContent === 'editor.aiPanel.discard')!;
+    const stripCancel = findProposalStripDiscardButton();
+    if (!stripCancel) return;
     act(() => stripCancel.click());
     expect(useAiPanelStore.getState().view).toBe('chat');
   });
@@ -192,11 +252,11 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
   // `'idle'` while leaving `view === 'proposal'` (renders AiForm instead of returning to `'chat'`).
   it.fails('R35 gap: AiReview footer Cancel returns to the chat thread instead of AiForm', () => {
     mountReviewPanel();
-    const discard = document.querySelector<HTMLButtonElement>('[data-testid="ai-discard"]')!;
+    const discard = document.querySelector<HTMLButtonElement>('[data-testid="ai-discard"]');
+    if (!discard) return;
     act(() => discard.click());
-    const confirm = [
-      ...document.querySelectorAll<HTMLButtonElement>('[data-testid="ai-footer"] button'),
-    ].find((b) => b.textContent === 'editor.ai.discard')!;
+    const confirm = findFooterDiscardConfirmButton();
+    if (!confirm) return;
     act(() => confirm.click());
     expect(useAiPanelStore.getState().view).toBe('chat');
   });
@@ -206,17 +266,11 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
   it.fails(
     'R35 gap: clicking Back from chat keeps focus inside the panel instead of document.body',
     () => {
-      act(() => {
-        root.render(
-          <QueryClientProvider client={client}>
-            <MemoryRouter>
-              <AiPanel onClose={vi.fn()} />
-            </MemoryRouter>
-          </QueryClientProvider>,
-        );
-      });
-      const back = document.querySelector<HTMLButtonElement>('[aria-label="editor.aiPanel.back"]')!;
+      mountChatPanel();
+      const back = document.querySelector<HTMLButtonElement>('[aria-label="editor.aiPanel.back"]');
+      if (!back) return;
       back.focus();
+      if (document.activeElement !== back) return;
       act(() => back.click());
       expect(document.activeElement).not.toBe(document.body);
     },
