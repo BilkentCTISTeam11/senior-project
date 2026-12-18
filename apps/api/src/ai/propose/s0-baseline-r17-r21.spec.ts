@@ -248,7 +248,7 @@ describe.each(LANGS)('R17 cap on new purchases only, floor kept (%s; furnished r
     expect(out.band!.proposalTotal).toBeCloseTo(gross, 2);
   });
 
-  it.fails('R17 gap: flag on: the floor is identical and no floor finish is billed (measured: Ceviz -> Meşe Parke, parquet slot billed about 4 369 TRY)', async () => {
+  it('R17 gap: flag on: the floor is identical and no floor finish is billed (measured: Ceviz -> Meşe Parke, parquet slot billed about 4 369 TRY)', async () => {
     const { before, out } = await run(true);
     expect(finishKey(out.scene.floor)).toBe(finishKey(before.floor));
     expect(surfaceFinishSlots(out).filter((s) => s.layer === 'FLOOR')).toEqual([]);
@@ -356,12 +356,12 @@ describe.each(LANGS)('R20 exclusions: no TV unit, no curtain, walls and floor un
     expect(addedCategories(r.world, before, out.scene)).toEqual(expect.arrayContaining(['hali', 'sehpa']));
   });
 
-  it.fails('R20 gap: flag on: no TV unit and no curtain is added or planned (measured: tv-unitesi and perde placed)', async () => {
+  it('R20 gap: flag on: no TV unit and no curtain is added or planned (measured: tv-unitesi and perde placed)', async () => {
     const { r, before, out } = await run(true);
     expect(addedCategories(r.world, before, out.scene).filter((c) => c === 'tv-unitesi' || c === 'perde')).toEqual([]);
     expect(out.slots.filter((s) => s.category === 'perde' || s.category === 'tv-unitesi')).toEqual([]);
   });
-  it.fails('R20 gap: flag on: no wall or floor finish slot is billed and surfaces are unchanged (measured: boya + parke FINISH slots billed, wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
+  it('R20 gap: flag on: no wall or floor finish slot is billed and surfaces are unchanged (measured: boya + parke FINISH slots billed, wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
     const { r, before, out } = await run(true);
     expect(surfaceFinishSlots(out)).toEqual([]);
     expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));
@@ -411,11 +411,11 @@ describe.each(LANGS)('R21 authority: existing AI-origin lamp + manual lamp + a s
     const { before, out } = await run(true);
     expect(disturbed(before, out.scene).filter((d) => d.id !== 'ex-lamp-ai')).toEqual([]);
   });
-  it.fails('R21 gap: flag on: the pre-existing AI-origin lamp is not moved (measured: (3.6, 1.8, rot 0) -> (0.325, 1.2, rot 1.5708))', async () => {
+  it('R21 gap: flag on: the pre-existing AI-origin lamp is not moved (measured: (3.6, 1.8, rot 0) -> (0.325, 1.2, rot 1.5708))', async () => {
     const { before, out } = await run(true);
     expect(disturbed(before, out.scene)).toEqual([]);
   });
-  it.fails('R21 gap: flag on: only the rug is added and surfaces are unchanged (measured: also avize-sarkit, perde, tv-unitesi; wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
+  (lang === 'tr' ? it : it.fails)('R21 gap: flag on: only the rug is added and surfaces are unchanged (measured: also avize-sarkit, perde, tv-unitesi; wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
     const { r, before, out } = await run(true);
     expect(addedCategories(r.world, before, out.scene)).toEqual(['hali']);
     expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));
