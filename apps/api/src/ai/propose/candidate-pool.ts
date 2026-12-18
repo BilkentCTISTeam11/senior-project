@@ -401,10 +401,18 @@ export class CandidatePool {
     const present = new Set(baseline.items.map((i) => i.id));
     const scope = this.policy.scope;
     const preIds = new Set(legacyPre.map((p) => p.itemId).filter((id): id is string => !!id));
+    // In-scope requests the baseline does not hold (new items): keep the legacy solve's reason when it had one, and record any
+    // remaining missing in-scope items as NO_FIT so winning with baseline never ships UNPLACED slots with an empty `unplaced[]`.
+    const legacyUnplaced = legacy.result.unplaced.filter((u) => scope.has(u.itemId) && !present.has(u.itemId) && !preIds.has(u.itemId));
+    const accounted = new Set(legacyUnplaced.map((u) => u.itemId));
+    const baselineDropped = [...scope]
+      .filter((id) => !present.has(id) && !preIds.has(id) && !accounted.has(id))
+      .sort()
+      .map((itemId) => ({ itemId, reason: 'NO_FIT' as const, issueCodes: [] as string[] }));
+    const unplaced = [...legacyUnplaced, ...baselineDropped];
     const result: LayoutResult = {
-      status: 'COMPLETE', scene: baseline, placed: baseline.items.filter((i) => scope.has(i.id)),
-      // In-scope requests the baseline does not hold (new items): the legacy solve's reason when it had one, so unplaced stays honest.
-      unplaced: legacy.result.unplaced.filter((u) => scope.has(u.itemId) && !present.has(u.itemId) && !preIds.has(u.itemId)),
+      status: unplaced.length > 0 ? 'PARTIAL' : 'COMPLETE', scene: baseline, placed: baseline.items.filter((i) => scope.has(i.id)),
+      unplaced,
       validation, unreachableOpeningIds, relationErrors: [], litFixtureItemIds: [], unlitFixtureItemIds: [], search: { cost: 0, total: 0 },
     };
     return {
@@ -591,7 +599,15 @@ export class CandidatePool {
               const placedIds = new Set(entry.solved.result.placed.map(i => i.id));
               const present = new Set(c.scene.items.map(i => i.id));
               for (const i of inventory) if (present.has(i.id)) placedIds.add(i.id);
-              const result = { ...entry.solved.result, status:c.status, unplaced:entry.solved.result.unplaced.filter(u => !present.has(u.itemId)), scene: c.scene, placed: c.scene.items.filter(i => placedIds.has(i.id)),
+              const preIds = new Set(entry.pre.map((p) => p.itemId).filter((id): id is string => !!id));
+              const keptUnplaced = entry.solved.result.unplaced.filter(u => !present.has(u.itemId));
+              const accounted = new Set(keptUnplaced.map(u => u.itemId));
+              const droppedBySearch = [...this.policy.scope]
+                .filter((id) => !present.has(id) && !preIds.has(id) && !accounted.has(id))
+                .sort()
+                .map((itemId) => ({ itemId, reason: 'NO_FIT' as const, issueCodes: [] as string[] }));
+              const unplaced = [...keptUnplaced, ...droppedBySearch];
+              const result = { ...entry.solved.result, status: unplaced.length > 0 && c.status === 'COMPLETE' ? 'PARTIAL' : c.status, unplaced, scene: c.scene, placed: c.scene.items.filter(i => placedIds.has(i.id)),
                 validation: c.geometric.validation, unreachableOpeningIds: [...c.geometric.unreachableOpeningIds] };
               this.addInternal({ origin: c.origins[0] ?? 'hierarchical:local', route: 'hierarchical',
                 solved: { ...entry.solved, result }, committedIds: entry.committedIds ?? entry.solved.committedIds, pre: entry.pre }, false, false);

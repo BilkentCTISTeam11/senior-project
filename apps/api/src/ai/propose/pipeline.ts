@@ -674,6 +674,7 @@ export class ProposalPipeline {
     let current = scene;
     let ids = [...placedIds];
     const added: PreUnplaced[] = [];
+    const byRequestId = new Map([...instanceOf.values()].map((i) => [i.requestId, i]));
     for (let round = 0; round < 3; round++) {
       const evaluated = await this.ports.catalog.evaluate(input.roomId, current, input.stored);
       const gate = finalSaveGate({ validation: evaluated.validation, unreachableOpeningIds: layoutUnreachableOpenings({ room: input.room, products: evaluated.dims }, current) });
@@ -695,7 +696,7 @@ export class ProposalPipeline {
       const offenders = new Set(gate.blocks.flatMap((b) => b.itemIds).filter((id) => mine.has(id)));
       if (offenders.size === 0) return unchanged;
       for (const id of offenders) {
-        const inst = instanceOf.get(id);
+        const inst = byRequestId.get(id);
         const codes = [...new Set(gate.blocks.filter((b) => b.itemIds.includes(id)).map((b) => b.code as string))].slice(0, 6);
         if (inst) added.push({ slotId: inst.slotId, itemId: id, category: inst.category, reason: 'NO_FIT', issueCodes: codes });
       }
@@ -3447,18 +3448,42 @@ export class ProposalPipeline {
       slots.push({ slotId: dropSlot.slotId, layer: dropSlot.layer, category: dropSlot.category, status: 'UNPLACED', productId: null, variantId: null, itemIds: [], unitPrice: null, rationale: null });
       unplaced.push({ slotId: dropSlot.slotId, itemId: null, category: dropSlot.category, reason: dropSlot.reason, ...(dropSlot.cause ? { cause: dropSlot.cause } : {}), issueCodes: [] });
     }
+    const seenItems = new Set<string>();
     for (const u of s.preSolveUnplaced) {
+      if (u.itemId) {
+        if (seenItems.has(u.itemId)) continue;
+        seenItems.add(u.itemId);
+      }
       unplaced.push({ slotId: u.slotId, itemId: u.itemId, category: u.category, reason: u.reason, issueCodes: u.issueCodes,
         ...(u.fit ? { fitReason: u.fit.code as FitCode, explanation: { code: u.fit.code, en: u.fit.en, tr: u.fit.tr } } : {}) });
     }
     const flagged = seatingGroupsEnabled();
     for (const u of s.result?.unplaced ?? []) {
       const inst = requestSlot.get(u.itemId);
-      if (!inst) continue;
+      if (!inst || seenItems.has(u.itemId)) continue;
+      seenItems.add(u.itemId);
       // AI-29 3b: a search failure is not a "does not fit" claim (no impossibility proof); it still gets a plain explanation.
       const text = flagged && NO_SPACE_REASONS.has(u.reason) ? explainNoSpace(inst.category) : null;
       unplaced.push({ slotId: inst.slotId, itemId: u.itemId, category: inst.category, reason: u.reason, issueCodes: u.issueCodes,
         ...(text ? { explanation: { code: text.code, en: text.en, tr: text.tr } } : {}) });
+    }
+    const placedSet = new Set(s.placedIds);
+    // Invariant: every unplaced object instance and every UNPLACED slot must carry an entry in `unplaced[]` with a reason the UI can
+    // show, even if a post-solve path (e.g. candidate selection, revert, partial exhaustion recovery) omitted the item from the scene.
+    if (mode !== 'PICK_ONLY') {
+      for (const inst of s.instanceOf.values()) {
+        if (inst.moved || placedSet.has(inst.requestId) || seenItems.has(inst.requestId)) continue;
+        seenItems.add(inst.requestId);
+        const text = flagged ? explainNoSpace(inst.category) : null;
+        unplaced.push({ slotId: inst.slotId, itemId: inst.requestId, category: inst.category, reason: 'NO_FIT', issueCodes: [],
+          ...(text ? { explanation: { code: text.code, en: text.en, tr: text.tr } } : {}) });
+      }
+    }
+    const unplacedSlotIds = new Set(unplaced.map((u) => u.slotId));
+    for (const slot of slots) {
+      if (slot.status !== 'UNPLACED' || unplacedSlotIds.has(slot.slotId)) continue;
+      unplacedSlotIds.add(slot.slotId);
+      unplaced.push({ slotId: slot.slotId, itemId: null, category: slot.category, reason: 'NO_FIT', issueCodes: [] });
     }
     const warnings: ProposalCore['warnings'] = s.evaluated.validation.issues.filter((i) => i.severity === 'WARNING').slice(0, 20).map((i) => ({ code: i.code, itemIds: [...i.itemIds] }));
     if (s.repairSkipped) warnings.push({ code: 'REPAIR_SKIPPED', itemIds: [] });
@@ -3475,7 +3500,6 @@ export class ProposalPipeline {
     const roomType = brief?.roomType ?? null;
     const style = brief?.style ?? [];
     const fallbackTitle = roomType ? `${ROOM_TYPE_LABEL_TR[roomType]} · ${style[0] ?? 'öneri'}` : 'Yerleşim önerisi';
-    const placedSet = new Set(s.placedIds);
     return {
       designId: input.designId,
       baseVersion: input.baseVersion,

@@ -10,7 +10,7 @@ import {
   CandidatePool, compareOrigins, completenessOf, defaultMaterialise, globalLayoutScoreMode, ORIGIN_RANK, originKindIndex,
   preservationPolicyOf, type LayoutScoreFailure, type LayoutScoreTrace, type PoolEntry,
 } from './candidate-pool';
-import type { SolvedArrangement } from './pipeline';
+import type { PreUnplaced, SolvedArrangement } from './pipeline';
 import { captureSafe } from './proposal-trace';
 import { graphEntitiesOf } from './relation-graph';
 import type { StageRunner } from './stage-runner';
@@ -257,6 +257,31 @@ describe('CandidatePool (scripted selector)', () => {
       previousAnchors: previousAnchorsOf(working), previousSurfaceBindings: previousSurfaceBindingsOf(working), walkwayWidth: 0.6 }));
     expect(b.solved.result.unreachableOpeningIds).toEqual(layoutUnreachableOpenings({ room, products }, working));
     expect([...b.committedIds!].sort()).toEqual(['coffee', 'sofa', 'tv', 'unit']);
+  });
+
+  it('the baseline entry records missing in-scope new items in result.unplaced when legacy placed them (FULL_ROOM regression)', () => {
+    const fullInstances = [
+      { requestId: 'new-1', productId: 'coffee', primaryAnchor: 'FLOOR' as const, keep: false, userPinned: false, priority: 3 },
+      { requestId: 'new-2', productId: 'coffee', primaryAnchor: 'FLOOR' as const, keep: false, userPinned: false, priority: 2 },
+      { requestId: 'new-3', productId: 'coffee', primaryAnchor: 'FLOOR' as const, keep: false, userPinned: false, priority: 2 },
+    ];
+    const fullIntent = arrangeIntentOf({ mode: 'FULL_ROOM', allowMoveManual: false, working }, fullInstances);
+    const pool = new CandidatePool(
+      fullIntent, room, products, graphEntitiesOf(working, fullInstances), completenessOf(fullInstances),
+      preservationPolicyOf(fullIntent, {}), 'experimental', 'tv',
+    );
+    const legacySolved = solvedOf([...living(), item('new-1', 'coffee', 1.2, 1.2)]);
+    legacySolved.result.unplaced = [{ itemId: 'new-2', reason: 'BLOCKED', issueCodes: ['OVERLAP'] }];
+    const legacyPre: PreUnplaced[] = [{ slotId: 's3', itemId: 'new-3', category: 'sehpa', reason: 'ROOM_FULL', issueCodes: [] }];
+    const b = pool.baselineEntry(legacySolved, legacyPre);
+    expect(b.solved.result.status).toBe('PARTIAL');
+    expect(b.solved.result.placed).toEqual([]);
+    // new-2 keeps its legacy reason, new-1 (which legacy placed) gets NO_FIT, and new-3 stays in pre (not duplicated).
+    expect(b.solved.result.unplaced).toEqual([
+      { itemId: 'new-2', reason: 'BLOCKED', issueCodes: ['OVERLAP'] },
+      { itemId: 'new-1', reason: 'NO_FIT', issueCodes: [] },
+    ]);
+    expect(b.pre).toEqual(legacyPre);
   });
 
   it('shadow: never changes the result (legacy object returned, changed false) while the trace records the selector winner', async () => {
