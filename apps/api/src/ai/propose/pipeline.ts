@@ -772,8 +772,8 @@ export class ProposalPipeline {
         const inScope = dropOutOfScopeSlots(brief, scope);
         brief = inScope.brief;
         const finished = new Set<string>();
-        if (working.floor.productId) finished.add('FLOOR');
-        if (working.defaultWall.productId || (working.walls ?? []).length > 0) finished.add('WALL');
+        if (working.floor.productId || working.floor.colorHex) finished.add('FLOOR');
+        if (working.defaultWall.productId || working.defaultWall.colorHex || (working.walls ?? []).length > 0) finished.add('WALL');
         const filled = scope.narrow ? { brief, added: [], skipped: { present: 0, noWindow: 0, unavailable: 0, floorFull: 0, itemsFull: 0, slotsFull: 0, narrow: 1 } } : backfillCore(brief, {
           excludedCategories: scope.excludedCategories, keptSurfaces: scope.keptSurfaces, finishedSurfaces: finished,
           room, existingCategories: new Set(existing.map((e) => existingItemRow(e, baseCatalog.dims).category)),

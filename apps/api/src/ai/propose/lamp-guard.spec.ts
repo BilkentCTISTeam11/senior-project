@@ -53,6 +53,13 @@ describe('RD-4 floor lamp guard (the traced layout: lamp at 3.78, 2.94 in the mi
     expect(guardFloorLamps(scene, room, dims).moved).toBe(0);
     expect(guardFloorLamps(scene, room, dims, new Set(['s1'])).moved).toBe(0);
   });
+  it('does not crash when a pre-existing floor item lacks dims in catalog.dims (Finding #9)', () => {
+    const base = layout(item('s7', 'lamp', 3.78, 2.94));
+    const withUnknown = { ...base, items: [...base.items, item('delisted-1', 'missing-product-id', 2.5, 2.5)] };
+    const out = guardFloorLamps(withUnknown, room, dims, CREATED);
+    expect(out.moved).toBe(1);
+    expect(out.scene.items.find((i) => i.id === 'delisted-1')!.position).toEqual({ x: 2.5, y: 0, z: 2.5 });
+  });
 });
 
 describe('RD-4 size envelopes', () => {

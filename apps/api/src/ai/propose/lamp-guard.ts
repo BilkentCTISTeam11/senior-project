@@ -48,7 +48,11 @@ export function guardFloorLamps(scene: SceneDocument, room: RoomDocument, dims: 
   let moved = 0;
   for (const lamp of lamps) {
     const ld = itemDims(lamp, dims)!;
-    const others = () => items.filter((i) => i.id !== lamp.id && i.anchor === 'FLOOR' && !FLOOR_FLAT.has(itemDims(i, dims)?.categorySlug ?? ''));
+    const others = () => items.filter((i) => {
+      if (i.id === lamp.id || i.anchor !== 'FLOOR') return false;
+      const d = itemDims(i, dims);
+      return Boolean(d) && !FLOOR_FLAT.has(d!.categorySlug ?? '');
+    });
     const cur = items.find((i) => i.id === lamp.id)!;
     const corners = footOf(cur, ld);
     const seatDist = Math.min(...seats.map((s) => polygonDistance(corners, footOf(s, itemDims(s, dims)!))));

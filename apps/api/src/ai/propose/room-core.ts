@@ -4,7 +4,7 @@ import { isFloorObjectCategory } from './capacity';
 import { curtainWindows } from './code-placed';
 import { AI_MAX_NEW_ITEMS, MAX_BRIEF_SLOTS } from './slots';
 import type { Brief, BriefSlot } from './stages/brief';
-import { isOpeningCategory, isSurfaceCategory } from './vocabulary';
+import { isOpeningCategory, isSurfaceCategory, SURFACE_CATEGORIES } from './vocabulary';
 
 /**
  * RD-4 (env `AI_ROOM_COMPLETENESS=on`, FULL_ROOM only): what a complete, livable room of each type holds. Used twice: the brief prompt's
@@ -104,7 +104,10 @@ export function backfillCore(brief: Brief, input: BackfillInput): BackfillResult
   const itemLimit = Math.min(AI_MAX_NEW_ITEMS, input.maxNewItems ?? AI_MAX_NEW_ITEMS);
   const hasWindow = curtainWindows(input.room).length > 0;
   const surfaceTargets = new Set<string>();
-  for (const s of slots) if (isSurfaceCategory(s.category)) surfaceTargets.add(s.surfaceTarget === 'ACCENT_WALL' ? 'WALL' : s.surfaceTarget);
+  for (const s of slots) {
+    const target = effectiveSurfaceTarget(s);
+    if (target) surfaceTargets.add(target);
+  }
   const planned = new Set(slots.map((s) => s.category));
   const added: BackfillResult['added'] = [];
 
@@ -216,15 +219,31 @@ export function selectRugs<T extends { kind: string; dimsM?: readonly number[] }
 }
 
 /**
- * RD-4 fix: removes the model's own slots that break the user's scope: an unnamed slot of an excluded category, and an unnamed finish
- * slot for a kept surface (a named slot is the user's explicit ask and stays). Keeps the brief when it would become empty. Pure.
+ * Effective surface target of a brief slot, matching `planSlots` in `slots.ts`: `ACCENT_WALL` resolves to `WALL`, and `NONE` or an
+ * invalid target for the surface category coerces to `SURFACE_CATEGORIES[category][0]`. Returns `undefined` for non-surface slots.
+ */
+export function effectiveSurfaceTarget(slot: Pick<BriefSlot, 'category' | 'surfaceTarget'>): 'FLOOR' | 'WALL' | 'CEILING' | undefined {
+  const allowed = SURFACE_CATEGORIES[slot.category];
+  if (!allowed) return undefined;
+  const wanted = slot.surfaceTarget === 'ACCENT_WALL' ? 'WALL' : slot.surfaceTarget === 'NONE' ? undefined : slot.surfaceTarget;
+  return (wanted && allowed.includes(wanted) ? wanted : allowed[0]) as 'FLOOR' | 'WALL' | 'CEILING';
+}
+
+/**
+ * RD-4 fix: removes every slot that breaks the user's scope — an excluded category or a surface slot whose effective target
+ * (matching `planSlots` coercion) is a kept surface. The model cannot bypass exclusions or kept-surface locks via `named: true` or
+ * `surfaceTarget: 'NONE'`. When every slot is dropped, returns `{ ...brief, slots: [] }` so `backfillCore` (when `!scope.narrow`)
+ * can still populate valid in-scope core slots without keeping forbidden ones. Pure.
  */
 export function dropOutOfScopeSlots(brief: Brief, scope: { excludedCategories: ReadonlySet<string>; keptSurfaces: ReadonlySet<string> }): { brief: Brief; dropped: number } {
-  const keptTarget = (s: BriefSlot) => (s.surfaceTarget === 'ACCENT_WALL' ? 'WALL' : s.surfaceTarget);
-  const out = (s: BriefSlot) => !s.named && (scope.excludedCategories.has(s.category) || (isSurfaceCategory(s.category) && scope.keptSurfaces.has(keptTarget(s))));
+  const out = (s: BriefSlot) => {
+    if (scope.excludedCategories.has(s.category)) return true;
+    const target = effectiveSurfaceTarget(s);
+    return target !== undefined && scope.keptSurfaces.has(target);
+  };
   const slots = brief.slots.filter((s) => !out(s));
   const dropped = brief.slots.length - slots.length;
-  return slots.length > 0 && dropped > 0 ? { brief: { ...brief, slots }, dropped } : { brief, dropped: 0 };
+  return dropped > 0 ? { brief: { ...brief, slots }, dropped } : { brief, dropped: 0 };
 }
 
 /**
