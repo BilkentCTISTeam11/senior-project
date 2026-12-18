@@ -39,7 +39,7 @@ export function AiPanelHero({ compact, plain = false, logo, titleVisible, headin
 }) {
   if (plain && !titleVisible && !back && !close && !endActions) return <header className="ai-panel-hero relative shrink-0"><Heading id={headingId} className="sr-only">{title}</Heading></header>;
   return <header className="ai-panel-hero relative shrink-0 overflow-hidden">
-    <div className={`relative z-10 flex items-center gap-2 px-3 ${plain ? 'min-h-11 py-0' : compact ? 'min-h-[4.5rem] py-2 [@media(max-height:520px)]:min-h-14 [@media(max-height:520px)]:py-1' : 'pt-3'}`}>
+    <div className={`relative z-10 flex items-center gap-2 px-3 ${plain ? 'min-h-11 pt-3 pb-1' : compact ? 'min-h-[4.5rem] pt-4 pb-2 [@media(max-height:520px)]:min-h-14 [@media(max-height:520px)]:py-1' : 'pt-5 pb-1'}`}>
       {back && <AiPanelIconButton aria-label={back.label} onClick={back.onClick}><ArrowLeft className="size-5" aria-hidden /></AiPanelIconButton>}
       {plain && logo}
       {titleVisible && !plain && <MascotAvatar size={32} className="ml-1" />}
