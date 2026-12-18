@@ -12,7 +12,6 @@ import {
   X,
   Lock,
   Plus,
-  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -28,6 +27,7 @@ import { CommerceCards, parseInquiry, parseModular } from './CommerceCards';
 import { ChatText } from './ChatText';
 import { readChatResume, writeChatResume } from './chatResume';
 import { StoreMiniMap } from './StoreMiniMap';
+import { MascotAvatar, MascotWelcome } from './Mascot';
 import { SkeletonBar, SkeletonLines } from './Skeleton';
 import { CHAT_TOOL_NAMES, toolLabel, toolStatusLabel } from './toolLabels';
 import {
@@ -800,14 +800,12 @@ function AssistantSession({
     <div className={`flex h-full min-h-0 flex-col ${panel ? '' : 'bg-white'} ${panel?.fullPage ? 'md:grid md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[20rem_minmax(0,1fr)]' : ''}`}>
       <HeaderElement role={panel ? 'toolbar' : undefined} aria-label={panel ? t('assistant.title') : undefined} className={`flex shrink-0 items-center gap-3 px-4 ${panel ? `ai-panel-toolbar h-16 ${panel.fullPage ? 'max-md:h-14 md:col-start-1 md:row-span-2 md:row-start-1 md:h-auto md:flex-col md:items-stretch md:gap-0 md:self-start md:px-8 md:pb-6 md:pt-12 lg:px-10' : ''}` : 'h-14 border-b border-ink-100'}`}>
         {panel?.fullPage && <>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-ink-50 md:hidden"><Sparkles aria-hidden className="size-4" /></span>
+          <MascotAvatar size={32} className="md:hidden" />
           <p aria-hidden className="text-base font-semibold text-ink-950 md:hidden">{t('assistant.title')}</p>
           {panel.aside && <div aria-hidden className="hidden md:block">{panel.aside}</div>}
         </>}
         {!panel && <>
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-          <Sparkles aria-hidden className="size-4" />
-        </span>
+        <MascotAvatar size={32} />
         <div className="flex min-w-0 flex-col">
           <p className="text-base font-semibold leading-tight text-ink-950">
             {t('assistant.title')}
@@ -949,6 +947,7 @@ function AssistantSession({
                   {t('assistant.welcome')}
                 </h2>
                 <p className="ai-welcome-item mt-3 max-w-md text-chat text-ink-700 [text-wrap:balance]">{t('assistant.intro')}</p>
+                {panel?.fullPage && <MascotWelcome className="ai-welcome-item mt-3 w-full max-w-[11rem] min-[400px]:max-w-[20rem] [@media(max-height:640px)]:hidden" />}
                 {allowed && (
                   <div className="mt-7 flex flex-wrap gap-2.5">
                     {(['chairs', 'compare', 'budget'] as const).map((key) => (
@@ -976,9 +975,7 @@ function AssistantSession({
               ) : (
                 <article key={row.id} data-message-id={row.id} className={`min-w-0 ${row.fresh ? 'chat-reply-in' : ''}`}>
                   <p className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-ink-700">
-                    <span className="flex size-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                      <Sparkles aria-hidden className="size-3" />
-                    </span>
+                    <MascotAvatar size={24} />
                     {t('assistant.title')}
                     {row.tier && (
                       <span className="rounded-full bg-ink-100 px-2 py-0.5 font-medium text-ink-700">

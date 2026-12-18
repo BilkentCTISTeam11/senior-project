@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AiPanelHero } from '../../assistant/AiPanelHero';
+import { MascotAvatar } from '../../assistant/Mascot';
 import { Assistant } from '../../assistant/Assistant';
 import { useMe } from '../../auth/auth.api';
 import { useAuthStore } from '../../auth/auth.store';
@@ -139,7 +140,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   };
   const backAction = view !== 'home' ? { label: t('editor.aiPanel.back'), onClick: () => { show('home'); setBackFocus((n) => n + 1); } } : undefined;
   const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`flex min-h-0 flex-col overflow-hidden font-sans text-ink-950 h-full`}>
-    <AiPanelHero compact={compact} plain titleVisible={wide} headingId="ai-panel-heading" title={t('editor.aiPanel.title')}
+    <AiPanelHero compact={compact} plain logo={<MascotAvatar size={32} className="ml-1" />} titleVisible={wide} headingId="ai-panel-heading" title={t('editor.aiPanel.title')}
       back={wide ? backAction : undefined}
       close={wide ? { label: t('common.close'), onClick: onClose, ref: close } : undefined}
       home={{ title: t('editor.aiPanel.homeTitle'), subtitle: t('editor.aiPanel.subtitle') }} />
@@ -161,6 +162,6 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     {view === 'proposal' && <div className="min-h-0 flex-1 overflow-y-auto p-4 pt-1 md:pt-4 [--review-pad:1rem]">{wide && userRequest && phase === 'review' && <p data-testid="ai-user-bubble" className="mb-4 ml-8 rounded-2xl bg-ink-100 px-4 py-3 text-sm leading-5 text-ink-950">{userRequest}</p>}<DesignAlternativesPanel /><AiSheetContent onClose={onClose} /></div>}
   </div>;
   // On phones the sheet itself carries the copper -> sage surface, edge to edge (no white frame around a copper box).
-  if (!wide) return <Sheet title={t('editor.aiPanel.title')} onClose={onClose} fillHeight expandable back={backAction}>{body}</Sheet>;
+  if (!wide) return <Sheet title={t('editor.aiPanel.title')} titleIcon={<MascotAvatar size={32} className="ml-1" />} onClose={onClose} fillHeight expandable back={backAction}>{body}</Sheet>;
   return createPortal(<dialog ref={dialog} aria-labelledby="ai-panel-heading" aria-modal="true" onCancel={(event) => { event.preventDefault(); onClose(); }} className="fixed inset-y-3 left-auto right-3 m-0 h-[calc(100dvh-1.5rem)] max-h-none w-[420px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-ink-200 bg-ink-50 p-0 text-ink-950 shadow-lg backdrop:bg-ink-950/20">{body}</dialog>, document.body);
 }

@@ -1,4 +1,5 @@
-import { ArrowLeft, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
+import { MascotAvatar } from './Mascot';
 import type { ReactNode, Ref } from 'react';
 
 /** 44 px hit area with a lighter 36 px glass disc; the focus ring hugs the disc so it never reads as a thick green circle. */
@@ -41,7 +42,7 @@ export function AiPanelHero({ compact, plain = false, logo, titleVisible, headin
     <div className={`relative z-10 flex items-center gap-2 px-3 ${plain ? 'min-h-11 py-0' : compact ? 'min-h-[4.5rem] py-2 [@media(max-height:520px)]:min-h-14 [@media(max-height:520px)]:py-1' : 'pt-3'}`}>
       {back && <AiPanelIconButton aria-label={back.label} onClick={back.onClick}><ArrowLeft className="size-5" aria-hidden /></AiPanelIconButton>}
       {plain && logo}
-      {titleVisible && !plain && <span className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50 shadow-sm ring-1 ring-white/40"><Sparkles className="size-5" aria-hidden /></span>}
+      {titleVisible && !plain && <MascotAvatar size={32} className="ml-1" />}
       <Heading id={headingId} className={titleVisible ? `min-w-0 flex-1 truncate pl-1 ${plain ? 'text-[17px] font-bold' : 'text-sm font-semibold'}` : 'sr-only'}>{title}</Heading>
       {!titleVisible && <span className="flex-1" aria-hidden />}
       {compact && !plain && <RoomIllustration className="w-[5.5rem] opacity-90 [@media(max-height:520px)]:hidden" />}
