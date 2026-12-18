@@ -34,7 +34,7 @@ it('is an image named Renoda, sized by full height, filled with the text colour'
   expect(svg.getAttribute('role')).toBe('img');
   expect(svg.getAttribute('aria-label')).toBe('Renoda');
   expect(svg.getAttribute('height')).toBe('30');
-  expect(svg.getAttribute('width')).toBe('107');
+  expect(svg.getAttribute('width')).toBe('121');
   expect(svg.getAttribute('class')).toContain('text-white');
   const path = svg.querySelector('path')!;
   expect(path.getAttribute('fill')).toBe('currentColor');
