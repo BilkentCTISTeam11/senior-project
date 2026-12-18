@@ -902,6 +902,39 @@ describe('AI-20b existing-item suggestions', () => {
   });
 });
 
+describe('whole-room rearrange review (PLACE_ONLY with consent)', () => {
+  type Raw = { mode: string; slots: unknown[]; aiItemIds: string[]; scene: { items: { id: string; position: { x: number } }[] }; band: unknown; warnings: unknown[]; unplaced: unknown[]; cost: unknown };
+  const moveOnly = (shift: number) => (p: RawProposal) => {
+    const raw = p as unknown as Raw;
+    raw.mode = 'PLACE_ONLY'; raw.slots = []; raw.warnings = []; raw.unplaced = []; raw.band = null;
+    raw.scene = structuredClone(fixture.request.scene) as unknown as Raw['scene'];
+    raw.aiItemIds = raw.scene.items.map((i) => i.id);
+    raw.scene.items[0]!.position.x += shift;
+  };
+  const run = async (shift: number) => {
+    render();
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposal(moveOnly(shift))));
+    ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, brief: 'Düzenle', min: null, max: null });
+    act(() => { ai().submit(); });
+    await flush();
+  };
+  it('a proposal that moves items shows a preview, an enabled Uygula and a move-only subtitle', async () => {
+    await run(-0.3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(editor().aiPreview).not.toBeNull();
+    expect(q('[data-testid="ai-review-subtitle"]')!.textContent).toContain('editor.ai.concept.moves {"count":1}');
+    expect((q('[data-testid="ai-apply"]') as HTMLButtonElement).disabled).toBe(false);
+    expect(q('[data-testid="ai-review-nochange"]')).toBeNull();
+  });
+  it('a proposal that changes nothing says so (no moved rows, no preview, Uygula disabled)', async () => {
+    await run(0);
+    expect(editor().aiPreview).toBeNull();
+    expect(q('[data-testid="ai-review-nochange"]')).toBeTruthy();
+    expect(q('[data-testid^="ai-review-row-moved"]')).toBeNull();
+    expect((q('[data-testid="ai-apply"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('AI-07 E6f opening suggestion', () => {
   const resize = () => (fixture.response as unknown as { openingResizes: { slotId: string; openingId: string; productId: string }[] }).openingResizes[0]!;
   const roomView = (over: Record<string, unknown> = {}) => ({

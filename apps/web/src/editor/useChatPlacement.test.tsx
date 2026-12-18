@@ -467,6 +467,19 @@ it('a plain rearrange after a targeted one clears the targets (the whole room mo
   expect(form.moveItemIds).toBeUndefined();
   expect('moveItemIds' in buildProposeBody({ form, scene: emptyScene('room'), requestKey: 'key', baseVersion: 1 })).toBe(false);
 });
+it('the panel quick action (whole-room rearrange, no card) opens the review instead of auto-applying', async () => {
+  withItem();
+  await mount(intent('rearrange', { arrangeVariant: 'different' }));
+  expect(submit).toHaveBeenCalledOnce();
+  expect(useAiStore.getState().form).toMatchObject({ mode: 'PLACE_ONLY', moveConsent: true, arrangeVariant: 'different' });
+  expect(useAiPanelStore.getState().view).toBe('proposal');
+  expect(useEditorStore.getState().sheet).toBe('ai');
+  expect(Object.values(useAiPanelStore.getState().replaceOutcomes).some((o) => o?.status === 'applying')).toBe(false);
+  await act(async () => { ready({ previewScene: null }); });
+  // nothing watches it: no give-up notice, the review stays for the user to decide
+  expect(useEditorStore.getState().placementNotice).not.toBe('assistant.design.moveNothing');
+  expect(useEditorStore.getState().sheet).toBe('ai');
+});
 it('a move that changes nothing says the item was left where it was, on the card and as an editor notice (not "no spot for these products")', async () => {
   withItem();
   startPending();

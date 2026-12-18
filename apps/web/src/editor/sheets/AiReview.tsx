@@ -606,6 +606,11 @@ function ReviewBody() {
       && Math.abs(after.position.z - item.position.z) < 1e-6 && Math.abs(after.rotationY - item.rotationY) < 1e-6;
   }).length;
   const unplacedCount = review.unplaced.length;
+  // Move-only proposals (no new product): the subtitle counts what actually moves instead of claiming everything stays put.
+  const movedCount = currentScene.items.length - keptCount;
+  const moveOnly = !fullRoom && newItemCount === 0 && movedCount > 0 && figures.merged.items.length === currentScene.items.length;
+  // The server returned the layout unchanged (and no finish, light or suggestion differs): there is nothing to apply.
+  const noChange = noneSelected && !previewError && review.groups.every((group) => group.rows.length === 0);
 
   const apply = () => {
     if (qualityFloor && !warningSeen) {
@@ -733,11 +738,12 @@ function ReviewBody() {
           {proposal.summary.title}
         </p>
         <p className="text-sm leading-5 text-ink-700" data-testid="ai-review-subtitle">
-          {keptCount > 0 ? t('editor.ai.concept.keeps', { count: keptCount }) : t('editor.ai.concept.hintToggle')}
+          {moveOnly ? t('editor.ai.concept.moves', { count: movedCount }) : keptCount > 0 ? t('editor.ai.concept.keeps', { count: keptCount }) : t('editor.ai.concept.hintToggle')}
         </p>
       </header>
 
       {replayed && <Alert tone="info">{t('editor.ai.resume.replayed')}</Alert>}
+      {noChange && <Alert tone="info"><span data-testid="ai-review-nochange">{t('editor.ai.concept.noChange')}</span></Alert>}
       {drift && <Alert tone="warning">{t('editor.ai.resume.drift')}</Alert>}
       {previewError && <Alert tone="danger">{t(previewError === 'products' ? 'editor.ai.productsMissing' : 'editor.ai.swapFailed')}</Alert>}
       {proposal.band?.belowMin && <Alert tone="warning">{t('editor.ai.belowMin')}</Alert>}
