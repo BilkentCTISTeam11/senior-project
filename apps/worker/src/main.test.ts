@@ -14,6 +14,9 @@ const state = vi.hoisted(() => ({
   end: vi.fn(),
   error: vi.fn(),
   warn: vi.fn(),
+  sculptRunner: vi.fn(),
+  sculptMode: undefined as undefined | 'off' | 'local' | 'runner',
+  workers: [] as { name: string; processor: (job: { id?: string; data: unknown }) => Promise<unknown>; concurrency: number | undefined }[],
 }));
 vi.mock('./config.js', () => ({
   config: {
@@ -22,9 +25,15 @@ vi.mock('./config.js', () => ({
     WORKER_TMP_DIR: '/tmp/keyif-m8-21-worker-tmp',
     REDIS_URL: 'unused',
     ROOM_CAPTURE_CONCURRENCY: 2,
+    WORKER_CONCURRENCY: 1,
+    PHOTO_MODEL_WORKER_CONCURRENCY: 1,
+    REPAIR_TASK_TIMEOUT_MS: 900_000,
     BLENDER_MODE: 'local',
+    PHOTO_MODEL_SCULPT_CONCURRENCY: 2,
+    get SCULPT_MODE() { return state.sculptMode; },
   },
 }));
+vi.mock('./convert.js', () => ({ BLENDER_LINE_WAIT_MS: 660_000 }));
 vi.mock('./db.js', () => ({
   pendingRepairJobs: state.pendingRepairJobs,
   pool: {
@@ -40,8 +49,15 @@ vi.mock('./pipeline.js', () => ({
   setRepairEnqueuer: (producer: (job: RepairAssetJob) => Promise<void>) => { state.producer = producer; },
   enqueueRepairJob: state.enqueueRepairJob,
 }));
+vi.mock('./photo-model-jobs.js', () => ({ handlePhotoModelJob: vi.fn() }));
+vi.mock('./photo-model-wiring.js', () => ({ photoModelJobDeps: {}, sculptJobDeps: () => ({ db: { query: state.query }, runner: state.sculptRunner }) }));
 vi.mock('node:fs/promises', () => ({ mkdir: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('pino', () => ({ default: () => ({ info: vi.fn(), error: state.error, warn: state.warn }) }));
+vi.mock('pino', () => ({
+  default: () => {
+    const log = { info: vi.fn(), error: state.error, warn: state.warn, child: () => log };
+    return log;
+  },
+}));
 vi.mock('ioredis', () => ({
   Redis: class {
     disconnect = state.disconnect;
@@ -55,17 +71,24 @@ vi.mock('bullmq', () => ({
     close = state.close;
   },
   Worker: class {
+    constructor(name: string, processor: (job: { id?: string; data: unknown }) => Promise<unknown>, options: { concurrency?: number }) {
+      state.workers.push({ name, processor, concurrency: options.concurrency });
+    }
     on() {
       return this;
     }
     close = state.close;
   },
+  UnrecoverableError: class extends Error {},
 }));
 beforeEach(() => {
   vi.useFakeTimers();
   vi.resetModules();
   vi.resetAllMocks();
   state.events.length = 0;
+  state.workers.length = 0;
+  state.sculptMode = undefined;
+  state.sculptRunner.mockRejectedValue(new Error('the sandbox is not there'));
   state.producer = undefined;
   state.query.mockResolvedValue({ rows: [] });
   state.pendingRepairJobs.mockResolvedValue([]);
@@ -102,7 +125,8 @@ it('startup installs signals before a nonblocking sweep; hung Redis sweeps canno
   expect(state.getJobs).toHaveBeenCalledTimes(2);
   signals.get('SIGTERM')!();
   await vi.advanceTimersByTimeAsync(3_501);
-  expect(state.close).toHaveBeenCalledTimes(4); // both consumers and both queues
+  // the three consumers (asset, photo-model, room capture) and the three queues (room capture, asset, OC-11's photo-model producer)
+  expect(state.close).toHaveBeenCalledTimes(6);
   expect(state.disconnect).toHaveBeenCalled();
   expect(exit).toHaveBeenCalledWith(0);
   expect(vi.getTimerCount()).toBe(0);
@@ -211,4 +235,53 @@ it('does not warn when the private review bucket is configured', async () => {
   expect(state.warn).not.toHaveBeenCalled();
   await stop();
   vi.unstubAllEnvs();
+});
+
+it('OC-10a: consumes the photo-model queue apart from the asset queue, each with its own concurrency; the asset queue still drains old photo-model jobs', async () => {
+  const stop = await startMain();
+  expect(state.workers.map(({ name, concurrency }) => [name, concurrency])).toEqual([['asset-pipeline', 1], ['photo-model', 1], ['room-capture', 2]]);
+  const { handleJob } = await import('./pipeline.js');
+  const { handlePhotoModelJob } = await import('./photo-model-jobs.js');
+  vi.mocked(handleJob).mockResolvedValue({ assetId: 'child', status: 'VALIDATED', processingMs: 1 });
+  vi.mocked(handlePhotoModelJob).mockResolvedValue({ status: 'WRITTEN', processingMs: 1 });
+  const render = { type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 };
+  const [asset, photoModel] = state.workers;
+  await photoModel!.processor({ id: 'pm-render-1', data: render });
+  expect(handlePhotoModelJob).toHaveBeenLastCalledWith(render, expect.anything(), {});
+  await expect(photoModel!.processor({ id: 'repair-child-heuristic-v1', data: repairJob })).rejects.toThrow(/not a photo-model job/);
+  expect(handleJob).not.toHaveBeenCalled();
+  // A job an API from before the split left in the asset queue is still run.
+  await asset!.processor({ id: 'pm-render-0', data: render });
+  expect(handlePhotoModelJob).toHaveBeenCalledTimes(2);
+  await asset!.processor({ id: 'repair-child-heuristic-v1', data: repairJob });
+  expect(handleJob).toHaveBeenCalledWith(repairJob, expect.anything());
+  await stop();
+});
+
+it.each(['off', undefined] as const)('OC-17: with SCULPT_MODE %s the sculpt queue is not consumed and the other workers are as before', async (mode) => {
+  state.sculptMode = mode;
+  const stop = await startMain();
+  expect(state.workers.map(({ name, concurrency }) => [name, concurrency])).toEqual([['asset-pipeline', 1], ['photo-model', 1], ['room-capture', 2]]);
+  expect(state.sculptRunner).not.toHaveBeenCalled();
+  await stop();
+});
+
+it.each(['local', 'runner'] as const)('OC-17: with SCULPT_MODE %s the sculpt queue has a Worker of its own, which takes only its own job and is closed at shutdown', async (mode) => {
+  state.sculptMode = mode;
+  const stop = await startMain();
+  // Local mode runs one build at a time whatever PHOTO_MODEL_SCULPT_CONCURRENCY (2 here) says.
+  expect(state.workers.map(({ name, concurrency }) => [name, concurrency])).toEqual([['asset-pipeline', 1], ['photo-model', 1], ['photo-model-sculpt', mode === 'local' ? 1 : 2], ['room-capture', 2]]);
+  // The boot check ran at startup; its failure stopped nothing and was logged.
+  expect(state.sculptRunner).toHaveBeenCalledTimes(1);
+  expect(state.error).toHaveBeenCalledWith({ mode, err: 'the sandbox is not there' }, 'sculpt boot check failed; build jobs answer SCULPT_UNAVAILABLE');
+  const sculpt = state.workers[2]!;
+  await expect(sculpt.processor({ id: 'pm-render-1', data: { type: 'photo-model-render', versionId: '11111111-2222-4333-8444-555555555555', tries: 1 } })).rejects.toThrow(/not a sculpt job/);
+  const waitMs = 1_800_000_000_000;
+  // A build job reaches its handler (the fake row is not waiting), while the photo-model queue still refuses it.
+  const build = { type: 'photo-model-sculpt', runId: '11111111-2222-4333-8444-555555555555', roundId: '11111111-2222-4333-8444-555555555556', build: 1, wait: waitMs.toString(36), waitMs, tries: 1, language: 'python' };
+  expect(await sculpt.processor({ id: 'pm-sculpt-1', data: build })).toMatchObject({ status: 'STALE', reason: 'RUN_NOT_WAITING' });
+  await expect(state.workers[1]!.processor({ id: 'pm-sculpt-1', data: build })).rejects.toThrow(/not a photo-model job/);
+  const closes = state.close.mock.calls.length;
+  await stop();
+  expect(state.close.mock.calls.length - closes).toBe(7);
 });

@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_SPOT_PRODUCT_ID, defaultSpotLayout } from '@keyif/scene-engine';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import { expectLiveSources, setLightingView } from './lampGlowGate';
+import { keepModuleEntries } from './moduleEntries';
 
 /**
  * CV2-16c2 §4.4: default ceiling spots in rooms created from a template or the configurator. Runs only through the reviewed
@@ -17,6 +19,7 @@ const phase = process.env.CV216C2_PHASE ?? 'main';
 const model = (name: string) =>
   fileURLToPath(new URL(`../../../seed/assets/models/${name}`, import.meta.url));
 
+test.beforeEach(keepModuleEntries);
 test.beforeEach(({ page }) => {
   test.skip(
     process.env.CV216C2_REVIEWED !== '1',
@@ -314,12 +317,14 @@ test.describe('default ceiling spots (CV2-16c2)', () => {
       version = ((await put.json()) as { version: number }).version;
       await page.goto(`/editor/${design.id}`);
       await expect(page.getByTestId('editor')).toBeVisible();
+      // Measure both lamps with real live sources and the same camera.
+      await setLightingView(page, 'live');
+      await expectLiveSources(page);
       return stableBrightness(page);
     };
     const small = await withSpot(DEFAULT_SPOT_PRODUCT_ID, 0.035);
     const large = await withSpot(SLIM_200_ID, 0.045);
-    // S1-03b: no lamp lights the live view any more; the larger downlight reads brighter through its wider glow halo (`haloDiameter`)
-    // and its bigger glowing body, not through a light pool (the 2 % margin of the light-object era is not asserted).
+    // The larger downlight should brighten the room at its assigned flux.
     expect(large).toBeGreaterThan(small);
 
     // Dimming: the default spots of this room, at night, are enough; every lamp at 0 % is not.

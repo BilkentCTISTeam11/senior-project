@@ -36,6 +36,7 @@ export function PlacementHintLine({ room }: { room: RoomDocument }) {
           points={points}
           color={PLACEMENT_HINT_COLOR}
           lineWidth={3}
+          toneMapped={false}
           transparent
           renderOrder={6}
           raycast={() => null}

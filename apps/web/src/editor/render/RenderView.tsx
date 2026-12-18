@@ -9,6 +9,7 @@ import { captureImage, deliverImage } from '../share/image';
 import { EV_RANGE, WB_RANGE } from './exposure';
 import type { RenderCapability, RenderCapabilityReason } from './gpuCapability';
 import { defaultCapability, defaultRenderDeps } from './renderDefaults';
+import { installRenderDevReadout, logFinalExposure } from './renderDevReadout';
 import { renderNotes, type RenderNote } from './renderNotes';
 import { renderableCameras, restoreForRender, type RestoreForRenderResult, type RestoreOptions } from './renderCamera';
 import {
@@ -37,7 +38,8 @@ import { type RenderHandle, type RenderOutcome, type RenderProgress, startRender
  */
 export interface RenderServices {
   capability(): Promise<RenderCapability>;
-  prepare(request: RenderPrepareRequest): PrepareResult;
+  /** LV-9 1c: may wait (IES profiles); a run that went stale meanwhile releases what it got. */
+  prepare(request: RenderPrepareRequest): PrepareResult | Promise<PrepareResult>;
   start(prepared: Prepared, onProgress: (progress: RenderProgress) => void, budget: RenderBudget): RenderHandle;
   deliver(blob: Blob, title: string, mode: 'save' | 'share'): Promise<void>;
   /** S1-04: restores a saved camera instantly and resolves once the live camera is on it (with its saved aspect). */
@@ -48,7 +50,7 @@ export interface RenderServices {
 
 export const defaultServices: RenderServices = {
   capability: defaultCapability,
-  prepare: prepareRender,
+  prepare: (request) => prepareRender(request),
   start: (prepared, onProgress, budget) =>
     startRender(
       {
@@ -59,6 +61,8 @@ export const defaultServices: RenderServices = {
         onProgress,
         release: prepared.release,
         illuminant: prepared.report.illuminantRgb,
+        night: prepared.night,
+        skyOnly: prepared.skyOnly,
         timeCapSeconds: budget.timeCapSeconds,
         denoiseTimeoutMs: budget.denoiseTimeoutMs,
       },
@@ -220,7 +224,11 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
           }
           aspect = restored.aspect;
         }
-        const prepared = services.prepare({ ...RENDER_SIZES[choice], ...(aspect !== undefined ? { aspect } : {}) });
+        const prepared = await services.prepare({ ...RENDER_SIZES[choice], ...(aspect !== undefined ? { aspect } : {}) });
+        if (stale()) {
+          if (prepared.ok) prepared.release();
+          return;
+        }
         if (!prepared.ok) {
           setStage({ kind: 'refused', reason: prepared.reason });
           return;
@@ -243,7 +251,10 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
         setStage({ kind: 'session' });
         handle.current = started;
         void started.done.then((result) => {
-          if (generation.current === run) setOutcome(result);
+          if (generation.current !== run) return;
+          setOutcome(result);
+          // S7-07c dev aid (owner-approved): one console line per final picture, never per preview.
+          if (result.status === 'done') logFinalExposure(started.exposureInfo());
         });
       } catch {
         // A hand-over or start that throws is a plain, closable failure, never a spinner that stays.
@@ -266,6 +277,9 @@ export function RenderView({ onClose, services: injected }: { onClose: () => voi
       handle.current = null;
     };
   }, [begin]);
+
+  // S7-07c dev aid (owner-approved): `window.__renodaRender.exposureInfo()` in the console while the view is open, any build.
+  useEffect(() => installRenderDevReadout(() => handle.current?.exposureInfo() ?? null), []);
 
   const close = useCallback(async () => {
     generation.current++;

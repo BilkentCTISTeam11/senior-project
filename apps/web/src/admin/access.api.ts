@@ -11,6 +11,7 @@ export interface AdminMe {
   role: AdminRole;
   areas: AdminArea[];
   readOnly: boolean;
+  commerceAvailable?: boolean;
 }
 
 /** A14: the signed-in admin's role and the console areas it covers (read live by the API on every request). */

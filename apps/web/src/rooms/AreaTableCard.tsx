@@ -9,16 +9,17 @@ import { areaCsvFileName, buildAreaCsv, downloadTextFile, usePlanExportAck } fro
 
 /**
  * P3-8c-1: the net area table of the whole home, grouped (indoor / open / circulation) with subtotals and the total, as the
- * engine's `homeAreaTable` builds it (its headings and the §8 wording are Turkish by definition; the page chrome is i18n).
+ * engine's `homeAreaTable` builds it.
  */
 export function AreaTableCard({ home, zeroLevelId, voids: givenVoids }: { home: HomeDetail; zeroLevelId: string | null; voids?: readonly SpaceVoid[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const english = i18n?.language?.startsWith('en') ?? false;
   const acknowledged = usePlanExportAck();
   // P3-6q: the gallery voids are derived once per saved version (here, or by the page that passes them), not on every table.
   const ownVoids = useHomeSpaceVoids(givenVoids ? null : home);
   const voids = givenVoids ?? ownVoids;
-  const table = useMemo(() => homeAreaTable(home, { zeroLevelId, voids }), [home, zeroLevelId, voids]);
-  const num = (v: number | null) => (v === null ? '' : commaNumber(v, 2));
+  const table = useMemo(() => homeAreaTable(home, { zeroLevelId, voids, translate: english ? (key, values) => t(key, values) : undefined }), [english, t, home, zeroLevelId, voids]);
+  const num = (v: number | null) => (v === null ? '' : english ? v.toFixed(2) : commaNumber(v, 2));
   const groups = table.groups.filter((g) => g.rows.length > 0);
   return (
     <section className="space-y-3" data-testid="area-table" aria-labelledby="area-table-title">
@@ -48,7 +49,7 @@ export function AreaTableCard({ home, zeroLevelId, voids: givenVoids }: { home: 
                   <td className="px-2 py-1 tabular-nums">{num(r.netArea)}</td>
                   <td className="px-2 py-1 tabular-nums">{num(r.netHeight)}</td>
                   <td className="px-2 py-1 tabular-nums">{num(r.shortSide)}</td>
-                  <td className="px-2 py-1 tabular-nums">{r.below180 === null ? 'bilinmiyor' : num(r.below180)}</td>
+                  <td className="px-2 py-1 tabular-nums">{r.below180 === null ? t('area.unknown') : num(r.below180)}</td>
                   <td className="px-2 py-1">{r.notes.join('; ')}</td>
                 </tr>,
                 // P3-4: the zones of an open-plan room, informational: not counted, the room row above carries the area once.

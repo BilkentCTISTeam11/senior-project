@@ -89,7 +89,14 @@ export function bakeFreshnessOf(state: {
   return state.currentSignature !== null ? 'stale' : 'none';
 }
 
+export type LightingView = 'automatic' | 'placement' | 'live';
+
 export interface BakeState {
+  /** LV-10: inspection is local to this editor and never part of the scene or cache signature. */
+  lightingView: LightingView;
+  soloId: string | null;
+  setLightingView: (mode: LightingView) => void;
+  setSolo: (id: string | null) => void;
   phase: BakePhase;
   /** Overall progress percentage `0..100`. */
   progress: number;
@@ -109,6 +116,20 @@ export interface BakeState {
   activeBake: DesignBakeRecord | null;
   /** S7-05: true ONLY while `BakeLightmapLayer` has loaded & bound baked lightmaps to the live scene. */
   lightmapApplied: boolean;
+  /**
+   * S7-07d (review 2): the id of the bake `BakeLightmapLayer` has bound (null when none). The lamp-glow gate opens only while it is the
+   * `activeBake` (`lampGlowShownOf`): a signature that resolves to another bake (or none) closes the gate at once, before the layer has
+   * unbound the old lightmap, however many resolutions arrive before its cleanup.
+   */
+  appliedBakeId: string | null;
+  /**
+   * S7-07d (review should-fix 2 and review 2): the live (room, scene) changed and its (async) signature has not resolved yet: a committed
+   * edit whose signature input changed, or a drag (transient run) in a baked room. Closes the lamp-glow gate synchronously, so a lamp
+   * switched on or moved in a baked room never glows over the old baked light. Cleared ONLY when the signature resolves
+   * (`setCurrentSignature`), when its computation fails (`setCurrentSignature(null)`) or on `reset`; a lightmap rebind (hydrate / finish) while
+   * the hash is pending keeps it.
+   */
+  signaturePending: boolean;
   /** S7-05: local Day/Night viewing override (used by readOnly walkthrough viewers without mutating scene). */
   viewMode: 'day' | 'night' | null;
   limits: { maxResolution: number; maxPerDesign: number };
@@ -118,7 +139,12 @@ export interface BakeState {
   fail: (message: string) => void;
   cancel: () => void;
   setCurrentSignature: (signature: string | null) => void;
-  setLightmapApplied: (applied: boolean) => void;
+  /** S7-07d: the signature input changed (a committed edit, or a drag starting in a baked room): sets `signaturePending`. */
+  holdSignature: () => void;
+  /** S7-07d: the signature computation was abandoned on unmount: release the hold (the bake state stays as it was). */
+  releaseSignature: () => void;
+  /** S7-05 / S7-07d: `BakeLightmapLayer` bound the lightmaps of bake `bakeId` (true) or removed them (false). */
+  setLightmapApplied: (applied: boolean, bakeId?: string | null) => void;
   setViewMode: (mode: 'day' | 'night' | null) => void;
   hydrate: (bakes: DesignBakeRecord[], limits: { maxResolution: number; maxPerDesign: number }) => void;
   reset: () => void;
@@ -137,12 +163,21 @@ export const useBakeStore = create<BakeState>((set, get) => ({
   currentSignature: null,
   activeBake: null,
   lightmapApplied: false,
+  appliedBakeId: null,
+  signaturePending: false,
   viewMode: null,
+  lightingView: 'automatic',
+  soloId: null,
+  setLightingView: (lightingView) => set({ lightingView, soloId: null }),
+  setSolo: (soloId) => set({ soloId }),
   limits: { maxResolution: 1024, maxPerDesign: 2 },
 
   start(controller) {
     set({
       phase: 'preparing',
+      // An explicit full bake exits isolated-lamp inspection and can bind when ready.
+      lightingView: 'automatic',
+      soloId: null,
       progress: 2,
       startedAt: Date.now(),
       error: null,
@@ -198,10 +233,21 @@ export const useBakeStore = create<BakeState>((set, get) => ({
   setCurrentSignature(signature) {
     const state = get();
     const activeBake = resolveActiveBake(signature, state.bakes, state.localCache);
-    set({ currentSignature: signature, activeBake });
+    // S7-07d: the signature has resolved, so the hold ends. Whether the gate opens is the bound-bake identity (`lampGlowShownOf`): a
+    // bake that still matches reopens it now; another bake (or none) keeps it closed until the layer has rebound (or unbound).
+    set({ currentSignature: signature, activeBake, signaturePending: false });
   },
-  setLightmapApplied(applied) {
-    if (get().lightmapApplied !== applied) set({ lightmapApplied: applied });
+  holdSignature() {
+    if (!get().signaturePending) set({ signaturePending: true });
+  },
+  releaseSignature() {
+    if (get().signaturePending) set({ signaturePending: false });
+  },
+  setLightmapApplied(applied, bakeId = null) {
+    const state = get();
+    // S7-07d: a pending hold is not touched here: a rebind while the hash is pending keeps the gate closed until it resolves.
+    const appliedBakeId = applied ? bakeId : null;
+    if (state.lightmapApplied !== applied || state.appliedBakeId !== appliedBakeId) set({ lightmapApplied: applied, appliedBakeId });
   },
   setViewMode(mode) {
     if (get().viewMode !== mode) set({ viewMode: mode });
@@ -234,7 +280,11 @@ export const useBakeStore = create<BakeState>((set, get) => ({
       currentSignature: null,
       activeBake: null,
       lightmapApplied: false,
+      appliedBakeId: null,
+      signaturePending: false,
       viewMode: null,
+      lightingView: 'automatic',
+      soloId: null,
     });
   },
 }));

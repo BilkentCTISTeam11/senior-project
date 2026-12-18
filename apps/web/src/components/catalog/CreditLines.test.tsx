@@ -54,7 +54,7 @@ const abo: ModelCredit = {
   licenceName: 'CC BY 4.0',
   licenceUrl: 'https://creativecommons.org/licenses/by/4.0/',
   author: 'Amazon.com',
-  attribution: 'Amazon.com — CC-BY-4.0',
+  attribution: 'Amazon.com — CC BY 4.0',
   changes: 'origin translation; optimisation',
   sourceUrl: 'https://amazon-berkeley-objects.s3.amazonaws.com/index.html',
   generator: null,
@@ -189,7 +189,7 @@ it('lists licence groups and per-product credits on the global page, read-only',
   state.catalog = { data, isPending: false, isError: false };
   const el = await mount(<CreditsPage />);
   expect(el.textContent).toContain('credits.title');
-  expect(el.textContent).toContain('Amazon.com — CC-BY-4.0');
+  expect(el.textContent).toContain('Amazon.com — CC BY 4.0');
   expect(el.textContent).toContain('credits.products {"count":212}');
   expect(el.querySelector('a[href="/p/clock"]')?.textContent).toBe('Wall Clock');
   expect(el.textContent).toContain('credits.pageOf {"page":1,"pages":3}');

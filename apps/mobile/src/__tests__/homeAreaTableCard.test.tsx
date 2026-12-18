@@ -51,11 +51,13 @@ describe('HomeAreaTableCard (P3-8c-1b)', () => {
     expect(screen.getByTestId('home-area-notice')).toHaveTextContent(PLAN_EXPORT_NOTICE);
     expect(screen.getAllByText(/taramadan net alan/).length).toBeGreaterThan(0);
   });
-  it('English chrome keeps the engine wording', async () => {
+  it('localizes totals, notes and headings in English', async () => {
     await i18n.changeLanguage('en');
     const screen = await render(<HomeAreaTableCard home={home()} />);
     expect(screen.getByText('Area table')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('home-area-table-toggle'));
-    expect(screen.getByTestId('home-area-subtotal-INDOOR')).toHaveTextContent('İç mekân subtotal: 24,00 m²');
+    expect(screen.getByTestId('home-area-subtotal-INDOOR')).toHaveTextContent('Indoor subtotal: 24.00 m²');
+    expect(screen.getByTestId('home-area-total')).toHaveTextContent('Total (4/4 rooms placed): 28.00 m²');
+    expect(screen.getByTestId('home-area-row-s-d')).toHaveTextContent(/excluded from the total/);
   });
 });

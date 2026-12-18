@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { blenderWorkspace } from '../convert.js';
 import { config } from '../config.js';
 import { parseBlenderGpuDevices, runWithBlenderGpu, type BlenderGpuSettings } from '../blender/gpu.js';
-import { boundsSchema, VIEWS, type AnalysisReport, type View } from './contracts.js';
+import { boundsSchema, VIEWS, VIEW_DIRECTIONS, type AnalysisReport, type View } from './contracts.js';
+export { VIEW_DIRECTIONS };
 
 /** From the validated config; a config without the GPU fields (older env, partial test doubles) means "off". */
 export const blenderGpuSettings = (): BlenderGpuSettings => {
@@ -24,4 +25,3 @@ export async function renderScan(glb: Buffer, bounds: AnalysisReport['bounds'], 
 }
 /** glTF Y-up to Blender Z-up: (x,y,z) -> (x,-z,y). */
 export const gltfToBlender = ([x,y,z]:readonly number[]):number[] => [x!,-z!,y!];
-export const VIEW_DIRECTIONS: Record<View,readonly number[]> = {front:[0,0,-1],back:[0,0,1],left:[-1,0,0],right:[1,0,0],top:[0,1,0],bottom:[0,-1,0]};

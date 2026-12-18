@@ -29,6 +29,7 @@ import { drapeFieldsOf, type AssetDrapeColumns } from './drape';
 import { assembleRecess, currentValidatedAssetOf, CEILING_RECESS_INPUT, CEILING_RECESS_SQL, hasCeilingRecess, NOT_CEILING_RECESS_INPUT } from './recess';
 import { catalogRoomType } from './catalog-room-type';
 import { resolveVisibleProduct } from './slug-redirect';
+import { commerceAvailability } from '../commerce/listing';
 
 export { PUBLIC_WHERE };
 
@@ -650,10 +651,11 @@ export class ProductsService {
   private async detailOf(p: NonNullable<Awaited<ReturnType<ProductsService['loadDetail']>>>, viewerUserId?: string, recordView = true) {
     // CV2-05v-2b: one card per family, never the product's own family.
     const others = await otherFromVendorIds(this.prisma, p.vendorId, p.id, 6);
-    const [otherCards, family, modular] = await Promise.all([
+    const [otherCards, family, modular, commerce] = await Promise.all([
       others.length ? this.cardsByIds(others) : [],
       familyForDetail(this.prisma, p.id),
       this.modularByProductIds([p.id]),
+      recordView && this.config.get('COMMERCE_ENABLED') === 'on' ? commerceAvailability(this.prisma, p.id) : undefined,
     ]);
 
     // FR-REC-06: log the view (member) and bump the denormalised counter; fire-and-forget.
@@ -691,6 +693,7 @@ export class ProductsService {
       currency: p.currency,
       priceIndicative: isPriceIndicative(p.vendor),
       displayOnly,
+      ...commerce,
       width: p.width,
       depth: p.depth,
       height: p.height,

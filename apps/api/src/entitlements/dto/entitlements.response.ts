@@ -55,6 +55,8 @@ export class UserEntitlementsResponse implements PublicUserEntitlements {
   @ApiProperty({ type: Boolean }) variantsEnabled!: boolean;
   @ApiProperty({ type: Number, description: 'S7-03: max baked lightmap atlas resolution (px)' }) bakeMaxResolution!: number;
   @ApiProperty({ type: Number, description: 'S7-03: max stored bakes per design' }) bakeMaxPerDesign!: number;
+  @ApiProperty({ type: Boolean, description: 'PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge.' })
+  proTools!: boolean;
 }
 
 export class SwitchPlanResponse extends UserEntitlementsResponse {

@@ -48,8 +48,9 @@ export async function createTestApp(
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ logger: false, bodyParser: false });
   app.use(cookieParser());
-  configureBodyParsers(app);
-  if (options.cors) configureCors(app, app.get(AppConfigService));
+  const config = app.get(AppConfigService);
+  configureBodyParsers(app, config.get('COMMERCE_ENABLED') === 'on');
+  if (options.cors) configureCors(app, config);
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   app.useGlobalFilters(new HttpExceptionFilter());

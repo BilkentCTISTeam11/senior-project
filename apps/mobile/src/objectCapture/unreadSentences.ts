@@ -1,0 +1,53 @@
+/**
+ * OC-00 rule 29 (docs/tasks/capture/OC-00-plan.md), as on the web (`apps/web/src/lib/unreadSentences.ts`): a sentence the
+ * owner has not read is not shown to a vendor. OC-11 part A (the score gate): `objectCapture.hold.title`, `.body` and
+ * `.reshoot`. While this was false, a held scan on the status screen showed no status line, no "shoot again" button and
+ * only its tips. Read and released by the owner on 2026-11-16 (plan rule 31): a held scan's status line is the hold title,
+ * the body stands above the tips and "shoot again" opens a new scan of the product. Either way it shows no "our team
+ * decides" line under the tips ("Sent for review" is false for it).
+ */
+export const CAPTURE_HOLD_SENTENCES_RELEASED = true;
+
+/**
+ * OC-11 slice 2b (the refinement layer, R8), the same rule for its new phone sentences: `objectCapture.flow.refining`,
+ * `objectCapture.refine.done`, `.nothing`, `.raw`, `objectCapture.flow.pollTimeoutMinutes` and
+ * `objectCapture.flow.evidenceNotSentRefine`. Not yet read by the owner. While this is false: a model being refined reads with
+ * the existing status line (`status.CONVERTING`); a refined or uploaded scan shows no line of its own under its status; after
+ * the longer (25-minute) wait the timeout line is the approved `objectCapture.flow.noNeedToWait`, because `pollTimeout` names
+ * 10 minutes; and once a refine run was seen, frames that could not be sent show no line (`evidenceNotSent` says the model is
+ * not affected, which is then false). The gating itself (no AR of the raw
+ * scan while it is refined, the longer wait) does not wait for this.
+ */
+export const CAPTURE_REFINE_SENTENCES_RELEASED = true;
+
+/**
+ * OC-12 S4R (plan rule 39 d), the test-stack guided capture's sentences: every key under `objectCapture.guided` (the
+ * form, the guidance prompts, the plan steps, the material close-up line, the results and the native host's buttons).
+ * Not yet read by the owner. They render only in a build with `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` (test stack only),
+ * so that flag is the hold and no vendor sees them; this constant records the state and must turn true (after the owner
+ * reads them) before the screen leaves the test stack.
+ */
+export const PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED = false;
+
+/**
+ * OC-12 S6, the measured-skeleton result's sentences: every key under `objectCapture.skeleton` (the progress steps, the
+ * result card, the "not shot" labels and the one request). Not yet read by the owner. `SkeletonResultCard` renders only
+ * when this is true or the test-stack flag `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` is on.
+ */
+export const SKELETON_RESULT_SENTENCES_RELEASED = false;
+
+/**
+ * OC-15 P2 §8.4, the vendor build's guided capture (`EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE=1`): the guided keys it can show
+ * (the list `objectCaptureVendorBuild.test.tsx` generates) and the new P2 sentences (spec §9). Read and approved by the owner on 2026-12-13 (proofreading page, "all accepted").
+ * While this is false the VendorOverview entry is hidden in a vendor build (the test build keeps its own entry).
+ */
+export const PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED = true;
+
+/**
+ * OC-17 B3 (docs/tasks/capture/OC-17-sculta-agent-engine-spec.md §9), the DETAILED engine's phone sentences:
+ * `objectCapture.photoModel.engine.*` (the engine chips on the review grid) and `objectCapture.photoModel.working.detailed`
+ * (the line while a DETAILED run works), the same sentences as the web's `DETAILED_ENGINE_SENTENCES_RELEASED`. Read and
+ * approved by the owner on 2026-12-13. While this is false the chips are hidden (a start sends no body: the server's
+ * default) and a DETAILED run reads with the existing step lines.
+ */
+export const DETAILED_ENGINE_SENTENCES_RELEASED = true;

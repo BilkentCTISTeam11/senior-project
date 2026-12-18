@@ -1,11 +1,11 @@
-import type { Design } from '@keyif/api-client';
+import type { DesignListItem } from '@keyif/api-client';
 import { Modal, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useDesigns } from '../rooms/rooms.api';
 import { colors, spacing } from '../theme';
 import { Button, Spinner } from '../ui';
 
-export function DesignAttachment({ onSelect, onClose }: { onSelect: (design: Design) => void; onClose: () => void }) {
+export function DesignAttachment({ onSelect, onClose }: { onSelect: (design: DesignListItem) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const query = useDesigns();
   return <Modal visible transparent animationType="slide" onRequestClose={onClose}><View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008' }}><View style={{ maxHeight: '80%', backgroundColor: colors.white, padding: spacing.gutter, paddingBottom: spacing[8], gap: spacing[3] }}>

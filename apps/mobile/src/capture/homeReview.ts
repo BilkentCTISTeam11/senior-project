@@ -301,7 +301,10 @@ export function widthMismatches(
     const opening = draft.find((candidate) => candidate.id === myId);
     const other = otherSpaceId ? frame(otherSpaceId) : null;
     const theirs = other ? roomOpeningsOf(other.space.room.openings).find((candidate) => candidate.id === otherId) : undefined;
-    if (!opening || !other || !theirs || Math.abs(opening.width - theirs.width) <= WIDTH_MISMATCH) continue;
+    if (!opening || !other || !theirs) continue;
+    // Subtraction can round an exact 15 cm gap up (e.g. 1.05 - 0.90).
+    const rounding = Number.EPSILON * Math.max(opening.width, theirs.width);
+    if (Math.abs(opening.width - theirs.width) <= WIDTH_MISMATCH + rounding) continue;
     const wall = mine.wall(opening.wallIndex), otherWall = other.wall(theirs.wallIndex);
     if (!wall || !otherWall || Math.abs(dot(wall.dir, otherWall.dir)) <= DOOR_MATCH.parallel) continue;
     const at = (distance: number): Point => [otherWall.start[0] + otherWall.dir[0] * distance, otherWall.start[1] + otherWall.dir[1] * distance];

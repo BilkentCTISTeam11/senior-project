@@ -1,0 +1,234 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+
+/**
+ * PRO-V1-5 (docs/tasks/pro/PRO-V1-5-client-presentation.md): the frozen content of a published presentation (D1, D3) and the
+ * pure rules around it: building the rooms and items from a cost, checking an uploaded plan SVG (D5) and deriving an item's
+ * status from the client's answers (D7). No database, no storage.
+ */
+
+export const PresentationItemSchema = z.object({
+  key: z.string().min(1).max(64),
+  kind: z.enum(['product', 'surface']),
+  name: z.string(),
+  variantName: z.string().nullable(),
+  vendorName: z.string(),
+  imageUrl: z.string().nullable(),
+  quantity: z.number(),
+  /** 'PIECE' for a product; the surface's own unit for a finish. */
+  unit: z.enum(['PIECE', 'M2', 'LITRE']),
+  unitPrice: z.number(),
+  total: z.number(),
+});
+export type PresentationItem = z.infer<typeof PresentationItemSchema>;
+
+export const PresentationRoomSchema = z.object({
+  roomId: z.string(),
+  name: z.string(),
+  total: z.number(),
+  items: z.array(PresentationItemSchema),
+  /** Configured modules and run lines: listed for a quote, never priced or approvable. */
+  quoteOnly: z.array(z.string()),
+});
+export type PresentationRoom = z.infer<typeof PresentationRoomSchema>;
+
+export const PresentationSnapshotSchema = z.object({
+  v: z.literal(1),
+  currency: z.string(),
+  total: z.number(),
+  homeName: z.string(),
+  setName: z.string(),
+  renders: z.array(z.object({ url: z.string(), width: z.number(), height: z.number() })),
+  plans: z.array(z.object({ level: z.string(), url: z.string() })),
+  rooms: z.array(PresentationRoomSchema),
+});
+export type PresentationSnapshot = z.infer<typeof PresentationSnapshotSchema>;
+
+/** The per-room part of a set's cost that the snapshot reads (a subset of `CostSummary`). */
+export interface RoomCostInput {
+  roomId: string;
+  total: number;
+  cost: {
+    lines: { productId: string; name: string; variantName: string | null; unitPrice: number; vendorId: string }[];
+    surfaceLines: {
+      target: string;
+      productId: string;
+      name: string;
+      variantName: string | null;
+      quantity: number;
+      unit: 'M2' | 'LITRE';
+      unitPrice: number;
+      total: number;
+      vendorId: string;
+    }[];
+    configuredLines: { name?: string | null }[];
+    runLines?: { name?: string | null; kind?: string }[];
+  };
+}
+
+export interface SnapshotNames {
+  roomName: (roomId: string) => string;
+  vendorName: (vendorId: string) => string;
+  imageUrl: (productId: string) => string | null;
+  /** A run line without a name (worktop, plinth, cornice). */
+  runLabel: (kind: string | undefined) => string;
+}
+
+/** A short stable key: the same (room, kind, product, variant, price/target) gives the same key within a version. */
+export function itemKey(parts: readonly (string | number | null)[]): string {
+  return createHash('sha256').update(parts.map((p) => String(p ?? '')).join('\u0000')).digest('base64url').slice(0, 22);
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * D3: per room, identical product lines (same product, variant and unit price) are one item with a quantity; every finish line is
+ * an item; configured modules and run lines are names under `quoteOnly`. Rooms keep the cost's order; items keep first-seen order.
+ */
+export function buildRooms(costs: readonly RoomCostInput[], names: SnapshotNames): PresentationRoom[] {
+  return costs.map((c) => {
+    const items: PresentationItem[] = [];
+    const byKey = new Map<string, PresentationItem>();
+    for (const l of c.cost.lines) {
+      const key = itemKey([c.roomId, 'p', l.productId, l.variantName, l.unitPrice]);
+      const found = byKey.get(key);
+      if (found) {
+        found.quantity += 1;
+        found.total = round2(found.total + l.unitPrice);
+        continue;
+      }
+      const item: PresentationItem = {
+        key,
+        kind: 'product',
+        name: l.name,
+        variantName: l.variantName,
+        vendorName: names.vendorName(l.vendorId),
+        imageUrl: names.imageUrl(l.productId),
+        quantity: 1,
+        unit: 'PIECE',
+        unitPrice: l.unitPrice,
+        total: l.unitPrice,
+      };
+      byKey.set(key, item);
+      items.push(item);
+    }
+    for (const l of c.cost.surfaceLines) {
+      let key = itemKey([c.roomId, 's', l.productId, l.variantName, l.target]);
+      // Two lines of one product on one target (a zone and its base kept apart) stay two items.
+      for (let n = 2; byKey.has(key); n++) key = itemKey([c.roomId, 's', l.productId, l.variantName, l.target, n]);
+      const item: PresentationItem = {
+        key,
+        kind: 'surface',
+        name: l.name,
+        variantName: l.variantName,
+        vendorName: names.vendorName(l.vendorId),
+        imageUrl: names.imageUrl(l.productId),
+        quantity: l.quantity,
+        unit: l.unit,
+        unitPrice: l.unitPrice,
+        total: l.total,
+      };
+      byKey.set(key, item);
+      items.push(item);
+    }
+    // Repeated names (six identical base modules) are one entry with a count.
+    const counts = new Map<string, number>();
+    for (const n of [
+      ...c.cost.configuredLines.map((l) => l.name ?? ''),
+      ...(c.cost.runLines ?? []).map((l) => l.name ?? names.runLabel(l.kind)),
+    ])
+      if (n !== '') counts.set(n, (counts.get(n) ?? 0) + 1);
+    const quoteOnly = [...counts].map(([n, k]) => (k > 1 ? `${n} × ${k}` : n));
+    return { roomId: c.roomId, name: names.roomName(c.roomId), total: c.total, items, quoteOnly };
+  });
+}
+
+// ───────────────────────── plan SVG check (D5) ─────────────────────────
+
+export const MAX_PLAN_SVG_BYTES = 2 * 1024 * 1024;
+
+/**
+ * D5: an uploaded plan must be a plain SVG document: it starts with an XML declaration or `<svg`, and holds no script, event
+ * handler, foreignObject, external reference, `javascript:` or `data:` URL, entity declaration or CSS import. The public page
+ * shows it only through `<img>` (where scripts never run); this keeps the stored object harmless when opened directly too.
+ * Returns the reason for a refusal, or null.
+ */
+export function svgRefusal(bytes: Buffer): string | null {
+  if (bytes.length === 0) return 'empty';
+  if (bytes.length > MAX_PLAN_SVG_BYTES) return 'tooLarge';
+  const text = bytes.toString('utf8');
+  if (text.includes('�')) return 'notUtf8';
+  const head = text.replace(/^\uFEFF/, '').trimStart();
+  if (!/^(<\?xml[^>]*\?>\s*)?<svg[\s>]/i.test(head)) return 'notSvg';
+  // Markup only: the drawing's text (room and product names) may hold any words; attributes and elements are what can act.
+  const lower = text.toLowerCase().replace(/>[^<]*</g, '><');
+  const banned: [RegExp, string][] = [
+    [/<script/, 'script'],
+    [/<foreignobject/, 'foreignObject'],
+    [/<!doctype|<!entity|<!\[cdata\[/, 'doctype'],
+    [/\son[a-z]+\s*=/, 'eventHandler'],
+    [/javascript:/, 'javascriptUrl'],
+    [/(?:href|src)\s*=\s*["']?\s*(?!#)/, 'externalReference'],
+    [/url\(\s*["']?\s*(?!#)/, 'externalReference'],
+    [/@import/, 'cssImport'],
+    [/<iframe|<embed|<object|<image|<use|<a[\s>]/, 'element'],
+  ];
+  for (const [re, reason] of banned) if (re.test(lower)) return reason;
+  return null;
+}
+
+// ───────────────────────── item status (D7) ─────────────────────────
+
+export type ResponseKind = 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENT';
+
+export interface ResponseRow {
+  itemKey: string;
+  kind: ResponseKind;
+  body: string | null;
+  authorName: string | null;
+  createdAt: Date;
+}
+
+export interface ItemFeedback {
+  status: 'APPROVED' | 'CHANGES_REQUESTED' | null;
+  statusAt: string | null;
+  /** Every answer that carries text (comments, and approvals or change requests with a note), oldest first. */
+  comments: { kind: ResponseKind; body: string; authorName: string | null; createdAt: string }[];
+}
+
+/** D7: an item's status is its latest APPROVED / CHANGES_REQUESTED answer; the rows may come in any order. */
+export function feedbackByItem(rows: readonly ResponseRow[]): Map<string, ItemFeedback> {
+  const sorted = [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const out = new Map<string, ItemFeedback>();
+  for (const r of sorted) {
+    let f = out.get(r.itemKey);
+    if (!f) out.set(r.itemKey, (f = { status: null, statusAt: null, comments: [] }));
+    if (r.kind !== 'COMMENT') {
+      f.status = r.kind;
+      f.statusAt = r.createdAt.toISOString();
+    }
+    if (r.body) f.comments.push({ kind: r.kind, body: r.body, authorName: r.authorName, createdAt: r.createdAt.toISOString() });
+  }
+  return out;
+}
+
+export interface FeedbackCounts {
+  approved: number;
+  changesRequested: number;
+  comments: number;
+}
+
+export function countFeedback(feedback: ReadonlyMap<string, ItemFeedback>): FeedbackCounts {
+  let approved = 0;
+  let changesRequested = 0;
+  let comments = 0;
+  for (const f of feedback.values()) {
+    if (f.status === 'APPROVED') approved++;
+    if (f.status === 'CHANGES_REQUESTED') changesRequested++;
+    comments += f.comments.length;
+  }
+  return { approved, changesRequested, comments };
+}
+
+/** D8: at most one e-mail per version per 30 minutes. */
+export const NOTIFY_INTERVAL_MS = 30 * 60 * 1000;

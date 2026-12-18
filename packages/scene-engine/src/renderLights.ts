@@ -1,11 +1,12 @@
 /**
  * LV-8i-0a: the render light inventory, a pure function over the stage-1 fixture drafts (`lighting.ts`): every lit fixture in physical
- * terms (kind, lumens, CCT, beam, size, pose). Renderer independent, read by nothing yet; never merged, budgeted or capped, and free of
+ * terms (kind, lumens, CCT, beam, size, pose). Shared by preview, bake, Render and the workplane. Never merged, budgeted or capped. Free of
  * every live-only fudge (profile gains, lumenScale, flux boost, LINEAR halving, merge sqrt). Daylight: `renderDaylight.ts`.
  * The spec's section 2 "exposure suggestion" is intentionally NOT implemented: exposure is image-based (section 9).
  */
 import { type FixtureLight, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { SPOT_LUMEN_BY_PRODUCT_ID } from './defaultSpotProduct';
+import { MF, UF } from './defaultSpots';
 import { effectiveRoom } from './effectiveRoom';
 import {
   fixtureDrafts,
@@ -15,6 +16,7 @@ import {
 } from './lighting';
 import {
   LIGHT_PROFILE_BY_ID,
+  photometricProfileId,
   resolveFixtureProfile,
   spotFallbackFromProfileId,
 } from './lightProfiles';
@@ -131,6 +133,8 @@ export interface RenderLight {
   position: RenderVec3;
   /** Unit facing (spot aim, area normal). */
   direction: RenderVec3;
+  /** Optional photometric polar axis. An uplight file with a backward lobe uses nadir as 0°, independent of mounting. */
+  iesDirection?: RenderVec3;
   /** Unit direction of `size.width` (rect width, LINE/STRIP length), perpendicular to `direction`. */
   axis: RenderVec3;
   /** Lumens: product or type estimate x user multiplier x optic transmission (<= 1). */
@@ -149,6 +153,35 @@ export interface RenderLight {
   profileId?: string;
   /** S7-02 (Işık-2): product's custom manufacturer IES URL when active. */
   customIesUrl?: string;
+  /**
+   * LV-9 1b: a multi-bulb fixture (CHANDELIER) emits from these points (m, room frame), `lumens` split evenly. RING is the engine's
+   * fallback ring; a renderer that finds bulb nodes in the model (`bulb_NN`) replaces them and sets GLB. Absent: one emitter at `position`.
+   */
+  bulbs?: RenderVec3[];
+  /** GLB = authored anchors, SURFACE = model geometry estimate, RING = bounding dimensions only. */
+  bulbSource?: 'GLB' | 'SURFACE' | 'RING';
+}
+
+/** LV-9 1b: fallback bulb count of a chandelier without bulb nodes, and the cap on any fixture's bulbs (the tracer loops over every light). CHOSEN. */
+export const RENDER_CHANDELIER_BULBS_DEFAULT = 5;
+export const RENDER_BULBS_MAX = 8;
+/** LV-9 1b: the fallback ring's radii are this share of the body's width / depth, clamped (m). CHOSEN. */
+export const RENDER_BULB_RING_FRACTION = 0.35;
+export const RENDER_BULB_RING_M = { min: 0.08, max: 0.5 } as const;
+
+/** LV-9 1b: N points on an ellipse around `centre` (radii from the body), turned by `rotationY`; the first point lies on the body's local +X. */
+export function bulbRing(centre: RenderVec3, size: { width: number; depth: number }, rotationY: number, count = RENDER_CHANDELIER_BULBS_DEFAULT): RenderVec3[] {
+  const n = Math.max(1, Math.min(RENDER_BULBS_MAX, Math.round(count)));
+  const rx = clamp(RENDER_BULB_RING_FRACTION * size.width, RENDER_BULB_RING_M.min, RENDER_BULB_RING_M.max);
+  const rz = clamp(RENDER_BULB_RING_FRACTION * size.depth, RENDER_BULB_RING_M.min, RENDER_BULB_RING_M.max);
+  const x = localX(rotationY);
+  const z = localZ(rotationY);
+  return Array.from({ length: n }, (_, i) => {
+    const t = (2 * Math.PI * i) / n;
+    const a = Math.cos(t) * rx;
+    const b = Math.sin(t) * rz;
+    return [centre[0] + x[0] * a + z[0] * b, centre[1], centre[2] + x[2] * a + z[2] * b];
+  });
 }
 
 export interface RenderLightsInput {
@@ -233,17 +266,8 @@ function renderLightOf(
         override: context?.override,
       });
 
-  // B1: When a SPOT uses an ACCEPTED explicit `override.profileId` (without legacy beam/optic), derive fallback
-  // beamDeg & wall-wash aim so RenderView spots stay accurate before Işık-3 evaluates IES textures directly.
-  const useProfileSpotFallback =
-    type === 'SPOT' &&
-    resolvedProfile !== null &&
-    resolvedProfile.explicitProfileChoice &&
-    resolvedProfile.activeProfileId !== null &&
-    context?.override?.profileId === resolvedProfile.activeProfileId &&
-    context.override.beam === undefined &&
-    context.override.optic === undefined;
-  const spotFallback = useProfileSpotFallback ? spotFallbackFromProfileId(resolvedProfile.activeProfileId) : null;
+  const profileId = resolvedProfile && photometricProfileId(resolvedProfile, context?.override);
+  const spotFallback = type === 'SPOT' ? spotFallbackFromProfileId(profileId) : null;
   let effectiveAim = draft.aim;
   if (spotFallback?.isWallWash && context?.item) {
     const wash = washGeometry(context.room, context.item, position);
@@ -299,16 +323,24 @@ function renderLightOf(
   const offset = RENDER_EMITTER_OFFSET_M[type] + (needsExtent(draft) ? extentAlong(sized, direction) : 0);
 
   const specCct = context?.dims?.lightSpec?.cct;
-  const profileCct =
-    resolvedProfile?.explicitProfileChoice && resolvedProfile.activeProfileId
-      ? LIGHT_PROFILE_BY_ID[resolvedProfile.activeProfileId]?.cct
-      : undefined;
+  const profileCct = profileId ? LIGHT_PROFILE_BY_ID[profileId]?.cct : undefined;
   const rawCct =
     draft.colorTempK ??
     (typeof specCct === 'number' && Number.isFinite(specCct) ? specCct : undefined) ??
     profileCct ??
     DEFAULT_LAMP_CCT_K;
   const beamDeg = spotFallback ? spotFallback.beamDeg : finite(draft.beamDeg ?? 100, 100);
+  const emitterAt: RenderVec3 = [position[0] + direction[0] * offset, position[1] + direction[1] * offset, position[2] + direction[2] * offset];
+  // LV-10: without bulb anchors estimate the cups inside the lower part of the fitting, clear of the suspension.
+  // The draft is a legacy presentation offset and can be below the physical body.
+  if (type === 'CHANDELIER' && context?.item && !draft.captured && height > 0) {
+    const bottom = Math.min(context.item.position.y, context.room.ceilingHeight - height);
+    emitterAt[1] = bottom + Math.min(height * 0.24, 0.18);
+  }
+  // A vertical type-C profile's polar zero points down, even when its main lobe points up.
+  const nadir = profileId === 'sconce-up' || profileId === 'sconce-updown' ||
+    profileId === 'uplight-floor' || profileId === 'lamp-shade';
+  const bulbs = type === 'CHANDELIER' && !draft.captured ? bulbRing(emitterAt, sized.size, sized.rotationY) : undefined;
 
   return {
     id: draft.itemId,
@@ -318,7 +350,7 @@ function renderLightOf(
     defaultSpot: draft.defaultSpot,
     ...(draft.productId === undefined ? {} : { productId: draft.productId }),
     housing: draft.captured ? 'PROXY' : RENDER_HOUSING_BY_TYPE[type],
-    position: [position[0] + direction[0] * offset, position[1] + direction[1] * offset, position[2] + direction[2] * offset],
+    position: emitterAt,
     direction,
     axis,
     lumens,
@@ -327,11 +359,19 @@ function renderLightOf(
     ...(type === 'SPOT' && draft.penumbra !== undefined && Number.isFinite(draft.penumbra) ? { penumbra: clamp(draft.penumbra, 0, 1) } : {}),
     size,
     estimated: productLumen === undefined,
-    ...(resolvedProfile?.explicitProfileChoice && resolvedProfile.activeProfileId ? { profileId: resolvedProfile.activeProfileId } : {}),
+    ...(profileId ? { profileId } : {}),
+    ...(nadir ? { iesDirection: [0, -1, 0] as RenderVec3 } : {}),
     ...(resolvedProfile?.usesCustomIes && context?.dims?.lightSpec?.customIesUrl
       ? { customIesUrl: context.dims.lightSpec.customIesUrl }
       : {}),
+    ...(bulbs ? { bulbs, bulbSource: 'RING' as const } : {}),
   };
+}
+
+/** A single lumen-method estimate for the actual, unbudgeted inventory (including dimmers and per-metre strips). */
+export function estimatedFixtureLux(lights: readonly Pick<RenderLight, 'lumens'>[], area: number): number {
+  if (!(area > 1e-6) || !Number.isFinite(area)) return 0;
+  return lights.reduce((sum, light) => sum + Math.max(0, finite(light.lumens, 0)), 0) * UF * MF / area;
 }
 
 /**

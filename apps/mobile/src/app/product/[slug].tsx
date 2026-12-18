@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useSession } from '../../auth/session';
 import { requireAuth } from '../../auth/requireAuth';
 import { formatPrice, priceUnitSuffix } from '../../catalog/catalog';
+import { AddToCartButton } from '../../catalog/AddToCartButton';
 import { DisplayOnlyLabel } from '../../catalog/DisplayOnlyLabel';
 import { IndicativeLabel } from '../../catalog/IndicativeLabel';
 import { ProductCreditsSection } from '../../catalog/CreditLines';
@@ -94,6 +95,13 @@ export default function ProductScreen() {
           <ARButton product={p} />
           {!!p.asset?.glbUrl && <Button testID="place-in-saved-room" block onPress={() => { if (requireAuth('rooms', `/product/${p.slug}`)) router.push({ pathname: '/product/[slug]/place', params: { slug: p.slug } }); }}>{t('placement.savedRoom')}</Button>}
           {productModular(p) && <Button testID="configure-product" block variant="secondary" style={{ minHeight: 44 }} accessibilityLabel={t('modular.configureA11y', { name: p.name })} onPress={() => router.push({ pathname: '/product/[slug]/configure', params: { slug: p.slug } })}>{t('modular.configure')}</Button>}
+          {p.commerceAvailable && !p.displayOnly && <AddToCartButton
+            key={`${p.id}:${selectedVariant ?? ''}`}
+            productId={p.id}
+            slug={p.slug}
+            variantId={selectedVariant}
+            disabled={p.variants.length > 0 && !(selectedVariant && p.commerceVariantIds?.includes(selectedVariant))}
+          />}
           {canInquire(p) && <Button testID="ask-vendor" variant="secondary" block onPress={() => router.push({ pathname: '/messages/new', params: { product: p.slug } })}>{t('messages.ask')}</Button>}
           {/* S5: no vendor-store link for a display product (not for sale anywhere). */}
           {!!p.externalUrl && !p.displayOnly && <Button testID="visit-vendor-store" variant={p.asset?.glbUrl ? 'secondary' : 'primary'} block onPress={() => { void WebBrowser.openBrowserAsync(p.externalUrl!); }}>{t('mobile.visitVendorStore')}</Button>}

@@ -34,7 +34,7 @@ function makeBake(id: string, sig: string): DesignBakeRecord {
 }
 
 function dummyBlobs() {
-  const blob = new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' });
+  const blob = new Blob([new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76])], { type: 'image/webp' });
   return { dayShell: blob, nightShell: blob, dayItems: null, nightItems: null };
 }
 
@@ -237,7 +237,7 @@ describe('S7-04 bake invalidation & two-tier cache', () => {
       deps: {
         checkCapability: async () => ({ ok: true }),
         openBakeTracer: async () => ({ ok: true, tracer }),
-        encodeWebp: async () => new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' }),
+        encodeWebp: async () => new Blob([new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76])], { type: 'image/webp' }),
         upload: async (input) => makeBake('b-snap', input.sceneSignature),
       },
     });

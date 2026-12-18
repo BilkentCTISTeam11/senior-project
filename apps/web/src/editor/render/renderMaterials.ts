@@ -7,6 +7,8 @@ import {
   MeshStandardMaterial,
   type Texture,
 } from 'three';
+import { bakedProbeGate } from '../three/bakedProbe';
+import { fixtureGlowBase } from '../three/fixtureEmission';
 import { isGlassMaterial } from '../three/glassMaterial';
 import { RECESS_PROGRAM_KEY } from '../three/recessMaterials';
 import { restOpacityOf } from './renderTags';
@@ -22,7 +24,7 @@ import { restOpacityOf } from './renderTags';
  * - a recess shader patch (`recessMaterials.ts`) is not carried over (clone drops the hooks): the host stays uncut and it is reported.
  */
 
-export type UnsupportedKind = 'recess-cutout' | 'material' | 'object-type' | 'skinned-mesh' | 'coplanar' | 'loading-placeholder' | 'housing-missing';
+export type UnsupportedKind = 'recess-cutout' | 'material' | 'object-type' | 'skinned-mesh' | 'coplanar' | 'loading-placeholder' | 'failed-fixture' | 'housing-missing';
 export interface RenderUnsupported {
   kind: UnsupportedKind;
   /** Placed-item id or captured id when the object belongs to one. */
@@ -117,6 +119,12 @@ function standardClone(source: MeshStandardMaterial, ctx: MaterialContext): Mesh
   const saved = safeUserData(source.userData);
   m.userData = saved;
   if (restoreFade(m, source)) ctx.stats.restored++;
+  // S7-07b nit: the baked probe is a live-view stand-in; the clone copied its cube, the tracer must not see it.
+  const probe = bakedProbeGate(source);
+  if (probe) {
+    m.envMap = null;
+    m.envMapIntensity = probe.previousEnvMapIntensity;
+  }
   const original = source.userData.renderOriginal as { metalness?: number; envMapIntensity?: number } | undefined;
   if (original) {
     if (typeof original.metalness === 'number') m.metalness = original.metalness;
@@ -124,6 +132,9 @@ function standardClone(source: MeshStandardMaterial, ctx: MaterialContext): Mesh
     m.envMap = null;
     ctx.stats.metalsRestored++;
   }
+  // S7-07a §9 item 6: the baked camera scales a lit fixture's live glow; the render and the bake see the unscaled intensity.
+  const glowBase = fixtureGlowBase(source);
+  if (glowBase !== undefined) m.emissiveIntensity = glowBase;
   if (m.emissive.getHex() === SELECTION_EMISSIVE_HEX && m.emissiveIntensity > 0) {
     m.emissiveIntensity = 0;
     ctx.stats.highlightsCleared++;
@@ -224,11 +235,31 @@ export function toTranslucentShade(source: MeshStandardMaterial): MeshPhysicalMa
   return shade;
 }
 
-/** LV-8i: a lamp-glow copy of a material: emissive = linear light colour x `GLOW_NITS`, intensity 1 (the cap is in the colour). */
-export function withGlow(source: MeshStandardMaterial, colour: readonly [number, number, number]): MeshStandardMaterial {
+/**
+ * LV-10: the tracer samples the analytic IES source directly and can also hit the diffuser on a bounce.
+ * Reserve a small fraction of the same lumen budget for the Lambertian surface. A minimum luminance
+ * would add energy as soon as a large dimmed panel turns on. Cap at the tracer's indirect limit.
+ */
+export const GLOW_SURFACE_SHARE = 0.12;
+export const GLOW_INDIRECT_CAP_NITS = 2000;
+export const GLOW_NITS_RANGE = { min: 0, max: GLOW_INDIRECT_CAP_NITS } as const;
+
+export function glowNits(lumens: number, area: number): number {
+  if (!(lumens > 0) || !(area > 0)) return 0;
+  return Math.min(GLOW_NITS_RANGE.max, GLOW_SURFACE_SHARE * lumens / (Math.PI * area));
+}
+
+/** Subtract the energy assigned to the visible surface exactly once. */
+export function analyticLumensWithGlow(lumens: number, area: number, nits: number): number {
+  if (!(lumens > 0) || !(area > 0)) return lumens;
+  return Math.max(0, lumens - Math.PI * area * Math.min(Math.max(0, nits), GLOW_INDIRECT_CAP_NITS));
+}
+
+/** LV-8i: a lamp-glow copy of a material: emissive = linear light colour x `nits` (default `GLOW_NITS`), intensity 1 (the level is in the colour). */
+export function withGlow(source: MeshStandardMaterial, colour: readonly [number, number, number], nits: number = GLOW_NITS): MeshStandardMaterial {
   const m = source.clone();
   m.userData = { ...source.userData, renderGlow: true };
-  m.emissive.setRGB(colour[0] * GLOW_NITS, colour[1] * GLOW_NITS, colour[2] * GLOW_NITS, LinearSRGBColorSpace);
+  m.emissive.setRGB(colour[0] * nits, colour[1] * nits, colour[2] * nits, LinearSRGBColorSpace);
   m.emissiveIntensity = 1;
   return m;
 }

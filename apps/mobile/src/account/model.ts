@@ -31,6 +31,10 @@ export function notificationsFor(me: Me | undefined, unread = 0) {
   return items;
 }
 
+export function planName(plan: Pick<Plan, 'code' | 'name'>, t: (key: string, options: { defaultValue: string }) => string) {
+  return t(`planNames.${plan.code}`, { defaultValue: plan.name });
+}
+
 export function planFeatureLines(plan: Plan, t: (key: string, values?: Record<string, unknown>) => string, locale?: string) {
   const quota = (value: number | null) => value === null ? t('plans.unlimited') : value.toLocaleString(locale);
   return [

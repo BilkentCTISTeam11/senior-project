@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MeshStandardMaterial, ShaderLib, UniformsUtils } from 'three';
 import type { Part } from '@keyif/scene-engine';
-import { LED_GLOW, LED_GLOW_COLUMNS, LED_GLOW_ROWS, applyLedGlow, ledGlowCells, ledGlowColumns, patchLedGlowShader, setLedGlow } from './ledGlow';
+import { LED_GLOW, LED_GLOW_COLUMNS, LED_GLOW_ROWS, applyLedGlow, ledGlowCells, ledGlowColumns, patchLedGlowShader, setLedGlow, setLedGlowStrength } from './ledGlow';
 
 // 0.1 mm units: a floor panel, a shelf at 1.4 m and a top panel at 2 m; one bay with a strip under the top and one under the shelf.
 const part = (key: string, role: Part['role'], size: [number, number, number], position: [number, number, number], kind: Part['kind'] = 'PANEL'): Part =>
@@ -45,6 +45,24 @@ describe('ledGlow', () => {
     expect(uniforms.uGlowCount!.value).toBe(1); // one column (bay) of two cells
     expect(uniforms.uGlowStrength!.value).toBe(LED_GLOW.strength);
     setLedGlow(material, ledGlowCells(parts(true)), false);
+    expect(uniforms.uGlowStrength!.value).toBe(0);
+    expect(material.version).toBe(0);
+    material.dispose();
+  });
+
+  it('S7-07d: the strength-only setter flips the switch AND the bake gate without re-uploading the cell texture; no cells, no glow', () => {
+    const material = applyLedGlow(new MeshStandardMaterial());
+    const uniforms = compiled(material).uniforms as unknown as Record<string, { value: { version: number } & number }>;
+    setLedGlow(material, ledGlowCells(parts(true)), false);
+    const texture = uniforms.uGlowCells!.value as unknown as { version: number };
+    const version = texture.version;
+    setLedGlowStrength(material, true);
+    expect(uniforms.uGlowStrength!.value).toBe(LED_GLOW.strength);
+    setLedGlowStrength(material, false);
+    expect(uniforms.uGlowStrength!.value).toBe(0);
+    expect(texture.version).toBe(version);
+    setLedGlow(material, [], false);
+    setLedGlowStrength(material, true);
     expect(uniforms.uGlowStrength!.value).toBe(0);
     expect(material.version).toBe(0);
     material.dispose();

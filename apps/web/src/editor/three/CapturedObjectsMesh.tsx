@@ -177,7 +177,7 @@ export function CapturedObjectProxyView({
       >
         <boxGeometry args={box.size} />
         <meshStandardMaterial colorWrite={false} depthWrite={false} />
-        {selected && editable && <Edges color="#c9643a" raycast={() => {}} {...renderExclude('selection')} />}
+        {selected && editable && <Edges color="#c9643a" toneMapped={false} raycast={() => {}} {...renderExclude('selection')} />}
       </mesh>
     </group>
   );

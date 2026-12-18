@@ -11,6 +11,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { TextArea } from '../../components/ui/Field';
+import { CheckoutSafetyNotice } from '../../messaging/CheckoutSafetyNotice';
 import { useOpenThread } from '../../messaging/messaging.api';
 import { toErrorText } from '../../lib/errorText';
 import { showToast } from '../../components/ui/Toast';
@@ -155,6 +156,9 @@ function NewMessageSession({ userId }: { userId: string | null }) {
     }
   };
 
+  const canContact = product.data
+    ? !product.data.displayOnly && product.data.vendor.contactPrefs?.inquiry !== false
+    : Boolean(design.data && sendable.length > 0);
   const target = product.data
     ? product.data.vendor.companyName
     : design.data
@@ -209,6 +213,7 @@ function NewMessageSession({ userId }: { userId: string | null }) {
         )
       )}
       {error && <Alert tone="danger">{error}</Alert>}
+      {canContact && <CheckoutSafetyNotice />}
       <TextArea
         label={t('messages.to', { name: target })}
         value={body}
@@ -222,12 +227,7 @@ function NewMessageSession({ userId }: { userId: string | null }) {
         type="submit"
         block
         loading={open.isPending}
-        disabled={
-          !body.trim() ||
-          product.data?.vendor.contactPrefs?.inquiry === false ||
-          product.data?.displayOnly === true ||
-          (!product.data && !(design.data && sendable.length > 0))
-        }
+        disabled={!body.trim() || !canContact}
       >
         {t('messages.send')}
       </Button>

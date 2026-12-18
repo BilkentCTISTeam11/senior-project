@@ -1,5 +1,6 @@
 import { MessageSquare } from 'lucide-react';
 import { useState } from 'react';
+import { VerifiedProfessionalBadge } from '../../professional/VerifiedProfessionalBadge';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
@@ -96,6 +97,20 @@ export function VendorInboxPage() {
               </span>
             )}
           </div>
+          {data?.metrics.requestsThisMonth !== undefined && (
+            <p
+              className="mb-3 text-[11px] text-ink-500"
+              title={t('vendorInbox.meterHint', {
+                last: data.metrics.requestsLastMonth ?? 0,
+                total: data.metrics.requestsTotal ?? 0,
+              })}
+              data-testid="inbox-meter"
+            >
+              {t('vendorInbox.meter', { count: data.metrics.requestsThisMonth })}
+              {(data.metrics.requestsThisMonthProfessional ?? 0) > 0 &&
+                ` · ${t('vendorInbox.meterPro', { count: data.metrics.requestsThisMonthProfessional })}`}
+            </p>
+          )}
           {overview.isPending && <p className="text-sm text-ink-500">{t('common.loading')}</p>}
           {overview.isError && (
             <div className="space-y-2" role="alert">
@@ -183,9 +198,11 @@ function ThreadCard({
   const { t } = useTranslation();
   const subject =
     item.product?.name ??
-    (item.source === 'DESIGN'
-      ? t('vendorInbox.designRequest', { number: requestNumber(item.number) })
-      : t('vendorInbox.storeSubject'));
+    (item.source === 'QUOTE'
+      ? t('vendorInbox.quoteRequest', { number: requestNumber(item.number) })
+      : item.source === 'DESIGN'
+        ? t('vendorInbox.designRequest', { number: requestNumber(item.number) })
+        : t('vendorInbox.storeSubject'));
   return (
     <li>
       <Link
@@ -199,12 +216,13 @@ function ThreadCard({
         <div className="flex items-center justify-between gap-2">
           <p
             className={cn(
-              'truncate text-[13px]',
+              'flex min-w-0 items-center gap-1.5 text-[13px]',
               item.unreadCount > 0 ? 'font-bold' : 'font-semibold',
               'text-ink-950',
             )}
           >
-            {item.customer.name}
+            <span className="truncate">{item.customer.name}</span>
+            {item.customer.verifiedProfessional && <VerifiedProfessionalBadge compact className="shrink-0" />}
           </p>
           <span className="shrink-0 text-[11px] text-ink-500">
             {relativeTime(item.lastMessageAt, locale)}
@@ -213,6 +231,14 @@ function ThreadCard({
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-xs font-semibold text-ink-700">{subject}</p>
           <span className="flex shrink-0 items-center gap-1.5">
+            {item.professionalRequest && (
+              <span
+                className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                data-testid="inbox-professional"
+              >
+                {t('vendorInbox.professional')}
+              </span>
+            )}
             {item.priority && (
               <span className="rounded-full bg-copper-100 px-2 py-0.5 text-[10px] font-semibold text-copper-600">
                 {t('vendorInbox.priority')}

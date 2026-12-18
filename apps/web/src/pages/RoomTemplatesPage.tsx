@@ -1,3 +1,4 @@
+import { quotaParams } from '@keyif/api-client';
 import { DoorOpen, LayoutTemplate, X } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -50,7 +51,7 @@ export function RoomTemplatesPage() {
       navigate(`/editor/${design.id}${newRoomSearch(search.get('place'), search.get('compose'))}`);
     } catch (value) {
       if (isApiError(value) && value.code === 'QUOTA_EXCEEDED') {
-        navigate('/plans', { state: { reason: 'quota' } });
+        navigate('/plans', { state: quotaParams(value.details) });
         return;
       }
       setError(value);

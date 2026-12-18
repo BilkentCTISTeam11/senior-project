@@ -60,6 +60,11 @@ const CALLS: Record<string, { audience: 'web' | 'partner' | 'admin' | 'none'; se
   sendVendorInvite: [{ audience: 'partner', send: (m) => m.sendVendorInvite('t@x.test', 'Can', 'Acme', 'Ada', 'inv/+=') }],
   sendAdminInvite: [{ audience: 'admin', send: (m) => m.sendAdminInvite('a@x.test', 'Can', 'Moderatör', 'Ada', 'adm/+=') }],
   sendAccountWarning: [{ audience: 'none', send: (m) => m.sendAccountWarning('u@x.test', 'Ada', 'Spam') }],
+  sendProfessionalDecision: [
+    { audience: 'web', send: (m) => m.sendProfessionalDecision('u@x.test', 'Ada', 'approve') },
+    { audience: 'web', send: (m) => m.sendProfessionalDecision('u@x.test', 'Ada', 'reject', 'Belge okunamıyor') },
+    { audience: 'web', send: (m) => m.sendProfessionalDecision('u@x.test', 'Ada', 'revoke', 'Oda kaydı düşmüş') },
+  ],
   sendAccountSuspended: [
     { audience: 'none', send: (m) => m.sendAccountSuspended('u@x.test', 'Ada', 'Spam', AT) },
     { audience: 'none', send: (m) => m.sendAccountSuspended('u@x.test', 'Ada', 'Spam', null) },
@@ -78,6 +83,16 @@ const CALLS: Record<string, { audience: 'web' | 'partner' | 'admin' | 'none'; se
   sendAccountDeleted: [
     { audience: 'none', send: (m) => m.sendAccountDeleted('u@x.test', 'Ada', AT, 'tr') },
     { audience: 'none', send: (m) => m.sendAccountDeleted('u@x.test', ' ', AT, 'en') },
+  ],
+  sendPresentationResponses: [
+    {
+      audience: 'web',
+      send: (m) => m.sendPresentationResponses('u@x.test', 'Ada', { projectId: 'p1', projectName: 'Çankaya daire', version: 2, approved: 3, changesRequested: 1, comments: 2, locale: 'tr' }),
+    },
+    {
+      audience: 'web',
+      send: (m) => m.sendPresentationResponses('u@x.test', 'Ada', { projectId: 'p1', projectName: 'Çankaya daire', version: 2, approved: 3, changesRequested: 1, comments: 2, locale: 'en' }),
+    },
   ],
   sendNewDeviceSignIn: [
     {
@@ -452,6 +467,62 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
           "to": "u@x.test",
         },
         {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — profesyonel profilin doğrulandı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Profesyonel profilin doğrulandı. Profilinde ve satıcılara gönderdiğin taleplerde &quot;Doğrulanmış profesyonel&quot; rozeti görünür.</p><p style="margin:0 0 16px"><a href="https://renoda.app/profile" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Profiline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/profile</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendProfessionalDecision",
+          "subject": "Renoda — profesyonel profilin doğrulandı",
+          "text": "Merhaba Ada,
+
+      Profesyonel profilin doğrulandı. Profilinde ve satıcılara gönderdiğin taleplerde "Doğrulanmış profesyonel" rozeti görünür.
+
+      Profiline git: https://renoda.app/profile
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — profesyonel profil başvurun hakkında</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Profesyonel profil başvurun onaylanmadı.</p><p style="margin:0 0 16px">Gerekçe: Belge okunamıyor</p><p style="margin:0 0 16px">Bilgilerini güncelleyip yeniden başvurabilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/profile" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Profiline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/profile</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendProfessionalDecision",
+          "subject": "Renoda — profesyonel profil başvurun hakkında",
+          "text": "Merhaba Ada,
+
+      Profesyonel profil başvurun onaylanmadı.
+
+      Gerekçe: Belge okunamıyor
+
+      Bilgilerini güncelleyip yeniden başvurabilirsin.
+
+      Profiline git: https://renoda.app/profile
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — profesyonel doğrulaman kaldırıldı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Profesyonel doğrulaman kaldırıldı; rozet artık görünmüyor.</p><p style="margin:0 0 16px">Gerekçe: Oda kaydı düşmüş</p><p style="margin:0 0 16px">Bilgilerini güncelleyip yeniden başvurabilirsin.</p><p style="margin:0 0 16px"><a href="https://renoda.app/profile" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Profiline git</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/profile</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendProfessionalDecision",
+          "subject": "Renoda — profesyonel doğrulaman kaldırıldı",
+          "text": "Merhaba Ada,
+
+      Profesyonel doğrulaman kaldırıldı; rozet artık görünmüyor.
+
+      Gerekçe: Oda kaydı düşmüş
+
+      Bilgilerini güncelleyip yeniden başvurabilirsin.
+
+      Profiline git: https://renoda.app/profile
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "u@x.test",
+        },
+        {
           "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — hesabın askıya alındı</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Hesabın 1 Aralık 2026 12:30 tarihine kadar askıya alındı.</p><p style="margin:0 0 16px">Gerekçe: Spam</p><p style="margin:0 0 16px">Bu sürede giriş yapamazsın.</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
           "method": "sendAccountSuspended",
           "subject": "Renoda — hesabın askıya alındı",
@@ -638,6 +709,42 @@ describe('MailService link bases (subdomains P2, docs/architecture/subdomains-pa
       Your Renoda account was closed at your request and you were signed out everywhere. Your rooms, designs, object photos and generated 3D models are removed; the remaining records are erased for good by 2026-12-01.
 
       If this was not you, write to info@renoda.app right away.
+
+      —
+      Renoda · renoda.app
+      If something is wrong, write to info@renoda.app.
+      This e-mail was sent automatically after an action on Renoda.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Renoda — müşterin “Çankaya daire” sunumuna yanıt verdi</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Merhaba Ada,</p><p style="margin:0 0 16px">Müşterin “Çankaya daire” projesinin 2. sürüm sunumuna yanıt verdi.</p><p style="margin:0 0 16px">Şu ana kadar: 3 onay, 1 değişiklik isteği, 2 yorum.</p><p style="margin:0 0 16px"><a href="https://renoda.app/projects/p1" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Projeyi aç</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">Düğme çalışmazsa bu adresi aç:<br>https://renoda.app/projects/p1</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>Bir sorun varsa info@renoda.app adresine yazabilirsin.<br>Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.</p></div></body></html>",
+          "method": "sendPresentationResponses",
+          "subject": "Renoda — müşterin “Çankaya daire” sunumuna yanıt verdi",
+          "text": "Merhaba Ada,
+
+      Müşterin “Çankaya daire” projesinin 2. sürüm sunumuna yanıt verdi.
+
+      Şu ana kadar: 3 onay, 1 değişiklik isteği, 2 yorum.
+
+      Projeyi aç: https://renoda.app/projects/p1
+
+      —
+      Renoda · renoda.app
+      Bir sorun varsa info@renoda.app adresine yazabilirsin.
+      Bu e-posta Renoda’daki bir işlem üzerine otomatik gönderildi.",
+          "to": "u@x.test",
+        },
+        {
+          "html": "<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Renoda — your client answered &quot;Çankaya daire&quot;</title></head><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5"><div style="max-width:560px;margin:0 auto"><p style="margin:0 0 24px;font-size:18px;font-weight:600">Renoda</p><p style="margin:0 0 16px">Hello Ada,</p><p style="margin:0 0 16px">Your client answered version 2 of the presentation for “Çankaya daire”.</p><p style="margin:0 0 16px">So far: 3 approved, 1 change requests, 2 comments.</p><p style="margin:0 0 16px"><a href="https://renoda.app/projects/p1" style="display:inline-block;background:#1f2937;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px">Open the project</a></p><p style="margin:0 0 16px;font-size:13px;color:#6b7280">If the button does not work, open this address:<br>https://renoda.app/projects/p1</p><hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 12px"><p style="margin:0;font-size:12px;color:#6b7280">Renoda · renoda.app<br>If something is wrong, write to info@renoda.app.<br>This e-mail was sent automatically after an action on Renoda.</p></div></body></html>",
+          "method": "sendPresentationResponses",
+          "subject": "Renoda — your client answered "Çankaya daire"",
+          "text": "Hello Ada,
+
+      Your client answered version 2 of the presentation for “Çankaya daire”.
+
+      So far: 3 approved, 1 change requests, 2 comments.
+
+      Open the project: https://renoda.app/projects/p1
 
       —
       Renoda · renoda.app

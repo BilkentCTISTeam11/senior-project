@@ -11,11 +11,11 @@ import {
   Req,
   UploadedFiles,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiNoContentResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Type } from 'class-transformer';
-import { IsInt, IsUUID, Max, Min } from 'class-validator';
+import { IsUUID } from 'class-validator';
 import { type Request } from 'express';
 import { type AuthUser } from '../auth/auth.types';
 import { isObjectProduct } from '../catalog/object-product';
@@ -28,22 +28,23 @@ import { VendorScoped } from '../tenancy/tenant.guard';
 import { TenantService } from '../tenancy/tenant.service';
 import { CaptureEvidenceService } from './capture-evidence.service';
 import { EvidenceFramesInterceptor } from './evidence-frames.interceptor';
+import { ObjectCaptureScanGuard } from '../assets/object-capture-scan';
 
 class UploadEvidenceDto {
   @ApiProperty({ format: 'uuid', description: 'The root scan (Tier 3 upload) the photos belong to' })
   @IsUUID()
   assetId!: string;
-
-  @ApiProperty({ type: 'integer', description: 'OBJECT_CAPTURE consent text version the vendor accepted (GET /users/me objectCaptureConsent)' })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(10_000)
-  consentVersion!: number;
+  // OC-08 part 4: no consent field. The upload requires the uploader's current OBJECT_CAPTURE grant (vendor/consents/object-capture)
+  // and records that grant's version; an unknown field such as the former `consentVersion` is a 400 (forbidNonWhitelisted).
 }
 
 export class EvidenceUploadResponse {
   @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({
+    format: 'uuid',
+    description: 'The version the photos are kept beside: the `assetId` sent, or the newest version of that same scan when a size re-check has made one since (its photos go there)',
+  })
+  assetId!: string;
   @ApiProperty({ type: 'integer', description: 'Number of photos kept' }) frames!: number;
   @ApiProperty({ format: 'date-time', description: 'When the photos are deleted at the latest' }) expiresAt!: string;
 }
@@ -65,23 +66,27 @@ export class VendorCaptureEvidenceController {
   ) {}
 
   @Post()
+  // OC-19: a scan-only route; 403 OBJECT_CAPTURE_SCAN_OFF before the body is read while the scan is off.
+  @UseGuards(ObjectCaptureScanGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(EvidenceFramesInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['assetId', 'consentVersion', 'frames'],
+      required: ['assetId', 'frames'],
       properties: {
         assetId: { type: 'string', format: 'uuid' },
-        consentVersion: { type: 'integer' },
         frames: { type: 'array', maxItems: 12, items: { type: 'string', format: 'binary' } },
       },
     },
   })
   @ApiOperation({
     summary:
-      'Keep 1–12 photos (JPEG, PNG, WebP or AVIF, each ≤ 4 MB) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, ' +
+      'Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Sent to a scan that a size re-check has made a newer ' +
+      'version of, they are kept beside that newest version (the response\'s `assetId`), and its rules apply (an approved one is 409 EVIDENCE_ASSET_APPROVED). ' +
+      'Needs the caller\'s current OBJECT_CAPTURE consent ' +
+      '(POST vendor/consents/object-capture/grant); the set records its version. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, ' +
       'EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, ' +
       'EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE',
   })
@@ -104,7 +109,6 @@ export class VendorCaptureEvidenceController {
       productId: product.id,
       assetId: dto.assetId,
       userId: user.id,
-      consentVersion: dto.consentVersion,
       frames: (files ?? []).map((file) => file.buffer),
     });
   }

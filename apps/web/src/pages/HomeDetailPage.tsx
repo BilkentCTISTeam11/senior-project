@@ -392,11 +392,18 @@ export function HomeDetailPage() {
         else if (selected && !dialog && !stairEdit && !zoneEditor.drawing) closePanel(); // Escape while a zone is drawn cancels the drawing only
       }}
     >
-      <Link to={`/rooms${place}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{t('homes.back')}</Link>
+      {/* B7: link to project if home is linked to one, otherwise back to rooms */}
+      {home.project ? (
+        <Link to={`/projects/${home.project.id}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{home.project.name}</Link>
+      ) : (
+        <Link to={`/rooms${place}`} className="inline-flex items-center gap-1 text-sm text-ink-700 hover:underline"><ArrowLeft className="size-4" aria-hidden />{t('homes.back')}</Link>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold tracking-tight">{home.name}</h1>
           <p className="text-xs text-ink-500">
+            {home.project && <Link to={`/projects/${home.project.id}`} className="text-ink-700 hover:underline">{home.project.name}</Link>}
+            {home.project && ' · '}
             {t('homes.meta', { rooms: t('homes.roomCount', { count: home.spaces.length }), levels: t('homes.levelCount', { count: home.levels.length }) })}
           </p>
         </div>

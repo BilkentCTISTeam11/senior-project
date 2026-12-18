@@ -1,10 +1,10 @@
-import { groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
+import { quotaUsage, isPlanCatalogue, groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Text, View } from 'react-native';
 import { usePlanCatalogue, switchPlan } from '../account/account.api';
-import { planFeatureLines } from '../account/model';
+import { planName, planFeatureLines } from '../account/model';
 import { useMe } from '../api/client';
 import { useSession } from '../auth/session';
 import { colors, spacing, typography } from '../theme';
@@ -12,13 +12,15 @@ import { AppBar, Button, Card, Screen, toast } from '../ui';
 
 export default function Plans() {
   const { t, i18n } = useTranslation();
-  const { reason } = useLocalSearchParams<{ reason?: string }>();
+  const params = useLocalSearchParams<{ reason?: string; used?: string; limit?: string }>();
+  const { reason } = params;
+  const usage = quotaUsage(params);
   const status = useSession((s) => s.status);
   const plans = usePlanCatalogue();
   const me = useMe();
   const [period, setPeriod] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
   const [busy, setBusy] = useState(false);
-  const catalogue = plans.data;
+  const catalogue = isPlanCatalogue(plans.data) ? plans.data : undefined;
   const cards = groupPlans(catalogue?.plans ?? []);
   const currentCode = me.data?.entitlements.plan.code;
   const money = (amount: number, currency: string) => amount.toLocaleString(i18n.language, { style: 'currency', currency });
@@ -39,9 +41,10 @@ export default function Plans() {
     <Screen scroll padded={false}>
       <AppBar title={reason === 'quota' ? t('plans.limitTitle') : t('plans.title')} back safeArea={false} />
       <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing[8], gap: spacing[4] }}>
+        {usage && <Text>{t('plans.limitUsage', usage)}</Text>}
         <Text style={{ color: colors.ink[700] }}>{t('plans.noPayment')}</Text>
         {plans.isPending && <Text>{t('common.loading')}</Text>}
-        {plans.isError && <Button variant="secondary" onPress={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
+        {(plans.isError || (!plans.isPending && !catalogue)) && <Button variant="secondary" onPress={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
         {cards.length > 0 && (
           <View style={{ flexDirection: 'row', gap: spacing[2] }} accessibilityLabel={t('plans.billingPeriod')}>
             {(['MONTHLY', 'ANNUAL'] as const).map((value) => (
@@ -59,7 +62,7 @@ export default function Plans() {
           return (
             <Card key={key} style={{ gap: spacing[2] }}>
               <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>
-                {tier ? t(`plans.tiers.${tier}`) : t(`planNames.${plan.code}`, { defaultValue: plan.name })}
+                {tier ? t(`plans.tiers.${tier}`) : planName(plan, t)}
               </Text>
               {Object.values(periods).map((row) => (
                 <Text key={row.code} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>

@@ -17,7 +17,11 @@ import { BUILT_IN_LED_KELVIN } from '@keyif/scene-schema';
 import { boxOfPoints, insidePolygon, worldCornerPoints } from './renderBounds';
 import { applyEnvironment, type CurtainBody, daylightLights, fixtureLights, newRigReport, type RigReport } from './renderLightRig';
 import { type ParsedIesProfile } from './iesTexture';
-import { type MaterialContext, type RenderUnsupported, toRenderMaterial, toTranslucentShade, withGlow } from './renderMaterials';
+import { apertureGlass, sunLight } from './renderSun';
+import { withGlbBulbs } from './renderBulbs';
+import { pairProbeMaterial } from '../bake/probeMaterials';
+import { hasHousingMask, luminairePart, recordLuminairePart } from '../three/fixtureParts';
+import { analyticLumensWithGlow, glowNits, type MaterialContext, type RenderUnsupported, toRenderMaterial, toTranslucentShade, withGlow } from './renderMaterials';
 import { sceneIlluminant } from './renderIlluminant';
 import { renderSceneLint, type RenderLintViolation } from './renderSceneLint';
 import { isGlassName } from '../three/glassMaterial';
@@ -134,13 +138,19 @@ export interface BuildRenderSceneOptions {
 }
 
 export interface RenderSceneReport {
-  counts: { objects: number; meshes: number; materials: number; pointLights: number; spotLights: number; rectLights: number; daylightEmitters: number };
+  counts: { objects: number; meshes: number; materials: number; pointLights: number; spotLights: number; rectLights: number; daylightEmitters: number; directionalLights: number };
+  /** LV-9 1a: the directional sun (off at night, with daylight off, or when no opening faces it). */
+  sun: { on: boolean; lux: number; elevationDeg: number; glassMeshes: number; curtainUnoccluded: string[] };
   /** Dropped objects by reason (an exclude tag's reason, or 'invisible' | 'behind-wall' | 'light' | 'camera' | 'loading-placeholder' | 'line'). */
   excluded: Record<string, number>;
   unsupported: RenderUnsupported[];
   materials: { converted: number; basic: number; glass: number; restored: number; metalsRestored: number; highlightsCleared: number };
   coplanarLifted: number;
   estimatedLights: number;
+  /** Requested photometry unavailable or invalid. An analytic distribution was substituted. */
+  iesFallbacks?: number;
+  /** Chandeliers without identifiable centres use the dimension-based ring. */
+  estimatedBulbLayouts?: number;
   /** White point of the lighting (flux-weighted mean colour of lamps and daylight, Y = 1); the white balance of the picture works from it. */
   illuminantRgb: [number, number, number];
   /** A fixture light is on, or daylight reaches the room. */
@@ -195,7 +205,8 @@ function cloneNode(source: Object3D): Object3D {
 type Flags = Record<string, unknown>;
 
 export function buildRenderScene(live: Object3D, options: BuildRenderSceneOptions): BuildRenderSceneResult {
-  const { camera: liveCamera, cameraMode, lighting, bakeMode = false } = options;
+  const { camera: liveCamera, cameraMode, bakeMode = false } = options;
+  let lighting = options.lighting;
   if (!bakeMode) {
     if (cameraMode !== undefined && REFUSED_MODES.has(cameraMode))
       return { ok: false, reason: 'CAMERA_MODE', message: `Render is offered from the room camera only, not ${cameraMode}` };
@@ -216,6 +227,7 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
   const unsupported: RenderUnsupported[] = [];
   const stats: MaterialContext['stats'] = { converted: 0, basic: 0, glass: 0, highlightsCleared: 0, restored: 0, metalsRestored: 0 };
   const curtainIds = new Set(options.webFacts?.curtains?.keys() ?? []);
+  const fixtureIds = new Set(lighting.lights.filter((l) => !l.captured && l.lumens > 0).map((l) => l.id));
   const materialCache = new Map<Material, Map<string, Material>>();
   const created = new Set<Material>();
   const itemGroups = new Map<string, Object3D>();
@@ -225,13 +237,17 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
 
   const convert = (source: Material, ctx: Omit<MaterialContext, 'unsupported' | 'stats'>): Material => {
     // LV-8i: glass depends on the mesh name too, so the cache key carries "is this a glass-named mesh"; shared materials stay shared.
-    const key = `${ctx.noGlass ? 'n' : 'g'}${isGlassName(ctx.meshName) ? 'G' : '-'}`;
+    const role = ctx.itemId && fixtureIds.has(ctx.itemId) ? luminairePart(ctx.meshName, source) : null;
+    const diffuser = role === 'emitter' || source.userData?.luminairePart === 'emitter';
+    const key = `${ctx.noGlass || diffuser ? 'n' : 'g'}${isGlassName(ctx.meshName) ? 'G' : '-'}:${role ?? '-'}`;
     let perMaterial = materialCache.get(source);
     if (!perMaterial) materialCache.set(source, (perMaterial = new Map()));
     const hit = perMaterial.get(key);
     if (hit) return hit;
-    const made = toRenderMaterial(source, { ...ctx, unsupported, stats });
-    if (bakeMode) {
+    // A diffuser is a light surface, not a transparent exterior aperture. Resolve before matte conversion.
+    const made = toRenderMaterial(source, { ...ctx, noGlass: ctx.noGlass || diffuser, unsupported, stats });
+    if (role) recordLuminairePart(made, role);
+    if (bakeMode && role !== 'emitter' && role !== 'shade') {
       // S7-03 (B1/B-2): opaque matte diffuse receivers for lightmap baking:
       // flatten material.map into its mean linear albedo and drop specular/detail maps unconditionally.
       const std = made as MeshStandardMaterial & MeshPhysicalMaterial;
@@ -241,6 +257,9 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
       );
       const isEmissive = hasNonBlackEmissive && std.emissiveIntensity !== undefined && std.emissiveIntensity > 0.01;
       if (!isTransmissive && !isEmissive) {
+        const original = std.clone();
+        pairProbeMaterial(std, original);
+        created.add(original);
         std.roughness = 1;
         std.metalness = 0;
         if (std.map) {
@@ -276,6 +295,11 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     }
     const mats = materialsOf(source);
     if (flags.isMesh) {
+      if (source.userData.renderPlaceholder === 'failed-fixture') {
+        unsupported.push({ kind: 'failed-fixture', ...(parentItem ? { itemId: parentItem } : {}), name: source.name || source.type,
+          detail: 'the fixture model failed to load; use the inferred source only for a temporary preview' });
+        return skip('failed-fixture');
+      }
       if (source.userData.renderPlaceholder === 'loading') {
         unsupported.push({ kind: 'loading-placeholder', ...(parentItem ? { itemId: parentItem } : {}), name: source.name || source.type, detail: 'the model has not loaded; the placeholder box is not rendered' });
         return skip('loading-placeholder');
@@ -287,6 +311,9 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     const curtainHere = inCurtain || (placedItemIdOf(source) !== undefined && curtainIds.has(placedItemIdOf(source)!));
     const clone = cloneNode(source);
     clone.visible = true;
+    if (flags.isMesh && source.userData.fixtureProxy) {
+      (clone as Object3D & { visibleToShadowRays?: boolean }).visibleToShadowRays = false;
+    }
     counts.objects++;
     const placed = placedItemIdOf(source);
     if (placed !== undefined) itemGroups.set(placed, clone);
@@ -335,7 +362,11 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
   });
   scene.updateMatrixWorld(true);
 
-  // LV-8i: housing. A lit fixture's own meshes stop shadowing its light.
+  // LV-9 1b: a multi-bulb fixture's bulbs come from its model's bulb nodes when it has them.
+  lighting = withGlbBulbs(lighting, itemGroups);
+
+  // LV-10: only the emitting surface or an actual shade can be transparent to shadow rays.
+  // A mixed mesh keeps its hardware shadow. The analytic ring never disables the entire fixture.
   const housing = { shade: 0, proxy: 0 };
   for (const light of lighting.lights) {
     if (light.housing !== 'SHADE' && light.housing !== 'PROXY') continue;
@@ -344,14 +375,19 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
       unsupported.push({ kind: 'housing-missing', itemId: light.id, name: light.id, detail: `${light.housing} body not found in the scene; its light may be shadowed by its own body` });
       continue;
     }
+    const proxy = light.housing === 'PROXY';
     group.traverse((o) => {
-      if ((o as Mesh).isMesh) (o as Object3D & { visibleToShadowRays?: boolean }).visibleToShadowRays = false;
+      if (!(o as Mesh).isMesh) return;
+      if (!proxy && materialsOf(o).some((m) => luminairePart(o.name, m) === 'housing')) return;
+      (o as Object3D & { visibleToShadowRays?: boolean }).visibleToShadowRays = false;
     });
     housing[light.housing === 'PROXY' ? 'proxy' : 'shade']++;
   }
 
   // LV-8i: lamp looks (glow cap, shade translucency), on per-mesh copies of the materials.
   const look = lampLook(lighting.lights, itemGroups, created);
+  // LV-9 1d: the glow's own bounce share comes off the analytic light (total flux unchanged).
+  if (look.lumens.size > 0) lighting = { ...lighting, lights: lighting.lights.map((l) => (look.lumens.has(l.id) ? { ...l, lumens: look.lumens.get(l.id)! } : l)) };
   const ledEmitters = builtInLedLook(scene, created);
 
   // LV-8i: lights. Curtains are measured from their meshes' own bounding boxes; the other items bound where an emitter may not move.
@@ -367,7 +403,14 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
     .map(([, group]) => boxOfPoints(worldCornerPoints(group)))
     .filter((box) => !box.isEmpty());
   const rig = newRigReport();
-  const lights = [...fixtureLights(lighting, rig, options.iesByLightId), ...daylightLights(lighting.daylight, curtainBodies, blockers, rig)];
+  // LV-9 1a: the sun is a directional light through the window geometry; the glass panes of the openings stop shadowing for it.
+  const sun = sunLight(lighting.daylight);
+  const glassMeshes = sun ? apertureGlass(scene, lighting.daylight.openings) : 0;
+  const lights = [
+    ...fixtureLights(lighting, rig, options.iesByLightId),
+    ...daylightLights(lighting.daylight, curtainBodies, blockers, rig, { directionalSun: sun !== null }),
+    ...(sun ? [sun, sun.target] : []),
+  ];
   const env = applyEnvironment(scene, lighting.daylight);
   for (const light of lights) scene.add(light);
   scene.updateMatrixWorld(true);
@@ -386,14 +429,19 @@ export function buildRenderScene(live: Object3D, options: BuildRenderSceneOption
   camera.updateMatrixWorld(true);
 
   // LV-8i: dark = no light with lumens and no emitting opening (a listed light of 0 lm is off). CV3-10-2: a built-in LED emitter lights the room too.
-  const anyLightOn = lighting.lights.some((l) => l.lumens > 0) || rig.daylightEmitters > 0 || ledEmitters > 0;
+  const anyLightOn = lighting.lights.some((l) => l.lumens > 0) || rig.daylightEmitters > 0 || sun !== null || ledEmitters > 0;
   const report: RenderSceneReport = {
-    counts: { ...counts, materials: created.size, pointLights: rig.point, spotLights: rig.spot, rectLights: rig.rect + rig.disc, daylightEmitters: rig.daylightEmitters },
+    counts: { ...counts, materials: created.size, pointLights: rig.point, spotLights: rig.spot, rectLights: rig.rect + rig.disc, daylightEmitters: rig.daylightEmitters, directionalLights: sun ? 1 : 0 },
+    sun: { on: sun !== null, lux: sun?.intensity ?? 0, elevationDeg: lighting.daylight.sun.elevationDeg, glassMeshes, curtainUnoccluded: rig.curtainUnoccluded },
     excluded,
     unsupported,
     materials: { converted: stats.converted, basic: stats.basic, glass: stats.glass, restored: stats.restored, metalsRestored: stats.metalsRestored, highlightsCleared: stats.highlightsCleared },
     coplanarLifted,
     estimatedLights: rig.estimated,
+    estimatedBulbLayouts: lighting.lights.filter((l) => l.lumens > 0 && (l.bulbSource === 'RING' || l.bulbSource === 'SURFACE')).length,
+    iesFallbacks: lighting.lights.filter((l) =>
+      l.lumens > 0 && (l.profileId || l.customIesUrl) && !options.iesByLightId?.has(l.id),
+    ).length,
     illuminantRgb: sceneIlluminant(lighting),
     anyLightOn,
     dark: !anyLightOn,
@@ -436,44 +484,88 @@ function meanWorldNormal(mesh: Mesh): Vector3 {
   return sum.transformDirection(mesh.matrixWorld);
 }
 
-/**
- * LV-8i: how a lit fixture looks in the render. The ANALYTIC light does all the lighting; these are looks only:
- * - a lit lamp's "Glow" mesh and its former unlit diffuser disc show `GLOW_NITS` x the light colour (a fixed cap, never the live cue);
- * - a lit SHADE fixture's non-metal meshes become thinly translucent (v1 look choice, so a lit shade does not look dead); metal unchanged.
- * Materials are cloned per mesh first (shared ones stay untouched); the new ones join `created` for disposal.
- */
-function lampLook(lights: readonly RenderLight[], itemGroups: ReadonlyMap<string, Object3D>, created: Set<Material>): { glow: number; shades: number } {
-  const out = { glow: 0, shades: 0 };
-  const swap = (mesh: Mesh, make: (m: MeshStandardMaterial) => Material | null): boolean => {
-    let changed = false;
-    const next = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
-      const made = (m as MeshStandardMaterial).isMeshStandardMaterial ? make(m as MeshStandardMaterial) : null;
-      if (!made) return m;
-      created.add(made);
-      changed = true;
-      return made;
-    });
-    if (changed) mesh.material = Array.isArray(mesh.material) ? next : next[0]!;
-    return changed;
-  };
+/** LV-10: use the original role per slot. An arm and a diffuser may share a mesh or source material. */
+function lampLook(
+  lights: readonly RenderLight[],
+  itemGroups: ReadonlyMap<string, Object3D>,
+  created: Set<Material>,
+): { glow: number; shades: number; lumens: Map<string, number> } {
+  const out = { glow: 0, shades: 0, lumens: new Map<string, number>() };
+  // A masked, unsplit housing still contributes through its authored emissive texture. The
+  // entire surface is an upper bound on the area, so it cannot exceed the visible flux budget.
+  const emits = (m: Material) => m.userData.luminairePart === 'emitter' || hasHousingMask(m);
   for (const light of lights) {
     if (light.captured || !(light.lumens > 0)) continue;
     const group = itemGroups.get(light.id);
     if (!group) continue;
     const colour = kelvinToLinearRgb(light.cctK);
+    // LV-9 1d: the glow surfaces' world area sets their physical luminance.
+    group.updateWorldMatrix(true, true);
+    let area = 0;
+    group.traverse((o) => {
+      if ((o as Mesh).isMesh && materialsOf(o).some(emits)) area += worldArea(o as Mesh, emits);
+    });
+    const nits = glowNits(light.lumens, area);
+    if (area > 0) out.lumens.set(light.id, analyticLumensWithGlow(light.lumens, area, nits));
     group.traverse((o) => {
       const mesh = o as Mesh;
       if (!mesh.isMesh) return;
-      const glows = mesh.name === 'Glow' || (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.userData.renderFromBasic === true);
-      if (glows) {
-        if (swap(mesh, (m) => withGlow(m, colour))) out.glow++;
-      } else if (light.housing === 'SHADE') {
-        const translucent = swap(mesh, (m) => ((m as Partial<MeshPhysicalMaterial>).transmission ?? 0) > 0 || m.metalness >= 0.5 || m.userData.renderShade === true ? null : toTranslucentShade(m));
-        if (translucent) out.shades++;
-      }
+      let glow = false;
+      let translucent = false;
+      const next = materialsOf(mesh).map((material) => {
+        const m = material as MeshStandardMaterial;
+        if (!m.isMeshStandardMaterial) return material;
+        if (emits(m)) {
+          const lit = withGlow(m, colour, nits);
+          created.add(lit);
+          glow = true;
+          return lit;
+        }
+        if (light.housing === 'SHADE' && m.userData.luminairePart === 'shade' &&
+            !((m as Partial<MeshPhysicalMaterial>).transmission ?? 0) && !m.userData.renderShade) {
+          const shade = toTranslucentShade(m);
+          created.add(shade);
+          translucent = true;
+          return shade;
+        }
+        return material;
+      });
+      if (glow || translucent) mesh.material = Array.isArray(mesh.material) ? next : next[0]!;
+      if (glow) out.glow++;
+      if (translucent) out.shades++;
     });
   }
   return out;
+}
+
+/** LV-9 1d: a mesh's surface area in world space (m²), triangles summed. */
+export function worldArea(mesh: Mesh, include?: (material: Material) => boolean): number {
+  const position = mesh.geometry?.getAttribute('position');
+  if (!position) return 0;
+  const index = mesh.geometry.getIndex();
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const at = (i: number, v: Vector3) => v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+  const count = index ? index.count : position.count;
+  let area = 0;
+  const slots = materialsOf(mesh);
+  const groups = include && Array.isArray(mesh.material)
+    ? mesh.geometry.groups.filter((g) => {
+        const m = slots[g.materialIndex ?? 0];
+        return m && include(m);
+      }) : null;
+  for (let i = 0; i + 2 < count; i += 3) {
+    if (groups && !groups.some((g) => i >= g.start && i < g.start + g.count)) continue;
+    const i0 = index ? index.getX(i) : i;
+    const i1 = index ? index.getX(i + 1) : i + 1;
+    const i2 = index ? index.getX(i + 2) : i + 2;
+    at(i0, a);
+    at(i1, b);
+    at(i2, c);
+    area += b.sub(a).cross(c.sub(a)).length() / 2;
+  }
+  return area;
 }
 
 /**

@@ -14,132 +14,11 @@ new_count = 0
 warning_counts = {}
 original_area = report['surfaceArea']
 used_area = 0.0
-MAX_IMAGE_PIXELS = 4096 * 4096
-IMAGE_CACHE = {}
+# source_corners, corner_uv, material_colour and sample_texture live in analyse.py (OC-11: the floor measurement reads
+# the colour of the layer too); this file is concatenated after it, so they are defined here as before.
 
 def warn(code, count):
     warning_counts[code] = warning_counts.get(code, 0) + count
-
-def source_corners(bm, face):
-    """(material, [(glTF position, uv)]) of the source polygon behind a welded face, or None."""
-    obj_layer = bm.faces.layers.int.get('keyif_obj')
-    poly_layer = bm.faces.layers.int.get('keyif_poly')
-    if obj_layer is None or poly_layer is None:
-        return None
-    object_index = face[obj_layer]
-    polygon_index = face[poly_layer]
-    if object_index < 0 or object_index >= len(SOURCE_OBJECTS):
-        return None
-    obj = bpy.data.objects.get(SOURCE_OBJECTS[object_index])
-    if obj is None or obj.type != 'MESH' or polygon_index < 0 or polygon_index >= len(obj.data.polygons):
-        return None
-    mesh = obj.data
-    polygon = mesh.polygons[polygon_index]
-    uv_layer = mesh.uv_layers.active
-    corners = []
-    for loop_index in polygon.loop_indices:
-        position = gltf(obj.matrix_world @ mesh.vertices[mesh.loops[loop_index].vertex_index].co)
-        corners.append((position, uv_layer.data[loop_index].uv.copy() if uv_layer else None))
-    material = mesh.materials[polygon.material_index] if polygon.material_index < len(mesh.materials) else None
-    return material, corners
-
-def corner_uv(corners, position):
-    best = min(corners, key=lambda c: (c[0]-position).length)
-    if (best[0]-position).length <= 1e-4 and best[1] is not None:
-        return best[1]
-    return None
-
-def componentwise(a, b):
-    return Vector((a[0]*b[0], a[1]*b[1], a[2]*b[2]))
-
-def find_image(socket, depth=3):
-    """(image, colour multiplier) feeding a colour socket, or (None, None).
-
-    The glTF importer multiplies the texture by baseColorFactor with a Mix(MULTIPLY) node when the factor is not
-    white, so the unlinked colour input of such a node is the factor that must be applied to every texel."""
-    for link in socket.links:
-        node = link.from_node
-        if node.type == 'TEX_IMAGE' and node.image:
-            return node.image, Vector((1.0,1.0,1.0))
-        if depth <= 0:
-            continue
-        if node.type in {'MIX', 'MIX_RGB'} and getattr(node, 'blend_type', '') == 'MULTIPLY':
-            image = None
-            multiplier = Vector((1.0,1.0,1.0))
-            for candidate in node.inputs:
-                if candidate.type != 'RGBA' or not getattr(candidate, 'enabled', True):
-                    continue
-                if candidate.is_linked:
-                    found, inner = find_image(candidate, depth-1)
-                    if found:
-                        image = found
-                        multiplier = componentwise(multiplier, inner)
-                else:
-                    multiplier = componentwise(multiplier, candidate.default_value)
-            if image:
-                return image, multiplier
-        for candidate in node.inputs:
-            if candidate.is_linked:
-                image, multiplier = find_image(candidate, depth-1)
-                if image:
-                    return image, multiplier
-    return None, None
-
-def material_colour(material):
-    """(linear base colour factor, base colour image or None, texel multiplier); 50% grey when nothing is known."""
-    one = Vector((1.0,1.0,1.0))
-    if material is None:
-        return Vector((0.5,0.5,0.5)), None, one
-    factor = Vector(material.diffuse_color[:3])
-    image = None
-    multiplier = one
-    if material.use_nodes and material.node_tree:
-        shader = next((n for n in material.node_tree.nodes if n.type=='BSDF_PRINCIPLED'), None)
-        if shader:
-            socket = shader.inputs['Base Color']
-            factor = Vector(socket.default_value[:3])
-            image, found = find_image(socket)
-            if image:
-                multiplier = found
-    return factor, image, multiplier
-
-def image_pixels(image):
-    if image.name in IMAGE_CACHE:
-        return IMAGE_CACHE[image.name]
-    result = None
-    try:
-        import numpy
-        width, height = image.size
-        if width > 0 and height > 0 and width * height <= MAX_IMAGE_PIXELS:
-            data = numpy.empty(len(image.pixels), dtype=numpy.float32)
-            image.pixels.foreach_get(data)
-            channels = len(data) // (width * height)
-            if channels >= 3:
-                result = (width, height, channels, data)
-    except Exception:
-        result = None
-    IMAGE_CACHE[image.name] = result
-    return result
-
-def srgb_to_linear(value):
-    return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-
-def sample_texture(image, uv):
-    """Texel colour in LINEAR space (what Principled 'Base Color' and glTF baseColorFactor use).
-
-    Image.pixels returns the stored values without colour management: for an 8-bit sRGB image they are
-    sRGB-encoded, so they are decoded here. Float images hold linear values already."""
-    pixels = image_pixels(image)
-    if not pixels:
-        return None
-    width, height, channels, data = pixels
-    x = min(width-1, max(0, int((uv[0] % 1.0) * width)))
-    y = min(height-1, max(0, int((uv[1] % 1.0) * height)))
-    i = (y * width + x) * channels
-    rgb = [float(data[i]), float(data[i+1]), float(data[i+2])]
-    if not image.is_float and image.colorspace_settings.name == 'sRGB':
-        rgb = [srgb_to_linear(min(1.0, max(0.0, c))) for c in rgb]
-    return Vector(rgb)
 
 def neighbour_colour(bm, edges):
     """Edge-length weighted colour next to a loop: (colour, code, uv).
@@ -489,9 +368,17 @@ def repair_back(bm):
 # OC-07: a v2 report carries the turn that puts the scan's front at +Z. It is applied to the objects' transforms
 # (no vertex is edited), after checking that this geometry still gives the same turn.
 applied_yaw = 0.0
+floor_metrics = None
 if report.get('schemaVersion') == 2:
     stored = report.get('alignment')
-    if stored and not stored['uncertain']:
+    if 'remove_floor' in operations:
+        # OC-11: exclusive (selectStrategyV2 selects nothing with it) and never turned; `remove_floor` is in floor.py.
+        floor_metrics, floor_faces = remove_floor(report)
+        if floor_metrics:
+            completed.append('remove_floor')
+            new_count += floor_faces
+        operations = []
+    elif stored and not stored['uncertain']:
         bm, _mesh_count, _triangles = analysis_geometry()
         try:
             found = alignment(bm, report['declared'])
@@ -537,4 +424,6 @@ with open(os.path.join(os.path.dirname(dst), 'metrics.json'), 'w') as f:
     metrics = dict(schemaVersion=1, operations=completed, newFaceCount=new_count, warnings=warnings)
     if report.get('schemaVersion') == 2:
         metrics.update(schemaVersion=2, yaw=applied_yaw)
+        if floor_metrics:
+            metrics.update(floor=floor_metrics)
     json.dump(metrics, f, allow_nan=False)

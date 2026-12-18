@@ -4,6 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatDims, formatPrice, priceUnitSuffix, useProduct } from '../catalog/catalog.api';
 import { FavoriteToggleButton } from '../components/catalog/FavoriteButton';
+import { AddToCartButton } from '../components/catalog/AddToCartButton';
 import { DisplayOnlyBadge } from '../components/catalog/DisplayOnlyBadge';
 import { IndicativeBadge } from '../components/catalog/IndicativeBadge';
 import { MediaViewer } from '../components/catalog/MediaViewer';
@@ -375,6 +376,18 @@ export function ProductPage() {
               </Button>
             )}
           </div>
+
+          {p.commerceAvailable && !p.displayOnly && (
+            <div className="space-y-2">
+              {p.commerceFulfillmentMode === 'MADE_TO_ORDER' && <p className="text-sm">{t('commerce.madeToOrder')}</p>}
+              <AddToCartButton
+                key={`${p.id}:${variantId ?? ''}`}
+                productId={p.id}
+                variantId={variantId}
+                disabled={switching || (p.variants.length > 0 && !(variantId && p.commerceVariantIds?.includes(variantId)))}
+              />
+            </div>
+          )}
 
           {(p.materials.length > 0 || p.colours.length > 0) && (
             <dl className="grid grid-cols-2 gap-3 text-sm">

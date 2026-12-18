@@ -11,8 +11,74 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { AppConfigService } from '../config/app-config.service';
+import {
+  parsePhotoModelAgentKey, parsePhotoModelKey, PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_RENDER_MAX_BYTES, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES,
+  photoModelBuildKey, photoModelRunPrefix, type PhotoModelAgentKey,
+} from '@keyif/jobs/photo-model';
+import { isReviewObjectKey, reviewBucket, reviewKeySha256 } from './review-keys';
+
+/** OC-08: a review render is a 256 px PNG of a few dozen kB; anything above this is not one. */
+export const REVIEW_OBJECT_MAX_BYTES = 512 * 1024;
+/** OC-08: the whole read of one review render, body included. */
+export const REVIEW_READ_TIMEOUT_MS = 10_000;
+
+export type ReviewObjectErrorCode =
+  | 'REVIEW_STORAGE_UNAVAILABLE' | 'REVIEW_KEY_INVALID' | 'REVIEW_OBJECT_TOO_LARGE' | 'REVIEW_OBJECT_TIMEOUT'
+  | 'REVIEW_OBJECT_UNREADABLE' | 'REVIEW_OBJECT_MISMATCH' | 'REVIEW_OBJECT_NOT_PNG' | 'REVIEW_OBJECT_NOT_GLB'
+  /** OC-10a part 7 review: storage answered that there is no such object (not a fault of storage: the answer is 404, not 503). */
+  | 'REVIEW_OBJECT_MISSING';
+
+/** Whether an SDK error says "no such object" (S3's NoSuchKey, or a plain 404). Read from the error's name and status only. */
+function isMissingObject(error: unknown): boolean {
+  const e = error as { name?: unknown; Code?: unknown; $metadata?: { httpStatusCode?: unknown } } | null;
+  return e?.name === 'NoSuchKey' || e?.Code === 'NoSuchKey' || e?.name === 'NotFound' || e?.$metadata?.httpStatusCode === 404;
+}
+
+/** OC-10a part 7: the whole read of one file of a photo-model run (a render of up to 1.5 MiB, a GLB of up to 6 MiB), body included. */
+export const PHOTO_MODEL_READ_TIMEOUT_MS = 20_000;
+/** OC-10a part 7: one write of a version's `build.glb`, and one listing or delete call of the purge. */
+export const PHOTO_MODEL_WRITE_TIMEOUT_MS = 60_000;
+
+/** A file of a photo-model run as the API hands it on: a render (PNG) or the normalised model (binary glTF). */
+export interface PhotoModelObject {
+  data: Buffer;
+  contentType: 'image/png' | 'model/gltf-binary';
+}
+
+/** OC-17: the most a transcript object may weigh (the request it becomes is capped at 2 MiB of JSON by `AiClient.converse`). */
+export const PHOTO_MODEL_TRANSCRIPT_MAX_BYTES = 4 * 1024 * 1024;
+/** OC-17: the byte cap of one object of a DETAILED round, by what its key says it is. */
+export function photoModelAgentObjectMaxBytes(key: PhotoModelAgentKey): number {
+  if (key.kind === 'transcript' || key.kind === 'check-transcript') return PHOTO_MODEL_TRANSCRIPT_MAX_BYTES;
+  return PHOTO_MODEL_SCULPT_FILE_MAX_BYTES[key.file];
+}
+
+/** Names no bucket, key or SDK detail. */
+export class ReviewObjectError extends Error {
+  constructor(readonly code: ReviewObjectErrorCode) {
+    // The presign's historical message, kept for its callers and tests.
+    super(code === 'REVIEW_STORAGE_UNAVAILABLE' || code === 'REVIEW_KEY_INVALID' ? `Private review storage unavailable or invalid review key (${code})` : code);
+    this.name = 'ReviewObjectError';
+  }
+}
+
+export interface ReviewObject {
+  data: Buffer;
+  /** From the PNG header (IHDR), not from decoding the image. */
+  width: number;
+  height: number;
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** Width and height from a PNG's first chunk, which must be IHDR; null when the bytes are not a PNG. */
+export function pngSize(data: Buffer): { width: number; height: number } | null {
+  if (data.length < 24 || !data.subarray(0, 8).equals(PNG_SIGNATURE) || data.toString('ascii', 12, 16) !== 'IHDR') return null;
+  const width = data.readUInt32BE(16);
+  const height = data.readUInt32BE(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
 
 /**
  * S3-compatible object storage (Cloudflare R2 in production, RustFS locally).
@@ -145,11 +211,223 @@ export class StorageService implements OnModuleInit {
 
   /** Review PNGs require a separately provisioned private bucket, never the public asset route. */
   async presignReviewGet(key: string, expiresInSeconds = 300): Promise<string> {
-    const bucket = process.env.S3_REVIEW_BUCKET;
-    if (!bucket || bucket === this.bucket || !/^review\/scan-repair\/[A-Za-z0-9-]+\/(before|after)\/[a-f0-9]{64}-(front|back|left|right|top|bottom)\.png$/.test(key)) {
-      throw new Error('Private review storage unavailable or invalid review key');
-    }
+    const bucket = this.reviewTarget(key);
     return getSignedUrl(this.client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: Math.min(300, Math.max(1, expiresInSeconds)) });
+  }
+
+  /** OC-08: whether the private review bucket is set (and is not this public bucket). Without it no scan has renders to judge. */
+  get reviewStorageConfigured(): boolean {
+    return reviewBucket(this.bucket) !== null;
+  }
+
+  /**
+   * OC-08: one review render, read for the API's own judge call; never sent to a client. Only a key of the review layout
+   * (`review-keys.ts`, the check the presign uses) in the private review bucket, whose name carries `sha256`. The whole read,
+   * body included, is bounded by `timeoutMs`; more than 512 kB (declared or streamed) is refused; the bytes must hash to
+   * `sha256` and start with a PNG header, whose width and height are returned without decoding the image.
+   */
+  async getReviewObject(key: string, sha256: string, timeoutMs = REVIEW_READ_TIMEOUT_MS): Promise<ReviewObject> {
+    const bucket = this.reviewTarget(key);
+    if (reviewKeySha256(key) !== sha256) throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    const abort = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new ReviewObjectError('REVIEW_OBJECT_TIMEOUT'));
+      }, timeoutMs);
+    });
+    const read = (async () => {
+      const response = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: abort.signal });
+      if (typeof response.ContentLength === 'number' && response.ContentLength > REVIEW_OBJECT_MAX_BYTES) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+      const body = response.Body as AsyncIterable<Uint8Array> | undefined;
+      if (!body || typeof body[Symbol.asyncIterator] !== 'function') throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of body) {
+        size += chunk.length;
+        if (size > REVIEW_OBJECT_MAX_BYTES) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks, size);
+    })();
+    // The read keeps running after the deadline has won only until the abort reaches it; its late failure is not unhandled.
+    read.catch(() => undefined);
+    let data: Buffer;
+    try {
+      data = await Promise.race([read, deadline]);
+    } catch (error) {
+      if (error instanceof ReviewObjectError) throw error;
+      // Never surface an SDK error: its message can name the bucket and the key.
+      throw new ReviewObjectError(abort.signal.aborted ? 'REVIEW_OBJECT_TIMEOUT' : 'REVIEW_OBJECT_UNREADABLE');
+    } finally {
+      clearTimeout(timer);
+      abort.abort();
+    }
+    if (createHash('sha256').update(data).digest('hex') !== sha256) throw new ReviewObjectError('REVIEW_OBJECT_MISMATCH');
+    const size = pngSize(data);
+    if (!size) throw new ReviewObjectError('REVIEW_OBJECT_NOT_PNG');
+    return { data, ...size };
+  }
+
+  /** The private review bucket for a valid review key; throws otherwise (the presign's message, unchanged). */
+  private reviewTarget(key: string): string {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket || !isReviewObjectKey(key)) throw new ReviewObjectError(!bucket ? 'REVIEW_STORAGE_UNAVAILABLE' : 'REVIEW_KEY_INVALID');
+    return bucket;
+  }
+
+  // ------------------------------------------------------------------------------------- OC-10a part 7: photo-model files
+
+  /**
+   * OC-10a D8: a version's unnormalised GLB, the render job's input, written by the API into the private review bucket at
+   * `photoModelBuildKey(runId, n)` (the key is made here from the run and the version, never taken from a caller). Refused:
+   * no review bucket, bytes that are not a binary glTF, more than the worker would read (`PHOTO_MODEL_BUILD_MAX_BYTES`).
+   * Never cached by anyone: the object holds photo pixels.
+   */
+  async putPhotoModelBuild(runId: string, n: number, glb: Uint8Array, timeoutMs = PHOTO_MODEL_WRITE_TIMEOUT_MS): Promise<void> {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket) throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE');
+    const key = photoModelBuildKey(runId, n);
+    if (glb.byteLength < 12 || Buffer.from(glb.buffer, glb.byteOffset, 4).toString('latin1') !== 'glTF') throw new ReviewObjectError('REVIEW_OBJECT_NOT_GLB');
+    if (glb.byteLength > PHOTO_MODEL_BUILD_MAX_BYTES) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+    try {
+      await this.client.send(
+        new PutObjectCommand({ Bucket: bucket, Key: key, Body: glb, ContentType: 'model/gltf-binary', CacheControl: 'private, no-store' }),
+        { abortSignal: AbortSignal.timeout(timeoutMs) },
+      );
+    } catch {
+      // Never surface an SDK error: its message can name the bucket and the key.
+      throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+    }
+  }
+
+  /**
+   * OC-10a D8: one stored file of a version for a proxied, authorised read: a render (`…/<sha256>-<view>.png`) or the
+   * normalised model (`…/model-<sha256>.glb`). The key must be exactly one of those two forms (the shared validator,
+   * `parsePhotoModelKey`) AND belong to `owner`, the run and version the caller has authorised: a key of another run, the
+   * `build.glb`, or anything else is REVIEW_KEY_INVALID before any request is made. Bounded in time and size (1.5 MiB for a
+   * render, 6 MiB for a model, declared or streamed); the bytes must hash to the sha256 in the key and start as a PNG or a
+   * binary glTF. Never presigned: the caller sends the bytes itself, `private, no-store`.
+   */
+  async getPhotoModelObject(key: string, owner: { runId: string; n: number }, timeoutMs = PHOTO_MODEL_READ_TIMEOUT_MS): Promise<PhotoModelObject> {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket) throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE');
+    const parsed = parsePhotoModelKey(key);
+    if (!parsed || parsed.kind === 'build' || parsed.runId !== owner.runId || parsed.n !== owner.n) throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    const data = await this.readBounded(bucket, key, parsed.kind === 'render' ? PHOTO_MODEL_RENDER_MAX_BYTES : PHOTO_MODEL_GLB_MAX_BYTES, timeoutMs);
+    if (createHash('sha256').update(data).digest('hex') !== parsed.sha256) throw new ReviewObjectError('REVIEW_OBJECT_MISMATCH');
+    if (parsed.kind === 'render') {
+      if (!pngSize(data)) throw new ReviewObjectError('REVIEW_OBJECT_NOT_PNG');
+      return { data, contentType: 'image/png' };
+    }
+    if (data.length < 12 || data.toString('latin1', 0, 4) !== 'glTF') throw new ReviewObjectError('REVIEW_OBJECT_NOT_GLB');
+    return { data, contentType: 'model/gltf-binary' };
+  }
+
+  // ------------------------------------------------------------------------- OC-17: a DETAILED round's files (spec §3)
+
+  /**
+   * OC-17: one object the API writes for a DETAILED round, in the private review bucket: a transcript (JSON), a build's
+   * source (`b<k>/source.py` or `b<k>/script.forma`), or a version's `script.forma` / `source.py`. The key must be one of
+   * those forms (`parsePhotoModelAgentKey`) of the run `owner` names; a job's output directory (`b<k>/w<wait>-<try>/`) is
+   * the worker's to write and is refused here. Sizes are capped per kind (`photoModelAgentObjectMaxBytes`). Nothing
+   * photo-derived is ever written through this method: transcripts hold images by reference only.
+   */
+  async putPhotoModelAgentObject(key: string, owner: { runId: string }, body: Uint8Array, timeoutMs = PHOTO_MODEL_WRITE_TIMEOUT_MS): Promise<void> {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket) throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE');
+    const parsed = parsePhotoModelAgentKey(key);
+    if (!parsed || parsed.runId !== owner.runId || parsed.kind === 'sculpt-output') throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    if (body.byteLength < 1 || body.byteLength > photoModelAgentObjectMaxBytes(parsed)) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+    const contentType = parsed.kind === 'transcript' || parsed.kind === 'check-transcript' ? 'application/json' : 'text/plain; charset=utf-8';
+    try {
+      await this.client.send(
+        new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, CacheControl: 'private, no-store' }),
+        { abortSignal: AbortSignal.timeout(timeoutMs) },
+      );
+    } catch {
+      throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+    }
+  }
+
+  /**
+   * OC-17: one object of a DETAILED round, read whole and bounded: a transcript, a build's source, a file of one try of a
+   * build's job (`report.json`, `out.glb`, a preview, the evaluated `script.forma`), or a version's script or source. The
+   * key must be one of those forms of the run `owner` names. An object that is not there is REVIEW_OBJECT_MISSING.
+   */
+  async getPhotoModelAgentObject(key: string, owner: { runId: string }, timeoutMs = PHOTO_MODEL_READ_TIMEOUT_MS): Promise<Buffer> {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket) throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE');
+    const parsed = parsePhotoModelAgentKey(key);
+    if (!parsed || parsed.runId !== owner.runId) throw new ReviewObjectError('REVIEW_KEY_INVALID');
+    return this.readBounded(bucket, key, photoModelAgentObjectMaxBytes(parsed), timeoutMs);
+  }
+
+  /**
+   * OC-10a D8, the purge: deletes every object under `review/photo-model/<runId>/` in the review bucket and returns how
+   * many. Strict: a failed listing or delete throws (REVIEW_OBJECT_UNREADABLE), so the caller marks the run purged only when
+   * nothing is left; a missing object is not a failure. The prefix is made here from the run id (a UUID), so it cannot reach
+   * another run or another part of the bucket.
+   */
+  async deletePhotoModelRun(runId: string, timeoutMs = PHOTO_MODEL_WRITE_TIMEOUT_MS): Promise<number> {
+    const bucket = reviewBucket(this.bucket);
+    if (!bucket) throw new ReviewObjectError('REVIEW_STORAGE_UNAVAILABLE');
+    const prefix = photoModelRunPrefix(runId);
+    let deleted = 0;
+    try {
+      let token: string | undefined;
+      do {
+        const page = await this.client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }), { abortSignal: AbortSignal.timeout(timeoutMs) });
+        for (const item of page.Contents ?? []) {
+          if (!item.Key || !item.Key.startsWith(prefix)) continue;
+          await this.client.send(new DeleteObjectCommand({ Bucket: bucket, Key: item.Key }), { abortSignal: AbortSignal.timeout(timeoutMs) });
+          deleted++;
+        }
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+    } catch {
+      throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+    }
+    return deleted;
+  }
+
+  /** One object of the review bucket, at most `maxBytes` (declared or streamed) within `timeoutMs`; errors name no bucket or key. */
+  private async readBounded(bucket: string, key: string, maxBytes: number, timeoutMs: number): Promise<Buffer> {
+    const abort = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        abort.abort();
+        reject(new ReviewObjectError('REVIEW_OBJECT_TIMEOUT'));
+      }, timeoutMs);
+    });
+    const read = (async () => {
+      const response = await this.client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: abort.signal });
+      if (typeof response.ContentLength === 'number' && response.ContentLength > maxBytes) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+      const body = response.Body as AsyncIterable<Uint8Array> | undefined;
+      if (!body || typeof body[Symbol.asyncIterator] !== 'function') throw new ReviewObjectError('REVIEW_OBJECT_UNREADABLE');
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of body) {
+        size += chunk.length;
+        if (size > maxBytes) throw new ReviewObjectError('REVIEW_OBJECT_TOO_LARGE');
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks, size);
+    })();
+    read.catch(() => undefined);
+    try {
+      return await Promise.race([read, deadline]);
+    } catch (error) {
+      if (error instanceof ReviewObjectError) throw error;
+      // An object that is not there is an answer, not a fault: the caller answers 404 for it, not 503.
+      if (!abort.signal.aborted && isMissingObject(error)) throw new ReviewObjectError('REVIEW_OBJECT_MISSING');
+      throw new ReviewObjectError(abort.signal.aborted ? 'REVIEW_OBJECT_TIMEOUT' : 'REVIEW_OBJECT_UNREADABLE');
+    } finally {
+      clearTimeout(timer);
+      abort.abort();
+    }
   }
 
   /** Presigned PUT for large uploads (3D assets) so bytes never transit the API process. */

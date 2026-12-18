@@ -1,15 +1,22 @@
 // @vitest-environment jsdom
 import './liveScene.testkit'; // first: registers the mocks
+import { act } from '@react-three/fiber';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Line, Mesh, MeshBasicMaterial, MeshStandardMaterial, Scene, ShaderMaterial, Sprite } from 'three';
+import type { PlacedItem } from '@keyif/scene-schema';
+import { useBakeStore } from '../bake/bake.store';
+import { appliedTestBake } from '../bake/bakeTestKit';
+import { useEditorStore } from '../editor.store';
+import { product } from '../recessTestKit';
 import { mountLiveScene, type LiveScene } from './liveScene.testkit';
 import { renderSceneLint } from './renderSceneLint';
-import { renderTagOf } from './renderTags';
+import { GATED_GLOW_TAG, renderTagOf } from './renderTags';
 
 let live: LiveScene | undefined;
 afterEach(async () => {
   await live?.unmount();
   live = undefined;
+  useBakeStore.getState().reset();
 });
 
 const named = (scene: Scene, test: (name: string) => boolean) => {
@@ -31,6 +38,24 @@ describe('LV-8i: the live scene lint', () => {
     const types = new Set<string>();
     live.scene.traverse((o) => renderTagOf(o) === 'exclude' && types.add(o.type));
     expect([...types]).toEqual(expect.arrayContaining(['Mesh', 'Line', 'LineSegments']));
+  });
+
+  it('S7-07d: an on flush disc before a bake (colour write closed by the gate, tagged gatedGlow) is lint-clean; the bake applied it draws', async () => {
+    live = await mountLiveScene();
+    const panel = product('panel', { anchorType: 'CEILING', fixtureType: 'PANEL', width: 0.6, depth: 0.6, height: 0.05 });
+    useEditorStore.setState((s) => ({ products: { ...s.products, panel } }));
+    const placed: PlacedItem = { id: 'panel-1', productId: 'panel', variantId: null, assetVersion: 1, position: { x: 1.5, y: 2.7, z: 1.5 }, rotationY: 0, anchor: 'CEILING', origin: 'MANUAL' };
+    await live.update((s) => ({ ...s, items: [...s.items, placed] }), 4);
+    const discs = named(live.scene, (n) => n === 'fixture-disc');
+    expect(discs).toHaveLength(1);
+    const disc = discs[0]!;
+    expect(disc.userData).toEqual({ gatedGlow: true });
+    expect((disc.material as MeshBasicMaterial).colorWrite).toBe(false);
+    expect(renderSceneLint(live.scene)).toEqual([]);
+    await act(async () => useBakeStore.setState(appliedTestBake()));
+    await live.advance(1);
+    expect((disc.material as MeshBasicMaterial).colorWrite).toBe(true);
+    expect(renderSceneLint(live.scene)).toEqual([]);
   });
 
   it('is lint-clean with a faded wall and a hidden ceiling, and the hidden objects are exactly the ones tagged keep', async () => {
@@ -86,6 +111,21 @@ describe('LV-8i: the lint flags what is not tagged', () => {
     const hiddenBasic = scene();
     hiddenBasic.add(new Mesh(new BoxGeometry(), new MeshBasicMaterial({ visible: false })));
     expect(renderSceneLint(hiddenBasic).map((v) => v.rule)).toEqual(expect.arrayContaining(['invisible']));
+  });
+
+  it('S7-07d: gatedGlow excuses only the colour write, and only at the live stage', () => {
+    const s = scene();
+    const disc = new Mesh(new BoxGeometry(), new MeshBasicMaterial({ colorWrite: false }));
+    disc.userData = GATED_GLOW_TAG;
+    s.add(disc);
+    expect(renderSceneLint(s)).toEqual([]);
+    expect(renderSceneLint(s, { stage: 'render' }).map((v) => v.rule)).toEqual(expect.arrayContaining(['color-write']));
+    // Not an excuse for anything else: an invisible gatedGlow mesh is still flagged.
+    const hidden = scene();
+    const ghost = new Mesh(new BoxGeometry(), new MeshStandardMaterial({ visible: false }));
+    ghost.userData = GATED_GLOW_TAG;
+    hidden.add(ghost);
+    expect(renderSceneLint(hidden).map((v) => v.rule)).toEqual(['invisible']);
   });
 
   it('tags excuse: an excluded subtree is skipped, a kept hidden object is allowed, and tagging a Line fixes it', () => {

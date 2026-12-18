@@ -40,6 +40,37 @@ describe('toErrorText', () => {
     expect(toErrorText(local, error([{ code: 'SELF_INTERSECTING', message: 'x' }]))).toBe('Oda şekli geçersiz.');
     expect(toErrorText(local, error(undefined))).toBe('Oda şekli geçersiz.');
   });
+
+  it('extracts field-specific validation messages from VALIDATION_FAILED details (B8)', () => {
+    // scope with field translations
+    const dictWithFields: Record<string, string> = {
+      ...dict,
+      'projects.fields.clientId': 'Müşteri',
+      'projects.fields.endDate': 'Bitiş Tarihi',
+    };
+    const tLocal = (key: string, options?: Record<string, unknown>) => {
+      const text = dictWithFields[key] ?? (options?.defaultValue as string | undefined) ?? key;
+      return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(options?.[name] ?? ''));
+    };
+    const validationError = (details: string[]) =>
+      new ApiError({ statusCode: 400, code: 'VALIDATION_FAILED', message: 'validation failed', details });
+
+    // "field: message" format → field label + ": " + message
+    expect(toErrorText(tLocal, validationError(['clientId: cannot be empty']), 'projects')).toBe('Müşteri: cannot be empty');
+
+    // "field must be..." format → field label + " " + rest
+    expect(toErrorText(tLocal, validationError(['endDate must be in the future']), 'projects')).toBe('Bitiş Tarihi must be in the future');
+
+    // multiple errors → joined with "; "
+    expect(toErrorText(tLocal, validationError(['clientId: cannot be empty', 'endDate must be a valid date']), 'projects'))
+      .toBe('Müşteri: cannot be empty; Bitiş Tarihi must be a valid date');
+
+    // unknown field falls back to raw field name
+    expect(toErrorText(tLocal, validationError(['unknownField: some error']), 'projects')).toBe('unknownField: some error');
+
+    // no scope → raw field name
+    expect(toErrorText(tLocal, validationError(['email: invalid format']))).toBe('email: invalid format');
+  });
 });
 
 describe('assetReasonText', () => {

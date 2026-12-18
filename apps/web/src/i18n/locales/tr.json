@@ -1,4 +1,216 @@
 {
+  "commerce": {
+    "madeToOrder": "Sipariş üzerine üretilir",
+    "claim": {
+      "refundOutcome": {
+        "title": "Doğrulanan iade",
+        "FULL": "Tam iade doğrulandı · {{amount}}",
+        "PARTIAL": "Kısmi iade doğrulandı · {{amount}}",
+        "disposition": {
+          "FULL_CLOSED": "Talep kapatıldı.",
+          "PARTIAL_REVIEW": "Kalan ödeme için talep incelemede.",
+          "ORDER_REVIEW": "Sipariş durumu inceleme gerektiriyor."
+        }
+      },
+      "comparison": {
+        "show": "Kanıt fotoğraflarını karşılaştır",
+        "hide": "Kanıt karşılaştırmasını gizle",
+        "shipment": "Gönderim öncesi",
+        "shipmentUnavailable": "Gönderi fotoğrafları görüntülenemiyor.",
+        "retry": "Yeniden yükle"
+      },
+      "proposal": {
+        "title": "İade teklifi",
+        "kind": "İade türü",
+        "choose": "İade türü seç",
+        "kinds": {
+          "FULL": "Tam iade",
+          "PARTIAL": "Kısmi iade"
+        },
+        "limit": "Teklife esas sipariş tutarı · {{amount}}",
+        "partial": "Teklif tutarı (TL)",
+        "submit": "İade teklifini kaydet",
+        "saved": "Teklif edildi · {{kind}} · {{amount}}",
+        "disputeGuidance": "Anlaşma sağlanamadıysa, Tüketici Hakem Heyetleri ve başvuru yolları hakkında Ticaret Bakanlığının rehberini inceleyebilirsiniz.",
+        "disputeGuidanceLink": "Ticaret Bakanlığı rehberi",
+        "verifiedAcceptance": "Alıcı teklifi kabul etti.",
+        "accept": "Teklifi kabul et",
+        "decline": "Teklifi reddet",
+        "cancelDecision": "Geri dön",
+        "confirm": {
+          "ACCEPTED": "{{kind}} · {{amount}} tutarındaki teklifi kabul ettiğini onayla.",
+          "DECLINED": "{{kind}} · {{amount}} tutarındaki teklifi reddettiğini onayla. Talep açık kalacak."
+        },
+        "submitDecision": {
+          "ACCEPTED": "Kabulü onayla",
+          "DECLINED": "Reddi onayla"
+        },
+        "decisions": {
+          "ACCEPTED": "Alıcı teklifi kabul etti. İade için ödeme doğrulaması bekleniyor.",
+          "DECLINED": "Alıcı teklifi reddetti."
+        },
+        "responseError": "Karar doğrulanamadı. Talebi yenile veya tekrar dene.",
+        "readError": "İade teklifi yüklenemedi.",
+        "saveError": "Teklif doğrulanamadı. Sipariş tutarını kontrol edip tekrar dene."
+      },
+      "inspection": {
+        "heading": "İade edilen ürünün incelemesi",
+        "received": "İade edilen ürünü teslim aldım ve inceledim",
+        "outcome": "İnceleme sonucu",
+        "choose": "Sonuç seç",
+        "submit": "İncelemeyi kaydet",
+        "saved": "Satıcının kaydettiği sonuç · {{outcome}}",
+        "readError": "İnceleme kaydı yüklenemedi.",
+        "saveError": "İnceleme kaydı doğrulanamadı. Tekrar dene veya talebi yenile.",
+        "outcomes": {
+          "NO_VISIBLE_ISSUE": "Gözle görülür sorun yok",
+          "DAMAGED": "Hasar tespit edildi",
+          "INCOMPLETE": "Ürün veya parça eksik"
+        }
+      },
+      "evidence": {
+        "show": "Kanıt fotoğraflarını göster",
+        "hide": "Kanıt fotoğraflarını gizle",
+        "add": "Kanıt fotoğrafları",
+        "upload": "Fotoğrafları yükle",
+        "instructions": "En fazla 3 MB boyutunda 1–3 JPEG, PNG veya WebP fotoğrafı ekleyin. Adresleri, kargo etiketlerini ve kimlik belgelerini kadraj dışında bırakın.",
+        "invalid": "Her biri en fazla 3 MB olan 1–3 geçerli fotoğraf seçin.",
+        "saveError": "Yükleme doğrulanamadı. Tekrar denemeden önce fotoğrafları kontrol edin.",
+        "readError": "Kanıt fotoğrafları yüklenemedi.",
+        "empty": "Bu talepte henüz fotoğraf yok.",
+        "alt": "{{side}} · {{index}}",
+        "sides": {"BUYER":"Alıcının fotoğrafları","VENDOR":"Satıcının fotoğrafları"}
+      },
+      "open": "Sorun bildir",
+      "reason": "Talep nedeni",
+      "chooseReason": "Neden seçin",
+      "explanation": "Bu sipariş için inceleme talebi oluşturun.",
+      "submit": "Talebi aç",
+      "openCase": "Açık talep · {{reason}}",
+      "changed": "Sipariş durumu değişti. Güncel sipariş ayrıntılarını kontrol edin.",
+      "submitError": "Talep doğrulanamadı. Tekrar denemeden önce siparişi kontrol edin.",
+      "readError": "Açık talep yüklenemedi.",
+      "reasons": {"DAMAGE":"Hasarlı veya ayıplı ürün","WITHDRAWAL":"İade veya cayma talebi","NOT_RECEIVED":"Ürün teslim edilmedi"}
+    },
+    "delivery": {
+      "open": "Teslim aldım",
+      "prompt": "Paketi teslim aldıysanız bu siparişin teslimatını onaylayın.",
+      "confirm": "Teslimatı onayla",
+      "recorded": "Teslimat onayınız kaydedildi.",
+      "changed": "Siparişin durumu değişti. Güncel durumu kontrol edin.",
+      "unverified": "Teslimat onayı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin."
+    },
+    "shipment": {
+      "title": "Gönderi",
+      "tracking": "Takip numarası",
+      "shippedAt": "Kargoya verilme tarihi",
+      "dispatch": "Siparişi kargoya ver",
+      "photos": "Paket fotoğrafları",
+      "instructions": "Her biri en fazla 3 MB olan 1–3 JPEG, PNG veya WebP fotoğrafı ekleyin. Paketlenmiş ürünü çekin, adresleri ve kargo etiketlerini kadraj dışında bırakın.",
+      "submit": "Gönderiyi kaydet",
+      "trackingInvalid": "Harf veya rakamla başlayan, 3–64 karakterlik bir takip numarası girin. Harf, rakam, boşluk ve kısa çizgi kullanabilirsiniz.",
+      "photosInvalid": "Her biri en fazla 3 MB olan 1–3 JPEG, PNG veya WebP fotoğrafı seçin.",
+      "stale": "Sipariş değişti. Tekrar denemeden önce güncel sipariş ayrıntılarını kontrol edin.",
+      "saveError": "Gönderi kaydı doğrulanamadı. Tekrar denemeden önce sipariş durumunu kontrol edin.",
+      "loadError": "Gönderi ayrıntıları yüklenemedi.",
+      "photoError": "Gönderi fotoğrafı yüklenemedi.",
+      "showPhotos": "Gönderi fotoğraflarını göster",
+      "hidePhotos": "Gönderi fotoğraflarını gizle",
+      "photoAlt": "Gönderi fotoğrafı {{index}}"
+    },
+    "buyer": {
+      "paymentStatusUnavailable": "Ödeme durumu şu anda yüklenemiyor.",
+      "cart": "Sepetim", "viewCart": "Sepeti gör", "checkouts": "Siparişlerim", "checkout": "Sipariş ve ödeme",
+      "emptyCart": "Sepetiniz boş.", "unavailable": "Satın alma bilgileri şu anda yüklenemiyor.",
+      "cartChanged": "Sepet, fiyatlar veya üretim bilgisi değişti. Devam etmeden önce sepeti yeniden inceleyin.",
+      "madeToOrderConsentV1": "Bu sepette işaretli ürünlerin siparişim üzerine üretileceğini kabul ediyorum.",
+      "cartError": "İşlem doğrulanamadı. Sepeti ve siparişlerinizi kontrol edin.",
+      "itemUnavailable": "Ürün şu anda satın alınamıyor", "unavailableLines": "Devam etmek için satın alınamayan ürünleri sepetten kaldırın.",
+      "remove": "Kaldır", "decrease": "{{product}} adedini azalt", "increase": "{{product}} adedini artır",
+      "total": "Toplam {{amount}}", "checkoutClosed": "Ödeme şu anda kullanılamıyor.", "continue": "Ödemeye devam et",
+      "billingDetails": "Alıcı ve fatura bilgileri", "sandboxNotice": "Test hesabına ait örnek bilgileri girin. Kart bilgileri iyzico sayfasında girilir.",
+      "shippingAddress": "Teslimat adresi", "billingAddress": "Fatura adresi", "sameAddress": "Fatura adresi teslimat adresiyle aynı",
+      "toPayment": "iyzico’ya geç", "resumePayment": "Ödemeye dön", "refreshStatus": "Durumu güncelle", "cancelPreparation": "Ödeme hazırlığını iptal et",
+      "newBuyerPaymentLimit": "Bu ödeme yeni hesaplara uygulanan tutar sınırını aşıyor.",
+      "paymentError": "Ödeme isteği doğrulanamadı. Yeniden denemeden önce durumu kontrol edin.", "billingInvalid": "Alıcı ve adres bilgilerini kontrol edin.",
+      "fields": { "name": "Ad", "surname": "Soyad", "identityNumber": "Kimlik numarası", "gsmNumber": "Telefon (+90…)", "address": "Adres", "city": "Şehir", "country": "Ülke", "zipCode": "Posta kodu (isteğe bağlı)" },
+      "states": { "NOT_STARTED": "Ödeme başlatılmadı.", "INITIALIZING": "Ödeme hazırlanıyor.", "DISPATCHING": "Ödeme bilgileri doğrulanıyor.", "AWAITING_BUYER": "Ödemenizi iyzico’da tamamlayabilirsiniz.", "RECONCILING": "Ödeme sonucu doğrulanıyor.", "HELD": "Ödeme doğrulandı.", "NO_CHARGE": "Tahsilat yapılmadı.", "COMPENSATED": "İade doğrulandı." }
+    },
+    "enrollment": {
+      "title": "Ödeme hesabı kaydı",
+      "unavailable": "Test ortamında ödeme hesabı kaydı şu anda kullanılamıyor.",
+      "sandboxNotice": "Bu kayıt iyzico test ortamı içindir. Test hesabına ait örnek bilgileri girin.",
+      "legalType": "Hukuki statü",
+      "optional": "isteğe bağlı",
+      "submit": "Kaydı gönder",
+      "recheck": "Kaydı yeniden sorgula",
+      "invalid": "Girilen bilgileri kontrol edin.",
+      "saveError": "İşlem tamamlanamadı. Kaydın durumunu kontrol edip tekrar deneyin.",
+      "states": { "NOT_STARTED": "Ödeme hesabı kaydı bekleniyor.", "SUBMITTING": "Kayıt gönderiliyor.", "RECONCILING": "Kayıt doğrulaması bekleniyor.", "ACTIVE": "Test ödeme hesabı etkin." },
+      "types": { "PERSONAL": "Bireysel", "PRIVATE_COMPANY": "Şahıs şirketi", "LIMITED_OR_JOINT_STOCK_COMPANY": "Limited veya anonim şirket" },
+      "fields": { "name": "Mağaza adı", "email": "E-posta", "gsmNumber": "Telefon (+90…)", "iban": "IBAN (boşluksuz)", "contactName": "Ad", "contactSurname": "Soyad", "identityNumber": "Kimlik numarası", "taxNumber": "Vergi numarası", "legalCompanyTitle": "Ticari unvan", "taxOffice": "Vergi dairesi", "address": "Adres" }
+    },
+    "bankChange": {
+      "title": "Ödeme IBAN’ını değiştir",
+      "notice": "Yalnızca iyzico Sandbox için tanımlanmış test IBAN’ını girin.",
+      "iban": "Yeni test IBAN’ı (boşluksuz)",
+      "submit": "IBAN değişikliğini iste",
+      "recheck": "Değişikliği yeniden sorgula",
+      "invalid": "Geçerli bir Türkiye test IBAN’ı girin.",
+      "error": "IBAN değişikliği doğrulanamadı. Durumu kontrol edin.",
+      "states": {
+        "DISPATCHING": "IBAN değişikliği iyzico tarafından doğrulanmayı bekliyor.",
+        "VERIFIED": "Test IBAN’ı iyzico kaydında doğrulandı."
+      }
+    },
+    "paymentReturnTitle": "Ödeme sonucu",
+    "paymentReturnMessage": "Ödeme durumu, sağlayıcının sonucu doğrulandıktan sonra güncellenir.",
+    "commissionRules": "Komisyon kuralları",
+    "precedence": "Önce satıcı ve kategoriye özel kural uygulanır. Ardından satıcı kuralı, kategori kuralı ve varsayılan oran ({{rate}}) gelir.",
+    "newRule": "Yeni kural",
+    "editRule": "Kuralı düzenle",
+    "scope": "Kural kapsamı",
+    "scopePair": "Satıcı ve kategori",
+    "scopeVendor": "Satıcı",
+    "scopeCategory": "Kategori",
+    "findVendor": "Satıcı ara",
+    "chooseVendor": "Satıcı seç",
+    "chooseCategory": "Kategori seç",
+    "ratePercent": "Komisyon oranı (%)",
+    "resetRate": "Özel oranı kaldır",
+    "note": "Değişiklik nedeni",
+    "staleRule": "Bu kural değişti. Kaydetmeden önce güncel oranı kontrol edin.",
+    "reloadRule": "Güncel kuralı göster",
+    "currentRate": "Güncel oran",
+    "ruleError": "Komisyon kuralı kaydedilemedi.",
+    "loadError": "Veriler yüklenemedi.",
+    "noRules": "Özel oran yok.",
+    "previous": "Önceki",
+    "next": "Sonraki",
+    "history": "Değişiklik geçmişi",
+    "inherited": "Üst kural geçerli",
+    "orders": "Siparişler",
+    "orderDetails": "Sipariş ayrıntıları",
+    "status": "Durum",
+    "gross": "Brüt",
+    "commission": "Komisyon",
+    "net": "Net",
+    "noOrders": "Henüz sipariş yok.",
+    "unavailable": "Kayıt yok",
+    "unpaidBreakdown": "Ödeme bekleniyor. Net tutar sipariş üzerinden hesaplandı.",
+    "lineBreakdown": "{{gross}} brüt · {{commission}} komisyon ({{rate}})",
+    "states": {
+      "CREATED": "Ödeme bekleniyor",
+      "PAID_HELD": "Ödeme bekletiliyor",
+      "SHIPPED": "Kargoya verildi",
+      "DELIVERED": "Teslim edildi",
+      "CONFIRMED": "Teslimat onaylandı",
+      "DISPUTED": "İtiraz açık",
+      "REFUNDED": "İade edildi",
+      "REFUND_PENDING": "İade bekleniyor",
+      "CANCELLED": "İptal edildi"
+    }
+  },
   "stepUp": {
     "title": "Sen olduğunu doğrula",
     "totpIntro": "Bu önemli bir işlem. Doğrulama uygulamandaki 6 haneli kodu gir.",
@@ -58,6 +270,9 @@
     "MODE_UNAVAILABLE": "Bu mod bu iş için henüz kullanılamıyor.",
     "PLAN_ADMIN_ONLY": "Ücretli planlar şimdilik Renoda ekibi tarafından tanımlanıyor; ödeme henüz açık değil.",
     "ASSET_IN_REVIEW": "3D model admin incelemesinde; onaylanana kadar ürün taslak kalır.",
+    "PHOTO_MODEL_NOT_LINKED": "Bu modelin sürümü daha sonra yeniden kabul edildi; bu model onaylanamaz. Daha yeni modeli inceleyin.",
+    "PHOTO_MODEL_CONSENT_GONE": "Bu modelin fotoğrafları ya da kullanım izni artık geçerli değil; model yayımlanamaz ve kendiliğinden reddedilir.",
+    "PHOTO_MODEL_REVIEW_UNAVAILABLE": "Bu fotoğraf modeli şu anda onaylanamıyor: kontrolleri şu anda kullanılamıyor. Hiçbir şey değişmedi; biraz sonra yeniden deneyin.",
     "ASSET_NOT_VALIDATED": "3D model henüz doğrulanmadı.",
     "ASSET_NOT_EDITABLE": "Bu sürümün gömme derinliği artık düzenlenemez.",
     "ASSET_REVISION_STALE": "Bu sürüm sen bakarken değişti. Sayfayı yenileyip tekrar dene.",
@@ -245,6 +460,7 @@
     "district": "İlçe"
   },
   "gate": {
+    "checkout": { "title": "Sepetinizi ve siparişlerinizi görmek için giriş yapın." },
     "rooms": {
       "title": "Odalarım için hesap gerekiyor"
     },
@@ -287,7 +503,8 @@
   },
   "plans": {
     "title": "Planını seç",
-    "limitTitle": "Ücretsiz planın sınırına ulaştın",
+    "limitTitle": "Plan limitine ulaştın",
+    "limitUsage": "Kullanım: {{used}} / {{limit}}",
     "chooseTitle": "Sana uygun planı seç",
     "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
     "free": "0 TL",
@@ -707,7 +924,8 @@
       "plans": "Planlar ve limitler",
       "costs": "Maliyet ve altyapı",
       "modularSystems": "Modüler sistemler",
-      "profile": "Profil ayarları"
+      "profile": "Profil ayarları",
+      "professionals": "Profesyoneller"
     },
     "table": {
       "records": "{{count}} kayıt",
@@ -1194,6 +1412,8 @@
         "asset_approve": "3D model onaylandı",
         "asset_reject": "3D model reddedildi",
         "asset_recess_update": "Gömme derinliği güncellendi",
+        "asset_size_recheck": "Satıcı 3D modelin yeni ölçüyle yeniden kontrolünü istedi; yeni bir sürüm oluşturuldu",
+        "asset_size_recheck_failed": "Yeni ölçüyle kontrol başlatılamadı: 3D kuyruğu kullanılamıyordu",
         "model_request_in_progress": "Model talebi başladı",
         "model_request_rejected": "Model talebi reddedildi",
         "model_request_deliver": "Model yüklendi",
@@ -1246,8 +1466,52 @@
         "message_report_restrict": "Görüşme kısıtlandı",
         "plan_update": "Plan limitleri değişti",
         "asset_retry": "3D işi yeniden kuyruğa alındı",
-        "user_features": "Özellikler değiştirildi"
+        "evidence_view": "Çekim fotoğrafları görüntülendi",
+        "asset_retry_failed": "3D işi kuyruğa eklenemedi",
+        "asset_judge_request": "Yapay zekâ notu istendi",
+        "asset_release_hold": "AI kontrolünde tutulan tarama incelemeye alındı",
+        "asset_reject_auto": "Fotoğraf modeli sistem tarafından reddedildi: fotoğrafları artık saklanmıyor ya da yükleyenin veya kabul edenin izni onları artık kapsamıyor",
+        "capture_evidence_expire": "Bir yönetici, silme talebi üzerine çekim fotoğraflarının saklanmasını sonlandırdı",
+        "photo_model_caps_reset": "Fotoğraf modeli sınırları sıfırlandı",
+        "review_remove": "Yorum kaldırıldı",
+        "vendor_bind_owner": "Vendor sahibi e-postaya bağlandı",
+        "model_request_deliver_failed": "Yüklenen model kuyruğa eklenemedi",
+        "product_curtain_type_update": "Perde türü güncellendi",
+        "product_family_member_update": "Ürün ailesi üyesi güncellendi",
+        "proxy_mesh_import": "Proxy mesh içe aktarıldı",
+        "config_platform_owner_create": "Platform vendor'ı oluşturuldu",
+        "config_line_create": "Yapılandırılabilir seri oluşturuldu",
+        "config_line_update": "Yapılandırılabilir seri güncellendi",
+        "config_template_create": "Seriye şablon ürün eklendi",
+        "config_revision_create": "Şablon ürünün revizyonu eklendi",
+        "modular_system_create": "Modüler sistem oluşturuldu",
+        "modular_system_update": "Modüler sistem güncellendi",
+        "modular_system_status": "Modüler sistemin durumu değişti",
+        "modular_revision_create": "Modüler sistem revizyonu eklendi",
+        "modular_mapping_update": "Modüler sistem eşlemesi güncellendi",
+        "match-calibration_export": "Kalibrasyon etiketleri dışa aktarıldı",
+        "match-calibration_propose": "Eşik tablosu önerildi",
+        "match-calibration_approve": "Eşik tablosu onaylandı",
+        "match-calibration_reject": "Eşik tablosu reddedildi",
+        "match-calibration_revoke": "Eşik tablosu geri çekildi",
+        "user_features": "Özellikler değiştirildi",
+        "professional_approve": "Profesyonel doğrulandı",
+        "professional_reject": "Profesyonel başvurusu reddedildi",
+        "professional_revoke": "Profesyonel doğrulaması kaldırıldı",
+        "professional_document_view": "Profesyonel belgesi açıldı",
+        "account_sessions_close": "Üyenin oturumları kapatıldı",
+        "admin_mfa_enroll": "Giriş kodu kuruldu",
+        "admin_mfa_reset": "Giriş kodu sıfırlandı",
+        "admin_mfa_reset_cli": "Giriş kodu sunucudan sıfırlandı",
+        "mail_undeliverable_clear": "Adresin teslim edilemedi işareti kaldırıldı",
+        "product_light_ies_upload": "Işık profili (IES) yüklendi",
+        "product_light_ies_delete": "Işık profili (IES) silindi",
+        "user_plan": "Kullanıcı planı değiştirildi",
+        "vendor_plan": "Satıcı planı değiştirildi",
+        "commerce_commission_set": "Komisyon oranı belirlendi",
+        "commerce_commission_reset": "Komisyon oranı varsayılana döndürüldü"
       },
+      "systemActor": "Sistem",
       "types": {
         "vendor": "vendor",
         "vendor_appeal": "itiraz",
@@ -1468,11 +1732,168 @@
       "tier": {
         "TIER1_TEAM": "Ekip modeli",
         "TIER2_PARAMETRIC": "Parametrik",
-        "TIER3_VENDOR_SCAN": "Vendor taraması"
+        "TIER3_VENDOR_SCAN": "Vendor taraması",
+        "TIER3_PHOTO_MODEL": "Satıcının fotoğraflarından model"
+      },
+      "photoModel": {
+        "title": "Fotoğraflardan model",
+        "disclaimer": "Bu model, satıcının fotoğraflarından, yapay zekânın yazdığı bir tarife göre programımızla kuruldu. Buradaki hiçbir bilgi karar vermez; onay ve ret sizin kararınızdır.",
+        "unreadable": "Bu modelin kaynağı okunamadı. Sayfayı yenileyin; sorun sürerse ekibe bildirin.",
+        "aiNote": "Bu sürümde fotoğraflardan kurulan modeller için yapay zekâ notu yok.",
+        "acceptedVersion": "Satıcının kabul ettiği sürüm: {{n}}",
+        "runStatus": "Çalışmanın durumu: {{status}}",
+        "runStarted": "Çalışma başladı: {{date}}",
+        "roundsUsed_one": "Kullanılan tur: {{count}}",
+        "roundsUsed_other": "Kullanılan tur: {{count}}",
+        "filesDelete": "Görüntüler ve çalışmanın model dosyası {{date}} tarihinden en az {{minutes}} dakika sonra silinir. Model o tarihte hâlâ incelemedeyse kendiliğinden reddedilir; kararınızı bundan önce verin.",
+        "notLinked": "Bu sürüm daha sonra yeniden kabul edildi ve artık daha yeni bir modele bağlı. Bu model ne onaylanabilir ne de yeniden denenebilir; daha yeni modeli inceleyin.",
+        "missing": "Bu model fotoğraflardan kuruldu, ancak kurulduğu çalışmanın kaydı bulunamadı; kaynağı gösterilemiyor.",
+        "filesPurged": "Görüntüler ve çalışmanın model dosyası silindi; varlığın kendi kopyası duruyor.",
+        "filesDateUnknown": "Görüntülerin silineceği tarih bilinmiyor.",
+        "status": {
+          "READY": "Hazır",
+          "ACCEPTED": "Kabul edildi",
+          "EXPIRED": "Süresi doldu",
+          "CANCELLED": "İptal edildi",
+          "FAILED": "Tamamlanamadı"
+        },
+        "rendersTitle": "Kabul edilen sürümün görüntüleri",
+        "rendersPane": "{{n}}. sürüm",
+        "rendersGone": "Görüntüler silindi.",
+        "roleCannot": "Rolünüz bu modelin görüntülerini ve dosyasını açamaz.",
+        "noRenders": "Bu sürümün görüntüsü yok.",
+        "previewOpen": "3B önizlemeyi aç",
+        "previewFailed": "3B model yüklenemedi.",
+        "previewNone": "Bu sürümün 3B dosyası yok.",
+        "view": {
+          "front": "Ön",
+          "front_left": "Sol ön",
+          "front_right": "Sağ ön",
+          "left": "Sol",
+          "top_front": "Üstten",
+          "back_left": "Sol arka"
+        },
+        "checksTitle": "Kontroller (ayrıntılarıyla)",
+        "flagsCount_one": "Bulgu satırı: {{count}} (başarısız veya işaretli).",
+        "flagsCount_other": "Bulgu satırı: {{count}} (başarısız veya işaretli).",
+        "noFlags": "Başarısız veya işaretli satır yok.",
+        "noChecks": "Kontrol satırı yok.",
+        "level": {
+          "FAIL": "Başarısız",
+          "FLAG": "İşaretli",
+          "OK": "Geçti",
+          "NOT_CHECKED": "Kontrol edilmedi"
+        },
+        "layer": "Bölüm: {{layer}}",
+        "layers": {
+          "size": "Ölçü",
+          "structure": "Parçalar ve yapı",
+          "frame": "İnce metal iskelet",
+          "detail": "Ayrıntılar",
+          "materials": "Renk ve yüzey",
+          "file": "Dosya",
+          "photos": "Fotoğraflar",
+          "counts": "Sayılar",
+          "correction": "Düzeltme"
+        },
+        "independent": "Bağımsız kanıt: {{value}}",
+        "independentValue": {
+          "yes": "evet",
+          "no": "hayır",
+          "partly": "kısmen"
+        },
+        "calibrated": "Ölçümle ayarlı",
+        "notCalibrated": "Ölçümle ayarlı değil",
+        "acceptanceTitle": "Satıcının kabulü",
+        "acceptedBy": "Kabul eden kullanıcı: {{user}} · {{date}}",
+        "acceptanceMissing": "Kabul kaydı okunamadı.",
+        "noAcceptedFails": "Kabul edilen sürümde başarısız satır yoktu.",
+        "byConfirmed": "Satıcı onayladı: ürün böyle.",
+        "byAcceptedAsIs": "Satıcı bu hâliyle kabul etti.",
+        "byConfirmedOther": "Satıcı bu satırı onayladı.",
+        "byAnswered": "Satıcı soruyu cevapladı: {{answer}}",
+        "byUnknown": "Nasıl onaylandığı okunamadı.",
+        "noUnchecked": "Kontrol edilmeyen bölüm yoktu.",
+        "comparedLayers": "Satıcının fotoğraflarıyla karşılaştırdığını işaretlediği bölümler: {{ticked}}",
+        "yes": "Evet",
+        "no": "Hayır",
+        "versionsTitle": "Sürümler",
+        "versionN": "{{n}}. sürüm",
+        "fromVersion": "{{n}}. sürümden",
+        "fromGone": "önceki sürümün kaydı yok",
+        "unnamedDrift": "zorunlu bitiş: adı verilmeden değişen parçalar var",
+        "acceptedOn": "kabul: {{date}}",
+        "origin": {
+          "FIRST": "İlk model",
+          "CORRECTION": "Düzeltme",
+          "ANSWER": "Cevaplar",
+          "PHOTOS_ADDED": "Fotoğraf ekleme"
+        },
+        "roundLayer": {
+          "PARTS": "Parçalar ve yapı",
+          "SURFACE": "Renk ve yüzey",
+          "FRAME": "İnce metal iskelet"
+        },
+        "versionStatus": {
+          "READY": "Hazır",
+          "FAILED": "Tamamlanamadı",
+          "PENDING": "Hazırlanıyor"
+        },
+        "roundsTitle": "Turlar",
+        "noRounds": "İlk modelden sonra tur yok.",
+        "untrusted": "Satıcının cümleleri ve modelin soruları olduğu gibi, düz metin olarak gösterilir.",
+        "roundState": {
+          "WORKING": "Hazırlanıyor",
+          "DONE": "Tamamlandı",
+          "FAILED": "Tamamlanamadı"
+        },
+        "made": "{{n}}. sürümü oluşturdu",
+        "onVersion": "{{n}}. sürüm üzerinde",
+        "reason": "neden: {{reason}}",
+        "markPhoto": "İşaret: {{n}}. fotoğrafta",
+        "markRender": "İşaret: {{n}}. sürümün {{view}} görüntüsünde",
+        "count": "{{name}}: {{value}}",
+        "counts": {
+          "LEGS": "Ayak",
+          "DOORS": "Kapak",
+          "DRAWERS": "Çekmece",
+          "SHELVES": "Raf",
+          "CUSHIONS": "Minder",
+          "BARS_AT_MARK": "İşaretli bölgede birleşen çubuk"
+        },
+        "answerLine": "{{question}} Cevap: {{answer}}"
       },
       "triangles": "üçgen",
       "reviewTitle": "İnceleme bekleyen modeller",
       "reviewEmpty": "İnceleme bekleyen model yok",
+      "queues": {
+        "label": "İnceleme listesi",
+        "open": "İncelemede",
+        "held": "AI kontrolünde tutulanlar",
+        "waiting": "Kontrol ediliyor"
+      },
+      "hold": {
+        "state": {
+          "HELD": "AI kontrolünde tutuluyor",
+          "WATCH": "Tutulurdu (izleme modu)",
+          "RELEASED": "AI kontrolünde tutulmuştu",
+          "INACTIVE": "Tutuldu; AI kontrolü açık olmadığı için listede"
+        },
+        "released": {
+          "ADMIN_PULLED_IN": "Bir admin incelemeye aldı.",
+          "ADMIN_DECIDED": "Bir admin karar verdi."
+        },
+        "score": "Puan: {{score}}",
+        "scores": "Puanlar: {{score}} ve {{confirm}} (ikinci kontrol)",
+        "flaws": "Sayılan kusurlar: {{flaws}}",
+        "rule": "Kural: {{rule}}",
+        "pullIn": "İncelemeye al",
+        "pullInHint": "Satıcıya yeniden çekim önerildi. İncelemeye alırsanız bu tarama normal inceleme listesine girer; onaylamak ya da reddetmek de tutmayı bitirir.",
+        "errors": {
+          "REVIEW_HOLD_NOT_FOUND": "Bu tarama artık tutulmuyor.",
+          "ASSET_NOT_IN_REVIEW": "Bu sürüm artık inceleme beklemiyor."
+        }
+      },
       "errors": {
         "ASSET_FORMAT": "Yalnızca .glb yükleyebilirsiniz.",
         "DELIVERY_IN_PROGRESS": "Önceki model hâlâ işleniyor veya incelemede.",
@@ -1509,6 +1930,106 @@
       "detailTitle": "3D Model İncelemesi",
       "detailSubtitle": "Model görüntüleyici, teknik rapor ve gerekçeli karar.",
       "noGlb": "Bu sürüm için GLB yok.",
+      "loadFailed": "Model yüklenemedi. Sayfayı yenileyip tekrar deneyin.",
+      "aiColumn": {
+        "header": "YZ notu",
+        "waiting": "Bekliyor",
+        "failed": "Başarısız",
+        "skipped": "Değerlendirilmedi",
+        "none": "Yok",
+        "noScore": "Puan yok",
+        "unknown": "Bilinmiyor"
+      },
+      "refreshFailed": "Sayfa yenilenemedi; gösterilen bilgiler eski olabilir.",
+      "prechecks": {
+        "title": "Ön kontrol geçmişi",
+        "subtitle": "Satıcıya söylenen ile modelin fotoğraflardan okuduğu, yan yana. En yeni üstte.",
+        "loadError": "Ön kontrol geçmişi yüklenemedi.",
+        "none": "Bu ürün için ön kontrol yapılmadı.",
+        "sizeNow": "Ölçü sonucu, kontrolün yapıldığı günkü değil, şu an beyan edilen ölçüyle karşılaştırılır: {{w}} × {{d}} × {{h}} cm.",
+        "limited_one": "En yeni {{count}} ön kontrol gösteriliyor.",
+        "limited_other": "En yeni {{count}} ön kontrol gösteriliyor.",
+        "source": {
+          "PHOTOS": "Satıcının fotoğrafları",
+          "SCAN_FRAMES": "Taramanın ilk kareleri",
+          "unknown": "Kaynak bilinmiyor"
+        },
+        "unreadable": "Bu ön kontrol kaydı okunamıyor.",
+        "told": "Satıcıya söylenen",
+        "read": "Modelin okuduğu",
+        "scanWarning": "Tarama uyarısı gösterildi",
+        "noAdvice": "Öneri verilmedi.",
+        "missing": "Kontrol edilen fotoğraflarda yok: {{slots}}",
+        "sizeVerdict": "Ölçü sonucu (şu anki beyana göre):",
+        "size": {
+          "OK": "uyuyor",
+          "MISMATCH": "uymuyor",
+          "UNKNOWN": "karşılaştırılamadı"
+        },
+        "modelRoute": "Modelin kendi yol önerisi:",
+        "route": {
+          "SCAN": "tarama",
+          "PHOTO": "fotoğraf",
+          "EITHER": "ikisi de"
+        },
+        "complexityLabel": "Karmaşıklık:",
+        "complexity": {
+          "SIMPLE": "basit",
+          "MEDIUM": "orta",
+          "COMPLEX": "karmaşık"
+        },
+        "reflectiveLabel": "Yansıtan yüzey:",
+        "reflective": {
+          "NONE": "yok",
+          "PARTS": "küçük parçalar",
+          "MAIN_SURFACE": "ana yüzey"
+        },
+        "blockers": "Tarama engelleri:",
+        "conditions": "Çekim koşulları:",
+        "noneSeen": "görülmedi",
+        "photoSlots": "Fotoğrafların görünümleri:",
+        "noSlot": "belirsiz",
+        "frontal": "İlk fotoğraf ön yüze tam karşıdan mı:",
+        "frontalYes": "evet",
+        "frontalNo": "hayır",
+        "frontalUnknown": "belirtilmedi",
+        "ratio": "Ön yüz oranı (genişlik / yükseklik):",
+        "ratioAgainst": "{{read}}; beyan: genişlik / yükseklik {{wh}}, derinlik / yükseklik {{dh}}",
+        "footer": "Model: {{model}} · İstem sürümü: {{promptVersion}}"
+      },
+      "photos": {
+        "title": "Çekim fotoğrafları",
+        "loadError": "Fotoğraf bilgisi yüklenemedi.",
+        "storageOff": "Fotoğraf depolaması kapalı.",
+        "none": "Bu tarama için saklanan fotoğraf yok (onay verilmemiş, onay geri alınmış, süresi dolmuş veya onaydan sonra silinmiş).",
+        "gone": "Bu tarama için saklanan fotoğraf yok.",
+        "taken": "Çekim: {{date}}",
+        "expires": "Saklama sonu: {{date}}",
+        "frames_one": "{{count}} fotoğraf",
+        "frames_other": "{{count}} fotoğraf",
+        "consent": "Onay metni sürümü: {{version}}",
+        "aiUsable": "Yapay zekâ bu seti kullanabilir.",
+        "aiNotUsable": "Yapay zekâ bu seti kullanamaz (onay metni sürümü eski).",
+        "viewed": "Bu seti ilk kez {{date}} tarihinde açtınız.",
+        "notViewed": "Bu seti henüz açmadınız.",
+        "roleCannot": "Rolünüz çekim fotoğraflarını görüntüleyemez.",
+        "recordedBefore": "Fotoğrafları açtığınızda bu sete ilk bakışınız denetim kaydına yazılır.",
+        "recordedAlready": "Bu sete ilk bakışınız {{date}} tarihinde denetim kaydına yazıldı; yeniden açmak yeni kayıt oluşturmaz.",
+        "recordedNow": "Bu bakış denetim kaydına yazıldı.",
+        "show": "Fotoğrafları göster",
+        "hide": "Fotoğrafları gizle",
+        "loadRest": "Kalanları yükle",
+        "frameFailed": "Yüklenemedi",
+        "alt": "Çekimden fotoğraf {{index}} / {{count}}",
+        "errors": {
+          "GONE": "Bu tarama için saklanan fotoğraf yok.",
+          "VIEW_REQUIRED": "Fotoğraflar gösterilmeden önce setin açılması ve ilk bakışın kaydedilmesi gerekir. \"Fotoğrafları göster\"e yeniden basın.",
+          "ROLE": "Rolünüz çekim fotoğraflarını görüntüleyemez.",
+          "RATE": "Çok fazla istek gönderildi. Bir dakika bekleyip yeniden deneyin.",
+          "STORAGE": "Fotoğraf depolaması şu an kullanılamıyor.",
+          "FAILED": "Fotoğraflar açılamadı."
+        }
+      },
       "toolbar": {
         "orbit": "Döndür: sürükle",
         "wireframe": "Tel kafes",
@@ -1537,7 +2058,155 @@
       "rejectVersion": "Reddet",
       "approveDelivers": "Onay, bu modeli bekleyen Tier 1 talebini de teslim eder.",
       "rejectHint": "Reddedilen sürüm için vendor gerekçeyi görür ve yeni sürüm yükleyebilir.",
-      "rejectVersionTitle": "{{name}} · v{{version}} reddet"
+      "rejectVersionTitle": "{{name}} · v{{version}} reddet",
+      "renders": {
+        "title": "Görüntüler",
+        "none": "Bu sürüm için görüntü yok."
+      },
+      "closedSide": {
+        "basis": {
+          "PHONE_NO_SCAN_PASS": "Telefon tamamlanmış bir tarama turu bildirmedi.",
+          "FILE_SIGNALS": "Dosya kapalı; bir taraf karşısındakinden çok daha kaba ve düz, bir köşesi yerden kalkık, karşı taraf ise yere basıyor."
+        },
+        "side": "Görüntülerdeki adı: {{side}}."
+      },
+      "captureFacts": {
+        "known": "Çekim bilgisi · tur tamamlandı: {{completed}} · çekim: {{shots}} · başlanan tur: {{passes}}",
+        "unknown": "Çekim bilgisi · tur tamamlandı: bilinmiyor",
+        "noFlagNote": "Burada bayrak olmaması her tarafın çekildiği anlamına gelmez.",
+        "yes": "evet",
+        "no": "hayır"
+      },
+      "ai": {
+        "title": "Yapay zekâ notu",
+        "refresh": "Yenile",
+        "disclaimer": "Bu not yapay zekânın görüşüdür; hiçbir şeye karar vermez. Onay ve ret sizin kararınızdır.",
+        "none": "Yapay zekâ notu yok.",
+        "rejudge": {
+          "button": "Yeniden değerlendir",
+          "hint": "Yapay zekâdan bu sürüm için yeni bir not ister (sürüm başına günde en çok 3; denetim kaydına yazılır). Hiçbir şeye karar vermez.",
+          "requested": "Yeni değerlendirme istendi.",
+          "errors": {
+            "CAPTURE_JUDGE_OFF": "Yapay zekâ değerlendirmesi şu an kullanılamıyor (kapalı veya kurulmamış).",
+            "JUDGE_NOT_ELIGIBLE": "Bu sürüm şu an değerlendirilemez.",
+            "JUDGEMENT_PENDING": "Bu sürüm için bir değerlendirme zaten bekliyor.",
+            "JUDGE_LIMIT": "Bu sürüm için bugünkü yeniden değerlendirme sınırına ulaşıldı. Yarın yeniden deneyin.",
+            "OTHER": "İstek gönderilemedi."
+          }
+        },
+        "info": {
+          "reasonCode": "Neden kodu:",
+          "gate": "Değerlendirme durumu:",
+          "lastFailure": "Son deneme şu hatayla başarısız oldu:",
+          "lastSkip": "Son değerlendirme yapılmadı: {{reason}}.",
+          "nextAttempt": "Sonraki deneme: {{date}}",
+          "judgedInstead": "Değerlendirilen onarılmış sürümü aç",
+          "frame": {
+            "none": "Yapay zekâ notu yok: {{reason}}.",
+            "expected": "Henüz yapay zekâ notu yok; bir not bekleniyor: {{reason}}.",
+            "rowNone": "Bir değerlendirme bekliyor, ancak bu koşullarda yapılmayacak: {{reason}}.",
+            "rowWaits": "Beklediği: {{reason}}.",
+            "rowExpected": "Yeni bir değerlendirme bekleniyor: {{reason}}.",
+            "rowNoNew": "Yeni bir değerlendirme beklenmiyor: {{reason}}."
+          },
+          "frameUnknown": {
+            "none": "Yapay zekâ notu yok.",
+            "expected": "Henüz yapay zekâ notu yok; bir not bekleniyor.",
+            "rowNone": "Bir değerlendirme bekliyor, ancak bu koşullarda yapılmayacak.",
+            "rowExpected": "Yeni bir değerlendirme bekleniyor.",
+            "rowNoNew": "Yeni bir değerlendirme beklenmiyor."
+          },
+          "EXPECTED": {
+            "ENROLMENT": "bu sürüm bir sonraki turda sıraya alınır",
+            "DAILY_CAP": "bugünün değerlendirme sınırına ulaşıldı",
+            "VENDOR_BUDGET": "satıcının aylık tavanına ulaşıldı",
+            "REPAIR_CHILD": "onarılmış sürüm hâlâ işleniyor; incelemeye geldiğinde o değerlendirilir, onarım başarısız olursa bu sürüm",
+            "QUEUED": "sırada bekliyor",
+            "RETRY": "başarısız bir çağrıdan sonra ikinci denemesini bekliyor",
+            "HELD": "geçebilecek bir koşul yüzünden bekletiliyor (satıcı şu an onaylı değil, ürün şu an silinmiş veya sürüm yeniden işleniyor)",
+            "BUDGET": "bütçe bekliyor",
+            "OFF": "yapay zekâ değerlendirmesi kapalı veya kurulmamış olduğu için bekliyor"
+          },
+          "NONE": {
+            "OFF": "yapay zekâ değerlendirmesi kapalı veya kurulmamış",
+            "BUDGET": "değerlendirme bütçesi sıfır olarak ayarlı",
+            "NOT_A_SCAN": "yalnızca satıcı taramaları değerlendirilir",
+            "PROCESSING": "bu sürüm hâlâ işleniyor; incelemeye geldiğinde yeniden bakılır",
+            "DECIDED": "bu sürüm veya onarılmış sürümü karara bağlanmış",
+            "NO_RENDERS": "bu sürümün değerlendirmede kullanılacak görüntüleri yok",
+            "NO_EVIDENCE": "bu tarama için saklanan çekim fotoğrafı yok (yüklenmemiş, onay verilmemiş, onay geri alınmış veya süresi dolmuş)",
+            "SUPERSEDED": "onun yerine onarılmış sürüm değerlendirilir",
+            "NOT_REVIEWABLE": "bu sürüm otomatik kontrollerde reddedilmiş veya işlenememiş, ya da satıcı veya ürün etkin değil",
+            "FAILED": "son değerlendirme başarısız oldu",
+            "SKIPPED": "son değerlendirme yapılmadı"
+          }
+        },
+        "pending": "Değerlendiriliyor. İstek: {{date}}",
+        "waitingBudget": "Bekliyor: bütçe.",
+        "waitingBudgetNext": "Bekliyor: bütçe. Sonraki deneme: {{date}}",
+        "waitingOff": "Bekliyor: yapay zekâ değerlendirmesi kapalı veya kurulmamış.",
+        "skipped": "Değerlendirilmedi: {{reason}}",
+        "skip": {
+          "ASSET_DECIDED": "sürüm karara bağlanmış",
+          "NOT_REVIEWABLE": "sürüm incelenebilir durumda değil",
+          "EVIDENCE_GONE": "çekim fotoğrafları artık saklanmıyor",
+          "SUPERSEDED": "onun yerine onarılmış sürüm değerlendirilir"
+        },
+        "failed": "Değerlendirme başarısız oldu.",
+        "failureCode": "Hata kodu:",
+        "attempts_one": "{{count}} deneme",
+        "attempts_other": "{{count}} deneme",
+        "unknownStatus": "Bilinmeyen değerlendirme durumu:",
+        "unreadable": "Değerlendirme tamamlanmış görünüyor ama sonucu okunamadı.",
+        "older": {
+          "PENDING": "{{date}} tarihli sonuç; daha yeni bir değerlendirme bekliyor.",
+          "FAILED": "{{date}} tarihli sonuç; daha yeni bir değerlendirme başarısız oldu.",
+          "SKIPPED": "{{date}} tarihli sonuç; daha yeni bir değerlendirme atlandı.",
+          "OTHER": "{{date}} tarihli sonuç; en yeni değerlendirmenin durumu bilinmiyor."
+        },
+        "score": "Puan",
+        "outOf": "{{value}} / 100",
+        "noScore": "Puan yok",
+        "part": {
+          "layout": "Biçim",
+          "detail": "Detay",
+          "materials": "Malzeme"
+        },
+        "scoreHint": "Tek bir değerlendirme birkaç puan sapabilir.",
+        "vendorSees": "Satıcının gördüğü (bu puandan): {{band}}",
+        "vendorSeesAdviceOnly": "Satıcının gördüğü: yalnızca öneriler",
+        "flaws": "Kusurlar",
+        "noFlaws": "Kusur bildirilmedi.",
+        "flawView": "görünüm: {{view}}",
+        "flaw": {
+          "HOLE": "Delik",
+          "MELTED_SURFACE": "Erimiş yüzey",
+          "LEFTOVER_PIECE": "Artık parça",
+          "SURROUNDINGS_FUSED": "Çevre modele karışmış",
+          "BLURRY_TEXTURE": "Bulanık doku",
+          "BAKED_HIGHLIGHT": "Dokuya işlenmiş parlama",
+          "BAKED_SHADOW": "Dokuya işlenmiş gölge",
+          "COLOUR_CAST": "Renk sapması",
+          "DARK_SIDE": "Karanlık taraf",
+          "MISSING_PART": "Eksik parça",
+          "WRONG_PROPORTION": "Yanlış oran",
+          "OPEN_BACK_VISIBLE": "Açık arka görünüyor"
+        },
+        "severity": {
+          "minor": "küçük",
+          "major": "büyük"
+        },
+        "advice": "Satıcının okuduğu öneriler",
+        "noAdvice": "Öneri yok.",
+        "note": "Not",
+        "noNote": "Not yok.",
+        "footer": "Model: {{model}} · İstem sürümü: {{promptVersion}} · Başlatan: {{trigger}} · Değerlendirme: {{date}}",
+        "trigger": {
+          "AUTO": "otomatik",
+          "ADMIN": "admin",
+          "CONFIRM": "ikinci kontrol"
+        }
+      }
     },
     "proxy": {
       "captureKeys": "Tarama türleri",
@@ -1634,7 +2303,7 @@
       "PLAN_EMPTY": "Değişiklik yok.",
       "PLAN_EXPECTED": "Değişen her limitin mevcut değeri gönderilmeli.",
       "ASSET_NOT_FAILED": "Bu iş artık hatalı değil.",
-      "ASSET_NOT_RETRYABLE": "Bu işin kaynak dosyası yok; yeni yükleme gerekiyor.",
+      "ASSET_NOT_RETRYABLE": "Bu iş burada yeniden denenemez: kaynak dosyası yok, iş onarılmış bir sürüme ait ya da fotoğraf modelinin sürümünü satıcının yeniden kabul etmesi gerekiyor.",
       "MODULAR_SLUG_TAKEN": "Bu URL anahtarı başka bir sistemde kullanılıyor.",
       "MODULAR_CATEGORY_INVALID": "Kategori, seçilen türün kökü (kanepe için Modüler kanepe, raf sistemi için Depolama) veya onun alt kategorisi olmalı.",
       "MODULAR_VENDOR_INVALID": "Bu vendor bulunamadı.",
@@ -1659,7 +2328,11 @@
       "CONFIG_NOT_APPROVED": "Yalnızca onaylı tablo geri çekilebilir.",
       "UNKNOWN_EMBEDDER": "Etiketlenen çalışmalar gömme modelini belirtmiyor; yeniden etiketle.",
       "NO_SOURCE_ACCOUNTS": "İzin listesinde etkin kaynak hesap yok.",
-      "CONFIG_INVALID": "Tablo matcher için geçerli değil; yeniden öner."
+      "CONFIG_INVALID": "Tablo matcher için geçerli değil; yeniden öner.",
+      "PROFESSIONAL_CHANGED": "Başvuran bilgileri sen incelerken değiştirdi. Güncel hâlini kontrol edip yeniden karar ver.",
+      "PROFESSIONAL_TRANSITION": "Bu başvuru için başka bir karar verilmiş; güncel durum gösteriliyor.",
+      "PROFESSIONAL_NOT_FOUND": "Başvuru geri çekilmiş ya da silinmiş; kuyruk yenilendi.",
+      "PROFESSIONAL_EMAIL_UNVERIFIED": "Başvuranın e-postası doğrulanmadığı için onaylanamaz."
     },
     "categories": {
       "title": "Kategoriler & Taksonomi",
@@ -3134,6 +3807,48 @@
         "none": "Veri yok"
       },
       "nextPage": "Sonraki görevler"
+    },
+    "professionals": {
+      "title": "Profesyonel başvuruları",
+      "subtitle": "Doğrulanmış profesyonel rozeti yalnızca buradaki onayla verilir; Pro plan rozet vermez.",
+      "columns": {
+        "user": "Başvuran",
+        "title": "Unvan",
+        "submitted": "Başvuru",
+        "decided": "Karar",
+        "documents": "Belge"
+      },
+      "status": {
+        "PENDING": "İncelenecek",
+        "APPROVED": "Doğrulandı",
+        "REJECTED": "Reddedildi",
+        "REVOKED": "Kaldırıldı"
+      },
+      "search": "Ad, e-posta veya ofis ara",
+      "filterLabel": "Durum",
+      "listTitle": "Başvurular",
+      "empty": "Bu durumda başvuru yok.",
+      "submittedAt": "Başvuru: {{date}}",
+      "openWebsite": "Web sitesini aç",
+      "documents": "Belgeler",
+      "noDocuments": "Belge eklenmemiş.",
+      "documentsDeleted": "Belgeler karar verilince silindi.",
+      "documentsAudited": "Her belge açılışı işlem geçmişine yazılır. Belgeler karar verilince silinir.",
+      "approve": "Doğrula",
+      "reject": "Reddet",
+      "revoke": "Doğrulamayı kaldır",
+      "rulesTitle": "Neye bakılır",
+      "rulesBody": "Unvan, oda kaydı veya diploma ve portfolyo birbirini tutuyor mu? Rozet unvan göstermez. Kabul edilen belgeler ve saklama süresi ekip kararını bekliyor.",
+      "approveTitle": "{{name}} doğrulansın mı?",
+      "approveBody": "Rozet hemen görünür; belgeler silinir. Not yalnızca işlem geçmişinde kalır.",
+      "rejectTitle": "{{name}} reddedilsin mi?",
+      "rejectBody": "Gerekçe başvurana gösterilir ve e-postayla gönderilir. Belgeler ve oda sicil no silinir.",
+      "revokeTitle": "{{name}} için doğrulama kaldırılsın mı?",
+      "revokeBody": "Rozet hemen kalkar. Gerekçe kullanıcıya gösterilir.",
+      "internalNote": "İç not",
+      "reasonToUser": "Kullanıcıya gösterilecek gerekçe",
+      "emailUnverified": "E-posta doğrulanmadı",
+      "emailUnverifiedHint": "Başvuranın e-postası doğrulanmadı; doğrulanana kadar onaylanamaz. Reddedebilirsin."
     }
   },
   "common": {
@@ -3280,6 +3995,9 @@
     },
     "variants": "Seçenekler",
     "standard": "Standart",
+    "addToCart": "Sepete ekle",
+    "addedToCart": "Sepete eklendi.",
+    "addToCartError": "Ürün sepete eklenemedi. Tekrar deneyin.",
     "variantsNote": "Ölçüler tüm seçeneklerde aynıdır.",
     "description": "Açıklama",
     "materials": "Malzeme",
@@ -3768,6 +4486,40 @@
     "lowLightAnnounce": "Aydınlatma yetersiz",
     "defaultSpotsHeldOff": "Varsayılan spotlar kapalı; önce onları açın.",
     "renderOnlyNote": "Render ve ışık pişirmede kullanılır",
+    "analyticProfile": "Mevcut ışın açısı",
+    "lightingView": "Işığı incele",
+    "lightAutomatic": "Otomatik",
+    "lightPlacement": "Yerleşim",
+    "lightLive": "Canlı",
+    "lightLiveHint": "Doğrudan ışık ve gölgeler yaklaşık gösterilir. Kesin profil dağılımını bake veya render ile kontrol edin.",
+    "lightPlacementHint": "Ürün yerleştirmek için sabit ortam ışığı kullanılır.",
+    "lightBakedHint": "Güncel ışık haritası bağlı. Canlı armatürler kapalı.",
+    "lightWaitingHint": "Önceki ışık haritası ayrılıyor.",
+    "lightViewTime": "Önizleme zamanı",
+    "lightFollowScene": "Tasarım",
+    "lightLocalOnly": "Bu görünüm, zaman ve tekli inceleme seçimleri yalnızca önizlemeyi etkiler.",
+    "lightSolo": "Tek başına göster",
+    "lightEndSolo": "Tümüne dön",
+    "lightEstimatedFlux": "Tahmini {{lm}} lm · {{k}} K",
+    "lightProductFlux": "{{lm}} lm · {{k}} K",
+    "lightSummary": "Oda ortalaması · yaklaşık {{lux}} lx",
+    "lightBreakdown": "Armatürler {{lamp}} lx · gün ışığı {{day}} lx",
+    "lightEstimateScope": "Seçili görünüm için alan ve ışık akısından tahmin edilir. Yerel gölgeler ve gizli LED’ler hariçtir.",
+    "lightBulbHint": "Önce modeldeki ampul ve cam konumları kullanılır. Bulunamazsa beş noktalı tahmin uygulanır.",
+    "lightPlane": "Çalışma düzleminde ışık",
+    "lightPlaneMethod": "Doğrudan yapay ışık tahmini. Gün ışığı, mobilya gölgeleri, yansımalar ve gömme mobilya LED’leri hariçtir.",
+    "lightHeight": "Zeminden yükseklik",
+    "lightMapHint": "Bir noktaya dokunun veya ok tuşlarını kullanın.",
+    "lightMapCell": "Soldan {{x}} cm · üstten {{z}} cm · {{lux}} lx",
+    "lightPlaneStats": "En az {{min}} · Ort. {{mean}} · En çok {{max}} lx",
+    "lightUniformity": "Düzgünlük (en az / ortalama) {{ratio}}",
+    "lightMapLoading": "IES profilleri yükleniyor. Geçici hesap gösteriliyor.",
+    "lightMapFallback": "{{count}} armatürün profili alınamadı. Yaklaşık dağılım kullanıldı.",
+    "lightProfileCount": "IES profili kullanılan armatür sayısı {{count}} / {{total}}",
+    "lightRingCount": "{{count}} avizenin ampul konumları model geometrisinden veya ölçülerinden tahmin edildi.",
+    "lightMapNone": "Bu görünümde açık armatür yok.",
+    "lightMapNoArea": "Bu oda için örnekleme alanı bulunamadı.",
+    "lightSavedSun": "Buradaki değişiklikler tasarıma kaydedilir.",
     "lightProfileCaption": "Işık profili",
     "manufacturerProfile": "Üretici profili (IES)",
     "lightState": {
@@ -3779,13 +4531,13 @@
     "brightness": "Parlaklık",
     "brightnessFor": "{{name}} parlaklığı",
     "colorTemperature": "Renk sıcaklığı",
-    "presetColor": "Sahneye göre",
+    "presetColor": "Ürün veya profil",
     "warm": "Sıcak 2700 K",
     "neutral": "Nötr 4000 K",
     "cool": "Soğuk 5500 K",
     "cct3000": "3000 K",
     "cct6500": "Soğuk 6500 K",
-    "lightingNote": "Işık dış ışıkla değişir; lambalar burada yalnızca parlar, gerçek ışıkları render ve ışık pişirmede hesaplanır. Fotometrik simülasyon değildir.",
+    "lightingNote": "Işık profilini, rengi ve parlaklığı önizleyin. Cam, gölge ve yansımaların son halini kontrol etmek için ışığı yeniden pişirin.",
     "bake": {
       "title": "Işık pişirme",
       "description": "Gündüz ve gece için gerçekçi ışık haritası oluşturur. Bir kez pişirildiğinde gezinti ve telefonda anında görünür.",
@@ -3796,7 +4548,18 @@
       "cancelled": "Işık pişirme iptal edildi.",
       "phoneNote": "Işık pişirme bilgisayarda yapılır — bilgisayarda pişirdiğiniz ışıklar telefonda otomatik görünür.",
       "noWebGpuNote": "Işık pişirme için WebGPU destekleyen bir masaüstü tarayıcı gerekir.",
+      "gpuError": "Grafik işlemcisi ışık hesabını tamamlayamadı. Eksik ışık haritası kaydedilmedi.",
+      "modelLoading": "Bir model hâlâ yükleniyor. Tüm ürünler göründüğünde yeniden pişirin.",
+      "previewActive": "Işığı pişirmeden önce tasarım önerisini kabul edin veya kapatın.",
+      "fixtureUnavailable": "Bir aydınlatma ürününün 3B modeli yüklenemedi. Modeli yeniden yükleyip ışığı tekrar pişirin.",
+      "sceneChanged": "Hesaplama sırasında oda veya ışıklar değişti. Güncel sahnede yeniden pişirin.",
+      "iesFallback": "{{count}} armatürün IES profili okunamadı. Bu armatürlerde yaklaşık ışık dağılımı kullanıldı.",
       "sceneNotReady": "3B sahne henüz hazır değil. Lütfen birkaç saniye sonra tekrar deneyin.",
+      "webpUnsupported": "Bu tarayıcı ışık haritasını kaydedemiyor. Tarayıcınızı güncelleyip sayfayı yenileyin ve tekrar deneyin.",
+      "uploadNotWebp": "Işık haritası WebP biçiminde değil, sunucu kabul etmedi. Sayfayı yenileyip tekrar pişirin.",
+      "uploadUnreadable": "Işık haritası dosyası okunamadı. Lütfen tekrar pişirin.",
+      "uploadDimensions": "Işık haritası bu pişirme için çok büyük ({{width}}×{{height}} px, en fazla {{max}} px). Lütfen tekrar pişirin.",
+      "uploadTooLarge": "Işık haritası dosyası boş ya da 4 MB sınırını aşıyor. Daha düşük bir çözünürlükle tekrar deneyin.",
       "nightDarkNotice": "Gece ışığı karanlık pişirildi — oda içinde açık lamba yoktu.",
       "lastBaked": "Son ışık pişirme hazır ({{resolution}} px).",
       "staleLabel": "Işık güncel değil",
@@ -7323,6 +8086,7 @@
     }
   },
   "messages": {
+    "checkoutSafety": "Satın almaya açık ürünler için Renoda’nın ödeme ekranını kullanın. Kart bilgilerinizi, şifrenizi veya doğrulama kodlarınızı mesajla paylaşmayın.",
     "vendorsSkipped": "{{names}} şu anda mesaj almıyor, bu yüzden atlandı.",
     "emptyUser": "Henüz bir satıcıya soru sormadın. Ürün sayfasından ya da tasarımının maliyet özetinden başlayabilirsin.",
     "emptyVendor": "Henüz soru gelmedi.",
@@ -7384,6 +8148,25 @@
     "missingToken": "Bu sıfırlama bağlantısı eksik ya da hatalı. Yeni bir bağlantı iste.",
     "expired": "Bu bağlantının süresi dolmuş veya bağlantı zaten kullanılmış.",
     "success": "Şifren sıfırlandı ve tüm cihazlardaki oturumların kapatıldı. Yeni şifrenle giriş yap."
+  },
+  "consentHistory": {
+    "title": "Onay geçmişi",
+    "active": "Aktif",
+    "granted": "Onay tarihi: {{date}}",
+    "withdrawn": "Geri çekildi ({{date}})",
+    "types": {
+      "PRIVACY": "Gizlilik",
+      "CAPTURE": "Oda tarama",
+      "CAMERA": "Kamera",
+      "MARKETING": "Pazarlama",
+      "OBJECT_CAPTURE": "Nesne tarama",
+      "DETECTOR": "Nesne tanıma",
+      "OBJECT_PHOTOS": "Nesne fotoğrafları",
+      "OBJECT_PHOTOS_GEN": "Fotoğraflardan 3B üretim",
+      "TRAINING": "Model eğitimi"
+    },
+    "withdraw": "Geri çek",
+    "confirm": "Oda tarama onayını geri çekmek istiyor musun? Kayıtlı odaların korunur. Taranan nesnelerin fotoğrafları ve bunlardan oluşturulan 3B modeller silinir. Yeni tarama öncesinde tekrar onay vermen gerekir."
   },
   "settings": {
     "title": "Ayarlar",
@@ -7674,6 +8457,29 @@
     }
   },
   "vendorModel": {
+    "recheck": {
+      "size": "İlandaki ölçü artık {{size}} m. Taramayı yeniden çekmeden bu ölçüyle kontrol ettirebilirsiniz.",
+      "button": "Yeni ölçüyle kontrol et",
+      "errors": {
+        "ASSET_RECHECK_BUSY": "Bu ürünün daha yeni bir sürümü işleniyor veya incelemede. O sürüm bittikten sonra yeniden deneyin.",
+        "ASSET_RECHECK_FILE_GONE": "Bu sürümün dosyası artık yok. Modeli yeniden yükleyin.",
+        "ASSET_RECHECK_NOT_ALLOWED": "Bu sürüm listelenen ölçüye göre yeniden kontrol edilemez.",
+        "QUEUE_UNAVAILABLE": "Kontrol şu anda başlatılamadı. Biraz sonra yeniden deneyin."
+      }
+    },
+    "scanWithPhone": "Telefonla 3B tara",
+    "hold": {
+      "title": "Bu tarama ekibimize gönderilmedi",
+      "body": "Model ürününüze yeterince benzemedi. Aşağıdaki önerilere göre yeniden çekerseniz daha iyi bir model çıkar.",
+      "reshoot": "Yeniden çekin",
+      "earlier": "Önceki çekim (ekibimize gönderilmedi)"
+    },
+    "refine": {
+      "running": "Modeliniz tarama fotoğraflarıyla karşılaştırılıp düzeltiliyor. Bu 20 dakikaya kadar sürebilir.",
+      "done": "Taramanız fotoğraflarla karşılaştırıldı; düzeltilebilen hatalar düzeltildi. Hiçbir fotoğrafta görünmeyen yerler değiştirilmedi.",
+      "nothing": "Taramada düzeltilebilecek bir hata bulunmadı. Gördüğünüz, yüklediğiniz taramanın kendisidir.",
+      "raw": "Bu tarama otomatik olarak düzeltilemedi. Gördüğünüz, yüklediğiniz taramanın kendisidir."
+    },
     "title": "3D Model Yaşam Döngüsü",
     "subtitle": "Yüklemeden yayın onayına kadar modelin tüm durumlarını izleyin.",
     "upload": "Yeni versiyon yükle",
@@ -7693,6 +8499,16 @@
     "processing": "Model işleniyor…",
     "noPreview": "Bu sürüm için önizleme yok.",
     "history": "Versiyon geçmişi",
+    "ai": {
+      "title": "Çekim önerileri",
+      "preparing": "Bu tarama için öneriler hazırlanıyor.",
+      "notReady": "Öneriler henüz hazır değil.",
+      "decides": "Bunlar öneridir. Modelinizi ekibimiz inceler ve kararı ekibimiz verir.",
+      "none": "Bu tarama için öneri yok."
+    },
+    "renders": {
+      "title": "Onarım öncesi ve sonrası"
+    },
     "validation": {
       "title": "Otomatik doğrulama",
       "size": "Dosya boyutu",
@@ -7706,6 +8522,7 @@
     "version": {
       "current": "Kullanımda",
       "archive": "Arşiv",
+      "raw": "Ham tarama",
       "PENDING": "Sırada",
       "CONVERTING": "Dönüştürülüyor",
       "VALIDATING": "Doğrulanıyor",
@@ -7845,6 +8662,11 @@
     "designRequest": "Tasarım eki #{{number}}",
     "designSubject": "“{{name}}” tasarımı",
     "storeSubject": "Mağaza sorusu",
+    "quoteRequest": "Teklif talebi #{{number}}",
+    "professional": "Profesyonel talep",
+    "meter": "Bu ay {{count}} talep",
+    "meterPro": "{{count}} profesyonel",
+    "meterHint": "Geçen ay {{last}} · toplam {{total}}",
     "close": "Kapat",
     "reopen": "Yeniden aç",
     "closedNote": "Bu konuşma kapalı; yanıt yazmak için yeniden açın.",
@@ -7916,7 +8738,8 @@
     "source": {
       "DESIGN": "Tasarım eki",
       "PRODUCT": "Ürün sayfası",
-      "STORE": "Mağaza sayfası"
+      "STORE": "Mağaza sayfası",
+      "QUOTE": "Teklif talebi"
     },
     "badge": {
       "NEW": "Yeni",
@@ -8702,6 +9525,45 @@
     "error": "3D önizleme yüklenemedi.",
     "dimensions": "Genişlik × derinlik × yükseklik, santimetre"
   },
+  "area": {
+    "INDOOR": "İç mekân",
+    "OUTDOOR": "Açık alan",
+    "CIRCULATION": "Merdiven ve sirkülasyon",
+    "GARDEN": "Bahçe",
+    "stairHall": "Merdiven holü",
+    "other": "Diğer",
+    "room": "Oda",
+    "invalid": "geçersiz oda, alan yok",
+    "unplaced": "yerleştirilmemiş, toplama girmez",
+    "nested": "üst üste biniyor, toplama dahil değil",
+    "overlapArea": "üst üste biniyor: {{n}} m² toplamda bir kez sayıldı",
+    "overlap": "üst üste biniyor",
+    "stairs": "boşluk: merdiven {{n}} m² (alt katta sayıldı)",
+    "gallery": "boşluk: çift yükseklik {{n}} m² (alt katta sayıldı)",
+    "tall": "çift yükseklik",
+    "minimumArea": "PAİY 29 {{type}} asgarisi {{n}} m² altında",
+    "minimumSide": "PAİY 29 {{type}} kısa kenar asgarisi {{n}} m altında",
+    "total": "Toplam (yerleştirilmiş {{placed}}/{{rooms}} oda)",
+    "outside": "Açık alan toplama dahil değildir.",
+    "garden": "Bahçe toplama dahil değildir.",
+    "net": "Her alan taramadan net alandır; brüt alan verilmez.",
+    "deduct": "Üst üste binen alanlar toplamda bir kez sayılmıştır ({{n}} m² düşüldü).",
+    "notice": "Tarama ile üretilmiş rölöve taslağı. Ölçülmüş rölöve, mimari proje veya ruhsat belgesi değildir; imzasız ve onaysızdır. Resmi işlemlerde (iskan, ruhsat/tadilat, tapu, kat mülkiyeti, sigorta, satış) kullanılamaz. Ölçüler ve alanlar doğrulanmalıdır. Alanlar tapu/iskan alanı değildir.",
+    "tolerance": "Tolerans doğrulanmadı.",
+    "netLabel": "taramadan net alan",
+    "unknown": "bilinmiyor",
+    "columns": [
+      "No",
+      "Oda",
+      "Tür",
+      "Kat",
+      "Net m²",
+      "Net h (m)",
+      "Kısa kenar (m)",
+      "1,80 m altı m²",
+      "Not"
+    ]
+  },
   "roomType": {
     "LIVING": "Oturma odası",
     "DINING": "Yemek odası",
@@ -9060,7 +9922,28 @@
       "dxf": "DXF indir",
       "areaTable": "Alan tablosu",
       "csv": "CSV indir",
-      "subtotal": "ara toplam"
+      "subtotal": "ara toplam",
+      "format": "Biçim",
+      "formatDxf": "DXF (CAD çizimi, her kat ayrı dosya)",
+      "formatPdf": "PDF pafta (ölçekli, her kat bir sayfa)",
+      "sheetKind": "Pafta",
+      "sheetFurniture": "Mobilya planı",
+      "sheetSurvey": "Rölöve planı",
+      "paper": "Kâğıt",
+      "scale": "Ölçek",
+      "project": "Proje",
+      "client": "Müşteri",
+      "drawnBy": "Çizen",
+      "revision": "Revizyon",
+      "titleHint": "Antete yazılır, kaydedilmez.",
+      "printHint": "Ölçek yalnızca %100 / gerçek boyut baskıda doğrudur; yazdırırken \"sayfaya sığdır\"ı kapatın.",
+      "pdf": "PDF indir",
+      "doesNotFit": "{{level}} bu kâğıda bu ölçekte sığmıyor ({{needW}} × {{needH}} mm gerekli, {{haveW}} × {{haveH}} mm var).",
+      "doesNotFitBlocks": "{{level}}: plan sığıyor ama lejant ve notlar bu kâğıda sığmıyor.",
+      "fitTryBoth": "1/100 ya da A3 seçin.",
+      "fitTryA3": "A3 seçin.",
+      "fitTry100": "1/100 seçin.",
+      "fitTryDxf": "En büyük seçenekte de sığmıyor; DXF kullanın."
     },
     "areaNet": "{{area}} m² · taramadan net alan",
     "renameHome": "Evi yeniden adlandır",
@@ -9958,6 +10841,693 @@
       "currentLink": "Güncel aydınlatma metnini aç"
     }
   },
+  "vendorPhotoModel": {
+    "link": "Fotoğraflardan model",
+    "title": "Fotoğraflardan model",
+    "subtitle": "Ürününüzün fotoğraflarını yükleyin; modeli bu fotoğraflardan hazırlayalım.",
+    "closed": "Bu özellik mağazanız için henüz açık değil.",
+    "refreshFailed": "Durum şu anda güncellenemiyor. Sayfa açık kaldıkça yeniden denenir.",
+    "slots": {
+      "title": "Fotoğraflar",
+      "intro": "En az {{min}}, en çok {{max}} fotoğraf yükleyin. Ön, bir çapraz ve yan görünüm gereklidir.",
+      "required": "Gerekli",
+      "oneOf": "İki çaprazdan biri gerekli",
+      "optional": "İsteğe bağlı",
+      "missing": "Eksik",
+      "stored": "Yüklü fotoğraf: {{count}}",
+      "choose": "Fotoğraf seç",
+      "chooseFor": "{{slot}} görünümü için fotoğraf seç",
+      "remove": "Kaldır",
+      "removeNamed": "{{slot}} görünümündeki {{n}}. fotoğrafı kaldır",
+      "previewAlt": "{{slot}} görünümü, seçilen {{n}}. fotoğraf",
+      "total": "Toplam fotoğraf: {{count}} / {{max}}",
+      "expires": "Fotoğraflar en geç {{date}} tarihinde silinir.",
+      "upload": "Fotoğrafları yükle",
+      "append": "Seçilenleri ekle",
+      "replaceStart": "Fotoğrafları değiştir",
+      "replaceMode": "Yeni fotoğrafları seçin. Yüklediğinizde şimdiki fotoğrafların yerini alırlar.",
+      "replaceModeRun": "Yüklediğinizde süren model çalışması da sona erer.",
+      "replaceUpload": "Yeni fotoğrafları yükle",
+      "replaceCancel": "Vazgeç",
+      "replaceWarnRun": "Fotoğrafları değiştirirseniz bu fotoğraflardan hazırlanan model çalışması sona erer; görüntüleri ve model dosyası silinir. Devam etmek istiyor musunuz?",
+      "replaceWarn": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musunuz?",
+      "replaceConfirm": "Evet, değiştir",
+      "keep": "Vazgeç",
+      "preparing": "Fotoğraflar hazırlanıyor: {{done}} / {{total}}",
+      "uploading": "Fotoğraflar yükleniyor: %{{percent}}",
+      "uploadingUnknown": "Fotoğraflar yükleniyor.",
+      "uploaded": "Fotoğraflar yüklendi.",
+      "full": "Sette en çok {{max}} fotoğraf olabilir; fazlası alınmadı.",
+      "appendBlocked": {
+        "WORKING": "Model hazırlanırken fotoğraf eklenemez. Fotoğrafları değiştirebilirsiniz.",
+        "CLOSED": "Fotoğraf eklemek modeli yeniden hazırlatır ve bu yeni bir tur sayılır; şu anda yeni tur başlatılamaz.",
+        "IN_REVIEW": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde. Bu sürede fotoğraflar eklenemez ve değiştirilemez."
+      },
+      "appendRound_one": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
+      "appendRound_other": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan {{count}} tur hakkınızdan düşer.",
+      "appendRoundUnknown": "Bu fotoğraflardan bir model hazırlandı. Fotoğraf eklerseniz model yeniden hazırlanır; bu yeni bir tur sayılır ve kalan tur hakkınızdan düşer.",
+      "appendRoundWarn": "Fotoğrafları eklediğinizde yeni bir tur başlar ve kalan tur hakkınızdan bir tur düşer. Devam etmek istiyor musunuz?",
+      "appendRoundConfirm": "Evet, ekle",
+      "reason": {
+        "none": "Eklemek için fotoğraf seçin.",
+        "min": "En az {{min}} fotoğraf seçin.",
+        "missing": "Eksik görünüm: {{slots}}.",
+        "max": "En çok {{max}} fotoğraf yüklenebilir. {{over}} fotoğrafı kaldırın.",
+        "consent": "Fotoğraf yüklemek için önce izin verin."
+      },
+      "encode": {
+        "UNREADABLE": "{{name}} açılamadı. JPEG veya PNG bir fotoğraf seçin.",
+        "NOT_JPEG": "Bu tarayıcı {{name}} dosyasını gereken biçime çeviremedi. Başka bir tarayıcı deneyin.",
+        "NOT_BASELINE": "Bu tarayıcı {{name}} dosyasını gereken biçime çeviremedi. Başka bir tarayıcı deneyin.",
+        "TOO_LARGE": "{{name}} küçültüldüğü hâlde çok büyük kaldı. Başka bir fotoğraf seçin."
+      }
+    },
+    "consent": {
+      "title": "Fotoğraflar için izin",
+      "intro": "Fotoğraf yüklemeden önce aşağıdaki metni okuyun.",
+      "draft": "Bu metin taslaktır; avukat onayından sonra yayımlanır.",
+      "checkbox": "Metni okudum ve kabul ediyorum.",
+      "grant": "İzin ver",
+      "decline": "İzin verme",
+      "declined": "İzin vermediniz. İzin olmadan fotoğraf yüklenemez ve model hazırlanamaz.",
+      "showAgain": "İzin metnini göster",
+      "granted": "Fotoğraflar için izin verdiniz.",
+      "unreleased": "Fotoğraflardan model hazırlama henüz kullanıma açılmadı. İzin metni yayımlandığında buradan başlayabilirsiniz.",
+      "off": "Fotoğraflar şu anda saklanamadığı için bu özellik kullanılamıyor.",
+      "loadFailed": "Hesap bilgileriniz okunamadı. Yeniden deneyin.",
+      "again": "Verdiğiniz izin geçerli sayılmıyor. İzni yeniden vermeniz gerekiyor.",
+      "notRenewed": "İzniniz yenilenemedi. Şimdilik fotoğraf gönderemezsiniz."
+    },
+    "size": {
+      "title": "Ürün ölçüleri",
+      "value": "Genişlik {{width}} cm · Derinlik {{depth}} cm · Yükseklik {{height}} cm",
+      "note": "Model bu ölçülere göre hazırlanır.",
+      "missing": "Ürünün ölçüleri girilmemiş.",
+      "edit": "Ölçüleri üründe düzenle"
+    },
+    "start": {
+      "button": "Modelimi oluştur",
+      "intro": "Fotoğraflar, izin ve ölçüler tamamlandığında modelinizi oluşturabilirsiniz. Hazırlık birkaç dakika sürer.",
+      "blocked": "Başlamak için:",
+      "need": {
+        "photosUnknown": "Fotoğrafların okunmasını bekleyin.",
+        "photos": "Fotoğrafları yükleyin.",
+        "slots": "Eksik görünümün fotoğrafını ekleyin: {{slots}}.",
+        "pending": "Seçtiğiniz fotoğrafları yükleyin veya kaldırın.",
+        "consent": "Fotoğraflar için izin verin.",
+        "size": "Ürünün ölçülerini girin."
+      }
+    },
+    "run": {
+      "title": "Model çalışması",
+      "working": "Modeliniz hazırlanıyor.",
+      "workingNote": "Bu birkaç dakika sürebilir. Sayfayı kapatabilirsiniz; hazırlık devam eder.",
+      "step": {
+        "PREPARING": "Fotoğraflarınız hazırlanıyor.",
+        "DRAFTING": "Ürünün parçaları ve ölçüleri çıkarılıyor.",
+        "BUILDING": "Model kuruluyor ve kontrol ediliyor.",
+        "RENDERING": "Modelin görüntüleri hazırlanıyor."
+      },
+      "WAITING_BUDGET": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
+      "WAITING_BUDGET_at": "Model hazırlama şu anda beklemede. {{date}} tarihinde kendiliğinden devam edecek.",
+      "WAITING_ANSWER": "Devam etmek için bir sorunun cevaplanması gerekiyor.",
+      "READY": "Modeliniz hazır.",
+      "ACCEPTED": "Bu modeli kabul ettiniz.",
+      "FAILED": "Model hazırlanamadı.",
+      "CANCELLED": "Model çalışması iptal edildi.",
+      "EXPIRED": "Model çalışmasının süresi doldu.",
+      "APPROVED": "Model onaylandı.",
+      "lastRoundFailed": "Son deneme tamamlanamadı; önceki model duruyor.",
+      "inReview": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğraflarınız silinir.",
+      "modelNext": {
+        "live": "Fotoğraflarınız duruyor; bu sayfadan devam edebilirsiniz.",
+        "gone": "Bu ürünün fotoğrafları artık geçerli değil; bu çalışma kısa süre içinde sona erer. Yeni bir model için fotoğrafları yeniden yükleyin."
+      },
+      "cancelInReview": "İnceleme sürerken çalışma iptal edilemez.",
+      "reason": {
+        "CANCELLED_BY_VENDOR": "Çalışma mağazanız tarafından iptal edildi.",
+        "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",
+        "PHOTOS_GONE": "Fotoğrafların saklama süresi dolduğu için çalışma sona erdi. Fotoğrafları yeniden yükleyin.",
+        "CONSENT_WITHDRAWN": "Fotoğraf izni geri çekildiği için çalışma sona erdi.",
+        "PRODUCT_GONE": "Ürün silindiği için çalışma sona erdi.",
+        "ENDED_BY_TEAM": "Çalışmayı ekibimiz sonlandırdı. Ayrıntı için ekibimize başvurun.",
+        "NOT_READY": "Fotoğraflar veya ölçüler model için hazır değildi. Fotoğrafları ve ölçüleri kontrol edip yeniden deneyin.",
+        "PHOTOS_UNREADABLE": "Fotoğraflar okunamadı. Fotoğrafları yeniden yükleyin.",
+        "PHOTOS_CHANGED": "Çalışma sırasında fotoğraflar değişti. Yeniden deneyin.",
+        "COULD_NOT_BUILD": "Bu fotoğraflardan model kurulamadı. Daha net fotoğraflarla yeniden deneyin.",
+        "COULD_NOT_RENDER": "Modelin görüntüleri hazırlanamadı. Yeniden deneyin.",
+        "PRODUCT_LIMIT": "Bu ürün için model hazırlama sınırına ulaşıldı. Devam etmek için ekibimize başvurun.",
+        "SERVICE_UNAVAILABLE": "Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden deneyin.",
+        "INTERNAL": "Bizden kaynaklanan bir sorun oluştu. Yeniden deneyin; sorun sürerse ekibimize başvurun.",
+        "MODEL_APPROVED": "Kabul ettiğiniz model ekibimizce onaylandı ve ürününüzde duruyor. Çalışma bununla sona erdi; çalışmanın görüntüleri, dosyaları ve fotoğraflarınız silinir.",
+        "MODEL_TURNED_DOWN": "Kabul ettiğiniz model reddedildi ve yayımlanmayacak. Ret ekibimizden, otomatik dosya kontrollerinden ya da fotoğrafların veya iznin artık geçerli olmamasından gelmiş olabilir.",
+        "MODEL_NOT_PROCESSED": "Kabul ettiğiniz model işlenemedi; ekibimizin incelemesine ulaşmadı.",
+        "MODEL_TURNED_DOWN_BY_TEAM": "Kabul ettiğiniz model ekibimiz tarafından reddedildi ve yayımlanmayacak.",
+        "MODEL_TURNED_DOWN_BY_CHECKS": "Kabul ettiğiniz model otomatik dosya kontrollerinden geçemedi ve yayımlanmayacak.",
+        "MODEL_TURNED_DOWN_CONSENT_GONE": "Kabul ettiğiniz model, fotoğrafları ya da kullanım izni artık geçerli olmadığı için kendiliğinden reddedildi ve yayımlanmayacak.",
+        "unknown": "Çalışma tamamlanamadı. Yeniden deneyin; sorun sürerse ekibimize başvurun."
+      },
+      "expires": "Bir sürümü kabul edecekseniz {{date}} tarihinden önce aşağıdan kabul edin. Çalışma o tarihte, fotoğraflar daha önce silinir ya da değiştirilirse daha erken sona erer; görüntüleri ve model dosyası ardından silinir.",
+      "purged": "Bu çalışmanın görüntüleri ve model dosyası silindi.",
+      "cancel": "Çalışmayı iptal et",
+      "cancelWarn": "Çalışmayı iptal ederseniz hazırlanan görüntüler ve model dosyası silinir. İptal etmek istiyor musunuz?",
+      "cancelConfirm": "Evet, iptal et",
+      "cancelKeep": "Vazgeç"
+    },
+    "engine": {
+      "title": "Model türü",
+      "fast": "Hızlı",
+      "fastHint": "Birkaç dakikada, sade çizgilerle.",
+      "detailed": "Detaylı",
+      "detailedHint": "Biraz daha uzun sürer; oyma, kavis ve profilleri de çizer."
+    },
+    "hint": {
+      "label": "Malzeme ve renk (isteğe bağlı)",
+      "placeholder": "Örnek: Tabla ceviz, ayaklar şampanya altını #CDB696"
+    },
+    "revise": {
+      "label": "Neyi değiştirelim?",
+      "placeholder": "Örnek: Tabla kenarları daha yuvarlak olmalı.",
+      "send": "Düzeltmeyi gönder"
+    },
+    "working": {
+      "detailed": "Detaylı model hazırlanıyor. Bitince burada görünecek."
+    },
+    "version": {
+      "title": "Model, {{n}}. sürüm",
+      "accepted": "Kabul edildi",
+      "viewsLabel": "Görünüm",
+      "view": {
+        "front": "Ön",
+        "front_left": "Sol ön",
+        "front_right": "Sağ ön",
+        "left": "Sol",
+        "top_front": "Üstten",
+        "back_left": "Sol arka"
+      },
+      "alt": "Model görüntüsü, {{view}}",
+      "loading": "Görüntü yükleniyor.",
+      "loadFailed": "Görüntü yüklenemedi.",
+      "retry": "Yeniden dene",
+      "noRenders": "Bu sürümün görüntüleri yok.",
+      "fileGone": "Bu dosya artık saklanmıyor.",
+      "preview": {
+        "title": "3B önizleme",
+        "open": "3B önizlemeyi aç",
+        "show3d": "3D'yi göster",
+        "loading": "3B model yükleniyor.",
+        "failed": "3B model yüklenemedi.",
+        "none": "Bu sürümün 3B önizlemesi yok; yukarıdaki görüntülere bakın.",
+        "hint": "Modeli parmağınızla veya fareyle çevirebilirsiniz."
+      },
+      "checks": {
+        "title": "Kontrol sonuçları",
+        "none": "Kontrollerde düzeltilmesi gereken bir şey bulunmadı.",
+        "other": "Modelde gözden geçirilmesi gereken başka noktalar da var.",
+        "teamOther": "Modelde ekibimizin bakacağı başka bir nokta da var.",
+        "action": {
+          "TEAM": "Bu nokta bizden kaynaklanıyor; ekibimiz buna bakacak.",
+          "ANSWER": "Aşağıda bununla ilgili bir sorumuz var."
+        },
+        "correct": "Düzeltme iste",
+        "explain": {
+          "PARTS_REMOVED": "Son düzeltmede önceki modelden bir parça çıkarıldı. İstediğiniz bu değilse düzeltme isteyin; buysa ürünün böyle olduğunu onaylayabilirsiniz.",
+          "CHANGED_OUTSIDE_LAYER": "Son düzeltmede seçtiğiniz bölümün dışında da bir şey değişti. İstediğiniz bu değilse düzeltme isteyin; buysa ürünün böyle olduğunu onaylayabilirsiniz."
+        },
+        "confirm": "Ürün böyle, onayla",
+        "FAIL": {
+          "PARTS_INTERSECT": "Modelde bazı parçalar birbirinin içinden geçiyor.",
+          "PART_FLOATS": "Modelde bir parça hiçbir yere dayanmadan duruyor.",
+          "FRAME_END_LOOSE": "İnce metal iskelette bir çubuk doğru bağlanmamış ya da eksik.",
+          "PATTERN_DIRECTION": "Bir yüzeydeki desen ters yönde çıkmış.",
+          "PATTERN_SEAM": "Bir yüzeyde desenin ek yeri belli oluyor.",
+          "COLOUR_DIFFERS": "Bir renk fotoğraftakinden farklı çıkmış.",
+          "SIZE_MISMATCH": "Girdiğiniz ölçüler taramadaki ölçülere uymuyor. Ürünün ölçülerini kontrol edin.",
+          "NOT_ON_FLOOR": "Model zemine oturmuyor.",
+          "DIMENSION_MISMATCH": "Modelin ölçüleri girdiğiniz ölçülere uymuyor.",
+          "PART_CLAMPED": "Bir parça ürünün ölçülerinin dışına taştığı için kısaltıldı.",
+          "PARTS_REMOVED": "Önceki modeldeki bir parça bu modelde yok.",
+          "CHANGED_OUTSIDE_LAYER": "Düzeltmede istenmeyen bir şey de değişti.",
+          "COUNT_DIFFERS": "Modeldeki ayak sayısı, belirttiğiniz sayıyla ya da ürünün taramasıyla uyuşmuyor. Modelin ayaklarını fotoğraflarınızla karşılaştırın."
+        },
+        "FLAG": {
+          "SIZE_MISMATCH": "Girdiğiniz ölçüler taramadaki ölçülerden farklı olabilir. Ürünün ölçülerini kontrol edin.",
+          "COLOUR_DIFFERS": "Bir renk fotoğraftakinden farklı olabilir. Modeli fotoğraflarınızla karşılaştırın.",
+          "PATTERN_DIRECTION": "Bir yüzeydeki desenin yönü farklı olabilir. Modeli fotoğraflarınızla karşılaştırın.",
+          "PATTERN_SCALE": "Bir yüzeydeki desenin boyutu farklı olabilir. Modeli fotoğraflarınızla karşılaştırın.",
+          "SWATCH_TOO_SMALL": "Bir yüzeyin dokusu için fotoğraf yeterince yakın değil. O yüzeyin yakın çekimini ekleyin.",
+          "SWATCH_NO_PHOTO": "Bir yüzeyin dokusu fotoğraflardan alınamadı. O yüzeyin yakın çekimini ekleyin.",
+          "SLOT_MISSING": "Gerekli görünümlerden biri eksik. Eksik görünümün fotoğrafını ekleyin.",
+          "COUNT_DIFFERS": "Taramada ürünün yere bastığı bir yerde modelde yere değen bir şey yok. Modelin ayaklarını fotoğraflarınızla karşılaştırın.",
+          "PARTS_REMOVED": "İnce metal iskelet taramadan kuruldu; fotoğraflardan çizilen iskeletten daha az çubuk parçası var. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
+          "PARTS_REMOVED_PHOTOS": "İnce metal iskelet fotoğraflarınızdan ölçüldü; fotoğraflardan ilk çizilen iskeletten daha az çubuk parçası var. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
+        },
+        "NOT_CHECKED": {
+          "SIZE_UNCHECKED": "Ölçüler kendiliğinden kontrol edilmedi; model girdiğiniz ölçülere göre hazırlanır. Girdiğiniz ölçüleri kontrol edin.",
+          "FRAME_UNMEASURED": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
+          "DETAIL_UNCHECKED": "Kulp ve çerçeve gibi ayrıntılar kendiliğinden kontrol edilmez. Bunları fotoğraflarınızla karşılaştırın.",
+          "COUNTS_UNCHECKED": "Belirttiğiniz sayılar kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."
+        },
+        "source": {
+          "COUNT_DIFFERS": {
+            "STATED": "Belirttiğiniz ayak sayısı modeldeki ayak sayısıyla aynı değil. Modelin ayaklarını fotoğraflarınızla karşılaştırın.",
+            "SCAN": "Modelde ürünün taramasındakinden daha az ayak var. Modelin ayaklarını fotoğraflarınızla karşılaştırın."
+          },
+          "PARTS_REMOVED": {
+            "FRAME_BARS": "İnce metal iskelette önceki modeldekinden daha az çubuk parçası var.",
+            "UNKNOWN": "Modelde eksik bir şey bulundu. Modeli fotoğraflarınızla karşılaştırın."
+          }
+        },
+        "reason": {
+          "FRAME_UNMEASURED": {
+            "NOT_THIN_FRAME": "İnce metal iskeletin yeri ölçülmedi, çünkü modelde ince metal çubuklardan bir iskelet bulunmadı. Modeli fotoğraflarınızla karşılaştırın.",
+            "FEET_UNMATCHED": "İnce metal iskelet taramadan kuruldu, ancak taramada ürünün yere bastığı bir yerde modelde yere değen bir şey olmadığı için ölçülmüş sayılmadı. Modeldeki iskeleti fotoğraflarınızla karşılaştırın.",
+            "OTHER": "İnce metal iskeletin yeri ölçülmedi. Modeldeki iskeleti fotoğraflarınızla karşılaştırın."
+          }
+        }
+      },
+      "ranAsParts": "Bu düzeltme parça düzeltmesi olarak yapıldı.",
+      "unchecked": {
+        "title": "Kontrol edilmeyenler",
+        "intro": "Bu bölümler kendiliğinden kontrol edilmedi. Modeli fotoğraflarınızla karşılaştırın."
+      },
+      "layer": {
+        "size": "Ölçü",
+        "structure": "Parçalar ve yapı",
+        "frame": "İnce metal iskelet",
+        "detail": "Ayrıntılar",
+        "materials": "Renk ve yüzey",
+        "file": "Dosya",
+        "photos": "Fotoğraflar",
+        "counts": "Sayılar"
+      },
+      "questions": {
+        "title": "Açık sorular",
+        "photo": "Fotoğraf {{n}}",
+        "unknown": "Bu sürümle ilgili bir sorumuz var.",
+        "CHECK": {
+          "PARTS_INTERSECT": "Üründe de bu parçalar birbirinin içinden geçiyor mu?",
+          "PART_FLOATS": "Üründe de bu parça bir yere dayanmadan mı duruyor?",
+          "PATTERN_DIRECTION": "Desenin yönü üründeki gibi mi?",
+          "SIZE_MISMATCH": "Girdiğiniz ölçüler doğru mu?"
+        }
+      }
+    },
+    "accept": {
+      "title": "Bu sürümü kabul edin",
+      "intro": "{{n}}. sürüm istediğiniz gibiyse kabul edin. Model işlenip otomatik dosya kontrollerinden geçerse ekibimizin incelemesine gider.",
+      "open": "{{n}}. sürümü kabul et",
+      "version": "{{n}}. sürüm kabul edilecek.",
+      "listIntro": "Kabul etmeden önce aşağıdaki her maddeyi okuyup işaretleyin.",
+      "nothingToConfirm": "Bu sürümde onaylamanız gereken bir madde yok.",
+      "failsTitle": "Kontrollerde bulunanlar",
+      "layersTitle": "Kendiliğinden kontrol edilmeyenler",
+      "failOther": "Kontrollerde gözden geçirilmesi gereken bir nokta daha var ({{n}}). Modeli fotoğraflarınızla karşılaştırın.",
+      "layer": "{{layer}}: bu bölüm kendiliğinden kontrol edilmedi.",
+      "layerOther": "Kendiliğinden kontrol edilmeyen bir bölüm daha var ({{n}}). Modeli fotoğraflarınızla karşılaştırın.",
+      "confirm": "Ürün böyle, onaylıyorum.",
+      "confirmTeam": "Bu hâliyle kabul ediyorum.",
+      "compared": "Bunu fotoğraflarımla karşılaştırdım.",
+      "whatTitle": "Kabul ettiğinizde",
+      "what": {
+        "review": "Model işlenip otomatik dosya kontrollerinden geçerse ekibimizin incelemesine gider.",
+        "stops": "Model işlenirken ve incelemedeyken düzeltme, cevap ve fotoğraf değişikliği gönderilemez.",
+        "photos": "Model onaylandığında fotoğraflarınız silinir.",
+        "rejected": "Model reddedilir ya da işlenemezse ve fotoğraflarınız hâlâ duruyorsa bu sayfadan devam edebilirsiniz."
+      },
+      "needAll": "Kabul etmek için listedeki her maddeyi işaretleyin.",
+      "send": "Kabul et ve incelemeye gönder",
+      "close": "Vazgeç",
+      "noFile": "Bu sürümün model dosyası artık yok; bu sürüm kabul edilemez.",
+      "notNow": "Model hazırlanırken, beklemedeyken ya da bir sorunun cevabını beklerken sürüm kabul edilemez. Model hazır olduğunda kabul edebilirsiniz.",
+      "inReviewNote": "Kabul edilen model işleniyor ya da ekibimizin incelemesinde; bu sürede başka bir sürüm kabul edilemez.",
+      "ticksReset": "Gösterilen sürüm değiştiği için kabul adımındaki işaretleriniz {{n}}. sürüme taşınmadı. Bu sürüm için yeniden işaretleyin."
+    },
+    "compare": {
+      "title": "Fotoğraf ve model",
+      "intro": "Fotoğrafınızı modelin aynı yönden görüntüsüyle yan yana karşılaştırın.",
+      "photo": "Fotoğraf",
+      "photoOption": "Fotoğraf {{n}} · {{slot}}",
+      "photoOptionBare": "Fotoğraf {{n}}",
+      "photoAlt": "Fotoğrafınız: {{photo}}",
+      "notShown": "{{photo}} burada gösterilemiyor.",
+      "photoLoading": "Fotoğraf yükleniyor.",
+      "photoFailed": "Fotoğraf yüklenemedi.",
+      "photoGone": "Bu fotoğraf artık saklanmıyor.",
+      "noPhotos": "Bu çalışmanın fotoğraf bilgisi okunamadı.",
+      "render": "Model",
+      "renderAlt": "{{n}}. sürüm, {{view}} görünümü",
+      "purged": "Bu sürümün görüntüleri silindi.",
+      "older": "{{n}}. sürüm gösteriliyor.",
+      "backToNewest": "En yeni sürüme dön"
+    },
+    "mark": {
+      "hint": "Bir bölgeyi işaretlemek için resmin altındaki kutulardan birini seçin veya \"Bölge işaretle\" düğmesine basıp resmin üzerinde sürükleyin. İşaret isteğe bağlıdır.",
+      "draw": "Bölge işaretle",
+      "drawFor": "{{target}}: sürükleyerek bölge işaretle",
+      "drawing": "Resmin üzerinde parmağınızla veya fareyle sürükleyin. Çizdiğinizde işaretleme kapanır ve sayfa yeniden kayar.",
+      "gridFor": "{{target}}: bölge seçin",
+      "cell": {
+        "0": "Sol üst",
+        "1": "Üst orta",
+        "2": "Sağ üst",
+        "3": "Sol orta",
+        "4": "Orta",
+        "5": "Sağ orta",
+        "6": "Sol alt",
+        "7": "Alt orta",
+        "8": "Sağ alt"
+      },
+      "clearFor": "{{target}}: işareti kaldır",
+      "box": "{{target}} üzerindeki işaret",
+      "keys": "Ok tuşlarıyla taşıyın; Shift ile birlikte ok tuşlarıyla büyütüp küçültün.",
+      "targetPhoto": "Fotoğraf",
+      "targetRender": "Model görüntüsü",
+      "elsewhere": "Bu noktanın işareti başka bir görüntüde: {{where}}.",
+      "show": "Göster",
+      "notShown": "Fotoğraf görünmeden üzerine işaret konamaz. İşareti modelin görüntüsüne koyabilirsiniz."
+    },
+    "round": {
+      "title": "Düzeltme iste",
+      "intro": "Modelde düzelmesi gereken şeyi bir cümleyle yazın; isterseniz fotoğrafta ve modelde yerini işaretleyin. Bir turda tek bölümden en çok {{max}} nokta gönderilir.",
+      "open": "Düzeltme iste",
+      "close": "Formu kapat",
+      "base": "{{n}}. sürüm düzeltilecek.",
+      "layerTitle": "Hangi bölüm düzeltilsin?",
+      "layer": {
+        "PARTS": {
+          "title": "Parçalar ve yapı",
+          "hint": "Parçaların biçimi, sayısı ve yeri."
+        },
+        "SURFACE": {
+          "title": "Renk ve yüzey",
+          "hint": "Renk, malzeme ve desen."
+        },
+        "FRAME": {
+          "title": "İnce metal iskelet",
+          "hint": "Ayaklar ve ince metal çubuklar."
+        }
+      },
+      "pointsTitle": "Noktalar ({{count}} / {{max}})",
+      "point": "{{n}}. nokta",
+      "sentence": "Ne düzeltilmeli?",
+      "sentenceHint": "Örnek: Üç çubuk küçük halkada birleşiyor.",
+      "counter": "{{count}} / {{max}}",
+      "tooLong": "Cümle en çok {{max}} karakter olabilir; {{over}} karakter kısaltın.",
+      "empty": "Bir cümle yazın.",
+      "counts": "Sayı belirtin (isteğe bağlı)",
+      "count": {
+        "LEGS": "Ayak",
+        "DOORS": "Kapak",
+        "DRAWERS": "Çekmece",
+        "SHELVES": "Raf",
+        "CUSHIONS": "Minder",
+        "BARS_AT_MARK": "İşaretli bölgede birleşen çubuk"
+      },
+      "countNotChecked": "Kendiliğinden kontrol edilmez.",
+      "countCheckedIfMeasured": "Yeni sürümün iskeleti fotoğraflarınızdan ölçüldüğünde kendiliğinden kontrol edilir.",
+      "countNeedsMark": "Önce bir bölge işaretleyin.",
+      "countInvalid": "0 ile 99 arasında bir tam sayı girin.",
+      "addPoint": "Noktayı ekle",
+      "savePoint": "Noktayı kaydet",
+      "cancelPoint": "Vazgeç",
+      "newPoint": "Yeni nokta yaz",
+      "edit": "Düzenle",
+      "remove": "Kaldır",
+      "editNamed": "{{n}}. noktayı düzenle",
+      "removeNamed": "{{n}}. noktayı kaldır",
+      "markPhoto": "{{photo}} üzerinde işaret",
+      "markRender": "Model, {{view}} görünümünde işaret",
+      "countLine": "{{name}}: {{value}}",
+      "send": "Düzeltmeyi gönder",
+      "sendNote_one": "Gönderdiğinizde yeni bir tur başlar; kalan {{count}} tur hakkınızdan bir tur düşer.",
+      "sendNote_other": "Gönderdiğinizde yeni bir tur başlar; kalan {{count}} tur hakkınızdan bir tur düşer.",
+      "sendNoteUnknown": "Gönderdiğinizde yeni bir tur başlar ve kalan tur hakkınızdan bir tur düşer.",
+      "needLayer": "Önce bölümü seçin.",
+      "needPoint": "Göndermek için en az bir nokta ekleyin.",
+      "unsaved": "Yazdığınız noktayı önce ekleyin veya vazgeçin.",
+      "full": "Bir turda en çok {{max}} nokta olabilir.",
+      "sent": "Düzeltmeniz alındı. Yeni sürüm hazırlanıyor.",
+      "refilled": "Tamamlanamayan turun noktaları forma yeniden eklendi. Gözden geçirip gönderin.",
+      "marksDropped": "Modelin görüntüsündeki işaretler bu sürüme taşınamadı; gerekirse yeniden işaretleyin.",
+      "photoMarksDropped": "Fotoğraf seti değiştiği için fotoğraflardaki işaretler kaldırıldı; gerekirse yeniden işaretleyin.",
+      "olderBase": "Bu sürümden devam ederseniz sonraki sürümlerdeki düzeltmeler uygulanmaz."
+    },
+    "answers": {
+      "title": "Soruları cevaplayın",
+      "intro": "Bildiğiniz soruları cevaplayın. Cevaplarınız birlikte gönderilir ve model bunlara göre yeniden hazırlanır.",
+      "yes": "Evet",
+      "no": "Hayır",
+      "count": "Sayı",
+      "countHint": "0 ile 99 arası bir tam sayı.",
+      "countInvalid": "0 ile 99 arasında bir tam sayı girin.",
+      "textLabel": "Cevabınız",
+      "clear": "Cevabı temizle",
+      "unanswerable": "Bu soru burada cevaplanamıyor.",
+      "send": "Cevapları gönder",
+      "need": "Göndermek için en az bir soruyu cevaplayın.",
+      "sent": "Cevaplarınız alındı. Yeni sürüm hazırlanıyor.",
+      "option": {
+        "SIZE_MISMATCH": {
+          "KEEP_ENTERED": "Girdiğim ölçüler kalsın",
+          "USE_SCAN": "Taramadaki ölçüler kullanılsın",
+          "NEW_SIZE": "Girdiğim yeni ölçüler kullanılsın"
+        }
+      }
+    },
+    "sizeQuestion": {
+      "title": "Ölçüler taramaya uymuyor",
+      "intro": "Girdiğiniz ölçüler ürünün taramasındaki ölçülerden farklı. Hangisinin doğru olduğunu seçin; model ondan sonra hazırlanır.",
+      "entered": "Girdiğiniz ölçüler",
+      "scan": "Taramadaki ölçüler",
+      "long": "Uzun kenar",
+      "short": "Kısa kenar",
+      "height": "Yükseklik",
+      "cm": "{{value}} cm",
+      "unknown": "Bilinmiyor",
+      "sidesNote": "Tarama hangi kenarın genişlik olduğunu bilmediği için kenarlar uzun ve kısa olarak gösterilir.",
+      "choiceLabel": "Hangisi doğru?",
+      "choice": {
+        "KEEP_ENTERED": "Girdiğim ölçüler doğru",
+        "USE_SCAN": "Taramadaki ölçüleri kullan",
+        "NEW_SIZE": "Yeni ölçü gireceğim"
+      },
+      "useScanNote": "Uzun kenar, girdiğiniz genişlik ve derinlikten büyük olanın yerine geçer.",
+      "width": "Genişlik (cm)",
+      "depth": "Derinlik (cm)",
+      "heightField": "Yükseklik (cm)",
+      "sizeHint": "Her ölçü 1 ile 2000 cm arasında olmalı.",
+      "sizeInvalid": "Her ölçüyü 1 ile 2000 cm arasında girin.",
+      "send": "Seçimi gönder",
+      "sent": "Seçiminiz alındı. Model hazırlanmaya devam ediyor."
+    },
+    "limits": {
+      "title": "Tur hakları",
+      "roundsLeft_one": "Bu ürün için {{count}} tur hakkınız kaldı.",
+      "roundsLeft_other": "Bu ürün için {{count}} tur hakkınız kaldı.",
+      "roundsNone": "Bu ürün için tur hakkınız kalmadı.",
+      "note": "Her düzeltme, her cevap gönderimi ve her fotoğraf ekleme bir tur sayılır.",
+      "allowanceUsedUp": "Bu ürün için ayrılan model hazırlama hakkı kullanıldı.",
+      "reached": {
+        "ROUNDS": "Bu ürünün tur hakları doldu.",
+        "SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu."
+      },
+      "options": "Şunları yapabilirsiniz:",
+      "option": {
+        "ACCEPT_EXISTING": "Hazır sürümlerden birini kabul edin: sürümün altındaki \"Bu sürümü kabul edin\" bölümünden.",
+        "ASK_TEAM": "Ekibimizden bu ürün için model isteyin; talebi 3D Destek ve AR sayfasından gönderebilirsiniz."
+      },
+      "askTeamLink": "3D Destek ve AR sayfasını aç",
+      "cannot": {
+        "WORKING": "Model hazırlanırken yeni tur başlatılamaz. Hazırlık bitince devam edebilirsiniz.",
+        "WAITING": "Model beklemede; devam ettiğinde yeni tur başlatabilirsiniz.",
+        "ENDED": "Bu çalışma sona erdiği için yeni tur başlatılamaz.",
+        "PURGED": "Bu çalışmanın dosyaları silindiği için yeni tur başlatılamaz.",
+        "NO_VERSION": "İlk model hazır olduğunda düzeltme isteyebilirsiniz.",
+        "IN_REVIEW": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme ve cevap gönderilemez.",
+        "OTHER": "Şu anda yeni tur başlatılamaz. Sayfa açık kaldıkça durum güncellenir."
+      }
+    },
+    "history": {
+      "title": "Sürüm geçmişi",
+      "first": "İlk model",
+      "origin": {
+        "CORRECTION": "Düzeltme",
+        "ANSWER": "Cevaplar",
+        "PHOTOS_ADDED": "Fotoğraf ekleme"
+      },
+      "state": {
+        "WORKING": "Hazırlanıyor",
+        "DONE": "{{n}}. sürümü oluşturdu",
+        "DONE_bare": "Yeni bir sürüm oluşturdu",
+        "FAILED": "Tamamlanamadı"
+      },
+      "version": "{{n}}. sürüm",
+      "showNamed": "{{n}}. sürümü göster",
+      "shown": "Gösteriliyor",
+      "compareNamed": "{{n}}. sürümü öncekiyle karşılaştır",
+      "closeCompare": "Karşılaştırmayı kapat",
+      "resend": "Yeniden gönder",
+      "resendWarn": "Yazmakta olduğunuz düzeltme, tamamlanamayan turun noktalarıyla değiştirilecek. Devam etmek istiyor musunuz?",
+      "resendConfirm": "Evet, değiştir",
+      "resendKeep": "Vazgeç",
+      "failedNote": "Bu tur yeni bir sürüm oluşturmadı. Tamamlanamayan bir tur da tur hakkınızdan düşebilir; kalan hakkınız \"Tur hakları\" bölümünde yazar. Noktaları forma geri alıp yeniden gönderebilirsiniz.",
+      "photosAdded": "Eklenen fotoğraflarla model yeniden hazırlandı.",
+      "ranAsPartsFailed": "Bu düzeltme parça düzeltmesi olarak denendi.",
+      "answerYes": "Evet",
+      "answerNo": "Hayır",
+      "modelQuestion": "Modelin sorusu",
+      "answerLine": "{{question}} Cevap: {{answer}}",
+      "old": "{{n}}. sürüm (önceki)",
+      "new": "{{n}}. sürüm",
+      "changed": {
+        "title": "Değişen kontroller",
+        "added": "Yeni: {{sentence}}",
+        "resolved": "Giderildi: {{sentence}}",
+        "none": "Kontrol sonuçlarında değişiklik yok.",
+        "other": "Başka kontrollerde de değişiklik var."
+      },
+      "purged": "Bu sürümün görüntüleri silindi; kaydı duruyor.",
+      "parentGone": "Önceki sürümün kaydı artık yok."
+    },
+    "errors": {
+      "network": "Bağlantı kurulamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.",
+      "unknown": "İşlem tamamlanamadı. Yeniden deneyin. (Kod: {{code}})",
+      "PHOTO_SLOTS_INVALID": "Fotoğrafların görünüm bilgisi okunamadı. Fotoğrafları yeniden seçip tekrar deneyin.",
+      "PHOTO_SLOTS_MISSING": "Ön, bir çapraz ve yan görünüm gereklidir. Eksik görünümün fotoğrafını ekleyin.",
+      "PHOTO_SLOTS_MISSING_named": "Eksik görünüm: {{slots}}. Bu görünümün fotoğrafını ekleyin.",
+      "PHOTO_SET_EXISTS": "Bu ürünün fotoğrafları zaten yüklü. Değiştirmek için \"Fotoğrafları değiştir\" seçeneğini kullanın.",
+      "PHOTO_SET_NOT_UPLOADER": "Bu fotoğrafları mağazanızdan başka bir kullanıcı yükledi; yalnızca o kullanıcı fotoğraf ekleyebilir. Siz fotoğrafları değiştirebilirsiniz.",
+      "PHOTO_SET_NOT_FOUND": "Bu ürünün yüklü fotoğrafı kalmamış. Fotoğrafları yeniden yükleyin.",
+      "PHOTO_SET_FULL": "Sette en çok {{max}} fotoğraf olabilir. Daha az fotoğraf seçin.",
+      "PHOTO_SET_BUSY": "Fotoğraflar şu anda yükleniyor. Yükleme bitince yeniden deneyin.",
+      "PHOTO_DUPLICATE": "Aynı fotoğraf iki kez seçilmiş. Birini kaldırın.",
+      "PHOTO_MODEL_WORKING": "Model hazırlanırken fotoğraf eklenemez. Hazırlık bitince yeniden deneyin.",
+      "PHOTO_MODEL_IN_REVIEW": "Bu fotoğraflardan hazırlanan model ekibimizin incelemesinde. İnceleme bitene kadar fotoğraflar değiştirilemez ve çalışma iptal edilemez.",
+      "PHOTO_MODEL_UNAVAILABLE": "Fotoğraflardan model hazırlama şu anda kapalı. Daha sonra yeniden deneyin.",
+      "PHOTO_MODEL_NOT_OPEN": "Bu özellik mağazanız için henüz açık değil.",
+      "PHOTO_MODEL_CONSENT_TEXT_UNRELEASED": "İzin metni henüz yayımlanmadı; bu özellik yakında açılacak.",
+      "PHOTO_MODEL_FILE_UNAVAILABLE": "Model dosyalarına şu anda ulaşılamıyor. Daha sonra yeniden deneyin.",
+      "OBJECT_CAPTURE_CONSENT_REQUIRED": "Fotoğraf yüklemek için önce izin vermeniz gerekir.",
+      "OBJECT_CAPTURE_CONSENT_OUTDATED": "İzin metni yenilendi. Devam etmek için yeni metni okuyup izin verin.",
+      "FRAMES_COUNT": "Fotoğraf sayısı uygun değil. En az {{min}}, en çok {{max}} fotoğraf yükleyin.",
+      "IMAGE_FORMAT": "Fotoğraflardan biri JPEG olarak okunamadı. O fotoğrafı yeniden seçin.",
+      "IMAGE_INVALID": "Fotoğraflardan biri okunamadı. O fotoğrafı kaldırıp başka bir fotoğraf seçin.",
+      "MULTIPART_LIMIT": "Yükleme isteği sınırı aştı. Daha az fotoğrafla yeniden deneyin.",
+      "MULTIPART_INVALID": "Yükleme isteği okunamadı. Fotoğrafları yeniden seçip tekrar deneyin.",
+      "PAYLOAD_TOO_LARGE": "Fotoğraflardan biri çok büyük. O fotoğrafı kaldırıp yeniden seçin.",
+      "EVIDENCE_EXPIRED": "Bu fotoğrafların saklama süresi doldu. Fotoğrafları yeniden yükleyin.",
+      "EVIDENCE_STORAGE_UNAVAILABLE": "Fotoğraflar şu anda saklanamıyor. Daha sonra yeniden deneyin.",
+      "EVIDENCE_BUSY": "Şu anda çok fazla fotoğraf işleniyor. Biraz sonra yeniden deneyin.",
+      "PRODUCT_SIZE_REQUIRED": "Önce ürünün genişlik, derinlik ve yüksekliğini girin.",
+      "PHOTO_SET_REQUIRED": "Önce ürünün fotoğraflarını yükleyin.",
+      "PHOTO_SET_CONSENT_OUTDATED": "Bu fotoğraflar eski izin metniyle yüklenmiş. Fotoğrafları yeniden yükleyin.",
+      "PHOTO_MODEL_RUN_EXISTS": "Bu ürün için süren bir model çalışması var.",
+      "PHOTO_MODEL_DAY_LIMIT": "Bugünkü model hazırlama sınırına ulaştınız. Yarın yeniden deneyin.",
+      "PHOTO_MODEL_PRODUCT_LIMIT": "Bu ürün için model hazırlama sınırına ulaşıldı. Devam etmek için ekibimize başvurun.",
+      "PHOTO_MODEL_PREVIOUS_RUN_ENDING": "Bu ürünün önceki model çalışması kapanıyor. Birkaç dakika sonra yeniden deneyin.",
+      "PHOTO_MODEL_PREVIOUS_RUN_ENDING_at": "Bu ürünün önceki model çalışması kapanıyor. {{time}} sonrasında yeniden deneyin.",
+      "PHOTO_MODEL_PAUSED": "Model hazırlama şu anda duraklatıldı. Daha sonra yeniden deneyin.",
+      "PHOTO_MODEL_ENGINE_UNAVAILABLE": "Detaylı model şu an hazırlanamıyor. Hızlı modeli seçebilirsin.",
+      "VENDOR_SCAN_CREDITS_EXHAUSTED": "Kredin bitti. Yeni kredi için bizimle iletişime geç.",
+      "PHOTO_MODEL_NO_RUN": "İptal edilecek bir model çalışması yok.",
+      "CONSENT_OUTDATED": "İzin metni yenilendi. Sayfayı yenileyip yeni metni okuyun.",
+      "CONSENT_TEXT_NOT_APPROVED": "İzin metni henüz yayımlanmadı; bu özellik yakında açılacak.",
+      "VALIDATION_FAILED": "İstek kabul edilmedi. Sayfayı yenileyip yeniden deneyin.",
+      "VENDOR_NOT_APPROVED": "Mağazanız onaylanmadan bu özellik kullanılamaz.",
+      "SURFACE_SPEC_INVALID": "Yüzey ürünlerinin 3B modeli olmaz.",
+      "RATE_LIMITED": "Çok sık denediniz. Biraz bekleyip yeniden deneyin.",
+      "RATE_LIMITED_in": "Çok sık denediniz. {{seconds}} saniye sonra yeniden deneyin.",
+      "NOT_FOUND": "Ürün veya dosya bulunamadı.",
+      "FORBIDDEN": "Bu işlem için yetkiniz yok.",
+      "PHOTO_MODEL_CAP_REACHED": "Bu ürün için yeni tur başlatılamaz; tur hakları doldu. Ekibimize başvurabilirsiniz.",
+      "PHOTO_MODEL_CAP_REACHED_ROUNDS": "Bu ürünün tur hakları doldu; yeni tur başlatılamaz. Ekibimize başvurabilirsiniz.",
+      "PHOTO_MODEL_CAP_REACHED_SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu; yeni tur başlatılamaz. Ekibimize başvurabilirsiniz.",
+      "PHOTO_MODEL_RUN_ENDING": "Bu çalışma sona eriyor; bu işlem artık yapılamaz. Sayfa yenilendi.",
+      "round": {
+        "ROUND_INVALID": "Düzeltme okunamadı. Sayfayı yenileyip yeniden deneyin.",
+        "LAYER_INVALID": "Düzeltilecek bölümü seçin.",
+        "LAYERS_MIXED": "Bir turda yalnızca bir bölüm düzeltilir. Öteki bölümün noktalarını ayrı bir turda gönderin.",
+        "POINTS_COUNT": "Bir turda en az 1, en çok 5 nokta olabilir.",
+        "TEXT_INVALID": "Her nokta en çok 300 karakterlik bir cümle olmalı.",
+        "PHOTO_MARK_INVALID": "Fotoğraftaki bir işaret okunamadı. İşareti kaldırıp yeniden çizin.",
+        "RENDER_MARK_INVALID": "Modeldeki işaret, düzeltilen sürümün görüntülerinden birinde olmalı. İşareti kaldırıp yeniden çizin.",
+        "COUNTS_INVALID": "Sayılar 0 ile 99 arasında tam sayı olmalı. İşaretli bölgedeki çubuk sayısı için bir bölge işaretleyin.",
+        "BASE_INVALID": "Düzeltmek istediğiniz sürüm artık kullanılamıyor. En yeni sürümü seçip yeniden gönderin.",
+        "PHOTO_MODEL_WORKING": "Model hazırlanırken yeni düzeltme gönderilemez. Hazırlık bitince yeniden deneyin.",
+        "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; düzeltmeler inceleme bittikten sonra gönderilebilir.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok."
+      },
+      "answers": {
+        "ANSWERS_INVALID": "En az bir, en çok beş soruyu cevaplayın.",
+        "BASE_INVALID": "Bu sorular en yeni sürüme ait değil. Sayfa yenilendi; açık soruları cevaplayın.",
+        "QUESTION_UNKNOWN": "Bu soru artık açık değil. Sayfa yenilendi; açık soruları cevaplayın.",
+        "ANSWER_INVALID": "Bu cevap soruya uymuyor. Cevabı düzeltip yeniden gönderin.",
+        "PHOTO_MODEL_WORKING": "Model hazırlanırken cevap gönderilemez. Hazırlık bitince yeniden deneyin.",
+        "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; cevaplar inceleme bittikten sonra gönderilebilir.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok."
+      },
+      "size": {
+        "SIZE_ANSWER_INVALID": "Seçiminiz okunamadı. Üç seçenekten birini seçin.",
+        "SIZE_INVALID": "Her ölçüyü 1 ile 2000 cm arasında girin.",
+        "SIZE_SCAN_UNKNOWN": "Taramadaki ölçüler okunamadı. Girdiğiniz ölçüleri kullanın veya yeni ölçü girin.",
+        "OPENING_SPEC_INVALID": "Bu ölçüler ürünün kapı veya pencere bilgileriyle uyuşmuyor. Ölçüleri üründe düzenleyin.",
+        "PHOTO_MODEL_NOT_WAITING": "Model artık ölçü cevabı beklemiyor. Sayfa yenilendi.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok."
+      },
+      "append": {
+        "PHOTO_MODEL_CAP_REACHED_ROUNDS": "Bu ürünün tur hakları doldu. Fotoğraf eklemek yeni bir tur başlatacağı için fotoğraf eklenemez.",
+        "PHOTO_MODEL_CAP_REACHED_SPEND": "Bu ürün için ayrılan model hazırlama hakkı doldu. Fotoğraf eklemek yeni bir tur başlatacağı için fotoğraf eklenemez.",
+        "PHOTO_MODEL_RUN_ENDING": "Bu çalışma sona eriyor; fotoğraf eklenemez. Sayfa yenilendi.",
+        "PHOTO_MODEL_IN_REVIEW": "Model ekibimizin incelemesinde; fotoğraflar inceleme bittikten sonra eklenebilir."
+      },
+      "cancel": {
+        "PHOTO_MODEL_RUN_ENDING": "Kabul ettiğiniz model onaylandı; bu çalışma sona eriyor ve iptal edilemez. Sayfa yenilendi.",
+        "PHOTO_MODEL_IN_REVIEW": "Kabul ettiğiniz model işleniyor ya da ekibimizin incelemesinde; bu sürede çalışma iptal edilemez."
+      },
+      "accept": {
+        "PHOTO_MODEL_ACCEPT_INCOMPLETE": "Kabul için her maddenin işaretlenmesi gerekiyor. Eksik kalanlar listede belirtildi; onları da işaretleyip yeniden gönderin.",
+        "ACCEPT_BODY_INVALID": "Kabul isteği okunamadı. Sayfayı yenileyip yeniden deneyin.",
+        "ACCEPT_CONFIRMATION_UNKNOWN": "Bu sürümün kontrolleri sayfadakinden farklı. Liste yenilendi; gözden geçirip yeniden gönderin.",
+        "ACCEPT_LAYER_UNKNOWN": "Kontrol edilmeyen bölümler sayfadakinden farklı. Liste yenilendi; gözden geçirip yeniden gönderin.",
+        "PHOTO_MODEL_NO_RUN": "Bu ürün için süren bir model çalışması yok; kabul edilecek bir sürüm kalmadı.",
+        "PHOTO_MODEL_WORKING": "Model hazırlanırken, beklemedeyken ya da bir cevap beklenirken sürüm kabul edilemez. Model hazır olduğunda yeniden deneyin.",
+        "PHOTO_MODEL_RUN_ENDING": "Bu çalışma sona eriyor; sürüm artık kabul edilemez. Sayfa yenilendi.",
+        "PHOTO_MODEL_IN_REVIEW": "Bu çalışmanın kabul edilen modeli işleniyor ya da ekibimizin incelemesinde. Bu bittiğinde yeniden deneyebilirsiniz.",
+        "PHOTO_MODEL_VERSION_UNAVAILABLE": "Bu sürüm artık kabul edilemez; dosyası silinmiş olabilir. En yeni sürümü seçin.",
+        "PHOTO_MODEL_FILE_UNAVAILABLE": "Model dosyası şu anda okunamıyor. Biraz sonra yeniden kabul edin.",
+        "QUEUE_UNAVAILABLE": "Model şu anda incelemeye gönderilemedi. Biraz sonra yeniden kabul edin.",
+        "OBJECT_CAPTURE_CONSENT_REQUIRED": "Kabul etmek için önce fotoğraflar için izin vermeniz gerekir.",
+        "OBJECT_CAPTURE_CONSENT_OUTDATED": "İzin metni yenilendi. Kabul etmek için yeni metni okuyup izin verin.",
+        "NOT_FOUND": "Bu sürüm bulunamadı. Sayfa yenilendi; en yeni sürümü seçin."
+      }
+    }
+  },
+  "captureReview": {
+    "view": {
+      "front": "Ön",
+      "back": "Arka",
+      "left": "Sol",
+      "right": "Sağ",
+      "top": "Üst",
+      "bottom": "Alt"
+    },
+    "part": "Bölüm: {{part}}",
+    "viewsLabel": "Görünüm",
+    "pane": {
+      "before": "Onarımdan önce",
+      "after": "Onarımdan sonra",
+      "renders": "Taramanın görüntüleri"
+    },
+    "alt": "{{pane}}, {{view}} görünümü",
+    "axesNote": "Görünümler dosyanın eksenlerine göredir. Onarılmış bir modelde \"ön\" görünüm arkayı gösterebilir; önce ve sonra görüntüleri birbirine göre dönük olabilir.",
+    "noView": "Bu görünüm için görüntü yok.",
+    "loading": "Görüntü yükleniyor.",
+    "fileGone": "Bu dosya artık saklanmıyor.",
+    "loadFailed": "Görüntü yüklenemedi.",
+    "rateLimited": "Çok sık istendi. Biraz bekleyip yeniden deneyin.",
+    "retry": "Yeniden dene"
+  },
   "modularStorage": {
     "configurator": {
       "loading": "Raf sistemi yükleniyor…",
@@ -10340,6 +11910,7 @@
       "CAMERA_OUTSIDE": "Render için odanın içinden bir bakış seçin",
       "CAMERA_MODE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
       "NOT_PERSPECTIVE": "Render yalnızca oda içinden yapılır. Kamera menüsünden gezinti görünümünü seçin.",
+      "SCENE_CHANGED": "Işıklar hazırlanırken sahne değişti. Tekrar render alın.",
       "NO_SOURCE": "Görünüm henüz hazır değil. Biraz sonra tekrar deneyin.",
       "NO_ROOM": "Oda henüz yüklenmedi.",
       "TOO_LARGE": "Bu görüntü oranı Çekim boyutu için fazla uzun (en çok 7,5 MP). Daha küçük bir boyut ya da başka bir kamera seçin.",
@@ -10393,6 +11964,7 @@
       "recess": "{{name}}: tezgâh oyuğu çizilmedi",
       "unsupported": "{{name}}: tam doğru çizilemedi",
       "loading": "{{name}}: model yüklenmediği için çizilmedi",
+      "iesFallback": "{{count}} armatürün IES profili okunamadı. Bu armatürlerde yaklaşık ışık dağılımı kullanıldı.",
       "interiorDoors": "İç kapılardan gelen ışık gün ışığı sayıldı",
       "more": "ve {{count}} tane daha"
     }
@@ -10539,6 +12111,11 @@
         "kept": "Kendi kaplamasını korur ({{parts}})",
         "blocked": "Engelli: {{reason}}"
       }
+    },
+    "furniturePlan": {
+      "button": "Mobilya planı",
+      "title": "Mobilya planını dışa aktar",
+      "hint": "Bu tasarımdaki ürünler üstten dış ölçü kutusuyla, numaralı ve lejantlı çizilir (DXF ya da PDF pafta)."
     }
   },
   "assistant": {
@@ -11008,5 +12585,281 @@
     "closedOthers": "{{count}} oturum kapatıldı.",
     "onlyThis": "Şu an yalnızca bu cihazda oturum açık.",
     "error": "Oturum listesi yüklenemedi."
+  },
+  "professional": {
+    "badge": "Doğrulanmış profesyonel",
+    "title": "Profesyonel profil",
+    "verifiedShort": "Doğrulandı",
+    "intro": "İç mimar veya tasarımcıysan profilini Renoda ekibine doğrulat. Doğrulanınca profilinde ve satıcılara yazdığın taleplerde rozet görünür. Planından bağımsızdır: Pro plan araçları açar, rozeti yalnızca doğrulama verir.",
+    "privacy": "Yalnızca gerekenleri istiyoruz: T.C. kimlik no, adres veya telefon yazma. Yüklediğin belgeler karar verilince silinir.",
+    "saved": "Başvurun kaydedildi; ekip inceleyecek.",
+    "submit": "Başvuruyu gönder",
+    "resubmit": "Bilgileri kaydet",
+    "reason": "Gerekçe",
+    "withdraw": "Profesyonel profili sil",
+    "withdrawHint": "Profilini ve belgelerini istediğin zaman silebilirsin; rozet de kalkar.",
+    "withdrawConfirm": "Evet, sil",
+    "fields": {
+      "title": "Unvan",
+      "titlePlaceholder": "Seç",
+      "titleHint": "Unvanın yalnızca ekip tarafından görülür; rozet unvan göstermez.",
+      "officeName": "Ofis veya stüdyo adı",
+      "city": "Şehir",
+      "registrationNo": "Oda sicil no",
+      "registrationNoHint": "İsteğe bağlı; doğrulamayı hızlandırır.",
+      "websiteUrl": "Web sitesi veya portfolyo (https)"
+    },
+    "titles": {
+      "INTERIOR_ARCHITECT": "İç mimar",
+      "INTERIOR_DESIGNER": "İç tasarımcı",
+      "ARCHITECT": "Mimar",
+      "OTHER": "Diğer"
+    },
+    "status": {
+      "NONE": "Henüz başvurmadın. Başvuru isteğe bağlıdır.",
+      "PENDING": "Başvurun inceleniyor. Bu sırada bilgilerini güncelleyebilir ve belge ekleyebilirsin.",
+      "APPROVED": "Profilin doğrulandı.",
+      "REJECTED": "Başvurun onaylanmadı. Eksik belgeyi aşağıdan ekleyip ya da bilgilerini düzeltip yeniden başvurabilirsin.",
+      "REVOKED": "Doğrulaman kaldırıldı. Gerekirse belge ekleyip yeniden başvurabilirsin."
+    },
+    "documents": {
+      "title": "Belgeler",
+      "hint": "Oda kaydı, diploma veya portfolyo gibi bir kanıt ekle (PDF, JPG veya PNG; en fazla 5 MB). Belgeler karar verilince silinir.",
+      "deleted": "Karar verildiği için belgeler silindi.",
+      "choose": "Dosya seç",
+      "limits": "En fazla {{max}} belge",
+      "remove": "Kaldır",
+      "removeDoc": "{{name}} belgesini kaldır"
+    },
+    "errors": {
+      "FILE_TYPE": "Yalnızca PDF, JPG veya PNG yükleyebilirsin.",
+      "FILE_TOO_LARGE": "Dosya 5 MB’tan büyük.",
+      "DOCUMENTS_LIMIT": "Belge sınırına ulaştın.",
+      "PROFESSIONAL_APPROVED": "Doğrulanmış profil düzenlenemez; silip yeniden başvurman gerekir.",
+      "PRIVATE_STORAGE_OFF": "Belge yükleme şu an kullanılamıyor. Başvurunu belgesiz gönderebilirsin.",
+      "VALIDATION": "Bazı alanlar geçersiz; işaretli alanları düzelt.",
+      "generic": "Bir şeyler ters gitti. Tekrar dene.",
+      "EMAIL_NOT_VERIFIED": "Başvurmak için önce e-posta adresini doğrula.",
+      "PROFESSIONAL_DOCUMENTS_LOCKED": "Doğrulanmış profilde belge değiştirilemez."
+    },
+    "reapply": "Yeniden başvur",
+    "emailNotVerified": "Başvurmadan önce e-posta adresini doğrula. Gelen kutundaki bağlantıya tıkla; doğrulanmamış hesaplar rozet alamaz.",
+    "fieldErrors": {
+      "tooShort": "En az 2 karakter yaz ya da boş bırak.",
+      "https": "Adres https:// ile başlamalı (ör. https://ornek.com)."
+    }
+  },
+  "projects": {
+    "title": "Projelerim",
+    "myProjects": "Projelerim",
+    "new": "Yeni proje",
+    "create": "Projeyi aç",
+    "proOnly": "Müşteri projeleri Pro planla açılır.",
+    "seePlans": "Planları gör",
+    "filterAll": "Tümü",
+    "status": {
+      "ACTIVE": "Aktif",
+      "ON_HOLD": "Beklemede",
+      "COMPLETED": "Tamamlandı",
+      "ARCHIVED": "Arşiv"
+    },
+    "empty": "Henüz proje yok",
+    "emptyBody": "Pro plana geçtikten sonra her müşterin için bir proje açabilirsin.",
+    "emptyFiltered": "Bu durumda proje yok",
+    "homeCount_one": "{{count}} ev",
+    "homeCount_other": "{{count}} ev",
+    "noClient": "Müşteri yok",
+    "newClient": "Yeni müşteri",
+    "noClientYet": "Bu projeye henüz müşteri bağlanmadı.",
+    "clientPrivacy": "Müşteri iletişim bilgileri (e-posta, telefon, not) yalnızca sende görünür; paylaşım linkinde gösterilmez. Proje adı görünür; müşteri adını içeriyorsa linki gören herkes görür.",
+    "fields": {
+      "name": "Proje adı",
+      "status": "Durum",
+      "note": "Not",
+      "client": "Müşteri",
+      "clientName": "Müşteri adı",
+      "clientEmail": "E-posta",
+      "clientPhone": "Telefon",
+      "clientNote": "Müşteri notu"
+    },
+    "details": "Proje bilgileri",
+    "saved": "Kaydedildi",
+    "client": "Müşteri",
+    "changeClient": "Müşteriyi değiştir",
+    "assignClient": "Müşteriyi bağla",
+    "removeClient": "Müşteriyi kaldır",
+    "deleteClient": "Müşteriyi sil",
+    "confirmDeleteClient": "Müşteri kaydı tamamen silinsin mi?",
+    "clientDeleted": "Müşteri silindi",
+    "clientSharedWarning_one": "Bu müşteri {{count}} projede kullanılıyor; değişiklik hepsini etkiler.",
+    "clientSharedWarning_other": "Bu müşteri {{count}} projede kullanılıyor; değişiklik hepsini etkiler.",
+    "homes": "Evler ve tasarımlar",
+    "noHomes": "Bu projeye bağlı ev yok.",
+    "noDesigns": "Henüz tasarım yok.",
+    "homeMeta": "{{levels}} kat · {{rooms}} oda",
+    "setMeta_one": "{{count}} oda tasarımı",
+    "setMeta_other": "{{count}} oda tasarımı",
+    "addHome": "Ev bağla",
+    "pickHome": "Bir ev seç",
+    "noCandidateHomes": "Bağlanacak başka ev yok",
+    "linkHome": "Bağla",
+    "unlinkHome": "Projeden çıkar",
+    "homesHint": "Bir ev yalnızca bir projede olabilir. Projeden çıkarmak evi ve tasarımlarını silmez.",
+    "shares": "Müşteri için salt okunur link",
+    "sharesHint": "Müşterin bu linkle proje adını, durumunu, evleri ve tasarım adlarını görür; hiçbir şeyi değiştiremez. İletişim bilgileri gösterilmez.",
+    "shareExpiry": "Geçerlilik",
+    "shareForever": "Süresiz",
+    "shareDays_one": "{{count}} gün",
+    "shareDays_other": "{{count}} gün",
+    "createShare": "Link oluştur",
+    "copy": "Kopyala",
+    "copied": "Link kopyalandı",
+    "copyFailed": "Kopyalanamadı; linki elle seç.",
+    "shareRow": "Oluşturma: {{created}} · Bitiş: {{expires}}",
+    "revokeShare": "İptal et",
+    "inactiveShares_one": "{{count}} geçersiz link",
+    "inactiveShares_other": "{{count}} geçersiz link",
+    "shareRevoked": "İptal edildi: {{date}}",
+    "shareExpired": "Süresi doldu: {{date}}",
+    "noShares": "Bu proje için henüz paylaşım linki oluşturulmadı.",
+    "delete": "Projeyi sil",
+    "deleteYes": "Evet, sil",
+    "deleteConfirm": "\"{{name}}\" projesi silinsin mi?",
+    "deleteNote": "Proje, ev bağlantıları ve paylaşım linkleri silinir; evler ve tasarımlar kalır.",
+    "loadFailed": "Proje yüklenemedi.",
+    "retry": "Tekrar dene",
+    "errors": {
+      "NOT_FOUND": "Proje bulunamadı.",
+      "FEATURE_NOT_IN_PLAN": "Müşteri projeleri Pro planla açılır.",
+      "PROJECT_LIMIT": "En fazla 100 projen olabilir.",
+      "CLIENT_LIMIT": "En fazla 200 müşterin olabilir.",
+      "HOME_IN_OTHER_PROJECT": "Bu ev başka bir projeye bağlı. Önce o projeden çıkar.",
+      "HOME_IN_OTHER_PROJECT_NAMED": "Bu ev \"{{projectName}}\" projesine bağlı. Önce o projeden çıkar.",
+      "PROJECT_HOME_LIMIT": "Bir projeye en fazla 10 ev bağlanabilir.",
+      "SHARE_LIMIT": "Bu projenin 5 etkin linki var. Yenisi için birini iptal et.",
+      "CLIENT_IN_USE": "Bu müşterinin projeleri var."
+    },
+    "public": {
+      "kicker": "Proje",
+      "meta": "{{designer}} · {{status}} · Güncelleme: {{date}}",
+      "empty": "Bu projede henüz ev yok.",
+      "rooms_one": "{{count}} oda",
+      "rooms_other": "{{count}} oda",
+      "readOnly": "Bu sayfa salt okunurdur.",
+      "gone": "Bu link geçersiz, süresi dolmuş ya da iptal edilmiş."
+    },
+    "quote": {
+      "title": "Teklif iste",
+      "hint": "Seçtiğin tasarım setindeki ürünler satıcıya göre gruplanır ve her satıcıya tek bir talep gider: oda, ürün, varyant ve miktar ekli.",
+      "noSets": "Teklif istemek için bu projeye bağlı bir evde tasarım seti olmalı.",
+      "set": "Tasarım seti",
+      "willSend_one": "{{count}} satıcıya talep gidecek:",
+      "willSend_other": "{{count}} satıcıya talep gidecek:",
+      "items_one": "{{count}} kalem",
+      "items_other": "{{count}} kalem",
+      "nobody": "Bu setten şu an talep gönderilebilecek satıcı yok.",
+      "professionalNote": "Doğrulanmış profesyonel olduğun için talepler \"Profesyonel talep\" etiketiyle gider.",
+      "privacy": "Satıcı adını, oda adlarını, kendi ürünlerini, miktarları ve notunu görür. Proje, müşteri ve ev adını görmez.",
+      "note": "Satıcılara not (isteğe bağlı)",
+      "send_one": "{{count}} satıcıdan teklif iste",
+      "send_other": "{{count}} satıcıdan teklif iste",
+      "sent_one": "{{count}} satıcıya teklif talebi gönderildi.",
+      "sent_other": "{{count}} satıcıya teklif talebi gönderildi.",
+      "sentAt": "{{date}} tarihinde gönderildi",
+      "openThread": "Konuşmayı aç",
+      "skippedTitle": "Gönderilmeyenler",
+      "status": {
+        "SENT": "Gönderildi",
+        "ANSWERED": "Cevaplandı"
+      },
+      "skip": {
+        "INQUIRY_DISABLED": "satıcı şu an mesaj almıyor",
+        "VENDOR_UNAVAILABLE": "satıcı şu an yayında değil",
+        "DISPLAY_ONLY": "bu ürünler yalnızca vitrin için",
+        "NO_QUOTABLE_ITEMS": "teklif istenebilecek ürün yok",
+        "RECENTLY_REQUESTED": "bu projeden son 24 saatte talep gitti",
+        "TOO_MANY_VENDORS": "tek seferde en çok 30 satıcı"
+      },
+      "errors": {
+        "QUOTE_REQUEST_LIMIT": "Bu projeden en çok 50 kez toplu teklif istenebilir.",
+        "NOTHING_TO_REQUEST": "Bu setten şu an talep gönderilebilecek satıcı yok."
+      },
+      "fields": {
+        "note": "Not"
+      },
+      "card": {
+        "title": "Teklif talebi",
+        "professional": "Profesyonel talep",
+        "meta": "{{count}} kalem · {{designName}}",
+        "qty": "{{quantity}} {{unit}}",
+        "unit": {
+          "PIECE": "adet",
+          "M2": "m²",
+          "LITRE": "lt"
+        },
+        "noteLabel": "Not"
+      }
+    },
+    "presentation": {
+      "title": "Sunum",
+      "hint": "Seçtiğin tasarım setinin donmuş bir sürümünü müşterinin linkinde yayınla: renderlar, mobilya planı, oda oda ürün ve maliyet listesi. Müşteri her ürünü onaylayabilir, değişiklik isteyebilir ya da yorum yazabilir.",
+      "noSets": "Sunum için bu projeye bağlı bir evde tasarım seti olmalı.",
+      "set": "Tasarım seti",
+      "titleLabel": "Sunum başlığı",
+      "note": "Müşteriye not (isteğe bağlı)",
+      "renders": "Renderlar (JPEG, PNG ya da WebP; en çok 12 dosya, her biri 10 MB)",
+      "rendersHint_one": "{{count}} dosya seçildi",
+      "rendersHint_other": "{{count}} dosya seçildi",
+      "withPlan": "Mobilya planını ekle (her kat için A3 pafta)",
+      "planSkipped": "Şu katların planı A3'e 1/50 ya da 1/100 sığmadığı için eklenmedi: {{levels}}",
+      "badRender": "{{name}} eklenemedi: JPEG, PNG ya da WebP olmalı ve 10 MB'ı geçmemeli.",
+      "tooManyRenders": "En çok {{count}} render ekleyebilirsin.",
+      "titleRequired": "Sunuma bir başlık ver.",
+      "publish": "Sunumu yayınla",
+      "published": "{{version}}. sürüm yayınlandı. Müşteri linki artık bu sürümü gösteriyor.",
+      "versionTitle": "{{version}}. sürüm · {{title}}",
+      "newAnswers": "Yeni yanıt",
+      "counts": "{{approved}} onay · {{changes}} değişiklik isteği · {{comments}} yorum",
+      "open": "Aç",
+      "close": "Kapat",
+      "renderAlt": "Render {{n}}",
+      "planAlt": "{{level}} mobilya planı",
+      "planCaption": "Mobilya planı · {{level}}",
+      "openPlan": "Tam boyut aç",
+      "itemMeta": "{{vendor}} · {{quantity}} {{unit}} × {{price}}",
+      "unit": {
+        "PIECE": "adet",
+        "M2": "m²",
+        "LITRE": "litre"
+      },
+      "status": {
+        "APPROVED": "Onaylandı",
+        "CHANGES_REQUESTED": "Değişiklik istendi"
+      },
+      "client": "Müşteri",
+      "quoteOnly": "Teklifle fiyatlanacak: {{items}}",
+      "total": "Toplam: {{total}}",
+      "publicMeta": "{{version}}. sürüm · {{place}} · {{date}}",
+      "publicHint": "Her ürün için onay verebilir, değişiklik isteyebilir ya da yorum yazabilirsin. Yanıtların tasarımcına iletilir.",
+      "yourName": "Adın (isteğe bağlı)",
+      "approve": "Onayla",
+      "requestChange": "Değişiklik iste",
+      "comment": "Yorum yaz",
+      "approveItem": "{{name}} ürününü onayla",
+      "requestChangeItem": "{{name}} için değişiklik iste",
+      "commentItem": "{{name}} için yorum yaz",
+      "commentLabel": "Yorumun",
+      "changeLabel": "Ne değişsin? (isteğe bağlı)",
+      "send": "Gönder",
+      "superseded": "Tasarımcı yeni bir sürüm yayınladı. Sayfa yeni sürümü gösteriyor; yanıtını orada verebilirsin.",
+      "errors": {
+        "PRESENTATION_LIMIT": "Bu projede en çok 20 sürüm yayınlanabilir.",
+        "INVALID_IMAGE": "Bir render okunamadı. JPEG, PNG ya da WebP dosyası seç.",
+        "INVALID_PLAN": "Mobilya planı dosyası kabul edilmedi.",
+        "PRESENTATION_SUPERSEDED": "Tasarımcı yeni bir sürüm yayınladı.",
+        "RESPONSE_LIMIT": "Bu sürüme daha fazla yanıt eklenemiyor.",
+        "FEATURE_NOT_IN_PLAN": "Müşteri sunumu Pro paketinde."
+      }
+    }
   }
 }

@@ -296,6 +296,14 @@ describe('save write and limits (CV3-01a-2 review)', () => {
     expect(assertUser).not.toHaveBeenCalled();
   });
 
+  it('UT-DSG-04 400 items is the last accepted count (save and check)', async () => {
+    const full = { ...plain, items: Array.from({ length: 400 }, (_, i) => item(`i${i}`, 1)) };
+    const { service, update } = setup(plain);
+    expect(await codeOf(save(service, full))).toBe('OK');
+    expect(await codeOf(service.check('u', 'd', full))).toBe('OK');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
   it('flag off: a product swap or a repeated stored module is changed content (422)', async () => {
     const swapped = { ...kitchen, items: [{ ...kitchen.items[0]!, productId: 'other' }, kitchen.items[1]!] };
     expect(await codeOf(save(setup(kitchen).service, swapped, CV3))).toBe('422 FEATURE_DISABLED');

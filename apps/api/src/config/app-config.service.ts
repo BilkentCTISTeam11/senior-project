@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { type Env } from './env.schema';
+import { judgeBandLimitsOf, type JudgeBandLimits } from '../capture-ai/judge-band';
+import type { RefineSettings } from '../capture-ai/refine-plan';
+import type { ReviewGateSettings } from '../capture-ai/review-gate';
+import { type Env, photoModelVendorIdsOf, submitTestUserIdsOf } from './env.schema';
 import { type AdminArea, DEFAULT_APP_ADMIN_AREAS, parseAdminAreas } from '../admin/admin-areas';
 import { evidenceProbeUrlBases } from './evidence-storage';
 import { privateBucketCredentials, type PrivateS3Options } from './private-storage.config';
@@ -71,15 +74,121 @@ export class AppConfigService {
    * reads it only for a capture feature.
    */
   get aiCapture(): {
-    precheckModel: string; buildModel: string; judgeModel: string;
-    monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint;
+    precheckModel: string; buildModel: string; judgeModel: string; refineModel: string;
+    monthlyBudgetMicroUsd: bigint; vendorMonthlyBudgetMicroUsd: bigint; buildMonthlyBudgetMicroUsd: bigint;
   } {
     return {
       precheckModel: this.get('AI_CAPTURE_PRECHECK_MODEL'),
       buildModel: this.get('AI_CAPTURE_BUILD_MODEL'),
       judgeModel: this.get('AI_CAPTURE_JUDGE_MODEL'),
+      // OC-11 slice 2a: a config built by hand without the key reads the judge's model (the same default).
+      refineModel: this.get('AI_CAPTURE_REFINE_MODEL') || this.get('AI_CAPTURE_JUDGE_MODEL'),
       monthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_MONTHLY_BUDGET_USD') * 1_000_000)),
       vendorMonthlyBudgetMicroUsd: BigInt(Math.round(this.get('AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD') * 1_000_000)),
+      // A config built by hand without the key (a test, an older caller) reads 0, builds off: the judge and the pre-check, which
+      // never use it, must not throw on it.
+      buildMonthlyBudgetMicroUsd: BigInt(Math.round((Number(this.get('AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD') ?? 0) || 0) * 1_000_000)),
+    };
+  }
+
+  /**
+   * OC-10a part 5 (spec D11): the photo model job's switch and its caps per product. The runner (part 7) enrols and claims only
+   * while `enabled`, and the caps bind a product over all of its runs (parts 7 and 9).
+   */
+  get photoModel(): {
+    enabled: boolean; maxRounds: number; productBudgetMicroUsd: bigint; allowedVendorIds: readonly string[]; frameFromPhotos: boolean;
+    /** OC-17: the DETAILED engine's switch and its own vendor list. Optional so that a config built by hand reads "off, nobody". */
+    detailedEnabled?: boolean; detailedVendorIds?: readonly string[];
+    /** OC-17 part A2: where the forma language reference lies (`PHOTO_MODEL_FORMA_SPEC_PATH`); absent: DETAILED is offered to nobody. */
+    formaSpecPath?: string | null;
+  } {
+    return {
+      formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
+      // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.
+      detailedEnabled: this.get('PHOTO_MODEL_DETAILED_ENABLED') === true,
+      detailedVendorIds: photoModelVendorIdsOf(this.get('PHOTO_MODEL_DETAILED_VENDOR_IDS')) ?? [],
+      enabled: this.get('PHOTO_MODEL_ENABLED'),
+      // OC-10a part 8b: the frame layer measured against the product photos (default off).
+      frameFromPhotos: this.get('PHOTO_MODEL_FRAME_FROM_PHOTOS'),
+      // OC-10a part 7: the vendors the route is open for; empty = nobody (the first opening is the owner's own vendor).
+      allowedVendorIds: photoModelVendorIdsOf(this.get('PHOTO_MODEL_VENDOR_IDS')) ?? [],
+      maxRounds: this.get('PHOTO_MODEL_MAX_ROUNDS'),
+      productBudgetMicroUsd: BigInt(Math.round(this.get('PHOTO_MODEL_PRODUCT_BUDGET_USD') * 1_000_000)),
+    };
+  }
+
+  /** OC-08 08b-1: whether the capture judge's runner may enrol and claim (`CAPTURE_JUDGE_ENABLED`, default false). */
+  get captureJudgeEnabled(): boolean {
+    return this.get('CAPTURE_JUDGE_ENABLED');
+  }
+
+  /** OC-08c: whether the pre-check route may call the model (`CAPTURE_PRECHECK_ENABLED`, default false). */
+  get capturePrecheckEnabled(): boolean {
+    return this.get('CAPTURE_PRECHECK_ENABLED');
+  }
+
+  /** OC-08d: whether the leave-check route may call the model (`CAPTURE_LEAVE_CHECK_ENABLED`, default false). */
+  get captureLeaveCheckEnabled(): boolean {
+    return this.get('CAPTURE_LEAVE_CHECK_ENABLED');
+  }
+
+  /** OC-12 "Onaya gönder" (test only): the switch, the allow-list and the folder. Never on in production (env.schema refuses it). */
+  get productCaptureSubmitTest(): { enabled: boolean; userIds: readonly string[]; dir: string | undefined } {
+    return {
+      enabled: this.get('PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED') && !this.isProduction,
+      userIds: submitTestUserIdsOf(this.get('PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS')) ?? [],
+      dir: this.get('PRODUCT_CAPTURE_SUBMIT_TEST_DIR'),
+    };
+  }
+
+  /**
+   * OC-12 §20.3 (test only): the capture AI route's switch, its allow-list (the "Onaya gönder" test accounts) and the
+   * experiment ledger. Never on in production (env.schema refuses it).
+   */
+  get productCaptureAiTest(): { enabled: boolean; userIds: readonly string[]; ledger: string | undefined } {
+    return {
+      enabled: this.get('PRODUCT_CAPTURE_AI_TEST_ENABLED') && !this.isProduction,
+      userIds: submitTestUserIdsOf(this.get('PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS')) ?? [],
+      ledger: this.get('OC12_LEDGER')?.trim() || undefined,
+    };
+  }
+
+  /** OC-12 S7a: whether the test-stack skeleton route answers (`PRODUCT_DEPTH_CAPTURE_API_ENABLED`, default false). */
+  get productDepthCaptureApiEnabled(): boolean {
+    return this.get('PRODUCT_DEPTH_CAPTURE_API_ENABLED');
+  }
+
+  /** OC-19: whether the phone scan's write routes answer (`OBJECT_CAPTURE_SCAN_ENABLED`, default false). */
+  get objectCaptureScanEnabled(): boolean {
+    return this.get('OBJECT_CAPTURE_SCAN_ENABLED');
+  }
+
+  /** OC-08 08b-2: the limits of the vendor's three-step band (`CAPTURE_JUDGE_BAND_LIMITS`); null (the default) means no band. */
+  get captureJudgeBandLimits(): JudgeBandLimits | null {
+    const limits = judgeBandLimitsOf(this.get('CAPTURE_JUDGE_BAND_LIMITS'));
+    return limits === 'INVALID' ? null : limits;
+  }
+
+  /** OC-11 part A: the score gate's settings (`CAPTURE_REVIEW_GATE`, default off; the line; the wait). */
+  get captureReviewGate(): ReviewGateSettings {
+    return {
+      mode: this.get('CAPTURE_REVIEW_GATE'),
+      scoreLine: this.get('CAPTURE_REVIEW_GATE_SCORE'),
+      waitMinutes: this.get('CAPTURE_REVIEW_GATE_WAIT_MINUTES'),
+    };
+  }
+
+  /** OC-11 slice 2a: the refinement layer's settings (`CAPTURE_REFINE*`, default off). A missing value reads as off. */
+  get captureRefine(): RefineSettings {
+    const usd = (name: 'CAPTURE_REFINE_SCAN_CAP_USD' | 'CAPTURE_REFINE_MONTHLY_BUDGET_USD') => BigInt(Math.round((Number(this.get(name) ?? 0) || 0) * 1_000_000));
+    return {
+      mode: this.get('CAPTURE_REFINE') ?? 'off',
+      tiers: (this.get('CAPTURE_REFINE_TIERS') ?? 'T1').split(',') as RefineSettings['tiers'],
+      maxSteps: this.get('CAPTURE_REFINE_MAX_STEPS') ?? 3,
+      evidenceWaitMinutes: this.get('CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES') ?? 8,
+      scanCapMicroUsd: usd('CAPTURE_REFINE_SCAN_CAP_USD'),
+      vendorDaily: this.get('CAPTURE_REFINE_VENDOR_DAILY') ?? 10,
+      monthlyBudgetMicroUsd: usd('CAPTURE_REFINE_MONTHLY_BUDGET_USD'),
     };
   }
 
@@ -101,6 +210,22 @@ export class AppConfigService {
 
   get isTest(): boolean {
     return this.get('NODE_ENV') === 'test';
+  }
+
+  get commerceAutoConfirmHours(): number {
+    return this.get('COMMERCE_AUTO_CONFIRM_HOURS');
+  }
+
+  get commerceShipmentTimeoutHours(): number {
+    return this.get('COMMERCE_SHIPMENT_TIMEOUT_HOURS');
+  }
+
+  get sandboxPayoutEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_PAYOUT_ENABLED') === 'on';
+  }
+
+  get sandboxClaimRefundsEnabled(): boolean {
+    return this.get('IYZICO_SANDBOX_CLAIM_REFUNDS_ENABLED') === 'on';
   }
 
   get logLevel(): Env['LOG_LEVEL'] {

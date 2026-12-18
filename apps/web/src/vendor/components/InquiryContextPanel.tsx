@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { VerifiedProfessionalBadge } from '../../professional/VerifiedProfessionalBadge';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -59,7 +60,15 @@ export function InquiryContextPanel({ context }: { context: InquiryContext }) {
   return (
     <div className="space-y-3">
       <Card title={t('vendorInbox.context.customer')}>
-        <InfoRow label={t('vendorInbox.context.name')} value={customer.name} />
+        <InfoRow
+          label={t('vendorInbox.context.name')}
+          value={
+            <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+              {customer.name}
+              {customer.verifiedProfessional && <VerifiedProfessionalBadge />}
+            </span>
+          }
+        />
         <InfoRow
           label={t('vendorInbox.context.inquiryNo')}
           value={`#${requestNumber(context.thread.number)}`}

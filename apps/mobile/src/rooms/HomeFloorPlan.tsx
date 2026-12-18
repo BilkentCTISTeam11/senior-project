@@ -633,7 +633,7 @@ export function HomeFloorPlan(props: HomeFloorPlanProps) {
           </Animated.View>}
         </View>
       </GestureDetector>
-      <View accessible accessibilityRole="text" style={{ paddingHorizontal: spacing[2] }}><Text>{t('homes.plan.stairProjectionLegend')}</Text><Text>{t('homes.plan.stairWellLegend')}</Text></View>
+      {plan.stairs.length > 0 && <View accessible accessibilityRole="text" style={{ paddingHorizontal: spacing[2] }}><Text>{t('homes.plan.stairProjectionLegend')}</Text><Text>{t('homes.plan.stairWellLegend')}</Text></View>}
       {cameraChanged && <View testID="home-plan-reset-overlay" style={{ position: 'absolute', top: 4, right: 4, borderRadius: 22, backgroundColor: colors.white }}>
         <IconButton testID="home-plan-reset" accessibilityLabel={t('configurator.resetView')} onPress={() => resetCamera(true)} icon={<RotateCcw size={20} color={colors.ink[950]} />} />
       </View>}

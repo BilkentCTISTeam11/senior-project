@@ -11,9 +11,10 @@ import { type ConfiguredModulePlan } from './ConfiguredItemMesh';
 import { useInRunPickBox } from './configuredPickBox';
 import { shelfGuestUnderRay } from './shelfGuestRay';
 import { colorLuminance, createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
-import { applyInteriorLift, createLedMaterial, setLiftShell } from './storageInteriorLight';
+import { applyInteriorLift, createLedMaterial, setInteriorLift, setLiftShell } from './storageInteriorLight';
 import { builtInLedOn, setLedOn } from './ledLook';
-import { applyLedGlow, ledGlowCells, setLedGlow } from './ledGlow';
+import { applyLedGlow, ledGlowCells, setLedGlow, setLedGlowStrength } from './ledGlow';
+import { useLampGlowShown } from './lampGlowGate';
 import { requestLampShadowRefresh } from './lampShadows';
 import { useRecessMasks } from './useRecessMasks';
 import { prefersReducedMotion, StorageAnimator, targetsOf } from './storageAnimation';
@@ -110,22 +111,32 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
   // CV3-10-2: the "Gizli LED" switch darkens the strip (a uniform; on = the 09r-6 look unchanged).
   const ledSwitchOn = useEditorStore((s) => builtInLedOn(s.scene?.lighting));
+  // S7-07d: the LED glow (strip, carcass glow, the lift's LED raise) shows only while a bake is applied; the strip's switch intensity is
+  // recorded ungated (`setLedOn`), so the bake and Render still see an on strip as an emitter.
+  const glowShown = useLampGlowShown();
   useLayoutEffect(() => {
-    if (materials.led) setLedOn(materials.led, ledSwitchOn);
-  }, [materials, ledSwitchOn]);
+    if (materials.led) setLedOn(materials.led, ledSwitchOn, glowShown);
+  }, [materials, ledSwitchOn, glowShown]);
   // CV3-09r-6: the open representation's carcass glows softly with its own colour (stronger with the LED option); a material of its own,
   // so the closed representation keeps the plain one. Built lazily: only once the item has been opened (a never-opened item pays nothing).
-  const led = input.interior?.led === true && ledSwitchOn;
+  const led = input.interior?.led === true && ledSwitchOn && glowShown;
   const showOpen = layout !== null && (wantOpen || !animator.closed);
   const [liftWanted, setLiftWanted] = useState(false);
   if (showOpen && !liftWanted) setLiftWanted(true);
   const liftedCarcass = useMemo(() => {
     const look = plan.looks.carcass;
     if (!liftWanted || !look || !used.includes('carcass')) return null;
-    const lifted = applyInteriorLift(createCabinetMaterial(look, environment, true, EDGE_BAND_SLOTS.includes('carcass')), colorLuminance(look.def.color), led);
+    // The LED raise is set by the layout effect below (S7-07d D3: a switch or a bake gate flip never rebuilds the material).
+    const lifted = applyInteriorLift(createCabinetMaterial(look, environment, true, EDGE_BAND_SLOTS.includes('carcass')), colorLuminance(look.def.color), false);
     return used.includes('led') ? applyLedGlow(lifted) : lifted;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishKey` names every input the materials read
-  }, [finishKey, used, environment, led, liftWanted]);
+  }, [finishKey, used, environment, liftWanted]);
+  const carcassLuminance = plan.looks.carcass ? colorLuminance(plan.looks.carcass.def.color) : 0;
+  useLayoutEffect(() => {
+    if (!liftedCarcass) return;
+    setInteriorLift(liftedCarcass, carcassLuminance, led);
+    invalidate();
+  }, [liftedCarcass, carcassLuminance, led, invalidate]);
   const lifted = useMemo(() => ({ carcass: liftedCarcass ?? undefined }), [liftedCarcass]);
   useCabinetEnvIntensity(lifted);
   useEffect(() => () => liftedCarcass?.dispose(), [liftedCarcass]);
@@ -133,9 +144,13 @@ export function StorageItemMesh({ item, plan, cutouts, fallback }: { item: Place
 
   const glowCells = useMemo(() => (layout ? ledGlowCells(layout.parts) : []), [layout]);
   useLayoutEffect(() => {
-    for (const m of [materials.carcass, liftedCarcass]) if (m) setLedGlow(m, glowCells, ledSwitchOn);
+    for (const m of [materials.carcass, liftedCarcass]) if (m) setLedGlow(m, glowCells, false);
+  }, [materials, liftedCarcass, glowCells]);
+  // The switch AND the S7-07d gate: one uniform (declared after the cells, so a cell change is followed by its strength in the same commit).
+  useLayoutEffect(() => {
+    for (const m of [materials.carcass, liftedCarcass]) if (m) setLedGlowStrength(m, ledSwitchOn && glowShown);
     invalidate();
-  }, [materials, liftedCarcass, glowCells, ledSwitchOn, invalidate]);
+  }, [materials, liftedCarcass, glowCells, ledSwitchOn, glowShown, invalidate]);
 
   // The representation: the open one is built while any group is open or still moving (read from the animator, so the closing
   // swing finishes before the swap back; the frame loop re-renders once when it has; `showOpen` is above, with the lift).

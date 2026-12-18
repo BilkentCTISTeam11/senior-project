@@ -71,7 +71,7 @@ useEditorStore.subscribe((state, previous) => {
   if (state.designId !== previous.designId) resetOpeningGlass();
 });
 
-function subscribe(listener: () => void): () => void {
+export function subscribeOpeningGlass(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -83,7 +83,7 @@ export const getOpeningGlass = (): ReadonlyMap<string, OpeningGlass> => snapshot
 
 /** Loaded fitted opening models, by opening id. A new map on every change. */
 export function useOpeningGlass(): ReadonlyMap<string, OpeningGlass> {
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
+  return useSyncExternalStore(subscribeOpeningGlass, snapshot, snapshot);
 }
 
 /**

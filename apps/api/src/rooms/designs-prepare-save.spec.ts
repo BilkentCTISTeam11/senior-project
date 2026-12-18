@@ -217,3 +217,47 @@ describe('S6 §4.5 placements on the save path', () => {
     expect(prisma.design.updateMany.mock.calls[0]![0].data).toMatchObject({ placementCount: 2 });
   });
 });
+
+describe("UT-DSG-05 another user's design", () => {
+  /** User `u` owns design `d`; the lookup answers by its `where`, as the database would. */
+  const asStranger = () => {
+    const t = setup(emptyScene('r'));
+    const mine = t.prisma.design.findFirst;
+    t.prisma.design.findFirst = vi.fn(async (args: { where: { userId?: string } }) => (args.where.userId === 'u' ? mine() : null)) as never;
+    return t;
+  };
+
+  it.each([
+    ['reading', (s: DesignsService) => s.get('stranger', 'd')],
+    ['saving', (s: DesignsService) => s.save('stranger', 'd', { scene: proposed, baseVersion: 1 })],
+  ])('UT-DSG-05 %s it is 404 NOT_FOUND, not 403, and nothing is written', async (_label, act) => {
+    const { service, prisma } = asStranger();
+    await expect(act(service)).rejects.toMatchObject({ status: 404, response: { code: 'NOT_FOUND', message: 'Design not found.' } });
+    expect(writes(prisma)).toBe(0);
+  });
+});
+
+describe('UT-DSG-01 and UT-DSG-03: a refused save changes nothing', () => {
+  it('UT-DSG-01 saving over version 4 while the design is at 5 is 409 VERSION_CONFLICT with currentVersion 5', async () => {
+    const { service, prisma } = setup(emptyScene('r'));
+    const current = await service.owned('u', 'd');
+    prisma.design.findFirst = vi.fn(async () => ({ ...current, version: 5 })) as never;
+    await expect(service.save('u', 'd', { scene: proposed, baseVersion: 4 })).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'VERSION_CONFLICT', details: { currentVersion: 5 } },
+    });
+    expect(writes(prisma)).toBe(0);
+  });
+
+  it('UT-DSG-03 an item outside the room is 400 PLACEMENT_BLOCKED and the version stays', async () => {
+    const { service, prisma } = setup(emptyScene('r'));
+    // The room is 6 x 6 m; the table stands 3 m past its far wall.
+    const outside: SceneDocument = { ...proposed, items: [{ ...proposed.items[0]!, position: { x: 9, y: 0, z: 3 } }] };
+    await expect(service.save('u', 'd', { scene: outside, baseVersion: 1 })).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'PLACEMENT_BLOCKED' },
+    });
+    expect(writes(prisma)).toBe(0);
+    expect((await service.owned('u', 'd')).version).toBe(1);
+  });
+});

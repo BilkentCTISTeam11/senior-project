@@ -1,6 +1,14 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { type MeshData } from '@keyif/scene-engine';
 
+/** RoomShell positions the ceiling mesh at ceilingHeight. Never translate the shared MeshData buffer:
+ * a repeated render (including React StrictMode) would then subtract the slab height a second time. */
+export function localCeilingGeometry(ceiling: MeshData, ceilingHeight: number): BufferGeometry {
+  const positions = ceiling.positions.slice();
+  for (let i = 1; i < positions.length; i += 3) positions[i] = positions[i]! - ceilingHeight;
+  return toGeometry({ ...ceiling, positions });
+}
+
 /**
  * Engine mesh data (positions, normals, metre UVs, indices) as a three.js geometry; the caller owns and disposes it. Baked
  * occlusion (`m.ao`, CV3-09r-3) becomes a grey `color` attribute; `withAo` adds an all-white one when the mesh has none, so a

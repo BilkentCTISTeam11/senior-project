@@ -23,6 +23,9 @@ interface AuditRow {
   actor: { id: string; name: string | null };
 }
 
+/** The actor id of a row the API wrote by itself (`SYSTEM_AUDIT_ACTOR`, `apps/api/src/photo-model/accept.sweep.ts`). */
+export const SYSTEM_AUDIT_ACTOR = 'system';
+
 /** Action groups for the "İşlem" filter; prefixes end with a dot (see GET /admin/audit-log). */
 const GROUPS: Record<string, string> = {
   all: '',
@@ -91,7 +94,13 @@ export function AdminAuditLogPage() {
         </span>
       ),
     },
-    { key: 'admin', header: t('admin.audit.columns.admin'), className: 'w-[180px]', render: (r) => r.actor.name ?? t('admin.vendorReview.notes.formerAdmin') },
+    {
+      key: 'admin',
+      header: t('admin.audit.columns.admin'),
+      className: 'w-[180px]',
+      // The API's own decisions (the accept sweep's `asset.reject_auto`) are written by `SYSTEM_AUDIT_ACTOR`, not by a person.
+      render: (r) => (r.actor.id === SYSTEM_AUDIT_ACTOR ? t('admin.audit.systemActor') : r.actor.name ?? t('admin.vendorReview.notes.formerAdmin')),
+    },
     { key: 'date', header: t('admin.audit.columns.date'), className: 'w-[150px]', render: (r) => formatDayTime(r.createdAt) },
     {
       key: 'reason',

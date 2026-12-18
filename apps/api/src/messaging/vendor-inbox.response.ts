@@ -12,6 +12,7 @@ export class InboxProductResponse implements InboxProductResponseShape {
 export class InboxCustomerResponse implements InboxCustomerResponseShape {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
+  @ApiProperty({ description: 'PRO-V1-1: verified-professional badge (admin-approved; never the plan)' }) verifiedProfessional!: boolean;
 }
 
 export class InboxLastMessageResponse implements InboxLastMessageResponseShape {
@@ -27,10 +28,14 @@ export class InboxItemResponse implements InboxItem {
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) routedAt!: string | null;
   @ApiProperty() awaitingReply!: boolean;
   @ApiProperty() priority!: boolean;
-  @ApiProperty({ enum: ['DESIGN', 'PRODUCT', 'STORE'] }) source!: InboxItem['source'];
-  @ApiProperty({ type: InboxProductResponse, nullable: true }) product!: InboxProductResponse | null;
+  @ApiProperty({ enum: ['DESIGN', 'PRODUCT', 'STORE', 'QUOTE'] }) source!: InboxItem['source'];
+  @ApiProperty({ type: InboxProductResponse, nullable: true })
+  product!: InboxProductResponse | null;
   @ApiProperty({ type: InboxCustomerResponse }) customer!: InboxCustomerResponse;
-  @ApiProperty({ type: InboxLastMessageResponse, nullable: true }) lastMessage!: InboxLastMessageResponse | null;
+  @ApiProperty({ required: false, description: 'PRO-V1-6: professional request label, frozen at opening' })
+  professionalRequest!: boolean;
+  @ApiProperty({ type: InboxLastMessageResponse, nullable: true })
+  lastMessage!: InboxLastMessageResponse | null;
   @ApiProperty() unreadCount!: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) lastMessageAt!: string;
@@ -44,6 +49,15 @@ export class InboxMetricsResponse implements InboxMetrics {
   @ApiProperty() priority!: number;
   @ApiProperty() routed!: number;
   @ApiProperty() closed!: number;
+  @ApiProperty({
+    required: false,
+    description: 'PRO-V1-6: new inquiry threads this calendar month (Europe/Istanbul)',
+  })
+  requestsThisMonth!: number;
+  @ApiProperty({ required: false, description: 'PRO-V1-6: of those, with the professional label' })
+  requestsThisMonthProfessional!: number;
+  @ApiProperty({ required: false }) requestsLastMonth!: number;
+  @ApiProperty({ required: false }) requestsTotal!: number;
 }
 
 export class InboxOverviewResponse implements InboxOverview {
@@ -62,13 +76,16 @@ export class InboxContextThreadResponse implements InboxContextThreadResponseSha
   @ApiProperty({ type: String, nullable: true }) vendorNote!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty() awaitingReply!: boolean;
-  @ApiProperty({ enum: ['DESIGN', 'PRODUCT', 'STORE'] }) source!: InboxContext['thread']['source'];
+  @ApiProperty({ enum: ['DESIGN', 'PRODUCT', 'STORE', 'QUOTE'] })
+  source!: InboxContext['thread']['source'];
+  @ApiProperty({ required: false }) professionalRequest!: boolean;
 }
 
 export class InboxContextCustomerResponse implements InboxContextCustomerResponseShape {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() inquiryCount!: number;
+  @ApiProperty({ description: 'PRO-V1-1: verified-professional badge (admin-approved; never the plan)' }) verifiedProfessional!: boolean;
 }
 
 export class InboxVariantResponse implements InboxVariantResponseShape {

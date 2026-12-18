@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import path from 'node:path';
+import { expectLiveSources, expectNoHalos, setLightingView } from './lampGlowGate';
+import { keepModuleEntries } from './moduleEntries';
 import { seedVendorPassword } from './seedAccounts';
 
 /**
@@ -256,11 +258,12 @@ async function shot(page: Page, name: string) {
   return luminance(page, png);
 }
 
-test('a PANEL light glows at night (S1-03b: glow only, no light-quality switch)', async ({
+test('a live PANEL lights the night room and follows the master switch', async ({
   page,
   request,
 }, info) => {
   test.setTimeout(150_000);
+  await keepModuleEntries({ page });
   const f = await lightingFixtures(request, info.project.name);
   try {
     // The stand-in ceiling product is typed PANEL in the browser only (no database write), with a 60 cm face.
@@ -303,6 +306,10 @@ test('a PANEL light glows at night (S1-03b: glow only, no light-quality switch)'
       .toBeGreaterThanOrEqual(1);
     await frames(page, 8);
     const project = info.project.name;
+    // An illuminated panel has a direct source and no pivot halo.
+    await expectNoHalos(page);
+    await setLightingView(page, 'live');
+    await expectLiveSources(page);
     const on = await shot(page, `${project}-panel-night-on.png`);
     await page.getByRole('button', { name: 'Özelleştir', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Aydınlatma', exact: true }).click();
@@ -314,7 +321,7 @@ test('a PANEL light glows at night (S1-03b: glow only, no light-quality switch)'
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     const off = await shot(page, `${project}-panel-night-off.png`);
-    // The on panel's glow (its emissive face, its disc and its halo) still brightens the night view.
+    // The illuminated panel brightens the same night view.
     expect(on, `on ${on.toFixed(2)} vs off ${off.toFixed(2)}`).toBeGreaterThan(off + 1);
     test.info().annotations.push({
       type: 'luminance',

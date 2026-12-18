@@ -1,0 +1,5 @@
+# OC-17: the sculpt image's build context is infra/ (to reach infra/vendor/forma); send only what the Dockerfile copies,
+# never the .env files that live beside it.
+*
+!docker/sculpt-runner.py
+!vendor/forma/**

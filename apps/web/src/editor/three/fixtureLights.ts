@@ -84,10 +84,7 @@ export function resolveLights(
 export const sessionTier = (): DeviceTier =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? deviceTier() : 'desktop';
 
-/**
- * The `PlacedItemMesh` props a fixture needs: on (glow) and the glow strength/colour. S1-03b: there is no "lit" any more (no fixture is a
- * light object in the live view); every switched-on fixture glows the same way.
- */
+/** Visible surfaces only. Viewport passes the same resolved Kelvin and switch state as the live light pool. */
 export function fixtureProps(
   product: Pick<EditorProduct, 'fixtureType' | 'categorySlug'>,
   override: { on?: boolean; intensity?: number; colorTemp?: number } | undefined,

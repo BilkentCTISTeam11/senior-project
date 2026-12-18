@@ -20,7 +20,7 @@ import { effectiveFit, roomOpenings, type OpeningFitSpec } from './openingProduc
 import { POCKET_MIN_WALL_DEPTH, slideFaceOf, slideModeOfSpec, slideNeedsRun, slideSideOf, slideStackSpace, SURFACE_RAIL_TOP } from './slidingDoors';
 import { WALL_THICKNESS } from './extrude';
 import { surfaceHostOf, surfaceItemIndex, type PreviousSurfaceBindings } from './surfaceBindings';
-import { wallFloorIssues, wallOverlapIssues } from './wallItemChecks';
+import { wallFloorIssues, wallOverlapIssues, type OverlapGuard } from './wallItemChecks';
 import { beddingLayersDiffer, hostCarriesGuest, softSeatFraction, softSeatRange, softSeatSupport } from './softHost';
 import { surfaceSupport, SURFACE_BASE_TOLERANCE, SURFACE_NUMERIC_EPSILON } from './surfaceSupport';
 import {
@@ -87,6 +87,65 @@ import type { RunsLayout } from './runs/types';
 
 export const CAPTURED_OBSTACLE_MAX_BOTTOM = 1.0;
 export const CAPTURED_FLOOR_TOUCH = 0.15;
+/** Prod-A9: nearest neighbours kept per item in `clearances` (editor UI draws at most 2). */
+export const MAX_CLEARANCE_NEIGHBOURS = 4;
+/** Issue B: max ITEM_OVERLAP issues emitted per validateScene call (response size cap). */
+export const MAX_ITEM_OVERLAP_ISSUES = 50;
+/** Issue B: max AABB-overlapping pair checks per validateScene call (covers 400*399/2 = 79,800 exactly while guarding huge direct inputs). */
+export const MAX_OVERLAP_PAIR_CHECKS = 100_000;
+
+type Box2 = { x0: number; x1: number; z0: number; z1: number };
+function polyAabb(corners: readonly Vec2[]): Box2 {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of corners) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+  }
+  return { x0, x1, z0, z1 };
+}
+function aabbMeet(a: Box2, b: Box2): boolean {
+  return a.x0 <= b.x1 && b.x0 <= a.x1 && a.z0 <= b.z1 && b.z0 <= a.z1;
+}
+function aabbDistance(a: Box2, b: Box2): number {
+  const dx = a.x1 < b.x0 ? b.x0 - a.x1 : b.x1 < a.x0 ? a.x0 - b.x1 : 0;
+  const dz = a.z1 < b.z0 ? b.z0 - a.z1 : b.z1 < a.z0 ? a.z0 - b.z1 : 0;
+  return Math.hypot(dx, dz);
+}
+
+/** Issue B: tracks emitted ITEM_OVERLAP issues and pair checks across all overlap passes. */
+function createOverlapTracker(maxIssues = MAX_ITEM_OVERLAP_ISSUES, maxChecks = MAX_OVERLAP_PAIR_CHECKS) {
+  let emitted = 0;
+  let total = 0;
+  let checks = 0;
+  let truncated = false;
+  const guard: OverlapGuard = {
+    canCheck() {
+      if (checks >= maxChecks) {
+        truncated = true;
+        return false;
+      }
+      checks++;
+      return true;
+    },
+    recordMatch() {
+      total++;
+      if (emitted < maxIssues) {
+        emitted++;
+        return true;
+      }
+      truncated = true;
+      return false;
+    },
+  };
+  return {
+    guard,
+    summary(): OverlapSummary | undefined {
+      return truncated ? { shown: emitted, total, truncated: true } : undefined;
+    },
+  };
+}
 
 /** Elevated boxes do not block walking; floor-touching fixtures do, regardless of anchor. */
 export function isCapturedFloorObstacle(object: CapturedObject): boolean {
@@ -394,10 +453,21 @@ export interface ItemClearance {
   neighbours: { id: string; kind: 'item' | 'captured'; distance: number }[];
 }
 
+export interface OverlapSummary {
+  /** Number of ITEM_OVERLAP issues included in `issues`. */
+  shown: number;
+  /** Number of overlapping pairs detected before hitting the check guard. */
+  total: number;
+  /** True when additional overlaps were omitted or pair checks hit the CPU guard. */
+  truncated: true;
+}
+
 export interface ValidationResult {
   ok: boolean; // no BLOCKs
   issues: PlacementIssue[];
   clearances: ItemClearance[];
+  /** Issue B: present only when ITEM_OVERLAP output or pair checks were truncated. */
+  overlapSummary?: OverlapSummary;
 }
 
 export interface ValidationOptions {
@@ -1402,26 +1472,9 @@ export function validateScene(
     }
   const recessedById = new Map(recessed.map((r) => [r.id, r]));
 
-  // One unordered warning per same-host guest pair. No exemption from any hard check above. Two recessed
-  // footprints that intersect are one BLOCK instead (never also this warning); an ordinary guest over a
-  // recessed guest keeps this single warning.
-  const guests = placed.filter((p) => p.anchor === 'SURFACE' && surfaceHosts.has(p.id));
-  for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
-    const a = guests[i]!, b = guests[j]!;
-    if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
-    // CV3-09s §3.4: guests on different levels of one host (the top, or two shelf cells) never overlap.
-    if (levelKey(a.item) !== levelKey(b.item)) continue;
-    const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
-    if (ra && rb) {
-      // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
-      // the output (quadratic) without adding information.
-      if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
-        issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
-          message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
-    } else if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims))
-      issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
-        message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
-  }
+  // Issue B: shared overlap cap & CPU guard; wall-vs-wall BLOCKs run first so WARNINGs never suppress a BLOCK.
+  const overlapTracker = createOverlapTracker();
+  const wallItems = placed.filter((p) => p.anchor === 'WALL');
 
   // CV3-03 §6.3 step 6: pairs exempt from ITEM_OVERLAP — members of one resolved run with derived poses (m5), the
   // corner-end members of a resolved corner, and a slot guest with its host. Detached and unplaced members keep it.
@@ -1439,40 +1492,96 @@ export function validateScene(
     a.item.slot?.hostItemId === b.id ||
     b.item.slot?.hostItemId === a.id;
 
+  // Task 63 B: wall-vs-wall overlap is a BLOCK (evaluated before WARNING passes so warnings cannot starve BLOCKs,
+  // then appended at its original position before wallFloorIssues to preserve issue ordering).
+  const wallOverlapList = wallOverlapIssues(wallItems, overlapExempt, overlapTracker.guard);
+
+  // One unordered warning per same-host guest pair. No exemption from any hard check above. Two recessed
+  // footprints that intersect are one BLOCK instead (never also this warning); an ordinary guest over a
+  // recessed guest keeps this single warning.
+  const guests = placed.filter((p) => p.anchor === 'SURFACE' && surfaceHosts.has(p.id));
+  const guestBoxes = guests.map((g) => polyAabb(g.corners));
+  guestLoop: for (let i = 0; i < guests.length; i++) for (let j = i + 1; j < guests.length; j++) {
+    const a = guests[i]!, b = guests[j]!;
+    if (surfaceHosts.get(a.id) !== surfaceHosts.get(b.id)) continue;
+    // CV3-09s §3.4: guests on different levels of one host (the top, or two shelf cells) never overlap.
+    if (levelKey(a.item) !== levelKey(b.item)) continue;
+    const ra = recessedById.get(a.id), rb = recessedById.get(b.id);
+    if (ra && rb) {
+      // An over-cap host is already one BLOCK for all its openings; pairwise BLOCKs would only multiply
+      // the output (quadratic) without adding information.
+      if (!overflowHosts.has(ra.hostId) && recessFootprintsOverlap(ra.corners, rb.corners))
+        issues.push({ code: 'ANCHOR_SURFACE', severity: 'BLOCK', itemIds: [a.id, b.id].sort(),
+          message: 'Two recessed items overlap.', details: { reason: 'recess-overlap' } });
+    } else if (aabbMeet(guestBoxes[i]!, guestBoxes[j]!)) {
+      if (!overlapTracker.guard.canCheck()) break guestLoop;
+      if (convexPolygonsOverlap(a.corners, b.corners) && !beddingLayersDiffer(a.dims, b.dims)) {
+        if (overlapTracker.guard.recordMatch())
+          issues.push({ code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [a.id, b.id],
+            message: 'Two items on the same supporting surface overlap.', details: { kind: 'surface-guests' } });
+      }
+    }
+  }
+
   // Pairwise overlaps (WARNING) — floor-anchored items only (a chandelier above a table is not an overlap).
+  // Sweep-and-prune on X so spaced-out rooms are O(n log n + k) and only AABB-overlapping pairs consume the check budget.
   const floorItems = placed.filter((p) => p.anchor === 'FLOOR');
-  for (let i = 0; i < floorItems.length; i++) {
-    for (let j = i + 1; j < floorItems.length; j++) {
-      const a = floorItems[i]!,
-        b = floorItems[j]!;
+  const floorSweep = floorItems
+    .map((entry, idx) => ({ entry, idx, box: polyAabb(entry.corners), kind: productKind(entry.dims, entry.anchor) }))
+    .filter((e) => e.kind !== 'rug')
+    .sort((u, v) => u.box.x0 - v.box.x0 || u.idx - v.idx);
+  const floorOverlapList: { i: number; j: number; issue: PlacementIssue }[] = [];
+  floorOverlapLoop: for (let i = 0; i < floorSweep.length; i++) {
+    const si = floorSweep[i]!;
+    for (let j = i + 1; j < floorSweep.length; j++) {
+      const sj = floorSweep[j]!;
+      if (sj.box.x0 > si.box.x1) break;
+      if (sj.box.z0 > si.box.z1 || si.box.z0 > sj.box.z1) continue;
+      if (!overlapTracker.guard.canCheck()) break floorOverlapLoop;
+      const [eA, eB] = si.idx < sj.idx ? [si, sj] : [sj, si];
+      const a = eA.entry, b = eB.entry;
       if (overlapExempt(a, b)) continue;
-      const ka = productKind(a.dims, a.anchor);
-      const kb = productKind(b.dims, b.anchor);
-      // Rugs lie under everything.
-      if (ka === 'rug' || kb === 'rug') continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
       const scanB = scanFootprints.get(b.id);
       if (scanB && noWorseThanScan(scanFootprints.get(a.id), scanB, a.corners, b.corners)) continue;
       // A chair may tuck under a table as long as its centre (the seat) stays outside the table top.
-      if ((ka === 'table' && kb === 'chair') || (ka === 'chair' && kb === 'table')) {
-        const chair = ka === 'chair' ? a : b;
-        const table = ka === 'table' ? a : b;
+      if ((eA.kind === 'table' && eB.kind === 'chair') || (eA.kind === 'chair' && eB.kind === 'table')) {
+        const chair = eA.kind === 'chair' ? a : b;
+        const table = eA.kind === 'table' ? a : b;
         if (!pointInPolygon([chair.fp.cx, chair.fp.cz], table.corners)) continue;
-        issues.push({
-          code: 'ITEM_OVERLAP',
-          severity: 'WARNING',
-          itemIds: [chair.id, table.id],
-          message: 'The chair is pushed too far under the table.',
-          details: { kind: 'chair-under-table' },
-        });
+        if (overlapTracker.guard.recordMatch())
+          floorOverlapList.push({
+            i: eA.idx,
+            j: eB.idx,
+            issue: {
+              code: 'ITEM_OVERLAP',
+              severity: 'WARNING',
+              itemIds: [chair.id, table.id],
+              message: 'The chair is pushed too far under the table.',
+              details: { kind: 'chair-under-table' },
+            },
+          });
         continue;
       }
-      issues.push({
-        code: 'ITEM_OVERLAP',
-        severity: 'WARNING',
-        itemIds: [a.id, b.id],
-        message: 'Two items overlap.',
-      });
+      if (overlapTracker.guard.recordMatch())
+        floorOverlapList.push({
+          i: eA.idx,
+          j: eB.idx,
+          issue: {
+            code: 'ITEM_OVERLAP',
+            severity: 'WARNING',
+            itemIds: [a.id, b.id],
+            message: 'Two items overlap.',
+          },
+        });
+    }
+  }
+  floorOverlapList.sort((a, b) => a.i - b.i || a.j - b.j);
+  let floorOverlapCursor = 0;
+  for (let i = 0; i < floorItems.length; i++) {
+    while (floorOverlapCursor < floorOverlapList.length && floorOverlapList[floorOverlapCursor]!.i === i) {
+      issues.push(floorOverlapList[floorOverlapCursor]!.issue);
+      floorOverlapCursor++;
     }
     if (productKind(floorItems[i]!.dims, floorItems[i]!.anchor) === 'rug') continue;
     for (const c of captured) {
@@ -1564,6 +1673,10 @@ export function validateScene(
   }
 
   // Clearances (FR-DSN-19) for every placed item, incl. distance to captured objects.
+  // Prod-A9: keep only the MAX_CLEARANCE_NEIGHBOURS nearest neighbours per floor item (AABB lower-bound skips far pairs).
+  const floorBoxes = floorItems.map((f) => polyAabb(f.corners));
+  const capturedBoxes = captured.map((c) => polyAabb(c.corners));
+  const floorIndexById = new Map(floorItems.map((f, idx) => [f.id, idx]));
   for (const p of placed) {
     const wallsD = clearanceToWalls(p.corners, polygon);
     let nearest: ItemClearance['nearestWall'] = null;
@@ -1571,21 +1684,30 @@ export function validateScene(
       if (!nearest || d < nearest.distance) nearest = { wallIndex: wi, distance: d };
     });
     const neighbours: ItemClearance['neighbours'] = [];
-    for (const o of placed)
-      if (o.id !== p.id && o.anchor === 'FLOOR' && p.anchor === 'FLOOR')
-        neighbours.push({
-          id: o.id,
-          kind: 'item',
-          distance: polygonDistance(p.corners, o.corners),
-        });
-    for (const c of captured)
-      if (p.anchor === 'FLOOR')
-        neighbours.push({
-          id: c.id,
-          kind: 'captured',
-          distance: polygonDistance(p.corners, c.corners),
-        });
-    neighbours.sort((a, b) => a.distance - b.distance);
+    if (p.anchor === 'FLOOR') {
+      const pIdx = floorIndexById.get(p.id);
+      const pBox = pIdx !== undefined ? floorBoxes[pIdx]! : polyAabb(p.corners);
+      const insertNeighbour = (entry: ItemClearance['neighbours'][number]) => {
+        if (neighbours.length < MAX_CLEARANCE_NEIGHBOURS) {
+          neighbours.push(entry);
+          neighbours.sort((a, b) => a.distance - b.distance);
+        } else if (entry.distance < neighbours[neighbours.length - 1]!.distance) {
+          neighbours[neighbours.length - 1] = entry;
+          neighbours.sort((a, b) => a.distance - b.distance);
+        }
+      };
+      for (let oi = 0; oi < floorItems.length; oi++) {
+        const o = floorItems[oi]!;
+        if (o.id === p.id) continue;
+        if (neighbours.length >= MAX_CLEARANCE_NEIGHBOURS && aabbDistance(pBox, floorBoxes[oi]!) >= neighbours[neighbours.length - 1]!.distance) continue;
+        insertNeighbour({ id: o.id, kind: 'item', distance: polygonDistance(p.corners, o.corners) });
+      }
+      for (let ci = 0; ci < captured.length; ci++) {
+        const c = captured[ci]!;
+        if (neighbours.length >= MAX_CLEARANCE_NEIGHBOURS && aabbDistance(pBox, capturedBoxes[ci]!) >= neighbours[neighbours.length - 1]!.distance) continue;
+        insertNeighbour({ id: c.id, kind: 'captured', distance: polygonDistance(p.corners, c.corners) });
+      }
+    }
     clearances.push({ itemId: p.id, walls: wallsD, nearestWall: nearest, neighbours });
   }
 
@@ -1613,12 +1735,12 @@ export function validateScene(
     observeWalkway?.(blocked);
   }
 
-  // Task 63 B + C: wall-vs-wall overlap is a BLOCK (no run-member shortcut, no legacy softening), wall-vs-floor a WARNING.
-  const wallItems = placed.filter((p) => p.anchor === 'WALL');
-  issues.push(...wallOverlapIssues(wallItems, overlapExempt));
+  // Task 63 B + C: append pre-computed wall-vs-wall BLOCKs at their original slot, then wall-vs-floor WARNINGs.
+  issues.push(...wallOverlapList);
   issues.push(...wallFloorIssues(wallItems, floorItems, (e) => productKind(e.dims, e.anchor) === 'rug',
     // Two run members are judged by the run engine (RUN_STACK_CONFLICT and friends), not twice.
-    (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id))));
+    (a, b) => overlapExempt(a, b) || (layout.memberOf.has(a.id) && layout.memberOf.has(b.id)),
+    overlapTracker.guard));
 
   issues.push(...itemParamIssues(scene));
   // CV2-21: layered curtain rails (nothing to check, and no cost, without `layers`).
@@ -1693,7 +1815,13 @@ export function validateScene(
   }
   issues.push(...openingProductIssues(room, scene, polygon, products, placed, opt.previousOpeningProducts));
 
-  return { ok: !issues.some((i) => i.severity === 'BLOCK'), issues, clearances };
+  const overlapSummary = overlapTracker.summary();
+  return {
+    ok: !issues.some((i) => i.severity === 'BLOCK'),
+    issues,
+    clearances,
+    ...(overlapSummary ? { overlapSummary } : {}),
+  };
 }
 
 /** CV2-16d0c: the stored scene's door/window products by opening id, for `ValidationOptions.previousOpeningProducts`. */

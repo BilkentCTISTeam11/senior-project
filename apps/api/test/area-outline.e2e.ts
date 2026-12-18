@@ -38,6 +38,7 @@ describe('area outline (P3-2m)', () => {
   });
   afterAll(async () => {
     if (t) {
+      await t.prisma.buildingUnit.deleteMany({ where: { building: { userId: { in: users } } } });
       await t.prisma.user.deleteMany({ where: { id: { in: users } } });
       await t.close();
     }

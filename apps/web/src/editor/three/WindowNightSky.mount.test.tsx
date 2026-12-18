@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import '../render/liveScene.testkit'; // first: registers the mocks
+import { act } from '@react-three/fiber';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Color, type Material, type Mesh, type Object3D } from 'three';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { mountLiveScene, type LiveScene } from '../render/liveScene.testkit';
-import { windowNightSkyColors } from './windowNightSkyModel';
+import { resetLiveCamera, useLiveCameraStore } from './liveCamera';
+import { windowNightSkyColors } from './windowNightSkyMath';
 
 /**
  * S1-03c: the window night sky card mounted in the real RoomShell (LV-8i live-scene kit: `window-1` on wall 0, the procedural door
@@ -15,6 +17,7 @@ let live: LiveScene | undefined;
 afterEach(async () => {
   await live?.unmount();
   live = undefined;
+  resetLiveCamera(null);
 });
 
 const night = (scene: SceneDocument): SceneDocument => ({
@@ -93,5 +96,31 @@ describe('S1-03c window night sky card (mounted)', () => {
     const [behind] = cards(live.scene);
     expect(behind).toBeDefined();
     expect(drawn(behind!)).toBe(false);
+  });
+
+  it('S7-07c (D13): under the baked camera the card follows the overlay scale (min(1, share)); 1 again on exit', async () => {
+    live = await mountLiveScene();
+    await live.update(night, 4);
+    const [card] = cards(live.scene);
+    const material = card!.material as Material & { color: Color };
+    expect(material.color.r).toBe(1);
+    await act(async () => useLiveCameraStore.setState({ overlayScale: 0.3 }));
+    await live.advance(1);
+    expect([material.color.r, material.color.g, material.color.b]).toEqual([0.3, 0.3, 0.3]);
+    // The vertex gradient is untouched (the colour multiplies it).
+    const { top } = windowNightSkyColors();
+    const colours = card!.geometry.getAttribute('color');
+    const position = card!.geometry.getAttribute('position');
+    const topIndex = Array.from({ length: position.count }, (_, i) => i).find((i) => position.getY(i) > 0)!;
+    expect(`#${new Color(colours.getX(topIndex), colours.getY(topIndex), colours.getZ(topIndex)).getHexString()}`).toBe(top);
+    await act(async () => resetLiveCamera(null));
+    await live.advance(1);
+    expect(material.color.r).toBe(1);
+    // A card mounted while the scale is already set (night entered under the baked camera) starts scaled.
+    await live.update((sc) => ({ ...sc, lighting: { ...sc.lighting, exterior: { azimuth: 180, elevation: 30, intensity: 1, mode: 'SUN' } } }), 2);
+    await act(async () => useLiveCameraStore.setState({ overlayScale: 0.5 }));
+    await live.update(night, 4);
+    const [again] = cards(live.scene);
+    expect((again!.material as Material & { color: Color }).color.r).toBe(0.5);
   });
 });

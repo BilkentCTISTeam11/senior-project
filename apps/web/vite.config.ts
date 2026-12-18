@@ -59,6 +59,9 @@ const PERF_BUDGET_SCALE = Number.isFinite(perfScale) && perfScale >= 1 ? perfSca
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // S7-06f: @jsquash/webp loads its WASM with `new URL(…, import.meta.url)`; pre-bundling would break that URL in dev.
+  optimizeDeps: { exclude: ['@jsquash/webp'] },
+  worker: { format: 'es' },
   // VITE_* variables live in the shared repo-root .env.
   envDir: '../..',
   server: {

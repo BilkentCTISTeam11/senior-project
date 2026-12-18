@@ -10,7 +10,7 @@
    "housing": "SHADE",
    "position": [
     3,
-    2.64,
+    2.206,
     1.5
    ],
    "direction": [
@@ -24,12 +24,41 @@
     0
    ],
    "lumens": 3600,
-   "cctK": 3000,
+   "cctK": 2700,
    "size": {
     "width": 0,
     "height": 0
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "chandelier",
+   "bulbs": [
+    [
+     3.35,
+     2.206,
+     1.5
+    ],
+    [
+     3.108156,
+     2.206,
+     1.83287
+    ],
+    [
+     2.716844,
+     2.206,
+     1.705725
+    ],
+    [
+     2.716844,
+     2.206,
+     1.294275
+    ],
+    [
+     3.108156,
+     2.206,
+     1.16713
+    ]
+   ],
+   "bulbSource": "RING"
   },
   {
    "id": "p1",
@@ -55,12 +84,13 @@
     0
    ],
    "lumens": 800,
-   "cctK": 3000,
+   "cctK": 2700,
    "size": {
     "width": 0.4,
     "height": 0.4
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "pendant-down"
   },
   {
    "id": "s1",
@@ -216,12 +246,18 @@
     0
    ],
    "lumens": 1000,
-   "cctK": 3000,
+   "cctK": 2700,
    "size": {
     "width": 0,
     "height": 0
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "lamp-shade",
+   "iesDirection": [
+    0,
+    -1,
+    0
+   ]
   },
   {
    "id": "t1",
@@ -252,7 +288,13 @@
     "width": 0,
     "height": 0
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "lamp-shade",
+   "iesDirection": [
+    0,
+    -1,
+    0
+   ]
   },
   {
    "id": "w1",
@@ -278,12 +320,18 @@
     0
    ],
    "lumens": 400,
-   "cctK": 3000,
+   "cctK": 2700,
    "size": {
     "width": 0,
     "height": 0
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "sconce-updown",
+   "iesDirection": [
+    0,
+    -1,
+    0
+   ]
   },
   {
    "id": "pa1",
@@ -309,12 +357,13 @@
     -0.29552
    ],
    "lumens": 3600,
-   "cctK": 3000,
+   "cctK": 4000,
    "size": {
     "width": 0.6,
     "height": 0.6
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "panel-lambert"
   },
   {
    "id": "pw1",
@@ -340,12 +389,13 @@
     0
    ],
    "lumens": 3600,
-   "cctK": 3000,
+   "cctK": 4000,
    "size": {
     "width": 0.6,
     "height": 0.4
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "panel-lambert"
   },
   {
    "id": "l1",
@@ -371,12 +421,13 @@
     0
    ],
    "lumens": 3240,
-   "cctK": 3000,
+   "cctK": 4000,
    "size": {
     "width": 1.8,
     "height": 0.02
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "linear-troffer"
   },
   {
    "id": "l2",
@@ -402,12 +453,13 @@
     0
    ],
    "lumens": 2880,
-   "cctK": 3000,
+   "cctK": 4000,
    "size": {
     "width": 1.6,
     "height": 0.02
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "linear-troffer"
   },
   {
    "id": "st1",
@@ -433,12 +485,13 @@
     0
    ],
    "lumens": 1200,
-   "cctK": 3000,
+   "cctK": 2700,
    "size": {
     "width": 2,
     "height": 0.02
    },
-   "estimated": true
+   "estimated": true,
+   "profileId": "cove-strip"
   },
   {
    "id": "cap:ch",

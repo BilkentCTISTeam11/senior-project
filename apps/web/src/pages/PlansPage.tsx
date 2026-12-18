@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
+import { quotaUsage, isPlanCatalogue, groupPlans, planCreditCost, planJobs, planModes } from '@keyif/api-client';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import { useMe, usePlanCatalogue, useSwitchPlan } from '../auth/auth.api';
@@ -17,22 +17,24 @@ export function PlansPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [period, setPeriod] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
+  const usage = quotaUsage(location.state);
   const hitLimit = (location.state as { reason?: string } | null)?.reason === 'quota' ||
     new URLSearchParams(location.search).get('reason') === 'quota';
   const currentCode = me.data?.entitlements.plan.code;
   const money = (amount: number, currency: string) => amount.toLocaleString(i18n.language, { style: 'currency', currency });
   const number = (value: number | null) => value === null ? t('plans.unlimited') : value.toLocaleString(i18n.language);
-  const catalogue = plans.data;
+  const catalogue = isPlanCatalogue(plans.data) ? plans.data : undefined;
   const cards = groupPlans(catalogue?.plans ?? []);
 
   return (
     <div className="mx-auto max-w-[1120px] md:pt-10">
       <h1 className="text-xl font-semibold tracking-tight">{hitLimit ? t('plans.limitTitle') : t('plans.title')}</h1>
+      {usage && <p role="status">{t('plans.limitUsage', usage)}</p>}
       <p className="mt-1 text-sm text-ink-500">{t('plans.noPayment')}</p>
       {switchPlan.isSuccess && <Alert tone="success" className="mt-4">{t('plans.switched')}</Alert>}
       {switchPlan.isError && <Alert tone="danger" className="mt-4">{t('common.error')}</Alert>}
       {plans.isPending && <p className="mt-5 text-ink-500">{t('common.loading')}</p>}
-      {plans.isError && <Button className="mt-4" variant="secondary" onClick={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
+      {(plans.isError || (!plans.isPending && !catalogue)) && <Button className="mt-4" variant="secondary" onClick={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
       {cards.length > 0 && (
         <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label={t('plans.billingPeriod')}>
           {(['MONTHLY', 'ANNUAL'] as const).map((value) => (

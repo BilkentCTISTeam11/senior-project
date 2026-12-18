@@ -4,13 +4,18 @@ import { TriangleAlert } from 'lucide-react';
 import {
   emittingCapturedLightIds,
   lightBudget,
-  estimateRoomIlluminance,
+  estimateDaylight,
+  estimatedFixtureLux,
+  renderLights,
+  polygonArea,
   isDefaultSpot,
   LOW_LIGHT_LUX,
 } from '@keyif/scene-engine';
 import { isDesignZoneOfKind, type SceneDocument } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import { type EditorState, useEditorStore } from './editor.store';
+import { useBakeStore } from './bake/bake.store';
+import { lightingAtTime } from './lightingTime';
 import { fixtureDimsOf, sessionTier } from './three/fixtureLights';
 
 export interface LowLight {
@@ -30,12 +35,14 @@ let lowLightValue: LowLight = NO_LIGHT;
  * One shared, memoised selector (review 2026-11-03): keyed on the lighting block, the items' id/product signature (positions do not
  * matter), the floor polygon, the openings and the product cache, so a drag neither recomputes nor re-renders the banner and dots.
  */
-export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'products'>): LowLight {
+export function selectLowLight(
+  state: Pick<EditorState, 'room' | 'scene' | 'products'>, time: 'day' | 'night' | null = null, solo: string | null = null,
+): LowLight {
   const { room, scene, products } = state;
   if (!room || !scene) return NO_LIGHT;
-  const signature = scene.items.map((item) => `${item.id}\u0000${item.productId}`).join('\u0001');
+  const signature = scene.items.map((item) => `${item.id}\u0000${item.productId}\u0000${JSON.stringify(item.config ?? null)}`).join('\u0001');
   const key = [
-    scene.lighting,
+    time, solo, scene.lighting,
     signature,
     room.floorPolygon,
     room.openings,
@@ -46,7 +53,10 @@ export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'prod
   ];
   if (lowLightKey && lowLightKey.every((value, index) => value === key[index]))
     return lowLightValue;
-  const estimate = estimateRoomIlluminance(room, scene, fixtureDimsOf(products));
+  const lights = renderLights({ room, scene, fixtures: fixtureDimsOf(products) });
+  const artificial = estimatedFixtureLux(solo ? lights.filter((l) => l.id === solo) : lights, polygonArea(room.floorPolygon));
+  const daylight = solo ? 0 : estimateDaylight(room, lightingAtTime(scene.lighting, time));
+  const estimate = { artificial, daylight, lux: artificial + daylight };
   lowLightKey = key;
   lowLightValue = {
     lux: estimate.lux,
@@ -57,7 +67,11 @@ export function selectLowLight(state: Pick<EditorState, 'room' | 'scene' | 'prod
   return lowLightValue;
 }
 
-export const useLowLight = (): LowLight => useEditorStore(selectLowLight);
+export function useLowLight(): LowLight {
+  const time = useBakeStore((s) => s.viewMode);
+  const solo = useBakeStore((s) => s.soloId);
+  return useEditorStore((s) => selectLowLight(s, time, solo));
+}
 
 /**
  * The non-blocking low-light banner of the Lighting sheet: a note, not a live region whose numbers change while lamps are dimmed.
@@ -66,6 +80,8 @@ export const useLowLight = (): LowLight => useEditorStore(selectLowLight);
 export function LowLightBanner() {
   const { t } = useTranslation();
   const { lux, luxNoSun, daylight, low } = useLowLight();
+  const solo = useBakeStore((s) => s.soloId);
+  if (solo) return null;
   return (
     <>
       <p role="status" className="sr-only">

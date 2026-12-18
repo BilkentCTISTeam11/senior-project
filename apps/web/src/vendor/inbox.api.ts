@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 
 export type InboxFilter = 'all' | 'unread' | 'awaiting' | 'closed' | 'routed' | 'priority';
-export type InquirySource = 'DESIGN' | 'PRODUCT' | 'STORE';
+export type InquirySource = 'DESIGN' | 'PRODUCT' | 'STORE' | 'QUOTE';
 
 export interface InboxItem {
   id: string;
@@ -13,8 +13,11 @@ export interface InboxItem {
   awaitingReply: boolean;
   priority: boolean;
   source: InquirySource;
+  /** PRO-V1-6: the sender was a verified professional when the conversation started. */
+  professionalRequest?: boolean;
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null } | null;
-  customer: { id: string; name: string };
+  /** PRO-V1-1: `verifiedProfessional` is the admin-approved badge (optional: older API builds omit it). */
+  customer: { id: string; name: string; verifiedProfessional?: boolean };
   lastMessage: { body: string; sentAt: string; fromCustomer: boolean } | null;
   unreadCount: number;
   createdAt: string;
@@ -29,6 +32,11 @@ export interface InboxMetrics {
   priority: number;
   routed: number;
   closed: number;
+  /** PRO-V1-6 D9: request meter (new conversations), calendar months in Europe/Istanbul; optional for older API builds. */
+  requestsThisMonth?: number;
+  requestsThisMonthProfessional?: number;
+  requestsLastMonth?: number;
+  requestsTotal?: number;
 }
 
 export interface InboxOverview {
@@ -59,8 +67,9 @@ export interface InquiryContext {
     createdAt: string;
     awaitingReply: boolean;
     source: InquirySource;
+    professionalRequest?: boolean;
   };
-  customer: { id: string; name: string; inquiryCount: number };
+  customer: { id: string; name: string; inquiryCount: number; verifiedProfessional?: boolean };
   product: {
     id: string;
     slug: string;

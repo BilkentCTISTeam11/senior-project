@@ -283,8 +283,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Asset versions by status (default: waiting for admin review), oldest first */
+        /** Asset versions by status (default: waiting for admin review), oldest first. OC-11 A: `queue` splits the review list (open, held by the AI check, being checked) */
         get: operations["AdminAssetsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/review-queues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-11 A: how many versions in review are in each queue of the score gate (open, held, waiting), and the gate's mode */
+        get: operations["AdminAssetsController_reviewQueues_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -300,7 +317,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A20: one version with its validation figures, the listing size and the version history */
+        /** A20: one version with its validation figures, the listing size and the version history. `aiReview` is the AI judge's note (it decides nothing); `aiReviewInfo` says why there is none: state EXPECTED (reason ENROLMENT, DAILY_CAP, VENDOR_BUDGET, REPAIR_CHILD, QUEUED, RETRY, HELD, BUDGET, OFF) or NONE (OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED); null when the newest judgement is done. REPAIR_CHILD means: this version, or its repaired child, will be judged. A waiting row that the judge would skip (approved meanwhile, its photos gone, superseded) reads NONE */
         get: operations["AdminAssetsController_detail_v1"];
         put?: never;
         post?: never;
@@ -321,6 +338,108 @@ export interface paths {
         put?: never;
         /** Approve a version under review: it becomes VALIDATED and the product’s current model */
         post: operations["AdminAssetsController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-09: the live shoot-photo sets of a version (metadata only: no photo, no link). Readable by every catalog admin role. */
+        get: operations["AdminAssetEvidenceController_sets_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/frames/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-09: one photo of an opened set, as JPEG bytes through the API (never a storage link). `Cache-Control: private, no-store` and no ETag, on errors too. 403 EVIDENCE_ROLE_FORBIDDEN for a read-only role (although this is a GET); 403 EVIDENCE_VIEW_REQUIRED until the calling admin has opened the set with `POST …/view`; 404 when the set is not live any more, is not this version's, or has no such frame (then drop every photo of the set); 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per admin. */
+        get: operations["AdminAssetEvidenceController_frame_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/evidence/{evidenceId}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-09: open a photo set ("Show photos"). Writes the audit record `evidence.view` the first time the calling admin opens this set and returns the frame list; later calls write nothing. Only for roles that may approve or reject a model: 403 ADMIN_AREA_FORBIDDEN / EVIDENCE_ROLE_FORBIDDEN for a read-only role. 404 when the set is not live (expired, withdrawn, approved, product deleted) or is not this version's; 503 EVIDENCE_STORAGE_UNAVAILABLE while photo storage is off; 429 above 20 a minute per admin. */
+        post: operations["AdminAssetEvidenceController_view_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/judge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-08: ask the AI judge for a new judgement of a version under review (at most 3 a day per version; audited) */
+        post: operations["AdminAssetsController_judge_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/photo-model/glb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-10a: the normalised GLB of the accepted photo-model version behind this asset (the run's own file; the asset's processed copy is the detail's previewUrl). Private, no-store, no ETag. 403 PHOTO_MODEL_ROLE_FORBIDDEN for a read-only role; 404 as the renders; 503 PHOTO_MODEL_FILE_UNAVAILABLE. */
+        get: operations["AdminAssetPhotoModelController_glb_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/photo-model/renders/{view}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-10a: one of the six renders of the accepted photo-model version behind this asset, as PNG bytes through the API. `Cache-Control: private, no-store`, no ETag, on errors too. 403 PHOTO_MODEL_ROLE_FORBIDDEN for a read-only role (although this is a GET); 404 when the asset was not made by an accept, the view is unknown or the run's files are deleted; 503 PHOTO_MODEL_FILE_UNAVAILABLE. */
+        get: operations["AdminAssetPhotoModelController_render_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -355,6 +474,23 @@ export interface paths {
         put?: never;
         /** Reject a version under review with a reason shown to the vendor */
         post: operations["AdminAssetsController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/assets/{id}/release-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-11 A: pull a scan the score gate holds into review (audited). 409 REVIEW_HOLD_NOT_FOUND when it is not held, 409 ASSET_NOT_IN_REVIEW when decided */
+        post: operations["AdminAssetsController_releaseHold_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -533,6 +669,38 @@ export interface paths {
         head?: never;
         /** Change a field (label, type, required, options, order) */
         patch: operations["AdminCategoriesController_updateField_v1"];
+        trace?: never;
+    };
+    "/api/v1/admin/commerce/commission-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommissionController_list_v1"];
+        put: operations["CommissionController_update_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/commerce/commission-rules/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommissionController_history_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/config-lines": {
@@ -1612,6 +1780,159 @@ export interface paths {
         put?: never;
         /** Take a product down: hidden from customers until restored; reason required, vendor notified */
         post: operations["AdminProductsController_takeDown_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{productId}/capture-prechecks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** OC-09: the newest pre-checks of a product (newest first; `limit` 1–50, default 20): what the model read and what the vendor was told. Calls no model. 404 for an unknown or non-object product. */
+        get: operations["AdminCapturePrechecksController_history_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/products/{productId}/photo-model/reset-caps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-10a: resets the product's photo-model caps (rounds and spend over all of its runs) to zero. Catalog admins that may decide on models; audited (`photo_model.caps_reset`). 403 ADMIN_AREA_FORBIDDEN for a read-only role; 404 for an unknown product. */
+        post: operations["AdminPhotoModelController_reset_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Professional applications by status (oldest first for the PENDING queue), searched and paged */
+        get: operations["AdminProfessionalsController_list_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Applications per status (the queue badge) */
+        get: operations["AdminProfessionalsController_counts_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One application: what the applicant entered, documents (no URLs) and the decision history */
+        get: operations["AdminProfessionalsController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify (PENDING → APPROVED): the badge appears; proof documents are deleted */
+        post: operations["AdminProfessionalsController_approve_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/documents/{documentId}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A 5-minute link to a proof document (roles that decide only); every opening is written to the audit log */
+        get: operations["AdminProfessionalsController_documentLink_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject (PENDING → REJECTED) with a reason shown to the applicant; documents and registration number are deleted */
+        post: operations["AdminProfessionalsController_reject_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/professionals/{userId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a verification (APPROVED → REVOKED) with a reason shown to the user; the badge disappears */
+        post: operations["AdminProfessionalsController_revoke_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3312,6 +3633,394 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My clients, by name, each with its project count */
+        get: operations["ClientsController_list_v1"];
+        put?: never;
+        /** Add a client (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 200: 409 CLIENT_LIMIT) */
+        post: operations["ClientsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a client that has no project (409 CLIENT_IN_USE) */
+        delete: operations["ClientsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Edit a client (an empty optional field clears it) */
+        patch: operations["ClientsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/commerce/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_cart_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/cart/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["CommerceController_putLine_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/cart/lines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["CommerceController_deleteLine_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkout-readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkoutReadiness_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkouts_v1"];
+        put?: never;
+        post: operations["CommerceController_checkout_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_checkoutDetail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckoutPaymentController_status_v1"];
+        put?: never;
+        post: operations["CheckoutPaymentController_initialize_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment/cancel-preparation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CheckoutPaymentController_cancelPreparation_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/checkouts/{id}/payment/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckoutPaymentController_state_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/iyzico/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HostedCheckoutReturnController_returned_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_orders_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_order_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CommerceController_createClaim_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/claims/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CommerceController_openClaim_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/confirm-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CommerceController_confirmDelivery_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerShipmentController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{id}/shipment/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerShipmentController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimEvidenceController_read_v1"];
+        put?: never;
+        post: operations["BuyerClaimEvidenceController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/evidence/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimEvidenceController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimInspectionController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BuyerClaimRefundProposalController_read_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/commerce/orders/{orderId}/claims/{claimId}/proposal/response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["BuyerClaimRefundProposalController_respond_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-lines/{id}/options": {
         parameters: {
             query?: never;
@@ -3441,7 +4150,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My designs, optionally for one room (FR-DSN-12) */
+        /** My designs, optionally for one room (slim: no scenes, FR-DSN-12) */
         get: operations["DesignsController_list_v1"];
         put?: never;
         /** Start an empty design in a room (quota enforced) */
@@ -3873,6 +4582,26 @@ export interface paths {
          * @description Per room: the member design’s own cost summary (exactly what `GET /designs/:id` answers as `cost`). Together: the total (sum of the rooms’ totals), vendors, product lines and finish lines merged over the rooms; configured and run lines (never priced) with their room. `rooms` (optional, comma-separated, at most 100) narrows it to those rooms, each of which must be a live room of the set’s home (else 404); a room without a member is omitted. One catalogue load serves all the members; no validation pass. Owner only.
          */
         get: operations["HomeDesignsController_cost_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home-designs/{id}/furniture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The placed products of the set’s member designs, for the furniture layout plan (PRO-V1-3)
+         * @description Every placed live room of the set’s home that has a member design, all levels: its items with room-frame position, yaw and product size, plus product name, variant and vendor from the same catalogue as the cost sheet. Position, yaw and skips are those of the contents boxes (door/window products, ceiling items, footprints under 10 cm and items outside the room are left out); surface guests are left out; the size is not clamped to the ceiling. Items whose product is no longer in the catalogue are counted in `skipped.unknownProduct`. Owner only; a foreign set is 404.
+         */
+        get: operations["HomeDesignsController_furniture_v1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4568,6 +5297,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/project-shares/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a project share link (owner only; idempotent) */
+        delete: operations["ProjectsController_revokeShare_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My client projects, newest change first; optional status filter */
+        get: operations["ProjectsController_list_v1"];
+        put?: never;
+        /** Open a project for an existing client (`clientId`), a new one (`client`) or none (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 100: 409 PROJECT_LIMIT) */
+        post: operations["ProjectsController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project with its client and linked live homes, each with its design sets and standalone designs */
+        get: operations["ProjectsController_get_v1"];
+        put?: never;
+        post?: never;
+        /** Delete the project, its home links and share links; homes and designs are kept */
+        delete: operations["ProjectsController_remove_v1"];
+        options?: never;
+        head?: never;
+        /** Rename, set status or note, or change the client (null unlinks it) */
+        patch: operations["ProjectsController_update_v1"];
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/homes/{homeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Link one of my homes (idempotent; a home is in at most one project, at most 10 homes per project) */
+        put: operations["ProjectsController_linkHome_v1"];
+        post?: never;
+        /** Unlink a home (idempotent); the home and its designs are kept */
+        delete: operations["ProjectsController_unlinkHome_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/presentations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published versions, newest first, with the client’s answer counts and the unseen mark */
+        get: operations["PresentationsController_list_v1"];
+        put?: never;
+        /** Publish a frozen presentation of one design set of a linked home: renders, plan sheets, rooms and items (Pro tools: 403 FEATURE_NOT_IN_PLAN; at most 20: 409 PRESENTATION_LIMIT) */
+        post: operations["PresentationsController_publish_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/presentations/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One version with every item’s status and comments */
+        get: operations["PresentationsController_get_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/presentations/{version}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark the client’s answers on this version as seen */
+        post: operations["PresentationsController_seen_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/quote-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project's quote requests, newest first, with each vendor's sent / answered status */
+        get: operations["QuoteRequestsController_list_v1"];
+        put?: never;
+        /** Send one quote request (inquiry thread) to every vendor of the design set */
+        post: operations["QuoteRequestsController_send_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/quote-requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which vendors a quote request for this design set would reach (changes nothing) */
+        get: operations["QuoteRequestsController_preview_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Share link metadata, newest first (no tokens) */
+        get: operations["ProjectsController_listShares_v1"];
+        put?: never;
+        /** Create a read-only link for the client (at most 5 active: 409 SHARE_LIMIT); the token is shown once */
+        post: operations["ProjectsController_createShare_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proxy-meshes": {
         parameters: {
             query?: never;
@@ -4579,6 +5485,40 @@ export interface paths {
         get: operations["ProxyMeshesController_list_v1"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/project-shares/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The client’s read-only project view without a session; invalid, revoked or expired links return 404 */
+        get: operations["ProjectsController_publicShare_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/project-shares/{token}/responses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The client approves, asks for a change or comments on one item of the latest presentation (no session; 404 for a dead link) */
+        post: operations["PresentationsController_respond_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4996,6 +5936,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/professional": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My professional profile (status, decision reason, documents); `profile` is null when none */
+        get: operations["ProfessionalController_own_v1"];
+        /** Apply, edit a pending application, or re-apply after a rejection or revocation (→ PENDING); needs a verified e-mail */
+        put: operations["ProfessionalController_submit_v1"];
+        post?: never;
+        /** Withdraw: delete my professional profile and its documents (the badge goes with it) */
+        delete: operations["ProfessionalController_withdraw_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/professional/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach a proof document (PDF/JPG/PNG, max 5 MB, at most 3) while the profile is not verified */
+        post: operations["ProfessionalController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/professional/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a proof document while the profile is not verified */
+        delete: operations["ProfessionalController_removeDocument_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/professional/documents/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A 5-minute link to one of my proof documents */
+        get: operations["ProfessionalController_link_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/analytics": {
         parameters: {
             query?: never;
@@ -5199,6 +6209,248 @@ export interface paths {
         post?: never;
         /** Withdraw a photo set: it is deleted with the next sweep and unreadable at once. Repeating is 204; another vendor’s set is 404. */
         delete: operations["VendorCaptureEvidenceWithdrawController_withdraw_v1"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_orders_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_detail_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/claims/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorCommerceOrdersController_openClaim_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/shipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorShipmentController_read_v1"];
+        put?: never;
+        post: operations["VendorShipmentController_ship_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{id}/shipment/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorShipmentController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimEvidenceController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimEvidenceController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/evidence/photos/{photoId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimEvidenceController_photo_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimInspectionController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimInspectionController_record_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/orders/{orderId}/claims/{claimId}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VendorClaimRefundProposalController_read_v1"];
+        put?: never;
+        post: operations["VendorClaimRefundProposalController_propose_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SubmerchantController_status_v1"];
+        put: operations["SubmerchantController_enroll_v1"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant/bank-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SubmerchantBankChangeController_status_v1"];
+        put?: never;
+        post: operations["SubmerchantBankChangeController_submit_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant/bank-change/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubmerchantBankChangeController_recheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/commerce/submerchant/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SubmerchantController_recheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/consents/object-capture/grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant OBJECT_CAPTURE consent (scan photos kept beside a scan and sent to the AI check) for the latest text. Idempotent. Approved vendors only; production refuses a draft text (CONSENT_TEXT_NOT_APPROVED) */
+        post: operations["VendorConsentsController_grant_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/consents/object-capture/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw OBJECT_CAPTURE consent. Every live photo set the caller uploaded expires at once (the evidence sweep deletes the photos). Repeating it is fine. Allowed for every vendor status */
+        post: operations["VendorConsentsController_withdraw_v1"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5635,6 +6887,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vendor/product-captures/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-12 §20.3, TEST STACK ONLY: the capture flow's AI calls on claude-haiku-5-5 (no extended thinking, 300 tokens out, 8 s): recognise (the product, its parts, the template and one face per still) and guide (blurred?, the parts the still shows, the next side or part, the still's face, §21.2). Stores nothing; sends no user id, depth or world map. 404 NOT_FOUND while PRODUCT_DEPTH_CAPTURE_API_ENABLED (before authentication) or PRODUCT_CAPTURE_AI_TEST_ENABLED (after it) is off, never on in production; 403 AI_NOT_OPEN off PRODUCT_CAPTURE_SUBMIT_TEST_USER_IDS; 400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED (before the body is read); 400 AI_REQUEST_INVALID, AI_IMAGE_COUNT, AI_IMAGE_INVALID (not a JPEG), AI_IMAGE_TOO_LARGE (long side over 1024 px), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a still over 1 MB); 502 AI_INVALID_ANSWER; 503 AI_BUDGET (the OC-12 ledger refuses: D4b 4 USD or 12 USD total), AI_UNAVAILABLE; 504 AI_TIMEOUT; 429 above 30 a minute per account. Every call reserves its bound in the ledger before it and settles after. */
+        post: operations["VendorProductCaptureAiController_ai_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/product-captures/skeleton": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-12 S7a, test stack only: a guided capture's depth → the measured-skeleton result (stage, fitted and declared sizes in metres, unseen sides, declared-size disagreement, template match). Run in a thread of its own, one at a time, 20 s at most; stores nothing; calls no model. 404 NOT_FOUND for every caller while PRODUCT_DEPTH_CAPTURE_API_ENABLED is false (before authentication); needs the caller's OBJECT_CAPTURE consent (400 OBJECT_CAPTURE_CONSENT_REQUIRED / OUTDATED, before the body is read); 400 MANIFEST_INVALID, CAPTURE_FILE_UNEXPECTED, DEPTH_INVALID, DEPTH_TOO_LARGE (a depth map over 256 × 192), MULTIPART_LIMIT, MULTIPART_INVALID; 413 PAYLOAD_TOO_LARGE (a file over 1 MB); 503 SKELETON_BUSY (another run is going), SKELETON_TIMEOUT; 429 above 10 a minute per account. With ?model=glb a done, matching fit also carries its model for the preview (`model: { format: "glb", base64, bytes }`); otherwise there is no `model` key. */
+        post: operations["VendorProductCaptureController_skeleton_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/product-captures/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** OC-12, TEST STACK ONLY: store a guided capture for review ("Onaya gönder"). 404 while PRODUCT_DEPTH_CAPTURE_API_ENABLED or PRODUCT_CAPTURE_SUBMIT_TEST_ENABLED is off (never on in production); 403 SUBMIT_NOT_OPEN off the test list; the skeleton route's 400s; 409 SUBMIT_NOT_READY unless the result is done and its template matches. Kept 30 days; deleted on consent withdrawal. */
+        post: operations["VendorProductCaptureController_submit_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products": {
         parameters: {
             query?: never;
@@ -5910,6 +7213,23 @@ export interface paths {
         patch: operations["VendorAssetsController_setPlacement_v1"];
         trace?: never;
     };
+    "/api/v1/vendor/products/{productId}/assets/{assetId}/size-recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-check a scan turned down for its size alone against the current listed size, from the stored file (OC-00 rule 28 b). 202 with the new version (created: true) or with the version a repeat finds still on its way (created: false). 409 ASSET_RECHECK_NOT_ALLOWED (details.reason NOT_A_SIZE_REJECTION, CHECK_RUNNING, SIZE_UNCHANGED, SUPERSEDED, CHILD_DECIDED), ASSET_RECHECK_BUSY, ASSET_RECHECK_FILE_GONE; 403 VENDOR_MEMBERSHIP_ENDED, VENDOR_NOT_APPROVED; 503 QUEUE_UNAVAILABLE */
+        post: operations["VendorAssetsController_sizeRecheck_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vendor/products/{productId}/capture-evidence": {
         parameters: {
             query?: never;
@@ -5919,8 +7239,232 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Keep 1–12 photos (JPEG, PNG, WebP or AVIF, each ≤ 4 MB) beside a scan. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE */
+        /** Keep 1–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels) beside a scan. Sent to a scan that a size re-check has made a newer version of, they are kept beside that newest version (the response's `assetId`), and its rules apply (an approved one is 409 EVIDENCE_ASSET_APPROVED). Needs the caller's current OBJECT_CAPTURE consent (POST vendor/consents/object-capture/grant); the set records its version. 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, EVIDENCE_ASSET_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 409 EVIDENCE_ASSET_APPROVED, EVIDENCE_LIMIT (20 sets per product); 503 EVIDENCE_STORAGE_UNAVAILABLE */
         post: operations["VendorCaptureEvidenceController_upload_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/capture-leave-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check the reference photos already uploaded for a scan (the evidence upload) for missing sides, blur and parts that need a close-up, before the vendor leaves the product. Nothing is uploaded again and nothing is kept. Only the person who uploaded the photos, with a current OBJECT_CAPTURE consent at text version 2 or later. It never blocks or changes a scan: on any error show nothing and go on. 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (OUTDATED also below version 2), SURFACE_SPEC_INVALID; 403 LEAVE_CHECK_NOT_UPLOADER; 404 NOT_FOUND; 409 LEAVE_CHECK_NO_FRAMES; 429 CAPTURE_LEAVE_CHECK_ASSET_LIMIT (3 a scan), CAPTURE_LEAVE_CHECK_DAILY_LIMIT (30 a day per store with the pre-check; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 5 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_LEAVE_CHECK_UNAVAILABLE (also while the version 2 consent text is not released), AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_STORAGE_UNAVAILABLE; 504 AI_TIMEOUT */
+        post: operations["VendorCaptureLeaveCheckController_check_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/capture-precheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest pre-check of the product, with the size compared against the size declared now; null when there is none. Calls no model. */
+        get: operations["VendorCapturePrecheckController_latest_v1"];
+        put?: never;
+        /** Check 1–2 photos of a product (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; the first one a straight view of the front) before or at the start of a shoot: the proposed route, why a scan cannot work, whether the declared size fits, what to prepare, which photo views are missing. The photos are not kept. Needs the caller's current OBJECT_CAPTURE consent. It never blocks a shoot: on any error show "the check is not available now". 400 FRAMES_COUNT, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, MULTIPART_LIMIT; 413 PAYLOAD_TOO_LARGE; 429 CAPTURE_PRECHECK_DAILY_LIMIT (30 a day per store; Retry-After says when it ends), AI_BUSY, AI_RATE_LIMITED, or 10 a minute per user; 502 AI_OUTPUT_FAILED; 503 CAPTURE_PRECHECK_UNAVAILABLE, AI_BUDGET_EXCEEDED, AI_UNAVAILABLE, EVIDENCE_BUSY; 504 AI_TIMEOUT */
+        post: operations["VendorCapturePrecheckController_check_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The product's model run as its vendor sees it (poll every 2.5 s while it works): status, progress step, rendered versions with their checks, band and links, open questions, rounds left, and the date a waiting run goes on. Never a score or an amount. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet) */
+        get: operations["VendorPhotoModelController_read_v1"];
+        put?: never;
+        /** "Build my model": starts a run from the product's photo set and its declared size (plan rule 32(f): the product's scan is never used). Nothing starts without this call. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the caller's consent, text version 2 or later); 409 PRODUCT_SIZE_REQUIRED, PHOTO_SET_REQUIRED, PHOTO_SET_BUSY, PHOTO_SLOTS_MISSING (details.missing), PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_RUN_EXISTS, PHOTO_MODEL_DAY_LIMIT (3 runs per product and 10 per vendor a day), PHOTO_MODEL_PRODUCT_LIMIT (the product's cap over all of its runs), PHOTO_MODEL_PREVIOUS_RUN_ENDING (details.retryAt). OC-17: the body is optional, { engine?: FAST | DETAILED, hint?: string (OC-21, one line, at most 200 characters) } and nothing else (400 PHOTO_MODEL_START_INVALID, details.field engine or hint); a named DETAILED that may not start is 409 PHOTO_MODEL_ENGINE_UNAVAILABLE, or 503 PHOTO_MODEL_PAUSED while it is paused */
+        post: operations["VendorPhotoModelController_start_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Part 9: answers to open questions of the newest rendered version, as one round (one new version). Closed answers by kind: { count } 0 to 99, { choice } one of the question's options, { yes }; { text } is one sentence of at most 300 characters. Each entry is exactly { questionId, answer }. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ANSWERS_INVALID, BASE_INVALID, QUESTION_UNKNOWN, ANSWER_INVALID (both with details.questionId); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED */
+        post: operations["VendorPhotoModelController_answer_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels the product's live run; its renders and file are deleted soon after. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW */
+        post: operations["VendorPhotoModelController_cancel_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Part 9: a correction round: 1 to 5 points of ONE layer (PARTS, SURFACE or FRAME), each one sentence (≤ 300 characters) with an optional photo rectangle, an optional rectangle on one of the six views of the base version and optional closed counts. Makes ONE new version from the base (default: the newest). Part 8 and plan rule 32(f): a FRAME round runs as a PARTS round restricted to the frame's parts (no scan measures the frame; its version's FRAME_UNMEASURED row is NOT_CHECKED). Rectangles are shares (0 to 1) of the photo or the render. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ROUND_INVALID, LAYER_INVALID, LAYERS_MIXED, POINTS_COUNT, TEXT_INVALID, PHOTO_MARK_INVALID, RENDER_MARK_INVALID, COUNTS_INVALID, BASE_INVALID (each with `field`); 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_WORKING (a round is under way), PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM) */
+        post: operations["VendorPhotoModelController_correct_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/size-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Legacy (plan rule 32(f): the run no longer compares the size with a scan, so no run waits for the size and this route answers 409 PHOTO_MODEL_NOT_WAITING). Part 9: the answer to the size question while the run waits for it (WAITING_ANSWER): KEEP_ENTERED, USE_SCAN (the scan's long and short side go to the larger and the smaller of the declared width and depth) or NEW_SIZE with `size` in metres. A changed size is the product's own (the listing and the model check read it). Not a round. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 503 PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, PHOTO_MODEL_PAUSED; 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, SIZE_ANSWER_INVALID, SIZE_INVALID, SIZE_SCAN_UNKNOWN, OPENING_SPEC_INVALID; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_NOT_WAITING. Until the size check is calibrated no run waits for the size, and this route answers 409 PHOTO_MODEL_NOT_WAITING for every call. */
+        post: operations["VendorPhotoModelController_answerSize_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Part 10: accepts a rendered version of the product's live run. It becomes the product's newest 3D model (tier TIER3_PHOTO_MODEL), is checked as an upload is and waits for the team's review; the team sees the model only from now on. Every failed check of the version must be answered or confirmed ("the product is like this"), and every unchecked layer ticked as compared with the photos. Answers the projection. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 400 OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED, ACCEPT_BODY_INVALID, ACCEPT_CONFIRMATION_UNKNOWN, ACCEPT_LAYER_UNKNOWN (details.key); 404 when the version is not a version of the live run; 409 PHOTO_MODEL_NO_RUN, PHOTO_MODEL_WORKING, PHOTO_MODEL_RUN_ENDING, PHOTO_MODEL_IN_REVIEW, PHOTO_MODEL_VERSION_UNAVAILABLE, PHOTO_SET_CONSENT_OUTDATED, PHOTO_MODEL_ACCEPT_INCOMPLETE (details.unconfirmed: check codes; details.unconfirmedChecks: [{ code, team }], team true when the code is a fault of ours to accept as it is; details.unticked: layers); 503 PHOTO_MODEL_FILE_UNAVAILABLE, QUEUE_UNAVAILABLE (the model is kept as failed; accept again) */
+        post: operations["VendorPhotoModelController_accept_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/glb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The GLB of a rendered version, through the API, to the product's vendor only (for the compare view). Private, no-store, no ETag. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE */
+        get: operations["VendorPhotoModelController_glb_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-model/versions/{versionId}/renders/{view}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the six renders of a rendered version, as PNG bytes through the API (never a storage link), to the product's vendor only. `Cache-Control: private, no-store`, no ETag, on errors too. 503 PHOTO_MODEL_UNAVAILABLE (switched off); 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the version is not a rendered version of the product's live run, the view is unknown or the files are gone; 503 PHOTO_MODEL_FILE_UNAVAILABLE */
+        get: operations["VendorPhotoModelController_render_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The product's photo set: each photo's number, view and size, and the required views still missing. `photoSet` is null when there is none. 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet) */
+        get: operations["VendorProductPhotoSetController_read_v1"];
+        put?: never;
+        /** Create the product's photo set from 3–12 photos (baseline JPEG, each ≤ 2 MB and ≤ 25 megapixels; kept at 2048 px on the long side and at most 2 MB), each with its view; a front, a diagonal and a side view are required. Needs the caller's OBJECT_CAPTURE consent of text version 2 or later. 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 400 PHOTO_SLOTS_MISSING; 409 PHOTO_SET_EXISTS (send replace=true to replace it; the present set stays until the new one is stored), PHOTO_MODEL_IN_REVIEW (a model built from the present set is being reviewed) */
+        post: operations["VendorProductPhotoSetController_create_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-set/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add photos behind the last one of the product's photo set, up to 12 in the set; the photos already there keep their numbers. Only the person who created the set may add to it. When a model run uses the set and is idle, the photos are a round of that run (PHOTOS_ADDED: one new version, counted against the product's rounds). 400 FRAMES_COUNT, PHOTO_SLOTS_INVALID, IMAGE_FORMAT, IMAGE_INVALID, OBJECT_CAPTURE_CONSENT_REQUIRED/OUTDATED (the consent must be of text version 2 or later), MULTIPART_LIMIT; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 413 PAYLOAD_TOO_LARGE; 409 PHOTO_DUPLICATE, EVIDENCE_EXPIRED; 503 PHOTO_MODEL_UNAVAILABLE, PHOTO_MODEL_CONSENT_TEXT_UNRELEASED, EVIDENCE_STORAGE_UNAVAILABLE, EVIDENCE_BUSY; 503 PHOTO_MODEL_PAUSED (a run would take the photos and new rounds are paused); 403 PHOTO_SET_NOT_UPLOADER; 404 PHOTO_SET_NOT_FOUND; 409 PHOTO_SET_FULL, PHOTO_SET_BUSY, PHOTO_MODEL_WORKING (a model is being built from the set, or a round is queued), PHOTO_MODEL_CAP_REACHED (details.reason ROUNDS | SPEND, details.options ACCEPT_EXISTING, ASK_TEAM), PHOTO_MODEL_RUN_ENDING (the run's files are about to be deleted), PHOTO_MODEL_IN_REVIEW (a model of the run waits for an admin) */
+        post: operations["VendorProductPhotoSetController_append_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendor/products/{productId}/photo-set/photos/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One stored photo of the product's LIVE photo set, as JPEG bytes through the API (never a storage link), to the users of the vendor that owns the product (the readers the consent text names). `Cache-Control: private, no-store`, no ETag, on errors too. Same locks as reading the set: 503 PHOTO_MODEL_UNAVAILABLE; 403 PHOTO_MODEL_NOT_OPEN (the vendor is not on the list yet); 404 when the product has no live set, the index is outside it, or the set ended while it was read; 400 when the index is not a number; 503 EVIDENCE_STORAGE_UNAVAILABLE; 429 above 60 a minute per account. */
+        get: operations["VendorProductPhotoSetController_photo_v1"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6327,6 +7871,68 @@ export interface components {
             blockPriceUsdCents: number;
             webUsageCapUsdCents: number;
         };
+        AdminAssetEvidenceResponse: {
+            /** @description Whether the calling admin's role may open the photos (the roles that may approve or reject a model) */
+            canViewFrames: boolean;
+            /** @description The live sets of the scan (of the root scan for a repaired version), newest first; today at most one */
+            sets: components["schemas"]["AdminEvidenceSet"][];
+            /**
+             * @description OFF: photo storage is switched off or not ready; no frame can be read
+             * @enum {string}
+             */
+            storage: "ON" | "OFF";
+        };
+        AdminEvidenceFrame: {
+            /** @description Size of the stored JPEG */
+            bytes: number;
+            height: number;
+            /** @description The frame number in `…/frames/:index` */
+            index: number;
+            width: number;
+        };
+        AdminEvidenceSet: {
+            /** @description Whether the AI judge may use this set (its consent version reaches the required one) */
+            aiUsable: boolean;
+            /** @description The OBJECT_CAPTURE consent text version the uploader accepted */
+            consentVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the set stops being readable (30 days after the upload, or earlier: approval, withdrawal)
+             */
+            expiresAt: string;
+            frameCount: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description What the photos are: frames kept beside a scan. (A product photo set has no asset and is not listed here.)
+             * @enum {string}
+             */
+            purpose: "SCAN_FRAMES";
+            /**
+             * Format: date-time
+             * @description When the calling admin first opened it
+             */
+            viewedAt: string | null;
+            /** @description Whether the calling admin has opened this set (their audited first look exists) */
+            viewedByMe: boolean;
+        };
+        AdminEvidenceViewResponse: {
+            /** Format: uuid */
+            evidenceId: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description True when this call wrote the audit record (the calling admin's first look at this set) */
+            firstView: boolean;
+            /** @description The frames, in order. Each is the stored photo (at most 1280 px); there is no smaller rendition. */
+            frames: components["schemas"]["AdminEvidenceFrame"][];
+            /**
+             * Format: date-time
+             * @description When the calling admin first opened the set
+             */
+            viewedAt: string;
+        };
         AdminFamilyMemberResponse: {
             /** @enum {string} */
             axis: "COLOUR" | "SIZE" | "COLOUR_SIZE" | "MATERIAL" | "COLOUR_MATERIAL" | "MATERIAL_SIZE" | "COLOUR_MATERIAL_SIZE" | "OTHER";
@@ -6357,6 +7963,53 @@ export interface components {
             members: components["schemas"]["AdminFamilyMemberResponse"][];
             /** @description Members that customers can see; a family needs two to be shown as one. */
             visibleCount: number;
+        };
+        AdminPrecheckHistoryResponse: {
+            /** @description The size declared now, in metres: what every `vendor.size` below was compared with */
+            declared: components["schemas"]["DeclaredSizeDto"];
+            /** @description The bound applied; `prechecks` holds at most this many */
+            limit: number;
+            /** @description Newest first */
+            prechecks: components["schemas"]["AdminPrecheckItem"][];
+            /** Format: uuid */
+            productId: string;
+        };
+        AdminPrecheckItem: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The two declared ratios `read.frontRatio` is compared with now */
+            declaredRatios: components["schemas"]["DeclaredRatios"] | null;
+            /** Format: uuid */
+            id: string | null;
+            model: string;
+            promptVersion: string;
+            /** @description What the model read from the photos, as stored; null for a row that cannot be read back */
+            read: components["schemas"]["AdminPrecheckRead"] | null;
+            /**
+             * @description The stored source; null when it is not one of the list (never a default)
+             * @enum {string|null}
+             */
+            source: "PHOTOS" | "SCAN_FRAMES" | null;
+            /** @description What the vendor is told of this pre-check (the vendor projection itself), with the size declared now */
+            vendor: components["schemas"]["CapturePrecheckResponse"] | null;
+        };
+        AdminPrecheckRead: {
+            blockers: ("THIN_PARTS" | "SEE_THROUGH" | "MIRROR" | "CHROME" | "HIGH_GLOSS")[];
+            /** @enum {string|null} */
+            complexity: "SIMPLE" | "MEDIUM" | "COMPLEX" | null;
+            conditions: ("REMOVE_ITEMS_ON_PRODUCT" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS")[];
+            /** @description Width over height of the front face as read from the first photo */
+            frontRatio: number | null;
+            /** @description Whether the first photo is a straight view of the front */
+            frontal: boolean | null;
+            photoSlots: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null)[];
+            /** @enum {string|null} */
+            reflective: "NONE" | "PARTS" | "MAIN_SURFACE" | null;
+            /**
+             * @description The model's own route (the proposal after the blocker rule is `vendor.route`)
+             * @enum {string}
+             */
+            route: "SCAN" | "PHOTO" | "EITHER";
         };
         AiCostTotalsDto: {
             /** @description Current configured monthly budget; historical budget snapshots are not stored. */
@@ -6537,6 +8190,15 @@ export interface components {
             /** @description The digest of the PROPOSED row the owner saw; the server compares it with the stored one and with a fresh derivation. */
             digest: string;
         };
+        ApproveProfessionalDto: {
+            /** @description Admin note (audit log only) */
+            note?: string;
+            /**
+             * Format: date-time
+             * @description The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)
+             */
+            updatedAt: string;
+        };
         AssetDrapeResponse: {
             /** @description Metres the longest hem hangs below the rest plane; the engine rests the model this far below the seat plane. */
             down: number;
@@ -6593,6 +8255,15 @@ export interface components {
             name: string;
             summary: components["schemas"]["DesignSnapshotResponse"] | null;
         };
+        /** @enum {string} */
+        BankChangeState: "NOT_STARTED" | "DISPATCHING" | "VERIFIED";
+        BankChangeStatusResponse: {
+            canRecheck: boolean;
+            canSubmit: boolean;
+            state: components["schemas"]["BankChangeState"];
+            /** Format: date-time */
+            verifiedAt: string | null;
+        };
         BatchAssetResponse: {
             boundsDepth: number | null;
             boundsHeight: number | null;
@@ -6610,7 +8281,7 @@ export interface components {
             /** @description Authored flange shape: RECTANGLE (surface sinks, worktops) or CIRCLE (recessed ceiling spots, CV2-04g). For CIRCLE the depth is the model height minus the visible flange thickness (the distance from the model top down to the flange top face, which lies in the ceiling plane), not the SURFACE "base to rim underside" meaning. */
             recessShape: string | null;
             /** @enum {string} */
-            tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
+            tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN" | "TIER3_PHOTO_MODEL";
             version: number;
         };
         BatchVariantResponse: {
@@ -7242,6 +8913,8 @@ export interface components {
             northAngle: number | null;
             /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
             outerWallThickness: number | null;
+            /** @description B7: the client project this home is linked to, if any; null = not linked to a project. */
+            project: components["schemas"]["HomeProjectResponse"] | null;
             /** @description Entries not applied; the rest of the layout was */
             skipped: components["schemas"]["CaptureSkippedResponse"][];
             /** @description Live spaces, lowest level first */
@@ -7277,10 +8950,85 @@ export interface components {
             x?: number;
             z?: number;
         };
+        CaptureLeaveCheckAdvice: {
+            /**
+             * @description A client leaves out any code it has no sentence for (a newer server).
+             * @enum {string}
+             */
+            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP" | "SIDE_NOT_SHOT";
+            params: components["schemas"]["CaptureLeaveCheckAdviceParams"];
+        };
+        CaptureLeaveCheckAdviceParams: {
+            /** @enum {string} */
+            part?: "HANDLE" | "LEG" | "EDGE" | "SURFACE" | "BACK" | "TOP" | "FRONT";
+        };
+        CaptureLeaveCheckDto: {
+            /**
+             * Format: uuid
+             * @description The root scan whose stored reference photos (the evidence upload's) are checked
+             */
+            assetId: string;
+        };
+        CaptureLeaveCheckResponse: {
+            advice: components["schemas"]["CaptureLeaveCheckAdvice"][];
+            /** Format: date-time */
+            checkedAt: string;
+            /**
+             * Format: uuid
+             * @description The photo set that was checked
+             */
+            evidenceId: string;
+            /** @description How many photos were checked */
+            frames: number;
+            /** @description False when the photos could not be read: there is no advice, and a client shows nothing */
+            readable: boolean;
+        };
         CapturePositionDto: {
             x: number;
             y: number;
             z: number;
+        };
+        CapturePrecheckAdvice: {
+            /** @enum {string} */
+            code: "RESHOOT_MORE_LIGHT" | "RESHOOT_SOFTER_LIGHT" | "RESHOOT_SIDE_PASS" | "RESHOOT_SLOWER" | "RESHOOT_CLEAR_SURROUNDINGS" | "REMOVE_ITEMS_ON_PRODUCT" | "ADD_CLOSEUP" | "USE_PHOTO_ROUTE" | "MORE_LIGHT" | "LEFT_SIDE_DARK" | "RIGHT_SIDE_DARK" | "AGAINST_WALL_USE_FIXED_MODE" | "CLEAR_SURROUNDINGS" | "CHECK_SIZE" | "PHOTO_NOT_FRONTAL" | "SHOOT_BLURRED" | "TAKE_CLOSEUP" | "SIDE_NOT_SHOT";
+            /** @description Always empty for a pre-check */
+            params: Record<string, never>;
+        };
+        CapturePrecheckLatestResponse: {
+            /** @description The newest pre-check of the product, or null */
+            precheck: components["schemas"]["CapturePrecheckResponse"] | null;
+        };
+        CapturePrecheckPhotos: {
+            /** @description Of these one or two photos only: the photo route's required views that none of them shows; each inner list is satisfied by any one of its slots. It says nothing about photos taken earlier (what a whole photo set lacks is the photo-set route's answer). */
+            missingFromThese: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
+            /** @description One entry per photo sent, in order: the view it shows, or null */
+            slots: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null)[];
+        };
+        CapturePrecheckResponse: {
+            advice: components["schemas"]["CapturePrecheckAdvice"][];
+            blockers: ("THIN_PARTS" | "SEE_THROUGH" | "MIRROR" | "CHROME" | "HIGH_GLOSS")[];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: uuid
+             * @description Null when the answer could not be stored
+             */
+            id: string | null;
+            photos: components["schemas"]["CapturePrecheckPhotos"];
+            /**
+             * @description The proposed route. A proposal: nothing is locked by it.
+             * @enum {string}
+             */
+            route: "SCAN" | "PHOTO" | "EITHER";
+            /** @description A scan of this product is expected to fail: warn, propose photos, and keep "scan anyway" behind a confirm. The API never refuses a scan because of it. */
+            scanWarning: boolean;
+            /**
+             * @description The declared size against the first photo, compared at this read
+             * @enum {string}
+             */
+            size: "OK" | "MISMATCH" | "UNKNOWN";
+            /** @enum {string} */
+            source: "PHOTOS" | "SCAN_FRAMES";
         };
         CaptureReportResponse: {
             /** Format: date-time */
@@ -7523,6 +9271,31 @@ export interface components {
             id: string;
             visible: boolean;
         };
+        CartLineDto: {
+            /** Format: uuid */
+            productId: string;
+            quantity: number;
+            revision: number;
+            /** Format: uuid */
+            variantId?: string;
+        };
+        CartLineResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            quantity: number;
+            quote: components["schemas"]["LineQuoteResponse"] | null;
+            variantId: string | null;
+        };
+        CartResponse: {
+            /** @enum {string} */
+            currency: "TRY";
+            lines: components["schemas"]["CartLineResponse"][];
+            madeToOrderConsentVersion?: number;
+            quoteToken: string | null;
+            revision: number;
+        };
         CatalogCreditsResponse: {
             /** @description Licence summary over the whole public catalogue. */
             groups: components["schemas"]["CreditGroupResponse"][];
@@ -7581,6 +9354,170 @@ export interface components {
             checked: boolean;
             /** @enum {string} */
             item: "contact" | "tax" | "location" | "catalog";
+        };
+        CheckoutDto: {
+            /** @description The quoted made-to-order consent version explicitly accepted by the buyer. */
+            madeToOrderConsentVersion?: number;
+            quoteToken: string;
+            revision: number;
+        };
+        CheckoutHistoryResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["CheckoutSummaryResponse"][];
+        };
+        CheckoutReadinessResponse: {
+            ready: boolean;
+        };
+        CheckoutResponse: {
+            /** Format: uuid */
+            id: string;
+            orders: components["schemas"]["OrderResponse"][];
+        };
+        CheckoutSummaryResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            subtotalMinor: string;
+        };
+        ClaimEvidenceBatchResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            photos: components["schemas"]["ClaimEvidencePhotoResponse"][];
+            side: components["schemas"]["CommerceClaimEvidenceSide"];
+        };
+        ClaimEvidencePhotoResponse: {
+            /** Format: uuid */
+            id: string;
+        };
+        ClaimEvidenceResponse: {
+            batches: components["schemas"]["ClaimEvidenceBatchResponse"][];
+            canUpload: boolean;
+            /** Format: uuid */
+            claimId: string;
+        };
+        ClaimInspectionReceipt: {
+            /** Format: uuid */
+            claimId: string;
+            outcome: components["schemas"]["CommerceClaimInspectionOutcome"];
+            /** Format: date-time */
+            recordedAt: string;
+        };
+        ClaimInspectionResponse: {
+            canRecord: boolean;
+            inspection: components["schemas"]["ClaimInspectionReceipt"] | null;
+        };
+        ClaimOutcomeReceipt: {
+            amountMinor: string;
+            /** Format: uuid */
+            claimId: string;
+            /** @enum {string} */
+            currency: "TRY";
+            disposition: components["schemas"]["CommerceClaimSettlementDisposition"];
+            kind: components["schemas"]["CommerceClaimRefundProposalKind"];
+            /** Format: date-time */
+            verifiedAt: string;
+        };
+        ClaimRefundDecisionReceipt: {
+            /** Format: uuid */
+            claimId: string;
+            decision: components["schemas"]["CommerceClaimRefundDecision"];
+            /** Format: date-time */
+            recordedAt: string;
+        };
+        ClaimRefundProposalReceipt: {
+            amountMinor: string;
+            /** Format: uuid */
+            claimId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            kind: components["schemas"]["CommerceClaimRefundProposalKind"];
+            limitMinor: string;
+        };
+        ClaimRefundProposalResponse: {
+            canAccept: boolean;
+            canDecline: boolean;
+            canPropose: boolean;
+            limitMinor: string | null;
+            proposal: components["schemas"]["ClaimRefundProposalReceipt"] | null;
+            response: components["schemas"]["ClaimRefundDecisionReceipt"] | null;
+        };
+        ClientInputDto: {
+            email?: string | null;
+            name: string;
+            note?: string | null;
+            phone?: string | null;
+        };
+        ClientResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            email: string | null;
+            id: string;
+            name: string;
+            note: string | null;
+            phone: string | null;
+            /** @description Projects of this client (any status) */
+            projectCount: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @enum {string} */
+        CommerceClaimEvidenceSide: "BUYER" | "VENDOR";
+        /** @enum {string} */
+        CommerceClaimInspectionOutcome: "NO_VISIBLE_ISSUE" | "DAMAGED" | "INCOMPLETE";
+        /** @enum {string} */
+        CommerceClaimKind: "DAMAGE" | "WITHDRAWAL" | "NOT_RECEIVED";
+        /** @enum {string} */
+        CommerceClaimRefundDecision: "ACCEPTED" | "DECLINED";
+        /** @enum {string} */
+        CommerceClaimRefundProposalKind: "FULL" | "PARTIAL";
+        /** @enum {string} */
+        CommerceClaimSettlementDisposition: "FULL_CLOSED" | "PARTIAL_REVIEW" | "ORDER_REVIEW";
+        /** @enum {string} */
+        CommerceFulfillmentMode: "STOCKED" | "MADE_TO_ORDER";
+        /** @enum {string} */
+        CommerceOrderState: "CREATED" | "PAID_HELD" | "SHIPPED" | "DELIVERED" | "CONFIRMED" | "DISPUTED" | "REFUND_PENDING" | "REFUNDED" | "CANCELLED";
+        CommissionHistoryEntry: {
+            actorId: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            note: string | null;
+            previousRateBps: number | null;
+            previousRevision: number;
+            rateBps: number | null;
+            revision: number;
+        };
+        CommissionHistoryResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["CommissionHistoryEntry"][];
+        };
+        CommissionRuleResponse: {
+            categoryId: string | null;
+            categoryName: string | null;
+            id: string | null;
+            rateBps: number | null;
+            revision: number;
+            vendorId: string | null;
+            vendorName: string | null;
+        };
+        CommissionRulesResponse: {
+            defaultRateBps: number;
+            hasNext: boolean;
+            items: components["schemas"]["CommissionRuleResponse"][];
+        };
+        CommissionUpdateDto: {
+            /** Format: uuid */
+            categoryId?: string;
+            expectedRevision: number;
+            note: string;
+            rateBps: number | null;
+            /** Format: uuid */
+            vendorId?: string;
         };
         ConfigLineCarcassResponse: {
             /** @description Back panel thickness, metres. */
@@ -8320,6 +10257,23 @@ export interface components {
              */
             width: number;
         };
+        CreateProjectDto: {
+            /** @description A new client, created with the project (not with `clientId`) */
+            client?: components["schemas"]["ClientInputDto"];
+            /** @description An existing client of mine (not with `client`) */
+            clientId?: string;
+            name: string;
+            note?: string | null;
+            /**
+             * @default ACTIVE
+             * @enum {string}
+             */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+        };
+        CreateProjectShareDto: {
+            /** @description Omitted means no expiry. */
+            expiresInDays?: number;
+        };
         CreateRectRoomDto: {
             /** @description At most 64 dropped ceiling areas in metres: a rectangle, a straight step (`split`), the step between two lines (`bandSplit`) or a free polygon with optional `holes` (a ring, `shapes` >= 3); elevation is how far it drops */
             ceilingAreas?: {
@@ -8593,11 +10547,26 @@ export interface components {
              */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
         };
+        DecideProfessionalDto: {
+            /** @description Shown to the applicant. */
+            reason: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
         DecisionDto: {
             /** @description Shown to the applicant. */
             reason?: string;
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        DeclaredRatios: {
+            depthOverHeight: number;
+            widthOverHeight: number;
+        };
+        DeclaredSizeDto: {
+            depth: number;
+            height: number;
+            width: number;
         };
         DeleteAccountDto: {
             /** @description The current password (re-authentication). */
@@ -8616,6 +10585,13 @@ export interface components {
             purge: "done" | "pending";
             /** @enum {string} */
             status: "scheduled";
+        };
+        DeliveryConfirmationResponse: {
+            /** Format: date-time */
+            confirmedAt: string;
+            confirmedRevision: number;
+            /** Format: uuid */
+            orderId: string;
         };
         DesignCheckResponse: {
             cost: components["schemas"]["CostResponse"];
@@ -8682,6 +10658,25 @@ export interface components {
             wallThickness: boolean;
             /** @description CV3-10: wall panels, niches and built-in LED (wall-treatments-v1) are enabled in this environment (WALL_TREATMENTS_ENABLED); writing them also needs designWalls. */
             wallTreatments: boolean;
+        };
+        DesignListItemResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: uuid
+             * @description P3-7: the home design set this design is a member of; null for a standalone design.
+             */
+            homeDesignId: string | null;
+            /** @description P3-0: home of the room's space. */
+            homeId: string | null;
+            id: string;
+            itemCount: number;
+            name: string;
+            roomId: string;
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            version: number;
         };
         DesignModularCatalogueResponse: {
             systems: components["schemas"]["DesignModularSystemResponse"][];
@@ -8786,6 +10781,11 @@ export interface components {
         EnableDto: {
             note: string;
         };
+        EnrollmentStatusResponse: {
+            legalType: string | null;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "SUBMITTING" | "RECONCILING" | "ACTIVE";
+        };
         EntitlementPlanResponse: {
             code: string;
             id: string;
@@ -8809,6 +10809,11 @@ export interface components {
         };
         EvidenceUploadResponse: {
             /**
+             * Format: uuid
+             * @description The version the photos are kept beside: the `assetId` sent, or the newest version of that same scan when a size re-check has made one since (its photos go there)
+             */
+            assetId: string;
+            /**
              * Format: date-time
              * @description When the photos are deleted at the latest
              */
@@ -8817,6 +10822,9 @@ export interface components {
             frames: number;
             /** Format: uuid */
             id: string;
+        };
+        ExpectedRevisionDto: {
+            revision: number;
         };
         FacadeHomeLevelResponse: {
             /** @description The building level this home level is mapped to; null = unmapped */
@@ -9006,7 +11014,7 @@ export interface components {
             grantedAt: string;
             textVersion: number;
             /** @enum {string} */
-            type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING";
+            type: "DETECTOR" | "OBJECT_PHOTOS" | "OBJECT_PHOTOS_GEN" | "TRAINING" | "OBJECT_CAPTURE";
         };
         HealthResponse: {
             /**
@@ -9173,6 +11181,47 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        HomeDesignFurnitureItemResponse: {
+            /** @description Depth (local z), metres */
+            d: number;
+            /** @description Height, metres */
+            h: number;
+            itemId: string;
+            /** @description Product name as the cost sheet names it */
+            name: string;
+            /** Format: uuid */
+            productId: string;
+            /** @description Yaw about +Y, radians (a WALL item faces into the room); the model’s front is +Z */
+            r: number;
+            /**
+             * Format: uuid
+             * @description The item’s home space (room)
+             */
+            spaceId: string;
+            variantId: string | null;
+            /** @description null without a variant or when the variant is no longer in the catalogue */
+            variantName: string | null;
+            /** @description Vendor company name; null for a configurable template */
+            vendorName: string | null;
+            /** @description Width (local x), metres, the product size (not clamped to the ceiling) */
+            w: number;
+            /** @description Footprint centre x, room frame, metres */
+            x: number;
+            /** @description Bottom, metres above the room floor */
+            y: number;
+            /** @description Footprint centre z, room frame, metres */
+            z: number;
+        };
+        HomeDesignFurnitureResponse: {
+            /** Format: uuid */
+            homeDesignId: string;
+            items: components["schemas"]["HomeDesignFurnitureItemResponse"][];
+            skipped: components["schemas"]["HomeDesignFurnitureSkippedResponse"];
+        };
+        HomeDesignFurnitureSkippedResponse: {
+            /** @description Items whose product is no longer in the catalogue (not drawn) */
+            unknownProduct: number;
+        };
         HomeDesignKeptResponse: {
             /** @description Per-wall baseboard overrides with their own style (baseboard op) */
             baseboardOverrides: number;
@@ -9321,6 +11370,8 @@ export interface components {
             northAngle: number | null;
             /** @description P3-8c: the user’s estimate of the outer wall thickness, metres (0.05..1.0); null = not entered */
             outerWallThickness: number | null;
+            /** @description B7: the client project this home is linked to, if any; null = not linked to a project. */
+            project: components["schemas"]["HomeProjectResponse"] | null;
             /** @description Live spaces, lowest level first */
             spaces: components["schemas"]["HomeSpaceResponse"][];
             /**
@@ -9336,6 +11387,10 @@ export interface components {
             name: string;
             /** @description Stacking order, 0 = lowest */
             sortOrder: number;
+        };
+        HomeProjectResponse: {
+            id: string;
+            name: string;
         };
         HomeRoomContentsResponse: {
             /** @description Largest volume first, ties by id */
@@ -9452,6 +11507,8 @@ export interface components {
             id: string;
             inquiryCount: number;
             name: string;
+            /** @description PRO-V1-1: verified-professional badge (admin-approved; never the plan) */
+            verifiedProfessional: boolean;
         };
         InboxContextProductResponse: {
             currency: string;
@@ -9479,10 +11536,11 @@ export interface components {
             createdAt: string;
             id: string;
             number: number;
+            professionalRequest?: boolean;
             /** Format: date-time */
             routedAt: string | null;
             /** @enum {string} */
-            source: "DESIGN" | "PRODUCT" | "STORE";
+            source: "DESIGN" | "PRODUCT" | "STORE" | "QUOTE";
             /** @enum {string} */
             status: "OPEN" | "CLOSED";
             vendorNote: string | null;
@@ -9490,6 +11548,8 @@ export interface components {
         InboxCustomerResponse: {
             id: string;
             name: string;
+            /** @description PRO-V1-1: verified-professional badge (admin-approved; never the plan) */
+            verifiedProfessional: boolean;
         };
         InboxDesignLineResponse: {
             /** @enum {string|null} */
@@ -9525,10 +11585,12 @@ export interface components {
             number: number;
             priority: boolean;
             product: components["schemas"]["InboxProductResponse"] | null;
+            /** @description PRO-V1-6: professional request label, frozen at opening */
+            professionalRequest?: boolean;
             /** Format: date-time */
             routedAt: string | null;
             /** @enum {string} */
-            source: "DESIGN" | "PRODUCT" | "STORE";
+            source: "DESIGN" | "PRODUCT" | "STORE" | "QUOTE";
             /** @enum {string} */
             status: "OPEN" | "CLOSED";
             unreadCount: number;
@@ -9543,6 +11605,12 @@ export interface components {
             awaiting: number;
             closed: number;
             priority: number;
+            requestsLastMonth?: number;
+            /** @description PRO-V1-6: new inquiry threads this calendar month (Europe/Istanbul) */
+            requestsThisMonth?: number;
+            /** @description PRO-V1-6: of those, with the professional label */
+            requestsThisMonthProfessional?: number;
+            requestsTotal?: number;
             routed: number;
             today: number;
             total: number;
@@ -9673,6 +11741,24 @@ export interface components {
                 [key: string]: string[];
             };
             version: number;
+        };
+        LineQuoteResponse: {
+            /** Format: uuid */
+            categoryId: string;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            quantity: number;
+            sku: string | null;
+            /** @description Line subtotal in kuruş. */
+            subtotalMinor: string;
+            /** @description Unit price in kuruş. */
+            unitMinor: string;
+            variantId: string | null;
+            variantName: string | null;
+            /** Format: uuid */
+            vendorId: string;
         };
         ListingDraftDto: Record<string, never>;
         ListingDraftResponseDto: {
@@ -9805,6 +11891,8 @@ export interface components {
             /** @enum {string} */
             role: "END_USER" | "VENDOR_USER" | "ADMIN";
             vendor: components["schemas"]["MeVendorResponse"] | null;
+            /** @description PRO-V1-1: an admin approved the professional profile (the badge). A Pro plan never sets it. */
+            verifiedProfessional: boolean;
         };
         MeVendorResponse: {
             companyName: string;
@@ -9925,6 +12013,8 @@ export interface components {
             body: string;
             id: string;
             mine: boolean;
+            /** @description PRO-V1-6: a project quote request item list */
+            quote?: components["schemas"]["QuoteSnapshotResponse"] | null;
             /** Format: date-time */
             readAt: string | null;
             senderId: string;
@@ -10364,10 +12454,30 @@ export interface components {
             prefs: Record<string, never>;
         };
         ObjectCaptureConsentResponse: {
-            /** @description Current OBJECT_CAPTURE text version */
+            /** @description False while evidence storage is off; the client then hides the consent step and sends no frames */
+            enabled: boolean;
+            /** @description False while this person's grant of the latest text would be refused: no text; in production a draft or a text not yet in effect; or the person is not a member of an approved vendor */
+            grantable: boolean;
+            /** @description Current OBJECT_CAPTURE text version (the only one that can be granted) */
             latest: number;
-            /** @description Oldest OBJECT_CAPTURE text version an upload may carry */
+            /**
+             * @description This person's grant for product photos (version 2 or later), decided as every upload decides it: CURRENT, OUTDATED or NONE. Absent from an older server.
+             * @enum {string}
+             */
+            productPhotos?: "CURRENT" | "OUTDATED" | "NONE";
+            /** @description Oldest OBJECT_CAPTURE text version an active grant needs for an evidence upload */
             required: number;
+            /**
+             * @description This person's grant for scan frames, decided as every upload decides it: CURRENT, OUTDATED (granted, but not to a text that counts now: ask again) or NONE. Absent from an older server.
+             * @enum {string}
+             */
+            scanFrames?: "CURRENT" | "OUTDATED" | "NONE";
+        };
+        ObjectCaptureWithdrawResponse: {
+            /** @description Live photo sets of the caller that this call expired. */
+            expiredSets: number;
+            /** @description False when there was no active consent (a repeat); nothing was recorded. */
+            withdrawn: boolean;
         };
         ObjectCropDeleteResponse: {
             deleted: number;
@@ -10438,6 +12548,10 @@ export interface components {
              */
             client: "web" | "mobile";
             seen: boolean;
+        };
+        OpenOrderClaimDto: {
+            kind: components["schemas"]["CommerceClaimKind"];
+            revision: number;
         };
         OpenThreadDto: {
             body: string;
@@ -10544,6 +12658,65 @@ export interface components {
              */
             stackHint?: "LEFT" | "RIGHT" | null;
         };
+        OrderClaimResponse: {
+            disputeRevision: number | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CommerceClaimKind"];
+            /** Format: date-time */
+            openedAt: string;
+            openedRevision: number;
+            /** Format: uuid */
+            orderId: string;
+        };
+        OrderLineResponse: {
+            /** Format: uuid */
+            categoryId: string;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            quantity: number;
+            sku: string | null;
+            /** @description Line subtotal in kuruş. */
+            subtotalMinor: string;
+            /** @description Unit price in kuruş. */
+            unitMinor: string;
+            variantId: string | null;
+            variantName: string | null;
+        };
+        OrderResponse: {
+            canConfirmDelivery: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            eligibleClaimKinds: components["schemas"]["CommerceClaimKind"][];
+            hasOpenClaim: boolean;
+            /** Format: uuid */
+            id: string;
+            lines: components["schemas"]["OrderLineResponse"][];
+            state: components["schemas"]["CommerceOrderState"];
+            stateRevision: number;
+            /** @description Order subtotal in kuruş. */
+            subtotalMinor: string;
+            vendorId: string | null;
+            verifiedClaimRefund: components["schemas"]["ClaimOutcomeReceipt"] | null;
+        };
+        OrderSummaryResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["CommerceOrderState"];
+            /** @description Order subtotal in kuruş. */
+            subtotalMinor: string;
+            vendorId: string | null;
+        };
         OutlinePlacementDto: {
             /** @description Radians about +Y */
             rotationY: number;
@@ -10552,6 +12725,33 @@ export interface components {
         };
         /** @enum {string} */
         OutlineRoomType: "TERRACE" | "GARDEN";
+        OwnProfessionalProfileResponse: {
+            city: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /** @description Reason of a rejection or revocation */
+            decisionReason: string | null;
+            documents: components["schemas"]["ProfessionalDocumentResponse"][];
+            /** @description Documents can be added or removed (not APPROVED: pending, rejected or revoked) */
+            documentsEditable: boolean;
+            /** @description The profile can be (re)submitted (not APPROVED) */
+            editable: boolean;
+            maxDocuments: number;
+            officeName: string | null;
+            registrationNo: string | null;
+            /** @enum {string} */
+            status: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+            /** Format: date-time */
+            submittedAt: string;
+            /** @enum {string} */
+            title: "INTERIOR_ARCHITECT" | "INTERIOR_DESIGNER" | "ARCHITECT" | "OTHER";
+            /** @description True only for APPROVED: the verified-professional badge */
+            verified: boolean;
+            websiteUrl: string | null;
+        };
+        OwnProfessionalResponse: {
+            profile: components["schemas"]["OwnProfessionalProfileResponse"] | null;
+        };
         ParamAxisDto: {
             /** @enum {string} */
             axis: "width" | "depth" | "height";
@@ -10628,6 +12828,17 @@ export interface components {
              */
             usePhoto: boolean;
         };
+        PaymentStateResponse: {
+            canResume: boolean;
+            canStart: boolean;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "INITIALIZING" | "DISPATCHING" | "AWAITING_BUYER" | "RECONCILING" | "HELD" | "NO_CHARGE" | "COMPENSATED";
+        };
+        PaymentStatusResponse: {
+            hostedUrl: string | null;
+            /** @enum {string} */
+            state: "NOT_STARTED" | "INITIALIZING" | "DISPATCHING" | "AWAITING_BUYER" | "RECONCILING" | "HELD" | "NO_CHARGE" | "COMPENSATED";
+        };
         PhotoCreditResponse: {
             author: string;
             changes: string;
@@ -10635,6 +12846,387 @@ export interface components {
             licenceName: string;
             licenceUrl: string | null;
             sourceUrl: string | null;
+        };
+        PhotoModelAcceptBody: {
+            /** @description Part 10: for each unchecked layer (version.uncheckedLayers): layer -> true (compared with the photos). Only this version's unchecked layers. */
+            comparedLayers?: {
+                [key: string]: true;
+            };
+            /** @description Part 10: for each failed check (level FAIL) whose question was not answered: its code -> "PRODUCT_IS_LIKE_THIS" (the vendor confirms the product is like this) or "ACCEPTED_AS_IS" (a row whose action is TEAM: the vendor accepts it as it is). Either word confirms the code; the statement RECORDED is the server's own, from the version's rows: ACCEPTED_AS_IS when every FAIL row of the code is TEAM, else PRODUCT_IS_LIKE_THIS. Only codes of this version's FAIL rows. */
+            confirmations?: {
+                [key: string]: "PRODUCT_IS_LIKE_THIS" | "ACCEPTED_AS_IS";
+            };
+        };
+        PhotoModelAnswerBody: {
+            /** @description By the question's kind: { count } | { choice } (one of its options) | { yes } | { text } (a sentence of at most 300 characters); nothing beside the one field */
+            answer: {
+                [key: string]: number | string | boolean;
+            };
+            /** Format: uuid */
+            questionId: string;
+        };
+        PhotoModelAnswersBody: {
+            answers: components["schemas"]["PhotoModelAnswerBody"][];
+            /**
+             * Format: uuid
+             * @description The newest rendered version, whose questions are answered; refused when it is not the newest
+             */
+            versionId?: string;
+        };
+        PhotoModelCapsResetResponse: {
+            /** Format: uuid */
+            productId: string;
+            /** @description Correction rounds the product may start after the reset */
+            roundsLeft: number;
+            /** @description Runs of the product whose use was forgiven */
+            runs: number;
+        };
+        PhotoModelCheckResponse: {
+            /**
+             * @description What the vendor can do about the row, from the row alone: ANSWER (the row opens a question of its code; look for it among the version's questions), CORRECT (change it with a correction, or confirm the product is like this), RESHOOT (add the photo asked for), TEAM (a fault of the system, not of the product or the photos: the team looks at it; nothing the vendor does changes it), NONE
+             * @enum {string}
+             */
+            action: "ANSWER" | "CORRECT" | "RESHOOT" | "TEAM" | "NONE";
+            /** @description The check's code; a client leaves out a code it has no text for */
+            code: string;
+            /** @description size, structure, frame, detail, materials, file, photos or counts (counts stated by the vendor that no check counted) */
+            layer: string;
+            /**
+             * @description FAIL blocks acceptance until the vendor answers or confirms; FLAG is shown; NOT_CHECKED: nothing checked this layer
+             * @enum {string}
+             */
+            level: "FAIL" | "FLAG" | "OK" | "NOT_CHECKED";
+            /** @description The row opens a question to the vendor */
+            question: boolean;
+            /**
+             * @description Only on a FRAME_UNMEASURED row that is NOT_CHECKED: why the frame is not measured. Plan rule 32(f): a scan is never the photo route's measurement, and a stored scan reason reads NOT_MEASURED
+             * @enum {string}
+             */
+            reason?: "NOT_THIN_FRAME" | "FRAME_LAYER_FAILED" | "BUDGET" | "PRODUCT_LIMIT" | "FEET_UNMATCHED" | "NOT_MEASURED";
+            /** @description The row asks for a photo (a close-up, or a missing view) */
+            reshoot: boolean;
+            /** @description Only on a COUNT_DIFFERS or PARTS_REMOVED row that is FAIL or FLAG: what it found. COUNT_DIFFERS: STATED (the stated leg count), SCAN (legacy, on versions made before plan rule 32(f): fewer bars on the floor than the scan's feet). PARTS_REMOVED: PARTS (parts that disappeared), FRAME_BARS (fewer bars than the measured frame corrected), FRAME_BARS_DRAFTED (fewer pieces than the drafted frame: a FLAG) */
+            sources?: ("STATED" | "SCAN" | "PARTS" | "FRAME_BARS" | "FRAME_BARS_DRAFTED")[];
+        };
+        PhotoModelCorrectionBody: {
+            /**
+             * Format: uuid
+             * @description The version to correct (any rendered version of the run: that is how a vendor goes back); default the newest
+             */
+            baseVersionId?: string;
+            /**
+             * @description One layer per round. FRAME runs as a PARTS round restricted to the frame's parts (plan rule 32(f): no scan measures the frame)
+             * @enum {string}
+             */
+            layer: "PARTS" | "SURFACE" | "FRAME";
+            points: components["schemas"]["PhotoModelCorrectionPointBody"][];
+        };
+        PhotoModelCorrectionPointBody: {
+            /** @description Stated counts (keys LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS, BARS_AT_MARK; whole numbers 0 to 99); BARS_AT_MARK needs a mark */
+            counts?: {
+                [key: string]: number;
+            } | null;
+            /** @description A rectangle on a photo of the live set */
+            photo?: components["schemas"]["PhotoModelPhotoMarkResponse"] | null;
+            /** @description A rectangle on one of the six views of the base version */
+            render?: components["schemas"]["PhotoModelRenderMarkResponse"] | null;
+            /** @description One sentence in the vendor's language, at most 300 characters after control and invisible characters are taken out */
+            text: string;
+        };
+        PhotoModelLimitsResponse: {
+            /**
+             * @description What the product may still use, in words: USED_UP once no round may start for it. Never an amount
+             * @enum {string}
+             */
+            allowance: "AVAILABLE" | "USED_UP";
+            /** @description A correction, answers or added photos would be taken as a round now */
+            canCorrect: boolean;
+            /** @description The layers a correction may name */
+            layers: ("PARTS" | "SURFACE" | "FRAME")[];
+            /**
+             * @description Which cap stops a new round, or null
+             * @enum {string|null}
+             */
+            reached: "ROUNDS" | "SPEND" | null;
+            roundsLeft: number;
+            /** @description What the vendor can do once a cap is reached: accept a version that exists, or ask the team; empty otherwise */
+            whenReached: ("ACCEPT_EXISTING" | "ASK_TEAM")[];
+        };
+        PhotoModelPhotoMarkResponse: {
+            /** @description The photo's number in the set, from 0 */
+            index: number;
+            rect: components["schemas"]["PhotoModelRectResponse"];
+        };
+        PhotoModelQuestionResponse: {
+            /** @description A check's question has its text in the client, by this code */
+            code: string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "COUNT" | "CHOICE" | "YES_NO" | "TEXT";
+            options: string[];
+            /** @description Numbers and flags for the question's text */
+            params: {
+                [key: string]: number | boolean;
+            };
+            /** @description The photo of the set the question is about */
+            photoIndex: number | null;
+            /** @enum {string} */
+            source: "CHECK" | "MODEL";
+            /** @description Only for source MODEL: the sentence as it was written for this product. Untrusted text: show it as plain text */
+            text: string | null;
+            /**
+             * Format: uuid
+             * @description Null for the size question, which belongs to the run
+             */
+            versionId: string | null;
+        };
+        PhotoModelRectResponse: {
+            /** @description Height, a share of the image height; y + h ≤ 1 */
+            h: number;
+            /** @description Width, a share of the image width; x + w ≤ 1 */
+            w: number;
+            /** @description Left edge, a share of the image width (0 to 1) */
+            x: number;
+            /** @description Top edge, a share of the image height (0 to 1) */
+            y: number;
+        };
+        PhotoModelRenderMarkResponse: {
+            rect: components["schemas"]["PhotoModelRectResponse"];
+            /**
+             * Format: uuid
+             * @description The version whose view was marked (the round's base)
+             */
+            versionId: string;
+            /** @enum {string} */
+            view: "front" | "front_left" | "front_right" | "left" | "top_front" | "back_left";
+        };
+        PhotoModelRenderResponse: {
+            /** @description The route of this API (from /api/v1) that answers the image (PNG) to the product's vendor; fetch it with the session, it is never a storage link */
+            path: string;
+            /** @enum {string} */
+            view: "front" | "front_left" | "front_right" | "left" | "top_front" | "back_left";
+        };
+        PhotoModelResponse: {
+            /** @description The product has no live run (false also while its accepted model is on its way, in review or approved and the run is ending) */
+            canStart: boolean;
+            /** @description OC-17: the engines this vendor may start a run with now, the default first (what a start without an engine gets) */
+            engines: ("FAST" | "DETAILED")[];
+            /** @description Part 9: the product's caps in words, and what the vendor can do */
+            limits: components["schemas"]["PhotoModelLimitsResponse"];
+            /** @description Correction rounds the product may still start, over all of its runs */
+            roundsLeft: number;
+            /** @description The product's live run, else its latest ended one, else null */
+            run: components["schemas"]["PhotoModelRunResponse"] | null;
+        };
+        PhotoModelRoundAnswerResponse: {
+            /** @description The answer as given: { count } | { choice } | { yes } | { text } */
+            answer: {
+                [key: string]: number | string | boolean;
+            };
+            code: string;
+            /** @enum {string} */
+            kind: "COUNT" | "CHOICE" | "YES_NO" | "TEXT";
+            /** Format: uuid */
+            questionId: string;
+            /** @description The question as it was shown, for a MODEL question (untrusted text: show it as plain text); null for a CHECK question (its text is the client's, by code) */
+            text: string | null;
+        };
+        PhotoModelRoundPointResponse: {
+            /** @description Stated counts by closed key (keys LEGS, DOORS, DRAWERS, SHELVES, CUSHIONS, BARS_AT_MARK; whole numbers 0 to 99) */
+            counts: {
+                [key: string]: number;
+            } | null;
+            photo: components["schemas"]["PhotoModelPhotoMarkResponse"] | null;
+            render: components["schemas"]["PhotoModelRenderMarkResponse"] | null;
+            /** @description The vendor's own sentence, as stored (control characters taken out) */
+            text: string;
+        };
+        PhotoModelRoundResponse: {
+            /** @description An ANSWER round's answers */
+            answers: components["schemas"]["PhotoModelRoundAnswerResponse"][];
+            /**
+             * Format: uuid
+             * @description The version the round started from
+             */
+            baseVersionId: string | null;
+            /**
+             * Format: date-time
+             * @description When it was sent; null for a working round with nothing stored yet
+             */
+            createdAt: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string|null} */
+            layer: "FRAME" | "PARTS" | "SURFACE" | null;
+            /** @enum {string} */
+            origin: "CORRECTION" | "ANSWER" | "PHOTOS_ADDED";
+            /** @description A CORRECTION's points, in the vendor's order */
+            points: components["schemas"]["PhotoModelRoundPointResponse"][];
+            /**
+             * @description Only on a round of layer FRAME: FRAME when the frame layer took the round, PARTS when it ran as a parts correction, read from the version it wrote (also a FAILED one); null when no version of the round is stored (working, or failed before its render)
+             * @enum {string|null}
+             */
+            ranAs?: "FRAME" | "PARTS" | null;
+            /**
+             * @description Why a FAILED round failed (the words of run.reason); null for other states, and null when nothing stored says it (an earlier round that failed before its render)
+             * @enum {string|null}
+             */
+            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "MODEL_APPROVED" | "MODEL_TURNED_DOWN" | "MODEL_NOT_PROCESSED" | "MODEL_TURNED_DOWN_BY_TEAM" | "MODEL_TURNED_DOWN_BY_CHECKS" | "MODEL_TURNED_DOWN_CONSENT_GONE" | null;
+            /**
+             * @description WORKING: under way; DONE: it made versionId; FAILED: it made no version (the run is READY again with run.reason; the round is counted)
+             * @enum {string}
+             */
+            state: "WORKING" | "DONE" | "FAILED";
+            /**
+             * Format: uuid
+             * @description The version the round made
+             */
+            versionId: string | null;
+            versionN: number | null;
+        };
+        PhotoModelRunResponse: {
+            canCancel: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * @description OC-17: the run's engine, chosen at its start
+             * @enum {string}
+             */
+            engine: "FAST" | "DETAILED";
+            /**
+             * Format: date-time
+             * @description When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before
+             */
+            expiresAt: string;
+            filesPurged: boolean;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** @description OC-21: the material hint given at the start (e.g. "ayaklar şampanya altını #CDB696"); null without one. Untrusted text: show it as plain text */
+            hint: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description An accepted model of this run is on its way to or in the team's review: corrections, answers, added photos, cancel and accept answer 409 PHOTO_MODEL_IN_REVIEW meanwhile */
+            inReview: boolean;
+            /** @description Open questions of the newest version, and the size question while the run waits for it */
+            questions: components["schemas"]["PhotoModelQuestionResponse"][];
+            /**
+             * @description Why the run ended, or why its last round failed while earlier versions stand
+             * @enum {string|null}
+             */
+            reason: "CANCELLED_BY_VENDOR" | "PHOTOS_REPLACED" | "PHOTOS_GONE" | "CONSENT_WITHDRAWN" | "PRODUCT_GONE" | "ENDED_BY_TEAM" | "NOT_READY" | "PHOTOS_UNREADABLE" | "PHOTOS_CHANGED" | "COULD_NOT_BUILD" | "COULD_NOT_RENDER" | "PRODUCT_LIMIT" | "SERVICE_UNAVAILABLE" | "INTERNAL" | "MODEL_APPROVED" | "MODEL_TURNED_DOWN" | "MODEL_NOT_PROCESSED" | "MODEL_TURNED_DOWN_BY_TEAM" | "MODEL_TURNED_DOWN_BY_CHECKS" | "MODEL_TURNED_DOWN_CONSENT_GONE" | null;
+            /**
+             * Format: date-time
+             * @description WAITING_BUDGET: when the run goes on by itself
+             */
+            resumeAt: string | null;
+            /** @description Part 9: the run's rounds after the first, oldest first (a round not stored yet last) */
+            rounds: components["schemas"]["PhotoModelRoundResponse"][];
+            /** @enum {string} */
+            status: "WORKING" | "WAITING_BUDGET" | "WAITING_ANSWER" | "READY" | "ACCEPTED" | "FAILED" | "CANCELLED" | "EXPIRED";
+            /**
+             * @description Where a working or waiting run is
+             * @enum {string|null}
+             */
+            step: "PREPARING" | "DRAFTING" | "BUILDING" | "RENDERING" | null;
+            /** @description Rendered versions, newest first */
+            versions: components["schemas"]["PhotoModelVersionResponse"][];
+        };
+        PhotoModelSizeAnswerBody: {
+            /** @enum {string} */
+            choice: "KEEP_ENTERED" | "USE_SCAN" | "NEW_SIZE";
+            /** @description Required for NEW_SIZE */
+            size?: components["schemas"]["PhotoModelSizeBody"];
+        };
+        PhotoModelSizeBody: {
+            /** @description metres, 0.01 to 20 */
+            depth: number;
+            /** @description metres, 0.01 to 20 */
+            height: number;
+            /** @description metres, 0.01 to 20 */
+            width: number;
+        };
+        PhotoModelStartBody: {
+            /**
+             * @description Left out (or no body at all): DETAILED when `engines` of the GET lists it, else FAST
+             * @enum {string}
+             */
+            engine?: "FAST" | "DETAILED";
+            /** @description OC-21: an optional material hint, one line of at most 200 characters (a hex colour such as #CDB696 for a named part is used exactly by the DETAILED engine) */
+            hint?: string;
+        };
+        PhotoModelVersionResponse: {
+            accepted: boolean;
+            /**
+             * @description From the checks alone: RESHOOT when a check asks for a photo, NEEDS_WORK when a check failed or a question is open, else GOOD
+             * @enum {string}
+             */
+            band: "GOOD" | "NEEDS_WORK" | "RESHOOT";
+            checks: components["schemas"]["PhotoModelCheckResponse"][];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * @description OC-17: the engine that made the version
+             * @enum {string}
+             */
+            engine: "FAST" | "DETAILED";
+            /** @description The route of this API that answers the GLB to the product's vendor; null once the files are deleted */
+            glbPath: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string|null} */
+            layer: "FRAME" | "PARTS" | "SURFACE" | null;
+            /** @description The version's number in its run, from 1: its order in time, nothing else */
+            n: number;
+            /** @enum {string} */
+            origin: "FIRST" | "CORRECTION" | "ANSWER" | "PHOTOS_ADDED";
+            /**
+             * Format: uuid
+             * @description The version this one was made from (the round's base); null for the first model
+             */
+            parentVersionId: string | null;
+            /**
+             * @description Only on a version of layer FRAME: FRAME when the frame layer took the round, PARTS when it ran as a parts correction (the frame guarantee did not apply)
+             * @enum {string}
+             */
+            ranAs?: "FRAME" | "PARTS";
+            /** @description The six views; empty once the files are deleted */
+            renders: components["schemas"]["PhotoModelRenderResponse"][];
+            /** @description Layers nothing checked: the vendor compares these with the photos */
+            uncheckedLayers: string[];
+        };
+        PhotoSetPhotoResponse: {
+            height: number;
+            /** @description The photo's number in the set, from 0; it never changes */
+            index: number;
+            /** @enum {string|null} */
+            slot: "FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP" | null;
+            /** @description Pixels as stored (at most 2048 on the long side) */
+            width: number;
+        };
+        PhotoSetReadResponse: {
+            /** @description The product's live photo set, or null */
+            photoSet: components["schemas"]["PhotoSetResponse"] | null;
+        };
+        PhotoSetResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the photos are deleted at the latest; adding photos does not move it
+             */
+            expiresAt: string;
+            /** @description The number of the front photo: the first photo whose view is FRONT. It does not change when photos are added */
+            frontIndex: number | null;
+            /**
+             * Format: uuid
+             * @description Withdraw the set with DELETE vendor/capture-evidence/{id}
+             */
+            id: string;
+            maxPhotos: number;
+            /** @description The required views no photo of the set shows; each inner list is satisfied by any one of its slots. Empty for a complete set. */
+            missing: ("FRONT" | "DIAGONAL_LEFT" | "DIAGONAL_RIGHT" | "SIDE" | "BACK" | "CLOSEUP")[][];
+            photos: components["schemas"]["PhotoSetPhotoResponse"][];
         };
         PlacementPoseDto: {
             /**
@@ -10718,6 +13310,114 @@ export interface components {
             /** @description Rooms; null = unlimited */
             roomQuota: number | null;
             sortOrder: number;
+        };
+        PresentationCommentResponse: {
+            authorName: string | null;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            kind: "APPROVED" | "CHANGES_REQUESTED" | "COMMENT";
+        };
+        PresentationCountsResponse: {
+            /** @description Items whose latest status is APPROVED */
+            approved: number;
+            /** @description Items whose latest status is CHANGES_REQUESTED */
+            changesRequested: number;
+            /** @description Answers with text */
+            comments: number;
+        };
+        PresentationDetailResponse: {
+            counts: components["schemas"]["PresentationCountsResponse"];
+            currency: string;
+            homeName: string;
+            itemCount: number;
+            /** Format: date-time */
+            lastResponseAt: string | null;
+            note: string | null;
+            plans: components["schemas"]["PresentationPlanResponse"][];
+            /** Format: date-time */
+            publishedAt: string;
+            renders: components["schemas"]["PresentationRenderResponse"][];
+            rooms: components["schemas"]["PresentationRoomResponse"][];
+            setName: string;
+            title: string;
+            total: number;
+            /** @description An answer came after the designer last opened this version */
+            unseen: boolean;
+            version: number;
+        };
+        PresentationItemFeedbackResponse: {
+            /** @description Answers with text, oldest first */
+            comments: components["schemas"]["PresentationCommentResponse"][];
+            itemKey: string;
+            /**
+             * @description The latest approval or change request
+             * @enum {string|null}
+             */
+            status: "APPROVED" | "CHANGES_REQUESTED" | null;
+            /** Format: date-time */
+            statusAt: string | null;
+        };
+        PresentationItemResponse: {
+            comments: components["schemas"]["PresentationCommentResponse"][];
+            imageUrl: string | null;
+            /** @description Stable within the version; the client answers with it */
+            key: string;
+            /** @enum {string} */
+            kind: "product" | "surface";
+            name: string;
+            quantity: number;
+            /** @enum {string|null} */
+            status: "APPROVED" | "CHANGES_REQUESTED" | null;
+            /** Format: date-time */
+            statusAt: string | null;
+            total: number;
+            /** @enum {string} */
+            unit: "PIECE" | "M2" | "LITRE";
+            unitPrice: number;
+            variantName: string | null;
+            vendorName: string;
+        };
+        PresentationPlanResponse: {
+            level: string;
+            url: string;
+        };
+        PresentationRenderResponse: {
+            height: number;
+            url: string;
+            width: number;
+        };
+        PresentationRespondDto: {
+            authorName?: string;
+            /** @description Required for COMMENT */
+            body?: string;
+            itemKey: string;
+            /** @enum {string} */
+            kind: "APPROVED" | "CHANGES_REQUESTED" | "COMMENT";
+            version: number;
+        };
+        PresentationRoomResponse: {
+            items: components["schemas"]["PresentationItemResponse"][];
+            name: string;
+            /** @description Configured modules and run lines: priced by quote only */
+            quoteOnly: string[];
+            total: number;
+        };
+        PresentationSummaryResponse: {
+            counts: components["schemas"]["PresentationCountsResponse"];
+            homeName: string;
+            itemCount: number;
+            /** Format: date-time */
+            lastResponseAt: string | null;
+            note: string | null;
+            /** Format: date-time */
+            publishedAt: string;
+            setName: string;
+            title: string;
+            /** @description An answer came after the designer last opened this version */
+            unseen: boolean;
+            version: number;
         };
         PreviewDto: {
             limits: components["schemas"]["PlanLimitsDto"];
@@ -10908,7 +13608,7 @@ export interface components {
             recessShape: string | null;
             thumbnailUrl: string | null;
             /** @enum {string} */
-            tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN";
+            tier: "TIER1_TEAM" | "TIER2_PARAMETRIC" | "TIER3_VENDOR_SCAN" | "TIER3_PHOTO_MODEL";
             triangleCount: number | null;
             usdzUrl: string | null;
             version: number;
@@ -10936,6 +13636,11 @@ export interface components {
             /** @description CV2-18: leaf category slug (same field as the editor batch), so a detail payload can be priced like one. */
             categorySlug: string;
             colours: string[];
+            /** @description Can be added to a cart when commerce is enabled. */
+            commerceAvailable?: boolean;
+            commerceFulfillmentMode?: components["schemas"]["CommerceFulfillmentMode"];
+            /** @description Eligible variant IDs. Empty for an eligible product without variants. */
+            commerceVariantIds?: string[];
             currency: string;
             /** @description Strict isCurrent && VALIDATED asset; never a newest or legacy fallback. */
             currentValidatedAsset: components["schemas"]["BatchAssetResponse"] | null;
@@ -11082,6 +13787,116 @@ export interface components {
             id: string;
             slug: string;
         };
+        ProfessionalDocumentLinkResponse: {
+            name: string;
+            url: string;
+        };
+        ProfessionalDocumentResponse: {
+            contentType: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            name: string;
+            size: number;
+        };
+        ProjectClientResponse: {
+            email: string | null;
+            id: string;
+            name: string;
+            note: string | null;
+            phone: string | null;
+        };
+        ProjectDesignResponse: {
+            id: string;
+            name: string;
+            roomId: string;
+            roomName: string;
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ProjectDesignSetResponse: {
+            id: string;
+            /** @description Live member designs */
+            memberCount: number;
+            name: string;
+            /** @description A member design’s thumbnail */
+            thumbnailUrl: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ProjectDetailResponse: {
+            client: components["schemas"]["ProjectClientResponse"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Linked live homes */
+            homeCount: number;
+            homes: components["schemas"]["ProjectHomeResponse"][];
+            id: string;
+            name: string;
+            note: string | null;
+            /** @description PRO-V1-5: a client answered a presentation after the designer last opened it */
+            presentationUnseen: boolean;
+            /** @enum {string} */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ProjectHomeResponse: {
+            /** @description Live home design sets */
+            designSets: components["schemas"]["ProjectDesignSetResponse"][];
+            /** @description Live standalone designs (not in a set) */
+            designs: components["schemas"]["ProjectDesignResponse"][];
+            id: string;
+            levelCount: number;
+            /** Format: date-time */
+            linkedAt: string;
+            /** @description Home name, or the primary room’s name when none was set */
+            name: string;
+            primaryRoomId: string | null;
+            spaceCount: number;
+        };
+        ProjectShareCreatedResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** @description Shown once; only its hash is stored */
+            token: string;
+            /** @description Last 4 characters of the token (for row distinction) */
+            tokenHint: string;
+            url: string;
+        };
+        ProjectShareResponse: {
+            /** @description Not revoked and not expired */
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string | null;
+            id: string;
+            /** Format: date-time */
+            revokedAt: string | null;
+            /** @description Last 4 characters of the token (shown only while active) */
+            tokenHint: string;
+        };
+        ProjectSummaryResponse: {
+            client: components["schemas"]["ProjectClientResponse"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Linked live homes */
+            homeCount: number;
+            id: string;
+            name: string;
+            note: string | null;
+            /** @description PRO-V1-5: a client answered a presentation after the designer last opened it */
+            presentationUnseen: boolean;
+            /** @enum {string} */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+            /** Format: date-time */
+            updatedAt: string;
+        };
         ProposeDto: {
             /** @description Must be the current MATCHER_VERSION. */
             matcherVersion: string;
@@ -11126,6 +13941,48 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        PublicPresentationResponse: {
+            currency: string;
+            homeName: string;
+            note: string | null;
+            plans: components["schemas"]["PresentationPlanResponse"][];
+            /** Format: date-time */
+            publishedAt: string;
+            renders: components["schemas"]["PresentationRenderResponse"][];
+            rooms: components["schemas"]["PresentationRoomResponse"][];
+            setName: string;
+            title: string;
+            total: number;
+            version: number;
+        };
+        PublicProjectDesignResponse: {
+            name: string;
+            roomName: string;
+            thumbnailUrl: string | null;
+        };
+        PublicProjectDesignSetResponse: {
+            memberCount: number;
+            name: string;
+            thumbnailUrl: string | null;
+        };
+        PublicProjectHomeResponse: {
+            designSets: components["schemas"]["PublicProjectDesignSetResponse"][];
+            designs: components["schemas"]["PublicProjectDesignResponse"][];
+            name: string;
+            spaceCount: number;
+        };
+        PublicProjectResponse: {
+            /** @description The project owner’s display name */
+            designerName: string;
+            homes: components["schemas"]["PublicProjectHomeResponse"][];
+            name: string;
+            /** @description PRO-V1-5: the latest presentation, or null */
+            presentation: components["schemas"]["PublicPresentationResponse"] | null;
+            /** @enum {string} */
+            status: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+            /** Format: date-time */
+            updatedAt: string;
+        };
         PublicRoomResponse: {
             area: number;
             ceilingHeight: number;
@@ -11160,6 +14017,14 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        PublishPresentationBodyDoc: {
+            /** @description JSON of PublishPresentationMetaDoc */
+            meta: string;
+            /** @description SVG plan sheets, at most 8 files of 2 MB */
+            plans?: string[];
+            /** @description JPEG, PNG or WebP, at most 12 files of 10 MB */
+            renders?: string[];
+        };
         PutLabelsDto: {
             capturedId: string;
             labels: components["schemas"]["LabelEntryDto"][];
@@ -11180,6 +14045,93 @@ export interface components {
         QuotaLineResponse: {
             limit: number | null;
             used: number;
+        };
+        QuoteItemResponse: {
+            /** @enum {string} */
+            kind: "product" | "surface";
+            name: string;
+            productId: string;
+            quantity: number;
+            total: number;
+            /** @enum {string} */
+            unit: "PIECE" | "M2" | "LITRE";
+            unitPrice: number;
+            variantName: string | null;
+        };
+        QuotePreviewResponse: {
+            currency: string;
+            /** @description The requests would carry the professional label */
+            professional: boolean;
+            skipped: components["schemas"]["SkippedVendorResponse"][];
+            /** @description One request each */
+            vendors: components["schemas"]["QuotePreviewVendorResponse"][];
+        };
+        QuotePreviewVendorResponse: {
+            itemCount: number;
+            rooms: components["schemas"]["QuoteRoomResponse"][];
+            total: number;
+            vendorName: string;
+        };
+        QuoteRequestResponse: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            note: string | null;
+            skipped: components["schemas"]["SkippedVendorResponse"][];
+            threads: components["schemas"]["QuoteThreadResponse"][];
+        };
+        QuoteRoomResponse: {
+            items: components["schemas"]["QuoteItemResponse"][];
+            name: string;
+        };
+        QuoteSnapshotItemResponse: {
+            /** @enum {string} */
+            kind: "product" | "surface";
+            name: string;
+            productId: string;
+            quantity: number;
+            total: number;
+            /** @enum {string} */
+            unit: "PIECE" | "M2" | "LITRE";
+            unitPrice: number;
+            variantName: string | null;
+        };
+        QuoteSnapshotResponse: {
+            /** Format: date-time */
+            capturedAt: string;
+            currency: string;
+            designName: string;
+            itemCount: number;
+            /** @enum {string} */
+            kind: "projectQuote";
+            note: string | null;
+            professional: boolean;
+            rooms: components["schemas"]["QuoteSnapshotRoomResponse"][];
+            total: number;
+            v: number;
+        };
+        QuoteSnapshotRoomResponse: {
+            items: components["schemas"]["QuoteSnapshotItemResponse"][];
+            name: string;
+        };
+        QuoteThreadResponse: {
+            /** Format: date-time */
+            answeredAt: string | null;
+            currency: string;
+            itemCount: number;
+            number: number;
+            professional: boolean;
+            /** @enum {string} */
+            status: "SENT" | "ANSWERED";
+            threadId: string;
+            total: number;
+            vendorName: string;
+            vendorSlug: string;
+        };
+        RecordClaimInspectionDto: {
+            outcome: components["schemas"]["CommerceClaimInspectionOutcome"];
+            /** @enum {boolean} */
+            received: true;
         };
         RefreshDto: {
             /** @description M5: ECDSA-SHA256 signature (DER, base64) of "renoda-device-refresh-v1\n<refreshToken>" by the key this session is bound to (phone only). */
@@ -11253,6 +14205,17 @@ export interface components {
             reason: string;
             /** @enum {string} */
             reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+        };
+        RejectProfessionalDto: {
+            /** @description Shown to the applicant. */
+            reason: string;
+            /** @enum {string} */
+            reasonCode?: "DOCUMENTS_MISSING" | "DOCUMENTS_INVALID" | "INFO_MISMATCH" | "LOCATION_UNVERIFIED" | "FRAUD_SUSPECTED" | "CUSTOMER_COMPLAINTS" | "MISLEADING" | "SPAM" | "ABUSIVE" | "PERSONAL_DATA" | "OFF_TOPIC" | "COPYRIGHT" | "QUALITY" | "POLICY_VIOLATION" | "RESOLVED" | "OTHER";
+            /**
+             * Format: date-time
+             * @description The `updatedAt` of the application the admin reviewed (409 PROFESSIONAL_CHANGED if edited since)
+             */
+            updatedAt: string;
         };
         RejectReplyDto: {
             /** @description Shown to the vendor so the reply can be rewritten */
@@ -11485,6 +14448,13 @@ export interface components {
             /** @description Task 63: seat plane as a fraction of the model height. null clears; omitted preserves. */
             softHostSeatFraction?: number | null;
         };
+        RuleStateResponse: {
+            categoryId: string | null;
+            id: string | null;
+            rateBps: number | null;
+            revision: number;
+            vendorId: string | null;
+        };
         SaveAppealDto: {
             message: string;
         };
@@ -11566,6 +14536,15 @@ export interface components {
             /** @description Rooms on a home level with no building level */
             unmapped: components["schemas"]["ScheduleAreaPairResponse"];
         };
+        SendQuoteRequestDto: {
+            /**
+             * Format: uuid
+             * @description A design set of a home linked to the project
+             */
+            homeDesignId: string;
+            /** @description Added to every vendor message */
+            note?: Record<string, never> | null;
+        };
         SessionListResponse: {
             sessions: components["schemas"]["SessionViewResponse"][];
         };
@@ -11623,6 +14602,24 @@ export interface components {
             id: string;
             /** Format: date-time */
             revokedAt: string | null;
+        };
+        ShipmentPhotoResponse: {
+            /** Format: uuid */
+            id: string;
+        };
+        ShipmentResponse: {
+            /** Format: uuid */
+            orderId: string;
+            photos: components["schemas"]["ShipmentPhotoResponse"][];
+            /** Format: date-time */
+            shippedAt: string;
+            trackingNumber: string;
+        };
+        SkippedVendorResponse: {
+            itemCount: number;
+            /** @enum {string} */
+            reason: "INQUIRY_DISABLED" | "VENDOR_UNAVAILABLE" | "DISPLAY_ONLY" | "NO_QUOTABLE_ITEMS" | "RECENTLY_REQUESTED" | "TOO_MANY_VENDORS";
+            vendorName: string;
         };
         /** @enum {string} */
         SpaceKind: "ROOM" | "CORRIDOR" | "STAIR_HALL" | "OUTDOOR" | "OTHER";
@@ -11716,6 +14713,17 @@ export interface components {
             /** @description metres */
             width: number;
         };
+        SubmitProfessionalDto: {
+            city?: string;
+            /** @description Office or studio name */
+            officeName?: string;
+            /** @description Chamber registration number (optional proof) */
+            registrationNo?: string;
+            /** @enum {string} */
+            title: "INTERIOR_ARCHITECT" | "INTERIOR_DESIGNER" | "ARCHITECT" | "OTHER";
+            /** @description Portfolio or office website (https) */
+            websiteUrl?: string;
+        };
         SurfaceColorsInputDto: {
             ceiling?: string;
             floor?: string;
@@ -11783,6 +14791,8 @@ export interface components {
             /** @description Placements across all designs (limit only for now; used is 0 until counted) */
             placementsTotal: components["schemas"]["QuotaLineResponse"];
             plan: components["schemas"]["EntitlementPlanResponse"];
+            /** @description PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge. */
+            proTools: boolean;
             /** @description Refund quote for the plan left (display only); null for a free plan */
             refundQuote: components["schemas"]["RefundQuoteResponse"] | null;
             rooms: components["schemas"]["QuotaLineResponse"];
@@ -11829,6 +14839,10 @@ export interface components {
             /** Format: date-time */
             lastMessageAt: string;
             product: components["schemas"]["InquiryProductResponse"] | null;
+            /** @description PRO-V1-6: sent by a verified professional (frozen at opening) */
+            professionalRequest?: boolean;
+            /** @description PRO-V1-6: opened by a project quote request */
+            quoteRequest?: boolean;
             /** @description A28: the team restricted the conversation; it stays readable, nobody can write. */
             restricted: boolean;
             /** @enum {string} */
@@ -12052,6 +15066,12 @@ export interface components {
             slug?: string;
             /** @enum {string} */
             status?: "ACTIVE" | "HIDDEN";
+        };
+        UpdateClientDto: {
+            email?: string | null;
+            name?: string;
+            note?: string | null;
+            phone?: string | null;
         };
         UpdateConfigLineDto: {
             carcassDefaults?: {
@@ -12345,6 +15365,14 @@ export interface components {
             body?: string;
             rating?: number;
         };
+        UpdateProjectDto: {
+            /** @description One of my clients; null unlinks the client */
+            clientId?: string | null;
+            name?: string;
+            note?: string | null;
+            /** @enum {string} */
+            status?: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+        };
         UpdateProxyMeshDto: {
             /** @enum {string} */
             anchorType?: "FLOOR" | "WALL" | "CEILING" | "SURFACE";
@@ -12620,6 +15648,8 @@ export interface components {
             /** @description Placements across all designs (limit only for now; used is 0 until counted) */
             placementsTotal: components["schemas"]["QuotaLineResponse"];
             plan: components["schemas"]["EntitlementPlanResponse"];
+            /** @description PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge. */
+            proTools: boolean;
             rooms: components["schemas"]["QuotaLineResponse"];
             variantsEnabled: boolean;
         };
@@ -12643,6 +15673,10 @@ export interface components {
                 [key: string]: unknown;
             }[];
             ok: boolean;
+            /** @description Present only when ITEM_OVERLAP output or pair checks were capped. */
+            overlapSummary?: {
+                [key: string]: unknown;
+            };
         };
         VariantInputDto: {
             /** @default true */
@@ -12707,6 +15741,7 @@ export interface components {
         };
         VendorMeResponse: {
             _count: components["schemas"]["VendorMeCountsResponse"];
+            commerceAvailable?: boolean;
             companyName: string;
             /** Format: date-time */
             decidedAt: string | null;
@@ -12719,6 +15754,46 @@ export interface components {
             slug: string;
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+        };
+        VendorOrderDetailResponse: {
+            commissionMinor: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            grossMinor: string;
+            hasOpenClaim: boolean;
+            id: string;
+            lines: components["schemas"]["VendorOrderLineResponse"][];
+            state: components["schemas"]["CommerceOrderState"];
+            stateRevision: number;
+            vendorNetMinor: string | null;
+            verifiedClaimRefund: components["schemas"]["ClaimOutcomeReceipt"] | null;
+        };
+        VendorOrderLineResponse: {
+            commissionMinor: string | null;
+            commissionRateBps: number | null;
+            fulfillmentMode: components["schemas"]["CommerceFulfillmentMode"];
+            grossMinor: string;
+            id: string;
+            productName: string;
+            quantity: number;
+            variantName: string | null;
+        };
+        VendorOrderPageResponse: {
+            hasNext: boolean;
+            items: components["schemas"]["VendorOrderSummaryResponse"][];
+        };
+        VendorOrderSummaryResponse: {
+            commissionMinor: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            currency: "TRY";
+            grossMinor: string;
+            id: string;
+            state: components["schemas"]["CommerceOrderState"];
+            vendorNetMinor: string | null;
         };
         VendorProfileResponse: {
             averageRating: number;
@@ -13131,7 +16206,26 @@ export interface operations {
                 status?: "PENDING" | "CONVERTING" | "VALIDATING" | "ADMIN_REVIEW" | "VALIDATED" | "REJECTED" | "FAILED";
                 /** @description Only this vendor's products */
                 vendorId?: string;
+                /** @description OC-11 A, with status ADMIN_REVIEW only: `open` (the default) leaves out the scans the score gate holds and those whose judgement is expected within minutes; `held` lists the held ones; `waiting` the ones being checked. While the gate is not `on`, `open` is everything and `waiting` is empty. */
+                queue?: "open" | "held" | "waiting";
             };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminAssetsController_reviewQueues_v1: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -13188,6 +16282,137 @@ export interface operations {
             };
         };
     };
+    AdminAssetEvidenceController_sets_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssetEvidenceResponse"];
+                };
+            };
+        };
+    };
+    AdminAssetEvidenceController_frame_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                evidenceId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored frame (JPEG, at most 1280 px) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    AdminAssetEvidenceController_view_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                evidenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminEvidenceViewResponse"];
+                };
+            };
+        };
+    };
+    AdminAssetsController_judge_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminAssetPhotoModelController_glb_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Binary glTF (at most 6 MiB) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "model/gltf-binary": string;
+                };
+            };
+        };
+    };
+    AdminAssetPhotoModelController_render_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                view: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The render (PNG, 768 px) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+        };
+    };
     AdminAssetsController_setPlacement_v1: {
         parameters: {
             query?: never;
@@ -13227,6 +16452,25 @@ export interface operations {
                 "application/json": components["schemas"]["RejectAssetDto"];
             };
         };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminAssetsController_releaseHold_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             201: {
                 headers: {
@@ -13551,6 +16795,84 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    CommissionController_list_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+                vendorId?: string;
+                categoryId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionRulesResponse"];
+                };
+            };
+        };
+    };
+    CommissionController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionUpdateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleStateResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    CommissionController_history_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionHistoryResponse"];
+                };
             };
         };
     };
@@ -15465,6 +18787,199 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProductDecisionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminCapturePrechecksController_history_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPrecheckHistoryResponse"];
+                };
+            };
+        };
+    };
+    AdminPhotoModelController_reset_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelCapsResetResponse"];
+                };
+            };
+        };
+    };
+    AdminProfessionalsController_list_v1: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Default: PENDING (the review queue) */
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
+                /** @description Name, e-mail or office name */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_counts_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_approve_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveProfessionalDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_documentLink_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_reject_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectProfessionalDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminProfessionalsController_revoke_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideProfessionalDto"];
             };
         };
         responses: {
@@ -18377,6 +21892,744 @@ export interface operations {
             };
         };
     };
+    ClientsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ClientsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientInputDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN (action client.create) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ClientsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CLIENT_IN_USE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ClientsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateClientDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    CommerceController_cart_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_putLine_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartLineDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_deleteLine_v1: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkoutReadiness_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutReadinessResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkouts_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutHistoryResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkout_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A unique opaque key of 16–128 ASCII letters, digits, dots, underscores, colons or hyphens. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_checkoutDetail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStatusResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_initialize_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    billingAddress: {
+                        address: string;
+                        city: string;
+                        contactName: string;
+                        country: string;
+                        zipCode?: string;
+                    };
+                    buyer: {
+                        city: string;
+                        country: string;
+                        gsmNumber: string;
+                        identityNumber: string;
+                        name: string;
+                        registrationAddress: string;
+                        surname: string;
+                        zipCode?: string;
+                    };
+                    shippingAddress: {
+                        address: string;
+                        city: string;
+                        contactName: string;
+                        country: string;
+                        zipCode?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStatusResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_cancelPreparation_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStateResponse"];
+                };
+            };
+        };
+    };
+    CheckoutPaymentController_state_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentStateResponse"];
+                };
+            };
+        };
+    };
+    HostedCheckoutReturnController_returned_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Redirect to the fixed checkout return page. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CommerceController_orders_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSummaryResponse"][];
+                };
+            };
+        };
+    };
+    CommerceController_order_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_createClaim_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenOrderClaimDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_openClaim_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
+    CommerceController_confirmDelivery_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedRevisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryConfirmationResponse"];
+                };
+            };
+        };
+    };
+    BuyerShipmentController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    BuyerShipmentController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    BuyerClaimEvidenceController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimEvidenceController_upload_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceBatchResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimEvidenceController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    BuyerClaimInspectionController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimRefundProposalController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalResponse"];
+                };
+            };
+        };
+    };
+    BuyerClaimRefundProposalController_respond_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    amountMinor: string;
+                    /** @enum {string} */
+                    decision: "ACCEPTED" | "DECLINED";
+                    /** @enum {string} */
+                    kind: "FULL" | "PARTIAL";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundDecisionReceipt"];
+                };
+            };
+        };
+    };
     ConfigLinesController_options_v1: {
         parameters: {
             query?: never;
@@ -18610,7 +22863,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DesignResponse"][];
+                    "application/json": components["schemas"]["DesignListItemResponse"][];
                 };
             };
         };
@@ -19632,6 +23885,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    HomeDesignsController_furniture_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDesignFurnitureResponse"];
                 };
             };
             404: {
@@ -21273,6 +25555,595 @@ export interface operations {
             };
         };
     };
+    ProjectsController_revokeShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_list_v1: {
+        parameters: {
+            query?: {
+                status?: "ACTIVE" | "ON_HOLD" | "COMPLETED" | "ARCHIVED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummaryResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN (action project.create) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            /** @description NOT_FOUND: unknown or another user’s project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_remove_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_update_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_linkHome_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            /** @description HOME_IN_OTHER_PROJECT, PROJECT_HOME_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_unlinkHome_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                homeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationSummaryResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_publish_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["PublishPresentationBodyDoc"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationDetailResponse"];
+                };
+            };
+            /** @description FEATURE_NOT_IN_PLAN (action presentation.publish) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description Unknown project, or a set that is not a live set of a home linked to it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_get_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationDetailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_seen_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    QuoteRequestsController_list_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteRequestResponse"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    QuoteRequestsController_send_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendQuoteRequestDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteRequestResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description NOTHING_TO_REQUEST or QUOTE_REQUEST_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    QuoteRequestsController_preview_v1: {
+        parameters: {
+            query: {
+                homeDesignId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotePreviewResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_listShares_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectShareResponse"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProjectsController_createShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectShareDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectShareCreatedResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     ProxyMeshesController_list_v1: {
         parameters: {
             query?: never;
@@ -21288,6 +26159,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProxyMeshResponse"][];
+                };
+            };
+        };
+    };
+    ProjectsController_publicShare_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicProjectResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    PresentationsController_respond_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresentationRespondDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationItemFeedbackResponse"];
+                };
+            };
+            /** @description PRESENTATION_SUPERSEDED, RESPONSE_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
                 };
             };
         };
@@ -22066,6 +27008,179 @@ export interface operations {
             };
         };
     };
+    ProfessionalController_own_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnProfessionalResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_submit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitProfessionalDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnProfessionalResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_withdraw_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_upload_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionalDocumentResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_removeDocument_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    ProfessionalController_link_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionalDocumentLinkResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
     VendorAnalyticsController_overview_v1: {
         parameters: {
             query?: {
@@ -22383,6 +27498,609 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorCommerceOrdersController_orders_v1: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrderPageResponse"];
+                };
+            };
+        };
+    };
+    VendorCommerceOrdersController_detail_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorOrderDetailResponse"];
+                };
+            };
+        };
+    };
+    VendorCommerceOrdersController_openClaim_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderClaimResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_ship_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    revision: string;
+                    trackingNumber: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShipmentResponse"];
+                };
+            };
+        };
+    };
+    VendorShipmentController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    VendorClaimEvidenceController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimEvidenceController_upload_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimEvidenceBatchResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimEvidenceController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+                photoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+        };
+    };
+    VendorClaimInspectionController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimInspectionController_record_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordClaimInspectionDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimInspectionReceipt"];
+                };
+            };
+        };
+    };
+    VendorClaimRefundProposalController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalResponse"];
+                };
+            };
+        };
+    };
+    VendorClaimRefundProposalController_propose_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                orderId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "FULL";
+                    limitMinor: string;
+                } | {
+                    amountMinor: string;
+                    /** @enum {string} */
+                    kind: "PARTIAL";
+                    limitMinor: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimRefundProposalReceipt"];
+                };
+            };
+        };
+    };
+    SubmerchantController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+        };
+    };
+    SubmerchantController_enroll_v1: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Commerce-Vendor-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    address: string;
+                    contactName: string;
+                    contactSurname: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    identityNumber: string;
+                    name: string;
+                    /** @enum {string} */
+                    type: "PERSONAL";
+                } | {
+                    address: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    identityNumber?: string;
+                    legalCompanyTitle: string;
+                    name: string;
+                    taxNumber?: string;
+                    taxOffice: string;
+                    /** @enum {string} */
+                    type: "PRIVATE_COMPANY";
+                } | {
+                    address: string;
+                    /** Format: email */
+                    email: string;
+                    gsmNumber: string;
+                    iban: string;
+                    legalCompanyTitle: string;
+                    name: string;
+                    taxNumber: string;
+                    taxOffice: string;
+                    /** @enum {string} */
+                    type: "LIMITED_OR_JOINT_STOCK_COMPANY";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_status_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_submit_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Commerce-Vendor-Id": string;
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    iban: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantBankChangeController_recheck_v1: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Commerce-Vendor-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankChangeStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    SubmerchantController_recheck_v1: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Commerce-Vendor-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentStatusResponse"];
+                };
+            };
+            /** @description STEP_UP_REQUIRED (STEP_UP=enforce): pass POST /auth/step-up, then retry */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    VendorConsentsController_grant_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantConsentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantedConsentResponse"];
+                };
+            };
+            /** @description VALIDATION_FAILED (unknown version or locale, hash mismatch), CONSENT_OUTDATED, CONSENT_TEXT_NOT_APPROVED. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            /** @description VENDOR_NOT_APPROVED, VENDOR_MEMBERSHIP_ENDED, ROLE_FORBIDDEN. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
+            };
+        };
+    };
+    VendorConsentsController_withdraw_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectCaptureWithdrawResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorDto"];
+                };
             };
         };
     };
@@ -23009,6 +28727,119 @@ export interface operations {
             };
         };
     };
+    VendorProductCaptureAiController_ai_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description JPEG stills cropped to the product mask, long side ≤ 1024 px (768 expected), each ≤ 1 MB: 1–2 for recognise, exactly 1 for guide */
+                    images: string[];
+                    /** @description JSON text (at most 8 KB), read strictly (unknown keys refused): { kind: "recognise" | "guide", locale?: "tr" | "en", hints?: { [key: a–z/_ ≤ 32]: string ≤ 200 } (≤ 8), confirmedSize?: { width, depth, height } in metres (0.05–5), guide only: product?: string ≤ 40, parts: role[] (required), coverage: { sidesSeen: side[], partsSeen: role[] } (required) }. Roles: runner, bend, upright, arm, seat, back, leg, body, plinth, door, cushion. Sides: front, back, left, right, top, bottom. (packages/photo-model/src/fit/capture-ai.ts) */
+                    request: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The parsed answer, its cost and the model call's time */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        answer: {
+                            confidence: number;
+                            /** @description §21.2: one per still sent, in their order */
+                            faces: {
+                                /** @enum {string} */
+                                face: "front" | "back" | "left" | "right" | "top" | "bottom" | "unknown";
+                                faceConfidence: number;
+                                faceYawDeg: number;
+                            }[];
+                            parts: ("runner" | "bend" | "upright" | "arm" | "seat" | "back" | "leg" | "body" | "plinth" | "door" | "cushion")[];
+                            product: string;
+                            reason: string;
+                            /** @enum {string} */
+                            template: "cantilever_chair" | "four_leg_chair" | "box_cabinet" | "armchair" | "none";
+                        } | {
+                            blurred: boolean;
+                            /** @enum {string} */
+                            face: "front" | "back" | "left" | "right" | "top" | "bottom" | "unknown";
+                            faceConfidence: number;
+                            faceYawDeg: number;
+                            next: ({
+                                reason: string;
+                                /** @enum {string} */
+                                side: "front" | "back" | "left" | "right" | "top" | "bottom";
+                            } | {
+                                /** @enum {string} */
+                                part: "runner" | "bend" | "upright" | "arm" | "seat" | "back" | "leg" | "body" | "plinth" | "door" | "cushion";
+                                reason: string;
+                            }) | null;
+                            partsSeen: ("runner" | "bend" | "upright" | "arm" | "seat" | "back" | "leg" | "body" | "plinth" | "door" | "cushion")[];
+                        };
+                        /** @enum {string} */
+                        kind: "recognise" | "guide";
+                        /** @description The model call's wall time */
+                        ms: number;
+                        /** @description The call's cost from its usage at the repo price table */
+                        usd: number;
+                    };
+                };
+            };
+        };
+    };
+    VendorProductCaptureController_skeleton_v1: {
+        parameters: {
+            query: {
+                model: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description The NNN.depth and NNN.conf files the manifest names, each once, file name as named */
+                    files?: string[];
+                    /** @description The capture manifest v2 as JSON text (OC-12 §12.3) */
+                    manifest: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The SkeletonResult (packages/photo-model/src/fit/skeleton.ts) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorProductCaptureController_submit_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     VendorProductsController_list_v1: {
         parameters: {
             query?: {
@@ -23403,6 +29234,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** @description Optional (OC-07 07e): JSON {schemaVersion:1, userCompletedScanPass, shotsTaken, scanPasses, completedScanPasses} from the phone. Absent = unknown. schemaVersion 2 (OC-11 spike, flag-gated phone build) adds framePosesStatus and framePoses: the camera pose of each kept evidence frame, numbers only. */
+                    captureFacts?: string;
                     /** Format: binary */
                     file?: string;
                 };
@@ -23483,6 +29316,26 @@ export interface operations {
             };
         };
     };
+    VendorAssetsController_sizeRecheck_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     VendorCaptureEvidenceController_upload_v1: {
         parameters: {
             query?: never;
@@ -23497,7 +29350,6 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: uuid */
                     assetId: string;
-                    consentVersion: number;
                     frames: string[];
                 };
             };
@@ -23509,6 +29361,406 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvidenceUploadResponse"];
+                };
+            };
+        };
+    };
+    VendorCaptureLeaveCheckController_check_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureLeaveCheckDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureLeaveCheckResponse"];
+                };
+            };
+        };
+    };
+    VendorCapturePrecheckController_latest_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturePrecheckLatestResponse"];
+                };
+            };
+        };
+    };
+    VendorCapturePrecheckController_check_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    /**
+                     * @default PHOTOS
+                     * @enum {string}
+                     */
+                    source?: "PHOTOS" | "SCAN_FRAMES";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapturePrecheckResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_start_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PhotoModelStartBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_answer_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoModelAnswersBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_cancel_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_correct_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoModelCorrectionBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_answerSize_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoModelSizeAnswerBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_accept_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoModelAcceptBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoModelResponse"];
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_glb_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version as binary glTF (at most 6 MiB) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "model/gltf-binary": string;
+                };
+            };
+        };
+    };
+    VendorPhotoModelController_render_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                versionId: string;
+                view: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The render (PNG, 768 px) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+        };
+    };
+    VendorProductPhotoSetController_read_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoSetReadResponse"];
+                };
+            };
+        };
+    };
+    VendorProductPhotoSetController_create_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    /**
+                     * @default false
+                     * @enum {string}
+                     */
+                    replace?: "true" | "false";
+                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP */
+                    slots: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoSetResponse"];
+                };
+            };
+        };
+    };
+    VendorProductPhotoSetController_append_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    photos: string[];
+                    /** @description The view of each photo, comma-separated, in the order of the files (for example "FRONT,DIAGONAL_LEFT,SIDE"). One of: FRONT, DIAGONAL_LEFT, DIAGONAL_RIGHT, SIDE, BACK, CLOSEUP */
+                    slots: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoSetResponse"];
+                };
+            };
+        };
+    };
+    VendorProductPhotoSetController_photo_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored photo (JPEG, at most 2048 px on the long side) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
                 };
             };
         };

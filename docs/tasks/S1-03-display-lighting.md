@@ -351,7 +351,7 @@ Branch `feature/s1-shoot-ready` (commit `bf258af8c` + review fix). `packages/sce
 
 **Code.**
 - `displayRig.ts` / `Lights.tsx`: warm night tint (`NIGHT_TINT_KELVIN = 3000`, `NIGHT_TINT_WHITE_SHARE = 0.5`), normalised to the day colours' luminance via `gain` so the 03a luminance budget (half day) holds unchanged at night while walls read warm off-white rather than orange. `displayBase('MOON')` stays `0.5`.
-- `windowNightSky.ts` / `WindowNightSky.tsx` / `RoomShell.tsx`: per-window navy sky card (`skyGradient(true, '').mid` `#0d1a38` at top to `#22427a` at horizon), mounted only in `MOON` mode for glazed openings (`WINDOW`, fitted `DOOR` with reported glass bounds, or procedural `DOOR` with style `GLAZED`; never unglazed `OPENING` pass-throughs). Tagged `sky-card` (`renderExclude('sky-card')`, policy `content` so presentation mode keeps it and the Render view drops it), front-side only, unlit, `toneMapped: false`, fades with its wall (`userData.base = 1`), and hides when the camera is above the ceiling (dollhouse / top view).
+- `windowNightSkyMath.ts` / `WindowNightSky.tsx` / `RoomShell.tsx`: per-window navy sky card (`skyGradient(true, '').mid` `#0d1a38` at top to `#22427a` at horizon), mounted only in `MOON` mode for glazed openings (`WINDOW`, fitted `DOOR` with reported glass bounds, or procedural `DOOR` with style `GLAZED`; never unglazed `OPENING` pass-throughs). Tagged `sky-card` (`renderExclude('sky-card')`, policy `content` so presentation mode keeps it and the Render view drops it), front-side only, unlit, `toneMapped: false`, fades with its wall (`userData.base = 1`), and hides when the camera is above the ceiling (dollhouse / top view).
 
 **Checks (2026-12-08):**
 - `pnpm --filter @keyif/web typecheck`: pass.

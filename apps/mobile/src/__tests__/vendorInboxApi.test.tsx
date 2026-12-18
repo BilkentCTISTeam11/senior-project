@@ -12,8 +12,8 @@ import { vendorMeKey } from '../vendor/status';
 
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn(), PATCH: jest.fn() } }));
-const context: InboxContext = { thread: { id: 'thread', number: 42, status: 'OPEN', routedAt: null, vendorNote: null, createdAt: '', awaitingReply: true, source: 'STORE' }, customer: { id: 'customer', name: 'Customer', inquiryCount: 1 }, product: null, design: null };
-const overview: InboxOverview = { items: [{ ...context.thread, customer: { id: 'customer', name: 'Customer' }, product: null, priority: true, lastMessage: null, unreadCount: 1, lastMessageAt: '' }], metrics: { total: 1, today: 1, closed: 0, routed: 0, unread: 1, priority: 1, awaiting: 1 }, total: 1, limit: 50, hasMore: false };
+const context: InboxContext = { thread: { id: 'thread', number: 42, status: 'OPEN', routedAt: null, vendorNote: null, createdAt: '', awaitingReply: true, source: 'STORE' }, customer: { id: 'customer', name: 'Customer', inquiryCount: 1, verifiedProfessional: false }, product: null, design: null };
+const overview: InboxOverview = { items: [{ ...context.thread, customer: { id: 'customer', name: 'Customer', verifiedProfessional: false }, product: null, priority: true, lastMessage: null, unreadCount: 1, lastMessageAt: '' }], metrics: { total: 1, today: 1, closed: 0, routed: 0, unread: 1, priority: 1, awaiting: 1 }, total: 1, limit: 50, hasMore: false };
 const detail: ThreadDetail = { thread: { id: 'thread', status: 'OPEN', restricted: false, vendorAvailable: true, product: null, vendor: { id: 'vendor', companyName: 'Store', slug: 'store' }, user: { id: 'customer', name: 'Customer' }, unreadCount: 1, lastMessage: null, lastMessageAt: '', createdAt: '', designName: null }, messages: [] };
 const overviewKey = [...inboxKey, 'overview', 'all', '', 50];
 let qc: QueryClient;

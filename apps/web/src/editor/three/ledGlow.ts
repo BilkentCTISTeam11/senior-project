@@ -163,3 +163,13 @@ export function setLedGlow(material: Material, cells: readonly LedGlowCell[], on
   uniforms.uGlowCount.value = columns.length;
   uniforms.uGlowStrength.value = on && columns.length ? LED_GLOW.strength : 0;
 }
+
+/**
+ * S7-07d: the switch only (the "Gizli LED" switch AND the bake gate), for cells already set by `setLedGlow`: one uniform, the cell
+ * texture is not re-uploaded. No glow without cells.
+ */
+export function setLedGlowStrength(material: Material, on: boolean): void {
+  const uniforms = glowUniforms.get(material);
+  if (!uniforms) return;
+  uniforms.uGlowStrength.value = on && uniforms.uGlowCount.value > 0 ? LED_GLOW.strength : 0;
+}

@@ -1,4 +1,4 @@
-import { ApiError } from '@keyif/api-client';
+import { quotaParams, ApiError } from '@keyif/api-client';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -36,7 +36,7 @@ export default function PlaceProduct() {
     setBusy(roomId);
     try { const design = await createDesign(roomId, name); open(design.id); }
     catch (error) {
-      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push('/plans?reason=quota');
+      if (error instanceof ApiError && error.code === 'QUOTA_EXCEEDED') router.push(`/plans?${new URLSearchParams(quotaParams(error.details))}`);
       else toast.show(t('common.error'));
     } finally { setBusy(null); }
   }

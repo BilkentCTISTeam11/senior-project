@@ -39,8 +39,9 @@ describe('Blender GPU prelude', () => {
 });
 
 describe('BLENDER_GPU from the environment (photo-model CLI)', () => {
-  it('defaults to auto, OPTIX then CUDA, 2048 MB', () => {
-    expect(blenderGpuSettingsFromEnv({})).toEqual(auto);
+  it('defaults to off (no GPU unless BLENDER_GPU=auto), OPTIX then CUDA, 2048 MB', () => {
+    expect(blenderGpuSettingsFromEnv({})).toEqual({ ...auto, mode: 'off' });
+    expect(blenderGpuSettingsFromEnv({ BLENDER_GPU: 'auto' })).toEqual(auto);
   });
   it('reads the three variables', () => {
     expect(blenderGpuSettingsFromEnv({ BLENDER_GPU: 'auto', BLENDER_GPU_DEVICES: 'cuda', BLENDER_GPU_MIN_FREE_MB: '1600' })).toEqual({ mode: 'auto', devices: ['CUDA'], minFreeMb: 1600 });

@@ -13,7 +13,7 @@ import { cn } from '../lib/cn';
 import { leave } from '../surface/crossSurface';
 import { surfaceUrl } from '../surface/surface';
 import { VendorAccessProvider } from '../vendor/access';
-import { moduleNav, primaryNav, type PortalNavItem } from '../vendor/nav';
+import { commerceOrdersNav, moduleNav, primaryNav, type PortalNavItem } from '../vendor/nav';
 import { useVendorMe } from '../vendor/vendor.api';
 
 function initialsOf(name?: string, fallback = 'V'): string {
@@ -76,7 +76,7 @@ export function VendorLayout() {
   const vendor = useVendorMe();
   const onHome = useMatch({ path: '/vendor', end: true }) !== null;
   const onAppeal = useMatch('/vendor/appeal') !== null;
-  const sections = [...primaryNav, ...moduleNav].filter((item) => item.ready);
+  const sections = [...primaryNav, ...(vendor.data?.commerceAvailable ? [commerceOrdersNav] : []), ...moduleNav].filter((item) => item.ready);
 
   return (
     <div className="flex min-h-full flex-col bg-ink-50">

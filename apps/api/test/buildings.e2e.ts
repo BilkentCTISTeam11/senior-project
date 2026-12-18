@@ -41,6 +41,7 @@ describe('buildings', () => {
   });
   afterAll(async () => {
     if (t) {
+      await t.prisma.buildingUnit.deleteMany({ where: { building: { userId: { in: users } } } });
       await t.prisma.user.deleteMany({ where: { id: { in: users } } });
       await t.close();
     }

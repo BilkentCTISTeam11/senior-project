@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PlanCatalogue } from '@keyif/api-client';
+import { parsePlanCatalogue, type PlanCatalogue } from '@keyif/api-client';
 import { api, type TokenPair } from '../api/client';
 import { isEmbedded } from '../embed/host';
 import { purgeAllResume } from '../editor/ai/aiResume';
@@ -28,6 +28,8 @@ export interface UserEntitlements {
   variantsEnabled: boolean;
   bakeMaxResolution?: number;
   bakeMaxPerDesign?: number;
+  /** PRO-V1-1: Pro tools are on (Pro and Studio plans). Never a professional badge. */
+  proTools?: boolean;
 }
 
 export interface CreditBalance {
@@ -47,8 +49,17 @@ export interface Me {
   locale: string;
   createdAt: string;
   vendor: { id: string; status: string; companyName: string; slug: string } | null;
+  /** PRO-V1-1: an admin-approved professional profile (the badge); a plan never sets it. Optional for older API builds. */
+  verifiedProfessional?: boolean;
   entitlements: UserEntitlements;
-  consents: { type: string; grantedAt: string; withdrawnAt: string | null }[];
+  consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion?: number | null }[];
+  /** The OBJECT_CAPTURE policy as the server applies it (OC-08 part 4). Absent from a server older than this page. */
+  objectCaptureConsent?: {
+    enabled: boolean; grantable: boolean; latest: number; required: number;
+    /** Where this person's grant stands per purpose, as every use decides it. Absent from an older server. */
+    scanFrames?: 'CURRENT' | 'OUTDATED' | 'NONE';
+    productPhotos?: 'CURRENT' | 'OUTDATED' | 'NONE';
+  };
 }
 
 /** S6 §4.8: one public END_USER plan of `GET /plans` (a whitelisted field set; vendor plans are never public). */
@@ -90,7 +101,7 @@ export function useMe(enabled = true) {
 export function usePlanCatalogue() {
   return useQuery({
     queryKey: ['plans', 'END_USER'],
-    queryFn: () => api<PlanList>('/plans?audience=END_USER', { anonymous: true }),
+    queryFn: () => api<PlanList>('/plans?audience=END_USER', { anonymous: true }).then(parsePlanCatalogue),
     staleTime: 5 * 60_000,
   });
 }
@@ -149,6 +160,14 @@ export function useDeleteAccount() {
   return useMutation({
     mutationFn: (vars: { password: string }) =>
       api<{ status: 'scheduled'; hardDeleteAt: string; purge: 'done' | 'pending' }>('/users/me/delete', { method: 'POST', body: vars }),
+  });
+}
+
+export function useWithdrawCaptureConsent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>('/users/me/consents/capture/withdraw', { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meQueryKey }),
   });
 }
 

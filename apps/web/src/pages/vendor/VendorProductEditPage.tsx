@@ -60,6 +60,8 @@ import {
   useVendorProduct,
   useVendorProducts,
 } from '../../vendor/products.api';
+// OC-11 slice 2b: a refined child that changed nothing is not listed as a rejected version.
+import { vendorVisibleAssets } from '../../vendor/refinement';
 
 /** A bundle member's offsets/rotation as raw form text (cm / degrees), like widthCm etc. above —
  * converted to metres/radians only in `inputFromForm`. */
@@ -1473,7 +1475,7 @@ export function VendorProductEditPage() {
                 </p>
               )}
               <AssetList
-                assets={assets.data?.assets ?? []}
+                assets={vendorVisibleAssets(assets.data?.assets ?? [])}
                 busy={makeAssetCurrent.isPending}
                 onMakeCurrent={(assetId) =>
                   id && void makeAssetCurrent.mutateAsync({ id, assetId })

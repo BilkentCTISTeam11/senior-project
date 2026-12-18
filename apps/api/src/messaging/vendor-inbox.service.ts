@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InquiryStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProfessionalService } from '../professional/professional.service';
 
 export type InboxFilter = 'all' | 'unread' | 'awaiting' | 'closed' | 'routed' | 'priority';
-export type InquirySource = 'DESIGN' | 'PRODUCT' | 'STORE';
+/** PRO-V1-6: QUOTE = opened by a project quote request ("teklif iste"). */
+export type InquirySource = 'DESIGN' | 'PRODUCT' | 'STORE' | 'QUOTE';
 
 /** A request waiting for the vendor longer than this is "öncelikli" (V08 badge, V24 "Hedef yanıt: 24 sa"). */
 export const RESPONSE_TARGET_MS = 24 * 60 * 60 * 1000;
@@ -20,7 +22,10 @@ export interface InboxItem {
   priority: boolean;
   source: InquirySource;
   product: { id: string; slug: string; name: string; thumbnailUrl: string | null } | null;
-  customer: { id: string; name: string };
+  /** PRO-V1-1: `verifiedProfessional` is the admin-approved badge (never the customer's plan). */
+  customer: { id: string; name: string; verifiedProfessional: boolean };
+  /** PRO-V1-6 D8: "Profesyonel talep", frozen when the thread was opened (the badge above is live). */
+  professionalRequest: boolean;
   lastMessage: { body: string; sentAt: string; fromCustomer: boolean } | null;
   unreadCount: number;
   createdAt: string;
@@ -35,6 +40,11 @@ export interface InboxMetrics {
   priority: number;
   routed: number;
   closed: number;
+  /** PRO-V1-6 D9: request meter (new inquiry threads), calendar months in Europe/Istanbul. Measured only, never billed. */
+  requestsThisMonth: number;
+  requestsThisMonthProfessional: number;
+  requestsLastMonth: number;
+  requestsTotal: number;
 }
 
 const startOfToday = (): Date => {
@@ -46,7 +56,10 @@ const startOfToday = (): Date => {
 /** V08/V09/V12/V13/V24 [FR-VND-12, FR-MSG-04]: the vendor's view of its inquiry threads. */
 @Injectable()
 export class VendorInboxService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly professional: ProfessionalService,
+  ) {}
 
   /**
    * Flags (awaiting, priority, unread), filter, search and paging are all computed in SQL so a vendor with thousands of
@@ -102,7 +115,7 @@ export class VendorInboxService {
           or ('tlp-' || lpad(f.number::text, 5, '0')) like ${like} escape '\\' or f.number::text like ${like} escape '\\')`
       : Prisma.sql`true`;
 
-    const [metricRows, countRows, pageRows] = await Promise.all([
+    const [metricRows, countRows, pageRows, meterRows] = await Promise.all([
       this.prisma.$queryRaw<
         {
           total: number;
@@ -131,6 +144,15 @@ export class VendorInboxService {
         where ${filterSql} and ${searchSql}
         order by f.last_message_at desc, f.id desc
         limit ${pageSize}`,
+      this.prisma.$queryRaw<
+        { this_month: number; this_month_pro: number; last_month: number; total: number }[]
+      >`
+        with b as (select date_trunc('month', now() at time zone 'Europe/Istanbul') at time zone 'Europe/Istanbul' as m0)
+        select (count(*) filter (where e.created_at >= b.m0))::int as this_month,
+               (count(*) filter (where e.created_at >= b.m0 and e.professional))::int as this_month_pro,
+               (count(*) filter (where e.created_at < b.m0 and e.created_at >= b.m0 - interval '1 month'))::int as last_month,
+               count(*)::int as total
+        from vendor_request_events e cross join b where e.vendor_id = ${vendorId}`,
     ]);
 
     const ids = pageRows.map((r) => r.id);
@@ -157,6 +179,7 @@ export class VendorInboxService {
         })
       : [];
     const byId = new Map(threads.map((t) => [t.id, t]));
+    const verified = await this.professional.verifiedIds(threads.map((t) => t.user.id));
     const items: InboxItem[] = [];
     for (const row of pageRows) {
       const t = byId.get(row.id);
@@ -170,7 +193,13 @@ export class VendorInboxService {
         routedAt: t.routedAt?.toISOString() ?? null,
         awaitingReply,
         priority: awaitingReply && t.lastMessageAt.getTime() < priorityBefore.getTime(),
-        source: t._count.messages > 0 ? 'DESIGN' : t.product ? 'PRODUCT' : 'STORE',
+        source: t.quoteRequestId
+          ? 'QUOTE'
+          : t._count.messages > 0
+            ? 'DESIGN'
+            : t.product
+              ? 'PRODUCT'
+              : 'STORE',
         product: t.product
           ? {
               id: t.product.id,
@@ -179,7 +208,8 @@ export class VendorInboxService {
               thumbnailUrl: t.product.images[0]?.url ?? null,
             }
           : null,
-        customer: t.user,
+        customer: { ...t.user, verifiedProfessional: verified.has(t.user.id) },
+        professionalRequest: t.professional,
         lastMessage: last
           ? { body: last.body, sentAt: last.sentAt.toISOString(), fromCustomer: row.from_customer }
           : null,
@@ -189,7 +219,7 @@ export class VendorInboxService {
       });
     }
 
-    const m = metricRows[0] ?? {
+    const base = metricRows[0] ?? {
       total: 0,
       today: 0,
       unread: 0,
@@ -197,6 +227,14 @@ export class VendorInboxService {
       priority: 0,
       routed: 0,
       closed: 0,
+    };
+    const meter = meterRows[0];
+    const m: InboxMetrics = {
+      ...base,
+      requestsThisMonth: meter?.this_month ?? 0,
+      requestsThisMonthProfessional: meter?.this_month_pro ?? 0,
+      requestsLastMonth: meter?.last_month ?? 0,
+      requestsTotal: meter?.total ?? 0,
     };
     const total = countRows[0]?.n ?? 0;
     return { items, metrics: m, total, limit: pageSize, hasMore: total > items.length };
@@ -241,13 +279,14 @@ export class VendorInboxService {
         },
       },
     });
-    const [inquiryCount, lastMessage] = await Promise.all([
+    const [inquiryCount, lastMessage, verifiedProfessional] = await Promise.all([
       this.prisma.inquiryThread.count({ where: { vendorId, userId: thread.userId } }),
       this.prisma.message.findFirst({
         where: { threadId },
         orderBy: { sentAt: 'desc' },
         select: { senderId: true, sentAt: true },
       }),
+      this.professional.isVerified(thread.userId),
     ]);
 
     const snapshot = thread.messages[0]?.attachedSummary as
@@ -312,9 +351,16 @@ export class VendorInboxService {
         vendorNote: thread.vendorNote,
         createdAt: thread.createdAt.toISOString(),
         awaitingReply: thread.status === InquiryStatus.OPEN && fromCustomer,
-        source: (snapshot ? 'DESIGN' : p ? 'PRODUCT' : 'STORE') as InquirySource,
+        source: (thread.quoteRequestId
+          ? 'QUOTE'
+          : snapshot
+            ? 'DESIGN'
+            : p
+              ? 'PRODUCT'
+              : 'STORE') as InquirySource,
+        professionalRequest: thread.professional,
       },
-      customer: { id: thread.user.id, name: thread.user.name, inquiryCount },
+      customer: { id: thread.user.id, name: thread.user.name, inquiryCount, verifiedProfessional },
       product: p
         ? {
             id: p.id,

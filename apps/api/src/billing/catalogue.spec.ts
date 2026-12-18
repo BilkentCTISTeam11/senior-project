@@ -145,3 +145,27 @@ describe('S6 data migration equals the plan catalogue', () => {
     expect(sql).toContain(`CHECK ("mode" IN (${list(AI_MODES)}))`);
   });
 });
+
+describe('PRO-V1-1 pro_tools data migration equals the plan catalogue', () => {
+  const sql = readFileSync(
+    join(__dirname, '../../prisma/migrations/20261212120000_pro_v1_1_professional_profile/migration.sql'),
+    'utf8',
+  );
+
+  it('flags exactly the END_USER plans whose catalogue tier has Pro tools', () => {
+    const block = /-- pro_tools_codes:begin\n([\s\S]*?)-- pro_tools_codes:end/.exec(sql)![1]!;
+    const codes = [...block.matchAll(/'(user_[a-z_]+)'/g)].map((m) => m[1]).sort();
+    const expected = planDefinitions()
+      .filter((p) => p.audience === 'END_USER' && p.proTools)
+      .map((p) => p.code)
+      .sort();
+    expect(codes).toEqual(expected);
+    expect(expected).toEqual(['user_pro_annual', 'user_pro_monthly', 'user_studio_annual', 'user_studio_monthly']);
+  });
+
+  it('Pro tools are a plan feature only: free and Plus have none, vendor plans never set it', () => {
+    expect(USER_PLANS.free.proTools).toBe(false);
+    expect(USER_PLANS.plus.proTools).toBe(false);
+    expect(planDefinitions().filter((p) => p.audience === 'VENDOR').every((p) => !p.proTools)).toBe(true);
+  });
+});

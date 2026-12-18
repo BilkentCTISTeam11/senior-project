@@ -70,6 +70,8 @@ describe('admin content', () => {
       ['get', '/api/v1/admin/settings'],
       ['put', '/api/v1/admin/settings'],
       ['get', '/api/v1/admin/system/status'],
+      // OC-08 08b-1: the admin's re-judge.
+      ['post', `/api/v1/admin/assets/${id}/judge`],
     ];
     for (const [method, path] of routes) {
       await t.http()[method](path).send({}).expect(401);
