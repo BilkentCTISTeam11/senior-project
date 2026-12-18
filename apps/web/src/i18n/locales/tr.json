@@ -5228,12 +5228,17 @@
         "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi.",
         "LAYOUT_QUALITY_FLOOR": "Bazı mobilyalar olağan konfor ölçülerine (izleme mesafesi, boşluklar) göre yerleştirilemedi; elle düzeltmek isteyebilirsin."
       },
+      "decision": {
+        "ackHint": "Uyarıyı okudun. Uygulamak için tekrar dokun.",
+        "applyAnyway": "Uyarıyı gördüm, uygula"
+      },
       "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
       "totals": {
-        "proposed": "Önerilen: {{added}} · Bütçe: {{budget}}",
-        "proposedOnly": "Önerilen: {{added}}",
-        "design": "Toplam tasarım: {{total}}",
+        "proposed": "Yeni alınacaklar: {{added}} · Bütçe: {{budget}}",
+        "proposedOnly": "Yeni alınacaklar: {{added}}",
+        "design": "Oda toplamı: {{total}}",
         "footnote": "Güncel katalog fiyatlarıyla",
+        "credit": "Kalan AI kredisi: {{n}}",
         "over": "Bütçeyi {{amount}} aşıyor"
       },
       "apply": "Uygula",
@@ -5337,6 +5342,27 @@
           "decode": "Bu fotoğraf açılamadı. HEIC desteklenmiyorsa JPEG olarak dışa aktarın."
         },
         "resumeHint": "Fotoğraflar yeniden gönderilmez. Tamamlanmış öneriyi getirebilirsiniz; yeni öneri için fotoğrafları yeniden ekleyin."
+      },
+      "concept": {
+        "eyebrowLayout": "YERLEŞİM ÖNERİSİ",
+        "eyebrowRoom": "ODA TASARIMI",
+        "keeps_one": "Diğer {{count}} nesne yerinde kalır.",
+        "keeps_other": "Diğer {{count}} nesne yerinde kalır.",
+        "hintToggle": "Beğenmediğin ürünleri kapatabilirsin; Uygula yalnızca seçtiklerini ekler.",
+        "compareTitle": "Taşıma mesafesi",
+        "costTitle": "Oda toplamı",
+        "current": "Mevcut",
+        "requested": "İstenen",
+        "proposed": "Öneri",
+        "summaryTitle": "Öneri özeti",
+        "summaryItems_one": "{{count}} yeni ürün",
+        "summaryItems_other": "{{count}} yeni ürün",
+        "budget": "Bütçe: {{budget}}",
+        "summaryPurchases": "Yeni alınacaklar",
+        "detailShow": "Ürünleri ve notları incele",
+        "detailHide": "Ayrıntıyı gizle",
+        "warningDetail": "Ayrıntı",
+        "warningLess": "Daha az"
       }
     },
     "family": {
@@ -5387,7 +5413,9 @@
       "label": "Panel yüksekliği",
       "small": "Küçük (içerik gizli)",
       "half": "Yarım",
-      "full": "Tam"
+      "full": "Tam",
+      "expand": "Paneli genişlet",
+      "collapse": "Paneli küçült"
     },
     "tooTallForRoom": "Bu ürün odanın tavanından yüksek, buraya yerleştirilemez.",
     "roomHeight": {
@@ -10640,6 +10668,9 @@
     "mapLabel": "{{vendor}} mağazalarının haritası",
     "openMap": "Mağazalar sayfasında aç",
     "jumpToLatest": "En yeniye git",
+    "jumpToNewCard": "Yeni öneri kartı · En yeniye git",
+    "newCardAnnounce": "Yeni bir öneri kartı geldi.",
+    "discardNote": "Öneri atıldı. Odada hiçbir şey değişmedi.",
     "fullPage": "Tam sayfada aç",
     "design": {
       "placement": "Tasarıma yerleştir",

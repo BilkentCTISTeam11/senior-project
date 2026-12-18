@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); });
 it('shows the C hero, shared composer, bento actions and real prompt chips without invented credit prices', () => {
-  render(); expect(document.body.textContent).toContain('editor.aiPanel.homeTitle');
+  render(); expect(document.body.textContent).toContain('editor.aiPanel.title'); expect(document.body.textContent).not.toContain('editor.aiPanel.homeTitle'); expect(document.body.textContent).not.toContain('editor.aiPanel.subtitle');
   expect(document.querySelector('textarea')).not.toBeNull(); expect(document.body.textContent).not.toContain('12 kredi');
   click(find('editor.aiPanel.suggestions.chair')); expect(mocks.send).toHaveBeenCalledWith('editor.aiPanel.suggestions.chair');
   click(find('editor.aiPanel.design')); expect(useAiPanelStore.getState().view).toBe('proposal');
@@ -100,6 +100,13 @@ it('traps desktop focus, closes on Escape and restores the opener', () => {
 });
 it('uses the existing phone bottom sheet and exposes the composer in expanded state', () => {
   mocks.wide = false; useEditorStore.setState({ sheetSnap: 'small' }); const onClose = render();
-  expect(document.querySelector('[data-testid="existing-phone-sheet"]')).not.toBeNull(); expect(useEditorStore.getState().sheetSnap).toBe('full');
+  expect(document.querySelector('[data-testid="existing-phone-sheet"]')).not.toBeNull(); expect(useEditorStore.getState().sheetSnap).toBe('half');
   act(() => document.querySelector('textarea')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))); expect(onClose).toHaveBeenCalledOnce();
+});
+it('S1-UX phase A: the phone sheet opens at half in home and proposal views, the chat thread opens full, and the sheet fills its height', () => {
+  mocks.wide = false; useEditorStore.setState({ sheetSnap: 'small' }); render();
+  expect(useEditorStore.getState().sheetSnap).toBe('half');
+  click(find('editor.aiPanel.design')); expect(useEditorStore.getState().sheetSnap).toBe('half');
+  act(() => useAiPanelStore.getState().show('chat')); expect(useEditorStore.getState().sheetSnap).toBe('full');
+  expect(document.querySelector('[data-testid="ai-panel"]')!.className).toContain('h-full');
 });

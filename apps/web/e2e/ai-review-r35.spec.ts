@@ -7,7 +7,8 @@ import {
   type Page,
   type Route,
 } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -18,9 +19,8 @@ import { fileURLToPath } from 'node:url';
  * no database, no AI provider calls, no secrets).
  *
  * Passing current behavior is asserted with normal `test(...)`.
- * Reproduced R35 baseline gaps assert every precondition first (so precondition failures or
- * unmatched API mocks fail loudly) and only then call `test.fail(true, ...)` right before the
- * single gap assertion, so future UX-1/UX-2/UX-3 fixes flip them red visibly.
+ * The former baseline gaps (G1-G5, S1-UX) are now regular assertions with every precondition asserted first, so
+ * selector breakage or unmatched API mocks fail loudly instead of passing by accident.
  */
 
 const DESIGN_ID = '019a1122-1234-7123-8123-123456789abc';
@@ -655,7 +655,7 @@ async function measureReviewState(page: Page) {
   return { apply, warning, total, footer, strip, layout };
 }
 
-test.describe('Case R35 baseline — passing current behaviors', () => {
+test.describe('Case R35 baseline — behaviors that held before and after S1-UX', () => {
   for (const vp of REFERENCE_VIEWPORTS) {
     test(`R35 passing (${vp.name}): card arrival financial basis and jump-to-latest affordance`, async ({
       browser,
@@ -670,9 +670,9 @@ test.describe('Case R35 baseline — passing current behaviors', () => {
         expect(cardMetrics.cta.present).toBe(true);
         expect(cardMetrics.budget.present).toBe(true);
         expect(cardMetrics.cost.present).toBe(true);
-        // After a long assistant reply pins the question to the top, "En yeniye git" appears to scroll down.
-        expect(cardMetrics.jumpVisible, `${vp.name} "En yeniye git" visible on arrival`).toBe(true);
-        expect(cardMetrics.jump.visiblePct).toBe(100);
+        // S1-UX (R35-G1): the user had not scrolled, so the arriving card is revealed whole (the former behavior left it
+        // below the fold behind an "En yeniye git" button); the button is only for a user who scrolled away meanwhile.
+        expect(cardMetrics.cta.visiblePct, `${vp.name} card CTA visible on arrival`).toBe(100);
 
         // Once scrolled into view, the card exposes budget and credit basis before submission.
         const card = page.getByTestId('room-design-card');
@@ -700,6 +700,27 @@ test.describe('Case R35 baseline — passing current behaviors', () => {
 
         expect(apiState.proposeBodies).toHaveLength(1);
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
+        if (process.env.R35_CAPTURE_PREFIX && (vp.name === '390x844' || vp.name === '1440x900')) {
+          const outDir = resolve(
+            dirname(fileURLToPath(import.meta.url)),
+            '../../../docs/tasks/ai-room-design/s1-ux',
+          );
+          mkdirSync(outDir, { recursive: true });
+          await page.screenshot({
+            path: resolve(outDir, `${process.env.R35_CAPTURE_PREFIX}-${vp.name}-review.png`),
+          });
+          if (vp.name === '390x844') {
+            // S1-UX phase A: the same review with the sheet expanded by its chevron.
+            const expand = page.getByTestId('sheet-expand');
+            await expand.click();
+            await waitForLayoutSettled(page);
+            await page.screenshot({
+              path: resolve(outDir, `${process.env.R35_CAPTURE_PREFIX}-${vp.name}-review-expanded.png`),
+            });
+            await expand.click();
+            await waitForLayoutSettled(page);
+          }
+        }
         const reviewNormal = await measureReviewState(page);
 
         // Passing: at full viewport height, primary action (Uygula) and price basis (ai-total) are
@@ -850,12 +871,12 @@ test.describe('Case R35 baseline — passing current behaviors', () => {
   }
 });
 
-test.describe('Case R35 baseline — reproduced gaps (expected failures)', () => {
+test.describe('Case R35 — former baseline gaps, fixed in S1-UX (regular assertions)', () => {
   for (const vp of REFERENCE_VIEWPORTS) {
     // Case R35-G1a: after a long assistant response + room_design card, the user's question is
     // pinned to the top of the log (`scrollToQuestion` sets `stuck = false`), leaving the card
     // CTA ("Odayı tasarla") at 0% visible on arrival across all 5 reference viewports.
-    test(`R35 gap (${vp.name}): room_design CTA visible on arrival after long answer`, async ({
+    test(`R35 fixed (${vp.name}): room_design CTA visible on arrival after long answer`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -867,8 +888,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         // Preconditions must pass before marking the gap as expected-to-fail.
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
         expect(cardMetrics.cta.present, `${vp.name} card CTA present in DOM`).toBe(true);
-
-        test.fail(true, `Case R35-G1 (${vp.name}): card CTA is off-screen on arrival`);
         expect(cardMetrics.cta.visiblePct, `${vp.name} card CTA visible %`).toBe(100);
       } finally {
         await context.close();
@@ -876,7 +895,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
     });
 
     // Case R35-G1b: card budget line (`room-design-budget`) is 0% visible on arrival across all 5 viewports.
-    test(`R35 gap (${vp.name}): room_design budget line visible on arrival after long answer`, async ({
+    test(`R35 fixed (${vp.name}): room_design budget line visible on arrival after long answer`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -887,8 +906,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
 
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
         expect(cardMetrics.budget.present, `${vp.name} card budget present in DOM`).toBe(true);
-
-        test.fail(true, `Case R35-G1 (${vp.name}): card budget line is off-screen on arrival`);
         expect(cardMetrics.budget.visiblePct, `${vp.name} card budget visible %`).toBe(100);
       } finally {
         await context.close();
@@ -896,7 +913,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
     });
 
     // Case R35-G1c: card credit cost (`room-design-cost`) is 0% visible on arrival across all 5 viewports.
-    test(`R35 gap (${vp.name}): room_design credit cost visible on arrival after long answer`, async ({
+    test(`R35 fixed (${vp.name}): room_design credit cost visible on arrival after long answer`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -907,8 +924,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
 
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
         expect(cardMetrics.cost.present, `${vp.name} card credit cost present in DOM`).toBe(true);
-
-        test.fail(true, `Case R35-G1 (${vp.name}): card credit cost is off-screen on arrival`);
         expect(cardMetrics.cost.visiblePct, `${vp.name} card credit cost visible %`).toBe(100);
       } finally {
         await context.close();
@@ -918,7 +933,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
     // Case R35-G2: in AiReview, `Uygula` (`ai-apply`) is 100% visible and enabled in the sticky
     // footer while the injected `LAYOUT_QUALITY_FLOOR` warning (`ai-quality-floor`) sits at the
     // bottom of the ~3013-3115 px scroll list with visiblePct=0%.
-    test(`R35 gap (${vp.name}): material warning visible when Apply is visible and enabled`, async ({
+    test(`R35 fixed (${vp.name}): material warning visible when Apply is visible and enabled`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -934,8 +949,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(review.apply.visiblePct).toBe(100);
         expect(review.layout.applyEnabled).toBe(true);
         expect(review.warning.present).toBe(true);
-
-        test.fail(true, `Case R35-G2 (${vp.name}): material warning is 0% visible while Apply is enabled`);
         expect(
           review.warning.visiblePct,
           `${vp.name} LAYOUT_QUALITY_FLOOR warning visible %`,
@@ -947,7 +960,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
 
     // Case R35-G4a: AiReview footer Cancel (`ai-discard` -> confirm) leaves `view='proposal'` with
     // `phase='idle'`, landing on AiForm (`role="log"` hidden) instead of staying in the chat thread.
-    test(`R35 gap (${vp.name}): Cancel from review keeps the user in the chat thread`, async ({
+    test(`R35 fixed (${vp.name}): Cancel from review keeps the user in the chat thread`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -961,7 +974,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
 
         const threadMessageVisible = await chatThreadMessage(page, 'Odayı tasarla.').isVisible();
-        test.fail(true, `Case R35-G4 (${vp.name}): review footer Cancel leaves the chat thread`);
         expect(
           threadMessageVisible,
           `${vp.name} chat thread message visible after review Cancel`,
@@ -976,7 +988,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
     // Case R35-G3a (reduced-viewport stress, ~45% height reduction via setViewportSize):
     // `AiPanel` wraps the review inside `h-[min(76dvh,52rem)]` under Sheet + AiPanelHero + ProposalStrip,
     // clipping `ai-apply` to 33% at 390x464 and 0% at 360x429.
-    test(`R35 gap (${vp.name} reduced-viewport stress ~45%): primary Apply button remains unclipped`, async ({
+    test(`R35 fixed (${vp.name} reduced-viewport stress ~45%): primary Apply button remains unclipped`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -994,8 +1006,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
         expect(reviewReduced.layout.viewportH).toBe(targetH);
         expect(reviewReduced.apply.present).toBe(true);
-
-        test.fail(true, `Case R35-G3 (${vp.name} reduced-viewport stress): Apply button is clipped`);
         expect(
           reviewReduced.apply.visiblePct,
           `${vp.name} reduced-viewport stress Apply visible %`,
@@ -1008,7 +1018,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
     // Case R35-G3b (visualViewport keyboard-overlay emulation, ~45% visualViewport.height shrink
     // with layout viewport fixed): because AiPanel/AiReview do not adapt to visualViewport resize,
     // the sticky footer and `ai-apply` stay in the bottom half of the layout viewport (0% visible).
-    test(`R35 gap (${vp.name} visualViewport keyboard overlay ~45%): primary Apply button remains unclipped`, async ({
+    test(`R35 fixed (${vp.name} visualViewport keyboard overlay ~45%): primary Apply button remains unclipped`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -1026,8 +1036,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(reviewVv.layout.viewportH).toBe(vp.height);
         expect(reviewVv.layout.visualViewportH).toBe(targetH);
         expect(reviewVv.apply.present).toBe(true);
-
-        test.fail(true, `Case R35-G3 (${vp.name} visualViewport overlay): Apply button covered by keyboard`);
         expect(
           reviewVv.apply.visiblePct,
           `${vp.name} visualViewport keyboard-overlay Apply visible %`,
@@ -1040,7 +1048,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
     // Case R35-G3c (visualViewport keyboard-overlay emulation, focused chat composer):
     // keeping layout viewport fixed while shrinking visualViewport.height by ~45% leaves the
     // focused `#assistant-input` composer covered beneath the overlaid keyboard (0% visible).
-    test(`R35 gap (${vp.name} visualViewport keyboard overlay ~45%): focused chat composer remains unclipped`, async ({
+    test(`R35 fixed (${vp.name} visualViewport keyboard overlay ~45%): focused chat composer remains unclipped`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -1064,11 +1072,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(vv.innerH).toBe(vp.height);
         expect(vv.vvH).toBe(targetH);
         expect(composerVv.present).toBe(true);
-
-        test.fail(
-          true,
-          `Case R35-G3 (${vp.name} visualViewport overlay): focused chat composer covered by keyboard`,
-        );
         expect(
           composerVv.visiblePct,
           `${vp.name} visualViewport keyboard-overlay composer visible %`,
@@ -1081,7 +1084,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
 
   for (const vp of [REFERENCE_VIEWPORTS[0], REFERENCE_VIEWPORTS[3]]) {
     // Case R35-G4b: ProposalStrip Cancel ("Vazgeç") calls `panel.show('home')`, hiding thread messages.
-    test(`R35 gap (${vp.name}): ProposalStrip Cancel keeps the user in the chat thread`, async ({
+    test(`R35 fixed (${vp.name}): ProposalStrip Cancel keeps the user in the chat thread`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -1091,6 +1094,12 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         await sendRoomDesignPromptAndMeasureCard(page);
         await clickRoomDesignCardToReview(page);
 
+        // S1-UX: the proposal view has its own footer decision; the strip is the way back into a pending proposal from the
+        // thread. Leave the review (Back) and return to the chat thread, where the strip waits with İncele / Vazgeç.
+        await expect(page.getByTestId('ai-panel-proposal-strip')).toHaveCount(0);
+        await page.getByRole('button', { name: 'Renoda AI başlangıcına dön', exact: true }).click();
+        await page.getByRole('button', { name: /Ürün bul \/ sor/ }).click();
+        await expect(page.locator('[role="log"]')).toBeVisible();
         const stripCancel = page
           .getByTestId('ai-panel-proposal-strip')
           .getByRole('button', { name: 'Vazgeç', exact: true });
@@ -1101,7 +1110,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
 
         const threadMessageVisible = await chatThreadMessage(page, 'Odayı tasarla.').isVisible();
-        test.fail(true, `Case R35-G4 (${vp.name}): ProposalStrip Cancel jumps to home instead of chat`);
         expect(
           threadMessageVisible,
           `${vp.name} chat thread message visible after ProposalStrip Cancel`,
@@ -1113,7 +1121,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
 
     // Case R35-G5a: clicking Back (`Renoda AI başlangıcına dön`) unmounts the Back button and
     // drops `document.activeElement` to `document.body`.
-    test(`R35 gap (${vp.name}): Back from chat keeps focus off document.body`, async ({
+    test(`R35 fixed (${vp.name}): Back from chat keeps focus off document.body`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -1132,7 +1140,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
 
         const activeIsBody = await page.evaluate(() => document.activeElement === document.body);
-        test.fail(true, `Case R35-G5 (${vp.name}): Back drops focus to document.body`);
         expect(activeIsBody, `${vp.name} focus dropped to document.body after Back`).toBe(false);
       } finally {
         await context.close();
@@ -1141,7 +1148,7 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
 
     // Case R35-G5b: closing the panel via Escape and reopening via `ai-fab` unmounts
     // `AssistantSession` and loses the unsent draft (`""`).
-    test(`R35 gap (${vp.name}): Escape close and reopen preserves unsent draft`, async ({
+    test(`R35 fixed (${vp.name}): Escape close and reopen preserves unsent draft`, async ({
       browser,
     }) => {
       const { context, page } = await openContext(browser, vp.width, vp.height, vp.phone);
@@ -1161,7 +1168,6 @@ test.describe('Case R35 baseline — reproduced gaps (expected failures)', () =>
         expect(apiState.unmatchedRequests, 'unmatched /api/v1 requests').toEqual([]);
 
         const reopenedValue = await input.inputValue();
-        test.fail(true, `Case R35-G5 (${vp.name}): Escape close/reopen loses unsent draft`);
         expect(reopenedValue, `${vp.name} unsent draft after Escape close and reopen`).toBe(draft);
       } finally {
         await context.close();

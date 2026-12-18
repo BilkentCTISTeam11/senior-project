@@ -238,7 +238,7 @@ function RoomDesignCard({ placement, cardId, userId, onConfirm, navigate }: {
   const catalogue = usePlanCatalogue().data;
   const insufficient = roomDesignInsufficient(me, catalogue);
   return (
-    <section className={cardShell} aria-label={t('assistant.design.roomDesign.title')} data-testid="room-design-card">
+    <section className={cardShell} aria-label={t('assistant.design.roomDesign.title')} data-testid="room-design-card" data-chat-card>
       <div className="flex items-start gap-3">
         <span className={`${cardChip} bg-emerald-100 text-emerald-600`}><Sofa aria-hidden className="size-4" /></span>
         <p className="pt-1.5 font-semibold text-ink-950">{t('assistant.design.roomDesign.pending')}</p>

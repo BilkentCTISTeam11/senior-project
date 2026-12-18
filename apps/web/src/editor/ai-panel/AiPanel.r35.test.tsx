@@ -47,12 +47,19 @@ vi.mock('../sheets/Sheet', () => ({
     children,
     title,
     onClose,
+    back,
   }: {
     children: ReactNode;
     title: string;
     onClose: () => void;
+    back?: { label: string; onClick: () => void };
   }) => (
     <section role="dialog" aria-label={title} data-testid="r35-phone-sheet">
+      {back && (
+        <button type="button" aria-label={back.label} onClick={back.onClick}>
+          Back
+        </button>
+      )}
       <button type="button" aria-label="phone-close" onClick={onClose}>
         Close
       </button>
@@ -67,7 +74,7 @@ let host: HTMLDivElement;
 let root: Root;
 let client: QueryClient;
 
-function mountReviewPanel() {
+function mountReviewPanel(view: 'proposal' | 'chat' = 'proposal') {
   const proposal = proposalOf();
   proposal.band = null;
   proposal.warnings = [{ code: 'LAYOUT_QUALITY_FLOOR', itemIds: [] }];
@@ -92,7 +99,7 @@ function mountReviewPanel() {
     suggestionUnsafe: false,
   });
   useAiPanelStore.setState({
-    view: 'proposal',
+    view,
     intent: null,
     blockedPlacement: null,
     inlinePlacement: false,
@@ -214,13 +221,18 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
     expect(warning).not.toBeNull();
     expect(warning?.textContent).toContain('editor.ai.warnings.LAYOUT_QUALITY_FLOOR');
     expect(total).not.toBeNull();
-    expect(total?.textContent).toContain('editor.ai.totals.proposedOnly');
+    expect(total?.textContent).toContain('editor.ai.totals.credit');
+    expect(document.querySelector('[data-testid="ai-summary-purchases"]')).not.toBeNull();
   });
 
-  it('R35 preconditions: ProposalStrip discard and AiReview discard/confirm controls exist in review view', () => {
+  it('R35 preconditions: ProposalStrip discard (chat view) and AiReview discard/confirm controls exist; the proposal view shows one decision place', () => {
+    mountReviewPanel('chat');
+    expect(findProposalStripDiscardButton()).not.toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
     mountReviewPanel();
-    const stripCancel = findProposalStripDiscardButton();
-    expect(stripCancel).not.toBeNull();
+    // S1-UX: with the review open the footer is the only place to decide; the strip's duplicate buttons are gone.
+    expect(document.querySelector('[data-testid="ai-panel-proposal-strip"]')).toBeNull();
 
     const discard = document.querySelector<HTMLButtonElement>('[data-testid="ai-discard"]');
     expect(discard).not.toBeNull();
@@ -228,6 +240,74 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
 
     const confirm = findFooterDiscardConfirmButton();
     expect(confirm).not.toBeNull();
+  });
+
+  it('R35-G2: the warning sits in the footer, the financial basis in the summary card (not the footer); the first Apply tap acknowledges it and applies nothing', () => {
+    mountReviewPanel();
+    const footer = document.querySelector<HTMLElement>('[data-testid="ai-footer"]')!;
+    expect(footer.contains(document.querySelector('[data-testid="ai-quality-floor"]'))).toBe(true);
+    // A2: the basis moved out of the sticky footer into the summary card; the footer holds only the warning and the two buttons.
+    expect(footer.contains(document.querySelector('[data-testid="ai-total"]'))).toBe(false);
+    expect(document.querySelector('[data-testid="ai-summary-card"] [data-testid="ai-total"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="ai-warning-ack"]')).toBeNull();
+    const apply = document.querySelector<HTMLButtonElement>('[data-testid="ai-apply"]')!;
+    expect(apply.textContent).toBe('editor.ai.apply');
+    act(() => apply.click());
+    expect(useAiStore.getState().phase).toBe('review');
+    expect(document.querySelector('[data-testid="ai-warning-ack"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="ai-apply"]')!.textContent).toBe('editor.ai.decision.applyAnyway');
+  });
+
+  it('S1-UX phase A: FULL_ROOM shows the eyebrow, headline and a summary card (new items, purchases, style chips), no comparison card', () => {
+    mountReviewPanel();
+    const proposal = useAiStore.getState().proposal!;
+    expect(proposal.mode).toBe('FULL_ROOM');
+    expect(document.querySelector('[data-testid="ai-review-eyebrow"]')!.textContent).toBe('editor.ai.concept.eyebrowRoom');
+    expect(document.querySelector('[data-testid="ai-review-title"]')!.textContent).toBe(proposal.summary.title);
+    expect(document.querySelector('[data-testid="ai-summary-card"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="ai-summary-purchases"]')!.textContent).toContain('₺');
+    expect(document.querySelector('[data-testid="ai-compare-card"]')).toBeNull();
+  });
+
+  it('S1-UX phase A: a targeted move with a real asked/achieved distance shows the comparison card; without one no card is invented', () => {
+    mountReviewPanel();
+    const proposal = useAiStore.getState().proposal!;
+    const itemId = proposal.scene.items[0]!.id;
+    act(() => useAiStore.setState({ proposal: { ...proposal, mode: 'PLACE_ONLY', intentOutcome: { status: 'satisfied', items: [{ itemId, operation: 'move_farther', requestedM: 0.3, achievedM: 0.3 }] } } }));
+    expect(document.querySelector('[data-testid="ai-review-eyebrow"]')!.textContent).toBe('editor.ai.concept.eyebrowLayout');
+    expect(document.querySelector('[data-testid="ai-summary-card"]')).toBeNull();
+    expect(document.querySelector('[data-testid="ai-compare-before"]')!.textContent).toBe('30 cm');
+    expect(document.querySelector('[data-testid="ai-compare-after"]')!.textContent).toBe('30 cm');
+    act(() => useAiStore.setState({ proposal: { ...proposal, mode: 'PLACE_ONLY', intentOutcome: undefined } }));
+    expect(document.querySelector('[data-testid="ai-compare-after"]')?.textContent ?? '').not.toContain('cm');
+  });
+
+  it('S1-UX phase A: the warning row is one line with an Ayrıntı toggle; the item list sits under a collapsible detail section', () => {
+    mountReviewPanel();
+    const warning = document.querySelector<HTMLElement>('[data-testid="ai-quality-floor"]')!;
+    const more = document.querySelector<HTMLButtonElement>('[data-testid="ai-warning-detail"]')!;
+    expect(warning.className).toContain('truncate');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    act(() => more.click());
+    expect(warning.className).not.toContain('truncate');
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    const toggle = document.querySelector<HTMLButtonElement>('[data-testid="ai-detail-toggle"]')!;
+    const region = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(region.hidden).toBe(true);
+    act(() => toggle.click());
+    expect(region.hidden).toBe(false);
+  });
+
+  it('R35-G5: the unsent draft is remembered per user and design and never persisted', async () => {
+    const { clearDraftsForTests, readDraft, writeDraft } = await import('../../assistant/draftMemory');
+    clearDraftsForTests();
+    writeDraft('u1', 'd1', 'hello');
+    expect(readDraft('u1', 'd1')).toBe('hello');
+    expect(readDraft('u2', 'd1')).toBe('');
+    expect(readDraft('u1', 'd2')).toBe('');
+    writeDraft('u1', 'd1', '');
+    expect(readDraft('u1', 'd1')).toBe('');
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('hello');
   });
 
   it('R35 preconditions: chat Back button exists and can receive focus before clicking', () => {
@@ -240,17 +320,18 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
 
   // Case R35: ProposalStrip Cancel calls `panel.show('home')`, leaving the chat thread (`view === 'home'`).
   // Guard: returning early if the control is missing causes `it.fails` to fail loudly instead of passing on a TypeError.
-  it.fails('R35 gap: ProposalStrip Cancel keeps the user in the chat thread', () => {
-    mountReviewPanel();
+  it('R35-G4: ProposalStrip Cancel keeps the user in the chat thread', () => {
+    mountReviewPanel('chat');
     const stripCancel = findProposalStripDiscardButton();
     if (!stripCancel) return;
     act(() => stripCancel.click());
     expect(useAiPanelStore.getState().view).toBe('chat');
+    expect(useAiPanelStore.getState().discardNote).not.toBeNull();
   });
 
   // Case R35: AiReview footer Cancel (`ai-discard` -> confirm) calls `ai.discard()`, resetting phase to
   // `'idle'` while leaving `view === 'proposal'` (renders AiForm instead of returning to `'chat'`).
-  it.fails('R35 gap: AiReview footer Cancel returns to the chat thread instead of AiForm', () => {
+  it('R35-G4: AiReview footer Cancel returns to the chat thread instead of AiForm', () => {
     mountReviewPanel();
     const discard = document.querySelector<HTMLButtonElement>('[data-testid="ai-discard"]');
     if (!discard) return;
@@ -259,12 +340,14 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
     if (!confirm) return;
     act(() => confirm.click());
     expect(useAiPanelStore.getState().view).toBe('chat');
+    expect(useAiPanelStore.getState().discardNote).not.toBeNull();
+    expect(useAiStore.getState().phase).toBe('idle');
   });
 
   // Case R35: Clicking the hero Back button (`editor.aiPanel.back`) switches `view` from `'chat'` to `'home'`,
   // unmounting the Back button and dropping `document.activeElement` to `document.body`.
-  it.fails(
-    'R35 gap: clicking Back from chat keeps focus inside the panel instead of document.body',
+  it(
+    'R35-G5: clicking Back from chat keeps focus inside the panel instead of document.body',
     () => {
       mountChatPanel();
       const back = document.querySelector<HTMLButtonElement>('[aria-label="editor.aiPanel.back"]');
@@ -273,6 +356,7 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
       if (document.activeElement !== back) return;
       act(() => back.click());
       expect(document.activeElement).not.toBe(document.body);
+      expect(document.querySelector('[data-testid="ai-panel"]')?.contains(document.activeElement)).toBe(true);
     },
   );
 });

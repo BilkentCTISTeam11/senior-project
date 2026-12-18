@@ -5232,12 +5232,17 @@
         "TV_RETARGETED": "The TV unit and the sofa were placed facing each other.",
         "LAYOUT_QUALITY_FLOOR": "Some furniture could not be arranged to the usual comfort standards (viewing distance, clearances); you may want to adjust it."
       },
+      "decision": {
+        "ackHint": "You have read the warning. Tap again to apply.",
+        "applyAnyway": "I saw the warning, apply"
+      },
       "quotaItems": "Your plan allows at most {{limit}} items in this design; remove {{n}} items.",
       "totals": {
-        "proposed": "Proposed: {{added}} · Budget: {{budget}}",
-        "proposedOnly": "Proposed: {{added}}",
-        "design": "Design total: {{total}}",
+        "proposed": "New purchases: {{added}} · Budget: {{budget}}",
+        "proposedOnly": "New purchases: {{added}}",
+        "design": "Whole room total: {{total}}",
         "footnote": "At current catalogue prices",
+        "credit": "AI credits left: {{n}}",
         "over": "Over budget by {{amount}}"
       },
       "apply": "Apply",
@@ -5341,6 +5346,27 @@
           "decode": "This photo could not be opened. If HEIC is unsupported, export it as JPEG."
         },
         "resumeHint": "Photos are not sent again. You can fetch a completed proposal; attach photos again for a new proposal."
+      },
+      "concept": {
+        "eyebrowLayout": "LAYOUT PROPOSAL",
+        "eyebrowRoom": "ROOM DESIGN",
+        "keeps_one": "The other {{count}} item stays where it is.",
+        "keeps_other": "The other {{count}} items stay where they are.",
+        "hintToggle": "Switch off anything you do not like; Apply adds only what is selected.",
+        "compareTitle": "Move distance",
+        "costTitle": "Room total",
+        "current": "Current",
+        "requested": "Asked",
+        "proposed": "Proposal",
+        "summaryTitle": "Proposal summary",
+        "summaryItems_one": "{{count}} new item",
+        "summaryItems_other": "{{count}} new items",
+        "budget": "Budget: {{budget}}",
+        "summaryPurchases": "New purchases",
+        "detailShow": "Review items and notes",
+        "detailHide": "Hide details",
+        "warningDetail": "Details",
+        "warningLess": "Less"
       }
     },
     "family": {
@@ -5391,7 +5417,9 @@
       "label": "Panel height",
       "small": "Small (content hidden)",
       "half": "Half",
-      "full": "Full"
+      "full": "Full",
+      "expand": "Expand panel",
+      "collapse": "Collapse panel"
     },
     "tooTallForRoom": "This product is taller than the room's ceiling and cannot be placed here.",
     "roomHeight": {
@@ -10648,6 +10676,9 @@
     "mapLabel": "Map of {{vendor}}'s stores",
     "openMap": "Open on the stores page",
     "jumpToLatest": "Jump to latest",
+    "jumpToNewCard": "New proposal card · Jump to latest",
+    "newCardAnnounce": "A new proposal card arrived.",
+    "discardNote": "Proposal discarded. Nothing in the room changed.",
     "fullPage": "Open full page",
     "design": {
       "placement": "Place in design",

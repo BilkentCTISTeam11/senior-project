@@ -48,7 +48,8 @@ import { DictationControl } from './DictationControl';
 import { useDictation } from './useDictation';
 import { saveOpenDesignBeforeChat } from './saveBeforeChat';
 import { buildInteractionContext, cardMoveOf, markProposed } from '../editor/ai-panel/interactionLog';
-import { cardKey } from '../editor/ai-panel/ai-panel.store';
+import { cardKey, useAiPanelStore } from '../editor/ai-panel/ai-panel.store';
+import { readDraft, writeDraft } from './draftMemory';
 import { alternativesEnabled } from '../editor/alternatives/alternatives.api';
 import { DesignAlternativesPanel } from '../editor/alternatives/DesignAlternativesPanel';
 import { layoutAlternativesRequestSchema } from '../editor/alternatives/alternatives.types';
@@ -170,7 +171,9 @@ function AssistantSession({
   const [hasMore, setHasMore] = useState(false);
   const [conversation, setConversation] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => readDraft(userId, designId));
+  // R35-G5: the unsent draft outlives the panel (Escape, FAB); memory only, per user and design.
+  useEffect(() => { writeDraft(userId, designId, input); }, [userId, designId, input]);
   const [dictationLanguage, setDictationLanguage] = useState(() => i18n.language.startsWith('tr') ? 'tr-TR' : 'en-US');
   const [imageConsent, setImageConsent] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -261,6 +264,11 @@ function AssistantSession({
   const stuck = useRef(true);
   const scrollToQuestion = useRef(false);
   const [showJump, setShowJump] = useState(false);
+  // R35-G1: a room-design card that arrived while the user had scrolled away is announced on the jump button instead of being missed.
+  const [newCard, setNewCard] = useState(false);
+  const userScrolled = useRef(false);
+  const seenCard = useRef<string | null>(null);
+  const discardNote = useAiPanelStore((state) => state.discardNote);
   const editor = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (panel?.view === 'chat' && panel.active !== false && !panel.fullPage) editor.current?.focus();
@@ -353,6 +361,34 @@ function AssistantSession({
     } else if (stuck.current) box.scrollTop = box.scrollHeight;
     setShowJump(!stuck.current && box.scrollHeight - box.scrollTop - box.clientHeight > 120);
   }, [messages, tools]);
+  // R35-G1: when the assistant's turn ends with a card (budget, credit cost, action), reveal it whole; if the user scrolled
+  // up meanwhile, leave the position alone and announce the card on the "En yeniye git" button.
+  useEffect(() => {
+    const box = log.current;
+    if (!box || busy) return;
+    const cards = box.querySelectorAll<HTMLElement>('[data-chat-card]');
+    const card = cards[cards.length - 1];
+    const id = card?.closest('article')?.getAttribute('data-message-id') ?? null;
+    if (!card || !id || id === seenCard.current) return;
+    seenCard.current = id;
+    if (userScrolled.current) {
+      setNewCard(true);
+      setShowJump(true);
+      return;
+    }
+    const view = box.getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    const overflow = rect.bottom + 12 - view.bottom;
+    // Bottom-aligned: the action, budget and credit lines sit at the card's end and must be in view even when the card is taller than the log.
+    if (overflow > 0) box.scrollTop += overflow;
+    setShowJump(box.scrollHeight - box.scrollTop - box.clientHeight > 120);
+  }, [messages, busy]);
+  useEffect(() => {
+    const box = log.current;
+    if (!box || discardNote === null) return;
+    box.scrollTop = box.scrollHeight;
+    stuck.current = true;
+  }, [discardNote]);
   useEffect(() => {
     // The history popover is a plain details element: close it on a press outside, like a menu.
     const close = (event: PointerEvent) => {
@@ -526,6 +562,9 @@ function AssistantSession({
         clearPhoto();
       }
       scrollToQuestion.current = true;
+      userScrolled.current = false;
+      setNewCard(false);
+      useAiPanelStore.getState().clearDiscardNote();
       setMessages((old) => [
         ...old,
         {
@@ -888,7 +927,10 @@ function AssistantSession({
             const near = box.scrollHeight - box.scrollTop - box.clientHeight <= 120;
             stuck.current = near;
             setShowJump(!near);
+            if (near) setNewCard(false);
           }}
+          onWheel={() => { userScrolled.current = true; }}
+          onTouchMove={() => { userScrolled.current = true; }}
         >
           <div className={`mx-auto flex min-h-full w-full ${column} flex-col gap-6 px-4 py-6`}>
             {panel?.view === 'home' && <AssistantHomeContent renderHome={panel.home} onSendPrompt={(prompt) => { void send(undefined, prompt); }} onFocusComposer={focusComposer} disabled={busy || loading || readingPhoto || !allowed} />}
@@ -932,7 +974,7 @@ function AssistantSession({
                   </div>
                 </article>
               ) : (
-                <article key={row.id} className={`min-w-0 ${row.fresh ? 'chat-reply-in' : ''}`}>
+                <article key={row.id} data-message-id={row.id} className={`min-w-0 ${row.fresh ? 'chat-reply-in' : ''}`}>
                   <p className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-ink-700">
                     <span className="flex size-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
                       <Sparkles aria-hidden className="size-3" />
@@ -1014,6 +1056,9 @@ function AssistantSession({
                   )}
                 </article>
               ),
+            )}
+            {discardNote !== null && !busy && (
+              <p role="status" data-testid="assistant-discard-note" className="text-center text-xs text-ink-700">{t('assistant.discardNote')}</p>
             )}
             {busy && (
               <div className="flex flex-wrap items-center gap-2">
@@ -1155,6 +1200,7 @@ function AssistantSession({
             </div>
           </div>
         </div>
+        <p aria-live="polite" className="sr-only">{newCard ? t('assistant.newCardAnnounce') : ''}</p>
         {showJump && panel?.view !== 'home' && (
           <button
             type="button"
@@ -1164,10 +1210,11 @@ function AssistantSession({
               if (box) box.scrollTop = box.scrollHeight;
               stuck.current = true;
               setShowJump(false);
+              setNewCard(false);
             }}
           >
             <ArrowDown aria-hidden className="size-3.5" />
-            {t('assistant.jumpToLatest')}
+            {newCard ? t('assistant.jumpToNewCard') : t('assistant.jumpToLatest')}
           </button>
         )}
       </div>
