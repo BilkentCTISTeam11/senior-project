@@ -5346,6 +5346,26 @@
           "decode": "This photo could not be opened. If HEIC is unsupported, export it as JPEG."
         },
         "resumeHint": "Photos are not sent again. You can fetch a completed proposal; attach photos again for a new proposal."
+      },
+      "concept": {
+        "eyebrowLayout": "LAYOUT PROPOSAL",
+        "eyebrowRoom": "ROOM DESIGN",
+        "keeps_one": "The other {{count}} item stays where it is.",
+        "keeps_other": "The other {{count}} items stay where they are.",
+        "hintToggle": "Switch off anything you do not like; Apply adds only what is selected.",
+        "compareTitle": "Move distance",
+        "costTitle": "Room total",
+        "current": "Current",
+        "requested": "Asked",
+        "proposed": "Proposal",
+        "summaryTitle": "Proposal summary",
+        "summaryItems_one": "{{count}} new item",
+        "summaryItems_other": "{{count}} new items",
+        "summaryPurchases": "New purchases",
+        "detailShow": "Review items and notes",
+        "detailHide": "Hide details",
+        "warningDetail": "Details",
+        "warningLess": "Less"
       }
     },
     "family": {
@@ -5396,7 +5416,9 @@
       "label": "Panel height",
       "small": "Small (content hidden)",
       "half": "Half",
-      "full": "Full"
+      "full": "Full",
+      "expand": "Expand panel",
+      "collapse": "Collapse panel"
     },
     "tooTallForRoom": "This product is taller than the room's ceiling and cannot be placed here.",
     "roomHeight": {

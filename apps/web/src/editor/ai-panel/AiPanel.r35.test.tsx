@@ -248,6 +248,46 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
     expect(document.querySelector('[data-testid="ai-apply"]')!.textContent).toBe('editor.ai.decision.applyAnyway');
   });
 
+  it('S1-UX phase A: FULL_ROOM shows the eyebrow, headline and a summary card (new items, purchases, style chips), no comparison card', () => {
+    mountReviewPanel();
+    const proposal = useAiStore.getState().proposal!;
+    expect(proposal.mode).toBe('FULL_ROOM');
+    expect(document.querySelector('[data-testid="ai-review-eyebrow"]')!.textContent).toBe('editor.ai.concept.eyebrowRoom');
+    expect(document.querySelector('[data-testid="ai-review-title"]')!.textContent).toBe(proposal.summary.title);
+    expect(document.querySelector('[data-testid="ai-summary-card"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="ai-summary-purchases"]')!.textContent).toContain('₺');
+    expect(document.querySelector('[data-testid="ai-compare-card"]')).toBeNull();
+  });
+
+  it('S1-UX phase A: a targeted move with a real asked/achieved distance shows the comparison card; without one no card is invented', () => {
+    mountReviewPanel();
+    const proposal = useAiStore.getState().proposal!;
+    const itemId = proposal.scene.items[0]!.id;
+    act(() => useAiStore.setState({ proposal: { ...proposal, mode: 'PLACE_ONLY', intentOutcome: { status: 'satisfied', items: [{ itemId, operation: 'move_farther', requestedM: 0.3, achievedM: 0.3 }] } } }));
+    expect(document.querySelector('[data-testid="ai-review-eyebrow"]')!.textContent).toBe('editor.ai.concept.eyebrowLayout');
+    expect(document.querySelector('[data-testid="ai-summary-card"]')).toBeNull();
+    expect(document.querySelector('[data-testid="ai-compare-before"]')!.textContent).toBe('30 cm');
+    expect(document.querySelector('[data-testid="ai-compare-after"]')!.textContent).toBe('30 cm');
+    act(() => useAiStore.setState({ proposal: { ...proposal, mode: 'PLACE_ONLY', intentOutcome: undefined } }));
+    expect(document.querySelector('[data-testid="ai-compare-after"]')?.textContent ?? '').not.toContain('cm');
+  });
+
+  it('S1-UX phase A: the warning row is one line with an Ayrıntı toggle; the item list sits under a collapsible detail section', () => {
+    mountReviewPanel();
+    const warning = document.querySelector<HTMLElement>('[data-testid="ai-quality-floor"]')!;
+    const more = document.querySelector<HTMLButtonElement>('[data-testid="ai-warning-detail"]')!;
+    expect(warning.className).toContain('truncate');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    act(() => more.click());
+    expect(warning.className).not.toContain('truncate');
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    const toggle = document.querySelector<HTMLButtonElement>('[data-testid="ai-detail-toggle"]')!;
+    const region = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(region.hidden).toBe(true);
+    act(() => toggle.click());
+    expect(region.hidden).toBe(false);
+  });
+
   it('R35-G5: the unsent draft is remembered per user and design and never persisted', async () => {
     const { clearDraftsForTests, readDraft, writeDraft } = await import('../../assistant/draftMemory');
     clearDraftsForTests();

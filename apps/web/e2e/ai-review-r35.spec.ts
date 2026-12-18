@@ -709,6 +709,17 @@ test.describe('Case R35 baseline — behaviors that held before and after S1-UX'
           await page.screenshot({
             path: resolve(outDir, `${process.env.R35_CAPTURE_PREFIX}-${vp.name}-review.png`),
           });
+          if (vp.name === '390x844') {
+            // S1-UX phase A: the same review with the sheet expanded by its chevron.
+            const expand = page.getByTestId('sheet-expand');
+            await expand.click();
+            await waitForLayoutSettled(page);
+            await page.screenshot({
+              path: resolve(outDir, `${process.env.R35_CAPTURE_PREFIX}-${vp.name}-review-expanded.png`),
+            });
+            await expand.click();
+            await waitForLayoutSettled(page);
+          }
         }
         const reviewNormal = await measureReviewState(page);
 

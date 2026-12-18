@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Loader2, Sparkles, TriangleAlert } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -10,6 +10,7 @@ import { Chip } from '../../components/ui/Chip';
 import { showToast } from '../../components/ui/Toast';
 import { cn } from '../../lib/cn';
 import { isTouchFirst } from '../../lib/device';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import { costOf } from '../costOf';
 import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
@@ -30,6 +31,7 @@ import {
   setRowOn,
 } from '../ai/aiReview';
 import { type AiDesignerNote } from '../ai/ai.types';
+import { formatDistance, moveFacts } from '../ai/intentOutcome';
 import { newBlockIssues, newWarningIssues } from '../ai/mergeProposal';
 import { AiAlternatives } from './AiAlternatives';
 import { OpeningResizeRow } from './AiOpeningResize';
@@ -556,6 +558,14 @@ function ReviewBody() {
   // R35-G2: the layout-quality warning sits in the footer next to Apply, in full; the first Apply tap only acknowledges it, the second applies.
   const [warningSeen, setWarningSeen] = useState(false);
   const warningId = useId();
+  const detailId = useId();
+  const wide = useMediaQuery('(min-width: 768px)');
+  // S1-UX phase A: the item list and notes sit under one toggle (open on desktop, closed in the half-height phone sheet).
+  const [detailOpen, setDetailOpen] = useState(wide);
+  // The warning row is one line; "Ayrıntı" shows all of it.
+  const [warningOpen, setWarningOpen] = useState(false);
+  const { i18n } = useTranslation();
+  const currentScene = useEditorStore((s) => s.scene)!;
 
   const { added, bandMax, blocks, warnings, overQuota, next, finishes, suggestionDelta, suggestionsOn, unsafeSuggestion } = figures;
   const overBudget = bandMax !== null && added > bandMax;
@@ -581,6 +591,22 @@ function ReviewBody() {
     .map((d) => products[d.toProductId]?.name)
     .filter((name): name is string => Boolean(name));
 
+  // The headline block and its card. Only real response figures are shown: a targeted move's asked/achieved distance, or the room total
+  // before/after (both sides computed from the saved and the merged scene); a whole-room design gets a summary instead.
+  const fullRoom = proposal.mode === 'FULL_ROOM';
+  const moved = proposal.intentOutcome && proposal.intentOutcome.unchanged !== true && ['satisfied', 'reduced', 'partial'].includes(proposal.intentOutcome.status)
+    ? moveFacts(proposal.intentOutcome, figures.merged, products, '').find((f) => f.achievedM > 0 && f.targetM !== undefined && f.targetM > 0)
+    : undefined;
+  const costChanged = !fullRoom && Math.abs(figures.next.total - figures.current.total) >= 1;
+  const currentIds = new Set(currentScene.items.map((item) => item.id));
+  const newItemCount = figures.merged.items.filter((item) => !currentIds.has(item.id)).length;
+  const keptCount = currentScene.items.filter((item) => {
+    const after = figures.merged.items.find((candidate) => candidate.id === item.id);
+    return after !== undefined && after.productId === item.productId && Math.abs(after.position.x - item.position.x) < 1e-6 && Math.abs(after.position.y - item.position.y) < 1e-6
+      && Math.abs(after.position.z - item.position.z) < 1e-6 && Math.abs(after.rotationY - item.rotationY) < 1e-6;
+  }).length;
+  const unplacedCount = review.unplaced.length;
+
   const apply = () => {
     if (qualityFloor && !warningSeen) {
       setWarningSeen(true);
@@ -597,37 +623,8 @@ function ReviewBody() {
     showToast(applied?.suggestionCount ? `${main} ${t('editor.ai.suggestions.applied', { count: applied.suggestionCount })}` : main);
   };
 
-  return (
-    <div className="space-y-4" data-testid="ai-review">
-      <header className="space-y-1.5">
-        <p className="text-[15px] font-semibold text-ink-950">{proposal.summary.title}</p>
-        <div className="flex flex-wrap gap-1.5">
-          {proposal.summary.roomType && (
-            <span className="rounded-full bg-ink-100 px-2.5 py-1 text-xs text-ink-700">
-              {t(`roomType.${proposal.summary.roomType}`, { defaultValue: proposal.summary.roomType })}
-            </span>
-          )}
-          {proposal.summary.style.map((style) => (
-            <span key={style} className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-600">
-              {style}
-            </span>
-          ))}
-        </div>
-        {isTouchFirst() && (
-          <Chip active={mode === 'FLOOR_PLAN'} className="h-11" onClick={() => setCameraMode(mode === 'FLOOR_PLAN' ? 'ORBIT' : 'FLOOR_PLAN')}>
-            {t('editor.ai.preview.planChip')}
-          </Chip>
-        )}
-      </header>
-
-      {replayed && <Alert tone="info">{t('editor.ai.resume.replayed')}</Alert>}
-      {drift && <Alert tone="warning">{t('editor.ai.resume.drift')}</Alert>}
-      {previewError && <Alert tone="danger">{t(previewError === 'products' ? 'editor.ai.productsMissing' : 'editor.ai.swapFailed')}</Alert>}
-      {proposal.band?.belowMin && <Alert tone="warning">{t('editor.ai.belowMin')}</Alert>}
-      {downgrades.length > 0 && (
-        <Alert tone="info">{t('editor.ai.downgrades', { count: downgrades.length, names: downgrades.join(', ') })}</Alert>
-      )}
-
+  const detail = (
+    <>
       {/* AI-16 F6: the alerts (resume, drift, budget) come first; the optional notes follow them. */}
       <DesignerNotes notes={proposal.notes} />
 
@@ -688,6 +685,118 @@ function ReviewBody() {
       {repairSkipped && <p className="text-xs text-ink-500">{t('editor.ai.repairSkipped')}</p>}
       {overCapacity && <p className="text-xs text-ink-500" role="note" data-testid="ai-over-capacity">{t('editor.ai.warnings.ROOM_OVER_CAPACITY')}</p>}
       {tvRetargeted && <p className="text-xs text-ink-500" role="note" data-testid="ai-tv-retargeted">{t('editor.ai.warnings.TV_RETARGETED')}</p>}
+    </>
+  );
+  const cardShell = 'rounded-2xl border border-emerald-600/15 bg-emerald-600/[0.06] p-4';
+
+  return (
+    <div className="space-y-4" data-testid="ai-review">
+      <header className="space-y-1.5" data-testid="ai-review-head">
+        <div className="flex min-h-11 items-center gap-1.5">
+          <Sparkles className="size-4 shrink-0 text-emerald-600" aria-hidden />
+          <p className="flex-1 text-[11px] font-bold tracking-[0.12em] text-emerald-600" data-testid="ai-review-eyebrow">
+            {t(fullRoom ? 'editor.ai.concept.eyebrowRoom' : 'editor.ai.concept.eyebrowLayout')}
+          </p>
+          <Button type="button" variant="ghost" className="min-h-11 shrink-0 rounded-lg px-2 text-xs" onClick={() => setConfirm('again')}>
+            {t('editor.ai.again')}
+          </Button>
+        </div>
+        <p className="font-display text-2xl font-bold leading-[1.1] tracking-[-0.025em] text-ink-950 [text-wrap:balance] md:text-[26px]" data-testid="ai-review-title">
+          {proposal.summary.title}
+        </p>
+        <p className="text-sm leading-5 text-ink-700" data-testid="ai-review-subtitle">
+          {keptCount > 0 ? t('editor.ai.concept.keeps', { count: keptCount }) : t('editor.ai.concept.hintToggle')}
+        </p>
+        {isTouchFirst() && (
+          <Chip active={mode === 'FLOOR_PLAN'} className="h-11" onClick={() => setCameraMode(mode === 'FLOOR_PLAN' ? 'ORBIT' : 'FLOOR_PLAN')}>
+            {t('editor.ai.preview.planChip')}
+          </Chip>
+        )}
+      </header>
+
+      {replayed && <Alert tone="info">{t('editor.ai.resume.replayed')}</Alert>}
+      {drift && <Alert tone="warning">{t('editor.ai.resume.drift')}</Alert>}
+      {previewError && <Alert tone="danger">{t(previewError === 'products' ? 'editor.ai.productsMissing' : 'editor.ai.swapFailed')}</Alert>}
+      {proposal.band?.belowMin && <Alert tone="warning">{t('editor.ai.belowMin')}</Alert>}
+      {downgrades.length > 0 && (
+        <Alert tone="info">{t('editor.ai.downgrades', { count: downgrades.length, names: downgrades.join(', ') })}</Alert>
+      )}
+
+      {fullRoom ? (
+        <section className={cardShell} data-testid="ai-summary-card" aria-label={t('editor.ai.concept.summaryTitle')}>
+          <h3 className="text-sm font-semibold text-ink-950">{t('editor.ai.concept.summaryTitle')}</h3>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <p className="font-display text-2xl font-bold tracking-[-0.02em] text-emerald-600" data-testid="ai-summary-items">
+              {t('editor.ai.concept.summaryItems', { count: newItemCount })}
+            </p>
+            <div className="text-right">
+              <p className="text-xs text-ink-700">{t('editor.ai.concept.summaryPurchases')}</p>
+              <p className="text-lg font-bold text-ink-950" data-testid="ai-summary-purchases">{formatPrice(added)}</p>
+            </div>
+          </div>
+          {(proposal.summary.roomType || proposal.summary.style.length > 0) && (
+            <div className="mt-3 flex flex-wrap gap-1.5" data-testid="ai-summary-chips">
+              {proposal.summary.roomType && (
+                <span className="rounded-full bg-ink-100 px-2.5 py-1 text-xs text-ink-700">
+                  {t(`roomType.${proposal.summary.roomType}`, { defaultValue: proposal.summary.roomType })}
+                </span>
+              )}
+              {proposal.summary.style.map((style) => (
+                <span key={style} className="rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-600">{style}</span>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : moved ? (
+        <section className={cardShell} data-testid="ai-compare-card" aria-label={t('editor.ai.concept.compareTitle')}>
+          <h3 className="text-sm font-semibold text-ink-950">{moved.name ? `${moved.name} · ${t('editor.ai.concept.compareTitle')}` : t('editor.ai.concept.compareTitle')}</h3>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <div>
+              <p className="text-xs text-ink-700">{t('editor.ai.concept.requested')}</p>
+              <p className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-700" data-testid="ai-compare-before">{formatDistance(moved.targetM!, i18n.language)}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-ink-700">{t('editor.ai.concept.proposed')}</p>
+              <p className="font-display text-2xl font-bold tracking-[-0.02em] text-emerald-600" data-testid="ai-compare-after">{formatDistance(moved.achievedM, i18n.language)}</p>
+            </div>
+          </div>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-ink-200" aria-hidden>
+            <div className="h-full bg-emerald-500" style={{ width: `${Math.min(100, Math.max(0, (moved.achievedM / moved.targetM!) * 100))}%` }} />
+          </div>
+        </section>
+      ) : costChanged ? (
+        <section className={cardShell} data-testid="ai-compare-card" aria-label={t('editor.ai.concept.costTitle')}>
+          <h3 className="text-sm font-semibold text-ink-950">{t('editor.ai.concept.costTitle')}</h3>
+          <div className="mt-2 flex items-end justify-between gap-3">
+            <div>
+              <p className="text-xs text-ink-700">{t('editor.ai.concept.current')}</p>
+              <p className="font-display text-2xl font-bold tracking-[-0.02em] text-ink-700" data-testid="ai-compare-before">{formatPrice(figures.current.total, figures.current.currency)}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-ink-700">{t('editor.ai.concept.proposed')}</p>
+              <p className="font-display text-2xl font-bold tracking-[-0.02em] text-emerald-600" data-testid="ai-compare-after">{formatPrice(next.total, next.currency)}</p>
+            </div>
+          </div>
+        </section>
+      ) : null}
+      {unplacedCount > 0 && (
+        <p className="text-xs text-ink-700" data-testid="ai-unplaced-hint">{t('editor.ai.groups.unplaced')}: {unplacedCount}</p>
+      )}
+
+      <section data-testid="ai-detail">
+        <button
+          type="button"
+          className="min-h-11 text-sm font-semibold text-emerald-600 underline underline-offset-2"
+          aria-expanded={detailOpen}
+          aria-controls={detailId}
+          data-testid="ai-detail-toggle"
+          onClick={() => setDetailOpen((v) => !v)}
+        >
+          {t(detailOpen ? 'editor.ai.concept.detailHide' : 'editor.ai.concept.detailShow')}
+        </button>
+        {/* Stays in the DOM when collapsed, so `aria-controls` names an element and the review's switches keep their state. */}
+        <div id={detailId} hidden={!detailOpen} className="space-y-4 pt-2">{detail}</div>
+      </section>
 
       {blocks.slice(0, 2).map((issue, index) => (
         <Alert key={`b${index}`} tone="danger">
@@ -712,12 +821,30 @@ function ReviewBody() {
 
       <footer className="sticky -bottom-[var(--review-pad,1.25rem)] -mx-[var(--review-pad,1.25rem)] space-y-1.5 border-t border-ink-200 bg-ink-50 px-[var(--review-pad,1.25rem)] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 [@media(max-height:520px)]:space-y-1 [@media(max-height:520px)]:pb-2 [@media(max-height:520px)]:pt-1" data-testid="ai-footer" data-sheet-footer>
         {qualityFloor && (
-          <div className="flex items-start gap-2 rounded-lg border border-warning-600/40 bg-warning-600/10 px-3 py-1.5 text-xs text-ink-950">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-600" aria-hidden />
-            <div className="min-w-0 space-y-1">
-              <p id={warningId} role="note" aria-live="polite" data-testid="ai-quality-floor">{t('editor.ai.warnings.LAYOUT_QUALITY_FLOOR')}</p>
-              {warningSeen && <p role="status" className="font-semibold" data-testid="ai-warning-ack">{t('editor.ai.decision.ackHint')}</p>}
+          <div className="rounded-xl border border-warning-600/40 bg-warning-600/10 pl-3 text-xs text-ink-950" data-testid="ai-warning-row">
+            <div className="flex items-center gap-2">
+              <TriangleAlert className="size-4 shrink-0 text-warning-700" aria-hidden />
+              <p
+                id={warningId}
+                role="note"
+                aria-live="polite"
+                data-testid="ai-quality-floor"
+                className={cn('min-w-0 flex-1 py-1.5 font-medium', !warningOpen && 'truncate')}
+              >
+                {t('editor.ai.warnings.LAYOUT_QUALITY_FLOOR')}
+              </p>
+              <button
+                type="button"
+                className="min-h-11 shrink-0 px-3 text-xs font-bold text-warning-700 underline underline-offset-2"
+                aria-expanded={warningOpen}
+                aria-controls={warningId}
+                data-testid="ai-warning-detail"
+                onClick={() => setWarningOpen((v) => !v)}
+              >
+                {t(warningOpen ? 'editor.ai.concept.warningLess' : 'editor.ai.concept.warningDetail')}
+              </button>
             </div>
+            {warningSeen && <p role="status" className="pb-1.5 pr-3 font-semibold" data-testid="ai-warning-ack">{t('editor.ai.decision.ackHint')}</p>}
           </div>
         )}
         <div className="space-y-1">
@@ -736,7 +863,7 @@ function ReviewBody() {
               {t('editor.ai.suggestions.totalLine', { amount: signedPrice(suggestionDelta) })}
             </p>
           )}
-          <p className="text-xs text-ink-500">
+          <p className="text-[11px] leading-4 text-ink-500">
             {t('editor.ai.totals.design', { total: formatPrice(next.total, next.currency) })} · {t('editor.ai.totals.footnote')} · {t('editor.ai.totals.credit', { n: proposal.allowance.remaining })}
           </p>
           {overBudget && bandMax !== null && (
@@ -771,21 +898,19 @@ function ReviewBody() {
             </div>
           </Alert>
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" className="min-h-11 flex-1" disabled={!canApply} onClick={apply} aria-describedby={qualityFloor ? warningId : undefined} data-testid="ai-apply">
-            {qualityFloor && warningSeen ? t('editor.ai.decision.applyAnyway') : t('editor.ai.apply')}
-          </Button>
+        <div className="flex gap-2">
           <Button
             type="button"
             variant="secondary"
-            className="min-h-11"
+            className="min-h-12 shrink-0 px-5"
             data-testid="ai-discard"
             onClick={() => (noneSelected ? discard() : setConfirm('discard'))}
           >
             {t('editor.ai.discard')}
           </Button>
-          <Button type="button" variant="ghost" className="min-h-11" onClick={() => setConfirm('again')}>
-            {t('editor.ai.again')}
+          <Button type="button" className="min-h-12 flex-1 bg-emerald-600 text-base hover:bg-emerald-500 disabled:bg-ink-300" disabled={!canApply} onClick={apply} aria-describedby={qualityFloor ? warningId : undefined} data-testid="ai-apply">
+            <Check className="size-5 shrink-0" aria-hidden />
+            {qualityFloor && warningSeen ? t('editor.ai.decision.applyAnyway') : t('editor.ai.apply')}
           </Button>
         </div>
       </footer>

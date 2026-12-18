@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -48,6 +48,13 @@ interface Props {
    * padding), so a branded surface reads as one piece behind the handle, title and content instead of a box inside a box.
    */
   surfaceClassName?: string;
+  /**
+   * S1-UX phase A: the content fills the sheet's own height (`h-full`) instead of setting it. Half and full are then the nominal stops
+   * (no natural-height cap), and the content decides nothing about the sheet's size, so there is no layout feedback loop.
+   */
+  fillHeight?: boolean;
+  /** S1-UX phase A: a visible expand / collapse button (half <-> full) in the title row on phones, beside the drag handle. */
+  expandable?: boolean;
 }
 
 /** A move shorter than this on the handle is a tap, not a drag. */
@@ -107,7 +114,7 @@ function useKeyboardInset(enabled: boolean, rootOf: () => HTMLElement | null) {
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, expandable = false }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const storeSnap = useEditorStore((s) => s.sheetSnap);
@@ -255,7 +262,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
 
   // Heights in px. A panel shorter than half has one open stop at its natural height (S5).
   const nominal = snapHeights(vh, halfRatio);
-  const cap = natural > 0 ? natural : Infinity;
+  const cap = natural > 0 && !fillHeight ? natural : Infinity;
   const single = cap <= nominal.half;
   const fullPx = Math.max(smallPx, Math.min(nominal.full, cap));
   const halfPx = single ? fullPx : Math.max(smallPx, Math.min(nominal.half, cap));
@@ -506,6 +513,18 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
               >
                 {title}
               </h2>
+              {phone && expandable && (
+                <button
+                  type="button"
+                  onClick={() => settle(current === 'full' ? 'half' : 'full')}
+                  aria-label={t(current === 'full' ? 'editor.sheetHeight.collapse' : 'editor.sheetHeight.expand')}
+                  aria-expanded={current === 'full'}
+                  data-testid="sheet-expand"
+                  className="flex size-11 items-center justify-center rounded-full text-ink-700 hover:bg-ink-100 hover:text-ink-950"
+                >
+                  {current === 'full' ? <ChevronDown className="size-5" aria-hidden /> : <ChevronUp className="size-5" aria-hidden />}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -535,7 +554,7 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
             if (phone && current !== 'full' && isTextEntry(event.target)) setSheetSnap('full');
           }}
         >
-          <div ref={contentInner} data-sheet-content="">
+          <div ref={contentInner} data-sheet-content="" className={fillHeight ? 'h-full' : undefined}>
             {children}
           </div>
         </div>

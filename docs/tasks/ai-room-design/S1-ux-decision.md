@@ -34,3 +34,27 @@ Spec: `Renoda-AI/00-plan-tr.md` s3, `02-experience.md` (review anatomy, "One dec
 - Manual a11y checks not run: screen reader pass for the new aria-live lines, 200 % zoom and 320 px visual check (layout uses wrapping text and 44 px targets; not measured at 320 px).
 - No interaction telemetry added; the draft memory is not shared between tabs.
 - Pre-existing failure, unrelated: `src/editor/render/renderImports.test.ts` (`dev/visual-eval/CatalogueProxy.tsx` imports the tracer).
+
+## Update S1-UX phase A: concept chat panel (web desktop panel + phone sheet)
+
+Scope (owner clarification): only the assistant panel/chat part follows the concept images; the canvas and plan are untouched, and the
+"Mevcut / Öneri" canvas toggle was dropped (implemented once, removed cleanly before commit).
+
+- **Phone sheet**: the AI panel opens at about half height (`Sheet` got `fillHeight`, so the panel fills the sheet instead of sizing it, and
+  `expandable`, a 44 px chevron that toggles half/full with `aria-expanded`; the drag handle stays). Home and proposal views open half; the chat
+  thread, a short viewport (`max-height: 600px`) and the home view with the pending-proposal strip open full (half cannot hold the footer there).
+  Text-field focus still raises the sheet; the visualViewport keyboard logic is unchanged (the body no longer has its own `dvh`/kb cap, the sheet height already carries it).
+- **Header**: only "Renoda AI" (plain `AiPanelHero`: no icon tile, subtitle or illustration; a `logo` slot is left empty for the brand logo). Back/close/expand are functional buttons.
+- **Review anatomy** (`AiReview.tsx`): eyebrow (`YERLEŞİM ÖNERİSİ` / `ODA TASARIMI`), bold headline = `summary.title`, one-line subtitle ("Diğer N nesne yerinde kalır", counted from saved vs merged scene), then
+  a card. FULL_ROOM: summary card (new item count from the merged scene, new purchases total, roomType/style chips). Other modes: comparison card only with real data, first a targeted move's asked vs
+  achieved distance (`intentOutcome`), else the room total before/after when it changes; otherwise no card. The item list, notes and groups sit under one collapsible "Ürünleri ve notları incele" (open on desktop, closed on phone).
+  "Yeniden öner" is a tertiary text button in the eyebrow row.
+- **Footer**: amber warning row directly above the buttons, one line (`truncate`, full text in the same `ai-quality-floor` node) with an "Ayrıntı" toggle that shows all of it; totals/credit lines kept; "Vazgeç" (secondary) + large "✓ Uygula" (first tap on a material warning still only acknowledges).
+- **Desktop**: user message bubble above the proposal only when the request really carries the user's wording (`request.body.userRequest`); the room-design chat card does not, so the fixture screenshot has none.
+
+Not yet like the concept (open): no dimension callouts / plan overlay (phase B); the comparison card shows "İstenen → Öneri" distance, not a measured "Mevcut" gap (the response carries no before-distance);
+panel surface is the plain light sheet instead of the old copper/sage hero; the footer still carries the totals and credit lines (R35 financial basis); the chat thread header (history/new chat) is unchanged;
+`e2e/ai-panel.spec.ts` (real backend) was not run; it expects review rows visible, which holds on desktop (detail open) but not on a phone.
+
+Tests: R35 Playwright 57/57; vitest src/editor + src/assistant green except the pre-existing `renderImports.test.ts`; new tests: half default + chevron expand (`Sheet.test`, `AiPanel.test`), FULL_ROOM summary card, comparison card, warning/detail toggles (`AiPanel.r35.test`).
+Screenshots: `s1-ux/phaseA-390x844-review.png`, `phaseA-390x844-review-expanded.png`, `phaseA-1440x900-review.png`.

@@ -68,11 +68,14 @@ function ProposalStrip() {
 export function AiPanel({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const wide = useMediaQuery('(min-width: 768px)');
+  const short = useMediaQuery('(max-height: 600px)');
   const view = useAiPanelStore((state) => state.view);
   const designId = useEditorStore((state) => state.designId);
   const userId = useAuthStore((state) => state.principal?.id);
   const itemCount = useEditorStore((state) => state.scene?.items.length ?? 0);
   const phase = useAiStore((state) => state.phase);
+  // The user's own wording of the request, only when the request carries it (never invented); shown above the proposal on desktop.
+  const userRequest = useAiStore((state) => state.request?.body.userRequest)?.trim();
   const resume = useAiStore((state) => state.resume);
   // The existing allowance only; nothing is shown until the entitlements have loaded.
   const allowanceLeft = useMe().data?.entitlements?.credits?.total;
@@ -88,6 +91,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     if (!target.matches('button,a[href],input,textarea,select')) target.setAttribute('tabindex', '-1');
     target.focus();
   }, [backFocus]);
+  const stripShown = phase === 'pending' || phase === 'review' || Boolean(resume);
   const compact = view !== 'home' || phase === 'pending' || phase === 'review' || Boolean(resume);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -106,9 +110,13 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     };
   }, [wide]);
   useEffect(() => {
-    // Start each view/phase expanded so the pinned proposal and composer remain visible. Manual sheet dragging stays available.
-    useEditorStore.getState().setSheetSnap('full');
-  }, [view, phase]);
+    // S1-UX phase A: on a phone the home and proposal views open at half height (the room stays visible above; the chevron or the
+    // handle expands it). The chat thread keeps opening full (thread and composer); focusing a text field also raises the sheet.
+    // A manual drag or the chevron holds until the view or phase changes. Desktop ignores the snap.
+    // The home view with the pending-proposal strip above it is too crowded for half, so it opens full too.
+    // On a short viewport (landscape, keyboard-sized) half cannot hold the decision footer, so it opens full there.
+    useEditorStore.getState().setSheetSnap(view === 'chat' || short || (view === 'home' && stripShown) ? 'full' : 'half');
+  }, [view, phase, short, stripShown]);
   const show = (next: 'home' | 'chat' | 'proposal') => useAiPanelStore.getState().show(next);
   const rearrange = () => {
     if (!designId || !userId || !itemCount) return;
@@ -129,8 +137,8 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
-  const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`${wide ? 'ai-panel-shell' : ''} flex min-h-0 flex-col overflow-hidden font-sans text-ink-950 ${wide ? 'h-full' : 'h-[min(76dvh,52rem,calc(100dvh-10.25rem),calc(var(--editor-kb-visible,9999px)-6.25rem))]'}`}>
-    <AiPanelHero compact={compact} titleVisible={wide} headingId="ai-panel-heading" title={t('editor.aiPanel.title')}
+  const body = <div ref={content} data-testid="ai-panel" onKeyDown={trap} className={`flex min-h-0 flex-col overflow-hidden font-sans text-ink-950 h-full`}>
+    <AiPanelHero compact={compact} plain titleVisible={wide} headingId="ai-panel-heading" title={t('editor.aiPanel.title')}
       back={view !== 'home' ? { label: t('editor.aiPanel.back'), onClick: () => { show('home'); setBackFocus((n) => n + 1); } } : undefined}
       close={wide ? { label: t('common.close'), onClick: onClose, ref: close } : undefined}
       home={{ title: t('editor.aiPanel.homeTitle'), subtitle: t('editor.aiPanel.subtitle') }} />
@@ -149,9 +157,9 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
         </div>,
       }} />
     </div>
-    {view === 'proposal' && <div className="min-h-0 flex-1 overflow-y-auto p-4 [--review-pad:1rem]"><DesignAlternativesPanel /><AiSheetContent onClose={onClose} /></div>}
+    {view === 'proposal' && <div className="min-h-0 flex-1 overflow-y-auto p-4 [--review-pad:1rem]">{wide && userRequest && phase === 'review' && <p data-testid="ai-user-bubble" className="mb-4 ml-8 rounded-2xl bg-ink-100 px-4 py-3 text-sm leading-5 text-ink-950">{userRequest}</p>}<DesignAlternativesPanel /><AiSheetContent onClose={onClose} /></div>}
   </div>;
   // On phones the sheet itself carries the copper -> sage surface, edge to edge (no white frame around a copper box).
-  if (!wide) return <Sheet title={t('editor.aiPanel.title')} onClose={onClose} surfaceClassName="ai-panel-shell">{body}</Sheet>;
+  if (!wide) return <Sheet title={t('editor.aiPanel.title')} onClose={onClose} fillHeight expandable>{body}</Sheet>;
   return createPortal(<dialog ref={dialog} aria-labelledby="ai-panel-heading" aria-modal="true" onCancel={(event) => { event.preventDefault(); onClose(); }} className="fixed inset-y-3 left-auto right-3 m-0 h-[calc(100dvh-1.5rem)] max-h-none w-[420px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-ink-200 bg-ink-50 p-0 text-ink-950 shadow-lg backdrop:bg-ink-950/20">{body}</dialog>, document.body);
 }
