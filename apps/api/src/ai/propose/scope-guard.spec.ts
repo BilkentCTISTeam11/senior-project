@@ -1,8 +1,8 @@
-import { emptyScene, type SceneDocument } from '@keyif/scene-schema';
+import { emptyScene, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
 import { FakeAi, FakeUsage, World, uuid, type Responder } from './__fixtures__/world';
 import { inlineLayoutRunner, ProposalPipeline, type PipelineInput } from './pipeline';
-import { backfillCore, dropOutOfScopeSlots, effectiveSurfaceTarget, type BackfillInput } from './room-core';
+import { backfillCore, backfillGateReason, dropOutOfScopeSlots, effectiveSurfaceTarget, type BackfillInput } from './room-core';
 import { mergeScope, parseUserScope, SCOPE_CATEGORY_PHRASES } from './scope-guard';
 import { DEFAULT_OPTIONS } from './stage-runner';
 import { briefPrefix, briefStage, type Brief } from './stages/brief';
@@ -177,6 +177,74 @@ describe('parseUserScope: table-driven matrix (findings 1, 3, 4, 5, 6, 7, 8)', (
   });
 });
 
+describe('parseUserScope: single requested item (narrow) & wholeRoom cue matrix (TR & EN)', () => {
+  it.each<[string, boolean, boolean, string[], string[]]>([
+    // Single requested item with no whole-room cue -> narrow = true (EN & TR)
+    ['Suggest a rug without moving existing furniture.', true, false, [], []],
+    ['Without moving existing furniture, suggest a rug.', true, false, [], []],
+    ['Suggest a rug without moving my sofa.', true, false, [], []],
+    ['Suggest a rug without touching the walls.', true, false, [], ['WALL']],
+    ['Suggest a rug.', true, false, [], []],
+    ['Recommend a coffee table.', true, false, [], []],
+    ['Propose a floor lamp.', true, false, [], []],
+    ['Add a rug.', true, false, [], []],
+    ['Pick a chandelier.', true, false, [], []],
+    ['Can you suggest a rug for my living room?', true, false, [], []],
+    ['Put a rug under the sofa.', true, false, [], []],
+    ['I need a bookshelf.', true, false, [], []],
+    ["I'd like a lamp.", true, false, [], []],
+    ['Rug suggestion please.', true, false, [], []],
+    ['Keep the floor and suggest a rug.', true, false, [], ['FLOOR']],
+    ['Do not move existing furniture, suggest a rug.', true, false, [], []],
+    ['Mevcut eşyalarımı taşıma, bir halı öner.', true, false, [], []],
+    ['Bir halı öner, mevcut eşyalarımı taşıma.', true, false, [], []],
+    ['Mevcut eşyalarımı taşıma ve bir halı öner.', true, false, [], []],
+    ['Eşyalara dokunmadan bir halı öner.', true, false, [], []],
+    ['Kanepeye dokunmadan bir halı öner.', true, false, [], []],
+    ['Kanepenin altına bir halı öner.', true, false, [], []],
+    ['Koltuğun yanına bir lambader ekle.', true, false, [], []],
+    ['Bir halı öner.', true, false, [], []],
+    ['Bir sehpa önerir misin?', true, false, [], []],
+    ['Salonum için bir halı öner.', true, false, [], []],
+    ['Bir kitaplık ekle.', true, false, [], []],
+    ['Bir lamba öner.', true, false, [], []],
+    ['Halı önerisi', true, false, [], []],
+    ['Zemini koru, bir halı öner.', true, false, [], ['FLOOR']],
+    ["Don't redesign the room, just suggest a rug.", true, false, [], []],
+    ['Odayı yenileme, bir halı öner.', true, false, [], []],
+
+    // Multiple requested items, surface+item, negated requests, or whole-room cues -> narrow = false
+    ['Suggest a rug and a coffee table.', false, false, [], []],
+    ['Add a rug and curtains without moving existing furniture.', false, false, [], []],
+    ['Bir halı ve bir sehpa öner.', false, false, [], []],
+    ['Bir halı ekle, bir de sehpa ekle.', false, false, [], []],
+    ['Add a rug and repaint the walls.', false, false, [], []],
+    ['Duvarı boya, bir halı öner.', false, false, [], []],
+    ["I don't want to add a red rug.", false, false, [], []],
+    ['Do not add a red rug.', false, false, [], []],
+    ['TV ünitesi ve perde ekleme, duvara ve zemine dokunma.', false, false, ['perde', 'tv-unitesi'], ['FLOOR', 'WALL']],
+    ['Do not add a TV stand or curtains. Leave walls and floor untouched.', false, false, ['perde', 'tv-unitesi'], ['FLOOR', 'WALL']],
+
+    // Explicit whole-room (re)design cues -> wholeRoom = true, narrow = false
+    ['Japandi tarzında bir salon tasarla', false, true, [], []],
+    ['Salonu tasarla', false, true, [], []],
+    ['Odayı baştan tasarla', false, true, [], []],
+    ['Komple yenile', false, true, [], []],
+    ['Sıfırdan bir salon tasarla', false, true, [], []],
+    ['Salonu tasarla, bir halı da ekle', false, true, [], []],
+    ['Design the room', false, true, [], []],
+    ['Design a Japandi living room', false, true, [], []],
+    ['Redesign the living room and suggest a rug', false, true, [], []],
+    ['Design this room from scratch', false, true, [], []],
+  ])('%s -> narrow=%s wholeRoom=%s cats=%j surfaces=%j', (text, narrow, wholeRoom, categories, surfaces) => {
+    const s = parseUserScope(text);
+    expect(s.narrow).toBe(narrow);
+    expect(s.wholeRoom).toBe(wholeRoom);
+    expect(sorted(s.excludedCategories)).toEqual(categories);
+    expect(sorted(s.keptSurfaces)).toEqual(surfaces);
+  });
+});
+
 describe('mergeScope', () => {
   it('unions the model reading with the text parse and never lifts a restriction', () => {
     const text = parseUserScope('Zemini koru.');
@@ -184,9 +252,27 @@ describe('mergeScope', () => {
     expect(sorted(m.excludedCategories)).toEqual(['perde']);
     expect(sorted(m.keptSurfaces)).toEqual(['FLOOR', 'WALL']);
     expect(m.narrow).toBe(true);
+    expect(m.wholeRoom).toBe(false);
     const lifted = mergeScope(parseUserScope('only a rug'), { categories: [], surfaces: [], scope: 'whole_room' });
     expect(lifted.narrow).toBe(true);
+    expect(lifted.wholeRoom).toBe(false);
+    // Model defaulting scope to 'whole_room' never lifts the furnished-room backfill gate either.
+    const furnishedText = parseUserScope('TV ünitesi ekleme.');
+    expect(mergeScope(furnishedText, { categories: [], surfaces: [], scope: 'whole_room' }).wholeRoom).toBe(false);
     expect(mergeScope(text, undefined)).toBe(text);
+  });
+});
+
+describe('backfillGateReason (furnished-room backfill gate)', () => {
+  it('allows backfill on empty/near-empty rooms or explicit whole-room cues, and blocks on narrow or furnished rooms without a cue', () => {
+    expect(backfillGateReason({ narrow: false, wholeRoom: false }, 0)).toBeNull();
+    expect(backfillGateReason({ narrow: false, wholeRoom: false }, 1)).toBeNull();
+    expect(backfillGateReason({ narrow: false, wholeRoom: false }, 2)).toBe('furnished');
+    expect(backfillGateReason({ narrow: false, wholeRoom: false }, 5)).toBe('furnished');
+    expect(backfillGateReason({ narrow: false, wholeRoom: true }, 0)).toBeNull();
+    expect(backfillGateReason({ narrow: false, wholeRoom: true }, 5)).toBeNull();
+    expect(backfillGateReason({ narrow: true, wholeRoom: false }, 0)).toBe('narrow');
+    expect(backfillGateReason({ narrow: true, wholeRoom: false }, 5)).toBe('narrow');
   });
 });
 
@@ -314,6 +400,58 @@ describe('pipeline finishedSurfaces respects free-colour (colorHex) finishes (Fi
     expect(out.slots.some((s) => s.category === 'parke' || s.category === 'boya')).toBe(false);
     expect(out.scene.floor.colorHex).toBe('#c8a97e');
     expect(out.scene.defaultWall.colorHex).toBe('#f4f1ea');
+  });
+
+  const runComplete = async (briefText: string, working: SceneDocument, plannedSlots: ReturnType<typeof slot>[]) => {
+    const w = new World();
+    const usage = new FakeUsage();
+    const ai = new FakeAi(usage, {
+      brief: () => ({
+        onTopic: true, roomType: 'LIVING', style: ['modern'], palette: { tone: 'LIGHT', warmth: 'NEUTRAL', accents: ['gri'] }, lighting: 'WARM_EVENING', baseboard: true,
+        budgetShare: { floor: 0.1, wall: 0.1, ceiling: 0.02, openings: 0.08, lighting: 0.1, furniture: 0.5, appliance: 0, textile: 0.1 },
+        slots: plannedSlots, summary: 'Japandi salon.', unmet: [],
+      }),
+      selection: pickFirst,
+      relations,
+      'layout-repair': () => ({ relations: [] }),
+    });
+    const pipeline = new ProposalPipeline({ ai, usage, candidates: w.candidates, products: w.productsPort as never, layout: inlineLayoutRunner, model: usage.model, catalog: w.catalog } as never,
+      { ...DEFAULT_OPTIONS, notes: false, existingSuggestions: false });
+    const out = await pipeline.run({
+      roomId, userId: 'u1', designId: uuid(2), baseVersion: 1, operationId: 'prop-gate-01', lease, startedAt: Date.now(), mode: 'FULL_ROOM',
+      brief: briefText, priceBand: null, allowMoveManual: false, pinned: [], room: w.room, working, stored: working, maxNewItems: 15, styles: ['modern'],
+      roomCompleteness: true, catalogueCategories: [...new Set(w.products.map((p) => p.category))],
+      finalChecks: async () => undefined,
+    } as PipelineInput);
+    const known = new Set(working.items.map((i) => i.id));
+    const added = out.scene.items.filter((i) => !known.has(i.id)).map((i) => w.byId.get(i.productId)?.category).sort();
+    return { w, out, added };
+  };
+
+  it('Japandi flow on an empty room still backfills all live LIVING core categories and finishes', async () => {
+    const { out, added } = await runComplete('Japandi tarzında bir salon tasarla', emptyScene(roomId), [slot('kanepe', { priority: 5, mustHave: true, named: true })]);
+    expect(added).toEqual(['avize-sarkit', 'hali', 'kanepe', 'lambader', 'perde', 'sehpa', 'tv-unitesi']);
+    expect(out.slots.map((s) => `${s.layer}:${s.category}`)).toEqual(expect.arrayContaining(['WALL:boya', 'FLOOR:parke']));
+  });
+
+  it('furnished room skips core backfill without an explicit whole-room cue, and backfills when given one', async () => {
+    const w = new World();
+    const furnishedScene: SceneDocument = {
+      ...emptyScene(roomId),
+      floor: { key: 'floor/ceviz', productId: w.product('parke', 1).id },
+      defaultWall: { key: 'wall/x', productId: w.product('boya', 0).id },
+      items: [
+        { id: 'ex-sofa', productId: w.product('kanepe').id, variantId: null, assetVersion: 2, position: { x: 0.6, y: 0, z: 2.6 }, rotationY: Math.PI / 2, anchor: 'FLOOR', origin: 'MANUAL' } as PlacedItem,
+        { id: 'ex-table', productId: w.product('sehpa').id, variantId: null, assetVersion: 2, position: { x: 4.5, y: 0, z: 3.8 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' } as PlacedItem,
+      ],
+    };
+    const withoutCue = await runComplete('TV ünitesi ekleme', furnishedScene, [slot('hali', { priority: 3 })]);
+    expect(withoutCue.added).toEqual(['hali']);
+    expect(withoutCue.added).not.toContain('avize-sarkit');
+
+    const withCue = await runComplete('Odayı baştan tasarla, TV ünitesi ekleme', furnishedScene, [slot('hali', { priority: 3 })]);
+    expect(withCue.added).toEqual(expect.arrayContaining(['avize-sarkit', 'hali', 'lambader', 'perde']));
+    expect(withCue.added).not.toContain('tv-unitesi');
   });
 });
 

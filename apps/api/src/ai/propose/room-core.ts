@@ -82,7 +82,23 @@ export interface BackfillResult {
   brief: Brief;
   /** Counts only (trace): categories added, and entries skipped by reason. */
   added: { category: string; count: number }[];
-  skipped: { present: number; noWindow: number; unavailable: number; floorFull: number; itemsFull: number; slotsFull: number; excluded?: number; existingFinish?: number; narrow?: number };
+  skipped: { present: number; noWindow: number; unavailable: number; floorFull: number; itemsFull: number; slotsFull: number; excluded?: number; existingFinish?: number; narrow?: number; furnished?: number };
+}
+
+/** Maximum existing items for a room to still count as empty / near-empty (eligible for core backfill without an explicit whole-room cue). */
+export const NEAR_EMPTY_MAX_ITEMS = 1;
+
+/**
+ * RD-4 fix: decides whether core backfill is gated off for this request.
+ * - `'narrow'`: the user asked for specific item(s) only; never backfill.
+ * - `'furnished'`: the room is already furnished (`existingItemCount > NEAR_EMPTY_MAX_ITEMS`) and the user did not ask for an explicit
+ *   whole-room (re)design (`scope.wholeRoom`); never backfill unsolicited categories (e.g. ceiling lights).
+ * - `null`: backfill may run (empty/near-empty room OR explicit whole-room cue).
+ */
+export function backfillGateReason(scope: { narrow: boolean; wholeRoom: boolean }, existingItemCount: number): 'narrow' | 'furnished' | null {
+  if (scope.narrow) return 'narrow';
+  if (existingItemCount > NEAR_EMPTY_MAX_ITEMS && !scope.wholeRoom) return 'furnished';
+  return null;
 }
 
 /**

@@ -18,6 +18,8 @@ export interface UserScope {
   excludedCategories: ReadonlySet<string>;
   keptSurfaces: ReadonlySet<SurfaceTarget>;
   narrow: boolean;
+  /** Explicit whole-room (re)design cue in the user text ("salonu tasarla", "odayı baştan tasarla", "komple yenile", "design the room"). */
+  wholeRoom: boolean;
 }
 
 const tokensOf = (text: string): string[] => fold(text.replace(/['’`]/g, '')).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -532,8 +534,19 @@ const EN_ADD_VERB = new Set(['add', 'put', 'place', 'include', 'want', 'need', '
 const EN_TOUCH_VERB = new Set(['touch', 'change', 'replace', 'repaint', 'redo', 'alter', 'paint', 'remove', 'renew', 'modify', 'redecorate']);
 const EN_KEEP_VERB = new Set(['keep', 'leave', 'preserve', 'retain']);
 const EN_NOUN_LEAD = new Set(['avoid', 'skip', 'exclude', 'excluding', 'except', 'no', 'without']);
+const EN_WITHOUT_MOVE_GERUND = new Set(['moving', 'rearranging', 'relocating', 'shifting', 'disturbing', 'repositioning']);
+const EN_WITHOUT_TOUCH_GERUND = new Set(['touching', 'changing', 'replacing', 'altering', 'painting', 'repainting', 'redoing', 'renewing', 'modifying', 'redecorating']);
 const EN_STOP = new Set(['but', 'however', 'though', 'instead']);
 const EN_CLAUSE_VERB = new Set([...EN_ADD_VERB, ...EN_TOUCH_VERB, ...EN_KEEP_VERB, ...EN_NOUN_LEAD, 'dont', 'never', 'redesign', 'design', 'furnish', 'decorate']);
+
+/** Positive item-request verbs/nouns used to detect a single requested item without a whole-room cue. */
+const TR_ITEM_REQUEST = /^(?:oner(?:in|iniz|elim|ir(?:sin|siniz|misin|misiniz)?|ebilir(?:sin|siniz|misin|misiniz)?|i(?:si|ler|leri)?)?|ekle(?:yin|yiniz|yelim|r(?:sin|siniz|misin|misiniz)?|yebilir(?:sin|siniz|misin|misiniz)?)?|sec(?:in|iniz|elim|er(?:sin|siniz|misin|misiniz)?|ebilir(?:sin|siniz|misin|misiniz)?|enek(?:ler|leri)?)?|bul(?:un|unuz|alim|ur(?:sun|sunuz|musun|musunuz)?|abilir(?:sin|siniz|misin|misiniz)?)?|koy(?:un|unuz|alim|ar(?:sin|siniz|misin|misiniz)?|abilir(?:sin|siniz|misin|misiniz)?)?|yerlestir(?:in|iniz|elim|ir(?:sin|siniz|misin|misiniz)?|ebilir(?:sin|siniz|misin|misiniz)?)?|goster(?:in|iniz|elim|ir(?:sin|siniz|misin|misiniz)?|ebilir(?:sin|siniz|misin|misiniz)?)?|ver(?:in|iniz|elim|ir(?:sin|siniz|misin|misiniz)?|ebilir(?:sin|siniz|misin|misiniz)?)?|istiyorum|isterim|istiyoruz|lazim|gerekli|tavsiye(?:si|ler|leri)?)$/;
+const TR_WITHOUT_ADVERB = /^(?:tasimadan|dokunmadan|oynatmadan|degistirmeden|bozmadan|kaldirmadan|ellemeden)$/;
+const TR_LOC_POST = /^(?:altina|altinda|yanina|yaninda|ustune|ustunde|uzerine|uzerinde|onune|onunde|arkasina|arkasinda|karsisina|karsisinda|yakinina|yakininda|dibine|dibinde|ortasina|ortasinda|basina|basinda)$/;
+const TR_SURFACE_CHANGE_VERB = /^(?:boyayin|boyayalim|boyayiniz|boyansin|kapla|kaplayin|kaplayalim|dose|doseyin|doseyelim|degistir|degistirin|degistirelim|yenile|yenileyin|yenileyelim)$/;
+const EN_ITEM_REQUEST_VERB = new Set(['suggest', 'recommend', 'propose', 'add', 'put', 'place', 'pick', 'choose', 'find', 'get', 'give', 'show', 'want', 'need']);
+const EN_ITEM_REQUEST_NOUN = new Set(['suggestion', 'suggestions', 'recommendation', 'recommendations']);
+const EN_LOC_PREP = new Set(['under', 'near', 'beside', 'behind', 'next', 'between', 'above', 'on', 'in', 'opposite', 'facing', 'for', 'by', 'around', 'over', 'across', 'against', 'toward', 'towards', 'along', 'with']);
 
 const WALK_BACK = 8;
 const WINDOW_EN = 8;
@@ -588,7 +601,8 @@ function clausesOf(text: string): string[][] {
 
 const WHOLE_PHRASES: readonly (readonly string[])[] = [
   ['komple'], ['tum', 'oda'], ['tum', 'salon'], ['butun', 'oda'], ['butun', 'salon'], ['tum', 'ev'], ['butun', 'ev'],
-  ['whole', 'room'], ['entire', 'room'], ['full', 'room'], ['everything'], ['her', 'sey'], ['bastan'], ['redesign'],
+  ['whole', 'room'], ['entire', 'room'], ['full', 'room'], ['everything'], ['her', 'sey'], ['bastan'], ['sifirdan'],
+  ['yeniden', 'tasarla'], ['yeniden', 'duzenle'], ['yeniden', 'dekore'], ['yeniden', 'dose'], ['from', 'scratch'],
 ];
 
 const hasPhrase = (tokens: readonly string[], phrase: readonly string[]): boolean =>
@@ -596,13 +610,14 @@ const hasPhrase = (tokens: readonly string[], phrase: readonly string[]): boolea
 
 const TR_ROOM_WORD = /^(salon|oda|mutfa|banyo|antre|koridor)|^ev(?:i|e|de|den|im|imi|ime|imiz|imizi|in|ini)?$/;
 const TR_WHOLE_VERB = /^(tasarla(?!ma(?:$|y|sin))\w*|yenile(?!me(?:$|y|sin))\w*|duzenle(?!me(?:$|y|sin))\w*|dekore|dose(?!me(?:$|y|sin))\w*)$/;
-const EN_ROOM_WORD = new Set(['room', 'bedroom', 'bathroom', 'kitchen', 'livingroom', 'office', 'studio', 'hallway', 'apartment', 'home', 'house', 'space']);
+const EN_ROOM_WORD = new Set(['room', 'bedroom', 'bathroom', 'kitchen', 'livingroom', 'office', 'studio', 'hallway', 'apartment', 'home', 'house', 'space', 'lounge', 'study', 'entryway', 'foyer']);
 const EN_WHOLE_VERB = new Set(['design', 'redesign', 'furnish', 'decorate', 'redecorate', 'redo', 'makeover', 'renovate']);
 
 function hasWholeRoomCue(clause: readonly string[]): boolean {
   if (WHOLE_PHRASES.some((p) => hasPhrase(clause, p))) return true;
+  if (clause.some((w, i) => w.startsWith('redesign') && clause[i - 1] !== 'dont' && clause[i - 1] !== 'not' && clause[i - 1] !== 'never')) return true;
   if (clause.some((w) => TR_ROOM_WORD.test(w)) && clause.some((w) => TR_WHOLE_VERB.test(w))) return true;
-  if (clause.some((w) => EN_ROOM_WORD.has(w)) && clause.some((w, i) => EN_WHOLE_VERB.has(w) && clause[i - 1] !== 'dont' && clause[i - 1] !== 'not')) return true;
+  if (clause.some((w) => EN_ROOM_WORD.has(w)) && clause.some((w, i) => EN_WHOLE_VERB.has(w) && clause[i - 1] !== 'dont' && clause[i - 1] !== 'not' && clause[i - 1] !== 'never')) return true;
   return false;
 }
 
@@ -612,7 +627,11 @@ function clauseHasExclusionOrKeep(t: readonly string[]): boolean {
     if (w === 'degil' || isActiveNegAdd(t, i) || isActiveNegTouch(t, i)) return true;
     if (w === 'oldugu' && t[i + 1] === 'gibi') return true;
     if (w === 'dont' || w === 'never' || (w === 'do' && t[i + 1] === 'not')) return true;
-    if (EN_KEEP_VERB.has(w) || EN_NOUN_LEAD.has(w)) return true;
+    if (EN_KEEP_VERB.has(w)) return true;
+    if (EN_NOUN_LEAD.has(w)) {
+      if (w === 'without' && EN_WITHOUT_MOVE_GERUND.has(t[i + 1] ?? '')) continue;
+      return true;
+    }
     if (w === 'unchanged' || (w === 'as' && t[i + 1] === 'is')) return true;
   }
   return false;
@@ -623,6 +642,8 @@ function clauseHasExclusionOrKeep(t: readonly string[]): boolean {
 export function parseUserScope(text: string | undefined): UserScope {
   const cats = new Set<string>();
   const surfaces = new Set<SurfaceTarget>();
+  const requestedItemGroups = new Set<string>();
+  let hasPositiveSurfaceAction = false;
   let narrow = false;
   let wholeCue = false;
 
@@ -697,9 +718,11 @@ export function parseUserScope(text: string | undefined): UserScope {
         }
         const verb = t[next] ?? '';
         const found = scanMentions(t, next, end);
-        if (EN_TOUCH_VERB.has(verb)) {
+        if (w === 'without' && EN_WITHOUT_MOVE_GERUND.has(verb)) {
+          // Movement/rearranging constraint ("without moving existing furniture / the sofa"): never excludes categories.
+        } else if (EN_TOUCH_VERB.has(verb) || (w === 'without' && EN_WITHOUT_TOUCH_GERUND.has(verb))) {
           for (const m of found) {
-            if ((verb === 'paint' || verb === 'repaint') && t.slice(m.end, m.end + 2).some(isAttributeWord)) continue;
+            if ((verb === 'paint' || verb === 'repaint' || verb === 'painting' || verb === 'repainting') && t.slice(m.end, m.end + 2).some(isAttributeWord)) continue;
             if (m.surface) surfaces.add(m.surface);
             if (m.cats.includes('parke')) surfaces.add('FLOOR');
           }
@@ -746,11 +769,78 @@ export function parseUserScope(text: string | undefined): UserScope {
         const found = scanMentions(t, Math.max(0, i - 3), i).filter((m) => !m.privative && m.cats.length > 0);
         if (found.length > 0) narrow = true;
       }
+
+      // 4. Positive requested items & surface actions (for single-requested-item narrow detection when no whole-room cue).
+      // Turkish: "<mentions> ... <request verb/noun>" (walk backward stopping at clause/locative/negation boundaries).
+      if (TR_ITEM_REQUEST.test(w)) {
+        let start = i;
+        while (start > 0 && i - start < WALK_BACK) {
+          const prev = t[start - 1]!;
+          if (isTrPositiveStop(t, start - 1) || isActiveNegAdd(t, start - 1) || isActiveNegTouch(t, start - 1)
+            || TR_EXTRA_CLAUSE_END.test(prev) || TR_WITHOUT_ADVERB.test(prev) || TR_LOC_POST.test(prev)) break;
+          start -= 1;
+        }
+        for (const m of scanMentions(t, start, i)) {
+          if (m.privative) continue;
+          if (m.cats.length > 0) requestedItemGroups.add(m.cats.join('|'));
+          else if (m.surface) hasPositiveSurfaceAction = true;
+        }
+      }
+      // Turkish positive surface change ("duvarı boya", "zemini değiştir").
+      if (TR_SURFACE_CHANGE_VERB.test(w) || (w === 'boya' && isBoyaVerb(t, i))) {
+        let start = i;
+        while (start > 0 && i - start < WALK_BACK) {
+          const prev = t[start - 1]!;
+          if (isTrPositiveStop(t, start - 1) || isActiveNegAdd(t, start - 1) || isActiveNegTouch(t, start - 1)
+            || TR_EXTRA_CLAUSE_END.test(prev) || TR_WITHOUT_ADVERB.test(prev)) break;
+          start -= 1;
+        }
+        if (scanMentions(t, start, i).some((m) => m.surface !== null)) hasPositiveSurfaceAction = true;
+      }
+
+      // English: positive request verb ("suggest a rug", "I'd like a lamp") or noun ("rug suggestion").
+      const isEnNegated = t[i - 1] === 'dont' || t[i - 1] === 'not' || t[i - 1] === 'never' || t[i - 1] === 'without'
+        || (t[i - 1] === 'to' && (t[i - 2] === 'want' || t[i - 2] === 'need') && (t[i - 3] === 'dont' || t[i - 3] === 'not' || t[i - 3] === 'never'));
+      const isIdLike = w === 'like' && (t[i - 1] === 'id' || t[i - 1] === 'would' || t[i - 1] === 'wed');
+      if ((EN_ITEM_REQUEST_VERB.has(w) || isIdLike) && !isEnNegated) {
+        let end = i + 1;
+        let sawMention = false;
+        while (end < t.length && end - (i + 1) < WINDOW_EN) {
+          const tok = t[end]!;
+          if (EN_STOP.has(tok) || EN_CLAUSE_VERB.has(tok) || (tok === 'do' && t[end + 1] === 'not')) break;
+          if (sawMention && EN_LOC_PREP.has(tok)) break;
+          if (matchCategoryAt(t, end) || surfaceAt(t, end)) sawMention = true;
+          end += 1;
+        }
+        for (const m of scanMentions(t, i + 1, end)) {
+          if (m.privative) continue;
+          if (m.cats.length > 0) requestedItemGroups.add(m.cats.join('|'));
+          else if (m.surface) hasPositiveSurfaceAction = true;
+        }
+      } else if (EN_ITEM_REQUEST_NOUN.has(w) && !isEnNegated) {
+        const start = Math.max(0, i - 4);
+        for (const m of scanMentions(t, start, i)) {
+          if (m.privative) continue;
+          if (m.cats.length > 0) requestedItemGroups.add(m.cats.join('|'));
+        }
+      } else if (EN_TOUCH_VERB.has(w) && !isEnNegated) {
+        let end = i + 1;
+        while (end < t.length && end - (i + 1) < WINDOW_EN) {
+          const tok = t[end]!;
+          if (EN_STOP.has(tok) || EN_CLAUSE_VERB.has(tok) || (tok === 'do' && t[end + 1] === 'not')) break;
+          end += 1;
+        }
+        if (scanMentions(t, i + 1, end).some((m) => m.surface !== null)) hasPositiveSurfaceAction = true;
+      }
     }
   }
 
+  // A single positively requested item with no whole-room cue, no category exclusions, and no surface-change action is narrow/specific.
+  if (!narrow && !wholeCue && cats.size === 0 && !hasPositiveSurfaceAction && requestedItemGroups.size === 1) {
+    narrow = true;
+  }
   if (narrow && wholeCue) narrow = false;
-  return { excludedCategories: cats, keptSurfaces: surfaces, narrow };
+  return { excludedCategories: cats, keptSurfaces: surfaces, narrow, wholeRoom: wholeCue };
 }
 
 /** The brief's typed `excluded` field (flag-on schema), as the model wrote it. */
@@ -767,5 +857,6 @@ export function mergeScope(text: UserScope, model: BriefExcludedLike | undefined
     excludedCategories: new Set([...text.excludedCategories, ...model.categories]),
     keptSurfaces: new Set([...text.keptSurfaces, ...model.surfaces]),
     narrow: text.narrow || model.scope === 'specific',
+    wholeRoom: text.wholeRoom,
   };
 }

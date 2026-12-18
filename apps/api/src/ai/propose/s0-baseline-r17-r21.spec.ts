@@ -367,7 +367,7 @@ describe.each(LANGS)('R20 exclusions: no TV unit, no curtain, walls and floor un
     expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));
     expect(out.addedTotalTry).toBeCloseTo(await grossNewCharge(r.world, before, out.scene), 2);
   });
-  it.fails('R20 gap: flag on: exactly coffee table and rug are added (measured: also avize-sarkit, perde, tv-unitesi)', async () => {
+  it('R20 gap: flag on: exactly coffee table and rug are added (measured: also avize-sarkit, perde, tv-unitesi)', async () => {
     const { r, before, out } = await run(true);
     expect(addedCategories(r.world, before, out.scene)).toEqual(['hali', 'sehpa']);
   });
@@ -415,7 +415,7 @@ describe.each(LANGS)('R21 authority: existing AI-origin lamp + manual lamp + a s
     const { before, out } = await run(true);
     expect(disturbed(before, out.scene)).toEqual([]);
   });
-  (lang === 'tr' ? it : it.fails)('R21 gap: flag on: only the rug is added and surfaces are unchanged (measured: also avize-sarkit, perde, tv-unitesi; wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
+  it('R21 gap: flag on: only the rug is added and surfaces are unchanged (measured: also avize-sarkit, perde, tv-unitesi; wall Beyaz -> Gri, floor Ceviz -> Lüks Parke)', async () => {
     const { r, before, out } = await run(true);
     expect(addedCategories(r.world, before, out.scene)).toEqual(['hali']);
     expect(surfacesOf(out.scene)).toEqual(surfacesOf(before));

@@ -56,7 +56,7 @@ import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, active
 import { forgottenDefaults, lampDefaults } from './lamp-default';
 import { guardFloorLamps } from './lamp-guard';
 import { mergeScope, parseUserScope } from './scope-guard';
-import { backfillCore, dropOutOfScopeSlots, dropUnavailableSlots, filterBySizeEnvelope, roomRectFit, selectRugs, type BackfillResult } from './room-core';
+import { backfillCore, backfillGateReason, dropOutOfScopeSlots, dropUnavailableSlots, filterBySizeEnvelope, roomRectFit, selectRugs, type BackfillResult } from './room-core';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
@@ -774,7 +774,8 @@ export class ProposalPipeline {
         const finished = new Set<string>();
         if (working.floor.productId || working.floor.colorHex) finished.add('FLOOR');
         if (working.defaultWall.productId || working.defaultWall.colorHex || (working.walls ?? []).length > 0) finished.add('WALL');
-        const filled = scope.narrow ? { brief, added: [], skipped: { present: 0, noWindow: 0, unavailable: 0, floorFull: 0, itemsFull: 0, slotsFull: 0, narrow: 1 } } : backfillCore(brief, {
+        const gateReason = backfillGateReason(scope, working.items.length);
+        const filled = gateReason ? { brief, added: [], skipped: { present: 0, noWindow: 0, unavailable: 0, floorFull: 0, itemsFull: 0, slotsFull: 0, [gateReason]: 1 } } : backfillCore(brief, {
           excludedCategories: scope.excludedCategories, keptSurfaces: scope.keptSurfaces, finishedSurfaces: finished,
           room, existingCategories: new Set(existing.map((e) => existingItemRow(e, baseCatalog.dims).category)),
           pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
