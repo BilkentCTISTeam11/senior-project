@@ -186,7 +186,9 @@ export function ToolRail() {
         label={t('editor.aiPanel.title')}
         active={sheet === 'ai'}
         data-testid="ai-fab"
-        className="relative"
+        // The assistant keeps the light surface of the other rail buttons in every state so the mascot stays legible;
+        // a brand-green ring marks it (thin when closed, full when the panel is open) instead of the dark active fill.
+        className={`relative bg-ink-50 text-ink-950 hover:bg-white ${sheet === 'ai' ? 'ring-[3px] ring-[#2F5D46]' : 'ring-[1.5px] ring-[#2F5D46]/35'}`}
         onClick={() => {
           if (sheet === 'ai') openSheet(null);
           else { openSheet('ai'); useAiPanelStore.getState().show('home'); }
