@@ -226,6 +226,26 @@ export function a5MinUsableShare(itemCount: number): number {
 }
 
 /**
+ * RD-4 (env `AI_ROOM_COMPLETENESS=on`): the strict parse, and when only its usability floor failed (`RelationsUnusableError`) the
+ * lenient parse of the same answer, kept instead of a paid retry when the main seating piece (`seatAlias`; without one, any item)
+ * kept a relation with model content. Any other failure, or a seatless answer, rethrows the strict error (the retry as before).
+ */
+export function parseWithSalvage(
+  json: unknown, strict: (json: unknown) => RelationsParse, lenient: (json: unknown) => RelationsParse, seatAlias: string | undefined,
+): { parsed: RelationsParse; salvaged: boolean } {
+  try { return { parsed: strict(json), salvaged: false }; } catch (error) {
+    if (!(error instanceof RelationsUnusableError)) throw error;
+    const parsed = lenient(json);
+    const seat = seatAlias ? parsed.relations.find((r) => r.item === seatAlias) : parsed.relations.find((r) => Object.keys(r).length > 1);
+    if (!seat || Object.keys(seat).length <= 1) throw error;
+    return { parsed, salvaged: true };
+  }
+}
+
+/** RD-4 (env AI_ROOM_COMPLETENESS=on): items the model left out get deterministic default relations, so a third usable is enough. */
+export const a5MinUsableShareTolerant = (itemCount: number): number => (itemCount <= 2 ? 0 : 0.34);
+
+/**
  * The usability count of a returned parse, as the parser's step 7 counts it: relations that kept a model field, plus the ones the
  * model sent bare on purpose (`bare`; a relation stripped to `{ item }` is neither). Lets the pipeline report an answer that only
  * the small-set rule accepted (AI-07 E10c `belowFloor`).

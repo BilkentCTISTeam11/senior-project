@@ -430,6 +430,8 @@ export const envSchema = z.object({
   AI_CHAT_ROOM_DESIGN: strictModeFlag('AI_CHAT_ROOM_DESIGN', ['off', 'on'], 'off'),
   /** RD-3: style-aware candidate ranking for FULL_ROOM (`ai/propose/style-ranking.ts`). `off` (default): the pipeline, fixtures and snapshots are byte-identical; `shadow`: the ranking is computed and recorded in the proposal trace only, the response is unchanged; `on`: the ranked pool feeds selection. */
   AI_STYLE_RANKING: strictModeFlag('AI_STYLE_RANKING', ['off', 'shadow', 'on'], 'off'),
+  /** RD-4: whole-room completeness for FULL_ROOM (`ai/propose/room-core.ts`): a prompt variant that asks for a complete, livable room, a deterministic core-category backfill and a rug size filter. `off` (default): prompt bytes, slots and hashes are unchanged. */
+  AI_ROOM_COMPLETENESS: strictModeFlag('AI_ROOM_COMPLETENESS', ['off', 'on'], 'off'),
   /** S3.3: bounded geometric replanning inside the plan executor's single budget; replanned results are approval-gated. Dev/test only. */
   AI_PLAN_REPLAN: strictModeFlag('AI_PLAN_REPLAN', ['off', 'on'], 'off'),
   /**

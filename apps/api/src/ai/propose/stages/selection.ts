@@ -43,6 +43,40 @@ export function selectionParser(aliases: SelectionAliasMap): (json: unknown) => 
   };
 }
 
+/**
+ * RD-4 (env `AI_ROOM_COMPLETENESS=on`): the tolerant `parse` of the selection call. A slot the model left out, repeated, invented or
+ * answered with an alias outside its own list does not fail the whole call: at least `minShare` of the requested slots must carry a
+ * valid pick (else the same 'slot set mismatch' error as the strict parser), and every other slot gets the middle candidate of its
+ * list (base variant, reason OTHER). Slots are only ever the ones that HAVE candidates (the pipeline never sends an empty slot).
+ * `filled` lists the filled slot ids (counts go to the trace).
+ */
+export function selectionParserTolerant(aliases: SelectionAliasMap, minShare = 0.7) {
+  return (json: unknown): Selection & { filled: string[] } => {
+    const out = SelectionShape.parse(json);
+    const valid = new Map<string, Selection['picks'][number]>();
+    for (const pick of out.picks) {
+      const variantCounts = aliases.get(pick.slotId);
+      if (!variantCounts || valid.has(pick.slotId)) continue;
+      if (pick.choice !== 'none') {
+        const candidate = aliasIndex(pick.choice);
+        if (candidate < 1 || candidate > variantCounts.length) continue;
+        if (pick.variant !== 'base' && aliasIndex(pick.variant) > variantCounts[candidate - 1]!) continue;
+      }
+      valid.set(pick.slotId, pick);
+    }
+    if (valid.size < Math.ceil(aliases.size * minShare)) throw new Error('slot set mismatch');
+    const filled: string[] = [];
+    const picks = [...aliases.keys()].map((slotId) => {
+      const own = valid.get(slotId);
+      if (own) return own;
+      filled.push(slotId);
+      const middle = Math.floor((aliases.get(slotId)!.length - 1) / 2);
+      return { slotId, choice: `c${middle + 1}`, variant: 'base', reason: 'OTHER' as const, note: '' };
+    });
+    return { picks, filled };
+  };
+}
+
 export const selectionPrefix = [
   'You choose products for a room design. For EVERY slot you pick exactly one candidate so that style, palette and proportions stay coherent across the whole room.',
   'Return ONE JSON object that matches the output schema: one entry per requested slot.',

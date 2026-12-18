@@ -46,6 +46,8 @@ export interface ProposalTrace {
   semantic?: unknown;
   /** RD-3 (env `AI_STYLE_RANKING` shadow | on): per slot the ranked pick next to the plain price spread (ids and counts only); set on the 'hard-check' event. Observer only. */
   styleRanking?: unknown;
+  /** RD-4 (env `AI_ROOM_COMPLETENESS=on`): what the core backfill added and skipped (category slugs and counts only); set on the 'hard-check' event. Observer only. */
+  completeness?: unknown;
   /**
    * S1.4 (env `AI_TARGETED_EXECUTOR` shadow | on): `{ mode, eligible, winnerId, legacyId, outcome, ms, ... }` of the targeted executor; set on the
    * 'hard-check' event. Shadow records a comparison only; the result is the legacy path's. Observer only.

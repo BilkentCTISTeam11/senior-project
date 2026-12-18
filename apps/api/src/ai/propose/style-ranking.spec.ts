@@ -3,7 +3,7 @@ import type { CompactCandidate } from '../candidate-query.types';
 import { spreadByPrice } from '../price-spread';
 import { mergedProfile } from './style-profiles';
 import {
-  rankCandidates, scoreCandidate, SCORE_WEIGHTS, seededUnit, styleRankingMode, unionById, type ScoreContext, type StyleRankingInput,
+  lightnessChroma, PAINT_WEIGHTS, paintTerm, wantsLightWall, rankCandidates, scoreCandidate, SCORE_WEIGHTS, seededUnit, styleRankingMode, unionById, type ScoreContext, type StyleRankingInput,
 } from './style-ranking';
 
 const cand = (id: string, price: number, tags: { style?: string[]; colour?: string[]; material?: string[] } = {}): CompactCandidate => ({
@@ -122,5 +122,33 @@ describe('RD-3 style ranking: pick', () => {
   it('unionById dedupes by id, first list wins', () => {
     const a = cand('a', 1), a2 = cand('a', 2), b = cand('b', 3);
     expect(unionById([a], [a2, b]).map((c) => `${c.id}:${c.price}`)).toEqual(['a:1', 'b:3']);
+  });
+});
+
+describe('RD-4 wall paint lightness/chroma term', () => {
+  const paint = (id: string, hex: string | null, target: 'WALL' | 'FLOOR' = 'WALL') => ({
+    ...cand(id, 100), kind: 'SURFACE', target, priceUnit: 'LITRE', coverageM2PerLitre: 10, coats: 2, repeatM: [1, 1], paintHex: hex,
+  }) as unknown as CompactCandidate;
+  it('prefers an off-white to a cream under a light palette, and reads hex safely', () => {
+    expect(paintTerm(paint('a', '#f4f1ea'))).toBeGreaterThan(1.5);
+    expect(paintTerm(paint('b', '#e9d2a2'))).toBeLessThan(0);
+    expect(paintTerm(paint('c', '#7a1f1f'))).toBeLessThan(0);
+    expect(paintTerm(paint('d', null))).toBe(0);
+    expect(paintTerm(paint('e', 'nonsense'))).toBe(0);
+    expect(paintTerm(paint('f', '#f4f1ea', 'FLOOR'))).toBe(0);
+    expect(lightnessChroma('#ffffff')).toEqual({ lightness: 1, chroma: 0 });
+  });
+  it('is only applied with lightWall, and stays far below the style weight', () => {
+    const c = ctx();
+    expect(scoreCandidate(paint('a', '#f4f1ea'), c).paint).toBe(0);
+    const on = scoreCandidate(paint('a', '#f4f1ea'), { ...c, lightWall: true });
+    expect(on.paint).toBeGreaterThan(0);
+    expect(on.total - scoreCandidate(paint('a', '#f4f1ea'), c).total).toBeCloseTo(on.paint, 6);
+    expect(PAINT_WEIGHTS.paintMax).toBeLessThan(SCORE_WEIGHTS.style);
+  });
+  it('wantsLightWall: light tone or a soft style', () => {
+    expect(wantsLightWall('LIGHT', ['modern'])).toBe(true);
+    expect(wantsLightWall('DARK', ['Japandi'])).toBe(true);
+    expect(wantsLightWall('MID', ['endüstriyel'])).toBe(false);
   });
 });

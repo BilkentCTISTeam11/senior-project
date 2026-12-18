@@ -50,7 +50,37 @@ export const SCORE_WEIGHTS = {
   /** Seeded jitter amplitude: the seeded tie-break. Small next to the style weight, so it only reorders products with a similar signal (another seed offers another slice of the equally good rows). */
   jitter: 0.8,
 } as const;
+/**
+ * RD-4: modest score of a WALL paint by its `paintHex` when the palette is light (see {@link wantsLightWall}): up to +`paintMax` for a
+ * high-lightness, low-chroma paint, down to -`paintMax` for a strongly chromatic one (a cream like #e9d2a2 renders mustard under warm
+ * light). Far below the style weight, and never applied to a slot with a colour wish of the user.
+ */
+export const PAINT_WEIGHTS = { paintMax: 2, lightFrom: 0.7, lightFull: 0.82, chromaFrom: 0.12, chromaSpan: 0.2 } as const;
 const MATCH_CAP = 2;
+
+/** Lightness (HSL, 0..1) and chroma (max - min, 0..1) of a `#rrggbb` hex; null when it is not one. */
+export function lightnessChroma(hex: string | null | undefined): { lightness: number; chroma: number } | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? '').trim());
+  if (!m) return null;
+  const v = m[1]!; const [r, g, b] = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) / 255) as [number, number, number];
+  const max = Math.max(r, g, b); const min = Math.min(r, g, b);
+  return { lightness: (max + min) / 2, chroma: max - min };
+}
+
+/** RD-4: the paint term of a WALL paint candidate (0 for anything else or an unreadable hex). */
+export function paintTerm(c: CompactCandidate): number {
+  if (c.kind !== 'SURFACE' || c.target !== 'WALL') return 0;
+  const lc = lightnessChroma(c.paintHex);
+  if (!lc) return 0;
+  const w = PAINT_WEIGHTS;
+  const light = Math.min(1, Math.max(0, (lc.lightness - w.lightFrom) / (w.lightFull - w.lightFrom)));
+  const chroma = Math.min(1, Math.max(0, (lc.chroma - w.chromaFrom) / w.chromaSpan));
+  return Math.round((light - chroma) * w.paintMax * 1000) / 1000;
+}
+
+/** RD-4: a light palette (tone LIGHT) or a soft style (japandi, minimalist, sandinavyan) wants a light, low-chroma wall. */
+export const wantsLightWall = (tone: string, styles: readonly string[]): boolean =>
+  tone === 'LIGHT' || styles.some((s) => ['japandi', 'minimalist', 'sandinavyan'].includes(norm(s)));
 const PRICE_BAND_FACTOR = 3;
 
 const norm = (s: string): string => s.normalize('NFKC').trim().toLocaleLowerCase('tr');
@@ -76,9 +106,12 @@ export interface ScoreContext {
   spreadIds: ReadonlySet<string>;
   seed: string;
   slotId: string;
+  /** RD-4: prefer light, low-chroma WALL paints (absent = no paint term). */
+  lightWall?: boolean;
 }
 
 export interface ScoreParts {
+  paint: number;
   style: number; colour: number; material: number; avoid: number; price: number; spread: number; penalty: number; jitter: number; total: number;
 }
 
@@ -103,7 +136,8 @@ export function scoreCandidate(c: CompactCandidate, ctx: ScoreContext): ScorePar
   const spread = ctx.spreadIds.has(c.id) ? w.spread : 0;
   const penalty = -((ctx.prior.has(c.id) ? w.prior : 0) + (ctx.scene.has(c.id) ? w.scene : 0));
   const jitter = seededUnit(`${ctx.seed}|${ctx.slotId}|${c.id}`) * w.jitter;
-  return { style, colour, material, avoid, price, spread, penalty, jitter, total: style + colour + material + avoid + price + spread + penalty + jitter };
+  const paint = ctx.lightWall ? paintTerm(c) : 0;
+  return { paint, style, colour, material, avoid, price, spread, penalty, jitter, total: style + colour + material + avoid + price + spread + penalty + jitter + paint };
 }
 
 export interface RankedPick {
@@ -115,13 +149,14 @@ export interface RankedPick {
 
 export function rankCandidates(
   pool: readonly CompactCandidate[], limit: number,
-  opts: { styles: readonly string[]; unitBudget: number; ranking: StyleRankingInput; slotId: string },
+  opts: { styles: readonly string[]; unitBudget: number; ranking: StyleRankingInput; slotId: string; lightWall?: boolean },
 ): RankedPick {
   const spread = spreadByPrice(pool, limit);
   const ctx: ScoreContext = {
     styles: opts.styles, profile: mergedProfile(opts.styles), unitBudget: opts.unitBudget,
     prior: new Set(opts.ranking.priorProductIds), scene: new Set(opts.ranking.sceneProductIds),
     spreadIds: new Set(spread.map((c) => c.id)), seed: opts.ranking.seed, slotId: opts.slotId,
+    ...(opts.lightWall ? { lightWall: true } : {}),
   };
   const scored = pool.map((c) => ({ c, s: scoreCandidate(c, ctx).total }));
   scored.sort((a, b) => b.s - a.s || (a.c.id < b.c.id ? -1 : a.c.id > b.c.id ? 1 : 0));

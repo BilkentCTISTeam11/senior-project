@@ -53,14 +53,17 @@ import { leastBad, qualityOff, qualityTrace, QualityRun } from './quality-gate';
 import { RelationGraphRun, graphEntitiesOf, relationGraphMode } from './relation-graph';
 import { CandidatePool, completenessOf, globalLayoutScoreMode, hierarchicalLayoutMode, preservationPolicyOf, type LazyNote, type PoolEntry } from './candidate-pool';
 import { ALREADY_GOOD_MARGIN, BEDROOM_INPUT_MARGIN, MAX_SEATING_ATTEMPTS, activeGeneratorRuleIds, committedCandidateFields, planSeatingGroup, resolveIntent, TV_WALL_MOVED_GLARE, MIXED_ZONE_CLEARANCE_M, seatingGeneratorEnabled, relationsContextEnabled, placeMixedDiningEnabled, placeViaGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withCommitted, withVirtual, type SeatingIntent, type SeatingPlan, type SeatingPlanArgs, type SeatingRecord } from './seating-group';
+import { forgottenDefaults, lampDefaults } from './lamp-default';
+import { guardFloorLamps } from './lamp-guard';
+import { backfillCore, dropUnavailableSlots, filterBySizeEnvelope, roomRectFit, selectRugs, type BackfillResult } from './room-core';
 import { planSlots, type DroppedSlot, type PlanSlot, type SlotPlan } from './slots';
 import { briefMessage, briefParser, briefPrefix, briefStage, OFF_TOPIC, trimBrief, type Brief, type BriefTrimStats } from './stages/brief';
 import {
-  a5MinUsableShare, AUTHORITATIVE_INTENT_LINE, relationsMessage, relationsParserTolerant, relationsPrefixFor, relationsProvider, repairMessage, repairPrefix, repairProvider,
+  a5MinUsableShare, a5MinUsableShareTolerant, parseWithSalvage, AUTHORITATIVE_INTENT_LINE, relationsMessage, relationsParserTolerant, relationsPrefixFor, relationsProvider, repairMessage, repairPrefix, repairProvider,
   type RelationAlias, type RelationItemRow, type RelationsParse, type RepairLine, type TolerantSets, usableRelations,
 } from './stages/relations';
 import {
-  selectionMessage, selectionParser, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
+  selectionMessage, selectionParser, selectionParserTolerant, selectionPrefix, selectionProvider, type Selection, type SelectionSlotInfo,
 } from './stages/selection';
 import { buildSuggestions, eligibleExisting, type ExistingSuggestion } from './existing-suggestions';
 import { existingMaxTokens, existingMessage, existingParser, existingPrefix, existingProvider, existingTypicalInputTokens } from './stages/existing';
@@ -69,10 +72,10 @@ import {
   DEFAULT_OPTIONS, EXISTING_CALL_MS, EXISTING_CODE_RESERVE_MS, EXISTING_MIN_MS, NOTES_CALL_MS, NOTES_MIN_MS, realClock, SOLVE_RESERVE_MS, StageRunner, type Clock, type PipelineOptions, type StagePorts,
 } from './stage-runner';
 import { AI_TOKEN_CAPS } from '../ai.types';
-import { DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
+import { CATEGORY_SLUGS, DEFAULT_BUDGET_SHARE, ROOM_TYPE_LABEL_TR } from './vocabulary';
 import { catalogRoomType } from '../../catalog/catalog-room-type';
 import { mergedProfile } from './style-profiles';
-import { PREFERENCE_MIN_HEADROOM_MS, rankCandidates, unionById, type StyleRankingInput, type StyleRankingSlotTrace } from './style-ranking';
+import { PREFERENCE_MIN_HEADROOM_MS, rankCandidates, unionById, wantsLightWall, type StyleRankingInput, type StyleRankingSlotTrace } from './style-ranking';
 
 /** An object left out before the solver; `fit` (AI-29 3b, env `AI_SEATING_GROUPS` only) carries the proven fit reason and its text. */
 export type PreUnplaced = { slotId: string; itemId: string | null; category: string; reason: UnplacedCode; issueCodes: string[]; fit?: { code: FitCode } & FitExplanation };
@@ -252,6 +255,8 @@ export interface PipelineInput {
   viewHeadingRad?: number;
   /** RD-3 (env `AI_STYLE_RANKING` shadow | on, FULL_ROOM only, set by the service): absent = today's spread cut, byte for byte. */
   styleRanking?: StyleRankingInput;
+  /** RD-4 (env `AI_ROOM_COMPLETENESS=on`, FULL_ROOM only, set by the service): plan a complete room (prompt variant, core backfill, rug fit filter). Absent = today's behaviour byte for byte. */
+  roomCompleteness?: boolean;
   /** CV2-21: `CURTAIN_LAYERS_ENABLED`. Off (the default) a layered rail counts as full: the AI never adds a curtain to one. */
   curtainLayersEnabled?: boolean;
 }
@@ -567,6 +572,27 @@ export const selectionTokens = (slots: number): { firstMaxTokens: number; retryM
   typicalInputTokens: clamp(5600, 1000 + 400 * slots, 13_000),
 });
 
+/** RD-4: the blocking issues of a failed hard check as codes with item ids and categories (no prose), for the error trace. */
+export function hardCheckIssues(
+  blocks: readonly { code: unknown; itemIds: readonly string[] }[], scene: SceneDocument, dims: ReadonlyMap<string, ProductDims>,
+  unreachable: readonly string[], unpriced: readonly string[],
+) {
+  const category = (id: string) => { const it = scene.items.find((i) => i.id === id); return it ? itemDims(it, dims)?.categorySlug ?? 'unknown' : 'unknown'; };
+  return {
+    issues: blocks.slice(0, 20).map((b) => ({ code: b.code as string, items: b.itemIds.slice(0, 4).map((id) => ({ id, category: category(id) })) })),
+    unreachableOpenings: unreachable.slice(0, 10), unpriced: unpriced.slice(0, 10),
+  };
+}
+
+/** RD-4: width (m) of the widest sofa already in the scene or pinned; undefined when there is none. */
+function sofaWidthOf(working: SceneDocument, dims: ReadonlyMap<string, ProductDims>, pinned: readonly PinnedProduct[]): number | undefined {
+  const widths = [
+    ...working.items.map((i) => dims.get(i.productId)).filter((d) => d && ['kanepe', 'moduler-kanepe'].includes(d.categorySlug ?? '')).map((d) => d!.width),
+    ...pinned.filter((p) => ['kanepe', 'moduler-kanepe'].includes(p.categorySlug) && p.candidate.kind === 'OBJECT').map((p) => (p.candidate as { dimsM: number[] }).dimsM[0]!),
+  ];
+  return widths.length ? Math.max(...widths) : undefined;
+}
+
 /** The orchestrator: stages and deterministic steps, no entitlement, lease-acquisition, limit or receipt logic (AI-07 reuses it). */
 export class ProposalPipeline {
   /** S1.3: what the old compatibility fallback WOULD have suggested for an item without a clause (diagnostic only, never applied; trace `suggestedIntent`). */
@@ -585,6 +611,12 @@ export class ProposalPipeline {
   private readonly executorRecords = new WeakMap<object, { exec?: TargetedExecution; applied: boolean; trace: ExecutorTrace }>();
   /** RD-3: the per-slot style-ranking comparison of a run (observer only; set only with `input.styleRanking`). */
   private readonly styleRankingRecords = new WeakMap<object, StyleRankingSlotTrace[]>();
+  /** RD-4: what the core backfill did in a run (counts only; observer only). */
+  private readonly completenessRecords = new WeakMap<object, { added: BackfillResult['added']; skipped: BackfillResult['skipped']; rugsFiltered: number; droppedUnavailable: number; selectionFilled: number; relationsDefaulted: number; lampsMoved?: number; relationsSalvaged?: number; recoveredFromExhaustion?: boolean; hardCheckDropped?: number }>();
+  /** RD-4: every layout solve of a run (flag on only), so a spent call budget can still return the best one. */
+  private readonly layoutRecords = new WeakMap<object, LayoutResult[]>();
+  /** RD-4: why the last hard check failed: issue codes with item ids and categories (counts and ids only). */
+  private readonly hardCheckFailures = new WeakMap<object, unknown>();
 
   constructor(
     private readonly ports: PipelinePorts,
@@ -618,11 +650,58 @@ export class ProposalPipeline {
       notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'finish', finalScene: core.scene, unplaced: core.unplaced, hardCheck: { passed: true, saveRulesPassed: true } });
       return core;
     } catch (error) {
-      notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'error', failure: error instanceof AiProposalFailedException ? error.reason : 'INTERNAL_ERROR', hardCheck: { passed: false } });
+      notifyTrace(this.ports.observe?.proposal, { operationId: input.operationId, phase: 'error', failure: error instanceof AiProposalFailedException ? error.reason : 'INTERNAL_ERROR',
+        hardCheck: { passed: false, ...(this.hardCheckFailures.has(input) ? { failure: this.hardCheckFailures.get(input) } : {}) },
+        ...(this.completenessRecords.get(input) ? { completeness: this.completenessRecords.get(input) } : {}) });
       throw error;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * RD-4 (flag on, FULL_ROOM): runs the final hard check on `scene`; while it fails because of items this proposal placed, those items
+   * are removed (listed unplaced as NO_FIT with the blocking issue codes) and the check is repeated, at most three times. The result is
+   * used only when the check then passes and the room keeps its main seating piece (a sofa when one was planned, any seating
+   * otherwise) or, outside a living room, at least half of the planned items; else the original scene stands and fails as before.
+   * Only AI items are ever removed; existing items and finishes are never touched.
+   */
+  private async dropHardCheckOffenders(
+    input: PipelineInput, scene: SceneDocument, placedIds: string[], instanceOf: ReadonlyMap<string, Instance>, preSolveUnplaced: PreUnplaced[], plannedCount: number, living: boolean,
+  ): Promise<{ scene: SceneDocument; placedIds: string[] }> {
+    const unchanged = { scene, placedIds };
+    let current = scene;
+    let ids = [...placedIds];
+    const added: PreUnplaced[] = [];
+    for (let round = 0; round < 3; round++) {
+      const evaluated = await this.ports.catalog.evaluate(input.roomId, current, input.stored);
+      const gate = finalSaveGate({ validation: evaluated.validation, unreachableOpeningIds: layoutUnreachableOpenings({ room: input.room, products: evaluated.dims }, current) });
+      if (gate.passed) {
+        if (added.length === 0) return unchanged;
+        const category = (id: string) => itemDims(current.items.find((i) => i.id === id)!, evaluated.dims)?.categorySlug ?? '';
+        const seating = ['kanepe', 'moduler-kanepe', 'berjer', 'koltuk', 'armut-koltuk'];
+        const plannedSofa = [...instanceOf.values()].some((i) => ['kanepe', 'moduler-kanepe'].includes(i.category) && !i.moved);
+        const hasSofa = current.items.some((i) => ['kanepe', 'moduler-kanepe'].includes(category(i.id)));
+        const hasSeat = current.items.some((i) => seating.includes(category(i.id)));
+        const livingOk = plannedSofa ? hasSofa : hasSeat;
+        if (!(living ? livingOk : ids.length >= Math.ceil(plannedCount / 2))) return unchanged;
+        preSolveUnplaced.push(...added);
+        const rec = this.completenessRecords.get(input);
+        if (rec) rec.hardCheckDropped = added.length;
+        return { scene: current, placedIds: ids };
+      }
+      const mine = new Set(ids);
+      const offenders = new Set(gate.blocks.flatMap((b) => b.itemIds).filter((id) => mine.has(id)));
+      if (offenders.size === 0) return unchanged;
+      for (const id of offenders) {
+        const inst = instanceOf.get(id);
+        const codes = [...new Set(gate.blocks.filter((b) => b.itemIds.includes(id)).map((b) => b.code as string))].slice(0, 6);
+        if (inst) added.push({ slotId: inst.slotId, itemId: id, category: inst.category, reason: 'NO_FIT', issueCodes: codes });
+      }
+      current = { ...current, items: current.items.filter((i) => !offenders.has(i.id)) };
+      ids = ids.filter((id) => !offenders.has(id));
+    }
+    return unchanged;
   }
 
   private solveReserveMs(): number { return this.options.solveReserveMs ?? SOLVE_RESERVE_MS; }
@@ -646,18 +725,22 @@ export class ProposalPipeline {
     // ── A1 brief ──────────────────────────────────────────────────────────────────────────────────────────────────
     let brief: Brief | null = null;
     let plan: SlotPlan = { slots: [], dropped: [], share: { ...DEFAULT_BUDGET_SHARE }, omittedOpenings: 0 };
+    // RD-4: only a FULL_ROOM run the service marked (env `AI_ROOM_COMPLETENESS=on`).
+    const complete = mode === 'FULL_ROOM' && input.roomCompleteness === true;
+    const liveCategories = input.catalogueCategories?.length ? new Set(input.catalogueCategories) : null;
     if (mode !== 'PLACE_ONLY') {
       const stage = briefStage(input.styles);
       const parsed = await runner.run({
         // AI-07 E8: long slot lists truncated at 2048 in ~7% of hard prompts; AI-18 3.4: 3072 truncated an AI-17 h4 brief (3,318
         // tokens), so the first attempt is 4096. The retry stays at the 'brief' cap.
         feature: 'brief', effort: 'low', firstMaxTokens: 4096, retryMaxTokens: AI_TOKEN_CAPS.brief, typicalInputTokens: 2800 + (input.images?.length ?? 0) * 1600,
-        systemPrefix: briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
+        systemPrefix: complete ? briefPrefix({ complete: true }) : briefPrefix(), schema: stage.provider.schema as Record<string, unknown>,
         messages: briefMessage({
           mode, priceBand: input.priceBand, maxNewItems: input.maxNewItems, room: roomSummary(room), brief: input.brief,
           ...(input.images?.length ? { images: input.images } : {}),
           // Review F5 (orchestrator): the guide is a layout signal; PICK_ONLY places nothing, so its block 1 has no capacity.
           ...(mode === 'FULL_ROOM' && capacity ? { capacity: { band: capacity.band, usableFloorM2: capacity.usableFloorM2, floorItems: capacity.floorItems } } : {}),
+          ...(complete ? { complete: { unavailableCategories: liveCategories ? CATEGORY_SLUGS.filter((c) => !liveCategories.has(c)) : [] } } : {}),
           existing: existing.map((e) => existingItemRow(e, baseCatalog.dims)),
           pinned: input.pinned.map((p) => ({ category: p.categorySlug, name: promptText(p.candidate.name, 120), priceTry: p.candidate.price })),
           catalogueStyles: stage.extraStyles.map((t) => promptText(t, 40)).filter(Boolean),
@@ -675,6 +758,21 @@ export class ProposalPipeline {
       const cut = trimBrief(parsed);
       brief = cut.brief;
       const pinnedObjects = input.pinned.length;
+      // RD-4: the server's safety net behind the prompt: every missing core category of the room type is appended (bounded by
+      // maxNewItems, the capacity guide and the slot cap), before `planSlots` merges, caps and quota-trims as usual.
+      if (complete) {
+        // RD-4: a slot whose category has no live product never reaches candidates or selection, unless the user named it.
+        const live = dropUnavailableSlots(brief, input.catalogueCategories);
+        brief = live.brief;
+        const filled = backfillCore(brief, {
+          room, existingCategories: new Set(existing.map((e) => existingItemRow(e, baseCatalog.dims).category)),
+          pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
+          maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
+          floorItems: capacity ? capacity.floorItems : null, ...(input.catalogueCategories ? { availableCategories: input.catalogueCategories } : {}),
+        });
+        brief = filled.brief;
+        this.completenessRecords.set(input, { added: filled.added, skipped: filled.skipped, rugsFiltered: 0, droppedUnavailable: live.dropped, selectionFilled: 0, relationsDefaulted: 0 });
+      }
       plan = planSlots({
         brief, room, pinnedCategories: new Set(input.pinned.map((p) => p.categorySlug)),
         maxNewItems: input.maxNewItems === null ? null : Math.max(0, input.maxNewItems - pinnedObjects),
@@ -713,8 +811,11 @@ export class ProposalPipeline {
     const applied = compact !== null && this.options.compactSelection !== false;
     // RD-3: only a FULL_ROOM run with a style-ranking input and a brief. The trace array is filled by `fetchCandidates`.
     const rankingTrace: StyleRankingSlotTrace[] = [];
-    const rank = input.styleRanking && mode === 'FULL_ROOM' && brief ? { input: input.styleRanking, styles: brief.style, trace: rankingTrace } : undefined;
-    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set(), rank);
+    const rank = input.styleRanking && mode === 'FULL_ROOM' && brief
+      ? { input: input.styleRanking, styles: brief.style, trace: rankingTrace, ...(complete && wantsLightWall(brief.palette.tone, brief.style) ? { lightWall: true } : {}) } : undefined;
+    // RD-4 fix B: rugs that cannot lie inside the room are left out of the pool (never emptying it).
+    const rugFit = complete ? roomRectFit(room) : undefined;
+    const found = await this.fetchCandidates(plan.slots, budgets, room, brief?.roomType, available, applied ? compact.slotIds : new Set(), rank, rugFit ? { fits: rugFit, sized: brief?.roomType === 'LIVING' ? { sofaWidthM: sofaWidthOf(working, baseCatalog.dims, input.pinned) } : undefined, onFiltered: (n: number) => { const r = this.completenessRecords.get(input); if (r) r.rugsFiltered += n; } } : undefined);
     // Only slots that finished (present in `found`) are recorded.
     if (rank) this.styleRankingRecords.set(input, rankingTrace.filter((t) => found.has(t.slotId)));
     if (compact && this.ports.observe?.compact) {
@@ -752,7 +853,8 @@ export class ProposalPipeline {
     let picks: Pick[] = [...pinnedPicks];
     let downgrades: NonNullable<ProposalCore['band']>['downgrades'] = [];
     if (eligible.length > 0) {
-      const selection = await this.select(runner, brief!, eligible);
+      const selection = await this.select(runner, brief!, eligible, complete);
+      if ('filled' in selection && selection.filled.length > 0) { const r = this.completenessRecords.get(input); if (r) r.selectionFilled += selection.filled.length; }
       const chosen: Pick[] = [];
       for (const e of eligible) {
         const pick = selection.picks.find((p) => p.slotId === e.slot.slotId)!;
@@ -852,7 +954,24 @@ export class ProposalPipeline {
       if (input.viewHeadingRad !== undefined) quality.pool?.setViewHeading(input.viewHeadingRad);
       if (authoritative) quality.pool?.setTargetRequirements(canonicalRequirementRelations(authoritative));
       if (instances.length > 0) {
-        const solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced, quality);
+        let solved: SolvedArrangement;
+        try {
+          solved = await this.arrangeAndSolve(runner, input, instances, existing.filter((e) => !movedIds.has(e.item.id)), catalog, brief, preSolveUnplaced, quality);
+        } catch (error) {
+          // RD-4: a spent call budget never throws away a layout that was already solved: the best one (most placed) is the answer, and
+          // the hard check below still decides whether it may ship.
+          const best = complete && error instanceof AiProposalFailedException && error.reason === 'RETRIES_EXHAUSTED'
+            ? (this.layoutRecords.get(input) ?? []).filter((r) => r.status !== 'BASELINE_BLOCKED').sort((a, b) => b.placed.length - a.placed.length)[0]
+            : undefined;
+          if (!best || best.placed.length === 0) throw error;
+          const known = new Set([...working.items.map((i) => i.id), ...best.placed.map((i) => i.id)]);
+          solved = {
+            result: best, repairSkipped: true, relationLog: { dropped: [], trimmed: [] }, tvRetargeted: [], relations: { items: [] },
+            committedIds: best.scene.items.filter((i) => !known.has(i.id)).map((i) => i.id),
+          };
+          const rec = this.completenessRecords.get(input);
+          if (rec) rec.recoveredFromExhaustion = true;
+        }
         // The orphan coffee outcome rides on the seating trace; a run without a seating record gets a minimal one so the outcome is never lost.
         const routeTrace = solved.seating ? (solved.orphanCoffee ? { ...solved.seating, orphanCoffee: solved.orphanCoffee } : solved.seating) : solved.orphanCoffee ? { flag: true, orphanCoffee: solved.orphanCoffee } : undefined;
         // AI-32: the gate's verdict at every route decision (shadow and active) rides on the seating record.
@@ -866,6 +985,19 @@ export class ProposalPipeline {
         if (result.status === 'BASELINE_BLOCKED') throw new AiProposalFailedException('BASELINE_BLOCKED');
         placedIds = [...result.placed.map((i) => i.id), ...(solved.committedIds ?? [])];
         scene = composeFinishes({ scene: result.scene, picks: surfaceAndOpening, brief: briefFinish, fixtures: catalog.fixtures });
+        // RD-4: a standing lamp that ended in the middle of the floor (far from seating and walls) is moved beside the seating or into a corner.
+        if (complete) {
+          const guarded = guardFloorLamps(scene, room, catalog.dims);
+          scene = guarded.scene;
+          const rec = this.completenessRecords.get(input);
+          if (rec) rec.lampsMoved = guarded.moved;
+        }
+        // RD-4: a hard-check failure caused by AI items only costs those items (reported unplaced), when the room keeps its main seating.
+        if (complete) {
+          const kept = await this.dropHardCheckOffenders(input, scene, placedIds, instanceOf, preSolveUnplaced, instances.length, brief?.roomType === 'LIVING');
+          scene = kept.scene;
+          placedIds = kept.placedIds;
+        }
       } else {
         scene = composeFinishes({ scene: working, picks: surfaceAndOpening, brief: briefFinish, fixtures: baseCatalog.fixtures });
       }
@@ -998,10 +1130,12 @@ export class ProposalPipeline {
       ...(graphTrace ? { graph: graphTrace } : {}), ...(scoreTrace ? { layoutScore: scoreTrace } : {}),
       ...(this.semanticRecords.get(input) ? { semantic: this.semanticRecords.get(input) } : {}),
       ...(executorRun ? { targetedExecutor: executorTrace(executorRun) } : {}),
+      ...(this.completenessRecords.get(input) ? { completeness: this.completenessRecords.get(input) } : {}),
       ...(this.styleRankingRecords.get(input) ? { styleRanking: { mode: input.styleRanking!.mode, slots: this.styleRankingRecords.get(input)! } } : {}),
       ...(this.fallbackNotes(input).length ? { suggestedIntent: this.fallbackNotes(input).map(n => ({ itemId: n.itemId, kind: n.fallback.kind, amount: n.fallback.amount,
         ...(n.fallback.kind === 'displacement' ? { direction: n.fallback.direction } : {}) })) } : {}) });
     if (!saveGate.passed || unpricedMine.length > 0) {
+      this.hardCheckFailures.set(input, hardCheckIssues(saveGate.blocks, scene, evaluated.dims, unreachable, unpricedMine));
       throw new AiProposalFailedException('SAVE_RULES', { stage: 'VALIDATION', issueCodes: saveGate.blockCodes.slice(0, 10), unreachable: unreachable.length });
     }
     try {
@@ -1182,7 +1316,8 @@ export class ProposalPipeline {
   private async fetchCandidates(
     slots: readonly PlanSlot[], budgets: ReadonlyMap<string, UnitBudget>, room: RoomDocument, roomType: Brief['roomType'] | undefined, available: number,
     compactSlots: ReadonlySet<string> = new Set(),
-    rank?: { input: StyleRankingInput; styles: readonly string[]; trace: StyleRankingSlotTrace[] },
+    rank?: { input: StyleRankingInput; styles: readonly string[]; trace: StyleRankingSlotTrace[]; lightWall?: boolean },
+    rugFit?: { fits: (w: number, d: number) => boolean; onFiltered: (n: number) => void; sized?: { sofaWidthM?: number } },
   ): Promise<Map<string, SlotCandidates>> {
     const out = new Map<string, SlotCandidates>();
     const timing: CandidatePhaseStats['slots'] = [];
@@ -1237,7 +1372,9 @@ export class ProposalPipeline {
             }
           }
           const union = unionById(pool, extra);
-          const result = rankCandidates(union, CANDIDATE_LIMIT, { styles, unitBudget: budgets.get(slot.slotId)?.unitBudget ?? 0, ranking: rank.input, slotId: slot.slotId });
+          const result = rankCandidates(union, CANDIDATE_LIMIT, { styles, unitBudget: budgets.get(slot.slotId)?.unitBudget ?? 0, ranking: rank.input, slotId: slot.slotId,
+            // RD-4: a wall paint of a light palette prefers light, low-chroma colours; a user colour wish keeps its own ranking.
+            ...(rank.lightWall && slot.kind === 'SURFACE' && slot.surfaceTarget === 'WALL' && !slot.wishColours?.length ? { lightWall: true } : {}) });
           const kept = new Set(plain.map((c) => c.id));
           rank.trace.push({
             slotId: slot.slotId, mode: rank.input.mode, poolSize: union.length, preferenceQuery: queried,
@@ -1271,13 +1408,22 @@ export class ProposalPipeline {
           }
         }
 
+        /** RD-4 fix B: drops rugs that cannot fit the room; a pool where none fits stays as it is. */
+        const fitPool = (pool: CompactCandidate[]): CompactCandidate[] => {
+          if (!rugFit) return pool;
+          const kept = selectRugs(slot.category, filterBySizeEnvelope(slot.category, pool), rugFit.fits, rugFit.sized);
+          if (kept.length < pool.length) rugFit.onFiltered(pool.length - kept.length);
+          return kept;
+        };
         let result: SlotCandidates = await query(candidateSlot, ctx);
+        if (rugFit && result.candidates.length > 0) result = { ...result, candidates: fitPool(result.candidates) };
         if (result.candidates.length > 0) result = { ...result, candidates: rank ? await pick(result.candidates, true) : spread(result.candidates) };
         // The open window is already the widest one: `relaxedSlotFor` returns null for it (kept for a narrower future window).
         if (result.candidates.length === 0 && result.emptyCause !== 'CATEGORY_EMPTY' && inTime()) {
           const relaxed = relaxedSlotFor(candidateSlot, budget, available);
           if (relaxed) {
             const wide = await query(relaxed, { ...ctx, limit: RELAXED_POOL });
+            if (rugFit && wide.candidates.length > 0) wide.candidates = fitPool(wide.candidates);
             result = { ...wide, candidates: !rank ? spread(wide.candidates) : wide.candidates.length > 0 ? await pick(wide.candidates, false) : [] };
           }
         }
@@ -1377,8 +1523,8 @@ export class ProposalPipeline {
   // ── A4 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
   private async select(
-    runner: StageRunner, brief: Brief, eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[],
-  ): Promise<Selection> {
+    runner: StageRunner, brief: Brief, eligible: { slot: PlanSlot; candidates: CompactCandidate[] }[], tolerant = false,
+  ): Promise<Selection | (Selection & { filled: string[] })> {
     const slots: SelectionSlotInfo[] = eligible.map((e) => ({
       slotId: e.slot.slotId, layer: e.slot.layer, category: e.slot.category, count: e.slot.count, candidates: e.candidates,
       ...(e.slot.wishColours ? { wishColours: e.slot.wishColours } : {}),
@@ -1388,7 +1534,7 @@ export class ProposalPipeline {
       feature: 'selection', effort: 'low', ...selectionTokens(slots.length),
       systemPrefix: selectionPrefix, schema: selectionProvider.schema as Record<string, unknown>,
       messages: selectionMessage({ style: brief.style, palette: brief.palette, slots, ...(brief.materials?.length ? { materials: brief.materials } : {}) }),
-      parse: selectionParser(aliases),
+      parse: tolerant ? selectionParserTolerant(aliases) : selectionParser(aliases),
     });
   }
 
@@ -2716,10 +2862,19 @@ export class ProposalPipeline {
     const aliasOfRequest = new Map(instances.map((i) => [i.requestId, i.alias]));
     const build = (rels: readonly RelationAlias[]) => this.translate(rels, instances, map, code.relations);
     // AI-07 E10c: one or two items accept whatever survives (a5MinUsableShare); a missing item is defaulted to bare by `translate`.
-    const a5Parser = relationsParserTolerant(sets, { minUsableShare: a5MinUsableShare(sets.items.size), max: 64 });
+    const a5Parser = relationsParserTolerant(sets, { minUsableShare: (input.roomCompleteness === true && input.mode === 'FULL_ROOM' ? a5MinUsableShareTolerant : a5MinUsableShare)(sets.items.size), max: 64 });
     let usable = 0; // of the last parse the runner accepted (the parser's own count, before `conformRelations`)
+    const completeRun = input.roomCompleteness === true && input.mode === 'FULL_ROOM';
+    const lenientParser = completeRun ? relationsParserTolerant(sets, { minUsableShare: 0, max: 64 }) : undefined;
+    const mainSeat = a5Instances.find((i) => ['kanepe', 'moduler-kanepe'].includes(i.category)) ?? a5Instances.find((i) => ['berjer', 'koltuk', 'armut-koltuk'].includes(i.category));
     const parse = (json: unknown): RelationsParse => {
-      const raw = a5Parser(json);
+      // RD-4: an unusable answer is salvaged instead of paid for again when the main seating piece kept a valid relation.
+      let raw: RelationsParse;
+      if (lenientParser) {
+        const out = parseWithSalvage(json, a5Parser, lenientParser, mainSeat?.alias);
+        raw = out.parsed;
+        if (out.salvaged) { const rec = this.completenessRecords.get(input); if (rec) rec.relationsSalvaged = (rec.relationsSalvaged ?? 0) + 1; }
+      } else raw = a5Parser(json);
       usable = usableRelations(raw);
       return conformRelations(raw, build, aliasOfRequest);
     };
@@ -2797,6 +2952,24 @@ export class ProposalPipeline {
       try { seating.captureRelations({ aliases, parsed: a5 }); } catch { /* a capture never fails a solve */ }
     }
     const byItem = new Map<string, RelationAlias>(a5.relations.map((r) => [r.item, r]));
+    // RD-4 (env AI_ROOM_COMPLETENESS=on, FULL_ROOM): a standing lamp without an anchor goes beside the main seating piece (else against a wall).
+    if (input.mode === 'FULL_ROOM' && input.roomCompleteness === true) {
+      const isLamp = (i: Instance) => i.category === 'lambader' || catalog.dims.get(i.productId)?.fixtureType === 'FLOOR_LAMP';
+      const defaults = lampDefaults({
+        lamps: a5Instances.filter(isLamp).map((i) => i.alias),
+        seating: [...a5Instances.map((i) => ({ alias: i.alias, category: i.category })), ...fixed.map((f) => ({ alias: f.alias, category: existingItemRow(f, catalog.dims).category }))],
+        relations: byItem, room, zones: new Map(zones.map((z) => [z.id, z.polygon])),
+      });
+      for (const [alias, relation] of defaults) byItem.set(alias, relation);
+      // RD-4: items the answer forgot get deterministic relations (wall furniture and decor against a free wall, a rug under the seating group).
+      const category = (i: Instance) => i.category;
+      const placeable = [...a5Instances.map((i) => ({ alias: i.alias, category: category(i) })), ...fixed.map((f) => ({ alias: f.alias, category: existingItemRow(f, catalog.dims).category }))];
+      const absent = a5Instances.filter((i) => !byItem.has(i.alias) || Object.keys(byItem.get(i.alias)!).length <= 1).map((i) => ({ alias: i.alias, category: i.category }));
+      const rest = forgottenDefaults({ items: absent, all: placeable, relations: byItem, room });
+      for (const [alias, relation] of rest) byItem.set(alias, relation);
+      const rec = this.completenessRecords.get(input);
+      if (rec) rec.relationsDefaulted += defaults.size + rest.size;
+    }
     // S1.2 / S1.2.1 / S1.3 semantic safety (documented in intent-safety.ts `assessTargetedIntent`): the brief is read by a clause-aware analyser.
     //  - a model clause that does what the brief forbids ("do not move it closer" answered with closer), a self-contradicting brief or an
     //    ambiguous one is NOT obeyed and NOT silently dropped: `intentSafetyOf(input).recovery` is set (the response reports
@@ -2925,6 +3098,7 @@ export class ProposalPipeline {
       const timed = async (layoutInput: LayoutInput) => {
         const started = this.clock.now();
         const result = await this.ports.layout.run(layoutInput);
+        if (input.roomCompleteness === true && input.mode === 'FULL_ROOM') this.layoutRecords.set(input, [...(this.layoutRecords.get(input) ?? []), result]);
         return { solverInput: layoutInput, result, solveMs: this.clock.now() - started };
       };
       const plain = await timed(solverInput);

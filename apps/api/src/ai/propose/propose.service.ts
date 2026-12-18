@@ -314,6 +314,7 @@ export class AiProposeService {
         ...(moveItemIds && extraConstraints?.length ? { extraConstraints } : {}),
         ...(moveItemIds && keepItemIds ? { keepItemIds } : {}),
         curtainLayersEnabled: this.config.get('CURTAIN_LAYERS_ENABLED'),
+        ...(dto.mode === 'FULL_ROOM' && this.config.get('AI_ROOM_COMPLETENESS') === 'on' ? { roomCompleteness: true } : {}),
         ...(await this.styleRankingFor(userId, designId, dto.mode, dto.requestKey, variation, working)),
         finalChecks: async (scene) => {
           await this.designs.assertProductRules(room, scene, stored);
