@@ -47,12 +47,19 @@ vi.mock('../sheets/Sheet', () => ({
     children,
     title,
     onClose,
+    back,
   }: {
     children: ReactNode;
     title: string;
     onClose: () => void;
+    back?: { label: string; onClick: () => void };
   }) => (
     <section role="dialog" aria-label={title} data-testid="r35-phone-sheet">
+      {back && (
+        <button type="button" aria-label={back.label} onClick={back.onClick}>
+          Back
+        </button>
+      )}
       <button type="button" aria-label="phone-close" onClick={onClose}>
         Close
       </button>
@@ -214,7 +221,8 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
     expect(warning).not.toBeNull();
     expect(warning?.textContent).toContain('editor.ai.warnings.LAYOUT_QUALITY_FLOOR');
     expect(total).not.toBeNull();
-    expect(total?.textContent).toContain('editor.ai.totals.proposedOnly');
+    expect(total?.textContent).toContain('editor.ai.totals.credit');
+    expect(document.querySelector('[data-testid="ai-summary-purchases"]')).not.toBeNull();
   });
 
   it('R35 preconditions: ProposalStrip discard (chat view) and AiReview discard/confirm controls exist; the proposal view shows one decision place', () => {
@@ -234,11 +242,13 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
     expect(confirm).not.toBeNull();
   });
 
-  it('R35-G2: the warning sits in the footer with the total; the first Apply tap acknowledges it and applies nothing', () => {
+  it('R35-G2: the warning sits in the footer, the financial basis in the summary card (not the footer); the first Apply tap acknowledges it and applies nothing', () => {
     mountReviewPanel();
     const footer = document.querySelector<HTMLElement>('[data-testid="ai-footer"]')!;
     expect(footer.contains(document.querySelector('[data-testid="ai-quality-floor"]'))).toBe(true);
-    expect(footer.contains(document.querySelector('[data-testid="ai-total"]'))).toBe(true);
+    // A2: the basis moved out of the sticky footer into the summary card; the footer holds only the warning and the two buttons.
+    expect(footer.contains(document.querySelector('[data-testid="ai-total"]'))).toBe(false);
+    expect(document.querySelector('[data-testid="ai-summary-card"] [data-testid="ai-total"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="ai-warning-ack"]')).toBeNull();
     const apply = document.querySelector<HTMLButtonElement>('[data-testid="ai-apply"]')!;
     expect(apply.textContent).toBe('editor.ai.apply');

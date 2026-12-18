@@ -5361,6 +5361,7 @@
         "summaryTitle": "Proposal summary",
         "summaryItems_one": "{{count}} new item",
         "summaryItems_other": "{{count}} new items",
+        "budget": "Budget: {{budget}}",
         "summaryPurchases": "New purchases",
         "detailShow": "Review items and notes",
         "detailHide": "Hide details",

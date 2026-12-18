@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, X } from 'lucide-react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -55,6 +55,8 @@ interface Props {
   fillHeight?: boolean;
   /** S1-UX phase A: a visible expand / collapse button (half <-> full) in the title row on phones, beside the drag handle. */
   expandable?: boolean;
+  /** S1-UX phase A2: a back button in the title row, left of the title (the AI panel's way back to its home on phones). */
+  back?: { label: string; onClick: () => void };
 }
 
 /** A move shorter than this on the handle is a tap, not a drag. */
@@ -114,7 +116,7 @@ function useKeyboardInset(enabled: boolean, rootOf: () => HTMLElement | null) {
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, expandable = false }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, expandable = false, back }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const storeSnap = useEditorStore((s) => s.sheetSnap);
@@ -505,7 +507,18 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
                 </div>
               </div>
             )}
-            <div className="flex items-center gap-2 px-5 pb-2 pt-3 md:pt-5">
+            <div className={cn('flex items-center gap-2 md:pt-5', expandable ? 'pb-0.5 pt-2' : 'pb-2 pt-3', back ? 'pl-2 pr-5' : 'px-5')}>
+              {back && (
+                <button
+                  type="button"
+                  onClick={back.onClick}
+                  aria-label={back.label}
+                  data-testid="sheet-back"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-950 hover:bg-ink-100"
+                >
+                  <ArrowLeft className="size-5" aria-hidden />
+                </button>
+              )}
               <h2
                 ref={heading}
                 tabIndex={focusTitle ? -1 : undefined}

@@ -455,14 +455,17 @@ describe('review', () => {
     expect(q('[data-testid="ai-review"]')).toBeTruthy();
     expect(q('[data-testid="ai-budget-bar"]')).toBeNull();
     expect(q('[data-testid="ai-over-budget"]')).toBeNull();
-    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.proposedOnly');
+    expect(q('[data-testid="ai-budget"]')).toBeNull();
+    expect(q('[data-testid="ai-summary-purchases"]')).toBeTruthy();
+    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.credit');
   });
 
   it('with a band the budget bar shows', async () => {
     render();
     await toReview();
     expect(q('[data-testid="ai-budget-bar"]')).toBeTruthy();
-    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.proposed ');
+    expect(q('[data-testid="ai-budget"]')!.textContent).toContain('editor.ai.concept.budget');
+    expect(q('[data-testid="ai-footer"]')!.textContent).not.toContain('editor.ai.totals');
   });
 
   it('lists an unplaced slot with its old reason and the new cause, and without a cause when the proposal has none', async () => {

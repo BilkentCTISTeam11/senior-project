@@ -87,6 +87,19 @@ describe('phone', () => {
     expect(panel().dataset.snap).toBe('half');
   });
 
+  it('S1-UX phase A2: a back action renders in the title row, before the title, and calls back', () => {
+    act(() => useEditorStore.getState().openSheet('floor'));
+    const onBack = vi.fn();
+    render(<Sheet title="Zemin" onClose={() => {}} back={{ label: 'Geri', onClick: onBack }}><p>x</p></Sheet>);
+    const back = editor.querySelector<HTMLButtonElement>('[data-testid="sheet-back"]')!;
+    const heading = editor.querySelector('h2')!;
+    expect(back.getAttribute('aria-label')).toBe('Geri');
+    expect(back.parentElement).toBe(heading.parentElement);
+    expect(back.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => back.click());
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
   it('is a non-modal sheet without a backdrop; the handle slider steps through the snaps', () => {
     act(() => useEditorStore.getState().openSheet('floor'));
     render(

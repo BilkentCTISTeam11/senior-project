@@ -5357,6 +5357,7 @@
         "summaryTitle": "Öneri özeti",
         "summaryItems_one": "{{count}} yeni ürün",
         "summaryItems_other": "{{count}} yeni ürün",
+        "budget": "Bütçe: {{budget}}",
         "summaryPurchases": "Yeni alınacaklar",
         "detailShow": "Ürünleri ve notları incele",
         "detailHide": "Ayrıntıyı gizle",
