@@ -1,11 +1,16 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   DESIGN_STANDARDS, clearanceToWalls, diningTuckLimitM, footprintInsidePolygon, layoutUnreachableOpenings, pointInPolygon, polygonDistance,
   polygonsOverlapArea, validateScene, wallsOf,
 } from '@keyif/scene-engine';
 import type { Vec2 } from '@keyif/scene-schema';
-import { OPENING_ALIGNMENT_M } from '../../../../packages/scene-engine/src/layout/scoring';
+// Mirrors packages/scene-engine/src/layout/scoring.ts OPENING_ALIGNMENT_M (not part of the package's public API; importing the
+// source path breaks the api tsconfig rootDir). The guard test below fails if the engine value changes.
+const OPENING_ALIGNMENT_M = 0.01;
+const ENGINE_OPENING_ALIGNMENT_M = Number(/export const OPENING_ALIGNMENT_M = ([0-9.]+);/.exec(
+  readFileSync(resolve(__dirname, '../../../../packages/scene-engine/src/layout/scoring.ts'), 'utf8'))?.[1]);
 import { ProposalPipeline } from '../../src/ai/propose/pipeline';
 import { openingAliases } from '../../src/ai/propose/room-summary';
 import { P, doorSwingFree, item, rectRoom, relationsFrom, runPlan, viewOf, type Piece, type RunResult, type View } from './checklist-geometry';
@@ -438,6 +443,10 @@ afterAll(() => {
   vi.unstubAllEnvs();
   console.log('\nS0 R04 / R06\n' + rows.map((r) => `${r.status.padEnd(11)} ${r.key.padEnd(40)} ${r.detail}`).join('\n'));
   if (process.env.S0_BASELINE_OUT) writeFileSync(process.env.S0_BASELINE_OUT, JSON.stringify({ rows, report }, null, 2));
+});
+
+it('mirrors the engine window-alignment tolerance (OPENING_ALIGNMENT_M)', () => {
+  expect(ENGINE_OPENING_ALIGNMENT_M).toBe(OPENING_ALIGNMENT_M);
 });
 
 function suite(c: Case, checks: CheckId[]) {
