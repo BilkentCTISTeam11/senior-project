@@ -375,6 +375,18 @@ body {
  * (`html[data-editor-lock]`) still win.
  */
 @layer base {
+  /* Tailwind 4 preflight leaves buttons with the default arrow cursor; restore the hand on every enabled clickable control
+     (the official v4 upgrade snippet). Disabled controls keep their own not-allowed cursor. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary,
+  label[for],
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer base {
   * {
     touch-action: manipulation;
   }
