@@ -55,7 +55,7 @@ it('shows the existing allowance on the design action only once it is known', ()
 });
 it('uses the shared rearrange intent and disables it with a hint for empty rooms', () => {
   render(); click(find('editor.aiPanel.rearrange'));
-  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'user' });
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'user', arrangeVariant: 'different' });
   act(() => { useAiPanelStore.getState().show('home'); useEditorStore.setState({ scene: { items: [] } as never }); });
   expect(find('editor.aiPanel.rearrange').disabled).toBe(true); expect(document.body.textContent).toContain('editor.aiPanel.emptyRoom');
 });

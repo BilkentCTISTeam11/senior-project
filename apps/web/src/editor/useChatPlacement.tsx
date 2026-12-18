@@ -393,7 +393,13 @@ export function useChatPlacement(designId: string | undefined, editable: boolean
       // S1.2: where the user is looking right now (undefined without a usable view: the server then reports a view-relative command as unsupported).
       viewHeadingRad: currentViewHeadingRad(),
       brief: intent.kind === 'rearrange' ? intent.note?.trim() || t('assistant.design.rearrangeBrief') : intent.note?.trim() ? `${t('assistant.design.brief')} ${intent.note.trim()}` : t('assistant.design.brief'), min: null, max: null });
-    if (currentAi.submit()) watchProposal(intent, editor);
+    // A whole-room rearrange from the panel's quick action (no chat card, no named items, no plan) has no single target to
+    // check and auto-apply: it opens the review like "Odayı tasarla", where the user sees the proposal and decides.
+    const reviewInstead = intent.kind === 'rearrange' && !intent.cardId && !targets?.length && !plan;
+    if (currentAi.submit()) {
+      if (reviewInstead) { outcomeOf(intent, null); useAiPanelStore.getState().show('proposal'); useEditorStore.getState().openSheet('ai'); }
+      else watchProposal(intent, editor);
+    }
     else if (unresolved()) { currentAi.setForm(previous); block(intent); }
     else { notice('assistant.design.cannotStart'); failedWith(intent, 'assistant.design.cannotStart'); }
   }

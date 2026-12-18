@@ -121,7 +121,7 @@ export function AiPanel({ onClose }: { onClose: () => void }) {
   const show = (next: 'home' | 'chat' | 'proposal') => useAiPanelStore.getState().show(next);
   const rearrange = () => {
     if (!designId || !userId || !itemCount) return;
-    useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId });
+    useAiPanelStore.getState().requestPlacement({ kind: 'rearrange', designId, userId, arrangeVariant: 'different' });
   };
   const actions = <>
     <button type="button" className={`min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-ink-100 ${focus}`} onClick={() => show('proposal')}>{t('editor.aiPanel.design')}</button>
