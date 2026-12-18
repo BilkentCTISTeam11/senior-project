@@ -73,6 +73,11 @@ interface AiPanelState {
   clearDecision: (id: number) => void;
   intent: { id: number; value: ChatPlacementIntent } | null;
   show: (view: AiPanelView) => void;
+  /** S1-UX (R35-G4): id of the "nothing changed" system note shown at the end of the chat thread after a proposal was discarded; null = none. */
+  discardNote: number | null;
+  /** The proposal was discarded: a panel that was showing the proposal returns to the same chat thread, which then carries the note. */
+  afterDiscard: () => void;
+  clearDiscardNote: () => void;
   requestPlacement: (value: ChatPlacementIntent) => void;
   clearPlacement: (id: number) => void;
 }
@@ -97,6 +102,13 @@ export const useAiPanelStore = create<AiPanelState>((set, get) => ({
   setBlockedPlacement: (blockedPlacement) => set({ blockedPlacement }),
   setInlinePlacement: (inlinePlacement) => set({ inlinePlacement }),
   show: (view) => set({ view }),
+  discardNote: null,
+  afterDiscard: () => set((state) => {
+    // The home view has no thread to annotate; only the chat view (or the proposal view that returns to it) gets the note.
+    const view = state.view === 'proposal' ? 'chat' : state.view;
+    return view === 'chat' ? { view, discardNote: ++nextIntent } : { view };
+  }),
+  clearDiscardNote: () => set({ discardNote: null }),
   // A confirmed card never switches the panel: place and rearrange are applied from the card (see `useChatPlacement`); only a proposal that needs a decision shows the proposal view.
   requestPlacement: (value) => set({ intent: { id: ++nextIntent, value } }),
   clearPlacement: (id) => set((state) => state.intent?.id === id ? { intent: null } : {}),

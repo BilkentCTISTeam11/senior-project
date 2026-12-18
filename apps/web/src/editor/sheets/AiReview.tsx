@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, TriangleAlert } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatPrice } from '../../catalog/catalog.api';
@@ -16,6 +16,7 @@ import { useEditorStore } from '../editor.store';
 import { issueText } from '../issues';
 import { materialByKey } from '../materials';
 import { useAiStore } from '../ai/ai.store';
+import { useAiPanelStore } from '../ai-panel/ai-panel.store';
 import {
   type FinishCost,
   finishCosts,
@@ -498,13 +499,22 @@ export function AiReview() {
   return <ReviewBody />;
 }
 
+/** R35-G4: discarding the proposal drops it and returns to the chat thread it came from (with a "nothing changed" note), never to the form. */
+function useDiscardToThread() {
+  const discard = useAiStore((s) => s.discard);
+  return () => {
+    discard();
+    useAiPanelStore.getState().afterDiscard();
+  };
+}
+
 /**
  * The way out while the product batch loads or failed (the editor is locked in the review): "Vazgeç" drops the proposal,
  * "Sonra getir" unlocks and keeps the stored request, so a failing batch can never hold the editor.
  */
 function ReviewExit({ onRetry }: { onRetry?: () => void }) {
   const { t } = useTranslation();
-  const discard = useAiStore((s) => s.discard);
+  const discard = useDiscardToThread();
   const backToForm = useAiStore((s) => s.backToForm);
   return (
     <div className="flex flex-wrap gap-2" data-testid="ai-review-exit">
@@ -534,7 +544,7 @@ function ReviewBody() {
   const previewScene = useAiStore((s) => s.previewScene);
   const previewValidation = useAiStore((s) => s.previewValidation);
   const applySelected = useAiStore((s) => s.applySelected);
-  const discard = useAiStore((s) => s.discard);
+  const discard = useDiscardToThread();
   const again = useAiStore((s) => s.again);
   const selection = useAiStore((s) => s.selection);
   const products = useEditorStore((s) => s.products);
@@ -543,6 +553,9 @@ function ReviewBody() {
   const figures = useReviewFigures();
   const [confirm, setConfirm] = useState<'discard' | 'again' | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
+  // R35-G2: the layout-quality warning sits in the footer next to Apply, in full; the first Apply tap only acknowledges it, the second applies.
+  const [warningSeen, setWarningSeen] = useState(false);
+  const warningId = useId();
 
   const { added, bandMax, blocks, warnings, overQuota, next, finishes, suggestionDelta, suggestionsOn, unsafeSuggestion } = figures;
   const overBudget = bandMax !== null && added > bandMax;
@@ -569,6 +582,10 @@ function ReviewBody() {
     .filter((name): name is string => Boolean(name));
 
   const apply = () => {
+    if (qualityFloor && !warningSeen) {
+      setWarningSeen(true);
+      return;
+    }
     const result = applySelected();
     if (!result.ok) {
       setApplyError(result.reason);
@@ -671,7 +688,6 @@ function ReviewBody() {
       {repairSkipped && <p className="text-xs text-ink-500">{t('editor.ai.repairSkipped')}</p>}
       {overCapacity && <p className="text-xs text-ink-500" role="note" data-testid="ai-over-capacity">{t('editor.ai.warnings.ROOM_OVER_CAPACITY')}</p>}
       {tvRetargeted && <p className="text-xs text-ink-500" role="note" data-testid="ai-tv-retargeted">{t('editor.ai.warnings.TV_RETARGETED')}</p>}
-      {qualityFloor && <p className="text-xs text-ink-500" role="note" data-testid="ai-quality-floor">{t('editor.ai.warnings.LAYOUT_QUALITY_FLOOR')}</p>}
 
       {blocks.slice(0, 2).map((issue, index) => (
         <Alert key={`b${index}`} tone="danger">
@@ -694,7 +710,16 @@ function ReviewBody() {
       {applyError && <Alert tone="danger">{t(applyError)}</Alert>}
       {hasUnpriced && <p className="text-xs text-ink-500">{t('editor.ai.noPriceNote')}</p>}
 
-      <footer className="sticky -bottom-5 -mx-5 space-y-2 border-t border-ink-200 bg-ink-50 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3" data-testid="ai-footer" data-sheet-footer>
+      <footer className="sticky -bottom-[var(--review-pad,1.25rem)] -mx-[var(--review-pad,1.25rem)] space-y-1.5 border-t border-ink-200 bg-ink-50 px-[var(--review-pad,1.25rem)] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 [@media(max-height:520px)]:space-y-1 [@media(max-height:520px)]:pb-2 [@media(max-height:520px)]:pt-1" data-testid="ai-footer" data-sheet-footer>
+        {qualityFloor && (
+          <div className="flex items-start gap-2 rounded-lg border border-warning-600/40 bg-warning-600/10 px-3 py-1.5 text-xs text-ink-950">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-600" aria-hidden />
+            <div className="min-w-0 space-y-1">
+              <p id={warningId} role="note" aria-live="polite" data-testid="ai-quality-floor">{t('editor.ai.warnings.LAYOUT_QUALITY_FLOOR')}</p>
+              {warningSeen && <p role="status" className="font-semibold" data-testid="ai-warning-ack">{t('editor.ai.decision.ackHint')}</p>}
+            </div>
+          </div>
+        )}
         <div className="space-y-1">
           <p className="text-sm text-ink-950" data-testid="ai-total">
             {bandMax === null
@@ -712,7 +737,7 @@ function ReviewBody() {
             </p>
           )}
           <p className="text-xs text-ink-500">
-            {t('editor.ai.totals.design', { total: formatPrice(next.total, next.currency) })} · {t('editor.ai.totals.footnote')}
+            {t('editor.ai.totals.design', { total: formatPrice(next.total, next.currency) })} · {t('editor.ai.totals.footnote')} · {t('editor.ai.totals.credit', { n: proposal.allowance.remaining })}
           </p>
           {overBudget && bandMax !== null && (
             <p className="text-xs font-medium text-warning-600" data-testid="ai-over-budget">
@@ -747,8 +772,8 @@ function ReviewBody() {
           </Alert>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" className="min-h-11 flex-1" disabled={!canApply} onClick={apply} data-testid="ai-apply">
-            {t('editor.ai.apply')}
+          <Button type="button" className="min-h-11 flex-1" disabled={!canApply} onClick={apply} aria-describedby={qualityFloor ? warningId : undefined} data-testid="ai-apply">
+            {qualityFloor && warningSeen ? t('editor.ai.decision.applyAnyway') : t('editor.ai.apply')}
           </Button>
           <Button
             type="button"

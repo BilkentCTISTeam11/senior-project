@@ -67,7 +67,7 @@ let host: HTMLDivElement;
 let root: Root;
 let client: QueryClient;
 
-function mountReviewPanel() {
+function mountReviewPanel(view: 'proposal' | 'chat' = 'proposal') {
   const proposal = proposalOf();
   proposal.band = null;
   proposal.warnings = [{ code: 'LAYOUT_QUALITY_FLOOR', itemIds: [] }];
@@ -92,7 +92,7 @@ function mountReviewPanel() {
     suggestionUnsafe: false,
   });
   useAiPanelStore.setState({
-    view: 'proposal',
+    view,
     intent: null,
     blockedPlacement: null,
     inlinePlacement: false,
@@ -217,10 +217,14 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
     expect(total?.textContent).toContain('editor.ai.totals.proposedOnly');
   });
 
-  it('R35 preconditions: ProposalStrip discard and AiReview discard/confirm controls exist in review view', () => {
+  it('R35 preconditions: ProposalStrip discard (chat view) and AiReview discard/confirm controls exist; the proposal view shows one decision place', () => {
+    mountReviewPanel('chat');
+    expect(findProposalStripDiscardButton()).not.toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
     mountReviewPanel();
-    const stripCancel = findProposalStripDiscardButton();
-    expect(stripCancel).not.toBeNull();
+    // S1-UX: with the review open the footer is the only place to decide; the strip's duplicate buttons are gone.
+    expect(document.querySelector('[data-testid="ai-panel-proposal-strip"]')).toBeNull();
 
     const discard = document.querySelector<HTMLButtonElement>('[data-testid="ai-discard"]');
     expect(discard).not.toBeNull();
@@ -228,6 +232,32 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
 
     const confirm = findFooterDiscardConfirmButton();
     expect(confirm).not.toBeNull();
+  });
+
+  it('R35-G2: the warning sits in the footer with the total; the first Apply tap acknowledges it and applies nothing', () => {
+    mountReviewPanel();
+    const footer = document.querySelector<HTMLElement>('[data-testid="ai-footer"]')!;
+    expect(footer.contains(document.querySelector('[data-testid="ai-quality-floor"]'))).toBe(true);
+    expect(footer.contains(document.querySelector('[data-testid="ai-total"]'))).toBe(true);
+    expect(document.querySelector('[data-testid="ai-warning-ack"]')).toBeNull();
+    const apply = document.querySelector<HTMLButtonElement>('[data-testid="ai-apply"]')!;
+    expect(apply.textContent).toBe('editor.ai.apply');
+    act(() => apply.click());
+    expect(useAiStore.getState().phase).toBe('review');
+    expect(document.querySelector('[data-testid="ai-warning-ack"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="ai-apply"]')!.textContent).toBe('editor.ai.decision.applyAnyway');
+  });
+
+  it('R35-G5: the unsent draft is remembered per user and design and never persisted', async () => {
+    const { clearDraftsForTests, readDraft, writeDraft } = await import('../../assistant/draftMemory');
+    clearDraftsForTests();
+    writeDraft('u1', 'd1', 'hello');
+    expect(readDraft('u1', 'd1')).toBe('hello');
+    expect(readDraft('u2', 'd1')).toBe('');
+    expect(readDraft('u1', 'd2')).toBe('');
+    writeDraft('u1', 'd1', '');
+    expect(readDraft('u1', 'd1')).toBe('');
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('hello');
   });
 
   it('R35 preconditions: chat Back button exists and can receive focus before clicking', () => {
@@ -240,17 +270,18 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
 
   // Case R35: ProposalStrip Cancel calls `panel.show('home')`, leaving the chat thread (`view === 'home'`).
   // Guard: returning early if the control is missing causes `it.fails` to fail loudly instead of passing on a TypeError.
-  it.fails('R35 gap: ProposalStrip Cancel keeps the user in the chat thread', () => {
-    mountReviewPanel();
+  it('R35-G4: ProposalStrip Cancel keeps the user in the chat thread', () => {
+    mountReviewPanel('chat');
     const stripCancel = findProposalStripDiscardButton();
     if (!stripCancel) return;
     act(() => stripCancel.click());
     expect(useAiPanelStore.getState().view).toBe('chat');
+    expect(useAiPanelStore.getState().discardNote).not.toBeNull();
   });
 
   // Case R35: AiReview footer Cancel (`ai-discard` -> confirm) calls `ai.discard()`, resetting phase to
   // `'idle'` while leaving `view === 'proposal'` (renders AiForm instead of returning to `'chat'`).
-  it.fails('R35 gap: AiReview footer Cancel returns to the chat thread instead of AiForm', () => {
+  it('R35-G4: AiReview footer Cancel returns to the chat thread instead of AiForm', () => {
     mountReviewPanel();
     const discard = document.querySelector<HTMLButtonElement>('[data-testid="ai-discard"]');
     if (!discard) return;
@@ -259,12 +290,14 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
     if (!confirm) return;
     act(() => confirm.click());
     expect(useAiPanelStore.getState().view).toBe('chat');
+    expect(useAiPanelStore.getState().discardNote).not.toBeNull();
+    expect(useAiStore.getState().phase).toBe('idle');
   });
 
   // Case R35: Clicking the hero Back button (`editor.aiPanel.back`) switches `view` from `'chat'` to `'home'`,
   // unmounting the Back button and dropping `document.activeElement` to `document.body`.
-  it.fails(
-    'R35 gap: clicking Back from chat keeps focus inside the panel instead of document.body',
+  it(
+    'R35-G5: clicking Back from chat keeps focus inside the panel instead of document.body',
     () => {
       mountChatPanel();
       const back = document.querySelector<HTMLButtonElement>('[aria-label="editor.aiPanel.back"]');
@@ -273,6 +306,7 @@ describe('Case R35 behavioral baseline (jsdom)', () => {
       if (document.activeElement !== back) return;
       act(() => back.click());
       expect(document.activeElement).not.toBe(document.body);
+      expect(document.querySelector('[data-testid="ai-panel"]')?.contains(document.activeElement)).toBe(true);
     },
   );
 });

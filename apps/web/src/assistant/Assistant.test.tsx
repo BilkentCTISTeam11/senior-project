@@ -16,6 +16,7 @@ import { ChatText } from './ChatText';
 import type { Recognition } from './useDictation';
 import type { ProductCard } from './chat.api';
 import { useEditorStore } from '../editor/editor.store';
+import { clearDraftsForTests } from './draftMemory';
 import { resetInteractionLog } from '../editor/ai-panel/interactionLog';
 import { useAlternativesStore } from '../editor/alternatives/alternatives.store';
 
@@ -133,6 +134,7 @@ async function emit(event: string, data: unknown, close = false) {
   });
 }
 beforeEach(() => {
+  clearDraftsForTests();
   planCatalogue = undefined;
   sessionStorage.clear();
   container = document.createElement('div');

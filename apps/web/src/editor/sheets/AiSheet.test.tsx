@@ -1107,7 +1107,7 @@ describe('phone sheet height follows the phase (AI-12 F1, shared Sheet snaps)', 
     await toReview();
     const footer = q('[data-testid="ai-footer"]')!;
     expect(footer.hasAttribute('data-sheet-footer')).toBe(true);
-    expect(footer.className).toContain('pb-[max(1.25rem,env(safe-area-inset-bottom))]');
+    expect(footer.className).toContain('pb-[max(0.75rem,env(safe-area-inset-bottom))]');
   });
 });
 

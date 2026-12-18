@@ -33,12 +33,12 @@ export function AiPanelHero({ compact, titleVisible, headingId, heading: Heading
   home?: { title: string; subtitle: string };
 }) {
   return <header className="ai-panel-hero relative shrink-0 overflow-hidden">
-    <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2' : 'pt-3'}`}>
+    <div className={`relative z-10 flex items-center gap-2 px-3 ${compact ? 'min-h-[4.5rem] py-2 [@media(max-height:520px)]:min-h-14 [@media(max-height:520px)]:py-1' : 'pt-3'}`}>
       {back && <AiPanelIconButton aria-label={back.label} onClick={back.onClick}><ArrowLeft className="size-5" aria-hidden /></AiPanelIconButton>}
       {titleVisible && <span className="ml-1 flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-ink-50 shadow-sm ring-1 ring-white/40"><Sparkles className="size-5" aria-hidden /></span>}
       <Heading id={headingId} className={titleVisible ? 'min-w-0 flex-1 truncate pl-1 text-sm font-semibold' : 'sr-only'}>{title}</Heading>
       {!titleVisible && <span className="flex-1" aria-hidden />}
-      {compact && <RoomIllustration className="w-[5.5rem] opacity-90" />}
+      {compact && <RoomIllustration className="w-[5.5rem] opacity-90 [@media(max-height:520px)]:hidden" />}
       {endActions}
       {close && <AiPanelIconButton buttonRef={close.ref} aria-label={close.label} onClick={close.onClick}><X className="size-5" aria-hidden /></AiPanelIconButton>}
     </div>

@@ -5228,12 +5228,17 @@
         "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi.",
         "LAYOUT_QUALITY_FLOOR": "Bazı mobilyalar olağan konfor ölçülerine (izleme mesafesi, boşluklar) göre yerleştirilemedi; elle düzeltmek isteyebilirsin."
       },
+      "decision": {
+        "ackHint": "Uyarıyı okudun. Uygulamak için tekrar dokun.",
+        "applyAnyway": "Uyarıyı gördüm, uygula"
+      },
       "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
       "totals": {
-        "proposed": "Önerilen: {{added}} · Bütçe: {{budget}}",
-        "proposedOnly": "Önerilen: {{added}}",
-        "design": "Toplam tasarım: {{total}}",
+        "proposed": "Yeni alınacaklar: {{added}} · Bütçe: {{budget}}",
+        "proposedOnly": "Yeni alınacaklar: {{added}}",
+        "design": "Oda toplamı: {{total}}",
         "footnote": "Güncel katalog fiyatlarıyla",
+        "credit": "Kalan AI kredisi: {{n}}",
         "over": "Bütçeyi {{amount}} aşıyor"
       },
       "apply": "Uygula",
@@ -10640,6 +10645,9 @@
     "mapLabel": "{{vendor}} mağazalarının haritası",
     "openMap": "Mağazalar sayfasında aç",
     "jumpToLatest": "En yeniye git",
+    "jumpToNewCard": "Yeni öneri kartı · En yeniye git",
+    "newCardAnnounce": "Yeni bir öneri kartı geldi.",
+    "discardNote": "Öneri atıldı. Odada hiçbir şey değişmedi.",
     "fullPage": "Tam sayfada aç",
     "design": {
       "placement": "Tasarıma yerleştir",
