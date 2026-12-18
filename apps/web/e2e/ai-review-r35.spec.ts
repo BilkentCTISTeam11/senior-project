@@ -203,6 +203,8 @@ async function mockApi(page: Page) {
           },
         ],
         defaultMode: 'auto',
+        // main validates the catalogue (isPlanCatalogue): the add-on block is required
+        addon: { blockCredits: 50, blockPriceTry: 199, blockPriceUsdCents: 499, webUsageCapUsdCents: 2000 },
         jobModes: {
           chat_message: ['auto', 'fast', 'balanced', 'strong'],
           room_design: ['auto'],

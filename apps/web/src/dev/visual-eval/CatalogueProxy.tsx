@@ -1,6 +1,5 @@
 import { useGLTF } from '@react-three/drei';
 import { Component, Suspense, useEffect, useMemo, type ReactNode } from 'react';
-import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Box3, Vector3, type Mesh } from 'three';
 import { catalogueUrlForBrowser } from '../../lib/localCatalogueAssets';
 
@@ -26,7 +25,7 @@ class ProxyBoundary extends Component<{ fallback: ReactNode; children: ReactNode
 function Model({ id, url, size: [width, height, depth] }: Pick<ProxyProps, 'id' | 'url' | 'size'>) {
   const { scene } = useGLTF(catalogueUrlForBrowser(url));
   const model = useMemo(() => {
-    const object = clone(scene);
+    const object = scene.clone(true);
     const bounds = new Box3().setFromObject(object);
     const dims = bounds.getSize(new Vector3());
     if (bounds.isEmpty() || [dims.x, dims.y, dims.z].some((d) => !Number.isFinite(d) || d <= 0)) {
