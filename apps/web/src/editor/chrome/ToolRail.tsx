@@ -10,7 +10,6 @@ import {
   Plus,
   Ruler,
   SlidersHorizontal,
-  Sparkles,
 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +22,7 @@ import { DropdownMenu, MenuItem, MenuSeparator } from './DropdownMenu';
 import { Fab } from './Fab';
 import { useAiPanelStore } from '../ai-panel/ai-panel.store';
 import { ZoomButtons } from './ZoomButtons';
+import { MascotAvatar } from '../../assistant/Mascot';
 
 type Tool = Exclude<Sheet, null | 'variant' | 'cost' | 'room' | 'catalog' | 'ai' | 'customDesign'>;
 
@@ -192,7 +192,7 @@ export function ToolRail() {
           else { openSheet('ai'); useAiPanelStore.getState().show('home'); }
         }}
       >
-        <Sparkles className="size-5" aria-hidden />
+        <MascotAvatar size={32} />
         {aiPhase !== 'idle' && (
           <span
             aria-hidden

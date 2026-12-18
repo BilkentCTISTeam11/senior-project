@@ -55,6 +55,8 @@ interface Props {
   fillHeight?: boolean;
   /** S1-UX phase A: a visible expand / collapse button (half <-> full) in the title row on phones, beside the drag handle. */
   expandable?: boolean;
+  /** Decorative mark (e.g. the Renoda AI avatar) shown before the title; the title text stays the accessible name. */
+  titleIcon?: ReactNode;
   /** S1-UX phase A2: a back button in the title row, left of the title (the AI panel's way back to its home on phones). */
   back?: { label: string; onClick: () => void };
 }
@@ -116,7 +118,7 @@ function useKeyboardInset(enabled: boolean, rootOf: () => HTMLElement | null) {
  * non-modal bottom sheet with three heights (small / half / full, `sheetSnap` in the store): the handle
  * and title row drag it, the handle is also a keyboard slider, and the canvas around it stays live.
  */
-export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, expandable = false, back }: Props) {
+export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true, testId, stacked = false, id, focusTitle = false, halfRatio, surfaceClassName, fillHeight = false, expandable = false, back, titleIcon }: Props) {
   const { t } = useTranslation();
   const phone = !useMediaQuery('(min-width: 768px)');
   const storeSnap = useEditorStore((s) => s.sheetSnap);
@@ -519,10 +521,11 @@ export function Sheet({ title, onClose, children, tabs, scrollRef, modal = true,
                   <ArrowLeft className="size-5" aria-hidden />
                 </button>
               )}
+              {titleIcon}
               <h2
                 ref={heading}
                 tabIndex={focusTitle ? -1 : undefined}
-                className="flex-1 text-[17px] font-semibold outline-none"
+                className={`flex-1 text-[17px] font-semibold outline-none ${titleIcon ? 'pl-2' : ''}`}
               >
                 {title}
               </h2>
