@@ -60,3 +60,6 @@ apps/api/src/product-capture/.tmp-submit-*/
 
 # Local scratch output at the repo root: placement-bench runs (apps/api/test/placement-bench -> out/placement-bench/<run>), logs, sketches
 /out/
+
+# Gradle build cache of the Expo native module (machine-specific, never commit)
+apps/mobile/modules/*/android/.gradle/
