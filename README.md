@@ -1,4 +1,4 @@
-# Keyif
+# RENODA
 
 Multi-Vendor 3D Room Design and Furniture Commerce Platform — CTIS 411 / 456, Team 11.
 
