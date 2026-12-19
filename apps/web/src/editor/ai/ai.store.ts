@@ -160,6 +160,8 @@ export interface AiState {
   discard: () => void;
   retryProducts: () => void;
   setSelection: (next: AiSelection) => void;
+  /** The review's validation again: the check learnt something (a table model arrived). */
+  revalidatePreview: () => void;
   applySelected: () => { ok: true } | { ok: false; reason: string };
   loadAlternatives: (rowId: string, more?: boolean) => Promise<void>;
   chooseAlternative: (rowId: string, productId: string | null) => void;
@@ -664,6 +666,8 @@ export const useAiStore = create<AiState>()((set, get) => {
       set({ productsStatus: 'loading' });
       void loadProducts();
     },
+
+    revalidatePreview: () => recomputePreview(),
 
     setSelection: (selection) => {
       set({ selection });

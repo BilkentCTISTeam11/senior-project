@@ -1,6 +1,7 @@
 import { selectEffectiveCapturedObjects } from '../capturedSelectors';
 import { editorPointerEvents } from './handlePriority';
 import { capturedPermissions } from '../capturedEdits';
+import { PlacementWallTargets } from './PlacementWallTargets';
 import { SurfacePicker } from './SurfacePicker';
 import { Canvas, useThree } from '@react-three/fiber';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -142,7 +143,8 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
   const lightingMode = useBakeStore((s) => lightingModeFor(s, mode));
   const daylight = usePreviewDaylight(room, scene, products, bakeViewMode, lightingMode === 'live' && !solo);
   const sheet = useEditorStore((s) => s.sheet);
-  const wallPick = useEditorStore((s) => s.wallPick);
+  // CV2-12c-2: picking a wall for a new item locks the canvas like the wall-finish pick.
+  const wallPick = useEditorStore((s) => s.wallPick || s.placementPick !== null);
   const showRoomMeasurements = useEditorStore((s) => s.measurements.room);
   const structureDrafts = useEditorStore((s) => s.structureDrafts);
   const activeOpeningId = useEditorStore((s) => s.activeOpeningId);
@@ -215,6 +217,7 @@ function SceneContents({ stairView }: { stairView: RoomStairView }) {
       <SecondFingerCancel />
       <ClickGestureTracker />
       <SurfacePicker />
+      <PlacementWallTargets />
       <CaptureView />
       <Lights room={room} scene={scene} inventory={inventory} />
       <BakeLightmapLayer />

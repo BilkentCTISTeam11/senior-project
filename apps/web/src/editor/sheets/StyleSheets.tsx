@@ -53,6 +53,7 @@ import { fixtureDimsOf } from '../three/fixtureLights';
 import { useBakeStore } from '../bake/bake.store';
 import { LightingInspection } from './LightingInspection';
 import { BuiltInLedControls, CapturedLightsControls, DefaultSpotsControls, LowLightBanner } from '../defaultSpotsUi';
+import { LightLinesSection } from '../lightLines/LightLinesSection';
 import { SHOW_BUILTIN_FINISHES } from '../builtinFinishes';
 import { hasFittableCandidate, OpeningProductPicker, useOpeningCandidates } from './OpeningProductPicker';
 import { RailCmField } from './RailCmField';
@@ -1538,6 +1539,7 @@ function LightingTab() {
       </section>
       {/* CV3-10-4: "Gizli LED" works without any lamp (wall panels, niches, storage strips). */}
       <BuiltInLedControls className="mt-5" />
+      <LightLinesSection className="mt-5" />
       <p className="mb-2 mt-5 text-sm font-semibold">{t('editor.lamps')}</p>
       {fixtures.length === 0 ? (
         <p className="text-sm text-ink-500">{t('editor.addLamp')}</p>

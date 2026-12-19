@@ -9,10 +9,14 @@ interface Point {
 export function surfacePointerHandlers(
   isPicking: () => boolean,
   preview: (point: Point, options: { hover: boolean }) => void,
+  commit: () => void = () => {},
 ) {
   const down = new Map<number, { x: number; y: number; eligible: boolean }>();
+  // The commit ends the pick before the browser sends this tap's click: that click is still ours.
+  let tapped = false;
   return {
     start(event: Point) {
+      tapped = false;
       if (!isPicking() || event.button !== 0) return;
       down.set(event.pointerId, { x: event.clientX, y: event.clientY, eligible: true });
       if (down.size > 1) for (const point of down.values()) point.eligible = false;
@@ -34,13 +38,16 @@ export function surfacePointerHandlers(
         Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5
       )
         return;
-      preview(event, { hover: false }); // select/explain on pointerup, then explicit banner/Enter confirmation
+      preview(event, { hover: false }); // select/explain on pointerup
+      tapped = true;
+      commit(); // a tap on a valid spot puts the item there; the banner button and Enter stay for the arrow keys
     },
     cancel(event: Point) {
       down.delete(event.pointerId);
     },
     click(event: MouseEvent) {
-      if (!isPicking()) return;
+      if (!isPicking() && !tapped) return;
+      tapped = false;
       event.stopImmediatePropagation();
       event.preventDefault();
     },

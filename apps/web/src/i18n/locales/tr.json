@@ -4404,6 +4404,24 @@
     }
   },
   "editor": {
+    "cost": {
+      "lighting": {
+        "title": "Gizli aydınlatma (tahmini)",
+        "total": "Gizli aydınlatma toplamı",
+        "totalSr": "Gizli aydınlatma toplamı yaklaşık {{low}} ile {{high}} lira arası, KDV dahil, tahmini",
+        "excluded": "Genel toplam gizli aydınlatma tahminini içermez."
+      },
+      "walls": {
+        "lightLine": {
+          "COVE": "Kartonpiyer LED",
+          "SHADOW_GAP": "Gölge boşluğu LED",
+          "SLOT": "Lineer slot ışık",
+          "WASHER": "Duvar yıkayıcı"
+        },
+        "recessBackGlow": "Niş arkadan aydınlatma",
+        "stairLight": "Basamak ışığı"
+      }
+    },
     "replaceAnchorRefused": "Bu ürün mevcut yerleşim türüne uygun değil",
     "customFurniture": {
       "swapRefused": "Ölçüye göre yapılan modüller şimdilik değiştirilemez veya taşınamaz.",
@@ -4413,6 +4431,27 @@
     "no3dModel": "Bu ürünün 3D modeli olmadığı için odaya eklenemez.",
     "placements": "{{count}} ürün yerleştirildi",
     "placementsOf": "{{count}} / {{limit}} ürün",
+    "place": {
+      "title": "Nereye ve nasıl yerleştirmek istersiniz?",
+      "mode": {
+        "FLOOR": "Zemine koy",
+        "WALL": "Duvara monte et",
+        "CEILING": "Tavana as",
+        "SURFACE": "Üstüne koy"
+      },
+      "hint": {
+        "FLOOR": "Odanın zemininde durur.",
+        "WALL": "Sonraki adımda duvarı seçersiniz.",
+        "CEILING": "Tavana yerleşir.",
+        "SURFACE": "Sonraki adımda altındaki mobilyayı seçersiniz."
+      },
+      "addHost": "Önce bir mobilya ekle",
+      "wallPrompt": "Vurgulanan bir duvara tıklayın. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
+      "wallTouchPrompt": "Vurgulanan bir duvara dokunun. Vazgeçmek için Vazgeç’e basın.",
+      "wallIneligible": "Bu duvarda bu ürün için yeterli yer yok.",
+      "previousWall": "Önceki duvar",
+      "nextWall": "Sonraki duvar"
+    },
     "placementLimit": "Plan sınırına ulaştın.",
     "floor": "Zemin",
     "wall": "Duvar",
@@ -4472,8 +4511,8 @@
     "capturedLightsCount_other": "{{count}} taranan ışık",
     "capturedLightsOnOff": "Taranan ışıkları aç/kapat",
     "builtInLed": "Gizli LED",
-    "builtInLedCount_one": "{{count}} şerit · panel, niş ve dolap içi",
-    "builtInLedCount_other": "{{count}} şerit · panel, niş ve dolap içi",
+    "builtInLedCount_one": "{{count}} şerit · panel, niş, tavan, merdiven ve dolap içi",
+    "builtInLedCount_other": "{{count}} şerit · panel, niş, tavan, merdiven ve dolap içi",
     "builtInLedOnOff": "Gizli LED'i aç/kapat",
     "builtInLedNote": "Kapalıyken de fiyatta kalır.",
     "defaultSpotsRemove": "Varsayılan spotları kaldır",
@@ -5286,6 +5325,22 @@
       "RECESS_TOO_DEEP": "Bu niş, duvar önüne çıkmanın izin verdiğinden derin; arkasında 1,8 cm pano kalmalı.",
       "RECESS_OVER_OPENING": "Niş bir kapı ya da pencereye denk geliyor.",
       "RECESS_NEEDS_LINING": "Niş için duvar en az 10 cm öne çıkarılmalı.",
+      "LIGHT_LINE_HOST_MISMATCH": "Aydınlatma hattı bu yere uymuyor (yanlış tür).",
+      "LIGHT_LINE_HOST_MISSING": "Aydınlatma hattının bağlı olduğu duvar, çerçeve veya tavan ayarı artık yok; hat çizilmedi.",
+      "LIGHT_COVE_NEEDS_LIP": "Kartonpiyer LED için tavan çerçevesinde dudak olmalı.",
+      "LIGHT_COVE_DUPLICATE": "Bir tavan çerçevesine yalnızca bir kartonpiyer LED eklenebilir.",
+      "LIGHT_LINE_OVER_OPENING": "Aydınlatma hattı bir kapı ya da pencerenin üstünden geçiyor.",
+      "LIGHT_LINE_UNDER_FRAME": "Tavan çerçevesinin kapladığı duvarda gölge boşluğu olmaz; kartonpiyer LED kullanın.",
+      "LIGHT_LINE_AT_WALL": "Slot ya da duvar yıkayıcı hattı duvarlara en az 10 cm uzak olmalı.",
+      "LIGHT_LINE_LENGTH": "Slot ya da duvar yıkayıcı hattı 30 cm ile 6 m arasında olmalı.",
+      "LIGHT_SLOT_CROSSES_PLANE": "Slot ışık tek bir tavan düzleminde kalmalı; basamakta ikiye bölün.",
+      "LIGHT_SLOT_CROSSES_PLANE_washer": "Duvar yıkayıcı tek bir tavan yüksekliğinde kalmalı; duvardan uzaklığı değiştirin ya da hattı tavan basamağında bitirin.",
+      "LIGHT_SLOT_CROSSES_PLANE_gap": "Gölge boşluğu tek bir tavan yüksekliğinde kalmalı; hattın aralığını tavan basamağında bitirin.",
+      "RECESS_SHELF_LED_NO_SHELVES": "Raf altı LED için nişte en az bir raf olmalı.",
+      "RECESS_BACKGLOW_WITH_FINISH": "Arkadan aydınlatmalı nişin arka yüzüne ayrıca kaplama seçilemez.",
+      "STAIR_LIGHT_STAIR_MISSING": "Basamak ışığının merdiveni artık yok ya da bu odada değil; çizilmedi ve fiyata katılmadı.",
+      "STAIR_LIGHT_NO_WALL": "Duvar spotu için merdivenin seçilen tarafında duvar olmalı.",
+      "STAIR_LIGHT_DUPLICATE": "Bir merdivene yalnızca bir basamak ışığı eklenebilir.",
       "CEILING_OPENING_ITEM": "Bir tavan eşyası tavan açıklığına çok yakın.",
       "CEILING_OPENING_STAIRWELL": "Çatı penceresi aynı tavandaki merdiven boşluğuyla birleştirilemez.",
       "CEILING_OPENING_NOT_TOP_STOREY": "Çatı penceresi için en üst kattaki bir oda gerekir; bu odanın üstünde başka bir oda var.",
@@ -5305,6 +5360,7 @@
       "ITEM_OVERLAP_WALL": "«{{a}}» ile «{{b}}» duvarda üst üste biniyor; birini kaydırın.",
       "ITEM_OVERLAP_WALL_FLOOR": "«{{a}}», «{{b}}» adlı mobilyanın içine ya da arkasına giriyor; daha yüksek monte edin veya mobilyayı kaydırın.",
       "CHAIR_UNDER_TABLE": "Sandalye masanın fazla altına itilmiş.",
+      "CHAIR_TABLE_LEG": "Sandalye masanın ayağına veya tabanına çarpıyor.",
       "CAPTURED_OVERLAP": "Bu eşya mevcut mobilyanla çakışıyor.",
       "CAPTURED_PAIR_OVERLAP": "Taramadaki iki kutu iç içe: {{nameTrA}} ve {{nameTrB}}. Biri yanlış olabilir.",
       "CAPTURED_PAIR_DUPLICATE": "Taramada {{nameTrA}} ve {{nameTrB}} aynı yerde duruyor. Biri fazla olabilir.",
@@ -5428,7 +5484,7 @@
     "surface": {
       "hoverHost": "Vurgulanan bir yüzey seçin",
       "noHost": "Bu ürünü koyabileceğiniz bir yüzey yok — önce masa, sehpa veya dolap ekleyin",
-      "prompt": "Ürünün üstüne konacağı mobilyayı seçin: üstüne veya gövdesine tıklayın. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
+      "prompt": "Ürünün üstüne konacağı mobilyayı seçin: üstüne veya gövdesine tıklayınca oraya konur. Ok tuşlarıyla gezin, Enter ile yerleştirin, Escape ile iptal edin.",
       "mount": "Yüzeye koy",
       "short": "Yüzey",
       "repick": "Yüzeye yeniden yerleştir",
@@ -5447,7 +5503,7 @@
       "previous": "Önceki yüzey",
       "next": "Sonraki yüzey",
       "tapHost": "Bir mobilyanın üstüne veya gövdesine dokunun",
-      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun, ardından Yerleştir’e basın. Vazgeçmek için Vazgeç’e basın.",
+      "touchPrompt": "Üstüne koymak istediğiniz mobilyaya dokunun; dokunduğunuz yere konur. Vazgeçmek için Vazgeç’e basın.",
       "topLevel": "Üst yüzey",
       "shelfLevel": "Bölüm {{bay}} · Raf {{shelf}}",
       "openDoors": "Raflara koymak için önce dolabın kapağını açın",
@@ -7749,6 +7805,59 @@
         "budget": "Bütçemi böl"
       }
     },
+    "lightLines": {
+      "title": "Gizli aydınlatma hatları",
+      "type": {
+        "COVE": "Kartonpiyer LED",
+        "SHADOW_GAP": "Gölge boşluğu LED",
+        "SLOT": "Lineer slot ışık",
+        "WASHER": "Duvar yıkayıcı"
+      },
+      "edge": {
+        "title": "Kenar",
+        "CEILING": "Tavan",
+        "FLOOR": "Zemin"
+      },
+      "add": "Hat ekle",
+      "apply": "Uygula",
+      "remove": "Hattı kaldır",
+      "coveNoLip": "Önce tavan çerçevesine dudak ekleyin",
+      "frame": {
+        "room": "Oda tavan çerçevesi",
+        "preset": "Tavan düzeni çerçevesi",
+        "missing": "Çerçevesi olmayan hat"
+      },
+      "width": "Genişlik",
+      "offset": "Duvara mesafe",
+      "slotHint": "Tavanda başlangıç ve bitiş noktasına dokunun",
+      "capLines": "Bir tasarımda en fazla 24 aydınlatma hattı olabilir.",
+      "capSlots": "Bir tasarımda en fazla 12 slot ışık olabilir.",
+      "slot": {
+        "new": "Slot ışık ekle",
+        "chip": "{{n}} · {{length}} m · {{width}} cm",
+        "pickA": "Başlangıç noktası",
+        "pickB": "Bitiş noktası",
+        "fromWall": "Duvara {{cm}} cm (en az 10)",
+        "length": "Uzunluk {{length}} m",
+        "redraw": "Yeniden çiz"
+      },
+      "washer": {
+        "moved": "Tavan çerçevesine denk gelmemesi için duvardan {{offset}} cm'ye alındı ({{from}}–{{to}} cm).",
+        "new": "Duvar yıkayıcı ekle",
+        "chip": "{{n}} · Duvar {{wall}}"
+      },
+      "gap": {
+        "title": "Gölge boşluğu",
+        "new": "Gölge boşluğu ekle",
+        "chip": "{{n}} · Duvar {{wall}} · {{edge}}",
+        "pick": "Hattın geçeceği duvara dokunun",
+        "cancel": "Vazgeç",
+        "from": "Başlangıç",
+        "to": "Bitiş",
+        "wallGone": "Duvar yok",
+        "wallFull": "Bu duvarda hat için boş yer yok."
+      }
+    },
     "wallTool": {
       "family": {
         "lambri": "Lambri",
@@ -7863,9 +7972,31 @@
         "depth": "Derinlik",
         "shelves": "Raf",
         "led": "Niş içi LED (3000 K)",
+        "ledSides": "Yan şeritler",
+        "ledShelves": "Raf altı LED",
+        "backGlow": "Arkadan aydınlatma",
         "remove": "Nişi kaldır",
         "depthNote": "Bu çıkmada niş en fazla {{max}} cm derin olabilir."
       }
+    },
+    "stairLight": {
+      "title": "Basamak ışığı",
+      "stair": "Merdiven {{n}}",
+      "mode": {
+        "NOSING": "Basamak altı",
+        "WALL_SPOT": "Duvar spotu"
+      },
+      "every": "Her {{n}} basamakta",
+      "everyOne": "Her basamakta",
+      "side": {
+        "label": "Duvar tarafı (çıkışa göre)",
+        "LEFT": "Sol",
+        "RIGHT": "Sağ"
+      },
+      "pieces_one": "{{count}} adet",
+      "pieces_other": "{{count}} adet",
+      "missing": "Merdiveni bulunamayan basamak ışığı",
+      "designNote": "Merdiven ışığı tasarımda ayarlanır"
     }
   },
   "messages": {

@@ -17,7 +17,7 @@ import {
   runWallKey,
   type WallSegment,
 } from '@keyif/scene-engine';
-import type { KitchenRunWallRef } from '@keyif/scene-schema';
+import type { KitchenRunWallRef, Vec2 } from '@keyif/scene-schema';
 import { cn } from '../lib/cn';
 import { dimsOf, useEditorStore } from './editor.store';
 import { selectSteadyScene } from './kitchenPreview';
@@ -75,6 +75,17 @@ function distanceToSegment(x: number, z: number, seg: WallSegment): number {
 
 const metres = (m: number, lng: string) => `${m.toLocaleString(lng.startsWith('tr') ? 'tr-TR' : 'en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
 
+/** CV3-11-6: the picker's "line" mode: taps on the plan give points (1 cm), the walls only show the clearance a point must keep. */
+export interface PlanLine {
+  /** Metres from every wall, drawn as a red band. */
+  clearance: number;
+  segments: { a: Vec2; b: Vec2 }[];
+  start: Vec2 | null;
+  hover: Vec2 | null;
+  onPoint: (p: Vec2) => void;
+  onHover: (p: Vec2 | null) => void;
+}
+
 /**
  * `compact` (CV3-09m 09m1, the storage tool): the legend is one line with an (i) toggle for the full one, and a wall chip reads
  * "Duvar 1 · 4,00 m" (no chain order: one wardrobe has no sequence to read). Off (the kitchen), nothing changes.
@@ -84,12 +95,14 @@ export function KitchenPlanPicker({
   onToggle,
   compact = false,
   roomWallsOnly = false,
+  line,
 }: {
   picks: KitchenRunWallRef[];
   onToggle: (ref: KitchenRunWallRef) => void;
   compact?: boolean;
   /** CV3-10-3 (the wall tool): only the room walls are offered (a wall zone is keyed by a room wall id; partitions take none). */
   roomWallsOnly?: boolean;
+  line?: PlanLine;
 }) {
   const { t, i18n } = useTranslation();
   const room = useEditorStore((s) => s.room);
@@ -139,6 +152,15 @@ export function KitchenPlanPicker({
     const corners = footprintCorners({ cx: item.position.x, cz: item.position.z, width: d.width, depth: d.depth, rotationY: item.rotationY });
     return [{ id: item.id, corners, name: products[item.productId]?.name ?? category, x: item.position.x, z: item.position.z }];
   });
+  // The plan point under the pointer, to 1 cm (the SVG keeps its aspect and centres the view box).
+  const pointAt = (e: { clientX: number; clientY: number }): Vec2 | null => {
+    const r = svg.current?.getBoundingClientRect();
+    if (!r || !r.width || !r.height) return null;
+    const scale = Math.min(r.width / vbW, r.height / vbH);
+    const x = Math.min(...xs) - pad + (e.clientX - r.left - (r.width - vbW * scale) / 2) / scale;
+    const z = Math.min(...zs) - pad + (e.clientY - r.top - (r.height - vbH * scale) / 2) / scale;
+    return [Math.round(x * 100) / 100, Math.round(z * 100) / 100];
+  };
   const walls = room.walls ?? [];
   // Review a11y m7: what sits on or at each wall (doors, windows, boiler, radiator…) changes what fits: the list says it.
   const featuresOf = (c: Choice): string[] => {
@@ -156,11 +178,28 @@ export function KitchenPlanPicker({
         ref={svg}
         data-testid="kitchen-plan-picker"
         viewBox={vb}
-        className="h-48 w-full rounded-xl bg-ink-100 md:h-56"
+        className={cn('w-full rounded-xl bg-ink-100', line ? 'h-64 cursor-crosshair md:h-72' : 'h-48 md:h-56')}
         preserveAspectRatio="xMidYMid meet"
         aria-hidden
+        onClick={
+          line &&
+          ((e) => {
+            const p = pointAt(e);
+            if (p) line.onPoint(p);
+          })
+        }
+        onPointerMove={line && ((e) => e.pointerType === 'mouse' && line.onHover(pointAt(e)))}
       >
         <polygon points={poly.map((p) => p.join(',')).join(' ')} fill="#f7f4ef" stroke="none" />
+        {line && (
+          // Twice the clearance wide along the outline, clipped to the room: the band no end may fall in.
+          <>
+            <clipPath id={legendId}>
+              <polygon points={poly.map((p) => p.join(',')).join(' ')} />
+            </clipPath>
+            <polygon data-testid="plan-line-clearance" points={poly.map((p) => p.join(',')).join(' ')} fill="none" stroke="#dc2626" strokeOpacity={0.25} strokeWidth={line.clearance * 2} clipPath={`url(#${legendId})`} />
+          </>
+        )}
         {noGo.map((n) => (
           <g key={n.id}>
             <polygon points={n.corners.map((c) => c.join(',')).join(' ')} fill="#a8a29e" opacity={0.8} />
@@ -191,11 +230,11 @@ export function KitchenPlanPicker({
               >
                 {c.tag}
               </text>
-              {/* The 44 px tap band. */}
-              <line
+              {/* The 44 px tap band (none while a line is drawn: a tap is a point there). */}
+              {!line && <line
                 x1={sx} y1={sz} x2={ex} y2={ez} stroke="transparent" strokeWidth={44} vectorEffect="non-scaling-stroke"
                 style={{ cursor: 'pointer', pointerEvents: 'stroke' }} onClick={() => onToggle(c.ref)}
-              />
+              />}
               {picked && (
                 <g pointerEvents="none">
                   <circle cx={mx} cy={mz} r={px(11)} fill="#059669" />
@@ -214,9 +253,18 @@ export function KitchenPlanPicker({
             <line key={o.id} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={o.type === 'WINDOW' ? '#2563eb' : '#dc2626'} strokeWidth={6} strokeDasharray={o.type === 'WINDOW' ? '10 4' : undefined} vectorEffect="non-scaling-stroke" pointerEvents="none" />
           );
         })}
+        {line && (
+          <g pointerEvents="none">
+            {line.segments.map((seg, i) => (
+              <line key={i} x1={seg.a[0]} y1={seg.a[1]} x2={seg.b[0]} y2={seg.b[1]} stroke="#d97706" strokeWidth={4} vectorEffect="non-scaling-stroke" />
+            ))}
+            {line.start && line.hover && <line x1={line.start[0]} y1={line.start[1]} x2={line.hover[0]} y2={line.hover[1]} stroke="#059669" strokeWidth={2} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />}
+            {line.start && <circle data-testid="plan-line-start" cx={line.start[0]} cy={line.start[1]} r={px(6)} fill="#059669" />}
+          </g>
+        )}
       </svg>
       {/* Review a11y m7: a legend (colour is never the only cue: windows are dashed). */}
-      {compact && (
+      {!line && compact && (
         <div className="mt-1.5 flex items-center gap-1 text-xs text-ink-700">
           <span>{t('editor.storage.flow.legendShort')}</span>
           <button
@@ -232,7 +280,7 @@ export function KitchenPlanPicker({
           </button>
         </div>
       )}
-      {(!compact || legendOpen) && (
+      {!line && (!compact || legendOpen) && (
         <ul id={legendId} className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-700" data-testid="kitchen-plan-legend">
           <li><span aria-hidden className="mr-1 inline-block h-1 w-4 bg-[#dc2626] align-middle" />{t('editor.kitchen.pick.feature.DOOR')}</li>
           <li><span aria-hidden className="mr-1 inline-block h-1 w-4 border-t-4 border-dashed border-[#2563eb] align-middle" />{t('editor.kitchen.pick.feature.WINDOW')}</li>
@@ -243,8 +291,8 @@ export function KitchenPlanPicker({
       <span id={hasRunId} hidden>
         {t('editor.kitchen.chain.hasRun')}
       </span>
-      <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={t('editor.kitchen.pick.list')}>
-        {choices.map((c) => {
+      <ul className="mt-2 flex flex-wrap gap-1.5 empty:hidden" aria-label={t('editor.kitchen.pick.list')}>
+        {!line && choices.map((c) => {
           const index = order.indexOf(c.key);
           return (
             <li key={c.key}>

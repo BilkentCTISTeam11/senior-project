@@ -107,6 +107,8 @@ jobs:
     # (see perfBudget in the test helpers, the vitest/jest configs and infra/docker/blender-runner_test.py). Unset locally = 1.
     env:
       PERF_BUDGET_SCALE: '5'
+      # The web typecheck needs about 3 GB; Node's default heap on a GitHub-hosted runner is smaller and it ran out of memory.
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - name: Checkout
         uses: actions/checkout@v4

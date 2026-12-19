@@ -1,4 +1,4 @@
-import { beddingFitMode, beddingLayerOf, beddingSpot, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
+import { type LightStair, beddingFitMode, beddingLayerOf, beddingSpot, capturedYawToGlbFront, type CeilingExposure } from '@keyif/scene-engine';
 import { layeredGuestBase, reseatBeddingLayers } from './beddingLayers';
 import { asProduct, BEDDING_NO_SIZE, chosenProductOf, clearFamilyMembers, beddingOnTopSpot, isFamilyCached, pickBeddingMember } from './beddingFit';
 import { surfaceCameraTarget } from './surfaceCamera';
@@ -168,6 +168,7 @@ import {
   type ValidationResult,
   wallMountPoint,
   wallMountRefusal,
+  mountModes,
   wallsOf,
   type WallSegment,
   reprojectWallItems,
@@ -211,6 +212,8 @@ import { planMatchApply, planMatchRevert, type MatchApplyPlan, type MatchPick, t
 import type { MatchDesignDecisions, MatchProposal } from './match/matchTypes';
 import { joineryPlacementInput } from './designWalls/placementObstacles';
 import { buildPlacedItem } from './buildPlacedItem';
+import { tableObstaclesFor } from './tableZones';
+import { issueNoticeKey } from './issueFreshness';
 import { createKitchenSlice, type KitchenSlice } from './kitchen.store';
 import { createStorageSlice, type StorageSlice } from './storage.store';
 import { lowestCeilingForWallMount, lowestCeilingOverFootprint, lowestCeilingOverItem } from './lowestCeilingOverItem';
@@ -327,6 +330,21 @@ export type AiPhase = 'idle' | 'pending' | 'review';
 /** CV2-04g (S2b): values a notice key interpolates (`{{need}}`, `{{have}}`, `{{size}}`). */
 export type NoticeParams = Record<string, string | number>;
 export type PlacementResult<T = undefined> = { ok: true; value: T } | { ok: false; reason: string; params?: NoticeParams };
+
+/** CV2-12c-2: `addItem`'s result, or `pending` when the user is first asked where and how (nothing is in the scene yet). */
+export type PlacementRequestResult = (PlacementResult<string> & { pending?: undefined }) | { ok: true; pending: true };
+
+/** CV2-12c-2: one option of the "where and how" chooser; `reason` (a translation key) says why it has no target now. */
+export interface PlacementOption {
+  mode: AnchorType;
+  reason: string | null;
+}
+
+/** CV2-12c-2: the product waiting for a mode (`placementChoice`) or for a wall (`placementPick`). */
+export interface PlacementIntent {
+  product: EditorProduct;
+  fallbackMembers?: readonly EditorProduct[];
+}
 
 /**
  * MOD-3b: the configurator sheet the store opens (`openModularSheet`). `draft` is a decoded `?compose=` draft (prefilled,
@@ -503,6 +521,10 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   customStorageEnabled: boolean;
   /** CV3-10 `features.wallTreatments` (WALL_TREATMENTS_ENABLED): the hub's wall cards open the wall tool only while it is on (with `designWallsEnabled`); stored treatments always render. */
   wallTreatmentsEnabled: boolean;
+  /** CV3-11 `features.lightLines` (LIGHT_LINES_ENABLED): the built-in lighting extras UI shows only while it is on; stored ones always render. */
+  lightLinesEnabled: boolean;
+  /** CV3-11 §4.7: the stairs the room shows (home frame), written by `useEditorHomeStairs`; the step lights hang on them. Not design data. */
+  lightStairs: readonly LightStair[];
   /** S1-01 `features.savedCameras` (SAVED_CAMERAS_ENABLED): "Bu görünümü kaydet" and rename show only while it is on; stored cameras still restore and delete. */
   savedCamerasEnabled: boolean;
   /** S1-01: a saved camera the 3D rig has yet to fly to (see `CameraRestoreRequest`). */
@@ -711,6 +733,8 @@ export interface EditorState extends KitchenSlice, StorageSlice {
     customStorageEnabled?: boolean;
     /** CV3-10: `features.wallTreatments`. */
     wallTreatmentsEnabled?: boolean;
+    /** CV3-11: `features.lightLines`. */
+    lightLinesEnabled?: boolean;
     /** S1-01: `features.savedCameras`. */
     savedCamerasEnabled?: boolean;
     ceilingExposure?: CeilingExposure | null;
@@ -815,8 +839,29 @@ export interface EditorState extends KitchenSlice, StorageSlice {
   addItem: (
     product: EditorProduct,
     position?: { x: number; z: number },
-    options?: { fallbackMembers?: readonly EditorProduct[] },
+    /** `anchor` and `wallIndex` are the user's choice from the chooser (CV2-12c-2); without them the product's own anchor. */
+    options?: { fallbackMembers?: readonly EditorProduct[]; anchor?: AnchorType; wallIndex?: number },
   ) => PlacementResult<string>;
+  /**
+   * CV2-12c-2: the layer above `addItem` the catalogue and the `?place=` link use. With one possible mode it places as
+   * `addItem` does; with several it opens the chooser and answers `pending`. The caller has already checked the plan limit.
+   */
+  requestPlacement: (product: EditorProduct, options?: { fallbackMembers?: readonly EditorProduct[] }) => PlacementRequestResult;
+  placementChoice: (PlacementIntent & { options: PlacementOption[] }) | null;
+  /**
+   * A wall is being picked; `active` is the eligible wall the arrows or the pointer are on (a room wall index). `locked`
+   * after an arrow selection: from then on the pointer no longer moves `active`.
+   */
+  placementPick: (PlacementIntent & { active: number; reason: string | null; locked: boolean }) | null;
+  choosePlacementMode: (mode: AnchorType) => void;
+  cyclePlacementWall: (delta: number) => void;
+  /** Pointer over a wall: an eligible one becomes active, another shows why it cannot take the item. */
+  hoverPlacementWall: (wallIndex: number) => void;
+  /** The pointer left a wall: its reason goes with it. */
+  leavePlacementWall: () => void;
+  /** Places on `wallIndex` (default: the active wall), at `point` or in its middle. */
+  placeOnPickedWall: (wallIndex?: number, point?: { x: number; z: number }) => void;
+  cancelPlacement: () => void;
   /** Adds every member of a bundle product (task 19) at once, each at `basePosition + its own
    *  fixed offset`, as ordinary independent `PlacedItem`s in a single undo step. Returns the new
    *  items' ids in the bundle's own member order. */
@@ -1034,6 +1079,11 @@ export interface EditorState extends KitchenSlice, StorageSlice {
    * not conflict. History is untouched.
    */
   adoptDesignVersion: (version: number) => void;
+  /**
+   * Revalidates once table models have arrived (`TableZoneLoader`). What it finds was not caused by the user, so the
+   * notices take it as their baseline (no pill, no announcement). Does nothing while dragging.
+   */
+  refreshTableZones: () => void;
   setName: (name: string) => void;
   /**
    * Room geometry changed outside the scene (dimensions panel): re-validate, no undo entry. Only the rectangle resize
@@ -1736,6 +1786,8 @@ export function validateEditorScene(
   const zonesBaseline = options.previousDesignZones ?? useEditorStore.getState().designZonesBaseline;
   return validateScene(room, scene, dims, {
     recessRootGeometry: recessRootGeometryMapOf(products),
+    // The loaded table models' legs and bases, for the tucked-chair check.
+    tableObstacles: tableObstaclesFor(scene, products, dims),
     ...(zonesBaseline ? { previousDesignZones: zonesBaseline } : {}),
     ...(modular.catalog
       ? {
@@ -1970,6 +2022,27 @@ function wallForNewItem(
     walls.find(fits) ??
     null
   );
+}
+
+/** The not-yet-placed guest of a new item that goes on top of a host. */
+function newSurfaceGuest(id: string, product: EditorProduct): PlacedItem {
+  return {
+    id,
+    productId: product.id,
+    assetVersion: product.asset?.version ?? 1,
+    variantId: null,
+    anchor: 'SURFACE',
+    rotationY: 0,
+    position: { x: 0, y: 0, z: 0 },
+    origin: 'MANUAL',
+  };
+}
+
+/** CV2-12c-2: the room walls a new WALL item of `size` can hang on: long enough and with a free stretch for it. */
+export function eligibleMountWalls(room: RoomDocument, size: { width: number; depth: number }): number[] {
+  return wallsOf(room.floorPolygon)
+    .filter((wall) => wall.length >= size.width - 1e-6 && wallHasRoomFor(wall, room.structures, size))
+    .map((wall) => wall.index);
 }
 
 /**
@@ -3503,14 +3576,12 @@ function spotGuest(guest: PlacedItem, spot: Pick<SurfaceCandidate, 'hostId' | 'p
   };
 }
 
-/**
- * Enter the deferred host pick for `guest` (add, repick, mount switch). A recessed guest lists only roots with a
- * valid placeable spot (`recessSpot`, which already applies the cap/pair/margin rules); a positive request the engine
- * cannot honour is refused with its reason and never placed as an ordinary item. The notice is returned so the caller
- * can surface it; nothing else changes on a refusal.
- */
-function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: string | null } {
-  const { room, scene, products, cameraMode, dragging } = useEditorStore.getState();
+/** The spots a host pick of `guest` would offer, nearest the camera first, or why there are none. Reads only. */
+function surfaceTargets(
+  guest: PlacedItem,
+  products: Record<string, EditorProduct>,
+): { ok: true; spots: SurfaceCandidate[]; closedHosts: Set<string> } | { ok: false; notice: string | null } {
+  const { room, scene, cameraMode, dragging } = useEditorStore.getState();
   const cameraTarget = surfaceCameraTarget();
   if (!room || !scene || dragging || cameraMode === 'WALKTHROUGH') return { ok: false, notice: null };
   const guestDims = itemDims(guest, dimsOf(products));
@@ -3533,6 +3604,20 @@ function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: str
         ? 'editor.surface.openDoors'
         : isRecessGuest(guestDims) ? recessNoHostKey(scene, products, guest) : beddingNoSizeKey(scene, products, guest) ?? 'editor.surface.noHost',
     };
+  return { ok: true, spots, closedHosts };
+}
+
+/**
+ * Enter the deferred host pick for `guest` (add, repick, mount switch). A recessed guest lists only roots with a
+ * valid placeable spot (`recessSpot`, which already applies the cap/pair/margin rules); a positive request the engine
+ * cannot honour is refused with its reason and never placed as an ordinary item. The notice is returned so the caller
+ * can surface it; nothing else changes on a refusal.
+ */
+function pickSurface(guest: PlacedItem): { ok: true } | { ok: false; notice: string | null } {
+  const found = surfaceTargets(guest, useEditorStore.getState().products);
+  if (!found.ok) return found;
+  const { spots, closedHosts } = found;
+  const { cameraMode } = useEditorStore.getState();
   useEditorStore.setState({
     surfacePick: {
       guest,
@@ -3881,7 +3966,9 @@ export const VIEWER_ACTIONS = new Set(['compositionOf', 'groupAccessOf', 'closeM
   // S1-01: restoring a saved camera is a view change (the writes saveCamera / renameCamera / deleteCamera stay guarded).
   'restoreCamera', 'clearCameraRestore',
   // S1-02: presentation mode is view state; a viewer may present (the AI check is inside `enterPresentation`).
-  'enterPresentation', 'exitPresentation', 'setPresentationOption']);
+  'enterPresentation', 'exitPresentation', 'setPresentationOption',
+  // A revalidation, not an edit: a read-only view learns the table models too.
+  'refreshTableZones']);
 
 /** MOD-3b: the group actions that resolve to a `ModularResult` (a read-only editor answers `READ_ONLY`, never `undefined`). */
 const MODULAR_RESULT_ACTIONS = new Set([
@@ -3951,6 +4038,8 @@ function withDefaultSpots(s: SceneDocument, items: PlacedItem[], room: RoomDocum
 export const AI_LOCK_EXEMPT = new Set(['markSaved', 'addProducts', 'setHoveredItem', 'setName', 'commit', 'runEditingEnabled', 'setPendingCameraPose',
   // INS-00: the rig's own bookkeeping of the view-only inspect mode; it must land during an AI phase too (like the pending pose).
   'setInspectReturnPose', 'markInspectSwitched',
+  // A table model arrives whenever it arrives.
+  'refreshTableZones',
 ]);
 
 /** CV3-05a: what a run action answers in a read-only editor (a refusal, never `undefined`). */
@@ -3958,6 +4047,7 @@ const RUN_ACTIONS_READ_ONLY = { ok: false, refusal: { key: RUN_LOCKED } } as con
 function readOnlyFallback(name: string): unknown {
   if (name === 'addBundle') return [];
   if (name === 'addItem') return '';
+  if (name === 'requestPlacement') return { ok: false, reason: 'editor.ai.blocked' };
   if (name === 'addOpeningDraft' || name === 'moveRunDrag') return null;
   if (name === 'duplicateItem' || MODULAR_RESULT_ACTIONS.has(name)) return { ok: false, reason: 'READ_ONLY' };
   if (name === 'openModularSheet' || name === 'enterInspect') return false;
@@ -4082,7 +4172,7 @@ function presentationClosePatch(s: EditorState): Partial<EditorState> {
  * `enterInspect` (which refuses whatever would be cleared at once, judged in the ORBIT it switches to).
  */
 export function inspectExitReason(
-  s: Pick<EditorState, 'scene' | 'selectedId' | 'selectedCompositionId' | 'cameraMode' | 'modularSheet' | 'sheet' | 'replaceTarget' | 'aiPhase' | 'wallPick' | 'surfacePick'>,
+  s: Pick<EditorState, 'scene' | 'selectedId' | 'selectedCompositionId' | 'cameraMode' | 'modularSheet' | 'sheet' | 'replaceTarget' | 'aiPhase' | 'wallPick' | 'surfacePick' | 'placementPick'>,
   inspect: InspectState,
 ): string | null {
   if (!s.scene?.items.some((item) => item.id === inspect.itemId)) return 'item-missing';
@@ -4103,7 +4193,7 @@ export function inspectExitReason(
       (s.replaceTarget.id === inspect.itemId || isInspectGuest(s, inspect, s.replaceTarget.id)));
   if (!sheetAllowed) return 'sheet';
   if (s.aiPhase !== 'idle') return 'ai-phase';
-  if (s.wallPick || s.surfacePick) return 'pick';
+  if (s.wallPick || s.surfacePick || s.placementPick) return 'pick';
   // The store holds ORBIT from `enterInspect` on (the same write), so any other mode is the user's (R4): it ends inspect.
   // `switched` is not part of this: it only tells the rig the flight has landed.
   if (s.cameraMode !== 'ORBIT') return 'camera-mode';
@@ -4575,6 +4665,8 @@ const state: EditorState = {
   wallThicknessEnabled: false,
   customStorageEnabled: false,
   wallTreatmentsEnabled: false,
+  lightLinesEnabled: false,
+  lightStairs: [],
   savedCamerasEnabled: false,
   cameraRestore: null,
   ceilingExposure: null,
@@ -4734,6 +4826,7 @@ const state: EditorState = {
     wallThicknessEnabled = false,
     customStorageEnabled = false,
     wallTreatmentsEnabled = false,
+    lightLinesEnabled = false,
     savedCamerasEnabled = false,
     ceilingExposure = null,
     modularCatalog = null,
@@ -4752,6 +4845,8 @@ const state: EditorState = {
     carrierWarned.clear();
     set({
       surfacePick: null,
+      placementChoice: null,
+      placementPick: null,
       // The tray itself is the persisted per-design record, hydrated by `usePendingPlacements` after a load (a reload of the same
       // design keeps it); only the open pick and the skipped count are session state of one load.
       pendingPick: null,
@@ -4785,6 +4880,8 @@ const state: EditorState = {
       wallThicknessEnabled,
       customStorageEnabled,
       wallTreatmentsEnabled,
+      lightLinesEnabled,
+      lightStairs: [],
       savedCamerasEnabled,
       cameraRestore: null,
       ceilingExposure,
@@ -5551,23 +5648,14 @@ const state: EditorState = {
       set({ placementNotice: flagOff, placementNoticeSeq: get().placementNoticeSeq + 1 });
       return { ok: false, reason: flagOff };
     }
-    if (product.anchorType === 'SURFACE') {
-      const picked = pickSurface({
-        id,
-        productId: product.id,
-        assetVersion: product.asset.version,
-        variantId: null,
-        anchor: 'SURFACE',
-        rotationY: 0,
-        position: { x: 0, y: 0, z: 0 },
-        origin: 'MANUAL',
-      });
+    if ((options?.anchor ?? product.anchorType) === 'SURFACE') {
+      const picked = pickSurface(newSurfaceGuest(id, product));
       if (picked.ok) return { ok: true, value: id };
       if (picked.notice) set({ placementNotice: picked.notice });
       return { ok: false, reason: picked.notice ?? 'editor.surface.noHost' };
     }
     const size = geometricSize(product);
-    const anchor = product.anchorType;
+    const anchor = options?.anchor ?? product.anchorType;
     // Task 61 (S4): a product taller than the room fits nowhere in it; refused like any new BLOCK used to be.
     if (tallerThanRoom(room, size.height)) {
       set({ placementNotice: 'editor.tooTallForRoom', placementNoticeSeq: get().placementNoticeSeq + 1 });
@@ -5606,7 +5694,14 @@ const state: EditorState = {
       const refusal = wallMountRefusal(product, product.categorySlug, size, room.ceilingHeight, {
         walls: wallsOf(room.floorPolygon),
       });
-      const wall = refusal.ok ? wallForNewItem(room, size, position) : null;
+      const chosen = options?.wallIndex;
+      const wall = !refusal.ok
+        ? null
+        : chosen === undefined
+          ? wallForNewItem(room, size, position)
+          : eligibleMountWalls(room, size).includes(chosen)
+            ? wallsOf(room.floorPolygon)[chosen]!
+            : null;
       if (!wall) {
         const reason = !refusal.ok ? `editor.mount.${refusal.reason}` : 'editor.mount.noWall';
         set({ placementNotice: reason });
@@ -5725,6 +5820,114 @@ const state: EditorState = {
     });
     return { ok: true, value: id };
   },
+
+  placementChoice: null,
+  placementPick: null,
+  requestPlacement: (product, options) => {
+    const { room, scene, products } = get();
+    const place = (anchor?: AnchorType) => {
+      const extra = anchor && anchor !== product.anchorType ? { ...options, anchor } : options;
+      return extra ? get().addItem(product, undefined, extra) : get().addItem(product);
+    };
+    // Everything `addItem` refuses or places its own way (no model, curtain, recess) is never asked about.
+    if (
+      !room || !scene || !product.asset?.glbUrl || product.isBundle || isCurtainProduct(product) ||
+      product.recessPlacementReason || (product.resolvedRecessDepth ?? 0) > 0 || ceilingRecessProductRefusal(product)
+    )
+      return place();
+    const size = geometricSize(product);
+    // CV2-12a: a wall the guard refuses for the item's size or stand is never offered.
+    const refusal = wallMountRefusal(product, product.categorySlug, size, effectiveRoom(room, scene).ceilingHeight);
+    const modes = mountModes(product, product.categorySlug).filter((mode) => mode !== 'WALL' || refusal.ok);
+    // A product that can only go on top asks nothing, unless nothing can hold it: the chooser then says so (and offers to add a host).
+    if (modes.length < 2 && modes[0] !== 'SURFACE') return place(modes[0]);
+    if (!products[product.id]) get().addProducts([product]);
+    let noHost = false;
+    const optionsOf = modes.map((mode): PlacementOption => {
+      if (mode === 'WALL')
+        return { mode, reason: eligibleMountWalls(effectiveRoom(room, scene), size).length ? null : 'editor.mount.noWall' };
+      if (mode !== 'SURFACE') return { mode, reason: null };
+      const found = surfaceTargets(newSurfaceGuest(newId(), product), { ...get().products, [product.id]: product });
+      noHost = !found.ok && found.notice !== null;
+      return { mode, reason: found.ok ? null : (found.notice ?? 'editor.surface.noHost') };
+    });
+    if (modes.length < 2 && !noHost) return place(modes[0]);
+    set((s) => ({
+      ...sheetPatch(s, null),
+      ...selectionPatch(null),
+      surfacePick: null,
+      wallPick: false,
+      hoveredWall: null,
+      hoveredItemId: null,
+      placementNotice: null,
+      placementPick: null,
+      placementChoice: { product, fallbackMembers: options?.fallbackMembers, options: optionsOf },
+    }));
+    return { ok: true, pending: true };
+  },
+  choosePlacementMode: (mode) => {
+    const { placementChoice: choice, room, scene, placementLimit, cameraMode } = get();
+    const option = choice?.options.find((o) => o.mode === mode);
+    if (!choice || !option || option.reason || !room || !scene) return;
+    // The plan limit is spent here, when the item is committed: judged again for the scene as it is now. Not loaded yet:
+    // refused quietly rather than guessed, as a duplicate is.
+    if (placementLimit === undefined) return;
+    if (placeDecision(choice.product, countedPlacements(scene, room), placementLimit) === 'quota') {
+      set({ placementChoice: null, placementNotice: 'editor.placementLimit', placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return;
+    }
+    if (mode === 'WALL') {
+      // The walls are picked in 3D.
+      if (cameraMode === 'FLOOR_PLAN' || cameraMode === 'TOP_DOWN') get().setCameraMode('ORBIT');
+      const walls = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(choice.product));
+      set({
+        placementChoice: null,
+        placementPick: { product: choice.product, fallbackMembers: choice.fallbackMembers, active: walls[0] ?? 0, reason: null, locked: false },
+      });
+      return;
+    }
+    set({ placementChoice: null });
+    get().addItem(choice.product, undefined, { fallbackMembers: choice.fallbackMembers, anchor: mode });
+  },
+  cyclePlacementWall: (delta) => {
+    const { placementPick: pick, room, scene } = get();
+    if (!pick || !room || !scene) return;
+    const walls = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product));
+    if (!walls.length) return;
+    const at = walls.indexOf(pick.active);
+    const next = at < 0 ? 0 : (at + delta + walls.length) % walls.length;
+    set({ placementPick: { ...pick, active: walls[next]!, reason: null, locked: true } });
+  },
+  hoverPlacementWall: (wallIndex) => {
+    const { placementPick: pick, room, scene } = get();
+    if (!pick || !room || !scene) return;
+    const eligible = eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product)).includes(wallIndex);
+    const active = eligible && !pick.locked ? wallIndex : pick.active;
+    const reason = eligible ? null : 'editor.place.wallIneligible';
+    if (active !== pick.active || reason !== pick.reason) set({ placementPick: { ...pick, active, reason } });
+  },
+  leavePlacementWall: () => {
+    const { placementPick: pick } = get();
+    if (pick?.reason) set({ placementPick: { ...pick, reason: null } });
+  },
+  placeOnPickedWall: (wallIndex, point) => {
+    const { placementPick: pick, room, scene, placementLimit } = get();
+    if (!pick || !room || !scene) return;
+    const index = wallIndex ?? pick.active;
+    if (!eligibleMountWalls(effectiveRoom(room, scene), geometricSize(pick.product)).includes(index)) {
+      get().hoverPlacementWall(index);
+      return;
+    }
+    // Judged again at the commit (see `choosePlacementMode`).
+    if (placementLimit === undefined) return;
+    if (placeDecision(pick.product, countedPlacements(scene, room), placementLimit) === 'quota') {
+      set({ placementPick: null, placementNotice: 'editor.placementLimit', placementNoticeSeq: get().placementNoticeSeq + 1 });
+      return;
+    }
+    set({ placementPick: null });
+    get().addItem(pick.product, point, { fallbackMembers: pick.fallbackMembers, anchor: 'WALL', wallIndex: index });
+  },
+  cancelPlacement: () => set({ placementChoice: null, placementPick: null }),
 
   addBundle: (bundleProduct, position) => {
     const { room: roomFacts, scene, products } = get();
@@ -7233,6 +7436,8 @@ const state: EditorState = {
       ...(get().placementNotice?.startsWith('editor.family.') ? { placementNotice: null } : {}),
       ...keptSelection(get(), room, prev),
       surfacePick: null,
+      placementChoice: null,
+      placementPick: null,
       past: past.slice(0, -1),
       future: [scene, ...get().future].slice(0, UNDO_DEPTH),
       dirty: true,
@@ -7252,6 +7457,8 @@ const state: EditorState = {
       capturedNotice: null,
       ...keptSelection(get(), room, next),
       surfacePick: null,
+      placementChoice: null,
+      placementPick: null,
       future: future.slice(1),
       past: [...get().past, scene].slice(-UNDO_DEPTH),
       dirty: true,
@@ -7290,6 +7497,13 @@ const state: EditorState = {
       };
     }),
   adoptDesignVersion: (version) => set({ version }),
+  refreshTableZones: () =>
+    set((s) => {
+      if (!s.room || !s.scene || s.dragging) return {};
+      const validation = validateEditorScene(s.room, s.scene, s.products, s.validationBaseline, s.surfaceValidationBaseline, s.customFurnitureBaseline);
+      const keys = (result: ValidationResult | null) => (result?.issues ?? []).map(issueNoticeKey).sort().join('\n');
+      return keys(validation) === keys(s.validation) ? {} : { validation, issueBaselineSeq: s.issueBaselineSeq + 1 };
+    }),
   // The idle autosave restarts on every edit, the name and undo/redo included (FR-DSN-11).
   setName: (name) => set({ name, dirty: true, lastChangeAt: Date.now() }),
   setRoom: (room, options) =>
@@ -7893,6 +8107,19 @@ useEditorStore.subscribe((s) => {
   const host = s.scene?.items.find((i) => i.id === s.selectedId);
   if (s.scene && showsGuestList(s.scene, host, host && s.products[host.productId])) return;
   useEditorStore.setState({ sheet: null, guestMarkId: null });
+});
+
+// CV2-12c-2: an open chooser or wall pick ends when anything else takes the editor (a sheet, another pick, a mode, a design).
+useEditorStore.subscribe((s, previous) => {
+  if (!s.placementChoice && !s.placementPick) return;
+  const takenOver =
+    s.designId !== previous.designId ||
+    (s.sheet !== null && s.sheet !== previous.sheet) ||
+    s.wallPick || s.surfacePick || s.modularSheet || s.presenting || s.readOnly ||
+    s.cameraMode === 'WALKTHROUGH' || s.aiPhase !== 'idle' ||
+    // Walls are picked in 3D only (the chooser itself may be open over a plan view).
+    (s.placementPick !== null && (s.cameraMode === 'FLOOR_PLAN' || s.cameraMode === 'TOP_DOWN'));
+  if (takenOver) useEditorStore.setState({ placementChoice: null, placementPick: null });
 });
 
 /**

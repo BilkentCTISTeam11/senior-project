@@ -142,6 +142,9 @@ export class DesignFeaturesResponse {
   savedCameras!: boolean;
   @ApiProperty({ description: 'S7-02 (Işık-2): per-fixture light profile selection (light-profiles-v1) is enabled in this environment (LIGHT_PROFILES_ENABLED).' })
   lightProfiles!: boolean;
+
+  @ApiProperty({ description: 'CV3-11: built-in light lines, stair lights and niche lighting extras (light-lines-v1) are enabled in this environment (LIGHT_LINES_ENABLED); niche lighting extras are also wall zone writes and need designWalls and wallTreatments; the server gates the other lines by this flag alone (the web adds the wall flags for wall-hosted ones).' })
+  lightLines!: boolean;
 }
 
 export class DesignDetailResponse extends DesignSaveResponse implements DesignDetail {
