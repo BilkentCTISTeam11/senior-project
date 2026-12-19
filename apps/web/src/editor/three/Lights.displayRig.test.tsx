@@ -8,6 +8,8 @@ import { sunAngles } from '@keyif/scene-engine';
 import { useEditorStore } from '../editor.store';
 import { loadScene, room } from '../recessTestKit';
 import { Lights } from './Lights';
+import { LightingContext } from './lampGlowGate';
+import { PreviewDaylight, usePreviewDaylight } from './previewDaylight';
 import { DISPLAY_GROUND_COLOR, DISPLAY_NIGHT_GROUND_COLOR, DISPLAY_NIGHT_SKY_COLOR, DISPLAY_SKY_COLOR, displayBaseLights, KEY_ELEVATION_MIN, KEY_ELEVATION_MAX, KEY_PER_EXTERIOR } from './displayRig';
 import { useSkylightStatus } from './skylight/skylightStatus';
 
@@ -21,12 +23,20 @@ let root: ReconcilerRoot<HTMLCanvasElement> | undefined;
 let canvas: HTMLCanvasElement;
 let tier: 'touch' | 'desktop' = 'touch';
 
-function Scene() {
+function Scene({ live }: { live: boolean }) {
   const scene = useEditorStore((s) => s.scene);
   const roomDoc = useEditorStore((s) => s.room);
-  return scene && roomDoc ? <Lights room={roomDoc} scene={scene} tier={tier as never} /> : null;
+  const products = useEditorStore((s) => s.products);
+  const daylight = usePreviewDaylight(roomDoc, scene, products, null, live);
+  return scene && roomDoc ? (
+    <LightingContext.Provider value={live ? 'live' : 'placement'}>
+      <PreviewDaylight.Provider value={daylight}>
+        <Lights room={roomDoc} scene={scene} tier={tier} />
+      </PreviewDaylight.Provider>
+    </LightingContext.Provider>
+  ) : null;
 }
-async function mount(sceneIn: ReturnType<typeof emptyScene>, roomIn = room) {
+async function mount(sceneIn: ReturnType<typeof emptyScene>, roomIn = room, live = false) {
   loadScene(sceneIn, [], roomIn);
   root = createRoot(canvas);
   await root.configure({
@@ -45,7 +55,7 @@ async function mount(sceneIn: ReturnType<typeof emptyScene>, roomIn = room) {
     frameloop: 'never',
     events: (store) => ({ ...events(store), connect: () => {}, disconnect: () => {} }),
   });
-  await act(async () => root!.render(<Scene />));
+  await act(async () => root!.render(<Scene live={live} />));
 }
 const lights = (): Light[] => {
   const out: Light[] = [];
@@ -76,7 +86,43 @@ afterEach(async () => {
   root = undefined;
 });
 
-describe('S1-03a display rig in the live view', () => {
+describe('LV-10 daylight in live inspection', () => {
+  it('respects the true sun elevation, Kelvin and window side, with no directional light through a closed room', async () => {
+    await mount(exterior({ azimuth: 0, elevation: 15, colorTemp: 2700 }), windowRoom, true);
+    const key = of<DirectionalLight>((l) => (l as DirectionalLight).isDirectionalLight)[0]!;
+    expect(key.castShadow).toBe(true);
+    expect(sunAngles(key.position.clone().sub(key.target.position).toArray()).elevation).toBeCloseTo(15, 4);
+    const warm = key.color.r / key.color.b;
+    const changeSun = async (azimuth: number) => act(async () => useEditorStore.setState((s) => ({
+      scene: { ...s.scene!, lighting: (exterior({ azimuth, elevation: 15, colorTemp: 6500 }) as { lighting: never }).lighting },
+    })));
+    await changeSun(0);
+    expect(key.intensity).toBeGreaterThan(0);
+    expect(warm).toBeGreaterThan(3 * key.color.r / key.color.b);
+    await changeSun(180);
+    expect(key.intensity).toBe(0);
+    expect(key.castShadow).toBe(false);
+    await changeSun(0);
+    await act(async () => useEditorStore.setState({ room: { ...windowRoom, openings: [] } }));
+    expect(key.intensity).toBe(0);
+  });
+
+  it('a skylight cannot admit direct sun through a covered or uncut roof', async () => {
+    await mount({ ...sceneWith([sky('roof')]), lighting: (exterior({ elevation: 75 }) as { lighting: never }).lighting },
+      { ...windowRoom, openings: [] }, true);
+    const key = of<DirectionalLight>((l) => (l as DirectionalLight).isDirectionalLight)[0]!;
+    expect(key.intensity).toBeGreaterThan(0);
+    await act(async () => useSkylightStatus.setState({ cutFailed: true }));
+    expect(key.intensity).toBe(0);
+    await act(async () => {
+      useSkylightStatus.setState({ cutFailed: false });
+      useEditorStore.setState({ ceilingExposure: 'COVERED' });
+    });
+    expect(key.intensity).toBe(0);
+  });
+});
+
+describe('S1-03a display rig in placement', () => {
   it('no area light at all, whatever lets daylight in: a sealed room, a window, a designed window, a skylight', async () => {
     for (const [sceneIn, roomIn] of [
       [emptyScene('r'), room],

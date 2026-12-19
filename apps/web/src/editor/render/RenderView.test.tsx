@@ -3,20 +3,25 @@ import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ReactI18next from 'react-i18next';
+import type * as RenderSessionModule from './renderSession';
 import { useEditorStore } from '../editor.store';
 import type { RenderSceneReport } from './buildRenderScene';
 import type { RenderCapability } from './gpuCapability';
-import { RenderView, type RenderServices } from './RenderView';
+import { defaultServices, RenderView, type RenderServices } from './RenderView';
 import { emptyScene, rectangularRoomPolygon, type RoomDocument, type SavedCamera } from '@keyif/scene-schema';
 import type { RestoreForRenderResult } from './renderCamera';
 import { RENDER_BUDGET_STORAGE_KEY } from './renderChoices';
-import type { PrepareResult } from './renderPrepare';
-import type { RenderHandle, RenderOutcome, RenderProgress } from './renderSession';
+import type { Prepared, PrepareResult } from './renderPrepare';
+import { RENDER_DEV_GLOBAL, RENDER_DEV_LOG_PREFIX } from './renderDevReadout';
+import type { ExposureInfo } from './exposure';
+import { type RenderHandle, type RenderOutcome, type RenderProgress, startRender } from './renderSession';
 
 vi.mock('react-i18next', async (original) => ({
   ...(await original<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}${JSON.stringify(vars)}` : key) }),
 }));
+// S7-07c: only `defaultServices.start` reaches the real session; the view tests use their own fake services.
+vi.mock('./renderSession', async (original) => ({ ...(await original<typeof RenderSessionModule>()), startRender: vi.fn(() => ({ fake: true })) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 HTMLCanvasElement.prototype.getContext = (() => null) as never;
 
@@ -46,6 +51,7 @@ function fakeHandle() {
     cancel: vi.fn(async () => finish({ status: 'cancelled' })),
     rgba: vi.fn(() => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 })),
     png: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
+    exposureInfo: vi.fn((): ExposureInfo | null => null),
   } satisfies RenderHandle;
   return { handle, setProgress: (p: Partial<RenderProgress>) => (progress = { ...progress, ...p }), finish };
 }
@@ -692,5 +698,40 @@ describe('render view: shot size, time budget and saved camera (S1-04)', () => {
     await flush();
     expect(services.prepare.mock.calls.length).toBe(prepares + 1);
     expect(text()).not.toContain('render.refusals.CAMERA_NOT_READY');
+  });
+});
+
+describe('S7-07c: night wiring and the owner-approved console readout', () => {
+  it('defaultServices.start hands the prepared night flag (and the illuminant) to the session', () => {
+    const budget = { timeCapSeconds: 60, denoiseTimeoutMs: 120_000 } as never;
+    for (const night of [true, false]) {
+      vi.mocked(startRender).mockClear();
+      defaultServices.start({ ...(prepared({ night } as never) as Prepared), report: report({ illuminantRgb: [1, 0.9, 0.8] }) }, vi.fn(), budget);
+      expect(startRender).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(startRender).mock.calls[0]![0]).toMatchObject({ night, illuminant: [1, 0.9, 0.8], width: 1280, height: 720 });
+    }
+  });
+
+  it('window.__renodaRender.exposureInfo() reads the session while the view is open; one console line per final picture; removed on close', async () => {
+    const info: ExposureInfo = { mode: 'night', source: 'shell', exposure: 0.02, share: 0.4, samples: 900, keyLux: 41, shellLuminance: 3.6 };
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      await mount();
+      fake.handle.exposureInfo.mockReturnValue(info);
+      const readout = (window as unknown as Record<string, { exposureInfo(): ExposureInfo | null } | undefined>)[RENDER_DEV_GLOBAL];
+      expect(readout?.exposureInfo()).toEqual(info);
+      await emit({ previewVersion: 2 });
+      await emit({ previewVersion: 3 });
+      expect(log).not.toHaveBeenCalled(); // previews: no console spam
+      await finishDone();
+      const lines = log.mock.calls.filter((call) => call[0] === RENDER_DEV_LOG_PREFIX);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]![1]).toEqual({ mode: 'night', source: 'shell', share: 0.4, keyLux: 41, shellLuminance: 3.6, samples: 900, exposure: 0.02 });
+      await act(async () => root.unmount());
+      expect(RENDER_DEV_GLOBAL in window).toBe(false);
+      root = createRoot(container); // the afterEach unmounts again
+    } finally {
+      log.mockRestore();
+    }
   });
 });

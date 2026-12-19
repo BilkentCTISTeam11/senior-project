@@ -1,0 +1,14 @@
+{
+  "withTemplateNone": {
+    "schemaVersion": 2, "status": "draft", "segments": 1, "captureId": "4b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b",
+    "createdAt": "2026-12-07T10:00:00.000Z", "templateId": "armchair", "device": { "model": "iPhone18,1" }, "declared": null,
+    "againstWall": false, "bottomVisible": false, "materialHints": {}, "declaredUnseen": [], "notShot": [], "box": null, "frames": [],
+    "templateConfirmed": false, "sizeConfirmed": false, "captureMode": "walk", "templateNone": true
+  },
+  "withoutTemplateNone": {
+    "schemaVersion": 2, "status": "draft", "segments": 1, "captureId": "4b5c7a2e-3f41-4d6b-9a8e-1c2d3e4f5a6b",
+    "createdAt": "2026-12-07T10:00:00.000Z", "templateId": "armchair", "device": { "model": "iPhone18,1" }, "declared": null,
+    "againstWall": false, "bottomVisible": false, "materialHints": {}, "declaredUnseen": [], "notShot": [], "box": null, "frames": [],
+    "templateConfirmed": false, "sizeConfirmed": false, "captureMode": "walk"
+  }
+}

@@ -1,4 +1,4 @@
-import { quotaParams, ApiError, type Design, type Room } from '@keyif/api-client';
+import { quotaParams, ApiError, type DesignListItem, type Room } from '@keyif/api-client';
 import { router } from 'expo-router';
 import { queryClient } from '../api/queryClient';
 import { createDesign, designsKey, designsQuery } from './rooms.api';
@@ -8,14 +8,14 @@ import type { EditorLinkOptions } from '../editor/bridge';
 type RoomIdentity = Pick<Room, 'id' | 'name'>;
 const opening = new Map<string, { task: Promise<void>; options: EditorLinkOptions }>();
 
-const latestForRoom = (roomId: string, designs: Design[] = []) => designs.filter((design) => design.roomId === roomId)
+const latestForRoom = (roomId: string, designs: DesignListItem[] = []) => designs.filter((design) => design.roomId === roomId)
   .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 /** An exhausted design quota ends on the plans screen, like every other design creation. */
 const goToPlans = (error: ApiError) => { router.push({ pathname: '/plans', params: quotaParams(error.details) }); };
 
 /** The room's latest design from the cache, else from a fresh read (same decision as `openRoom`); undefined when it has none. */
-export async function findLatestDesign(roomId: string): Promise<Design | undefined> {
-  const cached = latestForRoom(roomId, queryClient.getQueryData<Design[]>(designsKey));
+export async function findLatestDesign(roomId: string): Promise<DesignListItem | undefined> {
+  const cached = latestForRoom(roomId, queryClient.getQueryData<DesignListItem[]>(designsKey));
   if (cached) return cached;
   return latestForRoom(roomId, await queryClient.fetchQuery({ ...designsQuery, staleTime: 0 }));
 }
@@ -47,7 +47,7 @@ export function openRoom(room: RoomIdentity, newDesign = false, options: EditorL
   const task = (async () => {
     try {
       // Existing designs open immediately, including offline. An empty cache needs a fresh read before creation.
-      let latest = newDesign ? undefined : latestForRoom(room.id, queryClient.getQueryData<Design[]>(designsKey));
+      let latest = newDesign ? undefined : latestForRoom(room.id, queryClient.getQueryData<DesignListItem[]>(designsKey));
       if (!newDesign && !latest) latest = latestForRoom(room.id, await queryClient.fetchQuery({ ...designsQuery, staleTime: 0 }));
       const design = latest ?? await createDesign(room.id, room.name);
       router.push({ pathname: '/editor/[designId]', params: { designId: design.id, ...intent.options } });

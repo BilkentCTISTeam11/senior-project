@@ -63,7 +63,8 @@ export interface ProductDetail {
   category: { id: string; slug?: string; name: string; depth: number; placementRule: { allowedAnchors: Anchor[]; defaultAnchor: Anchor } | null };
   images: { id: string; url: string }[];
   vendor: { id: string; companyName: string; slug: string; status: string };
-  model: { id: string; status: string; tier: string; glbUrl: string | null; version: number } | null;
+  /** `previewUrl` is a signed link valid for 300 s; the route never returns the public `glbUrl` (not yet approved). */
+  model: { id: string; status: string; tier: string; previewUrl: string | null; version: number } | null;
   checks: { failed: ProductCheck[]; risk: Risk; kind: 'NEW' | 'UPDATE'; productKind?: ProductKind; hasModel: boolean } | null;
   inQueue: boolean;
   /** CV2-21: `{ curtainType }` only while the leaf is perde and a type is set; null otherwise (R8). */
@@ -76,19 +77,130 @@ export interface ProductDetail {
 export interface AssetRow {
   id: string;
   version: number;
-  tier: 'TIER1_TEAM' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN';
+  tier: 'TIER1_TEAM' | 'TIER2_PARAMETRIC' | 'TIER3_VENDOR_SCAN' | 'TIER3_PHOTO_MODEL';
   status: string;
   fileSize: number | null;
   triangleCount: number | null;
   createdAt: string;
   product: { id: string; name: string; slug: string; width: number; depth: number; height: number; vendor: { id: string; companyName: string } };
+  /** OC-08: the AI note of this version. Absent when the API runs without the judge module; null without a judgement row. */
+  aiReview?: AdminAiReview | null;
+}
+
+/**
+ * OC-09: the newest DONE judgement of a scan as `GET admin/assets/:id` sends it (`judge-projection.ts`
+ * `AdminJudgementResult`). Admins only. It is a note: nothing in the web reads it to decide, sort, filter or colour
+ * anything (OC-00 rules 11 and 21).
+ */
+export interface AdminJudgementResult {
+  judgementId: string;
+  /** CONFIRM (OC-11 A): the score gate's one confirming judgement near its line. */
+  trigger: 'AUTO' | 'ADMIN' | 'CONFIRM';
+  score: number | null;
+  layout: number | null;
+  detail: number | null;
+  materials: number | null;
+  /** The band the vendor is shown now; null whenever the vendor's own review carries none. */
+  band: string | null;
+  flaws: { code: string; view: string; severity: string }[];
+  advice: { code: string; params: { part?: string } }[];
+  noteTr: string;
+  model: string | null;
+  promptVersion: string;
+  finishedAt: string | null;
+}
+
+/** OC-09: the admin's `aiReview` (`judge-projection.ts` `AdminAiReview`): the newest row's state plus the newest DONE result. */
+export interface AdminAiReview {
+  judgementId: string;
+  status: 'PENDING' | 'DONE' | 'SKIPPED' | 'FAILED';
+  trigger: 'AUTO' | 'ADMIN' | 'CONFIRM';
+  skipReason: string | null;
+  failureCode: string | null;
+  attempts: number;
+  waiting: 'BUDGET' | 'OFF' | null;
+  nextAttemptAt: string | null;
+  requestedAt: string;
+  finishedAt: string | null;
+  /** May be older than the row above (a re-judge that waits, failed or was skipped). */
+  result: AdminJudgementResult | null;
+}
+
+/**
+ * OC-09 A1: why a version has no finished judgement to show (`judge-review-info.ts` `AdminAiReviewInfo`), on the admin
+ * detail only; the list does not carry it. `EXPECTED`: one will come without anyone acting; `NONE`: none will come as
+ * things stand. A PENDING row together with `NONE` is a valid pair (the row waits but will not run).
+ *
+ * EXPECTED reasons: ENROLMENT, DAILY_CAP, VENDOR_BUDGET, REPAIR_CHILD, QUEUED, RETRY, HELD, BUDGET, OFF.
+ * NONE reasons: OFF, BUDGET, NOT_A_SCAN, PROCESSING, DECIDED, NO_RENDERS, NO_EVIDENCE, SUPERSEDED, NOT_REVIEWABLE, FAILED, SKIPPED.
+ * `reason` is typed as a string on purpose: the API's list grows, and a reason this build has no sentence for is
+ * printed as its code, never as another sentence.
+ */
+export interface AdminAiReviewInfo {
+  state: 'EXPECTED' | 'NONE';
+  reason: string;
+  /** The runner's gate now. */
+  gate: 'ON' | 'DISABLED' | 'BUDGET_ZERO' | 'NO_REVIEW_STORAGE' | 'NO_EVIDENCE_STORAGE' | 'TIMEOUT_TOO_SHORT' | (string & {});
+  /** Stays set with `EXPECTED` after a failed row: the last attempt failed with it and a new one is expected. */
+  failureCode: string | null;
+  skipReason: 'ASSET_DECIDED' | 'NOT_REVIEWABLE' | 'EVIDENCE_GONE' | 'SUPERSEDED' | (string & {}) | null;
+  /** With `SUPERSEDED`: the repaired version that is judged instead. */
+  judgedAssetId: string | null;
+  /** ISO; with DAILY_CAP the next UTC midnight, with VENDOR_BUDGET the next UTC month. */
+  nextAttemptAt: string | null;
+}
+
+/**
+ * OC-11 A: the score gate's hold of a version's lineage (`review-gate.ts` `AdminReviewHold`), on the admin detail only.
+ * HELD: left out of the default list, the vendor told to shoot again. WATCH: watch mode, it would have been held.
+ * RELEASED: ended by an admin. INACTIVE: enforced, but the gate is not on now (the scan is in the default list).
+ */
+export interface AdminReviewHold {
+  holdId: string;
+  state: 'HELD' | 'WATCH' | 'RELEASED' | 'INACTIVE' | (string & {});
+  mode: 'WATCH' | 'ENFORCED' | (string & {});
+  ruleVersion: string;
+  score: number;
+  confirmScore: number | null;
+  flaws: string[];
+  judgementId: string | null;
+  confirmJudgementId: string | null;
+  createdAt: string;
+  releasedAt: string | null;
+  releaseReason: 'ADMIN_PULLED_IN' | 'ADMIN_DECIDED' | (string & {}) | null;
+}
+
+/** OC-11 A: the admin list's queues (`GET admin/assets?queue=`) and their counts (`GET admin/assets/review-queues`). */
+export type ReviewQueue = 'open' | 'held' | 'waiting';
+export interface ReviewQueueCounts {
+  mode: 'off' | 'watch' | 'on' | (string & {});
+  open: number;
+  held: number;
+  waiting: number;
 }
 
 export interface AssetDetail extends Omit<AssetRow, 'product'> {
   updatedAt: string;
+  /** OC-11 A: null when the lineage was never held; absent from an older API. */
+  reviewHold?: AdminReviewHold | null;
+  /** Null when the newest judgement is done (nothing to explain); absent from an API without A1. */
+  aiReviewInfo?: AdminAiReviewInfo | null;
+  /**
+   * OC-07: the repair's review renders (`repairReviewMetadata`), present only for a version with repair metadata. Each
+   * link in `previews` is signed anew on every response; it is parsed where it is shown (`components/capture/repairPanes`).
+   */
+  repairReview?: unknown;
+  /** OC-07 07e: what the phone said it shot (root vendor scans; null = unknown). Parsed where shown (`components/capture/closedSide`). */
+  captureFacts?: unknown;
+  /** AI-08: the root scan this repaired version was made from; null for a root. */
+  repairSourceAssetId?: string | null;
   recessDepth: number | null;
   recessShape: string | null;
-  glbUrl: string | null;
+  /**
+   * A signed link to the GLB, valid for 300 s and different in every response; null when the version has no GLB. The
+   * route leaves out `glbUrl` and `mobileGlbUrl` on purpose: the public URL exists before a human approved the model.
+   */
+  previewUrl: string | null;
   boundsWidth: number | null;
   boundsDepth: number | null;
   boundsHeight: number | null;
@@ -96,6 +208,12 @@ export interface AssetDetail extends Omit<AssetRow, 'product'> {
   product: AssetRow['product'] & { anchorType: Anchor; fixtureType: Fixture };
   versions: { id: string; version: number; tier: string; status: string; isCurrent: boolean; rejectionReason: string | null; createdAt: string }[];
   modelRequest: { id: string; status: string } | null;
+  /**
+   * OC-10a part 10: where a TIER3_PHOTO_MODEL version came from (the run, the accepted version with its checks and the
+   * vendor's acceptance, every round), null for any other asset; absent from an older API. Parsed where it is shown
+   * (`pages/admin/model/photoModelAdmin.ts`); nothing in it decides or steers the decision (OC-00 rule 11).
+   */
+  photoModel?: unknown;
   comparison: {
     declared: { width: number; depth: number; height: number };
     model: { width: number; depth: number; height: number };
@@ -184,14 +302,21 @@ export const useProductCounts = () =>
 export const useProductDetail = (id: string | undefined) =>
   useQuery({ queryKey: [...key, 'product', id], queryFn: () => api<ProductDetail>(`/admin/products/${id}`), enabled: Boolean(id) });
 
-export const useAssetDetail = (id: string | undefined) =>
-  useQuery({ queryKey: [...key, 'asset', id], queryFn: () => api<AssetDetail>(`/admin/assets/${id}`), enabled: Boolean(id) });
+/** `refetchInterval` (OC-09 W5b, `assetPolling.ts`) is asked after every response; without it the detail never polls. */
+export const useAssetDetail = (id: string | undefined, refetchInterval?: (asset: AssetDetail | undefined) => number | false) =>
+  useQuery({
+    queryKey: [...key, 'asset', id],
+    queryFn: () => api<AssetDetail>(`/admin/assets/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: refetchInterval ? (query) => refetchInterval(query.state.data) : false,
+  });
 
 export const usePlacement = () => useQuery({ queryKey: placementKey, queryFn: ({ signal }) => api<PlacementOverview>('/admin/placement', { signal }) });
 
-function useCatalogMutation<T, R = unknown>(fn: (vars: T) => Promise<R>) {
+function useCatalogMutation<T, R = unknown>(fn: (vars: T) => Promise<R>, mutationKey?: readonly unknown[]) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey,
     mutationFn: fn,
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
     onError: (error) => {
@@ -225,11 +350,25 @@ export const useBulkReviewed = () =>
 export const fetchNextProduct = (after?: string) =>
   api<{ id: string | null }>(`/admin/products/moderation/next${after ? `?after=${after}` : ''}`);
 
+/** The key of the approve/reject mutation: what watches for a decision (the shoot-photo card clears on one) reads it. */
+export const ASSET_DECISION_KEY = [...key, 'asset-decision'] as const;
+
 export const useAssetDecision = () =>
   useCatalogMutation(({ id, action, reason, reasonCode, expectedUpdatedAt }: { id: string; action: 'approve' | 'reject'; reason?: string; reasonCode?: ReasonCode; expectedUpdatedAt?: string }) =>
     // CV2-09a1 F-01: an approval is bound to the revision the admin reviewed, so a vendor edit in between is a 409.
     api(`/admin/assets/${id}/${action}`, { method: 'POST', body: action === 'reject' ? { reason, reasonCode } : expectedUpdatedAt ? { expectedUpdatedAt } : undefined }),
-  );
+  ASSET_DECISION_KEY);
+
+/** OC-11 A: the review list's queue counts; refetched with every catalogue change (decisions, pull-ins). */
+export const useReviewQueueCounts = () =>
+  useQuery({ queryKey: [...key, 'review-queues'], queryFn: () => api<ReviewQueueCounts>('/admin/assets/review-queues') });
+
+/**
+ * OC-11 A: `POST admin/assets/:id/release-hold` pulls a held scan into review (audited). Refusals: 409
+ * REVIEW_HOLD_NOT_FOUND (not held, or already pulled in), 409 ASSET_NOT_IN_REVIEW (decided meanwhile).
+ */
+export const useReleaseHold = () =>
+  useCatalogMutation(({ id }: { id: string }) => api<{ reviewHold: AdminReviewHold }>(`/admin/assets/${id}/release-hold`, { method: 'POST', body: {} }));
 
 export const useModelRequestStatus = () =>
   useCatalogMutation(({ id, status, adminNote, reasonCode }: { id: string; status: 'IN_PROGRESS' | 'REJECTED'; adminNote?: string; reasonCode?: ReasonCode }) =>

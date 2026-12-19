@@ -52,7 +52,14 @@ export interface Me {
   /** PRO-V1-1: an admin-approved professional profile (the badge); a plan never sets it. Optional for older API builds. */
   verifiedProfessional?: boolean;
   entitlements: UserEntitlements;
-  consents: { type: string; grantedAt: string; withdrawnAt: string | null }[];
+  consents: { type: string; grantedAt: string; withdrawnAt: string | null; textVersion?: number | null }[];
+  /** The OBJECT_CAPTURE policy as the server applies it (OC-08 part 4). Absent from a server older than this page. */
+  objectCaptureConsent?: {
+    enabled: boolean; grantable: boolean; latest: number; required: number;
+    /** Where this person's grant stands per purpose, as every use decides it. Absent from an older server. */
+    scanFrames?: 'CURRENT' | 'OUTDATED' | 'NONE';
+    productPhotos?: 'CURRENT' | 'OUTDATED' | 'NONE';
+  };
 }
 
 /** S6 §4.8: one public END_USER plan of `GET /plans` (a whitelisted field set; vendor plans are never public). */

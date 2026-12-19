@@ -14,6 +14,10 @@ export interface ThreadSummary {
   createdAt: string;
   /** The Renoda team restricted the conversation (A28): readable, nobody can write. */
   restricted: boolean;
+  /** PRO-V1-6: sent by a verified professional (frozen when the conversation started). */
+  professionalRequest: boolean;
+  /** PRO-V1-6: opened by a project's bulk quote request. */
+  quoteRequest: boolean;
 }
 
 export type ReportReason = 'SPAM' | 'MISLEADING' | 'ABUSIVE' | 'OFF_PLATFORM' | 'PERSONAL_DATA' | 'OTHER';
@@ -39,6 +43,33 @@ export interface MessageView {
   sentAt: string;
   readAt: string | null;
   attachedDesign: { id: string; name: string; summary: DesignSnapshot } | null;
+  /** PRO-V1-6: the list a bulk quote request attached; only this vendor's items. */
+  quote: QuoteSnapshot | null;
+}
+
+export interface QuoteSnapshot {
+  kind: 'projectQuote';
+  v: 1;
+  designName: string;
+  capturedAt: string;
+  currency: string;
+  professional: boolean;
+  itemCount: number;
+  total: number;
+  rooms: {
+    name: string;
+    items: {
+      productId: string;
+      kind: 'product' | 'surface';
+      name: string;
+      variantName: string | null;
+      quantity: number;
+      unit: 'PIECE' | 'M2' | 'LITRE';
+      unitPrice: number;
+      total: number;
+    }[];
+  }[];
+  note: string | null;
 }
 
 export interface ThreadDetail {

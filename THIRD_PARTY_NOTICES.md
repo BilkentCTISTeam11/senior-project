@@ -26,6 +26,18 @@ The web app bundles the variable display font Bricolage Grotesque (`apps/web/src
   the **SIL Open Font License, Version 1.1** (http://scripts.sil.org/OFL; https://openfontlicense.org). The font files are served unmodified
   as packaged by Fontsource. The licence text is the `LICENSE` file of the npm package and must accompany any redistribution of the font.
 
+## Plan sheet PDF font and writer (PRO-V1-4)
+
+The web app's PDF plan sheet (`apps/web/src/rooms/planPdf.ts`) embeds a subset of Liberation Sans Regular in each PDF it writes. The font file is
+loaded only when a PDF is exported.
+
+- **Liberation Sans Regular 2.1** (`apps/web/src/assets/fonts/LiberationSans-Regular.ttf`, unmodified, from Debian `fonts-liberation` 1:2.1.5):
+  Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine; Copyright (c) 2012 Red Hat, Inc. with Reserved
+  Font Name Liberation. Licensed under the **SIL Open Font License, Version 1.1**; the licence text is `apps/web/src/assets/fonts/LICENSE-LiberationSans.txt`
+  and must accompany any redistribution of the font. It is Arial-metric, which the plan's text clipping (`planTextMetrics`) relies on.
+- **pdf-lib** 1.17.1: MIT licence, Copyright (c) 2019 Andrew Dillon (npm package).
+- **@pdf-lib/fontkit** 1.1.1: MIT licence (npm package; pdf-lib's fork of fontkit by Devon Govett).
+
 ## Landing site fonts (LP-01)
 
 The public landing pages (`apps/landing`) bundle Bricolage Grotesque (as above) and the variable text font Inter through the npm package
@@ -66,3 +78,23 @@ production stack. Neither the weights nor any token are in the repository or the
 - Python dependencies of the image (installed at build time, not vendored): PyTorch (BSD-3-Clause), transformers, huggingface_hub, safetensors,
   tokenizers, timm, ftfy (Apache-2.0), trimesh, rembg, onnxruntime, open_clip_torch, einops, jaxtyping, gpytoolbox (MIT), pynanoinstantmeshes, omegaconf
   (BSD), numpy, Pillow (BSD-style/HPND).
+## Server-side programs (GPL, separate processes)
+
+Command-line programs run by the worker or a sidecar container as separate processes; never linked into our code and never
+shipped to users' devices or browsers.
+
+- **Sculta / forma** (v0.4.6, release tarball `forma-linux-x86_64-musl.tar.gz` sha256
+  28716daf052b2cbb61773b75af420fb7f5ccf04e3617fb230baa583d2966fcd4, binary sha256
+  e6d845b1abe43d9f451cdbc8d310b336783b13895e4e7dd2a5cb284b6d88067b): wrong-nebula, **GNU General Public License v3.0 or later**
+  (https://github.com/wrong-nebula/sculta). Unmodified upstream binary pinned by sha256, run in the `sculpt` sidecar
+  (`infra/docker/sculpt.Dockerfile`, OC-17). The binary tarball, the source tarball of tag v0.4.6 (sha256
+  66a0a325c7e7391ad8e2dfd92cc96bfec973f6e72e68e56cc74ff317089afb79), the licence and the language text `spec-0.4.6.txt` are kept
+  in `infra/vendor/forma/` (`SOURCE.md` lists every sha); in the image the licence is at `/opt/forma/LICENSE`, beside the
+  binary and its source tarball.
+- **Blender** (5.2.2, linux-x64 tarball sha256 84098912789dc450e95697c4184fb8a90acbe5111c2ba4aede3fecb57806a168): Blender
+  Foundation, **GNU General Public License v2.0 or later** (https://www.blender.org/about/license/). Unmodified upstream build
+  downloaded and checked by sha256 in `infra/docker/blender.Dockerfile`; runs in its own container. Corresponding source: the
+  upstream v5.2.2 tag.
+- **Python** (Debian bookworm's `python3`, 3.11): Python Software Foundation License, in the `sculpt` sidecar only, to run the
+  sidecar's runner and the DETAILED engine's model-written Python as separate processes. The test stack's sandbox images
+  (`python:3.12-slim`, `busybox`, OC-17 local mode) are test tooling only and never shipped.

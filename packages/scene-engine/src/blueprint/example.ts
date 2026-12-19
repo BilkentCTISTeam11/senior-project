@@ -62,6 +62,8 @@ export const BLUEPRINT_EXAMPLE_DRAFT = {
       recesses: [],
     },
   ],
+  rings: [],
+  panels: [],
   frontPhoto: null,
   uncertain: ['Is the right door hinged on the right side?'],
 } as const;

@@ -3,7 +3,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BufferGeometry } from 'three';
 import { SceneDocumentSchema, emptyScene, rectangularRoomPolygon, type RoomDocument } from '@keyif/scene-schema';
-import { ceilingHolePlanes, effectiveRoom, roomStairView } from '@keyif/scene-engine';
+import { ceilingHolePlanes, effectiveRoom, extrudeRoom, roomStairView } from '@keyif/scene-engine';
 import type * as ReactModule from 'react';
 import type * as EditorStoreModule from '../editor.store';
 import type * as HoleSelectorsModule from '../ceilingHoleSelectors';
@@ -11,6 +11,7 @@ import { useEditorStore } from '../editor.store';
 import { useSkylightStatus } from './skylight/skylightStatus';
 import { testHome } from '../homeStairsTestKit';
 import { RoomShell } from './RoomShell';
+import { localCeilingGeometry } from './meshData';
 
 // LV-8g-2: RoomShell with a skylight. Renderer-less, as RoomShell.stairwell.test.tsx; effects' cleanups are collected.
 const holes = vi.hoisted(() => ({ feed: new Map<string, unknown>() }));
@@ -100,7 +101,42 @@ beforeEach(() => {
 });
 afterEach(() => { cleanups.length = 0; });
 
-describe('RoomShell without a skylight is unchanged (byte-identical geometry)', () => {
+describe('RoomShell without a skylight', () => {
+  it('is repeatable under StrictMode without moving the shared engine ceiling', () => {
+    const room = base(4, 3);
+    const { ceiling } = extrudeRoom(room);
+    const original = ceiling.positions.slice();
+    for (let i = 0; i < 2; i++) {
+      const local = localCeilingGeometry(ceiling, room.ceilingHeight);
+      expect(local.attributes.position!.getY(0)).toBeCloseTo(0, 5);
+      expect(local.attributes.position!.array).not.toBe(ceiling.positions);
+      expect(ceiling.positions).toEqual(original);
+      local.dispose();
+    }
+  });
+
+  it('keeps the floor facing up and the underside facing into the room at one ceiling height', () => {
+    const root = render(base(4, 3));
+    const ceiling = meshNamed(root, 'shell-ceiling')[0]!;
+    const floor = findAll(root, (e) => e.type === 'mesh' && !!geometryOf(e))[0]!;
+    expect(geometryOf(floor)).not.toBe(geometryOf(ceiling));
+    expect((ceiling.props as { position: number[] }).position[1]).toBe(2.6);
+    for (const [mesh, sign] of [[ceiling, -1], [floor, 1]] as const) {
+      const g = geometryOf(mesh);
+      const normal = g.getAttribute('normal');
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        expect(normal.getY(i)).toBe(sign);
+        expect(p.getY(i)).toBeCloseTo(0, 5);
+      }
+      const idx = g.getIndex()!;
+      for (let j = 0; j < idx.count; j += 3) {
+        const a = idx.getX(j), b = idx.getX(j + 1), c = idx.getX(j + 2);
+        const ny = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+        expect(Math.sign(ny)).toBe(sign);
+      }
+    }
+  });
   it('nothing of the skylight is mounted, the ceiling is whole, and (S1-03a) no shadow stand-in is mounted', () => {
     for (const scene of [emptyScene('r'), sceneWith([])]) {
       const room = base(4, 3);

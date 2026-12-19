@@ -1,12 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { keepModuleEntries } from './moduleEntries';
+import { expectLiveSources, expectNoHalos, setLightingView } from './lampGlowGate';
 import path from 'node:path';
 
 test.beforeEach(keepModuleEntries);
 
 /**
- * CV2-14b/d: `on` fixtures glow, one button turns every lamp on/off. S1-03b: no lamp is a light object in the live view, so the
- * "glow only" marking (lamps outside the 6 light slots) is gone: every on lamp is "on". Uses ONE fixed throwaway account (registered on first run, reused afterwards) and a throwaway room and design
+ * LV-10: compare placement with the live rig. Real direct light plus emissive glass follows the master switch.
+ * Use a fixed throwaway account and a temporary room and design
  * that are deleted after each run. Set FIXTURE_GLOW_SHOTS to a directory to also write the evening-preset screenshots.
  *
  * Products are looked up by category (the first 3D product of each), not by id; the spec skips when one is missing.
@@ -251,7 +252,7 @@ async function openLamps(page: Page) {
 
 const MASTER = 'Tüm lambaları aç/kapat';
 
-test('evening preset: lamps glow when on and not when off; the panel has no "glow only" state', async ({
+test('evening preset: neutral placement, real sources in live view, and no pivot halo', async ({
   page,
   request,
 }) => {
@@ -259,10 +260,13 @@ test('evening preset: lamps glow when on and not when off; the panel has no "glo
   const fixtures = await setup(request);
   try {
     await open(page, fixtures);
-    await shot(page, 'evening-on.png');
-    const wholeOn = await luminance(page, await page.screenshot());
+    await setLightingView(page, 'placement');
+    await expectNoHalos(page);
+    await shot(page, 'evening-on-plain.png');
+    // The canvas only (review 2): the plain on/off comparison must not depend on the page around it.
+    const plainOn = await luminance(page, await page.locator('canvas').first().screenshot());
 
-    // The selection toolbar's bulb says on or off (S1-03b: no lamp is a light object, so "casts light" and "glow only" are one state).
+    // The selection toolbar follows the fixture state in both views.
     for (const id of ['chandelier', 'sconce', 'tablelamp']) {
       await onStore(page, 'select', id);
       await expect(page.locator('[data-light-state]')).toHaveAttribute('data-light-state', 'on');
@@ -298,17 +302,31 @@ test('evening preset: lamps glow when on and not when off; the panel has no "glo
     await master.click();
     await expect(master).toHaveAttribute('aria-pressed', 'false');
     await panel.getByRole('button', { name: 'Kapat', exact: true }).last().click();
-    await shot(page, 'evening-off.png');
+    // Review 2: the sheet must be gone before the canvas is compared with the plain "on" shot.
+    await expect(page.getByRole('dialog', { name: 'Aydınlatma' })).toBeHidden();
+    await frames(page, 6);
+    await shot(page, 'evening-off-plain.png');
+    const plainOff = await luminance(page, await page.locator('canvas').first().screenshot());
+    // Placement retains the same legible lighting when lamps are off.
+    expect(Math.abs(plainOff - plainOn)).toBeLessThan(0.5);
+
+    // Compare off and on in the illuminated perspective view.
+    await setLightingView(page, 'live');
+    await frames(page, 6);
     const wholeOff = await luminance(page, await page.screenshot());
+    const lamps = await openLamps(page);
+    await lamps.getByRole('button', { name: MASTER }).click();
+    await lamps.getByRole('button', { name: 'Kapat', exact: true }).last().click();
+    await expectLiveSources(page);
+    await frames(page, 6);
+    await shot(page, 'evening-on.png');
+    const wholeOn = await luminance(page, await page.screenshot());
     // Evening preset only (CV2-14 §5): tone mapping and SwiftShader make daylight luminance meaningless.
     expect(wholeOff).toBeLessThan(wholeOn);
-    console.log(`luminance whole viewport on/off ${wholeOn.toFixed(1)} / ${wholeOff.toFixed(1)}`);
+    console.log(`Placement on/off ${plainOn.toFixed(1)} / ${plainOff.toFixed(1)}, live on/off ${wholeOn.toFixed(1)} / ${wholeOff.toFixed(1)}`);
 
-    // Side views of the ceiling fixtures (evidence for the flush disc and the glowing hung fixtures).
+    // Side views keep the disc and individual diffusers visible.
     if (SHOTS) {
-      const again = await openLamps(page);
-      await again.getByRole('button', { name: MASTER }).click();
-      await again.getByRole('button', { name: 'Kapat', exact: true }).last().click();
       for (const wall of [0, 1, 2, 3]) {
         await onStore(page, 'camera', wall);
         await shot(page, `evening-elevation-wall${wall}.png`);
@@ -326,6 +344,10 @@ test.describe('390 px phone', () => {
     const fixtures = await setup(request);
     try {
       await open(page, fixtures);
+      // Mobile uses the same live mode with fewer shadow slots.
+      await expectNoHalos(page);
+      await setLightingView(page, 'live');
+      await expectLiveSources(page);
       await shot(page, 'evening-on-390.png');
       const panel = await openLamps(page);
       const master = panel.getByRole('button', { name: MASTER });
@@ -347,6 +369,9 @@ test('day preset screenshots (manual evidence)', async ({ page, request }) => {
   const fixtures = await setup(request, 'SUN', false);
   try {
     await open(page, fixtures);
+    await setLightingView(page, 'placement');
+    await shot(page, 'day-on-plain.png');
+    await setLightingView(page, 'live');
     await shot(page, 'day-on.png');
     const panel = await openLamps(page);
     await panel.getByRole('button', { name: MASTER }).click();

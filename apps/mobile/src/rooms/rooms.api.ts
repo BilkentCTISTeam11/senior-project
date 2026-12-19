@@ -1,4 +1,4 @@
-import { unwrap, type Design, type Room } from '@keyif/api-client';
+import { unwrap, type Design, type DesignListItem, type Room } from '@keyif/api-client';
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import { client } from '../api/client';
 import { queryClient } from '../api/queryClient';
@@ -13,7 +13,7 @@ export const roomsKey = ['rooms'] as const;
 export const designsKey = ['designs'] as const;
 export const useRooms = (enabled = true) => useQuery({ queryKey: roomsKey, queryFn: () => unwrap<Room[]>(client.GET('/api/v1/rooms')), enabled });
 export const useRoom = (id: string, enabled = true, options: Pick<UseQueryOptions<Room>, 'refetchInterval' | 'refetchIntervalInBackground'> = {}) => useQuery({ ...options, queryKey: [...roomsKey, id], queryFn: () => unwrap<Room>(client.GET('/api/v1/rooms/{id}', { params: { path: { id } } })), enabled: enabled && !!id });
-export const designsQuery = { queryKey: designsKey, queryFn: () => unwrap<Design[]>(client.GET('/api/v1/designs')) };
+export const designsQuery = { queryKey: designsKey, queryFn: () => unwrap<DesignListItem[]>(client.GET('/api/v1/designs')) };
 export const useDesigns = (enabled = true) => useQuery({ ...designsQuery, enabled });
 export async function confirmCaptureCheck(id: string, key: string, checkedAt: string) {
   // openapi-fetch path serialization encodes the raw key, including corner fingerprints.

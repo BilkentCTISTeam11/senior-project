@@ -3,6 +3,7 @@ import './liveScene.testkit'; // first: registers the mocks
 import { act } from '@react-three/fiber';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Material, Mesh, Object3D } from 'three';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
 import { mountLiveScene, type LiveScene } from './liveScene.testkit';
 import { CAPTURED_GROUP_PREFIX, PLACED_ITEM_PREFIX, type RenderExcludeReason } from './renderTags';
@@ -50,6 +51,7 @@ afterEach(async () => {
   await live?.unmount();
   live = undefined;
   useEditorStore.setState({ presenting: false, presentationOptions: { outline: true, sizeLabel: true } });
+  useBakeStore.getState().reset();
 });
 
 const chain = (o: Object3D): Object3D[] => {
@@ -174,14 +176,18 @@ describe('S1-02: presentation mode in the live scene', () => {
     for (const o of colourless) expect(drawsColour(o), o.name).toBe(false);
   });
 
-  it('S1-03b: the switched-on fixtures\' glow halos stay in the picture (content), one instanced draw for every lamp', async () => {
+  it('LV-10: placed lamps have no billboard at their pivot, with or without a bake', async () => {
     live = await mount({ outline: false, sizeLabel: false });
     const halos = findings(live.scene).filter((f) => f.reasons.includes('glow-halo'));
     expect(halos).toHaveLength(1);
     const mesh = halos[0]!.object as Mesh & { isInstancedMesh?: boolean; count: number };
     expect(mesh.isInstancedMesh).toBe(true);
-    // The kit's three lamps are on (spot, floor lamp, pendant): one quad each.
-    expect(mesh.count).toBe(3);
+    // S7-07d: lighting is shown only in the bake: before one is applied the halos draw nothing.
+    expect(mesh.count).toBe(0);
+    // The kit has three placed fixtures and no capture proxies.
+    await act(async () => useBakeStore.setState({ lightmapApplied: true }));
+    await live.advance(2);
+    expect(mesh.count).toBe(0);
     expect(violations(live.scene)).toEqual([]);
   });
 

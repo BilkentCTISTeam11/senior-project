@@ -1,4 +1,15 @@
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
+import type { RenderLight } from './renderLights';
+import type { RenderDaylightOpening } from './renderDaylight';
+
+/** Resolved product and opening facts are external to the stored scene. No view state or expiring URLs. */
+export interface BakeLightingFacts {
+  fixtures: readonly (Omit<RenderLight, 'customIesUrl'> & { photometry?: string })[];
+  openings: readonly RenderDaylightOpening[];
+  openDoors?: Readonly<Record<string, boolean | undefined>>;
+  /** Stable identities of placed models, common to mobile and desktop derivatives. */
+  models?: readonly { id: string; assetId?: string; version?: number; available: boolean; validatedId?: string }[];
+}
 
 /**
  * S7-04 (Işık-4): Shared canonical bake signature payload builder.
@@ -10,7 +21,13 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
  * are included by default (with 4-decimal float quantization and deterministic collection sorting),
  * and ONLY explicitly non-lighting view/provenance fields are stripped.
  */
-export const BAKE_SIGNATURE_VERSION = 2;
+/**
+ * Bumped when a bake's output changes for the same scene, so older bakes read as stale and get re-baked.
+ * 3 (S7-06, owner 2026-12-14): display exposure, HDR headroom encoding, planar/unwrapped UVs, 84 tpm shell (manifest v2).
+ * 4 (LV-9 Faz 1, owner 2026-12-15): directional sun, multi-bulb chandeliers, physical lamp glow.
+ * 5 (LV-10): inward ceiling normals, calibrated fixture positions, profiles, material roles and fixed illumination colour.
+ */
+export const BAKE_SIGNATURE_VERSION = 5;
 
 function quantizeNumber(n: number): number {
   if (!Number.isFinite(n)) return 0;
@@ -57,6 +74,7 @@ const SORTABLE_COLLECTION_KEYS = new Set([
   'compositions',
   'designZones',
   'fixtures',
+  'models',
   'defaultSpotIds',
 ]);
 
@@ -136,7 +154,6 @@ function stripNonLightingSceneFields(scene: Partial<SceneDocument>): Record<stri
       capturedLightsOn,
       ...lightingRest
     } = lighting as Record<string, unknown>;
-    void _preset;
     void _fixtureItemId;
 
     const cleanLighting: Record<string, unknown> = {
@@ -147,9 +164,11 @@ function stripNonLightingSceneFields(scene: Partial<SceneDocument>): Record<stri
     };
 
     if (exterior && typeof exterior === 'object') {
-      const { mode: _mode, ...extRest } = exterior as Record<string, unknown>;
-      void _mode;
-      cleanLighting.exterior = extRest;
+      // LV-10: the saved mode owns its custom intensity and Kelvin. Local day/night inspection
+      // is kept outside the scene. A legacy preset matters only when the scene lacks an exterior.
+      cleanLighting.exterior = exterior;
+    } else {
+      cleanLighting.preset = _preset;
     }
 
     clean.lighting = cleanLighting;
@@ -165,11 +184,13 @@ function stripNonLightingSceneFields(scene: Partial<SceneDocument>): Record<stri
 export function canonicalBakePayload(
   room: Partial<RoomDocument>,
   scene: Partial<SceneDocument>,
+  lightingFacts?: BakeLightingFacts,
 ): string {
   const normalized = canonicalize({
     v: BAKE_SIGNATURE_VERSION,
     room: stripNonLightingRoomFields(room),
     scene: stripNonLightingSceneFields(scene),
+    ...(lightingFacts ? { lightingFacts } : {}),
   });
   return JSON.stringify(normalized);
 }

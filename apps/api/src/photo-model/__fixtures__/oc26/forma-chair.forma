@@ -1,0 +1,8 @@
+units("mm")
+seat = box(400,400,40, at=(0,0,420)) | mat("wood", color=(0.6,0.4,0.2))
+front_leg_l = box(30,30,400, at=(-180,-180,200)) | mat("wood", color=(0.6,0.4,0.2))
+front_leg_r = box(30,30,400, at=(180,-180,200)) | mat("wood", color=(0.6,0.4,0.2))
+back_leg_l = cyl(15,400, at=(-180,180,200)) | mat("steel", color=(0.7,0.7,0.7), metallic=1)
+back_leg_r = cyl(15,400, at=(180,180,200)) | mat("steel", color=(0.7,0.7,0.7), metallic=1)
+back = box(400,20,300, at=(0,190,590)) | mat("wood", color=(0.6,0.4,0.2))
+rail = box(20,400,20, at=(0,0,300), rot=(0,0,90)) | mat("steel", color=(0.7,0.7,0.7), metallic=1)

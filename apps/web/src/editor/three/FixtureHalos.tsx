@@ -17,6 +17,8 @@ import { type EditorProduct } from '../editor.api';
 import { useEditorStore } from '../editor.store';
 import { renderExclude } from '../render/renderTags';
 import { runFade } from '../runs';
+import { useLampGlowShown } from './lampGlowGate';
+import { useBakeStore } from '../bake/bake.store';
 import { HALO_CAMERA_OFFSET, haloGradient, haloOpacity, haloSources } from './fixtureHalo';
 import { inspectedItemAlpha, itemFadeAlpha, shellFade } from './shellFade';
 
@@ -30,16 +32,17 @@ const SCALE = new Vector3();
 const COLOR = new Color();
 const CAMERA_AT = new Vector3();
 const CAMERA_TURN = new Quaternion();
+const NO_SOURCES: readonly never[] = [];
 /** Below this an item is hidden by its fade (`applyItemFade`); its halo goes with it. */
 const HIDDEN_BELOW = 0.02;
 
 /**
- * S1-03b: the glow halos of every switched-on fixture, ONE InstancedMesh of camera-facing additive quads (one draw call for all of them).
+ * Camera-facing additive markers for lit scanned boxes without a product model, in one draw call.
  * Always mounted, also with no lamp on (count 0): its one program exists either way, so switching lamps never compiles a shader. The quads
  * never take a ray, never cast or receive a shadow, write no depth and skip tone mapping. `material.userData.base` holds the day/night
  * strength; the per-fixture item / wall / ceiling fade (`itemFadeAlpha`, as its item applies it) and the dimmer scale the instance colour,
  * which for an additive quad is the same as scaling its opacity. Tagged `glow-halo`: the Render view drops it (it has its own lights), the
- * presentation mode keeps it (content).
+ * presentation mode keeps it. Placement and view transitions draw zero markers.
  */
 export function FixtureHalos({
   room,
@@ -50,8 +53,11 @@ export function FixtureHalos({
   scene: SceneDocument;
   products: Record<string, EditorProduct>;
 }) {
+  // Switching between the live, baked and placement views never remounts the marker pool.
   const sources = useMemo(() => haloSources(room, scene, products), [room, scene, products]);
-  const mode = resolveExterior(scene.lighting).mode;
+  const glowShown = useLampGlowShown();
+  const viewMode = useBakeStore((s) => s.viewMode);
+  const mode = viewMode ? (viewMode === 'night' ? 'MOON' : 'SUN') : resolveExterior(scene.lighting).mode;
   const opacity = haloOpacity(mode);
   const capacity = Math.max(HALO_CAPACITY_STEP, Math.ceil(sources.length / HALO_CAPACITY_STEP) * HALO_CAPACITY_STEP);
   const geometry = useMemo(() => new PlaneGeometry(1, 1), []);
@@ -98,7 +104,7 @@ export function FixtureHalos({
     camera.getWorldPosition(CAMERA_AT);
     camera.getWorldQuaternion(CAMERA_TURN);
     let count = 0;
-    for (const source of sources) {
+    for (const source of glowShown ? sources : NO_SOURCES) {
       // The item's own alpha (PlacedItemMesh): wall / ceiling / run-wall fade, inspect, the selected item (or its run root) at least half
       // visible. Curtain ghosting does not apply (a lamp is never a curtain).
       const base = inspectedItemAlpha(source.itemId, itemFadeAlpha(source.fade, shellFade, run.walls.get(source.itemId)));
@@ -118,7 +124,10 @@ export function FixtureHalos({
       colors.setXYZ(count, COLOR.r, COLOR.g, COLOR.b);
       count += 1;
     }
+    // S7-07d (review 2): nothing to upload while the count stays 0 (no lamp on, or the gate closed).
+    const stayedEmpty = count === 0 && target.count === 0;
     target.count = count;
+    if (stayedEmpty) return;
     target.instanceMatrix.needsUpdate = true;
     if (target.instanceColor) target.instanceColor.needsUpdate = true;
   });

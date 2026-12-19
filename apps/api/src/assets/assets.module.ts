@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { CaptureAiModule } from '../capture-ai/capture-ai.module';
 import { ASSET_QUEUE } from '@keyif/jobs';
 import { AppConfigService } from '../config/app-config.service';
 import { VendorAssetsController } from './vendor-assets.controller';
@@ -21,6 +22,7 @@ import { VendorAssetsController } from './vendor-assets.controller';
       },
     }),
     BullModule.registerQueue({ name: ASSET_QUEUE }),
+    CaptureAiModule,
   ],
   controllers: [VendorAssetsController],
   exports: [BullModule],

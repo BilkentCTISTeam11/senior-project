@@ -3,7 +3,7 @@ import { ACIK_KATALOG_VENDOR_SLUG, NON_COMMERCIAL_SOURCES } from '@keyif/catalog
 
 /**
  * S5 (docs/tasks/catalog/S5-display-only-abo.md): the ONE rule that says whether a product may be sold, quoted or inquired
- * about. A display-only product (Renoda Açık Katalog, ABO data set, CC BY-NC 4.0) is shown in the catalogue and the editor but
+ * about. A display-only product (Renoda Açık Katalog, ABO data set, CC BY 4.0) is shown in the catalogue and the editor but
  * never sold. Every commerce path (inquiries, product Q&A, and S8's cart/order code) calls `isPurchasable` / `assertPurchasable`
  * here; clients only read the `displayOnly` field the API derives from it and never re-derive it.
  *

@@ -1,0 +1,44 @@
+{
+  "name": "@keyif/photo-model",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The pure build of a model from photos (OC-10a part 1b): a draft, a declared size and photos in, a GLB and a report out. No database, queue, storage, network or Blender.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.js"
+    },
+    "./thread": {
+      "types": "./dist/thread.d.ts",
+      "import": "./dist/thread.js",
+      "require": "./dist/thread.cjs",
+      "default": "./dist/thread.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "measure": "node --expose-gc dist/measure.js"
+  },
+  "dependencies": {
+    "@keyif/scene-engine": "workspace:*",
+    "sharp": "0.35.4",
+    "zod": "4.6.1"
+  },
+  "devDependencies": {
+    "tsup": "8.5.1",
+    "tsx": "4.23.13",
+    "typescript": "5.9.3",
+    "vitest": "5.0.0"
+  }
+}

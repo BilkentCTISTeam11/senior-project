@@ -33,7 +33,11 @@ ENV VITE_SURFACE_HOSTS=$VITE_SURFACE_HOSTS
 # built under its own repository name (docs/ops/deploy-ai-server.md 3, "Render build"). Baked in: rebuild the web image to change it.
 ARG VITE_RENDER=
 ENV VITE_RENDER=$VITE_RENDER
-RUN pnpm --filter './packages/*' build && pnpm --filter @keyif/web exec vite build
+# OC-19 iPhone scan buttons on the vendor model page (default off; `1` shows them, test stack only). Pairs with the API's
+# OBJECT_CAPTURE_SCAN_ENABLED and the app build's EXPO_PUBLIC_OBJECT_CAPTURE_SCAN.
+ARG VITE_OBJECT_CAPTURE_SCAN=
+ENV VITE_OBJECT_CAPTURE_SCAN=$VITE_OBJECT_CAPTURE_SCAN
+RUN pnpm --filter './packages/*' --filter '!@keyif/photo-model' build && pnpm --filter @keyif/web exec vite build
 # LP-01 public landing pages (apps/landing/README.md), built after the web client so flag changes keep its layer cache.
 # Empty = the landing defaults. A landing build error (e.g. a mistyped LANDING_CTA_MODE) fails this image.
 COPY apps/landing ./apps/landing

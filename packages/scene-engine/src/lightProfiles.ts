@@ -233,8 +233,22 @@ export interface ResolvedFixtureProfile {
   usesCustomIes: boolean;
   /** Product's default built-in profile id (first allowed when no vendor choice). */
   defaultProfileId: string | null;
-  /** True when the user or product explicitly chose a built-in profile (drives CCT fallback in `renderLights`). */
+  /** True when the user or product explicitly chose a built-in profile. */
   explicitProfileChoice: boolean;
+}
+
+/**
+ * LV-10: an unprofiled wide spot must not silently become the first 10° chip. Old hand-edited
+ * optics also keep their exact cone and transmission, rather than a nearest-neighbour IES.
+ * A null result means analytic light or manufacturer IES (distinguish via usesCustomIes).
+ */
+export function photometricProfileId(
+  resolved: ResolvedFixtureProfile,
+  look?: Pick<FixtureLight, 'beam' | 'optic' | 'angle'>,
+): string | null {
+  if (!resolved.explicitProfileChoice &&
+      (resolved.lightType === 'spot' || look?.beam !== undefined || look?.optic !== undefined || look?.angle !== undefined)) return null;
+  return resolved.activeProfileId;
 }
 
 /**

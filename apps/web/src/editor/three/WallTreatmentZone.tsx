@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import type { MeshStandardMaterial } from 'three';
-import { CABINET_MATERIAL_KEYS, resolveExterior, type ResolvedWallZone } from '@keyif/scene-engine';
+import { CABINET_MATERIAL_KEYS, type ResolvedWallZone } from '@keyif/scene-engine';
 import type { MaterialRef, WallPanelStyle } from '@keyif/scene-schema';
 import { useEditorStore } from '../editor.store';
+import { useBakeStore } from '../bake/bake.store';
+import { useExteriorMode } from '../lightingView';
 import { cabinetLookOf, type CabinetLook } from '../materials';
 import type { Rect } from '../designWalls/wallFrame';
 import { createCabinetMaterial, useCabinetEnvIntensity, useCabinetEnvironment } from './cabinetMaterials';
 import type { WallFrameLike } from './designWallGeometry';
-import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, tintLedByVertex } from './ledLook';
+import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, setLedWashScale, tintLedByVertex } from './ledLook';
+import { useLampGlowShown } from './lampGlowGate';
+import { useBakedOverlayScale } from './liveCamera';
 import { renderTag } from '../render/renderTags';
 import { disposeWallTreatment, wallTreatmentGeometry, wallTreatmentStats } from './wallTreatmentMeshes';
 import { wallPerf } from './wallPerf';
@@ -59,9 +63,10 @@ export function WallTreatmentZone({
   surface: (finish: MaterialRef) => ReactNode;
 }) {
   const environment = useCabinetEnvironment();
-  const lighting = useEditorStore((s) => s.scene?.lighting);
+  const lighting = useEditorStore((s) => (s.aiPreview ?? s.scene)?.lighting);
+  const localTime = useBakeStore((s) => s.viewMode);
   const ledOn = builtInLedOn(lighting);
-  const washOpacity = ledWashOpacity(lighting?.preset, lighting ? resolveExterior(lighting).mode : 'SUN');
+  const washOpacity = ledWashOpacity(localTime ? undefined : lighting?.preset, useExteriorMode());
 
   const geo = useMemo(() => wallTreatmentGeometry(zone, wall, { openings, ceilingHeight, finishKey: finishKeyOf }), [zone, wall, openings, ceilingHeight]);
   useEffect(() => () => disposeWallTreatment(geo), [geo]);
@@ -96,7 +101,6 @@ export function WallTreatmentZone({
     if (tinted) tintLedByVertex(m);
     return m;
   }, [tinted]);
-  useLayoutEffect(() => setLedOn(led, ledOn), [led, ledOn]);
   // The emitters never carry the vertex tint: their geometries have no colours.
   const emitter = useMemo(() => {
     const m = createLedMaterial('wall-led-emitter');
@@ -104,9 +108,16 @@ export function WallTreatmentZone({
     return m;
   }, []);
   useEffect(() => () => emitter.dispose(), [emitter]);
+  // S7-07d: the strip glow and its wash show only while a bake is applied (the diffuser face, L4, stays on the switch for the render).
+  const glowShown = useLampGlowShown();
+  useLayoutEffect(() => setLedOn(led, ledOn, glowShown), [led, ledOn, glowShown]);
   useEffect(() => () => led.dispose(), [led]);
   const wash = useMemo(() => createLedWashMaterial(washOpacity), [washOpacity]);
   useEffect(() => () => wash.dispose(), [wash]);
+  // S7-07c (D13): under the baked camera the wash follows the night share (min(1, share)); 1 elsewhere. S7-07d: 0 before a bake is applied
+  // (an additive black quad adds nothing; it stays mounted, so the gate never compiles its program).
+  const overlayScale = useBakedOverlayScale();
+  useLayoutEffect(() => setLedWashScale(wash, glowShown ? overlayScale : 0), [wash, overlayScale, glowShown]);
 
   useEffect(() => {
     wallPerf.set(zone.zoneId, wallTreatmentStats(geo, ledOn));

@@ -1,4 +1,4 @@
-import { renderExclude, renderKeep, renderTag } from '../render/renderTags';
+import { GATED_GLOW_TAG, renderExclude, renderKeep, renderTag } from '../render/renderTags';
 import { useRenderTag } from '../render/useRenderTag';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
 import { modelUrlOf } from '../modelUrl';
@@ -10,6 +10,9 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, MoveUpRight, Lightbulb, LightbulbOff, Palette, Repeat2, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { hasHousingMask, luminairePart, recordLuminairePart } from './fixtureParts';
+import { inferChandelierCups, splitFixtureSlots } from './fixtureSlots';
+import { useExteriorMode } from '../lightingView';
 import { Box3, Color, type Group, type Intersection, type Material, Mesh, MeshStandardMaterial, type Object3D, Plane, Raycaster, type Texture, Vector3 } from 'three';
 import { type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import {
@@ -35,7 +38,6 @@ import {
   RECESS_MAX_CUTOUTS,
   recessOf,
   type RecessCutout,
-  resolveExterior,
   fixtureOn,
   wallMountPoint,
   wallsOf,
@@ -55,7 +57,8 @@ import { dimsOf, recessNoHostKey, surfaceGrabPlaneY, surfaceRepickAvailable, use
 import { selectRecessCutouts, selectRecessPreview } from '../recessSelectors';
 import { isTouchFirst } from '../../lib/device';
 import { ItemMeasurement } from './MeasurementOverlay';
-import { requestLampShadowRefresh } from './lampShadows';
+import { chandelierShadow, requestLampShadowRefresh } from './lampShadows';
+import { useLampGlowShown } from './lampGlowGate';
 import { filterRecessRaycast } from './recessMaterials';
 import { useRecessMasks } from './useRecessMasks';
 import { setRecessRenderRefused } from './recessRenderIssues';
@@ -227,20 +230,21 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
         <ConfiguredItemMesh
           item={props.item}
           cutouts={cutouts}
-          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+          fallback={<Proxy product={props.product} tone="placeholder" cutouts={cutouts} />}
         />
       ) : url && shownUrl && !modelRefused ? (
         <ModelErrorBoundary
           key={props.product.id}
-          fallback={<Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+          fallback={<Proxy failed product={props.product} tone="placeholder" cutouts={cutouts} />}
         >
           <Suspense
-            fallback={<Proxy product={props.product} tone="loading" emits={props.emitsLight ?? false} cutouts={cutouts} />}
+            fallback={<Proxy product={props.product} tone="loading" cutouts={cutouts} />}
           >
             <Model
               url={shownUrl}
               variantValue={variantColour(props)}
               fixture={fixtureType !== 'NONE'}
+              chandelier={fixtureType === 'CHANDELIER'}
               emission={emission}
               onGlowModel={setModelHasGlow}
               touch={touch}
@@ -251,7 +255,7 @@ export const PlacedItemMesh = memo(function PlacedItemMesh(listed: Props) {
           </Suspense>
         </ModelErrorBoundary>
       ) : (
-        <Proxy product={props.product} tone="placeholder" emits={props.emitsLight ?? false} cutouts={cutouts} />
+        <Proxy product={props.product} tone="placeholder" cutouts={cutouts} />
       )}
       {discShape && <FixtureDisc shape={discShape} color={emission.color} brightness={brightness} />}
       {!presenting && (props.selected || props.blocked || props.warned || dragInvalid) && (
@@ -767,11 +771,16 @@ function displayDegrees(radians: number): string {
  * opaque objects (`renderOrder` 1), in front of its own fixture's base (4 mm below it). Unchanged strength: unlit and not tone mapped, a
  * full-brightness disc is already near white over the display base.
  */
-const ON_DISC_TAG = Object.freeze({});
+const ON_DISC_TAG = GATED_GLOW_TAG;
 const OFF_DISC_TAG = renderExclude('glow-halo').userData;
 function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; color: string; brightness: number }) {
+  // Only the discs subscribe to the view gate. Placement keeps them mounted with colour writes off.
+  const shown = useLampGlowShown();
   const tinted = useMemo(() => new Color(color).multiplyScalar(brightness), [color, brightness]);
-  const drawn = brightness > 0;
+  // S7-07d: the render tag follows on/off (Render and the bake keep the flush emitter, and the disc keeps its place in the item-mesh
+  // index), the colour write follows the switch and the current inspection view.
+  const on = brightness > 0;
+  const drawn = on && shown;
   return (
     <mesh
       name="fixture-disc"
@@ -781,7 +790,7 @@ function FixtureDisc({ shape, color, brightness }: { shape: FixtureProxyShape; c
       castShadow={false}
       receiveShadow={false}
       renderOrder={1}
-      userData={drawn ? ON_DISC_TAG : OFF_DISC_TAG}
+      userData={on ? ON_DISC_TAG : OFF_DISC_TAG}
     >
       {shape.kind === 'rect' ? <planeGeometry args={[shape.width, shape.depth]} /> : <circleGeometry args={[shape.radius, 32]} />}
       <meshBasicMaterial color={tinted} toneMapped={false} colorWrite={drawn} depthWrite={false} />
@@ -819,6 +828,7 @@ export function Model({
   url,
   variantValue,
   fixture,
+  chandelier = false,
   emission,
   onGlowModel,
   touch,
@@ -833,6 +843,7 @@ export function Model({
   variantValue: string | null;
   /** A light-giving product (`fixtureType` not NONE): its materials are prepared for the glow. */
   fixture: boolean;
+  chandelier?: boolean;
   emission: FixtureEmission;
   /** Reports whether the loaded model carries its own "Glow" mesh (null again once it unloads). */
   onGlowModel?: (hasGlow: boolean | null) => void;
@@ -871,6 +882,8 @@ export function Model({
   // Clone per instance so the same product placed twice never shares mutable tint materials.
   const model = useMemo(() => {
     const cloned = gltf.scene.clone(true);
+    const slotGeometry = fixture ? splitFixtureSlots(cloned) : [];
+    if (fixture && chandelier) slotGeometry.push(...inferChandelierCups(cloned));
     // CV2-21d: a curtain on a layered rail can open: its two panels (split once per URL) or, failing that, the whole pair get a rig. Done
     // before the per-instance materials are cloned below, so each half owns its clone.
     const panelRig = openable ? applyCurtainPanels(cloned, gltf.scene) : null;
@@ -880,7 +893,18 @@ export function Model({
     const tints: { material: { color: Color }; original: Color }[] = [];
     const parts: FixturePart[] = [];
     const glowModel = hasGlowMesh(cloned);
-    const modelHasGlow = fixture && glowModel;
+    let modelHasGlow = fixture && glowModel;
+    // The legacy map glow is only safe for a single, unlabelled non-chandelier product.
+    let modelSlots = 0;
+    if (fixture) cloned.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        modelSlots++;
+        if (mesh.userData?.inferredOpal || luminairePart(mesh.name, m) === 'emitter') modelHasGlow = true;
+      }
+    });
+    const singleChandelier = chandelier && modelSlots === 1;
     // Only these are the instance's own: the cached GLTF's materials are never hooked or disposed (a material without
     // `clone` stays shared and makes the host unsupported for recess).
     const owned: Material[] = [];
@@ -913,10 +937,17 @@ export function Model({
           isGlassMaterial(material as GlassCandidate | undefined, mesh.name),
         );
         if (glass) glassMeshes.push(o);
-        const shadowless = glass || !castShadows;
-        // A fixture's castShadow is then driven by the layout effect below (CV2-14b), so a toggle never re-clones the model.
+        const slots = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const inferred = o.userData?.inferredOpal === true;
+        const emitting = fixture && (inferred || slots.every((m) => luminairePart(mesh.name ?? '', m, singleChandelier) !== 'housing'));
+        const shadowless = (fixture ? emitting : glass) || !castShadows;
+        // S7-07d D4: set once here; a lamp switch or the bake gate never changes it (a lamp casts like any model, on or off).
         mesh.castShadow = !shadowless;
         mesh.receiveShadow = true;
+        if (chandelier && mesh.castShadow && o instanceof Mesh) {
+          const distance = chandelierShadow(o);
+          if (distance) owned.push(distance);
+        }
         // A mesh literally named "Glow" (SPOT/LED_STRIP GLBs generated for task 11) is this
         // fixture's own light-emitting part: dim it to dark when the fixture is switched off,
         // instead of treating it like an ordinary tintable surface.
@@ -939,9 +970,21 @@ export function Model({
           if (next) owned.push(next as unknown as Material);
           else shared++;
           if (!isGlow && next?.color) tints.push({ material: next as { color: Color }, original: next.color.clone() });
-          // A fixture records every mesh; a non-fixture model only its Glow mesh, which stays dark (it is never `on`).
-          if (fixture || isGlow)
-            parts.push({ ...prepareFixturePart(mesh as { castShadow: boolean }, next, { isGlow, modelHasGlow }), shadowless });
+          if (fixture || isGlow) {
+            const role = inferred ? 'emitter' : luminairePart(mesh.name ?? '', material, singleChandelier);
+            if (fixture && next) recordLuminairePart(next as unknown as Material, role, inferred || o.userData?.inferredHousing === true);
+            const legacy = !chandelier && !modelHasGlow && modelSlots === 1 && !mesh.name &&
+              !((material as Material).name) && !isEditorMetal(material as MeshStandardMaterial);
+            const masked = fixture && next && hasHousingMask(next as unknown as Material);
+            if (role === 'emitter' || legacy || masked) {
+              const part = prepareFixturePart(mesh as { castShadow: boolean }, next, {
+                isGlow: isGlow || (role === 'emitter' && !(next as MeshStandardMaterial | undefined)?.emissiveMap &&
+                  !(next as MeshStandardMaterial | undefined)?.emissive?.getHex()),
+                modelHasGlow: false,
+              });
+              parts.push({ ...part, diffuser: !isGlow && part.diffuser, shadowless });
+            }
+          }
           return next ?? material;
         };
         if (Array.isArray(source)) (mesh as unknown as { material: unknown }).material = source.map(clone);
@@ -952,14 +995,18 @@ export function Model({
     const glass = modelGlass(cloned, glassMeshes);
     // A sürme keeps its fixed glazed pane when open and clears a strip as wide as the travel (IN_FRAME with moving nodes only; a barn or pocket door clears the hole).
     if (rig && slideMode === 'IN_FRAME' && rig.nodes.length > 0 && glass.bounds && slideTravel !== undefined) glass.slideTravel = slideTravel;
-    return { scene: cloned, tints, owned, shared, parts, metals, hasGlow: modelHasGlow, glass, rig, panelRig };
-  }, [gltf.scene, gl, fixture, touch, castShadows, slideMode, slideTravel, openable]);
+    return { scene: cloned, tints, owned, slotGeometry, shared, parts, metals, hasGlow: modelHasGlow, glass, rig, panelRig };
+  }, [gltf.scene, gl, fixture, chandelier, touch, castShadows, slideMode, slideTravel, openable]);
   // OC-03: a metal's reflection follows the day/night base light. Only a uniform changes: no re-clone, no recompile.
-  const exteriorMode = useEditorStore((s) => (s.scene ? resolveExterior(s.scene.lighting).mode : 'SUN'));
+  const exteriorMode = useExteriorMode();
   useLayoutEffect(() => {
     setEditorMetalEnvIntensity(model.metals, exteriorMode);
   }, [model, exteriorMode]);
   const emissionRef = useRef(emission);
+  // Declared before the tint effect: a fresh clone's emissive colour is built from its final tint with the current light colour.
+  useLayoutEffect(() => {
+    emissionRef.current = emission;
+  }, [emission]);
   const transition = useRef<{ from: Color[]; to: Color[]; startedAt: number | null } | null>(null);
   const initialized = useRef<typeof model.scene | null>(null);
   // Loaded (or re-cloned) geometry changes what a static lamp shadow map should show.
@@ -967,7 +1014,10 @@ export function Model({
     requestLampShadowRefresh();
   }, [model.scene]);
   // The per-instance clones are owned: release them with the instance (shared textures/geometry stay untouched).
-  useEffect(() => () => model.owned.forEach((material) => material.dispose()), [model]);
+  useEffect(() => () => {
+    model.owned.forEach((material) => material.dispose());
+    model.slotGeometry.forEach((geometry) => geometry.dispose());
+  }, [model]);
   useRecessMasks(model.scene, cutouts, {
     onUnsupported: onUnsupported && (() => onUnsupported(url)),
     blocked: model.shared > 0,
@@ -1002,14 +1052,7 @@ export function Model({
     };
   }, [model, variantValue]);
 
-  // An `on` fixture casts no shadow and its glow follows on/off and the light colour (CV2-14b); neither re-clones or recompiles.
-  // Declared after the tint effect so a fresh clone's emissive colour is built from its final tint.
-  useLayoutEffect(() => {
-    emissionRef.current = emission;
-    if (model.parts.length === 0) return;
-    const { shadowChanged } = applyFixtureEmission(model.parts, emission);
-    if (shadowChanged) requestLampShadowRefresh();
-  }, [model, emission]);
+  // Only LampGlow subscribes to the view change, leaving all non-light models alone.
 
   // CV2-21d: the layer's open fraction eases the panels (or the whole pair, fallback C) toward their stack sides.
   const panelApply = useCallback((fraction: number) => model.panelRig?.set(fraction), [model]);
@@ -1043,13 +1086,34 @@ export function Model({
     syncEmissiveTint(model.parts, emissionRef.current);
     if (progress === 1) transition.current = null;
   });
+  const lampGlow = model.parts.length > 0 ? <LampGlow parts={model.parts} emission={emission} /> : null;
   if (slide && model.rig) return (
     <>
       <primitive object={model.scene} />
       <SlideMover rig={model.rig} open={slide.open} />
+      {lampGlow}
     </>
   );
-  return <primitive object={model.scene} />;
+  return (
+    <>
+      <primitive object={model.scene} />
+      {lampGlow}
+    </>
+  );
+}
+
+/**
+ * S7-07d (review 2): a lamp model's glow (on/off, light colour) behind the lamp-glow gate. The only `Model` part that reads the gate, and
+ * mounted only for a model with lamp parts. Its layout effect runs before `Model`'s own (child first); `Model`'s tint effect then re-syncs
+ * the emissive tint from the final colour (`syncEmissiveTint`). No re-clone, no recompile, and shadows are not touched (a lamp casts like
+ * any model, on or off).
+ */
+function LampGlow({ parts, emission }: { parts: readonly FixturePart[]; emission: FixtureEmission }) {
+  const shown = useLampGlowShown();
+  useLayoutEffect(() => {
+    applyFixtureEmission(parts, emission, shown);
+  }, [parts, emission, shown]);
+  return null;
 }
 
 /** CV2-16g1b-1b-render: animates a slide product's moving parts; mounted only for a sliding model, so every other `Model` adds no frame work. */
@@ -1064,14 +1128,14 @@ function SlideMover({ rig, open }: { rig: SlideRig; open: boolean }) {
  * photo (or a generic silhouette + name) on the four sides so the room reads as furnished (FR-DSN-14).
  */
 function Proxy({
+  failed = false,
   product,
   tone,
-  emits = false,
   cutouts,
 }: {
+  failed?: boolean;
   product: EditorProduct;
   tone: 'loading' | 'placeholder';
-  emits?: boolean;
   cutouts: readonly RecessCutout[];
 }) {
   const size = geometricSize(product);
@@ -1092,37 +1156,45 @@ function Proxy({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id, product.thumbnailUrl, tone]);
 
-  if (!texture) return <SimpleProxyBox size={size} tone={tone} emits={emits} cutouts={cutouts} />;
-  return <PhotoProxyBox size={size} texture={texture} emits={emits} cutouts={cutouts} />;
+  // A solid stand-in surrounds the inferred light positions. It cannot stand in for a real optical housing.
+  const fixture = product.fixtureType !== 'NONE';
+  const kind = fixture && failed ? 'failed-fixture' : tone;
+  const shadow = !fixture;
+  if (!texture) return <SimpleProxyBox size={size} tone={kind} cutouts={cutouts} shadow={shadow} />;
+  return <PhotoProxyBox size={size} texture={texture} tone={kind} cutouts={cutouts} shadow={shadow} />;
 }
 
 type ProxySize = ReturnType<typeof geometricSize>;
+type ProxyTone = 'loading' | 'placeholder' | 'failed-fixture';
+
+function useProxyMesh(tone: ProxyTone, shadow: boolean) {
+  const [mesh, setMesh] = useState<Mesh | null>(null);
+  // Merge the tags. Replacing userData would drop the picking state saved by item fade.
+  const attach = useCallback((m: Mesh | null) => {
+    setMesh(m);
+    if (!m) return;
+    m.userData.renderPlaceholder = tone;
+    m.userData.fixtureProxy = !shadow;
+  }, [tone, shadow]);
+  return { mesh, attach };
+}
 
 function SimpleProxyBox({
+  shadow,
   size,
   tone,
-  emits,
   cutouts,
 }: {
   size: ProxySize;
-  tone: 'loading' | 'placeholder';
-  emits: boolean;
+  shadow: boolean;
+  tone: ProxyTone;
   cutouts: readonly RecessCutout[];
 }) {
-  const [mesh, setMesh] = useState<Mesh | null>(null);
+  const { mesh, attach } = useProxyMesh(tone, shadow);
   // The box is a stand-in: picking drops hits above the opening's floor, whatever its listing height is.
   useRecessMasks(mesh, cutouts, { pick: 'above' });
-  // LV-8i: the render drops a 'loading' box and reports it. Merged into the mesh's userData (never a `userData` prop, which R3F would
-  // assign over the object and drop what the item fade stored there, e.g. `itemRaycast`, when `tone` flips while faded).
-  const attach = useCallback(
-    (m: Mesh | null) => {
-      setMesh(m);
-      if (m) m.userData.renderPlaceholder = tone;
-    },
-    [tone],
-  );
   return (
-    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow={!emits}>
+    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow={shadow}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
       <meshStandardMaterial
         color={tone === 'loading' ? '#d9d2c8' : '#c9b9a0'}
@@ -1135,17 +1207,19 @@ function SimpleProxyBox({
 }
 
 function PhotoProxyBox({
+  tone,
+  shadow,
   size,
   texture,
-  emits,
   cutouts,
 }: {
   size: ProxySize;
+  tone: ProxyTone;
+  shadow: boolean;
   texture: Texture;
-  emits: boolean;
   cutouts: readonly RecessCutout[];
 }) {
-  const [mesh, setMesh] = useState<Mesh | null>(null);
+  const { mesh, attach } = useProxyMesh(tone, shadow);
   // The box is a stand-in: picking drops hits above the opening's floor, whatever its listing height is.
   useRecessMasks(mesh, cutouts, { pick: 'above' });
   // Box face order: +x, -x, +y (top), -y, +z (front), -z. Built as one array and passed whole:
@@ -1165,7 +1239,7 @@ function PhotoProxyBox({
   }, [texture]);
   useEffect(() => () => faces.forEach((m) => m.dispose()), [faces]);
   return (
-    <mesh ref={setMesh} position={[0, size.height / 2, 0]} castShadow={!emits} material={faces}>
+    <mesh ref={attach} position={[0, size.height / 2, 0]} castShadow={shadow} material={faces}>
       <boxGeometry args={[size.width, size.height, size.depth]} />
     </mesh>
   );
@@ -1193,7 +1267,8 @@ function SelectionRing({
       <meshBasicMaterial visible={false} />
       <mesh>
         <planeGeometry args={[size.width + pad * 2, size.depth + pad * 2]} />
-        <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
+        {/* S7-07a §9 item 8: a UI overlay keeps its colour under the baked camera's ACES. */}
+        <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} toneMapped={false} />
       </mesh>
     </mesh>
   );
@@ -1208,11 +1283,11 @@ function FloorTargetMarker({ itemY }: { itemY: number }) {
     <group position={[0, -itemY + 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]} {...renderExclude('helper')}>
       <mesh raycast={() => null}>
         <ringGeometry args={[0.1, 0.13, 40]} />
-        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
       </mesh>
       <mesh raycast={() => null}>
         <circleGeometry args={[0.025, 20]} />
-        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} />
+        <meshBasicMaterial color={SELECTED_OUTLINE_COLOR} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
       </mesh>
     </group>
   );
@@ -1449,7 +1524,7 @@ function VerticalHeightHandle({ item, product }: Pick<Props, 'item' | 'product'>
       <mesh renderOrder={10} {...handlers}>
         <cylinderGeometry args={[HANDLE_RADIUS, HANDLE_RADIUS, HANDLE_LENGTH, 12]} />
         {/* transparent: puts it in the same render pass as the fading walls so renderOrder can draw it on top. */}
-        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} />
+        <meshBasicMaterial color="#c9643a" transparent depthTest={false} depthWrite={false} toneMapped={false} />
       </mesh>
       {coarse && <TouchHandleProxy {...handlers} />}
       {hanging && active && room && <DropReadout cm={dropCm(dropOf(room, item, size))} />}

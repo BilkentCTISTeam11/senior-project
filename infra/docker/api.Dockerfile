@@ -16,6 +16,7 @@ COPY packages/scene-schema/package.json packages/scene-schema/
 COPY packages/scene-engine/package.json packages/scene-engine/
 COPY packages/jobs/package.json packages/jobs/
 COPY packages/legal/package.json packages/legal/
+COPY packages/photo-model/package.json packages/photo-model/
 COPY packages/catalog-manifest/package.json packages/catalog-manifest/
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 RUN pnpm install --frozen-lockfile --filter @keyif/api... --filter @keyif/worker...
@@ -37,10 +38,15 @@ RUN pnpm --filter './packages/*' build \
 # so the seed code under apps/api/prisma goes here; runtime needs only prisma/schema.prisma + prisma/migrations (`migrate deploy`).
 # The room templates of the production bootstrap are runtime assets (apps/api/assets/rooms -> /app/api/assets/rooms).
 # The TypeScript sources and tests (fixtures and eval seed data among them) are not needed either: the image runs dist/.
-RUN rm -rf /out/api/prisma/seed /out/api/prisma/seed.ts /out/api/prisma/seed-bootstrap.ts /out/api/prisma/dev \
+# The 24 CC0 IES light profiles (S7-02) are a runtime asset too, for `node dist/catalog/light-profiles-cli.js` (S9 audit):
+# copied out of the seed directory before it goes (prisma/seed/ies -> /app/api/assets/light-profiles).
+RUN mkdir -p /out/api/assets \
+ && cp -r /out/api/prisma/seed/ies /out/api/assets/light-profiles \
+ && rm -rf /out/api/prisma/seed /out/api/prisma/seed.ts /out/api/prisma/seed-bootstrap.ts /out/api/prisma/dev \
    /out/api/src /out/api/test \
  && find /out -name node_modules -prune -o \( -name '.env' -o -name '.env.*' -o -name '*.example' \) -print -exec rm -rf {} + \
  && test -f /out/api/assets/rooms/index.json \
+ && test -f /out/api/assets/light-profiles/profiles.json \
  && test ! -e /out/api/seed && test ! -e /out/worker/seed
 
 FROM node:22-bookworm-slim AS runtime

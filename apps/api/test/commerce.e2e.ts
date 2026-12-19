@@ -125,7 +125,7 @@ it('rejects every S5 provenance arm, other imported goods and listings lacking a
   await t.prisma.catalogSourceModel.create({
     data: { id: randomUUID(), batchId, productId: sibling.id, sourceProductId: source.id, modelKey: `abo:${randomUUID()}`,
       assetId: asset.id, categorySlug: stamp, mount: 'floor', recordSha256: hash, licence: {}, attribution: 'Fixture',
-      licenceId: 'CC-BY-NC-4.0', licenceUrl: 'https://creativecommons.org/licenses/by-nc/4.0/',
+      licenceId: 'CC-BY-4.0', licenceUrl: 'https://creativecommons.org/licenses/by/4.0/',
       author: 'Fixture', changes: '', scaleEvidence: '', derivation: {},
     },
   });

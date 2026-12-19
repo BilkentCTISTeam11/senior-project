@@ -449,7 +449,7 @@ describe('fixture glow and the lit set (CV2-14b/d)', () => {
     expect(fixtureGlow('TABLE_LAMP', 'tavan-vantilatoru')).toBeLessThanOrEqual(FIXTURE_PROFILES.TABLE_LAMP.glow);
   });
 
-  it('fixtureEmission follows on/off, brightness (clamped to 0..1) and colour temperature', () => {
+  it('fixtureEmission follows on/off, brightness (0..3 on diffusers, 0..1 on body maps) and colour temperature', () => {
     expect(fixtureEmission('FLOOR_LAMP', undefined)).toEqual({
       on: true,
       color: '#fff2d6',
@@ -460,7 +460,7 @@ describe('fixture glow and the lit set (CV2-14b/d)', () => {
     expect(fixtureEmission('NONE', undefined)).toMatchObject({ on: false, strength: 0 });
     expect(fixtureEmission('FLOOR_LAMP', undefined, { intensity: 0.5 }).strength).toBeCloseTo(FIXTURE_PROFILES.FLOOR_LAMP.glow * 0.5);
     expect(fixtureEmission('FLOOR_LAMP', undefined, { intensity: 0.5 }).brightness).toBe(0.5);
-    expect(fixtureEmission('FLOOR_LAMP', undefined, { intensity: 3 }).brightness).toBe(1);
+    expect(fixtureEmission('FLOOR_LAMP', undefined, { intensity: 3 }).brightness).toBe(3);
     expect(fixtureEmission('FLOOR_LAMP', undefined, { on: false }).brightness).toBe(0);
     expect(fixtureEmission('CHANDELIER', undefined, { intensity: 3 }).strength).toBeLessThanOrEqual(1);
     expect(fixtureEmission('FLOOR_LAMP', undefined, { colorTemp: 2700 }).color).toBe(kelvinToHex(2700));

@@ -70,3 +70,11 @@ it('limits the free strings of page messages: nav.path 2048, error.message 2000,
   expect(parseWebToHost({ type: 'auth/refresh', requestId: 'r'.repeat(128) })).not.toBeNull();
   expect(parseWebToHost({ type: 'auth/refresh', requestId: 'r'.repeat(129) })).toBeNull();
 });
+
+it('parses the vendor panel scan request: productId must be a uuid', () => {
+  const id = '0f8c3a52-1b2d-4c3e-9f00-a1b2c3d4e5f6';
+  expect(parseWebToHost({ type: 'scan', productId: id })).toEqual({ type: 'scan', productId: id });
+  expect(parseWebToHost(JSON.stringify({ type: 'scan', productId: id.toUpperCase() }))).toEqual({ type: 'scan', productId: id.toUpperCase() });
+  for (const productId of ['new', '', `${id}x`, id.slice(1), 3, null, undefined]) expect(parseWebToHost({ type: 'scan', productId })).toBeNull();
+  expect(parseWebToHost({ type: 'scan' })).toBeNull();
+});

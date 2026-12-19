@@ -99,6 +99,6 @@ describe('S7-02 Lighting sheet unified light profile controls', () => {
     mountLighting([itemOf('s2', 'plain-spot', 1.5)], [spot('plain-spot', 'Plain Spot')]);
     const cctGroup = host.querySelector('[role="group"][aria-labelledby^="cct-"]')!;
     const labels = [...cctGroup.querySelectorAll('button')].map((b) => b.textContent);
-    expect(labels).toEqual(['Sahneye göre', 'Sıcak 2700 K', '3000 K', 'Nötr 4000 K', 'Soğuk 5500 K']);
+    expect(labels).toEqual(['Ürün veya profil', 'Sıcak 2700 K', '3000 K', 'Nötr 4000 K', 'Soğuk 5500 K', '6500 K']);
   });
 });

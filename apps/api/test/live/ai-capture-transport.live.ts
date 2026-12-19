@@ -10,7 +10,8 @@ import { AiLeaseService } from '../../src/ai/ai-lease.service';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
 import type { AiUsageService } from '../../src/ai/ai-usage.service';
 import type { AiCallRecord, AiRequest } from '../../src/ai/ai.types';
-import { appendLedger, estimatePromptTokens, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
+import { estimatePromptTokens } from '../../src/photo-model/image-budget';
+import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefusal, SpendStop, type LedgerEntry } from './capture/spend';
 import { MemoryLeaseStore, RecordingUsage, memoryBudgets } from './live-support';
 
 /**
@@ -143,8 +144,9 @@ describe.skipIf(!ENABLED)('live OC-04 04b: capture transport through the real Ai
       { role: 'build', request: {
         feature: 'capture-build', vendorId: VENDOR, operationId: `${RUN}-build`, systemPrefix: system,
         messages: [{ role: 'user', content: [{ type: 'text', text: 'Photo 0' }, { type: 'image', mediaType: 'image/png', data: image, cache: true }, { type: 'text', text: task }] }],
-        // The longest deadline the client allows: the lease TTL minus 5 s (115 s at the default TTL of 120 s).
-        effort: 'high', maxTokens: 1500, timeoutMs: config.ai.leaseTtlSeconds * 1000 - 5_000, parse,
+        // OC-10a part 5: a build call runs under the `build` lease scope (400 s); the deadline stays what this check was measured
+        // with, the global lease TTL minus 5 s (115 s at the default of 120 s).
+        effort: 'high', leaseScope: 'build', maxTokens: 1500, timeoutMs: config.ai.leaseTtlSeconds * 1000 - 5_000, parse,
       } },
     ];
 

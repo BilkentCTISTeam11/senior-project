@@ -340,7 +340,7 @@ export function EditorPage() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, []);
 
-  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
+  // Keyboard: Delete, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, R rotate, Ctrl+S save, Ctrl+D duplicate, Escape closes the open panel
   // (or, with no panel open, clears the selection).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => editorKeydown(event, () => saveNowRef.current());

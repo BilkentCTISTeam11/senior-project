@@ -76,6 +76,40 @@ describe('legal documents', () => {
     expect(getLegalDocument('OBJECT_PHOTOS_GEN', 1, 'tr')?.markdown).toContain('fal.ai');
   });
 
+  it('holds the OC-08 OBJECT_CAPTURE text in tr and en: drafts without an effective date, with the provider placeholder open', () => {
+    // Version 2 (OC-10a part 2c) adds the product photos a model is built from; version 1 covers scan photos only.
+    for (const [locale, version] of (['tr', 'en'] as const).flatMap((l) => [[l, 1], [l, 2]] as const)) {
+      const entry = LEGAL_INDEX.find((e) => e.type === 'OBJECT_CAPTURE' && e.version === version && e.locale === locale);
+      expect(entry, locale).toMatchObject({ draft: true, effectiveAt: null });
+      expect(getCurrentLegalDocument('OBJECT_CAPTURE', locale)?.version, locale).toBe(2);
+      const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
+      expect(doc?.markdown.startsWith('# '), locale).toBe(true);
+      expect(sha(doc?.markdown ?? ''), locale).toBe(entry?.sha256);
+      // The provider's own retention is not stated until the owner and the lawyer fill it in from its terms.
+      expect(doc?.markdown, locale).toMatch(/^- TODO\(owner, lawyer\): /m);
+      expect(doc?.markdown, locale).toContain('Claude');
+      expect(doc?.markdown, locale).toContain('30');
+      expect(doc?.markdown, locale).not.toContain('\u2014'); // no em dash
+    }
+    expect(listLegalVersions('OBJECT_CAPTURE', 'tr').map((e) => e.version).sort()).toEqual([1, 2]);
+    // Version 2 says what version 1 does not: models built from product photos, and pieces of photos in a published model.
+    for (const locale of ['tr', 'en'] as const) {
+      const v2 = getLegalDocument('OBJECT_CAPTURE', 2, locale)?.markdown ?? '';
+      expect(v2.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
+      expect(getLegalDocument('OBJECT_CAPTURE', 1, locale)?.markdown, locale).not.toBe(v2);
+    }
+  });
+
+  // A placeholder left for the owner or the lawyer must never reach a released text: flipping `draft` alone is not enough.
+  it('has no TODO line and no [placeholder] in any approved (draft: false) text', () => {
+    for (const entry of LEGAL_INDEX.filter((e) => !e.draft)) {
+      const doc = getLegalDocument(entry.type, entry.version, entry.locale);
+      const key = `${entry.type}:v${entry.version}:${entry.locale}`;
+      expect(doc?.markdown, key).not.toMatch(/TODO\(/);
+      expect(doc?.markdown, key).not.toMatch(/\[[^\]]*\](?!\()/);
+    }
+  });
+
   // Once a version is approved (draft: false) its text is frozen. Add its sha256 here when it goes live; any later
   // edit then fails this test and must become a new version instead.
   const PINNED: Record<string, string> = {};

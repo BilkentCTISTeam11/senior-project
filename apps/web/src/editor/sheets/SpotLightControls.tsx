@@ -146,6 +146,9 @@ export function FixtureProfileControls({
     <>
       <RowCaption id={captionId} name={name} text={t('editor.lightProfileCaption')} />
       <div className="mt-1 flex flex-wrap gap-1.5" role="group" aria-labelledby={captionId}>
+        {activeId === undefined && (
+          <span data-profile-id="analytic" className={chip(true)}>{t('editor.analyticProfile')}</span>
+        )}
         {choices.map((choice) => {
           if (choice.kind === 'custom') {
             const pressed = activeId === null;

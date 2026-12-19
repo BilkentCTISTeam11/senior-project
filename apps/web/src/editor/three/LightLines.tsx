@@ -1,19 +1,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { DoubleSide, type Group, type Mesh, MeshStandardMaterial } from 'three';
-import { designOf, resolveExterior, type DesignRoom } from '@keyif/scene-engine';
+import { designOf, type DesignRoom } from '@keyif/scene-engine';
 import type { RoomDocument } from '@keyif/scene-schema';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
+import { useExteriorMode } from '../lightingView';
 import { renderTag } from '../render/renderTags';
-import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn } from './ledLook';
+import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
+import { useLampGlowShown } from './lampGlowGate';
+import { useBakedOverlayScale } from './liveCamera';
 import { disposeLightLines, lightLineGeometry, lightLineStats, showShell, SHOWN_FROM, type LineMesh, type ShellSurface } from './lightLineMeshes';
 import { shellFade } from './shellFade';
 import { wallPerf } from './wallPerf';
 
-const STRIP_USER_DATA = Object.freeze({ ledStrip: true });
+const STRIP_USER_DATA = Object.freeze(renderTag('keep', { ledStrip: true }));
 /** A slot / washer face with the LED on: the Render view's emitter. */
 const FACE_USER_DATA = Object.freeze(renderTag('keep', { ledDiffuser: true }));
-const NO_USER_DATA = Object.freeze({});
+// LV-10: the bake numbers shell receivers in scene order, so a part hidden by the shell fade must stay counted ('keep').
+const KEEP_USER_DATA = Object.freeze(renderTag('keep'));
 const WASH_USER_DATA = Object.freeze({ ledWash: true });
 const noRaycast = () => null;
 
@@ -25,7 +30,8 @@ const noRaycast = () => null;
 export function LightLines({ room }: { room: RoomDocument }) {
   const lighting = useEditorStore((s) => s.scene?.lighting);
   const ledOn = builtInLedOn(lighting);
-  const washOpacity = ledWashOpacity(lighting?.preset, lighting ? resolveExterior(lighting).mode : 'SUN');
+  const localTime = useBakeStore((s) => s.viewMode);
+  const washOpacity = ledWashOpacity(localTime ? undefined : lighting?.preset, useExteriorMode());
   const design = designOf(room as DesignRoom);
 
   const geo = useMemo(
@@ -48,13 +54,17 @@ export function LightLines({ room }: { room: RoomDocument }) {
     },
     [materials],
   );
-  useLayoutEffect(() => setLedOn(materials.led, ledOn), [materials, ledOn]);
+  // S7-07d: the same gate as every built-in strip; the render and the bake still read the ungated glow.
+  const glowShown = useLampGlowShown();
+  useLayoutEffect(() => setLedOn(materials.led, ledOn, glowShown), [materials, ledOn, glowShown]);
   const wash = useMemo(() => {
     const m = createLedWashMaterial(washOpacity);
     m.vertexColors = true;
     return m;
   }, [washOpacity]);
   useEffect(() => () => wash.dispose(), [wash]);
+  const overlayScale = useBakedOverlayScale();
+  useLayoutEffect(() => setLedWashScale(wash, glowShown ? overlayScale : 0), [wash, overlayScale, glowShown]);
 
   useEffect(() => {
     wallPerf.setLightLines(geo ? lightLineStats(geo, ledOn) : { calls: 0, tris: 0 });
@@ -86,8 +96,8 @@ export function LightLines({ room }: { room: RoomDocument }) {
   return (
     <group ref={group} name="light-lines">
       {geo.strips && <mesh name="light-line-strips" geometry={geo.strips.geometry} material={materials.led} userData={STRIP_USER_DATA} raycast={noRaycast} />}
-      {geo.profile && <mesh name="light-line-profile" geometry={geo.profile.geometry} material={materials.profile} raycast={noRaycast} />}
-      {geo.faces && <mesh name="light-line-faces" geometry={geo.faces.geometry} material={materials.led} userData={ledOn ? FACE_USER_DATA : NO_USER_DATA} raycast={noRaycast} />}
+      {geo.profile && <mesh name="light-line-profile" geometry={geo.profile.geometry} material={materials.profile} userData={KEEP_USER_DATA} raycast={noRaycast} />}
+      {geo.faces && <mesh name="light-line-faces" geometry={geo.faces.geometry} material={materials.led} userData={ledOn ? FACE_USER_DATA : KEEP_USER_DATA} raycast={noRaycast} />}
       {ledOn && geo.emitters && <mesh name="light-line-emitters" geometry={geo.emitters.geometry} material={materials.led} visible={false} userData={FACE_USER_DATA} raycast={noRaycast} />}
       {ledOn && geo.wash && <mesh name="light-line-wash" geometry={geo.wash.geometry} material={wash} userData={WASH_USER_DATA} renderOrder={3} raycast={noRaycast} />}
     </group>

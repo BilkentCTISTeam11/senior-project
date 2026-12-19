@@ -59,17 +59,27 @@ type Exempt = (a: PlacedEntry, b: PlacedEntry) => boolean;
 const sameComposition = (a: PlacedEntry, b: PlacedEntry) =>
   a.item.compositionId !== undefined && a.item.compositionId === b.item.compositionId;
 
+/** Issue B: optional guard that bounds pair checks (CPU) and emitted ITEM_OVERLAP issues (response size). */
+export interface OverlapGuard {
+  /** Called before checking a candidate pair; returns false when the pair-check CPU budget is exhausted. */
+  canCheck(): boolean;
+  /** Called when an overlap is detected; returns true if the issue should be emitted, false if capped. */
+  recordMatch(): boolean;
+}
+
 /** B: every unordered wall pair that overlaps in plan and in height. `exempt` is the engine's run/corner/slot test. */
-export function wallOverlapIssues(wallItems: readonly PlacedEntry[], exempt: Exempt): PlacementIssue[] {
+export function wallOverlapIssues(wallItems: readonly PlacedEntry[], exempt: Exempt, guard?: OverlapGuard): PlacementIssue[] {
   const issues: PlacementIssue[] = [];
   const boxes = wallItems.map((w) => aabb(w.corners));
-  for (let i = 0; i < wallItems.length; i++)
+  outer: for (let i = 0; i < wallItems.length; i++)
     for (let j = i + 1; j < wallItems.length; j++) {
       const a = wallItems[i]!, b = wallItems[j]!;
       if (band(a, b) <= WALL_PLACEMENT_TOLERANCE) continue;
       if (!boxesMeet(boxes[i]!, boxes[j]!)) continue;
+      if (guard && !guard.canCheck()) break outer;
       if (sameComposition(a, b) || exempt(a, b) || wallPairLayered(a, b)) continue;
       if (!convexPolygonsOverlap(a.corners, b.corners)) continue;
+      if (guard && !guard.recordMatch()) continue;
       issues.push({
         code: 'ITEM_OVERLAP', severity: 'BLOCK', itemIds: [a.id, b.id],
         message: `${a.dims.name ?? 'A wall item'} and ${b.dims.name ?? 'another wall item'} overlap.`,
@@ -102,13 +112,14 @@ export function wallFloorIssues(
   floorItems: readonly PlacedEntry[],
   isRug: (e: PlacedEntry) => boolean,
   exempt: Exempt,
+  guard?: OverlapGuard,
 ): PlacementIssue[] {
   const issues: PlacementIssue[] = [];
   if (!wallItems.length || !floorItems.length) return issues;
   const floors = floorItems
     .filter((f) => !isRug(f) && !THIN_FLOOR_SLUGS.has(slugOf(f)) && f.fp.width * f.fp.depth >= THIN_FLOOR_AREA)
     .map((f) => ({ f, box: aabb(f.corners) }));
-  for (const w of wallItems) {
+  outer: for (const w of wallItems) {
     const sw = slugOf(w);
     if (WINDOW_DRESSING.has(sw)) continue;
     const isRadiator = sw === RADIATOR_SLUG;
@@ -118,9 +129,11 @@ export function wallFloorIssues(
     for (const { f, box } of floors) {
       if (band(w, f) <= WALL_PLACEMENT_TOLERANCE) continue;
       if (!boxesMeet({ x0: wbox.x0 - reach, x1: wbox.x1 + reach, z0: wbox.z0 - reach, z1: wbox.z1 + reach }, box)) continue;
+      if (guard && !guard.canCheck()) break outer;
       if (sameComposition(w, f) || exempt(w, f)) continue;
       if (sw === 'yatak-basligi' && slugOf(f) === 'yatak') continue;
       if (isRadiator ? !radiatorBlocked(w, f) : !convexPolygonsOverlap(w.corners, f.corners)) continue;
+      if (guard && !guard.recordMatch()) continue;
       issues.push({
         code: 'ITEM_OVERLAP', severity: 'WARNING', itemIds: [w.id, f.id],
         message: 'This wall item runs into furniture.',

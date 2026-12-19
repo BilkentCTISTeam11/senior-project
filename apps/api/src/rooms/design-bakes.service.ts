@@ -1,15 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import sharp from 'sharp';
 import { type DesignBake, type Prisma } from '../generated/prisma/client';
+import { AppConfigService } from '../config/app-config.service';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { redact } from '../capture/generated-models-purge';
+import { purgeBakesOfDesigns } from './design-bakes-purge';
 
 export const ALLOWED_SHELL_RESOLUTIONS = new Set([256, 512, 1024, 2048]);
 export const ALLOWED_ITEM_RESOLUTIONS = new Set([0, 256, 512, 1024]);
 export const MAX_BAKE_FILE_BYTES = 4 * 1024 * 1024;
 const SIGNATURE_RE = /^[0-9a-f]{64}$/;
+/**
+ * S9 audit (KVKK): a day, not a year `immutable`. Deleting an object from R2 does not evict Cloudflare's cached copy of the public
+ * URL, so the origin header bounds how long a deleted bake can still be served (unless a zone Cache Rule overrides it). Each bake
+ * has its own id in the key, so nothing ever needs revalidation for correctness.
+ */
+export const BAKE_CACHE_CONTROL = 'public, max-age=86400';
 
 export interface DesignBakeMetaInput {
   designVersion: number;
@@ -68,10 +77,13 @@ function keysOfBake(row: Pick<DesignBake, 'dayShellKey' | 'dayItemsKey' | 'night
 
 @Injectable()
 export class DesignBakesService {
+  private readonly log = new Logger(DesignBakesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementsService,
     private readonly storage: StorageService,
+    private readonly config: AppConfigService,
   ) {}
 
   async list(
@@ -101,6 +113,14 @@ export class DesignBakesService {
     rawMeta: unknown,
     files: DesignBakeFiles,
   ): Promise<DesignBakeResponse> {
+    // S9 audit: kill switch for bake uploads until KVKK R2 purge is implemented (should-fix S2)
+    if (!this.config.get('BAKE_UPLOADS_ENABLED')) {
+      throw new UnprocessableEntityException({
+        code: 'FEATURE_DISABLED',
+        message: 'Bake uploads are disabled.',
+        details: { feature: 'BAKE_UPLOADS_ENABLED' },
+      });
+    }
     await this.assertOwnedDesign(userId, designId);
     const ent = await this.entitlements.forUser(userId);
     const meta = this.parseMeta(rawMeta, ent.bakeMaxResolution);
@@ -143,7 +163,7 @@ export class DesignBakesService {
 
     const putWebp = async (name: string, buf: Buffer): Promise<{ key: string; url: string }> => {
       const key = `${prefix}/${name}.webp`;
-      const url = await this.storage.put(key, buf, 'image/webp', 'public, max-age=31536000, immutable');
+      const url = await this.storage.put(key, buf, 'image/webp', BAKE_CACHE_CONTROL);
       uploadedKeys.push(key);
       return { key, url };
     };
@@ -269,19 +289,17 @@ export class DesignBakesService {
   }
 
   /**
-   * Shared S3 + DB cleanup helper called when designs or rooms are soft-deleted.
+   * Design, room (and merge) and home design set deletion: every object under each design's `bakes/<id>/` prefix, then its rows
+   * (design-bakes-purge.ts). Best effort, never throws: the person keeps the account here; account deletion has its own retried
+   * purge (`purgeAccountBakes`). A design whose objects could not all be deleted keeps its rows and is logged (counts only).
    */
   async purgeForDesignIds(designIds: readonly string[]): Promise<void> {
     if (designIds.length === 0) return;
-    const rows = await this.prisma.designBake.findMany({
-      where: { designId: { in: [...designIds] } },
-    });
-    if (rows.length === 0) return;
-    await this.prisma.designBake.deleteMany({
-      where: { id: { in: rows.map((r) => r.id) } },
-    });
-    for (const row of rows) {
-      await this.safeDeleteKeys(row.designId, keysOfBake(row));
+    try {
+      const result = await purgeBakesOfDesigns(this.prisma, this.storage, designIds);
+      if (result.objects || result.bakes || result.failed) this.log.log({ event: 'design_bakes.purged', ...result });
+    } catch (error) {
+      this.log.warn({ event: 'design_bakes.purge_failed', err: redact((error as Error).message) });
     }
   }
 
@@ -329,11 +347,12 @@ export class DesignBakesService {
         details: { maxResolution },
       });
     }
-    const maxItemRes = Math.min(1024, Math.max(256, Math.floor(maxResolution / 2)));
+    // S7-06c: the item atlas holds unwrapped charts at 36 tpm and may be larger than a (now tighter) shell atlas: capped
+    // by the plan alone (at most 1024), no longer by `resolution` or half the plan limit.
+    const maxItemRes = Math.min(1024, Math.max(256, maxResolution));
     if (
       typeof itemResolution !== 'number' ||
       !ALLOWED_ITEM_RESOLUTIONS.has(itemResolution) ||
-      itemResolution > resolution ||
       itemResolution > maxItemRes
     ) {
       throw new BadRequestException({ code: 'BAKE_META_INVALID', field: 'itemResolution', message: 'Invalid itemResolution.' });
@@ -355,23 +374,47 @@ export class DesignBakesService {
     };
   }
 
+  /**
+   * S7-06f: one error code per cause, so the editor can tell the user what went wrong (Safari used to upload PNG and got a
+   * message mixing format and size): `BAKE_FILE_INVALID` (empty / > 4 MB), `BAKE_FILE_UNREADABLE` (not an image),
+   * `BAKE_FILE_NOT_WEBP` (an image of another format), `BAKE_FILE_DIMENSIONS` (larger than the bake's resolution).
+   */
   private async validateWebp(buffer: Buffer, maxDim: number, field: string): Promise<void> {
     if (!buffer || buffer.length === 0 || buffer.length > MAX_BAKE_FILE_BYTES) {
       throw new BadRequestException({ code: 'BAKE_FILE_INVALID', field, message: `WebP file ${field} is empty or exceeds 4 MB.` });
     }
+    // Sniff the container before handing the bytes to libvips: only RIFF/WEBP is parsed; known PNG/JPEG get a clear
+    // "not WebP", anything else is unreadable (no SVG/TIFF/... decoding of user uploads).
+    const sniffed = sniffImageFormat(buffer);
+    if (sniffed !== 'webp') {
+      if (sniffed) {
+        throw new BadRequestException({
+          code: 'BAKE_FILE_NOT_WEBP',
+          message: `Lightmap ${field} must be WebP (received ${sniffed}).`,
+          // The exception filter keeps only `details` when it is set, so `field` lives inside it.
+          details: { field, format: sniffed },
+        });
+      }
+      throw new BadRequestException({ code: 'BAKE_FILE_UNREADABLE', field, message: `Lightmap ${field} is not a readable WebP image.` });
+    }
+    let meta: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
     try {
-      const meta = await sharp(buffer, { failOn: 'error' }).metadata();
-      if (meta.format !== 'webp') {
-        throw new Error('not webp');
-      }
-      if (!meta.width || !meta.height || meta.width > maxDim || meta.height > maxDim) {
-        throw new Error('dimensions');
-      }
+      meta = await sharp(buffer, { failOn: 'error' }).metadata();
     } catch {
+      throw new BadRequestException({ code: 'BAKE_FILE_UNREADABLE', field, message: `Lightmap ${field} is not a readable WebP image.` });
+    }
+    if (meta.format !== 'webp') {
       throw new BadRequestException({
-        code: 'BAKE_FILE_INVALID',
-        field,
-        message: `Invalid WebP lightmap for ${field} (format must be WebP and dimensions <= ${maxDim}px).`,
+        code: 'BAKE_FILE_NOT_WEBP',
+        message: `Lightmap ${field} must be WebP (received ${meta.format ?? 'unknown'}).`,
+        details: { field, format: meta.format ?? null },
+      });
+    }
+    if (!meta.width || !meta.height || meta.width > maxDim || meta.height > maxDim) {
+      throw new BadRequestException({
+        code: 'BAKE_FILE_DIMENSIONS',
+        message: `Lightmap ${field} is ${meta.width ?? 0}x${meta.height ?? 0}px; at most ${maxDim}px per side for this bake.`,
+        details: { field, width: meta.width ?? 0, height: meta.height ?? 0, maxDimension: maxDim },
       });
     }
   }
@@ -387,4 +430,13 @@ export class DesignBakesService {
       }
     }
   }
+}
+
+/** S7-06f: the image container by its magic bytes (only what a browser canvas may produce). */
+function sniffImageFormat(buf: Buffer): 'webp' | 'png' | 'jpeg' | 'gif' | null {
+  if (buf.length >= 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  if (buf.length >= 8 && buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG') return 'png';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpeg';
+  if (buf.length >= 6 && buf.toString('latin1', 0, 4) === 'GIF8') return 'gif';
+  return null;
 }

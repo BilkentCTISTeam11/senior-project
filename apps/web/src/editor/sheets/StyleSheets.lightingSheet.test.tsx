@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SPOT_PRODUCT_ID } from '@keyif/scene-engine';
 import { emptyScene, rectangularRoomPolygon, type PlacedItem, type RoomDocument } from '@keyif/scene-schema';
 import i18n from '../../i18n';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
 import { loadScene, product } from '../recessTestKit';
 import { RoomSheet } from './StyleSheets';
@@ -90,13 +91,44 @@ describe('S1-03b Lighting sheet', () => {
     expect('setFixture' in useEditorStore.getState()).toBe(false);
   });
 
-  it('keeps on/off and dimming for every lamp, past the old 6 slots; the spec spot carries the render-only note', () => {
+  it('keeps on/off and dimming for every lamp, past the old 6 slots and reports per-fixture flux', () => {
     expect(host.querySelectorAll('[role="switch"][aria-label$="ışığı aç/kapat"]')).toHaveLength(8);
     expect(host.querySelectorAll('input[type="range"][aria-label$="parlaklığı"]')).toHaveLength(8);
-    const notes = host.querySelectorAll('[data-testid="render-only-note"]');
-    // S7-02 (Işık-2): every lighting fixture now has light profile controls under the render-only note.
-    expect(notes).toHaveLength(8);
-    expect(notes[0]!.textContent).toBe('Render ve ışık pişirmede kullanılır');
+    const info = host.querySelectorAll('[data-testid="fixture-flux"]');
+    expect(info).toHaveLength(8);
+    expect(info[0]!.textContent).toContain('lm');
+    expect(info[0]!.textContent).toContain('K');
+  });
+
+  it('previews night, isolates an item and returns to the full design without a scene edit', () => {
+    const doc = useEditorStore.getState().scene;
+    const time = host.querySelectorAll<HTMLButtonElement>('[data-testid="lighting-inspection"] button');
+    act(() => time[5]!.click());
+    expect(useBakeStore.getState().viewMode).toBe('night');
+    const solo = host.querySelector<HTMLButtonElement>('[data-testid="lighting-solo"]')!;
+    act(() => solo.click());
+    expect(solo.getAttribute('aria-pressed')).toBe('true');
+    expect(useBakeStore.getState().soloId).toBeTruthy();
+    act(() => solo.click());
+    expect(useBakeStore.getState().soloId).toBeNull();
+    expect(useEditorStore.getState().scene).toBe(doc);
+    act(() => useBakeStore.getState().reset());
+  });
+
+  it('reads a workplane cell with the keyboard and changes height without a design edit', async () => {
+    const doc = useEditorStore.getState().scene;
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="workplane-toggle"]')!.click());
+    const panel = host.querySelector<HTMLElement>('[data-testid="workplane-map"]')!;
+    expect(panel).not.toBeNull();
+    const selected = () => panel.querySelector('[aria-selected="true"]')!;
+    const first = selected().getAttribute('aria-label');
+    act(() => { selected().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    expect(selected().getAttribute('aria-label')).not.toBe(first);
+    const atFloor = [...panel.querySelectorAll('button')].find((button) => button.textContent === '0 cm')!;
+    act(() => atFloor.click());
+    expect(panel.querySelector('input')!.value).toBe('0');
+    expect(panel.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    expect(useEditorStore.getState().scene).toBe(doc);
   });
 
   it('switching a lamp keeps the stored fixtureItemId as it is', () => {

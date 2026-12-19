@@ -82,6 +82,7 @@ async function stubRender(page: Page) {
           },
           rgba: () => null,
           png: () => Promise.reject(new Error('NO_PICTURE')),
+          exposureInfo: () => null,
         };
       },
     };

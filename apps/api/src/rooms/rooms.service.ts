@@ -1,3 +1,4 @@
+import { redact } from '../capture/generated-models-purge';
 import { InjectQueue } from '@nestjs/bullmq';
 import { ROOM_CAPTURE_QUEUE, ROOM_CAPTURE_JOB_OPTIONS, type ValidateRoomCaptureJob } from '@keyif/jobs';
 import { Queue } from 'bullmq';
@@ -1150,10 +1151,6 @@ export class RoomsService {
       if (space) await this.homes.afterRoomDeleted(tx, space, now);
     });
     await this.afterRoomRemoved(userId, id, { purgeObjectData: true });
-    if (this.bakes) {
-      const roomDesigns = await this.prisma.design.findMany({ where: { roomId: id }, select: { id: true } });
-      await this.bakes.purgeForDesignIds(roomDesigns.map((d) => d.id));
-    }
   }
 
   /**
@@ -1191,6 +1188,16 @@ export class RoomsService {
   async afterRoomRemoved(userId: string, roomId: string, options: { purgeObjectData: boolean }): Promise<void> {
     if (options.purgeObjectData) await this.objectCrops.purgeRoomBestEffort(userId, roomId);
     await this.matcher?.dropRoomRuns(roomId);
+    // S7-03 bakes of the room's designs (soft-deleted with the room): room delete and the P3-4d merge both end here (S9 audit).
+    // Never fails the committed delete or merge: a lookup error is logged, the purge itself never throws.
+    if (this.bakes) {
+      try {
+        const roomDesigns = await this.prisma.design.findMany({ where: { roomId, userId, deletedAt: { not: null } }, select: { id: true } });
+        await this.bakes.purgeForDesignIds(roomDesigns.map((d) => d.id));
+      } catch (error) {
+        this.log.warn({ event: 'design_bakes.room_purge_failed', err: redact((error as Error).message) });
+      }
+    }
   }
 
   /**

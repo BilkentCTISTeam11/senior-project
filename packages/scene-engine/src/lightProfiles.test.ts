@@ -218,13 +218,13 @@ describe('S7-02 renderLights profile integration (B1)', () => {
     });
     expect(custom.profileId).toBeUndefined();
 
-    // Unconfigured LINEAR keeps per-metre 1800 * 2m = 3600 lm and 3000 K (DEFAULT_LAMP_CCT_K)
+    // LV-10: the default profile supplies distribution and CCT. The per-metre estimate still sets the flux.
     expect(linear).toMatchObject({
       lumens: 3600,
       estimated: true,
-      cctK: 3000,
+      cctK: 4000,
+      profileId: 'linear-troffer',
     });
-    expect(linear.profileId).toBeUndefined();
   });
 
   it('ignores disallowed override.profileId without narrowing SPOT beamDeg (review B1)', () => {

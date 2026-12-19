@@ -1,11 +1,11 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import type { CaptureCheck, CaptureReport, CaptureStatus, CostSummary, ValidationResult } from '@keyif/scene-engine';
 import { CapabilityClass, RoomSource } from '../../generated/prisma/client';
 import type { RoomView } from '../rooms.service';
 import { ModularPublicMappingResponse } from '../../modular-systems/modular-systems.responses';
 import { MODULAR_SYSTEM_KINDS } from '../../modular-systems/modular-systems.dto';
-import type { DesignDetail, DesignSaveResult, DesignView } from '../designs.service';
+import type { DesignDetail, DesignListItemView, DesignSaveResult, DesignView } from '../designs.service';
 
 export class CaptureCheckTargetResponse {
   @ApiProperty({ enum: ['room', 'wall', 'opening', 'object', 'structure', 'raisedArea', 'ceilingArea'] }) kind!: CaptureCheck['target']['kind'];
@@ -65,10 +65,14 @@ export class DesignResponse implements DesignView {
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
 
+export class DesignListItemResponse extends OmitType(DesignResponse, ['scene'] as const) implements DesignListItemView {}
+
 export class ValidationResponse implements ValidationResult {
   @ApiProperty() ok!: boolean;
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) issues!: ValidationResult['issues'];
   @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } }) clearances!: ValidationResult['clearances'];
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true, description: 'Present only when ITEM_OVERLAP output or pair checks were capped.' })
+  overlapSummary?: ValidationResult['overlapSummary'];
 }
 
 export class CostResponse implements CostSummary {

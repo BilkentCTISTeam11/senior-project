@@ -1,9 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { DoubleSide } from 'three';
-import { resolveExterior, resolveStairLights, type LightRun, type RoomStairView, type StairLightGeometry } from '@keyif/scene-engine';
+import { resolveStairLights, type LightRun, type RoomStairView, type StairLightGeometry } from '@keyif/scene-engine';
+import { useBakeStore } from '../bake/bake.store';
 import { useEditorStore } from '../editor.store';
-import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn } from './ledLook';
+import { useExteriorMode } from '../lightingView';
+import { builtInLedOn, createLedMaterial, createLedWashMaterial, ledWashOpacity, setLedOn, setLedWashScale } from './ledLook';
+import { useLampGlowShown } from './lampGlowGate';
+import { useBakedOverlayScale } from './liveCamera';
 import { showShell, SHOWN_FROM, type ShellSurface } from './lightLineMeshes';
 import { shellFade } from './shellFade';
 import { spotWall, stairLightGeometry } from './stairLightMeshes';
@@ -17,10 +21,12 @@ export function StairLights({ view }: { view: RoomStairView }) {
   const zones = useEditorStore((s) => s.scene?.designZones);
   const lighting = useEditorStore((s) => s.scene?.lighting);
   const floorPolygon = useEditorStore((s) => s.room?.floorPolygon);
+  const localTime = useBakeStore((s) => s.viewMode);
+  const exterior = useExteriorMode();
   const wallOf = useMemo(() => (floorPolygon ? (run: LightRun) => spotWall(run, view.frame, floorPolygon) : undefined), [floorPolygon, view]);
   const lights = useMemo(() => resolveStairLights(zones ?? [], view.stairs.flatMap((s) => (s.light ? [s.light] : []))).lights, [zones, view]);
   if (!lights.length) return null;
-  return <StairLightMeshes lights={lights} wallOf={wallOf} ledOn={builtInLedOn(lighting)} washOpacity={ledWashOpacity(lighting?.preset, lighting ? resolveExterior(lighting).mode : 'SUN')} />;
+  return <StairLightMeshes lights={lights} wallOf={wallOf} ledOn={builtInLedOn(lighting)} washOpacity={ledWashOpacity(localTime ? undefined : lighting?.preset, exterior)} />;
 }
 
 /** At most two draw calls for all the stairs: the strips / spots and the wash. */
@@ -49,9 +55,12 @@ export function StairLightMeshes({
     return m;
   }, []);
   useEffect(() => () => led.dispose(), [led]);
-  useLayoutEffect(() => setLedOn(led, ledOn), [led, ledOn]);
+  const glowShown = useLampGlowShown();
+  useLayoutEffect(() => setLedOn(led, ledOn, glowShown), [led, ledOn, glowShown]);
   const wash = useMemo(() => createLedWashMaterial(washOpacity), [washOpacity]);
   useEffect(() => () => wash.dispose(), [wash]);
+  const overlayScale = useBakedOverlayScale();
+  useLayoutEffect(() => setLedWashScale(wash, glowShown ? overlayScale : 0), [wash, overlayScale, glowShown]);
   const shown = useRef({ geo: null as typeof geo | null, key: '' });
   useFrame(() => {
     const spots = geo.spots;

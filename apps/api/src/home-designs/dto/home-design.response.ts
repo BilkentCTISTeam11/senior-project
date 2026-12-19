@@ -32,6 +32,33 @@ export class HomeDesignRoomCostResponse {
   @ApiProperty({ type: CostResponse, description: 'The member’s own cost: exactly what `GET /designs/:id` answers as `cost` (vendors carry `acceptsInquiries`)' }) cost!: CostResponse;
 }
 
+export class HomeDesignFurnitureItemResponse {
+  @ApiProperty({ format: 'uuid', description: 'The item’s home space (room)' }) spaceId!: string;
+  @ApiProperty() itemId!: string;
+  @ApiProperty({ format: 'uuid' }) productId!: string;
+  @ApiProperty({ type: String, nullable: true }) variantId!: string | null;
+  @ApiProperty({ description: 'Product name as the cost sheet names it' }) name!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'null without a variant or when the variant is no longer in the catalogue' }) variantName!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Vendor company name; null for a configurable template' }) vendorName!: string | null;
+  @ApiProperty({ description: 'Footprint centre x, room frame, metres' }) x!: number;
+  @ApiProperty({ description: 'Bottom, metres above the room floor' }) y!: number;
+  @ApiProperty({ description: 'Footprint centre z, room frame, metres' }) z!: number;
+  @ApiProperty({ description: 'Width (local x), metres, the product size (not clamped to the ceiling)' }) w!: number;
+  @ApiProperty({ description: 'Depth (local z), metres' }) d!: number;
+  @ApiProperty({ description: 'Height, metres' }) h!: number;
+  @ApiProperty({ description: 'Yaw about +Y, radians (a WALL item faces into the room); the model’s front is +Z' }) r!: number;
+}
+
+export class HomeDesignFurnitureSkippedResponse {
+  @ApiProperty({ description: 'Items whose product is no longer in the catalogue (not drawn)' }) unknownProduct!: number;
+}
+
+export class HomeDesignFurnitureResponse {
+  @ApiProperty({ format: 'uuid' }) homeDesignId!: string;
+  @ApiProperty({ type: [HomeDesignFurnitureItemResponse] }) items!: HomeDesignFurnitureItemResponse[];
+  @ApiProperty({ type: HomeDesignFurnitureSkippedResponse }) skipped!: HomeDesignFurnitureSkippedResponse;
+}
+
 export class HomeDesignCostResponse {
   @ApiProperty({ format: 'uuid' }) homeDesignId!: string;
   @ApiProperty() currency!: string;

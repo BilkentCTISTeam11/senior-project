@@ -1,3 +1,4 @@
+import { ABO_ATTRIBUTION } from '@keyif/catalog-manifest/display-only';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -57,6 +58,11 @@ describe('credit helpers (CV2-05g)', () => {
       photo: null,
       images: [],
     });
+  });
+
+  it('shows the one fixed ABO attribution line on an ABO model credit', () => {
+    expect(toModelCredit(base, [])?.attribution).toBe(ABO_ATTRIBUTION);
+    expect(toModelCredit({ ...base, source: 'renoda-fixture' }, [])?.attribution).toBe('Amazon.com');
   });
 
   it('builds a SAM credit with generator terms and the credited source photo, never a private field', () => {

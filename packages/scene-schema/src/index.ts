@@ -1475,3 +1475,7 @@ export * from './rateCard';
 export * from './homeExterior';
 export * from './buildingExterior';
 export * from './detectionSummary';
+
+// OC-08 08b-2: the capture AI's advice codes, shared with the web and mobile clients.
+export * from './captureAdvice';
+export * from './captureAdviceTexts';

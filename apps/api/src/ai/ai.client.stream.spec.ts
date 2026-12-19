@@ -84,7 +84,7 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
     process.on('unhandledRejection', unhandled);
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl, monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
     const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
-      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+      monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
     const lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
     budgetStore = new MemoryBudgetStore();
     client = new AiClient({ ai, aiCapture, aiEnrich: { model: 'claude-haiku-5-5' } } as unknown as AppConfigService,
@@ -104,7 +104,7 @@ describe('AiClient OC-04 04b: real SDK streaming against a local SSE server', ()
   const build = (over: Partial<AiRequest<{ value: number }>> = {}): AiRequest<{ value: number }> => ({
     feature: 'capture-build', vendorId: V1, operationId: 'op-1', systemPrefix: 'Stable instructions',
     messages: [{ role: 'user', content: [{ type: 'text', text: 'Photo 0' }, { type: 'image', mediaType: 'image/jpeg', data: JPEG, cache: true }, { type: 'text', text: 'Task' }] }],
-    effort: 'high', maxTokens: 1_000, timeoutMs: 10_000,
+    effort: 'high', leaseScope: 'build', maxTokens: 1_000, timeoutMs: 10_000,
     parse: (value) => z.object({ value: z.number() }).strict().parse(value), ...over,
   });
   const settle = (promise: Promise<unknown>) => promise.then(() => 'resolved', (e: unknown) => (e as AiError).code ?? String(e));

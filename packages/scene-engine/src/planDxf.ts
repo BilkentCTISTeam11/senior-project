@@ -1,3 +1,4 @@
+import { dimensionGeometry } from './planAnnotation';
 import type { PlanBlock, PlanDrawing, PlanEntity, PlanLayer, PlanPoint } from './planDrawing';
 
 /**
@@ -206,6 +207,14 @@ export function planDrawingToDxf(drawing: PlanDrawing): string {
         w.g(1, chunks[chunks.length - 1] ?? '');
         w.g(7, 'STANDARD');
         if (!inBlock) grow(ext, f[0], f[1]);
+        return;
+      }
+      case 'dimension': {
+        // PRO-V1-4 D7: exploded on its layer (no AcDbDimension, no DIMSTYLE record, no anonymous *D block): two extension lines,
+        // the dimension line, two 45° tick LINEs and a centred TEXT, all from `dimensionGeometry`, the parts the paper sheet draws.
+        const g = dimensionGeometry(e);
+        for (const [a, b] of [...g.extension, g.line, ...g.ticks]) writeEntity(w, { kind: 'line', layer: e.layer, a, b }, owner, inBlock);
+        writeEntity(w, { kind: 'text', layer: e.layer, at: g.text.at, height: g.text.size, text: g.text.text, rotation: g.text.rotation, align: 'center' }, owner, inBlock);
         return;
       }
       case 'insert': {

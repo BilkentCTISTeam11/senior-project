@@ -13,6 +13,9 @@ import { spotWall } from './stairLightMeshes';
 const cleanups = vi.hoisted(() => [] as (() => void)[]);
 const frames = vi.hoisted(() => [] as (() => void)[]);
 vi.mock('@react-three/fiber', () => ({ useFrame: (frame: () => void) => void frames.push(frame) }));
+// The S7-07d glow gate and the baked camera's overlay scale read React context and stores: no renderer here.
+vi.mock('./lampGlowGate', () => ({ useLampGlowShown: () => true }));
+vi.mock('./liveCamera', () => ({ useBakedOverlayScale: () => 1 }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof ReactModule>()),
   useMemo: (compute: () => unknown) => compute(),

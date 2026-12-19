@@ -31,6 +31,17 @@ export function spotCandela(lumens: number, beamDeg: number): number {
   return Math.max(0, lumens) / coneSolidAngle(beamDeg);
 }
 
+/**
+ * LV-10: the smoothstep operates on cos(theta). Its integral over the transition is exactly half
+ * the transition width. A soft cone therefore needs more peak candela than a hard cone of equal flux.
+ */
+export function softSpotCandela(lumens: number, beamDeg: number, penumbra: number): number {
+  const full = Math.min(MAX_BEAM_DEG, Math.max(MIN_BEAM_DEG, Number.isFinite(beamDeg) ? beamDeg : MAX_BEAM_DEG));
+  const half = full * Math.PI / 360;
+  const soft = Number.isFinite(penumbra) ? Math.min(1, Math.max(0, penumbra)) : 0;
+  return Math.max(0, lumens) / (Math.PI * (2 - Math.cos(half) - Math.cos(half * (1 - soft))));
+}
+
 /** LV-8i: smaller areas count as this big (a zero-size emitter would give infinite luminance). */
 export const MIN_EMITTER_AREA_M2 = 1e-4;
 

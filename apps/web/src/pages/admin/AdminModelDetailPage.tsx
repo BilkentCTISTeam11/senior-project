@@ -1,3 +1,4 @@
+import type { CaptureReviewView } from '@keyif/scene-schema';
 import { useMutation } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -5,6 +6,7 @@ import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/client';
 import { CONTENT_REASONS, type Paged } from '../../admin/api';
 import { AdminCard } from '../../admin/components/AdminCard';
+import { useAssetReviewPolling } from '../../admin/assetPolling';
 import { AdminPage } from '../../admin/components/AdminPage';
 import { DecisionModal } from '../../admin/components/DecisionModal';
 import { ErrorState } from '../../admin/components/StateViews';
@@ -16,12 +18,23 @@ import { type AssetDetail, type AssetRow, formatMb, formatSize, useAssetDecision
 import { adminButton } from '../../admin/styles';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../lib/cn';
+import { useHeldLink } from '../../lib/heldLink';
 import { AdminWrite } from '../../admin/components/AdminWrite';
 import { assetReasonText } from '../../lib/assetReason';
 import { toErrorText } from '../../lib/errorText';
 import { AssetRecessControls } from '../../components/catalog/AssetRecessControls';
+import { AI_NOTE_DISCLAIMER_ID, AiNoteCard } from './model/AiNoteCard';
+import { EvidencePhotosCard } from './model/EvidencePhotosCard';
+import { PhotoModelCard } from './model/PhotoModelCard';
+import { PrecheckHistoryCard } from './model/PrecheckHistoryCard';
+import { RejudgeButton } from './model/RejudgeButton';
+import { ReviewHoldCard } from './model/ReviewHoldCard';
+import { REVIEW_RENDERS_ID, ReviewRendersCard } from './model/ReviewRendersCard';
 
 const ModelCanvas = lazy(() => import('../../components/catalog/ModelCanvas'));
+
+/** What a signed link of this version is held by: a new `updatedAt` is a new file or new renders. */
+const assetIdentity = (a: Pick<AssetDetail, 'id' | 'updatedAt'>) => `${a.id}:${a.updatedAt}`;
 
 const STATUS_TONE: Record<string, ChipTone> = { ADMIN_REVIEW: 'warning', VALIDATED: 'success', REJECTED: 'danger', FAILED: 'danger' };
 
@@ -30,7 +43,9 @@ export function AdminModelDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const detail = useAssetDetail(id);
+  // OC-09 W5b: the detail refetches by itself only while a judgement is expected soon, with a back-off and a stop.
+  const polling = useAssetReviewPolling(id);
+  const detail = useAssetDetail(id, polling.interval);
   // "Sonraki model": the oldest version waiting for review other than this one.
   const next = useMutation({
     mutationFn: () => api<Paged<AssetRow>>('/admin/assets?limit=200'),
@@ -40,6 +55,17 @@ export function AdminModelDetailPage() {
       if (target) navigate(`/admin/products/models/${target.id}`);
     },
   });
+  // The render both panes of the before/after viewer show; a flaw of the AI note selects it and brings the viewer into sight.
+  const [view, setView] = useState<CaptureReviewView>('front');
+  const showView = (next: CaptureReviewView) => {
+    setView(next);
+    document.getElementById(REVIEW_RENDERS_ID)?.scrollIntoView?.({ block: 'nearest' });
+  };
+  // "Judge again" was accepted: show the waiting row now and poll for its note.
+  const rejudged = () => {
+    polling.restart();
+    void detail.refetch();
+  };
   const nav = <SubNav items={productsNav} label={t('admin.nav.products')} />;
   const actions = (
     <Button variant="primary" className={adminButton.primary} loading={next.isPending} onClick={() => next.mutate()}>
@@ -47,7 +73,9 @@ export function AdminModelDetailPage() {
     </Button>
   );
 
-  if (detail.isPending || detail.isError) {
+  // Only a detail that never loaded replaces the page. A failed refetch ("Refresh", a render's retry) keeps what is
+  // shown, with the admin's typed note, and says so above it.
+  if (detail.isPending || (detail.isError && !detail.data)) {
     return (
       <AdminPage title={t('admin.models.detailTitle')} subNav={nav} actions={actions}>
         {detail.isPending ? (
@@ -61,36 +89,99 @@ export function AdminModelDetailPage() {
     );
   }
   const a = detail.data;
+  // Review of f25b24c6 (m7): what a model from photos changes on this page follows the asset's tier, not whether the block
+  // came: a TIER3_PHOTO_MODEL asset never has an AI note or "judge again" in this version (the judge never enrols it), and
+  // a missing block is said, not left out.
+  const fromPhotos = a.tier === 'TIER3_PHOTO_MODEL';
   return (
     <AdminPage title={t('admin.models.detailTitle')} description={t('admin.models.detailSubtitle')} subNav={nav} actions={actions}>
+      {detail.isError && (
+        <p role="alert" className="rounded-[10px] bg-[#fde6e3] p-3.5 text-[13px] font-semibold text-danger-600">
+          {t('admin.models.refreshFailed')}
+        </p>
+      )}
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <Viewer asset={a} />
+        <Viewer asset={a} refetch={() => detail.refetch()} />
         <div className="space-y-6">
           <Report asset={a} />
+          <ReviewHoldCard key={`hold:${a.id}`} assetId={a.id} status={a.status} hold={a.reviewHold} />
+          <AiNoteCard
+            review={a.aiReview}
+            info={a.aiReviewInfo}
+            onRefresh={() => void detail.refetch()}
+            refreshing={detail.isRefetching}
+            onSelectView={showView}
+            // OC-10a part 10: a model from photos has no AI note in this version (`photoModel.aiNote`) and the judge
+            // never enrols it, so its own sentence stands in for NOT_A_SCAN and "judge again" is not offered.
+            instead={fromPhotos ? t('admin.models.photoModel.aiNote') : null}
+            extra={fromPhotos ? null : <RejudgeButton key={a.id} assetId={a.id} status={a.status} onRequested={rejudged} />}
+          />
           <RecessCard key={a.id} asset={a} />
         </div>
       </div>
-      <DecisionBar asset={a} />
+      <ReviewRendersCard identity={assetIdentity(a)} repairReview={a.repairReview} selectedView={view} onSelectView={setView} onRetry={() => void detail.refetch()}
+        captureFacts={a.captureFacts} rootScan={a.tier === 'TIER3_VENDOR_SCAN' && !a.repairSourceAssetId} />
+      {a.tier === 'TIER3_VENDOR_SCAN' && <EvidencePhotosCard key={`photos:${a.id}`} assetId={a.id} />}
+      {fromPhotos &&
+        (a.photoModel ? (
+          <PhotoModelCard key={`photo-model:${a.id}`} assetId={a.id} value={a.photoModel} />
+        ) : (
+          // The API sends no block when no record of the run behind this asset is found (`PhotoModelAdminReview.detail`).
+          <AdminCard title={t('admin.models.photoModel.title')}>
+            <p role="status" data-testid="photo-model-missing" className="text-[13px] text-ink-700">
+              {t('admin.models.photoModel.missing')}
+            </p>
+          </AdminCard>
+        ))}
+      {a.tier !== 'TIER1_TEAM' && a.tier !== 'TIER2_PARAMETRIC' && <PrecheckHistoryCard productId={a.product.id} />}
+      {/* Keyed by version: a note typed for one version never carries over to another (the "repaired version" link). */}
+      <DecisionBar key={`decision:${a.id}`} asset={a} />
     </AdminPage>
   );
 }
 
-function Viewer({ asset: a }: { asset: AssetDetail }) {
+type Refetch = () => Promise<{ data?: AssetDetail; isError?: boolean }>;
+
+/**
+ * The signed preview link, held per version (`lib/heldLink.ts`): the first link of an `id + updatedAt` is kept, so a
+ * refetch never reloads the model; after a load error the detail is refetched once (the link had expired) and the
+ * model retried with the fresh link.
+ */
+function usePreviewLink(a: AssetDetail, refetch: Refetch) {
+  return useHeldLink(assetIdentity(a), a.previewUrl ?? null, {
+    refresh: async () => {
+      const r = await refetch();
+      return r.isError || !r.data ? null : { identity: assetIdentity(r.data), url: r.data.previewUrl ?? null };
+    },
+  });
+}
+
+function Viewer({ asset: a, refetch }: { asset: AssetDetail; refetch: Refetch }) {
   const { t } = useTranslation();
   const [wireframe, setWireframe] = useState(false);
   const [resetKey, setResetKey] = useState(0);
+  const { link, onLoadError } = usePreviewLink(a, refetch);
+  const message = (key: string, alert = false) => (
+    <p role={alert ? 'alert' : undefined} className="flex h-full items-center justify-center p-6 text-sm text-ink-500">
+      {t(key)}
+    </p>
+  );
   return (
     <AdminCard
       title={`${a.product.name} · v${a.version}`}
       actions={<StatusChip tone={STATUS_TONE[a.status] ?? 'neutral'}>{t(`admin.models.assetStatus.${a.status}`, { defaultValue: a.status })}</StatusChip>}
     >
       <div className="h-[420px] overflow-hidden rounded-[10px] bg-ink-100">
-        {a.glbUrl ? (
+        {link.state === 'waiting' ? (
+          message('common.loading')
+        ) : link.state === 'failed' ? (
+          message('admin.models.loadFailed', true)
+        ) : link.url ? (
           <Suspense fallback={<p className="p-6 text-sm text-ink-500">{t('common.loading')}</p>}>
-            <ModelCanvas key={resetKey} url={a.glbUrl} wireframe={wireframe} />
+            <ModelCanvas key={`${link.identity}:${link.attempt}:${resetKey}`} url={link.url} wireframe={wireframe} onError={onLoadError} />
           </Suspense>
         ) : (
-          <p className="flex h-full items-center justify-center p-6 text-sm text-ink-500">{t('admin.models.noGlb')}</p>
+          message('admin.models.noGlb')
         )}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-full bg-ink-100 px-4 py-2 text-xs font-semibold text-ink-900">
@@ -203,12 +294,12 @@ function DecisionBar({ asset: a }: { asset: AssetDetail }) {
         </div>
         <div className="flex flex-wrap gap-2.5">
           <AdminWrite>
-            <Button variant="primary" className={adminButton.primary} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve', expectedUpdatedAt: a.updatedAt })}>
+            <Button variant="primary" className={adminButton.primary} aria-describedby={AI_NOTE_DISCLAIMER_ID} loading={decide.isPending && decide.variables?.action === 'approve'} onClick={() => decide.mutate({ id: a.id, action: 'approve', expectedUpdatedAt: a.updatedAt })}>
               {t('admin.models.approve')}
             </Button>
           </AdminWrite>
           <AdminWrite>
-            <Button variant="secondary" className={adminButton.secondary} onClick={() => setRejecting(true)}>
+            <Button variant="secondary" className={adminButton.secondary} aria-describedby={AI_NOTE_DISCLAIMER_ID} onClick={() => setRejecting(true)}>
               {t('admin.models.rejectVersion')}
             </Button>
           </AdminWrite>

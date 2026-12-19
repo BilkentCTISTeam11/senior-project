@@ -19,6 +19,7 @@ export type Me = components['schemas']['MeResponseDto'];
 export type Room = components['schemas']['RoomResponse'];
 export type CaptureRoomBody = components['schemas']['CaptureRoomDto'];
 export type Design = components['schemas']['DesignResponse'];
+export type DesignListItem = components['schemas']['DesignListItemResponse'];
 export type DesignSave = components['schemas']['DesignDetailResponse'];
 export type TokenPair = components['schemas']['TokenPairResponse'];
 export type Session = components['schemas']['SessionResponse'];
