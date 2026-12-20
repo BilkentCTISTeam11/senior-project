@@ -78,10 +78,11 @@ describe('legal documents', () => {
 
   it('holds the OC-08 OBJECT_CAPTURE text in tr and en: drafts without an effective date, with the provider placeholder open', () => {
     // Version 2 (OC-10a part 2c) adds the product photos a model is built from; version 1 covers scan photos only.
-    for (const [locale, version] of (['tr', 'en'] as const).flatMap((l) => [[l, 1], [l, 2]] as const)) {
+    // Version 3 (OC-28 §10, way B, non-material) adds the line about photos chosen from the phone's library.
+    for (const [locale, version] of (['tr', 'en'] as const).flatMap((l) => [[l, 1], [l, 2], [l, 3]] as const)) {
       const entry = LEGAL_INDEX.find((e) => e.type === 'OBJECT_CAPTURE' && e.version === version && e.locale === locale);
       expect(entry, locale).toMatchObject({ draft: true, effectiveAt: null });
-      expect(getCurrentLegalDocument('OBJECT_CAPTURE', locale)?.version, locale).toBe(2);
+      expect(getCurrentLegalDocument('OBJECT_CAPTURE', locale)?.version, locale).toBe(3);
       const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
       expect(doc?.markdown.startsWith('# '), locale).toBe(true);
       expect(sha(doc?.markdown ?? ''), locale).toBe(entry?.sha256);
@@ -91,12 +92,19 @@ describe('legal documents', () => {
       expect(doc?.markdown, locale).toContain('30');
       expect(doc?.markdown, locale).not.toContain('\u2014'); // no em dash
     }
-    expect(listLegalVersions('OBJECT_CAPTURE', 'tr').map((e) => e.version).sort()).toEqual([1, 2]);
+    expect(listLegalVersions('OBJECT_CAPTURE', 'tr').map((e) => e.version).sort()).toEqual([1, 2, 3]);
     // Version 2 says what version 1 does not: models built from product photos, and pieces of photos in a published model.
     for (const locale of ['tr', 'en'] as const) {
       const v2 = getLegalDocument('OBJECT_CAPTURE', 2, locale)?.markdown ?? '';
       expect(v2.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
       expect(getLegalDocument('OBJECT_CAPTURE', 1, locale)?.markdown, locale).not.toBe(v2);
+      // Version 3 is version 2 plus exactly the library line (both TODO lines kept), in the safer wording.
+      const v3 = getLegalDocument('OBJECT_CAPTURE', 3, locale)?.markdown ?? '';
+      expect(v3.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
+      const added = v3.split('\n').filter((line) => !v2.split('\n').includes(line));
+      expect(added, locale).toHaveLength(1);
+      expect(v3.split('\n').filter((line) => line !== added[0]).join('\n'), locale).toBe(v2);
+      expect(added[0], locale).toMatch(locale === 'tr' ? /^- \*\*Galeriden seçtiğin fotoğraflar:\*\* .*gönderilmeden önce silinir\.$/ : /^- \*\*Photos you choose from your library:\*\* .*is removed before it is sent\.$/);
     }
   });
 

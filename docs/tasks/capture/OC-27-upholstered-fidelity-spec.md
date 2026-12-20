@@ -182,6 +182,25 @@ Expected. The tab shows `product.images[0]` only, and the run's photos are a pri
 Unchanged code must give `31cd83ae…` (`final/build.glb`) and then `4863b907…` (the version's GLB) before any B1/B2 result counts.
 The harness verifies B1 and B2 only; B3, A5 and D1 need new calls or offline preview renders.
 
+### 3.1 Vendor wording (decision 5): released 2026-12-20
+
+The owner decided decision 5 on 2026-12-20: the DRAFT_UNUSABLE text stops blaming the photos, and test stacks may show a
+configuration reason. The proposed sentences (web formal, mobile informal "-sin") shipped held in df9f72640. **The owner
+approved them as proposed on 2026-12-20** ("bütün hepsini onaylıyorum"), so both flags are now true in
+`apps/web/src/lib/unreadSentences.ts` and `apps/mobile/src/objectCapture/unreadSentences.ts`:
+
+| Flag | Key (web `vendorPhotoModel.` / mobile `objectCapture.photoModel.`) | Shown when |
+|---|---|---|
+| `BUILD_FAILURE_SENTENCE_RELEASED` | `run.buildFailure.couldNotBuild` | the run's reason is COULD_NOT_BUILD |
+| `CONFIGURATION_REASON_SENTENCE_RELEASED` | `run.buildFailure.configuration` | the API marks the run `failureClass: "CONFIGURATION"`, which it does only with `PHOTO_MODEL_TEST_STACK_REASONS` on (a test stack, refused under `NODE_ENV=production`). Never inferred from the reason |
+
+- The mobile vendor-build key list already held both keys (under the approved `objectCapture.photoModel` prefix), so its
+  snapshot does not change. The web has no such key list.
+- Same approval: on the phone, "Tekrar dene" for a COULD_NOT_BUILD run now starts again on the same photos
+  (`failedReasonAction` → `again`, which goes through `pendingRowAction`: our set still live → start, otherwise the grid).
+  It no longer opens the photo grid, because the new sentence no longer blames the photos. PHOTOS_UNREADABLE still opens
+  the grid. The web has no reason-based action; after a failed run its start card starts again on the same set.
+
 ## 4. Step 1: B1, B2 and D1
 
 No sc-1..sc-3 prompt bytes change. B1 and B2 still change behaviour for enrolled sc-1..3 runs: the swatch guards also run in the
@@ -512,7 +531,7 @@ Until a category is ready, vendors use "Model talebi" or the FAST engine for it.
 4. **Presentation poll.** Did the app stay open on that screen after 14:04, and how did the phone reach the Mac (VPN, Wi-Fi)?
    Also send the Mac `api.log` request lines for 13:54–14:20. Step 0.6 then fixes the real cause.
 5. **Vendor wording.** Should the DRAFT_UNUSABLE text stop blaming the photos when the cause is ours? Should test stacks (not
-   production) show a "configuration" reason on the phone?
+   production) show a "configuration" reason on the phone? **Decided and the sentences approved, 2026-12-20; see §3.1.**
 6. **The sehpa look.** The G1 threshold and the D2 exposure change both affect the approved sehpa.
 7. **A1 scope.** The planning step for SIMPLE products too, or only for MODERATE/COMPLEX upholstery?
 8. **Test set effort.** Who annotates silhouettes, part ratios and joints? Is a ~60-product untuned held-out set (for a ~5 % bound)

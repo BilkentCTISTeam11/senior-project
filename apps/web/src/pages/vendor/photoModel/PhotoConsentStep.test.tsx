@@ -51,6 +51,25 @@ describe('photoConsentText: the legal package\'s text, as it is', () => {
   });
 });
 
+describe('OC-28 §10: OBJECT_CAPTURE text v3 (way B, a non-material change)', () => {
+  it('this build holds v3 (tr, en), a draft with its own hash; the library line in the safer wording', () => {
+    for (const language of ['tr', 'en']) {
+      const v3 = photoConsentText(3, language)!;
+      expect(v3).toMatchObject({ version: 3, locale: language, draft: true });
+      expect(v3.sha256).not.toBe(photoConsentText(2, language)!.sha256);
+    }
+    expect(photoConsentText(3, 'en')!.markdown).toContain('is removed before it is sent.');
+    expect(photoConsentText(3, 'tr')!.markdown).toContain('gönderilmeden önce silinir.');
+  });
+  it('a v2 grant with /me latest 3 is granted (the server says CURRENT, or by its version without the field): no re-consent', () => {
+    const policy = { enabled: true, grantable: true, latest: 3, required: 1 };
+    const grant = { type: 'OBJECT_CAPTURE', grantedAt: '2026-11-01T00:00:00.000Z', withdrawnAt: null, textVersion: 2 };
+    expect(photoConsentState({ consents: [grant], objectCaptureConsent: { ...policy, productPhotos: 'CURRENT' } } as never, true)).toBe('granted');
+    expect(photoConsentState({ consents: [grant], objectCaptureConsent: policy } as never, true)).toBe('granted');
+    expect(photoConsentAgain({ consents: [grant], objectCaptureConsent: { ...policy, productPhotos: 'CURRENT' } } as never)).toBe(false);
+  });
+});
+
 describe('photoConsentState', () => {
   const policy = (extra: Partial<NonNullable<Me['objectCaptureConsent']>> = {}) => ({ enabled: true, grantable: true, latest: 2, required: 1, ...extra });
   const grant = (textVersion: number | null, withdrawnAt: string | null = null) => ({ type: 'OBJECT_CAPTURE', grantedAt: '2026-11-01T00:00:00.000Z', withdrawnAt, textVersion });

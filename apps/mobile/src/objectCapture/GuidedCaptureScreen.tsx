@@ -36,7 +36,8 @@ import {
   DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
 } from './unreadSentences';
 import {
-  LIBRARY_PHOTO_MAX, libraryEntryShown, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown, pickLibraryPhotos, type LibrarySetMode,
+  cameraStillsShown, LIBRARY_PHOTO_MAX, libraryEntryShown, libraryEntryWording, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown,
+  pickLibraryPhotos, takeCameraPhoto, type LibrarySetMode,
 } from './libraryPhotos';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
@@ -417,6 +418,8 @@ function GuidedCaptureFlow() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [consentBusy, setConsentBusy] = useState(false);
+  /** Review M1: the consent card's line after a refused grant (`answerConsent`). */
+  const [consentError, setConsentError] = useState<string | null>(null);
   const [skeleton, setSkeleton] = useState<SkeletonResult | null>(null);
   const [skeletonError, setSkeletonError] = useState<string | null>(null);
   const [requestFailed, setRequestFailed] = useState(false);
@@ -465,8 +468,11 @@ function GuidedCaptureFlow() {
   const [requestUsed, setRequestUsed] = useState(false);
   const [starting, setStarting] = useState(false);
   const startInFlight = useRef(false);
-  /** The replace warning, for the camera's start or (OC-28 §8.1) the library-only start. */
-  const [replaceWarn, setReplaceWarn] = useState<false | 'capture' | 'library'>(false);
+  /**
+   * The replace warning, for the camera's start or (OC-28 §8.1) the library-only start; `camera` is that start from
+   * "Fotoğraf çek" (§13), so "Devam et" opens the camera again, not the picker.
+   */
+  const [replaceWarn, setReplaceWarn] = useState<false | 'capture' | 'library' | 'camera'>(false);
   /** The product of the next `run` (a new capture, a resume, an append); `run` takes it at its start. */
   const runProduct = useRef<BoundProduct | null>(null);
   // OC-15 P2 §5, §6: the review grid, the upload and start, the run and its poll; one line for every step and refusal.
@@ -1180,9 +1186,10 @@ function GuidedCaptureFlow() {
   /**
    * OC-28 §8.1: "Galeriden ekle" in the form card: the start's checks without the camera (the preflight unless the replace
    * warning was just answered, the size PATCH), then the library-only grid for the product and the picker at once. The
-   * product's session of this screen (and its tiles) is reused; otherwise a new id.
+   * product's session of this screen (and its tiles) is reused; otherwise a new id. OC-28 §13: from "Fotoğraf çek"
+   * (`source` camera) the same, and the camera opens at once instead of the picker.
    */
-  const startLibrary = async (replaceAccepted = false) => {
+  const startLibrary = async (replaceAccepted = false, source: 'library' | 'camera' = 'library') => {
     const chosen = product;
     if (!ownerKey || !form || !formReady || !chosen || photoBusy()) return;
     startInFlight.current = true; setStarting(true); setReplaceWarn(false);
@@ -1192,7 +1199,7 @@ function GuidedCaptureFlow() {
       if (!replaceAccepted) {
         const answer = await preflight(chosen.id);
         if (answer === 'stop') return;
-        if (answer === 'warn') { if (mounted.current) setReplaceWarn('library'); return; }
+        if (answer === 'warn') { if (mounted.current) setReplaceWarn(source); return; }
       }
       if (form.declared && sizeChanged(chosen.listed, form.declared)) {
         if (!(await saveProductSize(chosen.id, form.declared))) { line('objectCapture.errors.sizeSave'); return; }
@@ -1212,7 +1219,7 @@ function GuidedCaptureFlow() {
       startInFlight.current = false;
       if (mounted.current) setStarting(false);
     }
-    if (opened && opened.stills.length === 0) await addFromLibrary(opened);
+    if (opened && opened.stills.length === 0) await (source === 'camera' ? addFromCamera(opened) : addFromLibrary(opened));
   };
 
   /**
@@ -1240,6 +1247,38 @@ function GuidedCaptureFlow() {
         const added: PhotoStill[] = picked.photos.map((photo) => ({ index: next++, uri: photo.uri, target: 'library', sharpness: 0, turns: 0 }));
         return { ...latest, stills: [...latest.stills, ...added], choices: [...latest.choices, ...added.map((still) => ({ index: still.index, slot: null }))],
           assetIds: [...(latest.assetIds ?? []), ...picked.photos.flatMap((photo) => (photo.assetId ? [photo.assetId] : []))] };
+      });
+    } finally {
+      libraryInFlight.current = false;
+      if (mounted.current) setPicking(false);
+    }
+  };
+
+  /**
+   * OC-28 §13: "Fotoğraf çek", shown while its sentences are released (or in the test build) where "Galeriden ekle" is.
+   * One plain camera still (any iPhone, no AR) is re-encoded and checked as a library photo, and becomes a tile after the
+   * others, without a view (target `camera`, its own caption). Camera and library tiles share the 12 added photos.
+   */
+  const cameraShown = cameraStillsShown();
+  const addFromCamera = async (opened?: NonNullable<typeof review>) => {
+    const current = opened ?? reviewRef.current;
+    if (!current || photoBusy()) return;
+    const held = current.stills.filter((still) => isLibraryIndex(still.index)).length;
+    if (held >= LIBRARY_PHOTO_MAX) { line('objectCapture.cameraStills.full'); return; }
+    libraryInFlight.current = true; setPicking(true);
+    try {
+      const taken = await takeCameraPhoto();
+      if (!mounted.current || taken.kind === 'cancelled') return;
+      if (taken.kind === 'denied') { line('objectCapture.cameraStills.denied'); return; }
+      if (taken.kind === 'unavailable') { line('objectCapture.cameraStills.unavailable'); return; }
+      // The reason goes into the line (as the library's), so a device check can tell a refused encode from a failed one.
+      if (taken.kind === 'failed') { setPhotoLine(t('objectCapture.cameraStills.failed', { code: taken.reason })); return; }
+      setPhotoLine(null);
+      setReview((latest) => {
+        if (!latest || latest.captureId !== current.captureId) return latest;
+        const index = Math.max(LIBRARY_INDEX_BASE - 1, ...latest.stills.map((still) => still.index)) + 1;
+        const added: PhotoStill = { index, uri: taken.photo.uri, target: 'camera', sharpness: 0, turns: 0 };
+        return { ...latest, stills: [...latest.stills, added], choices: [...latest.choices, { index, slot: null }] };
       });
     } finally {
       libraryInFlight.current = false;
@@ -1432,12 +1471,23 @@ function GuidedCaptureFlow() {
     await deleteProductDepthCapture(ownerKey, entry.captureId).catch(() => undefined);
     void refresh();
   };
+  /**
+   * Review M1: a refused grant (for example CONSENT_OUTDATED after a newer text, with a stale `/me`) shows the approved
+   * `consent.grantFailed` on the card and reads the account again, so the card can show the newest text.
+   */
   const answerConsent = async (grant: boolean) => {
-    setConsentBusy(true);
-    try { await (grant ? consent.give() : consent.decline()); } finally { if (mounted.current) setConsentBusy(false); }
+    setConsentBusy(true); setConsentError(null);
+    try { await (grant ? consent.give() : consent.decline()); }
+    catch {
+      if (mounted.current) setConsentError(t('objectCapture.consent.grantFailed'));
+      await queryClient.invalidateQueries({ queryKey: ['me'] }).catch(() => undefined);
+    } finally { if (mounted.current) setConsentBusy(false); }
   };
   const label = (key: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t(key)}</Text>;
   const vendorBuild = build === 'vendor';
+  // OC-28 §11.7: a phone with only the library path (no camera capture, no "Fotoğraf çek") reads the library entry's
+  // title and hint once they are released (held; the test build shows them).
+  const libraryWording = libraryEntryWording(libraryOnlyScreen);
   const photoConsent = consent.state === 'granted';
   // OC-16b §4.3: a started capture whose run FAILED (pending wins over a stale failed entry); the result section's own
   // capture is not listed (its retry is there).
@@ -1455,11 +1505,11 @@ function GuidedCaptureFlow() {
     ? { captureId: modelFor.captureId, run: modelRun } : null;
 
   return <Screen scroll keyboardInsets>
-    <AppBar title={t(vendorBuild ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')} back safeArea={false} />
+    <AppBar title={t(libraryWording ? 'objectCapture.libraryEntry.title' : vendorBuild ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')} back safeArea={false} />
     <View testID="guided-capture" style={{ gap: spacing[4] }}>
-      <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorEntryHint' : 'objectCapture.guided.entryHint')}</Text>
+      <Text testID="guided-entry-hint" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(libraryWording ? 'objectCapture.libraryEntry.hint' : vendorBuild ? 'objectCapture.guided.vendorEntryHint' : 'objectCapture.guided.entryHint')}</Text>
       {consent.state === 'loading' && <Spinner />}
-      {consent.state === 'ask' && consent.text && <ConsentCard testID="guided-capture-consent" text={consent.text} busy={consentBusy} error={null}
+      {consent.state === 'ask' && consent.text && <ConsentCard testID="guided-capture-consent" text={consent.text} busy={consentBusy} error={consentError}
         labels={{ checkbox: t('objectCapture.consent.checkbox'), grant: t('objectCapture.consent.grant'),
           decline: t('objectCapture.consent.decline'), draft: t('objectCapture.consent.draft') }}
         onGrant={() => { void answerConsent(true); }} onDecline={() => { void answerConsent(false); }} />}
@@ -1497,12 +1547,16 @@ function GuidedCaptureFlow() {
           {product && libraryShown && <Button testID="guided-library-start" variant="secondary" accessibilityLabel={t('objectCapture.library.add')}
             disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel || picking}
             onPress={() => { void startLibrary(); }}>{t('objectCapture.library.add')}</Button>}
+          {/* OC-28 §13: "Fotoğraf çek" (plain camera stills, any iPhone), the same start, then the camera (held sentences). */}
+          {product && cameraShown && <Button testID="guided-camera-start" variant="secondary" accessibilityLabel={t('objectCapture.cameraStills.take')}
+            disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel || picking}
+            onPress={() => { void startLibrary(false, 'camera'); }}>{t('objectCapture.cameraStills.take')}</Button>}
         </Card>}
         {replaceWarn && <Card testID="guided-replace-warn" style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.photoModel.slots.replaceWarnRun')}</Text>
           <View style={{ flexDirection: 'row', gap: spacing[2] }}>
             <Button testID="guided-replace-go" size="sm" disabled={starting}
-              onPress={() => { void (replaceWarn === 'library' ? startLibrary(true) : start(true)); }}>{t('objectCapture.flow.continue')}</Button>
+              onPress={() => { void (replaceWarn === 'capture' ? start(true) : startLibrary(true, replaceWarn)); }}>{t('objectCapture.flow.continue')}</Button>
             <Button testID="guided-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceWarn(false)}>{t('common.cancel')}</Button>
           </View>
         </Card>}
@@ -1571,6 +1625,8 @@ function GuidedCaptureFlow() {
         engine={reviewEngine ? { ...reviewEngine, onChoose: (engine) => chooseEngine(review.product.productId, engine) } : undefined}
         onUpload={() => { void uploadReview(); }} onMore={appendSource && !review.library ? () => { void moreForReview(); } : undefined}
         onLibrary={libraryShown ? () => { void addFromLibrary(); } : undefined} rules={rulesFor(review)}
+        // OC-28 §13: not on a capture's grid, which has its own camera ("Bir fotoğraf daha çek").
+        onCamera={cameraShown && !(appendSource && !review.library) ? () => { void addFromCamera(); } : undefined}
         setMode={review.library && libraryOnlyReleased && review.library.set.kind === 'existing' ? {
           stored: review.library.set.stored, append: appendActive(review), canAppend: review.library.set.canAppend && !sentSelected(review),
           blocked: !review.library.set.canAppend,

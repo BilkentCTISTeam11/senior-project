@@ -15,12 +15,21 @@ const text = textOf(en);
 const OLD_BUILD = 'A model could not be built from these photos. Try again with clearer photos.';
 const OLD_SERVICE = 'The model building service cannot be reached right now. Try again later.';
 
-describe('OC-27: the proposed build-failure and configuration sentences', () => {
-  it('both flags stay false until the owner reads the sentences: the vendor reads exactly what it read before', () => {
-    expect(BUILD_FAILURE_SENTENCE_RELEASED).toBe(false);
-    expect(CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(false);
-    expect(runReasonText(text, 'COULD_NOT_BUILD')).toBe(OLD_BUILD);
-    expect(runReasonText(text, 'SERVICE_UNAVAILABLE', 'CONFIGURATION')).toBe(OLD_SERVICE);
+describe('OC-27: the build-failure and configuration sentences (owner-approved 2026-12-20)', () => {
+  it('released by the owner on 2026-12-20: both flags true, and the defaults read the new sentences', () => {
+    expect(BUILD_FAILURE_SENTENCE_RELEASED).toBe(true);
+    expect(CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(true);
+    expect(runReasonText(text, 'COULD_NOT_BUILD')).toBe('The model could not be built this time. Try again; if it happens again, ask our team.');
+    expect(runReasonText(text, 'SERVICE_UNAVAILABLE', 'CONFIGURATION')).toMatch(/configuration problem on our side \(test system\)/);
+    // The configuration sentence only with the API's failureClass (test stacks); never from the reason alone.
+    expect(runReasonText(text, 'SERVICE_UNAVAILABLE')).toBe(OLD_SERVICE);
+    expect(runReasonText(text, 'SERVICE_UNAVAILABLE', null)).toBe(OLD_SERVICE);
+  });
+
+  it('held (flags false), the vendor reads exactly what it read before', () => {
+    const held = { buildFailure: false, configuration: false };
+    expect(runReasonText(text, 'COULD_NOT_BUILD', null, held)).toBe(OLD_BUILD);
+    expect(runReasonText(text, 'SERVICE_UNAVAILABLE', 'CONFIGURATION', held)).toBe(OLD_SERVICE);
   });
 
   it('released, COULD_NOT_BUILD no longer names the photos; other reasons are unchanged', () => {

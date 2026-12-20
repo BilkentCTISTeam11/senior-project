@@ -3038,6 +3038,19 @@
     "replaceAsk": {
       "warn": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?"
     },
+    "cameraStills": {
+      "take": "Fotoğraf çek",
+      "note": "Çektiğin her fotoğrafın görünümünü işaretle.",
+      "tile": "Kamerayla çekildi",
+      "full": "Kamerayla ve galeriden toplam en çok 12 fotoğraf ekleyebilirsin.",
+      "failed": "Fotoğraf eklenemedi ({{code}}); yeniden çek.",
+      "denied": "Kamera kullanılamıyor. İzin kapalıysa Ayarlar’dan Renoda’ya kamera izni ver.",
+      "unavailable": "Kamera açılamadı. Tekrar dene."
+    },
+    "libraryEntry": {
+      "title": "Fotoğraflarından 3B model oluştur",
+      "hint": "Ürününün fotoğraflarını galeriden seç; fotoğraflardan 3B modelini hazırlayalım."
+    },
     "libraryOnly": {
       "hasSet_one": "Bu ürün için {{count}} fotoğraf yüklü.",
       "hasSet_other": "Bu ürün için {{count}} fotoğraf yüklü.",
