@@ -25,6 +25,19 @@ describe('PHOTO_MODEL_WORKER_CONCURRENCY', () => {
   });
 });
 
+describe('PHOTO_MODEL_DETAILED_TOP_LIGHT (OC-27 §5.0b)', () => {
+  it('is off when not set', async () => {
+    expect((await load({})).PHOTO_MODEL_DETAILED_TOP_LIGHT).toBe('off');
+  });
+  it.each(['off', 'on'])('takes %s', async (value) => {
+    expect((await load({ PHOTO_MODEL_DETAILED_TOP_LIGHT: value })).PHOTO_MODEL_DETAILED_TOP_LIGHT).toBe(value);
+  });
+  it.each(['1', 'true', 'ON', '40'])('refuses %s', async (value) => {
+    const error = await load({ PHOTO_MODEL_DETAILED_TOP_LIGHT: value }).then(() => null, (e: unknown) => e as Error);
+    expect(error?.message).toMatch(/PHOTO_MODEL_DETAILED_TOP_LIGHT/);
+  });
+});
+
 describe('BLENDER_RUNNER_TOKEN', () => {
   const token = 'a'.repeat(32);
   it('is accepted in runner mode from 32 characters on', async () => {

@@ -321,10 +321,16 @@ describe('OC-10a part 5: the photo model settings', () => {
   it('OC-27 §4.2a: new DETAILED runs enrol with sc-3 unless sc-4a is set; any other version refuses the start', () => {
     expect(envSchema.parse({ ...base }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-3');
     expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4a');
-    for (const value of ['sc-2', 'sc-4', 'sc-4b', 'pm-4']) expect(envSchema.safeParse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: value }).success).toBe(false);
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4b');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-4c');
+    for (const value of ['sc-2', 'sc-4', 'sc-4d', 'pm-4']) expect(envSchema.safeParse({ ...base, PHOTO_MODEL_DETAILED_PROMPT_VERSION: value }).success).toBe(false);
     const numbers: Record<string, unknown> = { PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
     expect(new AppConfigService({ get: (name: string) => numbers[name] } as never).photoModel.detailedPromptVersion).toBe('sc-3');
     expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4a');
+    // OC-27 step 2: sc-4b is read as itself, never as sc-3.
+    expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4b');
+    // OC-27 §5.0c: sc-4c likewise.
+    expect(new AppConfigService({ get: (name: string) => ({ ...numbers, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' } as Record<string, unknown>)[name] } as never).photoModel.detailedPromptVersion).toBe('sc-4c');
   });
   it('part 7: the route is open for nobody by default; PHOTO_MODEL_VENDOR_IDS names the vendors, and a value that is not a list of ids refuses the start', () => {
     const [a, b] = ['0192f3a4-5b6c-7d8e-9f01-23456789abcd', '0192f3a4-5b6c-7d8e-9f01-23456789abce'];
@@ -398,6 +404,21 @@ describe('OC-27 PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4a needs the f2 finish in
     expect(validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f2' });
     expect(validateEnv({ ...prod, PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-3', PHOTO_MODEL_FINISH_VERSION: 'f1' });
     expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f1' });
+  });
+
+  it('OC-27 step 2: sc-4b needs f2 in production as sc-4a does; outside production the pair may be set', () => {
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toThrow(/PHOTO_MODEL_DETAILED_PROMPT_VERSION: sc-4b needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b' })).toThrow(/sc-4b needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b', PHOTO_MODEL_FINISH_VERSION: 'f2' });
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4b' });
+  });
+
+  it('OC-27 §5.0c: sc-4c needs f2 in production as sc-4a and sc-4b do; outside production the pair may be set; sc-3 never needs it', () => {
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toThrow(/PHOTO_MODEL_DETAILED_PROMPT_VERSION: sc-4c needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' })).toThrow(/sc-4c needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f2' });
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4c' });
+    expect(validateEnv({ ...prod, PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-3' });
   });
 });
 

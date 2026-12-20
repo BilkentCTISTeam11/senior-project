@@ -518,8 +518,11 @@ export const envSchema = z.object({
    * `sc-4a` is `sc-3` with `finish`'s colour regions (the overview patches whose measured colour B1 normalises a swatch to
    * under `f2`). A run keeps the version it was enrolled with. Paid runs on `sc-4a` only after the owner signs off the
    * harness renders (spec §4.2a item 7). In production `sc-4a` refuses the start unless PHOTO_MODEL_FINISH_VERSION=f2.
+   * OC-27 step 2 part 1: `sc-4b` is `sc-4a` with the construction texts, the worker's `plan` mode (the worker must be
+   * deployed first), pieces checked as one part and the embedding probe; in production it needs f2 as `sc-4a` does.
+   * OC-27 §5.0c: `sc-4c` is `sc-4b` with each part's shape in `measure` and the per-part form lines; f2 in production too.
    */
-  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a']).default('sc-3'),
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c']).default('sc-3'),
   /**
    * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
    * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
@@ -631,8 +634,10 @@ export const envSchema = z.object({
   }
   // OC-27 (review of step 1): sc-4a's colour regions only do anything under f2 (B1 measures them); on f1 the agent would be
   // asked for regions that are never used, so production refuses the pair.
-  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4a' && env.PHOTO_MODEL_FINISH_VERSION !== 'f2') {
-    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4a needs PHOTO_MODEL_FINISH_VERSION=f2 when NODE_ENV=production (its colour regions are used only by the f2 finish)' });
+  // OC-27 step 2: sc-4b and sc-4c keep sc-4a's colour regions, so the same rule holds for them.
+  const regions = env.PHOTO_MODEL_DETAILED_PROMPT_VERSION !== 'sc-3';
+  if (env.NODE_ENV === 'production' && regions && env.PHOTO_MODEL_FINISH_VERSION !== 'f2') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });

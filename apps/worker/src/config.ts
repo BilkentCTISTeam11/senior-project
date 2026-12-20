@@ -83,6 +83,11 @@ const schema = z.object({
    */
   PHOTO_MODEL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(2).default(1),
   /**
+   * OC-27 §5.0b: `on` adds one top light to a DETAILED version's renders (`render.py`'s `light=top`), so a product's
+   * upward faces come out lighter than its vertical ones, as in the photos. `off` (the default): renders exactly as before.
+   */
+  PHOTO_MODEL_DETAILED_TOP_LIGHT: z.enum(['off', 'on']).default('off'),
+  /**
    * OC-17 (spec §8): where the DETAILED engine's build job runs forma and the agent's Python, which is model-written code.
    * `off` (the default): the sculpt queue is not consumed. `local`: one locked-down docker container per step, for the test
    * stack only, REFUSED with NODE_ENV=production (below). `runner`: the `sculpt` sidecar (part B2), mandatory in production.

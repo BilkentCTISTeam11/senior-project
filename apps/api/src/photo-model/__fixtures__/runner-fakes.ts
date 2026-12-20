@@ -59,6 +59,8 @@ export interface FakeAi {
   hanging: Promise<void>;
   /** OC-17: every request `converse` got, in order, and what it answers from (`ConverseStep`s). */
   converseCalls: AiConverseRequest[];
+  /** OC-27: the input tokens a converse answer reports (default 1000), so a test can reach the pruning threshold. */
+  converseInputTokens?: number;
   converseScript: ConverseStep[];
   /** OC-17 part A3: the next this many `acquireVendorLease` calls answer AI_BUSY; `leases` counts the held ones and `released` their releases. */
   leaseBusy: number;
@@ -113,7 +115,7 @@ export function fakeAi(script: AiStep[] = []): FakeAi {
         const content = structuredClone(step instanceof DuringConverse ? step.answer : step);
         return {
           content, stopReason: content.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn',
-          usage: { inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
+          usage: { inputTokens: fake.converseInputTokens ?? 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
         };
       },
       generate: async (request: AiRequest<unknown>) => {

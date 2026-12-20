@@ -25,6 +25,8 @@ export * from './photo-model-keys.js';
 export * from './refine-jobs.js';
 /** OC-17 part S0: the DETAILED engine's build job (a queue of its own) and its `report.json` share this entry too. */
 export * from './photo-model-sculpt.js';
+/** OC-27 §5.0c B: the helper preludes a build job may name (their texts pinned by sha256; the worker prepends them). */
+export * from './photo-model-prelude.js';
 /** The budget a rendered version is validated against: the one `process-asset` applies when it is accepted. */
 export type { AssetBudget };
 

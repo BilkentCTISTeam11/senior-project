@@ -59,7 +59,7 @@ describe('OC-10a photo-model routes', () => {
   const at = new Date('2026-11-15T10:00:00Z');
 
   const initial = () => ({
-    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, detailedPromptVersion: undefined as 'sc-3' | 'sc-4a' | undefined, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
+    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, detailedPromptVersion: undefined as 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | undefined, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
     review: true, evidence: true, capture: 200_000_000n, vendorBudget: 20_000_000n, build: 160_000_000n, v2: true,
     set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false, frameCount: 4 } as Record<string, unknown> | null,
     callerConsent: true, uploaderConsent: true, realRows: null as Record<string, FixtureConsentRow[]> | null, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
@@ -414,6 +414,14 @@ describe('OC-10a photo-model routes', () => {
         Object.assign(state, { detailedPromptVersion: 'sc-3' });
         expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
         expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
+        // OC-27 step 2: sc-4b where the deployment selects it.
+        Object.assign(state, { detailedPromptVersion: 'sc-4b' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-4b' });
+        // OC-27 §5.0c: sc-4c where the deployment selects it.
+        Object.assign(state, { detailedPromptVersion: 'sc-4c' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-4c' });
       });
 
       it('a named engine is taken: FAST always, DETAILED when it is open', async () => {
