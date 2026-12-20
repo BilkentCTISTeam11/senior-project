@@ -382,6 +382,8 @@ const VENDOR_KEY_PREFIXES = [
   'library',
   // OC-28 §8.6: the library-only path (owner-approved 2026-12-20)
   'libraryOnly',
+  // OC-28 §9: the question before a replace (owner-approved 2026-12-20)
+  'replaceAsk',
 ].map((key) => `objectCapture.${key}`)).concat(['common.cancel', 'common.retry', 'panel.tools.newProduct']);
 const flatten = (node: unknown, prefix = ''): [string, string][] => typeof node === 'object' && node !== null
   ? Object.entries(node).flatMap(([key, value]) => flatten(value, prefix ? `${prefix}.${key}` : key))

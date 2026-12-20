@@ -297,16 +297,18 @@ The phone asks before "Yükle" replaces a photo set that no run uses, as the web
   - An append, or a product without a set, never asks.
 - **UI:** a card under the grid with the sentence. "Devam et" uploads; "Vazgeç" closes the card and sends nothing.
   Both buttons are the approved `objectCapture.flow.continue` and `common.cancel`, as the start's replace warning uses.
-- **Hold:** `PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = false`. While held, the upload replaces without the question,
-  as before. The test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`) asks.
+- **Released:** the owner approved the sentence as proposed on 2026-12-20 ("bütün hepsini onaylıyorum").
+  `PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = true`, and `objectCapture.replaceAsk` is in `VENDOR_KEY_PREFIXES`; the
+  vendor-build key list snapshot gained exactly that one key (229 → 230). While the flag was false the upload replaced
+  without the question and only the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`) asked.
 
-### Proposed string (PENDING OWNER APPROVAL), `objectCapture.replaceAsk`
+### String (approved by the owner 2026-12-20), `objectCapture.replaceAsk`
 
 | Key | tr | en |
 | --- | --- | --- |
 | `warn` | Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun? | The current photos are deleted and the new ones take their place. Do you want to continue? |
 
-This is the web's `slots.replaceWarn` in the mobile "-sin" register. On release, add `objectCapture.replaceAsk` to `VENDOR_KEY_PREFIXES`.
+This is the web's `slots.replaceWarn` in the mobile "-sin" register. Added to `VENDOR_KEY_PREFIXES` on its release.
 
 Tests (`objectCapturePhotoFlow.test.tsx`, "OC-28 §9"):
 - library replace asks; "Vazgeç" sends nothing; "Devam et" uploads;

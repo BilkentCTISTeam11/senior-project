@@ -69,10 +69,10 @@ export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = true;
 
 /**
  * OC-28 §9, the question before "Yükle" replaces a photo set that no run uses (the owner asked for it on 2026-12-20, as on
- * the web): `objectCapture.replaceAsk.warn` (its buttons are the approved "Devam et" and "Vazgeç"). Not yet read by the owner.
- * While this is false the upload replaces without the question, as before (the test build asks).
+ * the web): `objectCapture.replaceAsk.warn` (its buttons are the approved "Devam et" and "Vazgeç"). Read and approved by the
+ * owner on 2026-12-20 as proposed. While this was false the upload replaced without the question (the test build asked).
  */
-export const PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = false;
+export const PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = true;
 
 /**
  * OC-27 (owner decision 2026-12-20: the DRAFT_UNUSABLE text stops blaming the photos), the phone's proposed sentence

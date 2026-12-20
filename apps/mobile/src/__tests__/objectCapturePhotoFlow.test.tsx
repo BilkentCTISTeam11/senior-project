@@ -1781,9 +1781,13 @@ describe('OC-28 §8 the library-only path', () => {
 
 /**
  * OC-28 §9: "Yükle" that would replace a photo set no run uses asks first (the owner, 2026-12-20, as the web does); the
- * sentence is held (`PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED`), so these tests release it unless they say otherwise.
+ * sentence (`PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED`) was approved on 2026-12-20. This file mocks the flag module, so
+ * these tests release it unless they say otherwise.
  */
 describe('OC-28 §9 the question before a replace', () => {
+  it('the real flag is released (owner-approved 2026-12-20)', () => {
+    expect(jest.requireActual<typeof UnreadSentences>('../objectCapture/unreadSentences').PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED).toBe(true);
+  });
   const libraryPhoto = (n: number): LibraryPhoto => ({ uri: `file:///cache/ImageManipulator/R${n}.jpg`, width: 2048, height: 1536, bytes: 900_000, assetId: `r-${n}` });
   const SET = { id: 'set-9', createdAt: null, photoCount: 4, missing: [] };
   beforeEach(() => { mockLibraryReleased = true; mockReplaceAskReleased = true; });
