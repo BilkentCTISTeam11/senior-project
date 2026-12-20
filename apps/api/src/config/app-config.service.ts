@@ -105,9 +105,12 @@ export class AppConfigService {
     testStackReasons?: boolean;
     /** OC-27 step 1 (`PHOTO_MODEL_FINISH_VERSION`): the finish version a DETAILED first round is recorded with. Absent: `f1`. */
     finishVersion?: 'f1' | 'f2';
+    /** OC-27 D1 (`PHOTO_MODEL_COMPLEX_LONG_CALLS`): a COMPLEX round's calls may write 20 000 tokens in 300 s. Absent: off. */
+    complexLongCalls?: boolean;
   } {
     return {
       finishVersion: this.get('PHOTO_MODEL_FINISH_VERSION') === 'f2' ? 'f2' : 'f1',
+      complexLongCalls: this.get('PHOTO_MODEL_COMPLEX_LONG_CALLS') === true,
       testStackReasons: this.get('PHOTO_MODEL_TEST_STACK_REASONS') === true,
       formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
       // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.

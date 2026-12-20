@@ -514,6 +514,12 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2']).default('f1'),
   /**
+   * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
+   * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
+   * monthly AI ceiling that today's call fits under is made at today's limits, so it never makes a run wait.
+   */
+  PHOTO_MODEL_COMPLEX_LONG_CALLS: bool.default(false),
+  /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.

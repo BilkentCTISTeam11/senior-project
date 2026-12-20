@@ -4,7 +4,7 @@ import type { AppConfigService } from '../config/app-config.service';
 import { AGENT_REVISION_SOURCE_MAX_BYTES } from '../photo-model/agent-loop';
 import { colourDemandsOf, colourDemandsText } from '../photo-model/agent-colour';
 import { agentOpeningText, agentSystemPrompt, agentTools, REVIEWER_SYSTEM, reviewerTools, revisionOpeningTexts } from '../photo-model/agent-prompts';
-import { AGENT_REVISE_CAPS, AGENT_TIERS, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
+import { AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
 import { resolveMessages, type StoredMessage, type StoredUserBlock } from '../photo-model/agent-transcript';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
 import { AiClient, converseRequestSize } from './ai.client';
@@ -310,7 +310,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       ['no deadline', { timeoutMs: undefined }],
       ['a deadline past the build lease less 5 s', { timeoutMs: 395_001 }],
       ['effort above high', { effort: 'xhigh' }],
-      ['more than 16 000 output tokens', { maxTokens: AI_CONVERSE_LIMITS.maxTokens + 1 }],
+      ['more than 20 000 output tokens', { maxTokens: AI_CONVERSE_LIMITS.maxTokens + 1 }],
       ['no tools', { tools: [] }],
       ['six tools', { tools: [...TOOLS, { ...TOOLS[0]!, name: 'extra' }, { ...TOOLS[0]!, name: 'more' }] }],
       ['a tool name outside ^[a-z_]{1,32}$', { tools: [{ ...TOOLS[0]!, name: 'Zoom-1' }] }],
@@ -506,18 +506,21 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       mock.count.mockResolvedValue({ input_tokens: AI_CONVERSE_LIMITS.maxPromptTokens });
       let atStream = -1n;
       mock.final.mockImplementation(async () => { atStream = reserves(); return toolAnswer(); });
-      await expect(client.converse(converse())).resolves.toBeDefined();
+      await expect(client.converse(converse({ maxTokens: AI_CONVERSE_LIMITS.maxTokens }))).resolves.toBeDefined();
       // The largest reserve a converse call can hold is the DETAILED round's reserve under the product cap (spec §4, §5.2).
       expect(atStream).toBe(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
     });
 
-    it('0.82 USD: the worst case of one converse call on Opus, from the client\'s own limits and the price table', () => {
+    it('0.90 USD (OC-27 D1; 0.82 before): the worst case of one converse call on Opus, from the client\'s own limits and the price table', () => {
       const worst = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: AI_CONVERSE_LIMITS.maxTokens, cacheReadTokens: 0, cacheWriteTokens: AI_CONVERSE_LIMITS.maxPromptTokens });
-      expect(worst).toBe(820_000n);
+      expect(worst).toBe(900_000n);
       expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(worst);
       // `generate`'s own caps are not converse's: a build call there may still ask for 32 000 tokens.
       expect(AI_TOKEN_CAPS['capture-build']).toBe(32_000);
-      expect(AI_CONVERSE_LIMITS.maxTokens).toBe(16_000);
+      expect(AI_CONVERSE_LIMITS.maxTokens).toBe(20_000);
+      // Every tier row asks at most today's 16 000; only OC-27 D1's COMPLEX long call asks the cap (its 0.08 USD more).
+      for (const tier of [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]) expect(tier.maxTokens).toBeLessThanOrEqual(16_000);
+      expect(AGENT_COMPLEX_LONG_CALL.maxTokens).toBe(AI_CONVERSE_LIMITS.maxTokens);
     });
   });
 
@@ -625,6 +628,16 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       tools: agentTools(checks, revision, true, true), messages, effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, model: tier.model,
     });
     const firstOpening = (): StoredMessage => ({ role: 'user', content: [...overviews(), { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }] });
+
+    it('OC-27 D1: a COMPLEX round with long calls is sent as it is (20 000 tokens, 300 s under the 400 s build lease): never AI_REQUEST_INVALID', async () => {
+      const tier = effectiveTier({ tier: 'COMPLEX', longCalls: true })!;
+      expect(tier).toMatchObject({ maxTokens: 20_000, timeoutMs: 300_000 });
+      const opening = await resolve([firstOpening()]);
+      await expect(client.converse(request(tier, false, opening.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
+      expect(sent()).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 20_000 });
+      const reviewer = reviewerTierOf(tier);
+      await expect(client.converse({ ...request(reviewer, false, opening.messages, tier.checks), feature: 'capture-review' })).resolves.toBeDefined();
+    });
 
     it.each<AgentTierName>(['MODERATE', 'COMPLEX'])('a first round of %s: the opening, then the call after a measure and a build, are sent with the five tools', async (name) => {
       const tier = effectiveTier({ tier: name })!;

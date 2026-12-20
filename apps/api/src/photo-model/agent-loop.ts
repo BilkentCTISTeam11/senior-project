@@ -63,7 +63,7 @@ import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas,
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
-  reviewDifferences, tierFromClassifier, AGENT_ESCALATED_TIER, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { SWATCH_F2_MAX_Y_RATIO, SWATCH_F2_MIN_Y_RATIO, SWATCH_MAX_DELTA_L, type FinishVersion } from './swatch-tile';
@@ -267,6 +267,8 @@ export interface DetailedWork {
    * and FINISH) use it, so they never disagree.
    */
   finishVersion?: 'f2';
+  /** OC-27 D1: the round's COMPLEX calls may write 20 000 tokens in 300 s (`PHOTO_MODEL_COMPLEX_LONG_CALLS` at PREPARE). Absent: off. */
+  longCalls?: true;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -365,6 +367,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     if (releases.length > 0) work.colourReleases = releases;
   }
   if (value.finishVersion === 'f2') work.finishVersion = 'f2';
+  if (value.longCalls === true) work.longCalls = true;
   if (value.revision !== undefined && value.revision !== null) {
     // A revision round whose base does not read is not guessed at: run as a first round, it would drop the drift check.
     const revision = revisionWorkOf(value.revision);
@@ -456,6 +459,8 @@ export interface AgentHost<C extends AgentClaim> {
   authorConsentHolds(userId: string): Promise<boolean>;
   /** OC-27 step 1: the finish version a first round is recorded with (`PHOTO_MODEL_FINISH_VERSION`). Absent: `f1`. */
   finishVersion?(): FinishVersion;
+  /** OC-27 D1: whether a round is recorded with the COMPLEX long calls (`PHOTO_MODEL_COMPLEX_LONG_CALLS`). Absent: off. */
+  longCalls?(): boolean;
 }
 
 /** A finish thread's error code as the report's closed code (`AgentFinishError`); kept here so the loop never loads gltf-transform. */
@@ -688,8 +693,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       seq: 0, transcriptSha: written.sha256, after: written.after, builds: 0, lastBuilt: null, lastPassing: null, checksUsed: 0, noToolTurns: 0, cutOffs: 0, transients: 0, promptTokens: 0,
       calls: [], buildLog: [], ...(input.revision ? { revision: input.revision } : {}), ...(input.colours && input.colours.length > 0 ? { colours: input.colours } : {}),
       ...(input.colourReleases && input.colourReleases.length > 0 ? { colourReleases: input.colourReleases } : {}),
-      // OC-27 step 1: the finish version, fixed for the round (absent: f1).
-      ...(input.finishVersion === 'f2' ? { finishVersion: 'f2' as const } : {}),
+      // OC-27 step 1: the finish version and D1, fixed for the round (absent: f1, and today's call limits).
+      ...(input.finishVersion === 'f2' ? { finishVersion: 'f2' as const } : {}), ...(this.host.longCalls?.() === true ? { longCalls: true as const } : {}),
     };
     // A first round is classified; a revision has its base's tier and goes to the agent at once (spec §5.6).
     return this.advance(run, input.revision ? 'AGENT' : 'CLASSIFY', work);
@@ -919,13 +924,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /** The conversation ends with a user message: one paid call, its answer committed before any tool runs. */
-  private async agentCall(run: ClaimedRun, claim: C, startWork: DetailedWork, tier: AgentTier, startTranscript: Transcript): Promise<AgentStepResult> {
+  private async agentCall(run: ClaimedRun, claim: C, startWork: DetailedWork, rowTier: AgentTier, startTranscript: Transcript): Promise<AgentStepResult> {
     let work = startWork;
     let transcript = startTranscript;
     const spec = this.host.formaSpec();
     if (!spec) return this.host.fail(run, 'SCULPT_UNAVAILABLE');
-    const waiting = await this.lookAhead(run, 'capture-build', tier.maxTokens, converseLookAhead(tier));
-    if (waiting) return waiting;
+    // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`); every use below is this row.
+    const fitted = await this.fitCall(run, 'capture-build', rowTier);
+    if ('outcome' in fitted) return fitted.outcome;
+    const tier = fitted.tier;
 
     // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
     let pruned = false;
@@ -1238,7 +1245,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (trigger) {
         turn.escalation = { from: merged.tier, to: 'OPUS_HIGH', trigger, roundCalls: run.roundCalls };
         // The escalated row (with the REVISE caps in a revision round, part A5).
-        current = effectiveTier({ tier: merged.tier, escalation: turn.escalation, revision: merged.revision })!;
+        current = effectiveTier({ tier: merged.tier, escalation: turn.escalation, revision: merged.revision, longCalls: merged.longCalls === true })!;
         // The tools stay as the round began (a changed tool text would invalidate every earlier thinking block): the extra
         // check is said in the conversation instead.
         if (current.checks > toolChecks(merged)) extra.push({ type: 'text', text: checksNowText(current.checks) });
@@ -1564,9 +1571,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-20 C10 (`sc-3`): the reviewer never spends the round's finish reserve.
     if (sc3(run) && !(await this.reserveHolds(run, work, tier, state.calls === 0 ? tier.reviewStartMicroUsd : tier.reviewCallMicroUsd))) return unavailable();
     // OC-20 C7.3 (`sc-3`, the owner's tier change): the reviewer's own model and effort (Opus medium when Sonnet builds).
-    const reviewTier = sc3(run) ? reviewerTierOf(tier) : tier;
-    const waiting = await this.lookAhead(run, 'capture-review', reviewTier.maxTokens, converseLookAhead(reviewTier));
-    if (waiting) return waiting;
+    // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`).
+    const fittedReview = await this.fitCall(run, 'capture-review', sc3(run) ? reviewerTierOf(tier) : tier);
+    if ('outcome' in fittedReview) return fittedReview.outcome;
+    const reviewTier = fittedReview.tier;
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
     const resolved = await this.resolve(run, claim, work, transcript.messages);
@@ -1853,6 +1861,24 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     const waiting = budgetCodeOf(crossed);
     return waiting ? ((await this.host.store.waitForBudget(run, waiting)) ? 'waiting-budget' : 'lost') : null;
+  }
+
+  /**
+   * OC-27 D1: the look-ahead of a call at `tier`, and the row to make it at. A long-call row (`AGENT_COMPLEX_LONG_CALL`) is
+   * priced at its own worst case first; when that would cross a monthly ceiling (or cannot be read), the call is made at
+   * today's limits (`shortCallOf`) under today's look-ahead, so D1 never makes a run wait where it would have called before.
+   * Any other row: the plain look-ahead, as before.
+   */
+  private async fitCall(run: ClaimedRun, feature: AiCaptureFeature, tier: AgentTier): Promise<{ tier: AgentTier } | { outcome: PhotoModelRowOutcome }> {
+    const short = shortCallOf(tier);
+    if (short) {
+      const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens, converseLookAhead(tier)).catch(() => null);
+      if (crossed && !budgetCodeOf(crossed)) return { tier };
+      const waiting = await this.lookAhead(run, feature, short.maxTokens, converseLookAhead(short));
+      return waiting ? { outcome: waiting } : { tier: short };
+    }
+    const waiting = await this.lookAhead(run, feature, tier.maxTokens, converseLookAhead(tier));
+    return waiting ? { outcome: waiting } : { tier };
   }
 
   private async waitForBudget(run: ClaimedRun, feature: AiCaptureFeature, maxTokens: number, call?: ConverseLookAhead): Promise<PhotoModelRowOutcome> {

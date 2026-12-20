@@ -227,8 +227,11 @@ describe('OC-17: the two engines', () => {
 
   it('the reserve under the product cap is the engine\'s: 0.66 USD for FAST as before; for DETAILED the largest tier budget (part A3)', () => {
     const caps = { maxRounds: 6, productBudgetMicroUsd: 6_000_000n };
-    // One converse call's worst case stays 0.82 USD (the client's tie); a DETAILED start holds back the escalated MODERATE's 3.20 USD.
-    expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(820_000n);
+    // One converse call's worst case is 0.90 USD (the client's tie; OC-27 D1, 0.82 before); a DETAILED start holds back the
+    // escalated MODERATE's 3.20 USD and a revision 1.60 (below), so raising that floor moved neither.
+    expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(900_000n);
+    expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBeLessThan(PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD);
+    expect([roundReserveMicroUsd('DETAILED', false), roundReserveMicroUsd('DETAILED', true)]).toEqual([3_200_000n, 1_600_000n]);
     expect(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD).toBe(AGENT_ESCALATED_TIER.budgetMicroUsd);
     expect(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD).toBe(3_200_000n);
     for (const tier of Object.values(AGENT_TIERS)) expect(tier.budgetMicroUsd).toBeLessThanOrEqual(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD);

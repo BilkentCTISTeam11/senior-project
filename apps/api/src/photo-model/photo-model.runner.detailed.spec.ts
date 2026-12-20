@@ -16,7 +16,7 @@ import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
 import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
-import { AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
+import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import { checksNowText, GATE_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
@@ -40,7 +40,7 @@ const FORMA_SPEC = 'FORMA TEST REFERENCE';
 /** The classifier's answer every round gets unless a test scripts its own (part A3): MODERATE, Sonnet high. */
 const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], reason: 'a low table' };
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' } = {}) {
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2'; complexLongCalls?: () => boolean } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
   store.promptVersion = options.promptVersion ?? 'sc-2';
@@ -56,7 +56,7 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
   const builder = fakeBuilder();
   const { runner, pause } = runnerWith({
     store: store.asStore, ai, jobs, storage, builder, world, sculptJobs: sculpt, formaSpec: options.formaSpec === undefined ? FORMA_SPEC : options.formaSpec,
-    ...(options.finishVersion ? { finishVersion: options.finishVersion } : {}),
+    ...(options.finishVersion ? { finishVersion: options.finishVersion } : {}), ...(options.complexLongCalls ? { complexLongCalls: options.complexLongCalls } : {}),
   });
   /** One tick; a released run (a yield, a busy lease) is due again at the next. */
   const tick = async () => {
@@ -2447,7 +2447,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
   });
 });
 
-describe('OC-27 step 1: the finish version on a DETAILED round', () => {
+describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
   const swatch = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
   const recordFinishes = (t: ReturnType<typeof setup>): AgentFinishInput[] => {
     const inputs: AgentFinishInput[] = [];
@@ -2483,6 +2483,7 @@ describe('OC-27 step 1: the finish version on a DETAILED round', () => {
     const inputs = recordFinishes(t);
     await t.tick();
     expect(t.work()).not.toHaveProperty('finishVersion');
+    expect(t.work()).not.toHaveProperty('longCalls');
     await t.build({ glb: await realTableGlb() });
     await t.tick();
     expect(inputs).toHaveLength(2);
@@ -2502,5 +2503,55 @@ describe('OC-27 step 1: the finish version on a DETAILED round', () => {
     expect(swatchLightnessRefusal({ deltaL: -45, normalise: f2(0.15) })).toBe('darker');
     expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6) })).toBe('lighter');
     expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, true) })).toBe('darker');
+  });
+
+  const complex = { tier: 'COMPLEX', features: [], reason: 'seen' };
+
+  it('D1 off (the default): a COMPLEX round asks 16 000 tokens in 240 s, priced so', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [complex] });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.ai.converseCalls.length).toBeGreaterThan(0);
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-5', maxTokens: 16_000, timeoutMs: 240_000 });
+    expect(new Set(t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build').map((call) => call.maxTokens))).toEqual(new Set([16_000]));
+  });
+
+  it('D1 on: the round is recorded with it; COMPLEX asks 20 000 tokens in 300 s and the look-ahead prices that; MODERATE is unchanged', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [complex], complexLongCalls: () => true });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.work()).toMatchObject({ tier: 'COMPLEX', longCalls: true });
+    expect(t.ai.converseCalls.length).toBeGreaterThan(0);
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-5', maxTokens: AGENT_COMPLEX_LONG_CALL.maxTokens, timeoutMs: AGENT_COMPLEX_LONG_CALL.timeoutMs });
+    const priced = t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build');
+    expect(priced).toHaveLength(t.ai.converseCalls.length);
+    for (const call of priced) expect(call).toEqual({ feature: 'capture-build', maxTokens: 20_000, call: { model: 'claude-opus-5-5', promptTokens: 100_000 } });
+    const moderate = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { complexLongCalls: () => true });
+    expect(await moderate.tick()).toEqual(['delayed']);
+    expect(moderate.ai.converseCalls[0]).toMatchObject({ model: 'claude-sonnet-5-5', maxTokens: 16_000, timeoutMs: 240_000 });
+  });
+
+  it('D1 on, at a monthly ceiling the 20k worst case crosses but today\'s 16k call fits under: the call is made at 16 000 / 240 s, no wait', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number, call?: { model?: string; promptTokens?: number }) => {
+        t.ai.ceilingCalls.push({ feature, maxTokens, ...(call ? { call: { ...call } } : {}) });
+        return { app: false, capture: false, vendor: maxTokens > 16_000, build: false };
+      },
+    });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.ai.converseCalls.length).toBeGreaterThan(0);
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ maxTokens: 16_000, timeoutMs: 240_000 });
+    // Each call: priced at 20 000 first, then at today's 16 000, which fits.
+    expect(t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build').map((call) => call.maxTokens)).toEqual(t.ai.converseCalls.flatMap(() => [20_000, 16_000]));
+    expect(t.store.status).not.toBe('WAITING_BUDGET');
+  });
+
+  it('D1 on, at a ceiling today\'s call crosses too: the run waits for the budget exactly as it would without D1', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)]], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number) => ({ app: false, capture: false, vendor: feature === 'capture-build' && maxTokens >= 16_000, build: false }),
+    });
+    expect(await t.tick()).toEqual(['waiting-budget']);
+    expect(t.store).toMatchObject({ status: 'WAITING_BUDGET', failureCode: 'VENDOR_BUDGET' });
+    expect(t.ai.converseCalls).toEqual([]);
   });
 });
