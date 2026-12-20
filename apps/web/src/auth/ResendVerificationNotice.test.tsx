@@ -3,16 +3,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiError } from '../api/client';
 import { ResendVerificationNotice } from './ResendVerificationNotice';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mocks = vi.hoisted(() => ({ api: vi.fn() }));
-vi.mock('../api/client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../api/client')>()),
-  api: mocks.api,
-}));
+const mocks = vi.hoisted(() => {
+  class ApiError extends Error {
+    constructor(readonly statusCode: number, readonly code: string) {
+      super(code);
+    }
+  }
+  return { api: vi.fn(), ApiError };
+});
+// The real client pulls in i18n and the auth store; the component only needs `api` and `ApiError`.
+vi.mock('../api/client', () => ({ api: mocks.api, ApiError: mocks.ApiError }));
+vi.mock('../i18n', () => ({ default: { language: 'tr' } }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: { seconds?: number }) => (values?.seconds !== undefined ? `${key}:${values.seconds}` : key),
@@ -73,14 +78,14 @@ it('posts to the resend endpoint, confirms, and holds the button for a minute', 
 });
 
 it('tells a throttled person to wait', async () => {
-  mocks.api.mockRejectedValue(new ApiError({ statusCode: 429, code: 'THROTTLED', message: 'Throttled' }));
+  mocks.api.mockRejectedValue(new mocks.ApiError(429, 'THROTTLED'));
   act(() => button().click());
   await flush();
   expect(message()).toBe('profile.verificationThrottled');
 });
 
 it('shows the generic error for any other failure', async () => {
-  mocks.api.mockRejectedValue(new ApiError({ statusCode: 500, code: 'INTERNAL', message: 'Boom' }));
+  mocks.api.mockRejectedValue(new mocks.ApiError(500, 'INTERNAL'));
   act(() => button().click());
   await flush();
   expect(message()).toBe('common.error');
