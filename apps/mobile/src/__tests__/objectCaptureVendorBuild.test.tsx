@@ -380,6 +380,8 @@ const VENDOR_KEY_PREFIXES = [
   'skeleton.appendFailed', 'skeleton.appendPaused', 'errors.notFound',
   // OC-28: the review grid's "add from library" (owner-approved 2026-12-20)
   'library',
+  // OC-28 §8.6: the library-only path (owner-approved 2026-12-20)
+  'libraryOnly',
 ].map((key) => `objectCapture.${key}`)).concat(['common.cancel', 'common.retry', 'panel.tools.newProduct']);
 const flatten = (node: unknown, prefix = ''): [string, string][] => typeof node === 'object' && node !== null
   ? Object.entries(node).flatMap(([key, value]) => flatten(value, prefix ? `${prefix}.${key}` : key))

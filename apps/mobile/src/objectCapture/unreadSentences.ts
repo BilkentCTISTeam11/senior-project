@@ -61,8 +61,8 @@ export const PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = true;
 
 /**
  * OC-28 §8.6, the library-only path's own sentences: every key under `objectCapture.libraryOnly` (the set line, append /
- * replace, the append limits and the library pending row). Not yet read by the owner. While this is false a library-only
- * upload is a create or replace (approved sentences only), append is not offered, and a library row shows its product name
- * and "Aç" without a sentence.
+ * replace, the append limits and the library pending row). Read and approved by the owner on 2026-12-20 (as proposed). While this
+ * was false a library-only upload was a create or replace (approved sentences only), append was not offered, and a library row
+ * showed its product name and "Aç" without a sentence.
  */
-export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = false;
+export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = true;

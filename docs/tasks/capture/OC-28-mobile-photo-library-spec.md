@@ -262,7 +262,7 @@ upload routes.
 - Cancel: the picker cancelled at the entry leaves an empty grid and nothing written.
 - The tiles survive a `reupload`. The binding parser keeps old bindings and reads `source`.
 
-### 8.6 New strings (PENDING OWNER APPROVAL), namespace `objectCapture.libraryOnly`, held by `PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = false`
+### 8.6 Strings, namespace `objectCapture.libraryOnly` (approved by the owner 2026-12-20 as proposed; `PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = true`, keys in the vendor-build key list)
 
 Create and replace use only approved sentences and are available now. While the flag is held, append and the row
 sentence are hidden.

@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 219,
+  "count": 227,
   "keys": [
     {
       "en": "Cancel",
@@ -758,6 +758,46 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "The photo library could not be opened. Try again.",
       "key": "objectCapture.library.unavailable",
       "tr": "Galeri açılamadı. Tekrar dene.",
+    },
+    {
+      "en": "Add to the uploaded photos",
+      "key": "objectCapture.libraryOnly.append",
+      "tr": "Yüklü fotoğraflara ekle",
+    },
+    {
+      "en": "Photos cannot be added while a model run is open; you can replace them.",
+      "key": "objectCapture.libraryOnly.appendBlocked",
+      "tr": "Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin.",
+    },
+    {
+      "en": "At most {{count}} more photo can be added to this product.",
+      "key": "objectCapture.libraryOnly.appendMax_one",
+      "tr": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+    },
+    {
+      "en": "At most {{count}} more photos can be added to this product.",
+      "key": "objectCapture.libraryOnly.appendMax_other",
+      "tr": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+    },
+    {
+      "en": "{{count}} photo is uploaded for this product.",
+      "key": "objectCapture.libraryOnly.hasSet_one",
+      "tr": "Bu ürün için {{count}} fotoğraf yüklü.",
+    },
+    {
+      "en": "{{count}} photos are uploaded for this product.",
+      "key": "objectCapture.libraryOnly.hasSet_other",
+      "tr": "Bu ürün için {{count}} fotoğraf yüklü.",
+    },
+    {
+      "en": "{{product}}: photos uploaded, model not started",
+      "key": "objectCapture.libraryOnly.pendingRow",
+      "tr": "{{product}}: fotoğraflar yüklendi, model başlatılmadı",
+    },
+    {
+      "en": "Replace the photos",
+      "key": "objectCapture.libraryOnly.replace",
+      "tr": "Fotoğrafları değiştir",
     },
     {
       "en": "Open",
