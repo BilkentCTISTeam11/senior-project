@@ -363,6 +363,16 @@ describe('M9-4 P1d calibration flags', () => {
   });
 });
 
+describe('OC-27 PHOTO_MODEL_TEST_STACK_REASONS (owner 2026-12-20: test stacks only)', () => {
+  const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+  it('is off by default; the API refuses to start with it on in production; outside production it may be on', () => {
+    expect(validateEnv(base).PHOTO_MODEL_TEST_STACK_REASONS).toBe(false);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_TEST_STACK_REASONS: 'true' })).toThrow(/PHOTO_MODEL_TEST_STACK_REASONS/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_TEST_STACK_REASONS: 'false' }).PHOTO_MODEL_TEST_STACK_REASONS).toBe(false);
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_TEST_STACK_REASONS: 'true' }).PHOTO_MODEL_TEST_STACK_REASONS).toBe(true);
+  });
+});
+
 describe('OC-12 "Onaya gönder" test switch (owner 2026-11-26: test stack only; CLO NO-GO for real vendors)', () => {
   const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
   it('is off by default with an empty allow-list', () => {

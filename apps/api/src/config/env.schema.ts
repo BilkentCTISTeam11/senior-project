@@ -606,6 +606,9 @@ export const envSchema = z.object({
   if (env.NODE_ENV === 'production' && env.PRODUCT_CAPTURE_AI_TEST_ENABLED) {
     ctx.addIssue({ code: 'custom', path: ['PRODUCT_CAPTURE_AI_TEST_ENABLED'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (CLO NO-GO for real vendors)' });
   }
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_TEST_STACK_REASONS) {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_TEST_STACK_REASONS'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (the live vendor view must stay unchanged)' });
+  }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });
   }
