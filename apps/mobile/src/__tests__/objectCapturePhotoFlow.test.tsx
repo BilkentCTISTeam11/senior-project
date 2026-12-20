@@ -5,7 +5,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
@@ -1744,5 +1744,45 @@ describe('OC-28 §9 the question before a replace', () => {
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
     await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('photo-replace-ask')).toBeNull();
+  });
+});
+
+/** OC-28 §11 (owner, 2026-12-20: LiDAR no longer matters): the library-only path on an iPhone without LiDAR. */
+describe('OC-28 §11 an iPhone without LiDAR', () => {
+  const noDepth = () => nativeModule({ isProductDepthCaptureSupported: jest.fn(() => false) });
+  const libraryPhoto = (n: number): LibraryPhoto => ({ uri: `file:///cache/ImageManipulator/N${n}.jpg`, width: 2048, height: 1536, bytes: 900_000, assetId: `n-${n}` });
+
+  it('the vendor build opens the screen as the library-only path and builds a model from library photos', async () => {
+    mockLibraryReleased = true;
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    const mod = noDepth();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    expect(screen.queryByTestId('guided-start')).toBeNull();
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
+  });
+
+  it('redirects while the library sentences are held', async () => {
+    jest.mocked(Redirect).mockClear();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(noDepth() as never);
+    const held = await wrap();
+    expect(held.queryByTestId('guided-capture')).toBeNull();
+    expect(Redirect).toHaveBeenCalled();
+  });
+
+  it('redirects without the picker module even when released', async () => {
+    mockLibraryReleased = true;
+    jest.mocked(Redirect).mockClear();
+    const mod = noDepth();
+    jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'ExponentImagePicker' ? null : mod)) as never);
+    const screen = await wrap();
+    expect(screen.queryByTestId('guided-capture')).toBeNull();
+    expect(Redirect).toHaveBeenCalled();
   });
 });

@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 import {
   base64ByteLength, encodeLibraryPhoto, isLibraryUploadUri, jpegHasPersonalMetadata, jpegKind, LIBRARY_PHOTO_EDGE, LIBRARY_PHOTO_MAX_BYTES,
-  LibraryEncodeError, librarySetMode, newLibraryId, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
+  LibraryEncodeError, libraryEntryShown, librarySetMode, newLibraryId, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
 } from '../objectCapture/libraryPhotos';
 import { appendUploadRules, photoUploadState, SET_UPLOAD_RULES } from '../objectCapture/photoSlots';
 
@@ -247,6 +247,29 @@ describe('pickLibraryPhotos', () => {
     expect(isLibraryUploadUri(uri)).toBe(true);
     resetLibraryPhotos();
     expect(isLibraryUploadUri(uri)).toBe(false);
+  });
+});
+
+describe('OC-28 §11 the library-only entry (no LiDAR needed)', () => {
+  const env = { photo: process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE, depth: process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE };
+  afterEach(() => {
+    if (env.photo === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = env.photo;
+    if (env.depth === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = env.depth;
+  });
+
+  it('a vendor build, an approved vendor and the picker modules: shown; otherwise not (Android never)', () => {
+    delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+    process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = '1';
+    expect(libraryEntryShown('APPROVED')).toBe(true);
+    expect(libraryEntryShown('PENDING')).toBe(false);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(null);
+    expect(libraryEntryShown('APPROVED')).toBe(false);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({} as never);
+    jest.replaceProperty(Platform, 'OS', 'android');
+    expect(libraryEntryShown('APPROVED')).toBe(false);
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    delete process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE;
+    expect(libraryEntryShown('APPROVED')).toBe(false);
   });
 });
 

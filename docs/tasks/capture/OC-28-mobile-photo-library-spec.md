@@ -181,8 +181,8 @@ open question 3.
    code in the line), the uploaded photo upright and under 2 MiB. If `METADATA` shows, the allow-list needs the tag iOS writes.
 2. **Answered (owner, 2026-12-20): yes, see §8.** Should vendors be able to build a model from library photos **without** a guided capture (as on the web)? That is a
    larger change: a capture-less binding, pending row and resume.
-3. Consent text: add a line for library photos (for example "photos you choose from your library may show other
-   things too")?
+3. **Answered (owner, 2026-12-20): add a line; see §10 for the impact (not yet applied).** Consent text: add a line for
+   library photos (for example "photos you choose from your library may show other things too")?
 4. Transparent PNG product cut-outs: is a black ground acceptable, or should a white matte be added (a native change)?
 5. **Answered (owner, 2026-12-20): approved as proposed.** Approve the seven strings in §1.
 
@@ -280,7 +280,7 @@ The web's append sentences are formal ("-iniz") and approved for the web only, s
 
 ### 8.7 Open questions added
 
-6. Should the library-only path reach iPhones without LiDAR (a route outside the guided screen's gate)?
+6. **Answered (owner, 2026-12-20): yes, and the camera capture too, and Android; see §11.** Should the library-only path reach iPhones without LiDAR (a route outside the guided screen's gate)?
 7. Device check: does the panel's photo page in the app's WebView already open the photo library? If it does, part of
    §8 duplicates it.
 8. Append onto an idle run (a new round) on the phone: needs the run's limits from the API. Today the phone offers only replace there.
@@ -313,3 +313,146 @@ Tests (`objectCapturePhotoFlow.test.tsx`, "OC-28 §9"):
 - no question for a new set, while the sentence is held, or for an append;
 - a capture grid over a set asks, then uploads;
 - a capture grid over a set that a live run uses does not ask again.
+
+## 10. A consent line for library photos (owner asked 2026-12-20; NOT applied, pending decision and approval)
+
+### 10.1 How the OBJECT_CAPTURE text is versioned today
+
+- **Texts:** `packages/legal/documents/object_capture/{tr,en}/v1.md`, `v2.md`, generated into
+  `packages/legal/src/documents.generated.ts` and `index.json` by `packages/legal/scripts/generate.mjs`. Each locale has
+  a sha256. **v2 is still a draft** (`draft: true`, `effectiveAt: null`). It has two `TODO(owner, lawyer)` lines, and in
+  production a draft cannot be granted (`isTextGrantable`).
+- **Policy** (`apps/api/src/users/consent.ts`): `CONSENT_POLICY.latest.OBJECT_CAPTURE = 2` is the newest text a client
+  may grant. `required.OBJECT_CAPTURE = 1`, and the purpose floor `OBJECT_CAPTURE_PURPOSE_VERSION.PRODUCT_PHOTOS = 2`
+  means the "text version 2 or later" rule. A grant counts only when its **version, locale and sha256** equal a text that
+  can be granted now (`grantableConsentTexts` from the required version up to `latest`; `consentRowsMatching`).
+  Otherwise the person is `OUTDATED`: 400 `OBJECT_CAPTURE_CONSENT_OUTDATED` on upload and start.
+- **Sets:** a photo set records the uploader's `consent_version`. The start checks it again (`setConsentHolds`): the set's
+  version must be ≥ the required version **and** the uploader's grant must be current. Otherwise it answers 409
+  `PHOTO_SET_CONSENT_OUTDATED` and the photos must be uploaded again.
+- **Clients:** the web and the app show the text from `@keyif/legal`, picked by the version `/me` reports
+  (`objectCaptureConsent.latest`), and grant with its sha. A new text reaches the app as a JS bundle change only; no native
+  build is needed. The web needs a deploy.
+
+### 10.2 The three ways to add the line, and what each means
+
+| Way | What changes | Re-consent | Existing photo sets |
+| --- | --- | --- | --- |
+| A. Edit v2 in place (allowed only because v2 is still a draft) | v2's sha256 changes | **Everyone** with a v2 grant becomes OUTDATED (their sha no longer matches) and is asked again | Blocked (`PHOTO_SET_CONSENT_OUTDATED`) until the uploader grants again; then they work again (their `consent_version` 2 still meets the floor), so **no re-upload** |
+| B. New v3, non-material (recommended if the lawyer agrees) | add `v3.md` (tr, en), regenerate; `latest.OBJECT_CAPTURE = 3`; `required` and the purpose floor unchanged | **Nobody** is asked again: v2 grants stay current (v2 is still in the grantable range 2..3); new grants are at v3 | Unchanged |
+| C. New v3, material | as B, plus the PRODUCT_PHOTOS floor (or `required`) raised to 3 | **Everyone** is asked again | Every set with `consent_version` 2 fails the floor: **all photos must be uploaded again** |
+
+B's catch: the "ordering trap" in `consent.ts`. While v3 is a draft, production grants of v3 are refused, as they are for
+v2 today. So the release of the text (lawyer approval, `effectiveAt`) gates production either way.
+
+The text already covers this case: "the product photos you upload for 'Build my model'" and "the extra information
+inside the photo file ... is removed". So the new line is a clarification, and that argues for B. Materiality is the
+lawyer's call.
+
+### 10.3 Touch points (when the owner decides)
+
+- `packages/legal/documents/object_capture/{tr,en}/v3.md` (or the v2 edit for A), then `generate.mjs`, so that
+  `documents.generated.ts` and `index.json` change; build `@keyif/legal`.
+- `apps/api/src/users/consent.ts`: `latest.OBJECT_CAPTURE` (B and C); for C, `OBJECT_CAPTURE_PURPOSE_VERSION.PRODUCT_PHOTOS`
+  or `required.OBJECT_CAPTURE`. API tests that pin version 2.
+- Web: the consent card and the legal page read `@keyif/legal`. Check the tests that pin v2.
+- Mobile: `consent.ts` reads `/me` and `@keyif/legal`; tests that pin v2 (`objectCaptureConsent*.test.tsx`).
+- Deploy: the API (policy) and the web, through `main` and the normal deploy. The app gets the text with its next JS bundle.
+
+### 10.4 Proposed line (PENDING OWNER AND LAWYER APPROVAL)
+
+To go under "Fotoğrafa başka şeyler girebilir" / "Other things may be in the photos":
+
+- **tr:** "**Galeriden seçtiğin fotoğraflar:** telefonunun galerisinden seçtiğin fotoğraflar da aynı şekilde yüklenir ve
+  saklanır. Bu fotoğraflarda da başka kişiler, yüzler veya kişisel bilgiler görünebilir; yalnızca ürünü gösteren
+  fotoğrafları seç. Fotoğraf dosyasının içindeki ek bilgiler (örneğin çekildiği yer, tarih ve cihaz) gönderilmeden önce
+  telefonunda silinir."
+- **en:** "**Photos you choose from your library:** photos you choose from your phone's photo library are uploaded and kept
+  in the same way. They too may show other people, faces or personal information; choose only photos that show the
+  product. The extra information inside the photo file (for example where and when it was taken, and the device) is
+  removed on your phone before it is sent."
+
+The last sentence holds for the library path because the phone refuses a photo that still carries personal metadata
+(§2), but that check is not yet verified on a device (§7 question 1). Until then the safer wording is the existing "is removed".
+
+## 11. Reach: iPhones without LiDAR and Android (owner, 2026-12-20)
+
+Owner: LiDAR no longer matters for product modelling, because the vendor types the size. iPhones without LiDAR and
+Android phones should get both the library path and the guided camera capture.
+
+### 11.1 What the guided capture needs today
+
+- **JS gates:**
+  - `guidedEntryShown(status)` (`depthCapture.ts`): a guided build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1` test or
+    `EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE=1` vendor), an approved vendor, the vendor sentences, and
+    `isProductDepthCaptureSupported()`.
+  - The screen's `enabled` also needs `guidedCaptureAvailable()`: the `KeyifCapabilities` module with the guided functions.
+  - `native()` returns null unless `Platform.OS === 'ios'`.
+- **Native** (`modules/capabilities/ios/ProductDepthCapture.swift`): `isProductDepthCaptureSupported()` is
+  `ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)`, which is true only on LiDAR devices.
+  - The session sets `frameSemantics = [.sceneDepth]` and the start refuses `UNSUPPORTED` without it.
+  - Depth feeds the stills' depth files, the measuring and the turn detection.
+  - The manifest already allows a frame without depth (`depth: null`; `depthCapture.ts` parser).
+  - The vendor build does not measure (no skeleton request), so the photo model needs only the stills, the views and the
+    typed size.
+- **Android:** `modules/capabilities/android/CapabilitiesModule.kt` has only the device key and `getCapabilityClass`:
+  no guided capture, no scan.
+
+### 11.2 Does the app build and run on Android today?
+
+- Yes, locally. `app.config.ts` has `android.package` and an adaptive icon, and `docs/ops/mobile.md` documents
+  `npx expo run:android --device` (JDK 17) and a Maestro editor run on a Samsung.
+- There is **no `eas.json`** in the repo, so there are no EAS profiles; builds are local dev clients.
+- Every object-capture path is gated to iOS today: `photoModulesPresent`, `native()` and the scan support check.
+
+### 11.3 What Android needs for the picker and the camera
+
+- `expo-image-picker` on Android uses the system photo picker (Android 13+, no permission; older versions fall back to
+  READ_EXTERNAL_STORAGE ≤ API 32, declared by the library). The camera needs `CAMERA`, which the library's manifest
+  declares, and the runtime request (`requestCameraPermissionsAsync`).
+- `expo-image-manipulator` on Android decodes and encodes through `Bitmap`. Baseline JPEG and no EXIF are likely, but the
+  EXIF orientation handling and the metadata check (§2) are **unverified** there.
+- A new Android dev build is needed to test. The modules are already dependencies, but no Android build has run this flow.
+
+### 11.4 Done here (safe without a device): the library-only path on every iPhone
+
+- `libraryEntryShown(status)` (`libraryPhotos.ts`) is the library path's own gate. It requires:
+  - a guided build;
+  - an approved vendor;
+  - the vendor capture sentences and the library sentences (or the test build);
+  - the picker and manipulator modules (`photoModulesPresent`, iOS only).
+
+  **No LiDAR check.**
+- `photoEntryShown = guidedEntryShown || libraryEntryShown` drives the vendor overview's entry and the route guard.
+- On a phone without the camera capture, the screen is the library-only path:
+  - shown: product step, size, hint, "Galeriden ekle", the grid, the library rows;
+  - hidden: "Çekime başla", the drafts and the form note (it speaks of walking round the product).
+- No native change. It works in any dev build that has the two modules (since 55b3c8c03).
+- Wording caveat: the entry's approved title and hint ("Ürünü çek, 3B modelini oluştur" / "Ürününü telefonla çek; …")
+  speak of shooting. On a phone without the camera capture they slightly over-promise. Open question 10.
+- Tests:
+  - `objectCaptureGuided.test.tsx`: a no-LiDAR phone with the picker gets the library-only screen; without the picker it
+    redirects.
+  - `objectCapturePhotoFlow.test.tsx` "OC-28 §11": the vendor build without LiDAR builds a model from library photos; it
+    redirects while the library sentences are held or without the picker.
+  - `vendorOverview.test.tsx`: the entry shows for the library-only gate.
+  - `objectCaptureLibraryPhotos.test.ts`: the gate's rules, including Android never.
+
+### 11.5 Estimates for the rest (not implemented)
+
+| Part | What | Native build | Estimate | Risks |
+| --- | --- | --- | --- | --- |
+| Camera stills through the slots, any iPhone | "Fotoğraf çek" next to "Galeriden ekle": `launchCameraAsync` per photo, the same encode/check/tiles/upload as library photos; no AR guidance | No (modules present; `NSCameraUsageDescription` exists) | 1–1.5 days + 0.5 day device check | new sentence(s) to approve; camera photos then also go through the metadata check (same device-check risk) |
+| ARKit guided capture without LiDAR | relax `isProductDepthCaptureSupported` to world tracking; `sceneDepth` only where supported; stills without depth; measure/turn paths that assume depth made optional or off in the vendor build | **Yes** (Swift) | 3–5 days + 1–2 days on a non-LiDAR iPhone | turn detection and guidance quality without depth; hidden depth assumptions in `ProductCaptureMeasure`/`Turn`; the manifest already accepts `depth: null` |
+| Android: library + camera stills | lift the iOS-only gates for this path (`photoModulesPresent`, the screen's native calls stay iOS-only); verify the manipulator output (orientation, baseline, metadata check) on Android; permissions; Android entry | Yes (Android dev build) | 2–4 days + 1–2 days device testing | EXIF orientation and metadata on Android unverified; no EAS profile (local builds); WebView/panel differences |
+| Android: AR guided capture (ARCore) | a new native capture host | Yes | 2–4 weeks | not recommended before the camera-stills path proves enough |
+
+Recommendation: next, camera stills through the slots on every iPhone (no native build), then Android library + camera
+stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera models are worse.
+
+### 11.6 Open questions added
+
+10. The guided entry's approved title and hint speak of shooting; on a phone with only the library path, should they read
+    differently? (New sentences.)
+11. Which consent way (§10.2 A/B/C) and the line's wording (§10.4), with the lawyer.
+12. Proceed with camera stills through the slots (§11.5 row 1) next?

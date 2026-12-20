@@ -2,9 +2,11 @@
 import type * as ImageManipulatorModule from 'expo-image-manipulator';
 import type * as ImagePicker from 'expo-image-picker';
 import { useSession } from '../auth/session';
+import { guidedCaptureBuild, guidedEntryShown } from './depthCapture';
 import { base64Bytes } from './glbMesh';
 import { photoModulesPresent } from './photos';
 import { PHOTO_UPLOAD_MAX } from './photoSlots';
+import { PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED } from './unreadSentences';
 
 /**
  * OC-28 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md): product photos the vendor picks from the phone's photo
@@ -310,4 +312,23 @@ export type LibrarySetMode = { kind: 'create' } | { kind: 'existing'; stored: nu
 export function librarySetMode(set: { photoCount: number } | null, run: { canCancel: boolean } | null): LibrarySetMode {
   if (!set) return { kind: 'create' };
   return { kind: 'existing', stored: set.photoCount, canAppend: !run || !run.canCancel };
+}
+
+// ── Reach (OC-28 §11) ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * OC-28 §11 (owner, 2026-12-20: LiDAR no longer matters, the vendor types the size): the library-only path's own gate, on
+ * any iPhone with the picker and manipulator modules, LiDAR or not. As the guided entry otherwise: a guided build, an
+ * approved vendor, the vendor build's capture sentences released, and the library sentences released (the test build
+ * shows it anyway). Android stays out (`photoModulesPresent` is iOS-only; nothing is verified there).
+ */
+export function libraryEntryShown(status: string | undefined): boolean {
+  const build = guidedCaptureBuild();
+  return build !== null && status === 'APPROVED' && (build === 'test' || PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED)
+    && (build === 'test' || PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED) && libraryPhotosAvailable();
+}
+
+/** The guided screen's entry and route: the camera capture (a LiDAR iPhone) or, without it, the library-only path. */
+export function photoEntryShown(status: string | undefined): boolean {
+  return guidedEntryShown(status) || libraryEntryShown(status);
 }

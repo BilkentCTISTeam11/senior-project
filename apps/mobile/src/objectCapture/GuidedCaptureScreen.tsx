@@ -16,7 +16,7 @@ import { useVendorMe } from '../vendor/vendor.api';
 import { useObjectCaptureConsent } from './consent';
 import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
-  guidedCaptureBuild, guidedEntryShown, productCaptureFileSource, productCaptureStillSource, productDepthCaptureEnabled, type GuidedCaptureBuild,
+  guidedCaptureBuild, productCaptureFileSource, productCaptureStillSource, productDepthCaptureEnabled, type GuidedCaptureBuild,
   PRODUCT_CAPTURE_MAX_FRAMES, readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
   type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureStill, type ProductCaptureTemplateId,
 } from './depthCapture';
@@ -35,7 +35,9 @@ import {
 import {
   DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
 } from './unreadSentences';
-import { LIBRARY_PHOTO_MAX, librarySetMode, libraryPhotosAvailable, newLibraryId, pickLibraryPhotos, type LibrarySetMode } from './libraryPhotos';
+import {
+  LIBRARY_PHOTO_MAX, libraryEntryShown, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown, pickLibraryPhotos, type LibrarySetMode,
+} from './libraryPhotos';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
 import {
@@ -385,7 +387,8 @@ export function GuidedCaptureScreen() {
 function VendorGuidedCapture() {
   const vendor = useVendorMe();
   if (!vendor.data && vendor.isLoading) return <Screen><Spinner /></Screen>;
-  if (!guidedEntryShown(vendor.data?.status)) return <Redirect href="/" />;
+  // OC-28 §11: or the library-only path on an iPhone without LiDAR.
+  if (!photoEntryShown(vendor.data?.status)) return <Redirect href="/" />;
   return <GuidedCaptureFlow />;
 }
 
@@ -444,10 +447,13 @@ function GuidedCaptureFlow() {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // OC-15 P2 §8.2: the test build or the vendor build (the vendor entry waits for its sentences, VendorOverview).
   const build = guidedCaptureBuild();
-  const enabled = build !== null && isProductDepthCaptureSupported() && guidedCaptureAvailable();
-
   // OC-15 P2 §2: the product step (the route's optional `productId`, as ScanScreen), its preflight and size, the binding.
   const vendor = useVendorMe();
+  // OC-28 §11: the camera capture needs a LiDAR iPhone with the bridge; without it the screen is the library-only path
+  // (product, size, hint, "Galeriden ekle", the grid, the rows), where the library path is open.
+  const cameraCapture = build !== null && isProductDepthCaptureSupported() && guidedCaptureAvailable();
+  const libraryOnlyScreen = !cameraCapture && libraryEntryShown(vendor.data?.status);
+  const enabled = cameraCapture || libraryOnlyScreen;
   const { productId: productParam } = useLocalSearchParams<{ productId?: string | string[] }>();
   const requestedParam = Array.isArray(productParam) ? productParam[0] : productParam;
   const requestedProduct = requestedParam && isScanId(requestedParam) ? requestedParam.toLowerCase() : undefined;
@@ -1459,15 +1465,16 @@ function GuidedCaptureFlow() {
             onPress={() => { setProduct(null); setReplaceWarn(false); }}>{t('objectCapture.guided.changeProduct')}</Button>
         </Card> : <GuidedProductStep products={products} requestedId={requestUsed ? undefined : requestedProduct} onPick={pickProduct} />}
         {(!vendorBuild || product) && <Card style={{ gap: spacing[3] }}>
-          <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorFormNote' : 'objectCapture.guided.formNote')}</Text>
+          {/* The form note speaks of walking round the product: only where the camera capture is offered. */}
+          {cameraCapture && <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorFormNote' : 'objectCapture.guided.formNote')}</Text>}
           {!vendorBuild && label('objectCapture.guided.size')}
           {(['width', 'depth', 'height'] as const).map((key) => <Field key={key} testID={`guided-size-${key}`} label={t(`objectCapture.guided.${key}`)}
             keyboardType="decimal-pad" value={input[key]} onChangeText={(text) => setInput({ ...input, [key]: text })} />)}
           {!form && <ErrorText testID="guided-size-error" style={{ color: colors.danger }}>{t('objectCapture.guided.sizeInvalid')}</ErrorText>}
           <Field testID="guided-hint" label={t('objectCapture.guided.hint')} value={input.hint} maxLength={200}
             onChangeText={(hint) => setInput({ ...input, hint })} />
-          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy || starting} disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel}
-            onPress={() => { void start(); }}>{t('objectCapture.guided.start')}</Button>
+          {cameraCapture && <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy || starting} disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel}
+            onPress={() => { void start(); }}>{t('objectCapture.guided.start')}</Button>}
           {/* OC-28 §8.1: the library-only start (the approved "Galeriden ekle"), with the start's checks and no camera. */}
           {product && libraryShown && <Button testID="guided-library-start" variant="secondary" accessibilityLabel={t('objectCapture.library.add')}
             disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel || picking}
@@ -1528,7 +1535,7 @@ function GuidedCaptureFlow() {
             </View>;
           })}
         </Card>}
-        {drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
+        {cameraCapture && drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
           {label('objectCapture.guided.drafts')}
           {drafts.map((entry) => <View key={entry.captureId} style={{ gap: spacing[2] }}>
             <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.guided.draftRow', { template: entry.templateNone ? t('objectCapture.guided.otherProduct')
