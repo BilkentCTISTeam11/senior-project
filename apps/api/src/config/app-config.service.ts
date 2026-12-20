@@ -103,8 +103,11 @@ export class AppConfigService {
     formaSpecPath?: string | null;
     /** OC-27: test stacks only (`PHOTO_MODEL_TEST_STACK_REASONS`): the vendor's run view names a configuration failure. Absent: off. */
     testStackReasons?: boolean;
+    /** OC-27 step 1 (`PHOTO_MODEL_FINISH_VERSION`): the finish version a DETAILED first round is recorded with. Absent: `f1`. */
+    finishVersion?: 'f1' | 'f2';
   } {
     return {
+      finishVersion: this.get('PHOTO_MODEL_FINISH_VERSION') === 'f2' ? 'f2' : 'f1',
       testStackReasons: this.get('PHOTO_MODEL_TEST_STACK_REASONS') === true,
       formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
       // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.

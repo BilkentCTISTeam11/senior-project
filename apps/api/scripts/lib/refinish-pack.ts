@@ -24,6 +24,7 @@ import sharp from 'sharp';
 import { finishAgentGlb, type AgentFinishInput, type AgentFinishReport } from '../../src/photo-model/agent-finish';
 import { swatchMinimums } from '../../src/photo-model/agent-gates';
 import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from '../../src/photo-model/runner-rules';
+import type { FinishVersion } from '../../src/photo-model/swatch-tile';
 
 /** The env var the harness and its pack-backed tests read the pack's path from. */
 export const REFINISH_PACK_ENV = 'OC27_REFINISH_PACK';
@@ -86,8 +87,11 @@ export function readRefinishPack(dir: string, options: { buildGlb?: string } = {
 /** `photos/NN.jpg` for a 0-based index (two digits, as the evidence bundle names them). */
 export const packPhotoPath = (pack: RefinishPack, index: number): string => join(pack.dir, 'photos', `${String(index).padStart(2, '0')}.jpg`);
 
-/** The finish's input, as `AgentLoop.finishGlb` builds it for an sc-3 run with no pins and no released metals. */
-export async function refinishInput(pack: RefinishPack): Promise<AgentFinishInput> {
+/**
+ * The finish's input, as `AgentLoop.finishGlb` builds it for an sc-3 run with no pins and no released metals. OC-27 step 1:
+ * `finish` `f2` re-finishes with B1 and B2 (absent or `f1`: the input is exactly the run's, with no `finish` key).
+ */
+export async function refinishInput(pack: RefinishPack, finish: FinishVersion = 'f1'): Promise<AgentFinishInput> {
   const glb = new Uint8Array(readFileSync(join(pack.dir, pack.buildGlb)));
   const photos = new Map<number, Uint8Array | null>();
   const sizes = new Map<number, { width: number; height: number } | undefined>();
@@ -102,7 +106,7 @@ export async function refinishInput(pack: RefinishPack): Promise<AgentFinishInpu
   // `minEdgeSizes` is passed for sc-3 only (`agent-loop.ts` FINISH); an older run had none.
   const sc3 = promptVersionAtLeast(pack.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3);
   return {
-    glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES,
+    glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES, ...(finish === 'f2' ? { finish } : {}),
     swatches: pack.swatches.map((swatch) => {
       const minimums = sc3 ? swatchMinimums(sizes.get(swatch.photo)) : null;
       return {
@@ -116,9 +120,9 @@ export async function refinishInput(pack: RefinishPack): Promise<AgentFinishInpu
 
 export interface RefinishResult { glb: Uint8Array; report: AgentFinishReport; sha256: string; input: AgentFinishInput }
 
-/** FINISH on the pack's build, in this process (deterministic, as in its thread). */
-export async function refinishPack(pack: RefinishPack): Promise<RefinishResult> {
-  const input = await refinishInput(pack);
+/** FINISH on the pack's build, in this process (deterministic, as in its thread); `finish` as `refinishInput`. */
+export async function refinishPack(pack: RefinishPack, finish: FinishVersion = 'f1'): Promise<RefinishResult> {
+  const input = await refinishInput(pack, finish);
   const { glb, report } = await finishAgentGlb(input);
   return { glb, report, sha256: sha256(glb), input };
 }

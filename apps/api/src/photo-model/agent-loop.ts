@@ -65,8 +65,8 @@ import {
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
   reviewDifferences, tierFromClassifier, AGENT_ESCALATED_TIER, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
-import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport } from './agent-finish';
-import { SWATCH_MAX_DELTA_L } from './swatch-tile';
+import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
+import { SWATCH_F2_MAX_Y_RATIO, SWATCH_F2_MIN_Y_RATIO, SWATCH_MAX_DELTA_L, type FinishVersion } from './swatch-tile';
 import {
   AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
 } from './agent-prompts';
@@ -261,6 +261,12 @@ export interface DetailedWork {
   buildLog: BuildEntry[];
   /** Part A5: set in a revision round (origin CORRECTION): the round edits the base version's program. */
   revision?: RevisionWork;
+  /**
+   * OC-27 step 1: the round's finish version, fixed at PREPARE (`PHOTO_MODEL_FINISH_VERSION` for a first round, the base
+   * version's `buildReport.finish.version` for a revision). Absent: `f1`. Both finish calls (the build loop's swatch guards
+   * and FINISH) use it, so they never disagree.
+   */
+  finishVersion?: 'f2';
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -358,6 +364,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     const releases = value.colourReleases.map(colourReleaseOf).filter((release): release is ColourRelease => release !== null).slice(0, COLOUR_RELEASES_MAX);
     if (releases.length > 0) work.colourReleases = releases;
   }
+  if (value.finishVersion === 'f2') work.finishVersion = 'f2';
   if (value.revision !== undefined && value.revision !== null) {
     // A revision round whose base does not read is not guessed at: run as a first round, it would drop the drift check.
     const revision = revisionWorkOf(value.revision);
@@ -447,6 +454,8 @@ export interface AgentHost<C extends AgentClaim> {
   roundCorrections(run: ClaimedRun): Promise<CorrectionRow[]>;
   /** Part A5: whether a sentence's author still holds the OBJECT_CAPTURE consent (`PhotoModelService.authorConsentHolds`). */
   authorConsentHolds(userId: string): Promise<boolean>;
+  /** OC-27 step 1: the finish version a first round is recorded with (`PHOTO_MODEL_FINISH_VERSION`). Absent: `f1`. */
+  finishVersion?(): FinishVersion;
 }
 
 /** A finish thread's error code as the report's closed code (`AgentFinishError`); kept here so the loop never loads gltf-transform. */
@@ -554,6 +563,15 @@ function finishSwatchesOf(value: unknown): FinishSwatch[] {
     && typeof raw.widthMm === 'number' && Number.isFinite(raw.widthMm)
     ? [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number, widthMm: raw.widthMm }] : [])).slice(0, AGENT_MAX_SWATCHES);
 }
+/**
+ * Whether a swatch's colour refusal was its lightness, and which way (the build loop's line to the agent): by the L* bound
+ * under f1 and for an f2 bimodal region, by the luminance ratio for an f2 unimodal one (OC-27 B1). Null: hue or chroma.
+ */
+export function swatchLightnessRefusal(report: Pick<AgentFinishSwatchReport, 'deltaL' | 'normalise'>): 'darker' | 'lighter' | null {
+  const ratio = report.normalise && !report.normalise.bimodal ? report.normalise.yRatio : null;
+  if (ratio !== null) return ratio < SWATCH_F2_MIN_Y_RATIO ? 'darker' : ratio > SWATCH_F2_MAX_Y_RATIO ? 'lighter' : null;
+  return report.deltaL !== null && Math.abs(report.deltaL) > SWATCH_MAX_DELTA_L ? (report.deltaL < 0 ? 'darker' : 'lighter') : null;
+}
 /** Never an empty text block: the client refuses one (AI_REQUEST_INVALID), and a refused request ends the round with what it has. */
 const said = (text: string): string => (text.trim() === '' ? '(no text)' : text);
 const errorResult = (id: string, text: string): StoredUserBlock => ({ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: said(text) }], is_error: true });
@@ -622,7 +640,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const hint = sc3(run) ? run.materialHint ?? null : null;
     const colours = sc3(run) ? colourDemandsOf([{ text: claim.product.name, source: 'product' }, { text: claim.product.category, source: 'product' }, { text: hint, source: 'hint' }]) : [];
     content.push({ type: 'text', text: agentOpeningText({ name: claim.product.name, category: claim.product.category, ...size }, { hint, colours: colours.length > 0 ? colourDemandsText(colours) : null }) });
-    return this.open(run, claim, { photos: plan.photos, shas: plan.shas, size, content, tier: null, colours });
+    // OC-27 step 1: a first round takes the deployment's finish version (default f1).
+    return this.open(run, claim, { photos: plan.photos, shas: plan.shas, size, content, tier: null, colours, finishVersion: this.host.finishVersion?.() ?? 'f1' });
   }
 
   /** The round's photos (all of the set, in set order) and their overviews' shas; the overviews must leave room for zooms and previews. */
@@ -656,7 +675,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   /** The round's first message as transcript seq 0, after the set and the consent once more; then the round's state and its next step. */
   private async open(
-    run: ClaimedRun, claim: C, input: { photos: number[]; shas: string[]; size: DetailedWork['size']; content: StoredUserBlock[]; tier: AgentTierName | null; revision?: RevisionWork; colours?: ColourDemand[]; colourReleases?: ColourRelease[] },
+    run: ClaimedRun, claim: C,
+    input: { photos: number[]; shas: string[]; size: DetailedWork['size']; content: StoredUserBlock[]; tier: AgentTierName | null; revision?: RevisionWork; colours?: ColourDemand[]; colourReleases?: ColourRelease[]; finishVersion?: FinishVersion },
   ): Promise<AgentStepResult> {
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content: input.content }] };
     const ended = await this.host.setStillHolds(run, claim);
@@ -668,6 +688,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       seq: 0, transcriptSha: written.sha256, after: written.after, builds: 0, lastBuilt: null, lastPassing: null, checksUsed: 0, noToolTurns: 0, cutOffs: 0, transients: 0, promptTokens: 0,
       calls: [], buildLog: [], ...(input.revision ? { revision: input.revision } : {}), ...(input.colours && input.colours.length > 0 ? { colours: input.colours } : {}),
       ...(input.colourReleases && input.colourReleases.length > 0 ? { colourReleases: input.colourReleases } : {}),
+      // OC-27 step 1: the finish version, fixed for the round (absent: f1).
+      ...(input.finishVersion === 'f2' ? { finishVersion: 'f2' as const } : {}),
     };
     // A first round is classified; a revision has its base's tier and goes to the agent at once (spec §5.6).
     return this.advance(run, input.revision ? 'AGENT' : 'CLASSIFY', work);
@@ -783,6 +805,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         ...(symmetric.length > 0 ? { symmetric } : {}),
       },
       colours, colourReleases: palette.released,
+      // OC-27 step 1: a revision keeps its base's finish version (an approved f1 version keeps its colour and grain).
+      finishVersion: isRecord(report.finish) && report.finish.version === 'f2' ? 'f2' : 'f1',
     });
   }
 
@@ -1668,7 +1692,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-21c (`sc-3`): a texture under its photo's minimum edge is recorded (`lowResolution`); it is applied all the same.
     // OC-25: a released metal part keeps the agent's colour and, as a pinned metal, takes no swatch and no clearcoat.
     const releasedMetals = sc3(run) ? [...new Set((work.colourReleases ?? []).flatMap((release) => (release.part !== null && (release.metal ?? release.fromMetal) !== null ? partMaterials(release.part, report) : [])))] : [];
-    const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches, pins, sc3(run) ? this.photoSizes(claim, work) : null, releasedMetals);
+    const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches, pins, sc3(run) ? this.photoSizes(claim, work) : null, releasedMetals, work.finishVersion ?? 'f1');
     if (!('glb' in finished)) return finished.outcome;
     const { glb, report: finishReport } = finished;
     if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
@@ -1985,7 +2009,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // The guards, in the same answer, for every other material still under its two refusals (`<material>`).
     const guarded = all.filter((material) => underBound(material) && !keys.includes(material));
     if (guarded.length === 0) return { text, keys, sized };
-    const tried = await this.finishGlb(run, claim, glb, swatches.filter((swatch) => guarded.includes(swatch.material)), [], strict ? sizes : null);
+    const tried = await this.finishGlb(run, claim, glb, swatches.filter((swatch) => guarded.includes(swatch.material)), [], strict ? sizes : null, [], work.finishVersion ?? 'f1');
     if ('outcome' in tried) return tried;
     for (const report of tried.report.swatches) {
       if (!guarded.includes(report.material) || keys.includes(report.material)) continue;
@@ -1996,8 +2020,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         sized = true;
         continue;
       }
+      const lightness = swatchLightnessRefusal(report);
       const why = report.code === 'SWATCH_COLOUR'
-        ? (report.deltaL !== null && Math.abs(report.deltaL) > SWATCH_MAX_DELTA_L ? `the patch is much ${report.deltaL < 0 ? 'darker' : 'lighter'} than the material's colour in this build` : 'the patch is a different colour from the material in this build')
+        ? (lightness ? `the patch is much ${lightness} than the material's colour in this build` : 'the patch is a different colour from the material in this build')
         : report.code === 'SWATCH_GLARE' ? 'the patch shows reflections or glare, and no clean part of it was found'
           : report.code === 'SWATCH_UNREADABLE' ? 'the patch could not be read' : null;
       if (!why) continue;
@@ -2012,7 +2037,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * (as `zoom` reads them), read after the set and the consent are held once more. A finish that fails or times out keeps
    * the build's own GLB (the version is still the passing build), with the reason in the report; a shutdown ends the step.
    */
-  private async finishGlb(run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[], pins: readonly ColourPin[] = [], minEdgeSizes: readonly PhotoSize[] | null = null, metals: readonly string[] = []): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
+  private async finishGlb(
+    run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[], pins: readonly ColourPin[] = [], minEdgeSizes: readonly PhotoSize[] | null = null, metals: readonly string[] = [],
+    finish: FinishVersion = 'f1',
+  ): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
     let frames: Buffer[] = [];
     if (swatches.length > 0) {
       if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
@@ -2032,6 +2060,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       })),
       ...(pins.length > 0 ? { pins: pins.map((pin) => ({ ...pin, linear: [...pin.linear] as [number, number, number] })) } : {}),
       ...(metals.length > 0 ? { metals: [...metals] } : {}),
+      // OC-27 step 1: only an f2 round names its version (an f1 input is exactly what it was).
+      ...(finish === 'f2' ? { finish } : {}),
     };
     try {
       return await this.host.finishGlb(input);

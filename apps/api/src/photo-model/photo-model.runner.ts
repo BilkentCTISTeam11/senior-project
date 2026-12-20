@@ -297,6 +297,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       finishGlb: (input) => this.builder.finish(input, this.abort.signal),
       roundCorrections: (run) => this.rounds.correctionsOfRound(run.id, run.round.id),
       authorConsentHolds: (userId) => this.service.authorConsentHolds(userId),
+      // OC-27 step 1: read when a round is recorded at PREPARE (a hand-built test config has none: f1).
+      finishVersion: () => (this.config.photoModel.finishVersion === 'f2' ? 'f2' : 'f1'),
     });
     return this.agentLoop;
   }

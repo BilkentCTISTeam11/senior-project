@@ -15,8 +15,9 @@ import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf } from './agent-loop';
+import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
+import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import { checksNowText, GATE_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
@@ -39,7 +40,7 @@ const FORMA_SPEC = 'FORMA TEST REFERENCE';
 /** The classifier's answer every round gets unless a test scripts its own (part A3): MODERATE, Sonnet high. */
 const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], reason: 'a low table' };
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string } = {}) {
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
   store.promptVersion = options.promptVersion ?? 'sc-2';
@@ -53,7 +54,10 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
   const sculpt = fakeSculptJobs();
   const storage = fakeStorage();
   const builder = fakeBuilder();
-  const { runner, pause } = runnerWith({ store: store.asStore, ai, jobs, storage, builder, world, sculptJobs: sculpt, formaSpec: options.formaSpec === undefined ? FORMA_SPEC : options.formaSpec });
+  const { runner, pause } = runnerWith({
+    store: store.asStore, ai, jobs, storage, builder, world, sculptJobs: sculpt, formaSpec: options.formaSpec === undefined ? FORMA_SPEC : options.formaSpec,
+    ...(options.finishVersion ? { finishVersion: options.finishVersion } : {}),
+  });
   /** One tick; a released run (a yield, a busy lease) is due again at the next. */
   const tick = async () => {
     store.comeDue();
@@ -1568,6 +1572,51 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     expect(kept.input.buildReport.finish).toMatchObject({ changed: true, clearcoat: ['steel'], swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] });
     expect((kept.input.buildReport.finish as { swatches: { deltaL: number }[] }).swatches[0]!.deltaL).toBeLessThan(-22);
   });
+
+  describe('OC-27 step 1: a revision keeps its base version\'s finish version', () => {
+    const swatch = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    /** Version 1 with the setting at `first`, then the setting at `then` and a revision of version 1; every finish input is kept. */
+    const twoRounds = async (first: 'f1' | 'f2', then: 'f1' | 'f2') => {
+      let flag = first;
+      const t = setup([
+        [toolUse('build', { language: 'python', code: SOURCE_1 })], [toolUse('finish', { ...FINISH, swatches: [swatch] })],
+        [toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', { ...FINISH, swatches: [swatch], changed: ['top'] })],
+      ], { finishVersion: () => flag });
+      const inputs: AgentFinishInput[][] = [[], []];
+      const finish = t.builder.finish.bind(t.builder);
+      let round = 0;
+      t.builder.finish = (input, signal) => { inputs[round]!.push(structuredClone(input)); return finish(input, signal); };
+      await drive(t, [{ box: { parts: BASE }, glb: await realTableGlb() }]);
+      flag = then;
+      round = 1;
+      revise(t, t.store.versions[0]!.id, 'Tabla daha kalın olmalı.');
+      await drive(t, [{ box: { parts: THICKER }, glb: await realTableGlb() }]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      expect(inputs.map((list) => list.length > 0)).toEqual([true, true]);
+      return { t, inputs, v1: t.store.versions[0]!, v2: t.store.versions[1]! };
+    };
+
+    it('an f1 version revised with the setting at f2 stays f1: no input names a version, no report records one or the f2 fields', async () => {
+      const { t, inputs, v1, v2 } = await twoRounds('f1', 'f2');
+      for (const input of inputs.flat()) expect(input).not.toHaveProperty('finish');
+      for (const version of [v1, v2]) {
+        const finish = version.input.buildReport.finish as AgentFinishReport;
+        expect(finish).not.toHaveProperty('version');
+        expect(finish.swatches[0]).not.toHaveProperty('normalise');
+        expect(finish.swatches[0]).not.toHaveProperty('grain');
+      }
+      expect(t.store.versions).toHaveLength(2);
+    });
+
+    it('an f2 version revised with the setting back at f1 stays f2 (the round, every finish call and the report)', async () => {
+      const { t, inputs, v1, v2 } = await twoRounds('f2', 'f1');
+      for (const input of inputs.flat()) expect(input.finish).toBe('f2');
+      for (const version of [v1, v2]) {
+        expect(version.input.buildReport.finish).toMatchObject({ version: 'f2', swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: 'declared', bimodal: false }, grain: { rule: 'WOOD_LONG_AXIS' } }] });
+      }
+      expect(t.store.versions).toHaveLength(2);
+    });
+  });
 });
 
 describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
@@ -2395,5 +2444,63 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(gated.store).toMatchObject({ status: 'READY' });
     expect(blocks(gated.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).toContain('PART BY PART');
     expect(gated.store.versions[0]!.input.buildReport).toHaveProperty('gates');
+  });
+});
+
+describe('OC-27 step 1: the finish version on a DETAILED round', () => {
+  const swatch = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+  const recordFinishes = (t: ReturnType<typeof setup>): AgentFinishInput[] => {
+    const inputs: AgentFinishInput[] = [];
+    const finish = t.builder.finish.bind(t.builder);
+    t.builder.finish = (input, signal) => { inputs.push(structuredClone(input)); return finish(input, signal); };
+    return inputs;
+  };
+
+  it('f2: fixed at PREPARE and kept through a reload; the build loop\'s swatch guards and FINISH both run at f2; the report records B1 and B2', async () => {
+    let flag: 'f1' | 'f2' = 'f2';
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]], { finishVersion: () => flag });
+    const inputs = recordFinishes(t);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.work()).toMatchObject({ finishVersion: 'f2' });
+    // A change of the setting mid-round changes nothing: the round reads its own record.
+    flag = 'f1';
+    await t.build({ glb: await realTableGlb() });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(inputs).toHaveLength(2);
+    expect(inputs.map((input) => input.finish)).toEqual(['f2', 'f2']);
+    const finish = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
+    expect(finish).toMatchObject({
+      version: 'f2', changed: true,
+      swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: 'declared', bimodal: false, yRatio: expect.any(Number), gain: expect.any(Number), capped: false }, grain: { angle: null, rule: 'WOOD_LONG_AXIS', turned: false } }],
+    });
+    // The photo is the material's own colour: the ratio is about 1, and so is the gain.
+    expect(finish.swatches[0]!.normalise!.yRatio).toBeCloseTo(1, 1);
+    expect(finish.swatches[0]!.normalise!.gain).toBeCloseTo(1, 1);
+  });
+
+  it('f1 (the default): no version in the work, the finish inputs or the report, and no f2 fields', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]]);
+    const inputs = recordFinishes(t);
+    await t.tick();
+    expect(t.work()).not.toHaveProperty('finishVersion');
+    await t.build({ glb: await realTableGlb() });
+    await t.tick();
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) expect(input).not.toHaveProperty('finish');
+    const finish = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
+    expect(finish).not.toHaveProperty('version');
+    expect(Object.keys(finish.swatches[0]!).sort()).toEqual(['candidate', 'candidates', 'code', 'deltaE', 'deltaL', 'edge', 'glare', 'material', 'primitives', 'reflection', 'region', 'repeatMm', 'textureBytes', 'window']);
+  });
+
+  it('the build loop\'s line for a colour refusal: by the L* bound under f1 (and an f2 bimodal patch), by the luminance ratio for an f2 unimodal one', () => {
+    expect(swatchLightnessRefusal({ deltaL: -30 })).toBe('darker');
+    expect(swatchLightnessRefusal({ deltaL: 25 })).toBe('lighter');
+    expect(swatchLightnessRefusal({ deltaL: 10 })).toBeNull();
+    const f2 = (yRatio: number, bimodal = false) => ({ bimodal, yRatio, deltaE4: 3, gain: null, clipped: null, capped: false, reference: 'declared' as const });
+    // An f2 unimodal patch 30 L* darker but at a ratio of 0.3 was not refused for lightness (its hue was): no lightness line.
+    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.3) })).toBeNull();
+    expect(swatchLightnessRefusal({ deltaL: -45, normalise: f2(0.15) })).toBe('darker');
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6) })).toBe('lighter');
+    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, true) })).toBe('darker');
   });
 });

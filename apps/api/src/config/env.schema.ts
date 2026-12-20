@@ -507,6 +507,13 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_TEST_STACK_REASONS: bool.default(false),
   /**
+   * OC-27 step 1 (spec §4.1): the finish version a DETAILED first round is recorded with. `f1` (the default) is the finish
+   * as it was; `f2` adds B1 (the swatch's luminance normalised to the material's colour) and B2 (sign-aware box UVs and grain
+   * alignment). New rounds only: a round keeps the version it was recorded with, and a revision keeps its base version's.
+   * Enabled only after the owner signs off the re-finished armchair and sehpa renders (OC-27 decision 1).
+   */
+  PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2']).default('f1'),
+  /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.
