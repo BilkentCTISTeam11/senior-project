@@ -15,6 +15,7 @@
  * Every text here is the same bytes on every call of a round, so the cached prefix of the conversation holds. Raise the
  * prompt version with every change.
  */
+import type { PhotoModelSculptPrelude } from '@keyif/jobs/photo-model';
 import type { AiToolDefinition } from '../ai/ai.types';
 import { escapeData } from './prompts';
 
@@ -202,7 +203,8 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  * OC-27 `sc-4a` (`sc4a`, with `sc3`): `finish` also takes `colour_regions` (`COLOUR_REGION_RULE`), in first rounds and revisions.
  * OC-27 `sc-4b` (`sc4b`, with `sc4a`): `build` returns clay renders and never comes with `measure`; `measure` says so.
- * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`).
+ * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
+ * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
 export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false): AiToolDefinition[] {
   const swatch = sc2
@@ -267,7 +269,8 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
         + 'no network) that PRINTS the Forma-Pipe script to stdout; use it to compute outlines with if/min/max/loops. Returns the forma report and '
         + (sc4b ? BUILD_RETURNS_SC4B : 'front/left/iso renders. One build per turn.')
         + (sc3 ? ' A forma script must set units("mm"). After a review that listed differences, zoom to verify them before this build (it is refused '
-          + 'otherwise) and say in responses what you applied or rejected.' : ''),
+          + 'otherwise) and say in responses what you applied or rejected.' : '')
+        + (sc4c ? BUILD_HELPERS_SC4C : ''),
       input_schema: {
         type: 'object',
         properties: {
@@ -286,6 +289,21 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
     ...(sc3 && !revision ? [measureTool(sc4b, sc4c)] : []),
   ];
 }
+
+/**
+ * OC-27 `sc-4c` (§5.0c B, architect review item 6): the prelude every `sc-4c` Python build runs with (the job's `prelude`) and
+ * its helpers' signatures as `build` gives them (the spike's `signature.txt`, 566 bytes, at most 600), with when to use them.
+ * A new prelude id is a new prompt version.
+ */
+export const AGENT_PRELUDE: PhotoModelSculptPrelude = 'p1';
+const PRELUDE_SIGNATURE_P1 = 'Helpers (Python; return forma text, mm):\n'
+  + 'soft_block(w,d,h,r=0,crown=0,face=\'top\',edges=None,at=(0,0,0)): upholstered block centred at at; r rounds the soft face\'s edges, '
+  + 'edges={\'front\':55,\'sides\':0,\'corners\':..,\'base\':..} per edge; crown domes the face\n'
+  + 'bar(axis,section,taper=1): leg/post/rail through 2-8 (x,y,z) points, flat ends; section (w,d)|(\'round\',dia)|(\'super\',w,d,p) across the axis\n'
+  + 'roll(path,section): rolled edge along points, kept upright; section (\'round\',w,h)|(\'super\',w,h,p); returns pieces\n'
+  + 'named(name,shape,*ops): forma lines; pieces become name_1..';
+const BUILD_HELPERS_SC4C = ` A Python program has these helpers predefined:\n${PRELUDE_SIGNATURE_P1}\nUse them for soft or upholstered blocks, curved, leaning or `
+  + 'splayed legs and rails, and rolled edges; zero radius and crown give a plain block. Pass each through named(), and never reuse their names.';
 
 /** OC-27 `sc-4b`: what `build` returns (the worker's `plan` previews) and its turn rule. */
 const BUILD_RETURNS_SC4B = 'front/left/iso clay renders (every part in a light clay tone, one tone per material, edges drawn: shape and joints, not colour). '
@@ -581,8 +599,17 @@ const REVIEWER_JOINTS_SC4B = '\nJudge the JOINTS the product has, each in a phot
   + 'out beside or in front of it? Does each rolled or rounded edge run into the part next to it with no step, ledge or slit, also at curved corners? Does '
   + 'each leg meet the body where the photos show, along the axis the photos show (upright, leaning or splayed as they are)? Report every joint that differs '
   + 'in differences, with its part and photo.';
+/**
+ * OC-27 `sc-4c` (§5.0c C, architect review item 7): the generic shape questions of every part against its row (the builder's
+ * table carries each part's axis, crown and edge radii), and the pieces' joint lines of the clay renders. Product-neutral.
+ */
+const REVIEWER_SHAPE_SC4C = '\nJudge each part\'s SHAPE in a photo that shows it, against its row of the builder\'s measurements: is its axis straight or curved '
+  + '(bent, leaning or splayed), are its faces flat or crowned (domed), are its edges sharp or rounded, and by about how much? A part the photos show '
+  + 'soft or curved but built flat, sharp or straight differs, and so does one built rounder or more curved than the photos show; give the photo\'s shape in '
+  + 'fix. A part built in pieces (name_1, name_2, ...) shows a line where two pieces meet in the clay renders: that line is not a defect.';
 
-export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null, sc4b = false): string {
+export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null, sc4b = false,
+  sc4c = false): string {
   const revision = onPurpose === undefined ? ''
     : onPurpose.length > 0
       ? ` This model is a revision of an earlier one. These parts were changed on purpose, on the product owner's request, and may differ from the photos: ${onPurpose.map((name) => unmark(name)).join(', ')}.`
@@ -598,13 +625,16 @@ export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' |
     + (sc4b ? '' : 'colour, ') + 'and anything the model has that the photos do not show. Zoom into the original photos to verify each point before you '
     + (sc2 ? 'report it (zoom coordinates are ORIGINAL photo pixels, as the rulers on the photos show; never the photo image\'s own pixels); ' : 'report it; ')
     + 'report only what you verified. '
-    + (sc3 ? reviewerPartsText(sc3, sc4b) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
+    + (sc3 ? reviewerPartsText(sc3, sc4b, sc4c) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
     + 'region","model":"","fix":""}]}; an empty list if it matches.')
     + revision;
 }
 
-/** OC-20 C7.2 (`sc-3`): the part-by-part answer, with the model's parts and the agent's table. OC-27 `sc-4b`: and the joint questions. */
-function reviewerPartsText(input: ReviewerParts, sc4b = false): string {
+/**
+ * OC-20 C7.2 (`sc-3`): the part-by-part answer, with the model's parts and the agent's table. OC-27 `sc-4b`: and the joint
+ * questions; `sc-4c`: and the shape questions.
+ */
+function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false): string {
   const thick = (name: string) => {
     const found = input.thickness?.find((entry) => entry.part === name);
     return found ? `, material thickness ${mm(found.mm)} (along ${found.axis})` : '';
@@ -624,6 +654,7 @@ function reviewerPartsText(input: ReviewerParts, sc4b = false): string {
     + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
     + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
     + (sc4b ? REVIEWER_JOINTS_SC4B : '')
+    + (sc4c ? REVIEWER_SHAPE_SC4C : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
     + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
     + 'empty lists if it matches.';
@@ -727,6 +758,9 @@ export const SC4C_TEXT = {
   formEdge: (part: string, edge: string, measuredMm: number, declaredMm: number): string => `${part}: its ${edge} edge radius is ${mm(measuredMm)} mm; yours is ${mm(declaredMm)}`,
   formNotRead: (part: string, what: string): string => `${part}: ${what} not read (the build could not be measured there)`,
   formOk: (count: number): string => `${count} shape value${count === 1 ? '' : 's'} as in your table`,
+  // §5.0c B, item 3: a value the helper prelude's silent limits changed (its note); the build is as the helper made it.
+  formLimited: (part: string, what: string, builtMm: number, declaredMm: number): string =>
+    `${part}: ${what} built as ${mm(builtMm)} mm, not your ${mm(declaredMm)} mm: the helper limits it for this block's size and its other radii`,
   formUnreadable: 'The build could not be read for its shape: nothing was measured.',
 } as const;
 

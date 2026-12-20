@@ -60,7 +60,7 @@ import {
 import { symmetryDeltas } from './agent-symmetry';
 import { unitePieces } from './agent-pieces';
 import { embeddingProbe, partMaterialClasses, type EmbeddedPart } from './agent-embedding';
-import { formChecks, formLines, type PartForm } from './agent-form';
+import { formChecks, formLines, helperNotes, type HelperNote, type PartForm } from './agent-form';
 import { declaresForm } from './agent-shape';
 import { partWidths, taperDeltas } from './agent-taper';
 import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
@@ -73,7 +73,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
@@ -1461,12 +1461,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return 'waiting-worker';
   }
 
-  /** OC-27 `sc-4b`: the job carries `mode: 'plan'` (no union, clay previews); every earlier version's payload is as it was. */
+  /**
+   * OC-27 `sc-4b`: the job carries `mode: 'plan'` (no union, clay previews); every earlier version's payload is as it was.
+   * OC-27 `sc-4c` (§5.0c B): a Python build also carries `prelude: 'p1'` (the worker runs its source after the helper prelude).
+   */
   private async enqueueSculpt(run: ClaimedRun, build: number, wait: string, tries: number, language: PhotoModelSculptLanguage): Promise<void> {
     const waitMs = waitMsOf(wait);
     try {
       if (waitMs === null) throw new Error('wait');
-      await this.host.sculptJobs.enqueue({ type: PHOTO_MODEL_SCULPT_JOB, runId: run.id, roundId: run.round.id, build, wait, waitMs, tries, language, ...(sc4b(run) ? { mode: 'plan' as const } : {}) });
+      await this.host.sculptJobs.enqueue({ type: PHOTO_MODEL_SCULPT_JOB, runId: run.id, roundId: run.round.id, build, wait, waitMs, tries, language, ...(sc4b(run) ? { mode: 'plan' as const } : {}),
+        ...(sc4c(run) && language === 'python' ? { prelude: AGENT_PRELUDE } : {}) });
     } catch (error) {
       // As a render job: a refused enqueue counts as the try; the row's deadline passes and the job is sent once more.
       this.host.log.warn(`Photo model: a sculpt job could not be enqueued (${(error as Error)?.name ?? 'error'}); its deadline will count the try.`);
@@ -1549,7 +1553,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             }
             // OC-27 `sc-4c`: each part the table declares curved or soft, read on the build: lines only, never a refusal.
             if (sc4c(run) && gates.table && !work.revision) {
-              const read = this.formsOf(run, last.build, gates.table, glb, view);
+              // §5.0c B: a build run with the prelude may hold the helper's notes of the values its limits changed (its script).
+              const notes = report.prelude === 'p1' && gates.table.parts.some(declaresForm) ? await this.helperNotesOf(run, attempt) : new Map<string, HelperNote>();
+              const read = this.formsOf(run, last.build, gates.table, glb, view, notes);
               if (read.forms.length > 0) entry = { ...entry, forms: read.forms };
               if (read.lines.length > 0) extra.push(SC4C_TEXT.form(read.lines));
             }
@@ -1602,17 +1608,31 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * naming a piece on that piece (`glb`, as built), any other on its part as its pieces make it up (`view`). Lines only; a
    * GLB that cannot be read, or a fault, is one "not read" line (a log warning for the fault), never a failed run.
    */
-  private formsOf(run: ClaimedRun, build: number, table: MeasureTable, glb: Uint8Array | null, view: { report: Pick<PhotoModelSculptReport, 'merged'>; glb: Uint8Array | null }): { forms: PartForm[]; lines: string[] } {
+  /**
+   * OC-27 §5.0c B: the helper notes of a build's `script.forma` (`helperNotes`). A script that cannot be read gives none: the
+   * shape is then checked against the table, as for a part built without named() (lines only, so never a reason to fail).
+   */
+  private async helperNotesOf(run: ClaimedRun, attempt: PhotoModelSculptAttempt): Promise<Map<string, HelperNote>> {
+    const file = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, { build: attempt.build, wait: attempt.wait, tries: attempt.tries }, 'script.forma'));
+    if (file === 'UNAVAILABLE' || file === 'MISSING') {
+      this.host.log.warn(`Photo model: run ${run.id} build ${attempt.build}: its script could not be read for the helper notes (${file}).`);
+      return new Map();
+    }
+    return helperNotes(file.toString('utf8'));
+  }
+
+  private formsOf(run: ClaimedRun, build: number, table: MeasureTable, glb: Uint8Array | null, view: { report: Pick<PhotoModelSculptReport, 'merged'>; glb: Uint8Array | null },
+    notes: ReadonlyMap<string, HelperNote> = new Map()): { forms: PartForm[]; lines: string[] } {
     if (!table.parts.some(declaresForm)) return { forms: [], lines: [] };
     try {
       const raw = glb ? glbPartMeshes(glb) : null;
       const united = view.glb ? glbPartMeshes(view.glb) : null;
       if (!raw || !united) return { forms: [], lines: [SC4C_TEXT.formUnreadable] };
       const kept = new Map(view.report.merged.flatMap((group) => group.members.map((member) => [member, group.keep] as const)));
-      const forms = formChecks(table.parts, raw, united, kept, sameLoosely);
+      const forms = formChecks(table.parts, raw, united, kept, sameLoosely, notes);
       const checks = forms.flatMap((form) => form.checks);
       this.host.log.log(`Photo model: run ${run.id} build ${build}: shape ${checks.length} read, ${checks.filter((check) => check.ok === false).length} differ, `
-        + `${checks.filter((check) => check.ok === null).length} not read; flat-area share ${forms.map((form) => `${form.part} ${form.flatShare ?? '-'}`).join(', ') || 'none'}.`);
+        + `${checks.filter((check) => check.ok === null).length} not read, ${checks.filter((check) => check.helperMm !== undefined).length} against a helper note (${notes.size} notes); flat-area share ${forms.map((form) => `${form.part} ${form.flatShare ?? '-'}`).join(', ') || 'none'}.`);
       return { forms, lines: formLines(forms) };
     } catch (error) {
       this.host.log.warn(`Photo model: run ${run.id} build ${build}: the shape could not be read (${error instanceof Error ? error.name : 'error'}).`);
@@ -1721,7 +1741,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
       parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
-    } : null, sc4b(run)) });
+    } : null, sc4b(run), sc4c(run)) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;
@@ -1972,6 +1992,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // Part A5: `wait` and `partBoxes` let a later revision find this build's previews and hold its parts (closed shapes).
         ok: true, engine: 'DETAILED', tier: work.tier, forced: chosen.forced, build: chosen.build.build, wait: chosen.build.wait, tries: chosen.build.tries, language,
         files: { script: 'script.forma', source: language === 'python' && sourceBytes !== 'MISSING' ? 'source.py' : null },
+        // OC-27 `sc-4c` (§5.0c B): the helper prelude the chosen build's program ran with (its report's); absent: none.
+        ...(report.prelude ? { prelude: report.prelude } : {}),
         triangles: facts.triangles, parts: facts.parts.length, bytes: glb.byteLength, sizeDeltasMm: geometry.deltas,
         calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
         classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,

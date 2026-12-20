@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisCheck, cornerRadius, crownCheck, edgeCheck, flatAreaShare, formChecks, formLines, sliceAlong, type PartForm } from './agent-form';
+import { axisCheck, cornerRadius, crownCheck, edgeCheck, flatAreaShare, formChecks, formLines, helperNotes, HELPER_NOTES_MAX, sliceAlong, type PartForm } from './agent-form';
 import { SC4C_TEXT } from './agent-prompts';
 import type { PartMesh } from './agent-thickness';
 import type { Point3 } from './agent-shape';
@@ -198,6 +198,63 @@ describe('OC-27 sc-4c C: formChecks', () => {
     const forms = formChecks([{ part: 'leg_front', axis: C_AXIS }, { part: 'arm', crownMm: 0, edges: { front: 40 } }], [leg], [{ ...leg, name: 'leg_front' }, seat], new Map([['arm', 'seat']]));
     expect(forms[0]).toMatchObject({ mesh: 'leg_front', checks: [{ check: 'axis', ok: true }] });
     expect(forms[1]).toMatchObject({ mesh: 'seat', checks: [{ check: 'crown', ok: true }, { check: 'edge', edge: 'front', ok: true }] });
+  });
+});
+
+describe('OC-27 §5.0c B: the helper prelude\'s notes', () => {
+  // As p1's named() writes them (the worker's sculpt-prelude test holds the prelude to these lines).
+  const ARM = '# p1 soft_block arm crown.top=5/12 edge.front=50/50 edge.back=30/30 edge.sides=30/30 edge.top=40/40';
+  const PAD = '# p1 soft_block pad crown.top=0/0 edge.front=20/30 edge.back=20/30 edge.sides=20/30 edge.top=20/30';
+
+  it('reads the exact note lines of a script, by part name; anything else is ignored; a later note of a name wins; at most HELPER_NOTES_MAX', () => {
+    const script = ['units("mm")', ARM, 'arm = loft([(0,[(1,0)])])', PAD, '# p1 soft_block pad crown.top=0/0 edge.front=10/30', `${ARM} trailing`,
+      '#p1 soft_block x edge.front=1/2', '# p1 soft_block 1x edge.front=1/2', '# p1 soft_block y edge.left=1/2', '# p1 soft_block z crown.bottom=1/2',
+      '# p1 soft_block w edge.front=-1/2', `# p1 soft_block ${'v'.repeat(65)} edge.front=1/2`, '  # p1 soft_block u edge.front=1/2', '# p2 soft_block t edge.front=1/2'].join('\n');
+    const notes = helperNotes(script);
+    expect([...notes.keys()]).toEqual(['arm', 'pad']);
+    expect(notes.get('arm')).toEqual({ crown: { face: 'top', usedMm: 5, askedMm: 12 },
+      edges: { front: { usedMm: 50, askedMm: 50 }, back: { usedMm: 30, askedMm: 30 }, sides: { usedMm: 30, askedMm: 30 }, top: { usedMm: 40, askedMm: 40 } } });
+    expect(notes.get('pad')).toEqual({ crown: { face: 'top', usedMm: 0, askedMm: 0 }, edges: { front: { usedMm: 10, askedMm: 30 } } });
+    const many = Array.from({ length: HELPER_NOTES_MAX + 5 }, (_v, i) => `# p1 soft_block p${i} edge.front=1/2`).join('\n');
+    expect(helperNotes(many).size).toBe(HELPER_NOTES_MAX);
+    expect(helperNotes('').size).toBe(0);
+  });
+
+  it('a value the helper limited is checked against what it used: the build matches, and a line says the table\'s value was not built', () => {
+    const flat = box('arm', [-385, -350, 300], [-285, 340, 540]);
+    const rows = [{ part: 'arm', crownMm: 12, edges: { back: 0 } }];
+    // Without the note: the flat top differs from the table's 12 mm crown.
+    const plain = formChecks(rows, [flat], [flat]);
+    expect(plain[0]!.checks[0]).toMatchObject({ check: 'crown', declaredMm: 12, measuredMm: 0, ok: false });
+    expect(plain[0]!.checks[0]).not.toHaveProperty('helperMm');
+    // With a note that the helper built it flat (crown 0, asked 12): checked against 0, it matches.
+    const noted = formChecks(rows, [flat], [flat], new Map(), () => false, helperNotes('# p1 soft_block arm crown.top=0/12 edge.front=0/0 edge.back=0/0 edge.sides=0/0 edge.top=0/0'));
+    expect(noted[0]!.checks[0]).toMatchObject({ check: 'crown', face: 'top', declaredMm: 12, helperMm: 0, measuredMm: 0, ok: true });
+    expect(noted[0]!.checks[1]).toMatchObject({ check: 'edge', edge: 'back', declaredMm: 0, measuredMm: 0, ok: true });
+    expect(noted[0]!.checks[1]).not.toHaveProperty('helperMm');
+    expect(formLines(noted)).toEqual([SC4C_TEXT.formLimited('arm', 'crown (top)', 0, 12), SC4C_TEXT.formOk(1)]);
+    // A note the build does not match (the part was changed after the helper): not trusted; the table's value is checked.
+    const stale = formChecks(rows, [flat], [flat], new Map(), () => false, helperNotes('# p1 soft_block arm crown.top=8/12 edge.front=0/0'));
+    expect(stale[0]!.checks[0]).toEqual(plain[0]!.checks[0]);
+    // A note for another face, or for another part, changes nothing.
+    expect(formChecks(rows, [flat], [flat], new Map(), () => false, helperNotes('# p1 soft_block arm crown.front=0/12'))[0]!.checks[0]).toEqual(plain[0]!.checks[0]);
+    expect(formChecks(rows, [flat], [flat], new Map(), () => false, helperNotes('# p1 soft_block seat crown.top=0/12'))[0]!.checks[0]).toEqual(plain[0]!.checks[0]);
+  });
+
+  it('a limited edge radius: read where the helper\'s radius is, and a limit within the tolerance is simply a match', () => {
+    const pad = prismX('pad', roundedSection(-200, 200, 0, 120, 10), -200, 200);
+    const rows = [{ part: 'pad', edges: { front: 30 } }];
+    const noted = formChecks(rows, [pad], [pad], new Map(), () => false, helperNotes('# p1 soft_block pad crown.top=0/0 edge.front=10/30'));
+    expect(noted[0]!.checks[0]).toMatchObject({ check: 'edge', edge: 'front', declaredMm: 30, helperMm: 10, ok: true });
+    expect(formLines(noted)).toEqual([SC4C_TEXT.formLimited('pad', 'front edge radius', 10, 30)]);
+    // Too thin to read at the helper's radius: not read, as against the table (never a false match).
+    const thin = prismX('pad', roundedSection(-200, 200, 0, 20, 10), -200, 200);
+    expect(formChecks(rows, [thin], [thin], new Map(), () => false, helperNotes('# p1 soft_block pad edge.front=10/30'))[0]!.checks[0]).toMatchObject({ ok: null, declaredMm: 30 });
+    // A seat whose 40 mm front edge the helper built at 38: within the table's tolerance, a match like any other.
+    const seat = prismX('seat', roundedSection(-250, 250, 0, 150, 38), -300, 300);
+    const close = formChecks([{ part: 'seat', edges: { front: 40 } }], [seat], [seat], new Map(), () => false, helperNotes('# p1 soft_block seat edge.front=38/40'));
+    expect(close[0]!.checks[0]).toMatchObject({ declaredMm: 40, helperMm: 38, ok: true });
+    expect(formLines(close)).toEqual([SC4C_TEXT.formOk(1)]);
   });
 });
 

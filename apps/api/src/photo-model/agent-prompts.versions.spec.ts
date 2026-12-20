@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
-import { agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT, zoomText } from './agent-prompts';
+import { AGENT_PRELUDE, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT, zoomText } from './agent-prompts';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -288,9 +288,12 @@ describe('OC-27 step 2: the sc-4b texts', () => {
  */
 const AT_SC4C: Record<string, string> = {
   system: '9367d96ce25ca9ef8fc0356e1cb0d97a65dd41864a596e19d271b9279df6a2b3',
-  tools: '0f0a0f1d510ddaf66e22ec1df0ab3f68d26d19ca1657f9de19f9c32b330c6ee1',
-  // The form lines of a build (§5.0c C), added with them before any sc-4c run.
-  text: '501ba7ee899a9782adb314117f658eafecd2c4d5a708abdabfc6ccf840c267e0',
+  // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before).
+  tools: '4cd88fea9c937587265a75813d85aa673d051ed6d95dd5d4b21e2b3bef3df713',
+  // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run.
+  'reviewer task': 'c68106b3e870fc5230f708d5196c5156f4c3bddcb567a9345525f9db7fb52566',
+  // The form lines of a build (§5.0c C), added with them before any sc-4c run; re-pinned with formLimited (§5.0c B, item 3).
+  text: '175d21ad4e08a4b24dba396e96b36440b8d427a2434ada6ad81c37bbcb87b91f',
 };
 
 describe('OC-27 §5.0c: the sc-4c texts', () => {
@@ -306,23 +309,43 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(sha(tools(true, true, false))).toBe(AT_SC4B.tools);
     expect(sha(system(true, true))).toBe(AT_SC4C.system);
     expect(sha(tools(true, true, true))).toBe(AT_SC4C.tools);
+    const reviewer = (sc4b: boolean, sc4c: boolean) => [undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }]
+      .map((parts) => reviewerTaskText(product, onPurpose, true, parts, sc4b, sc4c)));
+    expect(sha(reviewer(true, false))).toBe(AT_SC4B['reviewer task']);
+    expect(sha(reviewer(true, true))).toBe(AT_SC4C['reviewer task']);
   });
 
   it('the form lines are pinned; the older line sets are untouched', () => {
     expect(sha({
       form: SC4C_TEXT.form(['a', 'b']), formAxis: SC4C_TEXT.formAxis('leg_front_left', 41.26, 200.04, 5), formCrown: SC4C_TEXT.formCrown('seat', 'top', 0, 30),
       formEdge: SC4C_TEXT.formEdge('seat', 'front', 0, 40), formNotRead: SC4C_TEXT.formNotRead('back', 'top edge radius'), formOk: [SC4C_TEXT.formOk(1), SC4C_TEXT.formOk(3)], formUnreadable: SC4C_TEXT.formUnreadable,
+      formLimited: SC4C_TEXT.formLimited('arm', 'crown (top)', 5, 12),
     })).toBe(AT_SC4C.text);
-    expect(Object.keys(SC4C_TEXT).sort()).toEqual(['form', 'formAxis', 'formCrown', 'formEdge', 'formNotRead', 'formOk', 'formUnreadable']);
+    expect(Object.keys(SC4C_TEXT).sort()).toEqual(['form', 'formAxis', 'formCrown', 'formEdge', 'formLimited', 'formNotRead', 'formOk', 'formUnreadable']);
     expect(SC4C_TEXT.form(['x'])).toContain('reported, never refused');
     expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
     expect(Object.keys(SC4B_TEXT).sort()).toEqual(['contact', 'embedded', 'embeddedNone', 'embeddedPart', 'embeddedUnchecked', 'measureWithBuild', 'parts', 'rendered', 'sourceStub']);
   });
 
-  it('measure takes each part\'s shape, the profiles\' part and height and update; no list is required; every other tool is sc-4b\'s', () => {
+  it('measure takes each part\'s shape, the profiles\' part and height and update; no list is required; build names the helpers; every other tool is sc-4b\'s', () => {
     const now = agentTools(3, false, true, true, true, true, true);
     const before = agentTools(3, false, true, true, true, true, false);
-    for (const name of ['zoom', 'build', 'check', 'finish']) expect(now.find((tool) => tool.name === name)).toEqual(before.find((tool) => tool.name === name));
+    for (const name of ['zoom', 'check', 'finish']) expect(now.find((tool) => tool.name === name)).toEqual(before.find((tool) => tool.name === name));
+    // build: sc-4b's description and schema, then the helpers' signatures (the prelude's, at most 600 bytes) and when to use them.
+    const build = now.find((tool) => tool.name === 'build')!;
+    const buildBefore = before.find((tool) => tool.name === 'build')!;
+    expect(build.input_schema).toEqual(buildBefore.input_schema);
+    expect(build.description.startsWith(buildBefore.description)).toBe(true);
+    const helpers = build.description.slice(buildBefore.description.length);
+    expect(helpers.startsWith(' A Python program has these helpers predefined:\nHelpers (Python; return forma text, mm):\nsoft_block(w,d,h,r=0,crown=0,')).toBe(true);
+    const signature = helpers.slice(helpers.indexOf('Helpers ('), helpers.indexOf('\nUse them'));
+    expect(Buffer.byteLength(signature, 'utf8')).toBe(566);
+    for (const name of ['soft_block(', 'bar(axis,section,taper=1)', 'roll(path,section)', 'named(name,shape,*ops)']) expect(signature).toContain(name);
+    expect(helpers).toContain('Use them for soft or upholstered blocks, curved, leaning or splayed legs and rails, and rolled edges; zero radius and crown give a plain block.');
+    expect(helpers).toContain('never reuse their names');
+    // A revision round's build names them too (its program may be the base's, built with them).
+    expect(agentTools(3, true, true, true, true, true, true).find((tool) => tool.name === 'build')!.description).toContain(signature);
+    expect(AGENT_PRELUDE).toBe('p1');
     const measure = now.find((tool) => tool.name === 'measure')!;
     const schema = measure.input_schema as { properties: Record<string, { items?: { properties: Record<string, unknown>; required: string[] } }>; required?: string[] };
     expect(schema.required).toBeUndefined();
@@ -346,14 +369,28 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(measure.description).toContain('every seat, backrest or cushion (a soft one is not flat');
   });
 
+  it('the reviewer of an sc-4c build asks each part\'s shape against its row and is told that piece joints in clay are not defects; product-neutral', () => {
+    const now = reviewerTaskText(product, undefined, true, reviewerParts, true, true);
+    const before = reviewerTaskText(product, undefined, true, reviewerParts, true, false);
+    const answer = before.indexOf('\nFinal answer JSON only');
+    expect(now.startsWith(before.slice(0, answer))).toBe(true);
+    expect(now.endsWith(before.slice(answer))).toBe(true);
+    const added = now.slice(answer, now.indexOf('\nFinal answer JSON only'));
+    for (const question of ['is its axis straight or curved', 'are its faces flat or crowned', 'are its edges sharp or rounded', 'against its row of the builder\'s measurements',
+      'shows a line where two pieces meet in the clay renders: that line is not a defect']) expect(added).toContain(question);
+    for (const word of ['armchair', 'sofa', 'cushion', 'seat', 'back', 'arm ']) expect(added.toLowerCase()).not.toContain(word);
+    // Without the part-by-part answer (sc-2) there is no shape question.
+    expect(reviewerTaskText(product, undefined, true, null, true, true)).not.toContain('SHAPE');
+  });
+
   it('the first round\'s tools fit the JSON limit (12,288 bytes) and each description the client\'s 4,000 characters', () => {
     for (const checks of [1, 2, 3]) for (const revision of [false, true]) {
       const list = agentTools(checks, revision, true, true, true, true, true);
       expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
       for (const tool of list) expect(tool.description.length, tool.name).toBeLessThanOrEqual(4000);
     }
-    // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133.
-    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(10_133);
+    // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133; with the helpers in build (§5.0c B) 10,953.
+    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(10_953);
   });
 
   it('the system prompt: seats and cushions are not called flat; a first round asks every part\'s shape and the zooms of soft edges and legs; product-neutral', () => {

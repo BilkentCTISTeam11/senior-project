@@ -22,6 +22,14 @@
  *    1/200 of its size) that each hold at least 4 % of it. A log line only.
  *
  * A row naming a piece (`<part>_<k>`) is read on that piece; any other row on the part as its pieces make it up. Pure: no I/O.
+ *
+ * Helper notes (§5.0c B, item 3): a build run with the prelude (`prelude: 'p1'`) writes `# p1 soft_block <name> crown.<face>=<used>/
+ * <asked> edge.<k>=<used>/<asked> ...` above a part whose crown or edge radius the helper's silent limits changed (`helperNotes`
+ * reads them from the build's `script.forma`). Such a value is checked against what the helper used: when the build matches it, the
+ * check passes with `helperMm` and a line tells the agent the helper limited its value (`SC4C_TEXT.formLimited`); when it does not
+ * (the part was changed after the helper), the note is not trusted and the table's value is checked as before. The notes are the
+ * agent's program's output, so only exact lines are read, at most `HELPER_NOTES_MAX`, and only for the build's own part names; a
+ * part built without named() has no note and is checked against the table.
  */
 import { SC4C_TEXT } from './agent-prompts';
 import { hitsAlong, type PartMesh } from './agent-thickness';
@@ -187,6 +195,8 @@ export interface FormCheck {
   ok: boolean | null;
   /** An axis check: the height of its largest distance. */
   z?: number;
+  /** A helper note's value the build was checked against (it differs from `declaredMm`, the table's), mm; absent without one. */
+  helperMm?: number;
 }
 export interface PartForm {
   /** The table row's part, and the build's part (or piece) it was read on (null: none of that name). */
@@ -400,21 +410,73 @@ export function edgeCheck(mesh: PartMesh, edge: EdgeKey, declared: number): Form
 /** A row of the table as the form checks read it. */
 export type FormRow = { part: string } & PartShape;
 
+/** What the helper used for a part (its note), per crown face and per edge, mm. */
+export interface HelperNote {
+  crown?: { face: CrownFace; usedMm: number; askedMm: number };
+  edges: Partial<Record<EdgeKey, { usedMm: number; askedMm: number }>>;
+}
+/** At most this many notes are read from one script (a build has at most 128 parts). */
+export const HELPER_NOTES_MAX = 128;
+const VALUE = String.raw`\d{1,6}(?:\.\d{1,2})?`;
+const NOTE_LINE = new RegExp(String.raw`^# p1 soft_block ([A-Za-z][A-Za-z0-9_]{0,63})((?: (?:crown\.(?:top|front|back|sides)|edge\.(?:front|back|sides|top))=${VALUE}/${VALUE}){1,5})$`);
+const NOTE_FIELD = new RegExp(String.raw`(crown|edge)\.(\w+)=(${VALUE})/(${VALUE})`, 'g');
+
+/** The helper notes of a build's script (see the module's note), by part name; a later note of a name replaces an earlier one. */
+export function helperNotes(script: string): Map<string, HelperNote> {
+  const notes = new Map<string, HelperNote>();
+  let read = 0;
+  for (const line of script.split('\n')) {
+    if (line.length > 400 || !line.startsWith('# p1 soft_block ')) continue;
+    const found = NOTE_LINE.exec(line);
+    if (!found) continue;
+    const note: HelperNote = { edges: {} };
+    for (const [, kind, key, used, asked] of found[2]!.matchAll(NOTE_FIELD)) {
+      const value = { usedMm: Number(used), askedMm: Number(asked) };
+      if (kind === 'crown') note.crown = { face: key as CrownFace, ...value };
+      else note.edges[key as EdgeKey] = value;
+    }
+    notes.set(found[1]!, note);
+    if (++read >= HELPER_NOTES_MAX) break;
+  }
+  return notes;
+}
+
+/**
+ * The check against the helper's value `used` when a note gives one that differs from the table's: kept when the build matches
+ * it (the table's value stays `declaredMm`, the helper's is `helperMm`); otherwise, or without a note, the check against the table.
+ */
+function withHelper(table: () => FormCheck, declared: number, used: number | undefined, read: (value: number) => FormCheck): FormCheck {
+  if (used === undefined || Math.abs(used - declared) <= 0.05) return table();
+  const against = read(used);
+  return against.ok === true ? { ...against, declaredMm: declared, helperMm: used } : table();
+}
+
 /**
  * Every row declared curved or soft (at most `FORM_MAX_ROWS`), read on its mesh: `raw` are the build's parts and pieces as
  * built, `united` the same with each part's pieces as one (`unitePieces`); `kept` names a joined part's member's part. A row
  * that names a piece is read on that piece; a row whose part the build lacks reads nothing (the table's own line names it).
  */
-export function formChecks(rows: readonly FormRow[], raw: readonly PartMesh[], united: readonly PartMesh[], kept: ReadonlyMap<string, string> = new Map(), loose: (a: string, b: string) => boolean = () => false): PartForm[] {
+export function formChecks(rows: readonly FormRow[], raw: readonly PartMesh[], united: readonly PartMesh[], kept: ReadonlyMap<string, string> = new Map(), loose: (a: string, b: string) => boolean = () => false,
+  notes: ReadonlyMap<string, HelperNote> = new Map()): PartForm[] {
   const out: PartForm[] = [];
   for (const row of rows.filter(declaresForm).slice(0, FORM_MAX_ROWS)) {
     const mesh = raw.find((entry) => entry.name === row.part) ?? united.find((entry) => entry.name === row.part)
       ?? united.find((entry) => entry.name === kept.get(row.part)) ?? united.find((entry) => loose(entry.name, row.part));
     if (!mesh) { out.push({ part: row.part, mesh: null, flatShare: null, checks: [] }); continue; }
     const checks: FormCheck[] = [];
+    // The helper's note of this part (by the name it was built under, else the row's), when the build ran with the prelude.
+    const note = notes.get(mesh.name) ?? notes.get(row.part);
     if (row.axis) checks.push(axisCheck(mesh, row.axis));
-    if (row.crownMm !== undefined) checks.push(crownCheck(mesh, row.crownMm, row.crownFace ?? 'top', row.edges));
-    for (const edge of EDGE_KEYS) if (row.edges?.[edge] !== undefined) checks.push(edgeCheck(mesh, edge, row.edges[edge]!));
+    if (row.crownMm !== undefined) {
+      const face = row.crownFace ?? 'top';
+      const used = note?.crown?.face === face ? note.crown.usedMm : undefined;
+      const usedEdges = row.edges && note ? Object.fromEntries(Object.entries(row.edges).map(([key, value]) => [key, note.edges[key as EdgeKey]?.usedMm ?? value])) : row.edges;
+      checks.push(withHelper(() => crownCheck(mesh, row.crownMm!, face, row.edges), row.crownMm, used, (value) => crownCheck(mesh, value, face, usedEdges)));
+    }
+    for (const edge of EDGE_KEYS) {
+      const declared = row.edges?.[edge];
+      if (declared !== undefined) checks.push(withHelper(() => edgeCheck(mesh, edge, declared), declared, note?.edges[edge]?.usedMm, (value) => edgeCheck(mesh, edge, value)));
+    }
     out.push({ part: row.part, mesh: mesh.name, flatShare: flatAreaShare(mesh), checks });
   }
   return out;
@@ -432,8 +494,12 @@ export function formLines(forms: readonly PartForm[]): string[] {
   let ok = 0;
   for (const form of forms) {
     for (const check of form.checks) {
-      if (check.ok === true) ok += 1;
-      else if (check.ok === null || check.measuredMm === null) lines.push(SC4C_TEXT.formNotRead(form.part, whatOf(check)));
+      if (check.ok === true) {
+        // A value the helper limited: the build is as the helper made it, and the agent hears that its table's value was not built.
+        if (check.helperMm !== undefined && check.declaredMm !== null && Math.abs(check.helperMm - check.declaredMm) > shapeTolerance(check.declaredMm)) {
+          lines.push(SC4C_TEXT.formLimited(form.part, whatOf(check), check.helperMm, check.declaredMm));
+        } else ok += 1;
+      } else if (check.ok === null || check.measuredMm === null) lines.push(SC4C_TEXT.formNotRead(form.part, whatOf(check)));
       else if (check.check === 'axis') lines.push(SC4C_TEXT.formAxis(form.part, check.measuredMm, check.z ?? 0, check.toleranceMm ?? 0));
       else if (check.check === 'crown') lines.push(SC4C_TEXT.formCrown(form.part, check.face ?? 'top', check.measuredMm, check.declaredMm ?? 0));
       else lines.push(SC4C_TEXT.formEdge(form.part, check.edge ?? 'front', check.measuredMm, check.declaredMm ?? 0));

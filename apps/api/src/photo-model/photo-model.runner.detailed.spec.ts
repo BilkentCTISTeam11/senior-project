@@ -2693,6 +2693,10 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(first.tools.find((tool) => tool.name === 'finish')!.input_schema.properties).toHaveProperty('colour_regions');
       expect(t.sculpt.jobs.length).toBeGreaterThan(0);
       for (const job of t.sculpt.jobs) expect(job).toMatchObject({ mode: 'plan' });
+      // OC-27 §5.0c B: the prelude is sc-4c's; an sc-4b payload has no such key, and its version names none.
+      for (const job of t.sculpt.jobs) expect(Object.keys(job)).not.toContain('prelude');
+      expect(t.store.versions[0]!.input.buildReport).not.toHaveProperty('prelude');
+      expect(first.tools.find((tool) => tool.name === 'build')!.description).not.toContain('soft_block');
       const built = resultText(t.ai.converseCalls[3]!);
       expect(built).toContain(SC4B_TEXT.rendered(['front', 'left', 'iso']));
       expect(t.ai.converseCalls[3]!.tools).toEqual(first.tools);
@@ -2906,6 +2910,11 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       // The construction rules and plan mode are sc-4b's.
       expect(first.systemPrefix).toContain('pass segs=128');
       for (const job of t.sculpt.jobs) expect(job).toMatchObject({ mode: 'plan' });
+      // §5.0c B: every Python build runs with the helper prelude p1, whose signatures build names; the version records it.
+      expect(t.sculpt.jobs.length).toBeGreaterThan(0);
+      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ language: 'python', prelude: 'p1' });
+      expect(first.tools.find((tool) => tool.name === 'build')!.description).toContain('A Python program has these helpers predefined:\nHelpers (Python; return forma text, mm):');
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ language: 'python', prelude: 'p1' });
       const texts = textsOf(t);
       expect(texts.some((text) => text.startsWith('Measurements accepted: 2 parts'))).toBe(true);
       expect(texts.some((text) => text.startsWith('Update merged (legs); the whole table was checked again. Measurements accepted: 2 parts'))).toBe(true);
@@ -2955,6 +2964,41 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await driveGlb(control, glb, () => control.ai.converseCalls.length >= 4);
       expect(resultText(control.ai.converseCalls[3]!, plain.id)).not.toContain('Shape against your table');
       expect((control.work().buildLog[0] as { forms?: unknown[] }).forms).toBeUndefined();
+    });
+
+    it('§5.0c B: a forma build of an sc-4c run carries no prelude (its script is evaluated as written)', async () => {
+      const forma = toolUse('build', { language: 'forma', code: 'units("mm")\ntop = box(800,300,100)' });
+      const t = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [forma]], SC4C);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      expect(t.sculpt.jobs).toHaveLength(1);
+      expect(t.sculpt.jobs[0]).toMatchObject({ language: 'forma', mode: 'plan' });
+      expect(Object.keys(t.sculpt.jobs[0]!)).not.toContain('prelude');
+    });
+
+    it('§5.0c B, item 3: a crown the helper limited is checked against what it used; the agent hears that its table\'s value was not built', async () => {
+      const glb = boxesGlb([
+        { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+        { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+      ]);
+      // The table asks a 12 mm crown and sharp back edge on the top; the helper built the crown flat and said so in its note.
+      const table = { ...TABLE, parts: [{ ...TABLE.parts[0]!, crown_mm: 12, edges: { back: 0 } }, TABLE.parts[1]!] };
+      const note = '# p1 soft_block top crown.top=0/12 edge.front=0/0 edge.back=0/0 edge.sides=0/0 edge.top=0/0';
+      const run = async (script: string | undefined, version: string) => {
+        const built = BUILD();
+        const t = setup([[...tenZooms()], [toolUse('measure', table)], [built], [toolUse('check')]], { promptVersion: version });
+        for (let i = 0; i < 80 && t.ai.converseCalls.length < 4; i++) {
+          if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) { expect(await t.build({ glb, ...(script ? { script } : {}) })).toBe(true); continue; }
+          await t.tick();
+        }
+        return { text: resultText(t.ai.converseCalls[3]!, built.id), forms: (t.work().buildLog[0] as { forms?: { checks: Record<string, unknown>[] }[] }).forms };
+      };
+      const noted = await run(`units("mm")\n${note}\ntop = box(800,300,100,at=(0,0,450))\n`, 'sc-4c');
+      expect(noted.text).toContain(SC4C_TEXT.form([SC4C_TEXT.formLimited('top', 'crown (top)', 0, 12), SC4C_TEXT.formOk(1)]));
+      expect(noted.forms![0]!.checks[0]).toEqual({ check: 'crown', face: 'top', declaredMm: 12, helperMm: 0, measuredMm: 0, toleranceMm: 3, ok: true });
+      // The same build without the note (a part built without named()): the table's value, a difference.
+      const plain = await run(undefined, 'sc-4c');
+      expect(plain.text).toContain(SC4C_TEXT.form([SC4C_TEXT.formCrown('top', 'top', 0, 12), SC4C_TEXT.formOk(1)]));
+      expect(plain.forms![0]!.checks[0]).toMatchObject({ declaredMm: 12, measuredMm: 0, ok: false });
     });
 
     it('C: a build file that cannot be read is one "not read" line; the round goes on to READY', async () => {
