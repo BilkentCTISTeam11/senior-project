@@ -1,7 +1,8 @@
 /**
  * OC-27 §5.0c C (`sc-4c`, architect review of 5.0b/5.0c item 7): each part declared curved or soft (`declaresForm`) read from
- * the build's GLB against the shape its table row gives, product-neutral. Lines only: never a refusal, never part of a
- * build passing; a value the code cannot read is "not read" (a doubtful reading is never reported as a difference).
+ * the build's GLB against the shape its table row gives, product-neutral. Lines, never part of a build passing; a value the
+ * code cannot read is "not read" (a doubtful reading is never reported as a difference). OC-27 §5.0f: a clear difference in a
+ * declared crown or rounded edge (`formHeld`) is listed as must-fix and refuses `finish` once (the loop's `form` gate).
  *
  *  - `sliceAlong(mesh, point, normal)`: the mesh cut by any plane, as closed loops with their centres. Horizontal cuts merge
  *    a C-shaped leg's two arms into one cut; a cut across the axis keeps each arm a loop of its own.
@@ -23,7 +24,7 @@
  *
  * A row naming a piece (`<part>_<k>`) is read on that piece; any other row on the part as its pieces make it up. Pure: no I/O.
  *
- * Helper notes (§5.0c B, item 3): a build run with the prelude (`prelude: 'p1'`) writes `# p1 soft_block <name> crown.<face>=<used>/
+ * Helper notes (§5.0c B, item 3): a build run with the prelude (`prelude: 'p1'`, or `'p2'`, §5.0f) writes `# p1 soft_block <name> crown.<face>=<used>/
  * <asked> edge.<k>=<used>/<asked> ...` above a part whose crown or edge radius the helper's silent limits changed (`helperNotes`
  * reads them from the build's `script.forma`). A note lists every value; one the helper changed (used ≠ asked) is checked against
  * what the helper used (an unchanged one is checked against the table, like any other): when the build matches it, the
@@ -494,14 +495,44 @@ export function formChecks(rows: readonly FormRow[], raw: readonly PartMesh[], u
 const whatOf = (check: FormCheck): string => (check.check === 'axis' ? 'axis' : check.check === 'crown' ? `crown (${check.face})` : `${check.edge} edge radius`);
 
 /**
- * The agent's lines of a build's form checks: each difference and each value not read, then how many matched. None when no
- * row was read (no row declares a form, or the build has none of their parts).
+ * OC-27 §5.0f (`sc-4c`, paid run 5e548f91: the seat declared crown 10 mm and built 0, its side edges 10 mm and built 21.9): the
+ * declared curvature that `finish` refuses once when the build clearly lacks it. A crown of at least `FORM_HELD_MIN_CROWN_MM` or
+ * an edge radius of at least `FORM_HELD_MIN_EDGE_MM` that the build reads outside its tolerance (`ok` false; never a value not
+ * read, never one a helper limited and the build matches). Smaller values are lines only, as before.
  */
-export function formLines(forms: readonly PartForm[]): string[] {
+export const FORM_HELD_MIN_CROWN_MM = 5;
+export const FORM_HELD_MIN_EDGE_MM = 8;
+export interface FormHeld { part: string; what: string; measuredMm: number; declaredMm: number }
+const isHeld = (check: FormCheck): boolean => check.ok === false && typeof check.measuredMm === 'number' && typeof check.declaredMm === 'number'
+  && ((check.check === 'crown' && check.declaredMm >= FORM_HELD_MIN_CROWN_MM) || (check.check === 'edge' && check.declaredMm >= FORM_HELD_MIN_EDGE_MM));
+/**
+ * The held differences of a build's form checks (`isHeld`), in table order, at most `FORM_HELD_MAX`. `forms` may come from a
+ * stored build entry, so anything that is not a form check is skipped.
+ */
+export const FORM_HELD_MAX = 8;
+export function formHeld(forms: unknown): FormHeld[] {
+  if (!Array.isArray(forms)) return [];
+  const out: FormHeld[] = [];
+  for (const form of forms as Partial<PartForm>[]) {
+    if (!form || typeof form.part !== 'string' || !Array.isArray(form.checks)) continue;
+    for (const check of form.checks) {
+      if (check && isHeld(check) && out.length < FORM_HELD_MAX) out.push({ part: form.part, what: whatOf(check), measuredMm: check.measuredMm!, declaredMm: check.declaredMm! });
+    }
+  }
+  return out;
+}
+
+/**
+ * The agent's lines of a build's form checks: each difference and each value not read, then how many matched. None when no
+ * row was read (no row declares a form, or the build has none of their parts). OC-27 §5.0f (`sc-4c`): `held` leaves out the
+ * differences `formHeld` holds (they are listed under "Must be fixed before finish" instead).
+ */
+export function formLines(forms: readonly PartForm[], held = false): string[] {
   const lines: string[] = [];
   let ok = 0;
   for (const form of forms) {
     for (const check of form.checks) {
+      if (held && isHeld(check)) continue;
       // A value the helper limited (matched on the build, or not readable either way): the agent hears its table's value was not built.
       const limited = check.helperMm !== undefined && check.declaredMm !== null && check.ok !== false && Math.abs(check.helperMm - check.declaredMm) > shapeTolerance(check.declaredMm);
       if (limited) lines.push(SC4C_TEXT.formLimited(form.part, whatOf(check), check.helperMm!, check.declaredMm!));

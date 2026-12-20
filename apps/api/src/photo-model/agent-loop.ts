@@ -60,7 +60,7 @@ import {
 import { symmetryDeltas } from './agent-symmetry';
 import { unitePieces } from './agent-pieces';
 import { embeddingProbe, partMaterialClasses, type EmbeddedPart, type EmbeddingProbe } from './agent-embedding';
-import { formChecks, formLines, helperNotes, type HelperNote, type PartForm } from './agent-form';
+import { formChecks, formHeld, formLines, helperNotes, type FormHeld, type HelperNote, type PartForm } from './agent-form';
 import { declaresForm } from './agent-shape';
 import { partWidths, taperDeltas } from './agent-taper';
 import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
@@ -547,6 +547,8 @@ const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
 const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C);
 /** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
 const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
+/** OC-27 §5.0f (`sc-4c`): the declared crowns and rounded edges a build clearly lacks, as the agent reads them. */
+const formHeldText = (held: readonly FormHeld[]): string => SC4C_TEXT.formHeld(held.map((found) => SC4C_TEXT.formHeldPart(found.part, found.what, found.measuredMm, found.declaredMm)));
 /**
  * OC-27 `sc-4b`: the build as the checks that match parts by name read it: a part's pieces (`<part>_<k>`) as one part
  * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the stability check and the stored
@@ -1231,7 +1233,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // swatch included). Each material is refused at most twice; then FINISH leaves its flat colour.
           // Never near the round's end (told to finish, the budget line, or the E4 calls left): a refusal there could cost
           // the agent's own finish (its summary, evidence and swatches) to a forced one; FINISH keeps the flat colour instead.
-          let refused: { text: string[]; keys: string[]; sized?: boolean; regionText?: string[] } = { text: [], keys: [] };
+          let refused: { text: string[]; keys: string[]; sized?: boolean; regionText?: string[]; notes?: string[] } = { text: [], keys: [] };
           // OC-20 (`sc-3`): C7 a check on the last (or second-last) passing build while checks are left; C11 the model stands;
           // C2 evidence photos that were zoomed for their part; C9 a patterned material with no swatch (unless plain).
           if (failures.length === 0 && gated && !('missing' in build) && view) {
@@ -1270,6 +1272,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
               const held = probe?.checked ? probe.embedded.filter((found) => !changed || changed.has(found.part)) : [];
               if (held.length > 0 && refuse('embedding')) lines.push(SC4B_TEXT.embedded(held.map(embeddedLine)));
             }
+            // OC-27 §5.0f (`sc-4c`, first rounds): a declared crown or rounded edge the finished build clearly lacks (read on
+            // that build, `formHeld`), once, within the gates' bounds and never near the round's end.
+            if (sc4c(run) && firstRound && gates.table) {
+              const held = formHeld(work.buildLog.find((entry) => entry.build === work.lastBuilt!.build)?.forms);
+              if (held.length > 0 && refuse('form')) lines.push(formHeldText(held));
+            }
             failures.push(...lines);
           }
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
@@ -1291,7 +1299,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const regionPart = regionText.length > 0 ? `These colour regions cannot be used:\n- ${regionText.join('\n- ')}\n${COLOUR_REGION_ADVICE}` : null;
           answered.set(major.id, errorResult(major.id, failures.length > 0
             ? `Not finished. Fix these and call finish again:\n- ${[...failures, ...regionText].join('\n- ')}${regionText.length > 0 ? `\n${COLOUR_REGION_ADVICE}` : ''}`
-            : [refused.text.length > 0 ? `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}${refused.sized ? `\n${SWATCH_SIZE_ADVICE}` : ''}` : 'Not finished.', regionPart]
+            : [refused.text.length > 0 ? `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}${refused.sized ? `\n${SWATCH_SIZE_ADVICE}` : ''}` : 'Not finished.', regionPart,
+              refused.notes && refused.notes.length > 0 ? refused.notes.join('\n') : null]
               .filter((part): part is string => part !== null).join('\n')));
         }
       }
@@ -1459,7 +1468,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   /**
    * OC-27 `sc-4b`: the job carries `mode: 'plan'` (no union, clay previews); every earlier version's payload is as it was.
-   * OC-27 `sc-4c` (§5.0c B): a Python build also carries `prelude: 'p1'` (the worker runs its source after the helper prelude).
+   * OC-27 `sc-4c` (§5.0c B): a Python build also carries the prelude (`AGENT_PRELUDE`, `p2` since §5.0f; the worker runs its source
+   * after the helper prelude).
    */
   private async enqueueSculpt(run: ClaimedRun, build: number, wait: string, tries: number, language: PhotoModelSculptLanguage): Promise<void> {
     const waitMs = waitMsOf(wait);
@@ -1547,13 +1557,18 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
               extra.push(!probe?.checked ? SC4B_TEXT.embeddedUnchecked : held.length > 0 ? `Must be fixed before finish:\n- ${SC4B_TEXT.embedded(held.map(embeddedLine))}` : SC4B_TEXT.embeddedNone);
               if (held.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: ${held.length} rigid part(s) inside soft ones, deepest ${held[0]!.depthMm} mm.`);
             }
-            // OC-27 `sc-4c`: each part the table declares curved or soft, read on the build: lines only, never a refusal.
+            // OC-27 `sc-4c`: each part the table declares curved or soft, read on the build: lines, and (§5.0f) the clear differences
+            // in a declared crown or rounded edge as must-fix (finish refuses them once, `formHeld`).
             if (sc4c(run) && gates.table && !work.revision) {
               // §5.0c B: a build run with the prelude may hold the helper's notes of the values its limits changed (its script).
-              const notes = report.prelude === 'p1' && gates.table.parts.some(declaresForm) ? await this.helperNotesOf(run, attempt) : new Map<string, HelperNote>();
+              // OC-27 §5.0f: p2 writes the same notes as p1 (in their `# p1 soft_block` form).
+              const notes = report.prelude !== undefined && gates.table.parts.some(declaresForm) ? await this.helperNotesOf(run, attempt) : new Map<string, HelperNote>();
               const read = this.formsOf(run, last.build, gates.table, glb, view, notes);
               if (read.forms.length > 0) entry = { ...entry, forms: read.forms };
               if (read.lines.length > 0) extra.push(SC4C_TEXT.form(read.lines));
+              // OC-27 §5.0f: the differences finish refuses (once) are listed as such on every build.
+              const held = formHeld(read.forms);
+              if (held.length > 0) extra.push(`Must be fixed before finish:\n- ${formHeldText(held)}`);
             }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
@@ -1586,7 +1601,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (pending.responses) entry = { ...entry, responses: pending.responses };
       // OC-20 C10: two builds in a row failed the same way in a round that cannot escalate: one line, once per round.
       const before = work.buildLog.at(-1);
-      if (entry.errorClass && before?.errorClass === entry.errorClass && (!mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation || isPrecisionRevision(work.revision)) && !gates.splitHinted && block.type === 'tool_result') {
+      // OC-27 §5.0f (`sc-4c`): never after a Python failure (a program's own error: separate solids do not fix it; paid run
+      // 5e548f91 got the line after a helper's ValueError and a TypeError).
+      const pythonFailed = sc4c(run) && entry.status === 'PYTHON_FAILED';
+      if (entry.errorClass && !pythonFailed && before?.errorClass === entry.errorClass && (!mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation || isPrecisionRevision(work.revision)) && !gates.splitHinted && block.type === 'tool_result') {
         block = { ...block, content: [...block.content, { type: 'text', text: GATE_TEXT.splitSolids }] };
         gates = { ...gates, splitHinted: true };
       }
@@ -1642,7 +1660,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const checks = forms.flatMap((form) => form.checks);
       this.host.log.log(`Photo model: run ${run.id} build ${build}: shape ${checks.length} read, ${checks.filter((check) => check.ok === false).length} differ, `
         + `${checks.filter((check) => check.ok === null).length} not read, ${checks.filter((check) => check.helperMm !== undefined).length} against a helper note (${notes.size} notes); flat-area share ${forms.map((form) => `${form.part} ${form.flatShare ?? '-'}`).join(', ') || 'none'}.`);
-      return { forms, lines: formLines(forms) };
+      return { forms, lines: formLines(forms, true) };
     } catch (error) {
       this.host.log.warn(`Photo model: run ${run.id} build ${build}: the shape could not be read (${error instanceof Error ? error.name : 'error'}).`);
       return { forms: [], lines: [SC4C_TEXT.formUnreadable] };
@@ -2296,7 +2314,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   private async swatchRefusals(
     run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, swatches: readonly FinishSwatch[], report: PhotoModelSculptReport, colourRegions: readonly FinishColourRegion[] = [],
     told: readonly string[] = [],
-  ): Promise<{ text: string[]; keys: string[]; sized?: boolean; regionText?: string[] } | { outcome: PhotoModelRowOutcome }> {
+  ): Promise<{ text: string[]; keys: string[]; sized?: boolean; regionText?: string[]; notes?: string[] } | { outcome: PhotoModelRowOutcome }> {
     const warned = work.swatchWarned ?? [];
     const sizes = this.photoSizes(claim, work);
     const text: string[] = [];
@@ -2362,6 +2380,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       keys.push(report.material);
     }
     if (!f2) return { text, keys, sized };
+    // OC-27 §5.0f (`sc-4c`): a texture repeat raised to its material's least is said with any refusal of this call (an accepted
+    // finish has no answer to say it in; the finish text states the rule, and the report records it).
+    const notes = sc4c(run) ? tried.report.swatches.filter((report) => guarded.includes(report.material) && report.code === 'APPLIED' && report.repeatRaised)
+      .map((report) => SC4C_TEXT.swatchRepeat(report.material, Math.min(...report.repeatRaised!.askedMm), report.repeatRaised!.minMm)) : [];
     const regionText: string[] = [];
     for (const { material, measured } of tried.report.swatches) {
       if (!measured || !guarded.includes(material) || told.includes(regionKey(material)) || keys.includes(regionKey(material)) || !regionMayRefuse(warned, material)) continue;
@@ -2373,7 +2395,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       regionText.push(...lines);
       keys.push(regionKey(material), ...(keys.includes(material) ? [] : [material]));
     }
-    return { text, keys, sized, regionText };
+    return { text, keys, sized, regionText, ...(notes.length > 0 ? { notes } : {}) };
   }
 
   /**

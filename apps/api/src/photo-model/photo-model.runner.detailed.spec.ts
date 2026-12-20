@@ -2967,11 +2967,11 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       // The construction rules and plan mode are sc-4b's.
       expect(first.systemPrefix).toContain('pass segs=128');
       for (const job of t.sculpt.jobs) expect(job).toMatchObject({ mode: 'plan' });
-      // §5.0c B: every Python build runs with the helper prelude p1, whose signatures build names; the version records it.
+      // §5.0c B: every Python build runs with the helper prelude (p2 since §5.0f), whose signatures build names; the version records it.
       expect(t.sculpt.jobs.length).toBeGreaterThan(0);
-      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ language: 'python', prelude: 'p1' });
+      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ language: 'python', prelude: 'p2' });
       expect(first.tools.find((tool) => tool.name === 'build')!.description).toContain('A Python program has these helpers predefined:\nHelpers (Python; return forma text, mm):');
-      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ language: 'python', prelude: 'p1' });
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ language: 'python', prelude: 'p2' });
       const texts = textsOf(t);
       expect(texts.some((text) => text.startsWith('Measurements accepted: 2 parts'))).toBe(true);
       expect(texts.some((text) => text.startsWith('Update merged (legs); the whole table was checked again. Measurements accepted: 2 parts'))).toBe(true);
@@ -2994,7 +2994,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(resultText(bad.ai.converseCalls[2]!)).toContain('- top: section not read: rect, round or superellipse');
     });
 
-    it('C: each part declared curved or soft is read on the build and reported as lines, never refused; the build log keeps it; undeclared rows say nothing', async () => {
+    it('C: each part declared curved or soft is read on the build and reported; a clear difference in a declared rounded edge (8 mm or more) is listed as must-fix; the build log keeps it; undeclared rows say nothing', async () => {
       const glb = boxesGlb([
         { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
         { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
@@ -3005,7 +3005,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const t = setup([[...tenZooms()], [toolUse('measure', table)], [built], [toolUse('check')]], SC4C);
       await driveGlb(t, glb, () => t.ai.converseCalls.length >= 4);
       const text = resultText(t.ai.converseCalls[3]!, built.id);
-      expect(text).toContain(SC4C_TEXT.form([SC4C_TEXT.formEdge('top', 'front', 0, 20), SC4C_TEXT.formOk(2)]));
+      // OC-27 §5.0f: the 20 mm front edge built sharp is held (refused once at finish), so it is listed under must-fix, not as a line.
+      expect(text).toContain(SC4C_TEXT.form([SC4C_TEXT.formOk(2)]));
+      expect(text).toContain(`Must be fixed before finish:\n- ${SC4C_TEXT.formHeld([SC4C_TEXT.formHeldPart('top', 'front edge radius', 0, 20)])}`);
       expect(text).not.toContain('legs:');
       expect(t.work()).toMatchObject({ builds: 1, buildLog: [{ passed: true }] });
       expect(t.work().gates!.refusals).toEqual({});
@@ -3054,7 +3056,10 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(noted.forms![0]!.checks[0]).toEqual({ check: 'crown', face: 'top', declaredMm: 12, helperMm: 0, measuredMm: 0, toleranceMm: 3, ok: true });
       // The same build without the note (a part built without named()): the table's value, a difference.
       const plain = await run(undefined, 'sc-4c');
-      expect(plain.text).toContain(SC4C_TEXT.form([SC4C_TEXT.formCrown('top', 'top', 0, 12), SC4C_TEXT.formOk(1)]));
+      // OC-27 §5.0f: a 12 mm crown built flat (no note) is held: must-fix on the build; a limited one (above) never is.
+      expect(plain.text).toContain(SC4C_TEXT.form([SC4C_TEXT.formOk(1)]));
+      expect(plain.text).toContain(SC4C_TEXT.formHeld([SC4C_TEXT.formHeldPart('top', 'crown (top)', 0, 12)]));
+      expect(noted.text).not.toContain('Must be fixed before finish');
       expect(plain.forms![0]!.checks[0]).toMatchObject({ declaredMm: 12, measuredMm: 0, ok: false });
     });
 
@@ -3067,6 +3072,84 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const old = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [BUILD()]], { promptVersion: 'sc-4b' });
       await drive(old, [], () => old.ai.converseCalls.length >= 4);
       expect(resultText(old.ai.converseCalls[3]!)).not.toContain('Shape against your table');
+    });
+
+    describe('OC-27 §5.0f: what finish refuses after paid run 1 (once, within the bounds, never near the round\'s end)', () => {
+      const shapedGlb = () => boxesGlb([
+        { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+        { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+      ]);
+      // The table says a 20 mm front edge on the top; the build's top is a sharp box.
+      const roundedTable = { ...TABLE, parts: [{ ...TABLE.parts[0]!, crown_mm: 0, edges: { front: 20, back: 0 } }, TABLE.parts[1]!] };
+      const reviewed = (): ConverseStep[] => [[...tenZooms()], [toolUse('measure', roundedTable)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)]];
+      const held = SC4C_TEXT.formHeld([SC4C_TEXT.formHeldPart('top', 'front edge radius', 0, 20)]);
+
+      it('a declared rounded edge the finished build clearly lacks refuses finish once (the form gate, one of the eight); the next finish goes to FINISH', async () => {
+        const first = toolUse('finish', FINISH3);
+        const t = setup([...reviewed(), [first], [toolUse('finish', FINISH3)]], SC4C);
+        await driveGlb(t, shapedGlb());
+        expect(t.store).toMatchObject({ status: 'READY' });
+        expect(t.ai.converseCalls).toHaveLength(8);
+        expect(resultText(t.ai.converseCalls[7]!, first.id)).toBe(`Not finished. Fix these and call finish again:\n- ${held}`);
+        expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { form: 1 }, bypassed: { form: 1 } } });
+        // sc-4b has no form gate: the same round finishes at once.
+        const old = setup([...reviewed(), [toolUse('finish', FINISH3)]], { promptVersion: 'sc-4b' });
+        await driveGlb(old, shapedGlb());
+        expect(old.store).toMatchObject({ status: 'READY' });
+        expect(old.ai.converseCalls).toHaveLength(7);
+      });
+
+      it('near the round\'s end the form gate does not refuse: the agent\'s own finish is kept', async () => {
+        // MODERATE: 32 calls. Six calls to the review's answer, then 21 zoom turns: the finish is the 28th call, four left before E4's three.
+        const zooms = Array.from({ length: 21 }, () => [zoomOf(0)] as ConverseStep);
+        const finish = toolUse('finish', { ...FINISH3, summary: 'Kept.' });
+        const t = setup([...reviewed(), ...zooms, [finish]], SC4C);
+        await driveGlb(t, shapedGlb());
+        expect(t.store).toMatchObject({ status: 'READY' });
+        expect(t.ai.converseCalls).toHaveLength(6 + 21 + 1);
+        expect(t.store.versions[0]!.input.draft).toMatchObject({ summary: 'Kept.' });
+        expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: null, gates: { bypassed: { form: 1 } } });
+        expect((t.store.versions[0]!.input.buildReport as { gates: { refusals: Record<string, number> } }).gates.refusals.form).toBeUndefined();
+      });
+
+      it('f2: a swatch the guards refuse at the finish call is told as a refusal (one of the material\'s two); near the round\'s end it is not, and FINISH leaves the flat colour', async () => {
+        // The build's walnut is light; the swatch on photo 2 is dark (#404040).
+        const dark = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+        const first = toolUse('finish', { ...FINISH, swatches: [dark] });
+        const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [first], [toolUse('finish', { ...FINISH, swatches: [] , plain: ['walnut'] })]],
+          { ...SC4C, finishVersion: () => 'f2' });
+        await drive(t);
+        expect(t.store).toMatchObject({ status: 'READY' });
+        expect(t.ai.converseCalls).toHaveLength(8);
+        expect(resultText(t.ai.converseCalls[7]!, first.id)).toContain('Not finished. These swatches do not fit:\n- swatch of walnut: the patch is much darker than the material\'s colour in this build');
+        // Near the end the same swatch is not refused: FINISH tries it and keeps the flat colour.
+        const zooms = Array.from({ length: 21 }, () => [zoomOf(0)] as ConverseStep);
+        const late = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], ...zooms, [toolUse('finish', { ...FINISH, swatches: [dark] })]],
+          { ...SC4C, finishVersion: () => 'f2' });
+        await drive(late);
+        expect(late.store).toMatchObject({ status: 'READY' });
+        expect(late.ai.converseCalls).toHaveLength(6 + 21 + 1);
+        expect((late.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ material: 'walnut', code: 'SWATCH_COLOUR' });
+      });
+
+      it('§5.0f: two Python failures in a row get no split-solids line under sc-4c (a program error, not geometry); sc-4b keeps it; a geometry failure keeps it under sc-4c', async () => {
+        const lines = async (version: string, failed: { failed: 'PYTHON_FAILED' | 'STRICT_FAILED'; message: string }) => {
+          const second = BUILD();
+          const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [second], [zoomOf(0)]],
+            { promptVersion: version, classifier: [{ tier: 'COMPLEX', features: ['upholstery', 'curved_profile'], reason: 'an armchair' }] });
+          await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+          expect(await t.build(failed)).toBe(true);
+          await drive(t, [], () => t.store.step === 'AGENT_BUILD' && t.work().builds === 2);
+          expect(await t.build(failed)).toBe(true);
+          await drive(t, [], () => t.ai.converseCalls.length >= 5);
+          return resultText(t.ai.converseCalls[4]!, second.id);
+        };
+        const python = { failed: 'PYTHON_FAILED' as const, message: 'python failed (exit 1): | Traceback (most recent call last): | File "program", line 3 | TypeError: sequence item 2: expected str instance, list found' };
+        const strict = { failed: 'STRICT_FAILED' as const, message: 'line 9: cut produced a non-manifold result; extend cutter/overlap by +1.000' };
+        expect(await lines('sc-4b', python)).toContain(GATE_TEXT.splitSolids);
+        expect(await lines('sc-4c', python)).not.toContain(GATE_TEXT.splitSolids);
+        expect(await lines('sc-4c', strict)).toContain(GATE_TEXT.splitSolids);
+      });
     });
   });
 });
@@ -3124,10 +3207,10 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
     // A patch f2 would normalise, 30 L* darker but at a ratio of 0.3, was not refused for lightness (its hue was): no line.
     expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.3) })).toBeNull();
     expect(swatchLightnessRefusal({ deltaL: -45, normalise: f2(0.15) })).toBe('darker');
-    // The ratio's upper bound is the reference's: 10x for a measured colour, 5x for a pin.
+    // The ratio's upper bound is the reference's: 5x for a pin; none for a measured colour (OC-27 §5.0f: darkening is harmless).
     expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6) })).toBeNull();
     expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6, 'NORMALISE', 'pinned') })).toBe('lighter');
-    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(11) })).toBe('lighter');
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(13.2) })).toBeNull();
     // Held by the f1 guards (bimodal, gains out of range, no reference): the L* bound.
     expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, 'BIMODAL') })).toBe('darker');
     expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, 'GAIN_OUT_OF_RANGE') })).toBe('darker');

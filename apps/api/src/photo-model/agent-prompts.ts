@@ -199,6 +199,15 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
   + 'pixels, as for zoom.';
 
 /**
+ * OC-27 §5.0f (`sc-4c`, with `f2`): a swatch's width and the least repeat FINISH shows a texture at (`SWATCH_MIN_REPEAT_MM`,
+ * `agent-finish.ts`; a test holds the numbers equal), and colour regions on the face the light falls on most (paid run 5e548f91
+ * boxed the shaded inside of the back, L* 11 against the lit seat's 23, so the textured render came out a tone too dark).
+ */
+const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region covers on the product: read it against the part it lies on. A texture is never '
+  + 'repeated finer than every 40 mm for wood or 20 mm for fabric: a smaller width is raised to that. Box each colour region on the face of its material that '
+  + 'the light falls on most: a face in shade (the inside of a hollow, a face turned away) makes the model too dark.';
+
+/**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  * OC-27 `sc-4a` (`sc4a`, with `sc3`): `finish` also takes `colour_regions` (`COLOUR_REGION_RULE`), in first rounds and revisions.
@@ -224,7 +233,8 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
         + SWATCH_SIZE_RULE : '')
       + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.' : '')
       + (sc3 && revision ? ' In symmetric, name each part whose shaped edge you built from one measured half mirrored in Python; it is checked for mirror symmetry.' : '')
-      + (sc4a ? COLOUR_REGION_RULE : ''),
+      + (sc4a ? COLOUR_REGION_RULE : '')
+      + (sc4c ? SWATCH_REPEAT_RULE_SC4C : ''),
     input_schema: {
       type: 'object',
       properties: {
@@ -295,15 +305,26 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
  * its helpers' signatures as `build` gives them (the spike's `signature.txt`, 566 bytes, at most 600), with when to use them.
  * A new prelude id is a new prompt version.
  */
-export const AGENT_PRELUDE: PhotoModelSculptPrelude = 'p1';
-const PRELUDE_SIGNATURE_P1 = 'Helpers (Python; return forma text, mm):\n'
+export const AGENT_PRELUDE: PhotoModelSculptPrelude = 'p2';
+/**
+ * OC-27 §5.0f: the signatures with the helpers' limits (paid run 5e548f91: a roll of 17 points, named()'s list joined as a
+ * string, a roll bent tighter than its section; bar's turn-back rule was not said either). At most `PRELUDE_SIGNATURE_MAX_BYTES`
+ * (the spike's 600, raised for the limits; the tools JSON is measured in the versions test). The minimum radii are p1/p2's own:
+ * bar 1.2 × half its larger section side (0.6 ×), roll 1.3 × the section's largest half extent (0.65 × a round section's larger
+ * side, about 0.73 × a superellipse of p 4).
+ */
+export const PRELUDE_SIGNATURE_MAX_BYTES = 720;
+const PRELUDE_SIGNATURE_P2 = 'Helpers (Python; return forma text, mm):\n'
   + 'soft_block(w,d,h,r=0,crown=0,face=\'top\',edges=None,at=(0,0,0)): upholstered block centred at at; r rounds the soft face\'s edges, '
   + 'edges={\'front\':55,\'sides\':0,\'corners\':..,\'base\':..} per edge; crown domes the face\n'
-  + 'bar(axis,section,taper=1): leg/post/rail through 2-8 (x,y,z) points, flat ends; section (w,d)|(\'round\',dia)|(\'super\',w,d,p) across the axis\n'
-  + 'roll(path,section): rolled edge along points, kept upright; section (\'round\',w,h)|(\'super\',w,h,p); returns pieces\n'
-  + 'named(name,shape,*ops): forma lines; pieces become name_1..';
-const BUILD_HELPERS_SC4C = ` A Python program has these helpers predefined:\n${PRELUDE_SIGNATURE_P1}\nUse them for soft or upholstered blocks, curved, leaning or `
-  + 'splayed legs and rails, and rolled edges; zero radius and crown give a plain block. Pass each through named(), and never reuse their names.';
+  + 'bar(axis,section,taper=1): leg/post/rail through 2-8 (x,y,z) points, never turning back along its main axis, flat ends; '
+  + 'section (w,d)|(\'round\',dia)|(\'super\',w,d,p) across the axis; bend radius >= 0.6 x its larger side\n'
+  + 'roll(path,section): rolled edge along 2-16 points, kept upright; section (\'round\',w,h)|(\'super\',w,h,p); bend radius >= ~0.7 x its '
+  + 'larger side; returns pieces\n'
+  + 'named(name,shape,*ops): a list of forma lines (lines += named(...)); pieces become name_1..';
+const BUILD_HELPERS_SC4C = ` A Python program has these helpers predefined:\n${PRELUDE_SIGNATURE_P2}\nA part your table gives a crown, rounded edges or a bent `
+  + 'or leaning axis is built with them, never as a plain box or loft: soft_block for soft or upholstered blocks, bar for curved, leaning or splayed legs '
+  + 'and rails, roll for rolled edges; zero radius and crown give a plain block. Pass each through named(), and never reuse their names.';
 
 /** OC-27 `sc-4b`: what `build` returns (the worker's `plan` previews) and its turn rule. */
 const BUILD_RETURNS_SC4B = 'front/left/iso clay renders (every part in a light clay tone, one tone per material, edges drawn: shape and joints, not colour). '
@@ -345,6 +366,30 @@ const PARTS_RULE_SC4B = `- Name every visible part; _name for helpers. Nothing f
 - Rigid parts (wood, metal, stone, glass: frame members, posts, rails, legs, caps) are separate solids mounted against the
   face of the soft part they meet (in a notch of that part where they sit at its corner), flush with it where the photos
   show that; a rigid part is never sunk inside a soft block. Every build is measured for rigid parts inside soft ones.`;
+
+/**
+ * OC-27 §5.0f (`sc-4c`): the construction rules with the simplest primitive for flat and straight-sided parts, and a rolled edge
+ * that runs on from its wall. The sehpa control (b608402b) lofted its apron ring and cut it (three non-manifold builds; the cut
+ * fails with plain 4-corner sections too) and then lofted its thin top (self-intersecting: forma 0.4.6's strict check fails a
+ * 12 mm square loft at a half-width of 306.740 and passes it at 306.741). Four extruded panels passed, and a 4-corner loft with
+ * segs=128 keeps a rectangle's corners (default segs cuts them, segs=4 makes a diamond). The armchair's roll (72 mm wide on a
+ * 65 mm wall, its centre 8 mm above the wall's top) showed as a line along the top. `sc-3` to `sc-4b` keep their lines.
+ */
+const PARTS_RULE_SC4C = PARTS_RULE_SC4B
+  .replace(`- Soft and curved parts (upholstered blocks, rolled edges, cushions, rounded rails) are swept or lofted along your traced
+  curves, never carved from a box.`, `- Flat and straight-sided parts (boards, tops, shelves, panels, aprons, plinths, straight legs and rails) take the simplest
+  primitive: box, or extrude2d of the outline you traced (a shaped edge such as a scallop is in that outline; a flared panel
+  is that outline tilted with rot). A ring of such panels is pieces <part>_1, <part>_2, ... overlapping at the corners. A
+  thick part that tapers or flares on every side is a loft of its two 4-corner outlines with segs=128. Never loft a thin
+  part (a board, top or panel) and never cut a loft: forma's strict check often fails both.
+- Soft and curved parts (upholstered blocks, rolled edges, cushions, rounded rails) are built with the helpers, or swept or
+  lofted along your traced curves, never carved from a box.`)
+  .replace('so a corner survives only where a point lands: pass segs=128 and write each section as 128\n  evenly spaced points.',
+    'so a corner survives only where a point lands: for a curved outline pass segs=128 and write each section as 128\n  evenly spaced points.')
+  .replace(`- A swept edge goes about 15 mm into the soft part beneath it, so no slit opens where the two curve differently, and
+  its end starts 0.5 mm behind that part's end face.`, `- A swept or rolled edge sinks into the soft part beneath it by half its own height (at least 15 mm), so no slit opens,
+  and is as wide as that part's wall where they meet, so its sides run on from the wall's faces (a wider or higher roll
+  leaves a step that renders as a line along the edge); its end starts 0.5 mm behind that part's end face.`);
 
 /**
  * OC-27 `sc-4c` (§5.0c, architect review item 1): what step 1 lists for measure, the thickness rule's opening (a seat or a
@@ -416,7 +461,7 @@ Modelling rules
 - units("mm"); Z up; X = width (left-right seen from the front), Y = depth, the front faces -Y; origin = footprint centre on the
   floor. The whole product's bounding box must be exactly W x D x H: x in [-W/2, W/2], y in [-D/2, D/2], z in [0, H].
   All lengths are millimetres, never metres.
-${sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
+${sc4c ? PARTS_RULE_SC4C : sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
 - Materials with mat("name", color=(r,g,b), metallic=, roughness=): colours read from the photos (sRGB 0..1). Gloss lacquer or
   varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${forma}
 - Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.${sc3 ? `
@@ -752,7 +797,8 @@ export const SC4B_TEXT = {
  * build against the table (`agent-form.ts`), reported, never refused. `TEXT`, `GATE_TEXT` and `SC4B_TEXT` stay as they are.
  */
 export const SC4C_TEXT = {
-  form: (lines: readonly string[]): string => `Shape against your table (measured through the model; reported, never refused):\n  - ${lines.slice(0, 12).join('\n  - ')}`,
+  // OC-27 §5.0f: a clear difference in a declared crown or rounded edge is no longer only reported (`formHeld`, below).
+  form: (lines: readonly string[]): string => `Shape against your table (measured through the model):\n  - ${lines.slice(0, 12).join('\n  - ')}`,
   formAxis: (part: string, offMm: number, z: number, toleranceMm: number): string =>
     `${part}: the build's centreline is ${mm(offMm)} mm from your axis at z ${mm(z)} (more than ${mm(toleranceMm)} mm)`,
   formCrown: (part: string, face: string, measuredMm: number, declaredMm: number): string => `${part}: its ${face} face rises ${mm(measuredMm)} mm at its middle; your crown_mm is ${mm(declaredMm)}`,
@@ -763,6 +809,17 @@ export const SC4C_TEXT = {
   formLimited: (part: string, what: string, builtMm: number, declaredMm: number): string =>
     `${part}: ${what} built as ${mm(builtMm)} mm, not your ${mm(declaredMm)} mm: the helper limits it for this block's size and its other radii`,
   formUnreadable: 'The build could not be read for its shape: nothing was measured.',
+  /**
+   * OC-27 §5.0f: the declared crowns and rounded edges the build clearly lacks (`formHeld`), under "Must be fixed before
+   * finish" on each build and in finish's refusal (once, within the gates' bounds, never near the round's end).
+   */
+  formHeld: (lines: readonly string[]): string => `declared crowns and rounded edges not built (measured through the model):\n  - ${lines.slice(0, 8).join('\n  - ')}\n`
+    + '  Build each with soft_block (crown, rounded edges) or bar (a rounded section), or correct its row with measure (update: true) if a zoom shows it '
+    + 'flat or sharp.',
+  formHeldPart: (part: string, what: string, measuredMm: number, declaredMm: number): string => `${part}: ${what} ${mm(measuredMm)} mm, yours ${mm(declaredMm)} mm`,
+  /** OC-27 §5.0f (with `f2`): a swatch whose texture would repeat finer than its material's least is shown at the least. */
+  swatchRepeat: (material: string, repeatMm: number, minMm: number): string =>
+    `Note: the swatch of ${material} would repeat every ${mm(repeatMm)} mm; it is shown at ${mm(minMm)} mm, the least for its kind. If that is wrong, give the real width the region covers.`,
 } as const;
 
 /** Part A3: after an escalation that adds a check (the tool's own text never changes mid-round). */

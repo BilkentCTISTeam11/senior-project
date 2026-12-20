@@ -33,15 +33,17 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild', 'form'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 /**
  * How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed.
  * OC-27 `sc-4b` (review of step 2): `measureBuild`, a build sent in measure's turn, refuses once (the turn rule is taught; a
- * second such build runs, as before `sc-4b`).
+ * second such build runs, as before `sc-4b`). OC-27 §5.0f (`sc-4c`): `form`, a declared crown or rounded edge the build
+ * clearly lacks (`formHeld`), refuses `finish` once, within the total.
  */
 export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = {
   coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2, taper: 2, embedding: 2, measureBuild: 1,
+  form: 1,
 };
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the

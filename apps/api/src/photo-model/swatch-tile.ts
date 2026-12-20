@@ -84,15 +84,18 @@ export interface F2GuardSet { minYRatio: number; maxYRatio: number; maxDeltaE4: 
 /**
  * The guard set per reference type (start values; to calibrate before f2 is enabled). `pinned` and `revised` are colours
  * not read from these photos and keep §4.2's start values (Y 0.2-5x). `measured` is read from the same product's overview
- * photos, so a large ratio is the close-up's exposure, not a wrong patch: its Y bound is 10x, the darkest gain §4.2a's table
- * first allowed (0.1). Measured on run 4a58fb15 (linear light, 30-70 % median): the auto-exposed fabric close-up is 4.9x the
- * seat, 5.5x the prototype's seat-and-back colour (66, 41, 32: §4.2a's "≈ 4.97" is the Y of its encoded mean colour) and
- * 7.5-7.8x the shell's camera-facing back; its blue gain is 0.09-0.13.
+ * photos, so a large ratio is the close-up's exposure, not a wrong patch. Measured on run 4a58fb15 (linear light, 30-70 %
+ * median): the auto-exposed fabric close-up is 4.9x the seat, 5.5x the prototype's seat-and-back colour (66, 41, 32: §4.2a's
+ * "≈ 4.97" is the Y of its encoded mean colour) and 7.5-7.8x the shell's camera-facing back; its blue gain is 0.09-0.13.
+ * OC-27 §5.0f (paid run 5e548f91): its Y ratio has no upper bound (`maxYRatio` Infinity). Darkening is harmless (§4.2a
+ * correction 2), and the 10x bound refused that run's fabric close-up at 13.2x (gains 0.12, 0.06, 0.05, ΔE4 8.2), which
+ * left it untextured. Darkening stays bounded by `minGain` per channel and the spread; the brightening side (`minYRatio`,
+ * `maxGain`) and the hue/chroma guard are unchanged.
  */
 export const SWATCH_F2_GUARDS: Readonly<Record<ReferenceSource, F2GuardSet>> = {
   pinned: { minYRatio: 0.2, maxYRatio: 5, maxDeltaE4: 12, minGain: 0.02, maxGain: 3, maxGainSpread: 6 },
   revised: { minYRatio: 0.2, maxYRatio: 5, maxDeltaE4: 12, minGain: 0.02, maxGain: 3, maxGainSpread: 6 },
-  measured: { minYRatio: 0.2, maxYRatio: 10, maxDeltaE4: 12, minGain: 0.02, maxGain: 3, maxGainSpread: 6 },
+  measured: { minYRatio: 0.2, maxYRatio: Number.POSITIVE_INFINITY, maxDeltaE4: 12, minGain: 0.02, maxGain: 3, maxGainSpread: 6 },
 };
 /** The f2 hue/chroma guard's lightness weight: kL = 4 (lightness counts a quarter: normalisation corrects it). */
 export const SWATCH_F2_DELTA_E_KL = 4;
