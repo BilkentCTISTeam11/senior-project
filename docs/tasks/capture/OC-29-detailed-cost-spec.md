@@ -1,7 +1,8 @@
 # OC-29: DETAILED cost reductions (spec)
 
-Status: implemented under `sc-4c` (unreleased) on `feature/oc27-step2b`. No paid call, no live system. sc-3, sc-4a and sc-4b
-keep their texts and behaviour byte for byte (their pins and tests are unchanged).
+Status: A, B and C implemented under `sc-4c` (unreleased) on `feature/oc27-step2b`; D and E implemented behind
+`PHOTO_MODEL_COST_MODE=lean` (§7, off by default). No paid call, no live system. sc-3, sc-4a and sc-4b keep their texts and
+behaviour byte for byte (their pins and tests are unchanged), and so does `sc-4c` with the flag off.
 
 ## 1. Why
 
@@ -159,7 +160,7 @@ Earlier what-if (cost1/whatif.py, rows picked by hand), as the baseline for §6:
 - §6 reports where it would fire in the replays. Without escalation the sehpa keeps MODERATE's 1.20 USD budget, so its
   line is at 0.90 USD.
 
-## 4. Out of scope (described, not implemented)
+## 4. D and E as first described (implemented in §7)
 
 ### D. Effort and thinking
 
@@ -306,4 +307,163 @@ Source: `oc29-replay.ts` on paid1/armchair1 (5e548f91) and paid1/sehpa (b608402b
   - COMPLEX: about 2.0 USD against 1.20.
   - MODERATE: 0.9 to 1.3 against 0.60, depending on the owner's decision on escalating after the one review.
 - Reaching the targets needs D (effort, mostly the agent's thinking) and, for COMPLEX, E (Sonnet build phase). Both are
-  described in §4 and need a quality comparison and the owner's go.
+  now implemented behind a flag (§7); their estimate does not reach the targets either (§7.5).
+
+## 7. D and E behind `PHOTO_MODEL_COST_MODE=lean`
+
+### 7.1 Flag and run state
+
+- `PHOTO_MODEL_COST_MODE`: `standard` (default) or `lean`. PREPARE records `work.lean` for an `sc-4c` round only; nothing
+  reads the env after that. Older prompt versions are never lean.
+- No new version letter: the mode is in run state, so a resumed run keeps it. The lean texts are used only when
+  `work.lean` is set.
+- With the flag off nothing changes. A loop test compares every request of an `sc-4c` round with no flag and with
+  `standard`, and of an `sc-4b` round with and without `lean`: they are byte-identical.
+- New `work` fields, each kept by `detailedWorkOf`:
+  - `lean`;
+  - `effortsOff` (D's fallback);
+  - `buildPhase.from` (where the Opus conversation ended);
+  - `buildPhaseOff`.
+- Code: `agent-lean.ts` (pure), `agent-loop.ts` (`leanRules`), `agent-tier.ts`, `ai.client.ts`.
+
+### 7.2 D: effort
+
+**What the API offers.** From the claude-api skill (cached 2026-11-03):
+- **No thinking budget on either model.** "`budget_tokens` is ... rejected with a 400 on ... Sonnet 5.5 / ... Opus 5.5".
+  Opus 5.5: "thinking can't be disabled ... effort is the only control, and its default is `medium`". Sonnet 5.5: "Effort
+  still defaults to `high`, but the levels are recalibrated".
+- **A top-level effort change breaks the cache.** prompt-caching.md, Invalidation hierarchy: "Thinking and `effort` changes
+  always invalidate the messages cache ... pin thinking and effort settings per route rather than varying them per
+  request."
+- **The per-message form keeps it.** Same file: "Three of these rows have a cache-preserving escape hatch ... the `effort`
+  row - each by moving the change out of the top-level request and into a system message inside `messages[]`, after the
+  cached prefix." Its form is `{"role": "system", "content": [], "output_config": {"effort": ...}}` on Claude Opus 5.5 and
+  Claude Sonnet 5.5, "(thinking on only), behind `mid-conversation-output-config-2026-07-01`".
+- **When a change applies.** model-migration.md, per-message effort:
+  - "Placed directly after a `user` turn with new input, the message sets the level for Claude's reply to that turn ... A
+    `user` turn that holds only `tool_result` blocks doesn't count as new input, so a change placed after one in a tool-use
+    loop waits."
+  - "inserting it before turns already sent, or moving or removing it later, invalidates the thinking blocks in the
+    assistant turns after it".
+  - "Lowering effort this way is reliable; raising works best for large jumps".
+- **Thinking is on in our calls.** The per-message form needs it: "Per-message effort needs adaptive thinking". `converse`
+  sends no `thinking` field, which on both models means adaptive.
+
+**What is implemented.**
+- **The agent's top-level effort never changes** (the tier's, `high`), so its cache is never invalidated.
+- **The level is lowered inside the conversation:**
+  - `high` until the round's first build result: seeing, zooming, measuring and the first build;
+  - `medium` from the first build result on: retries after a failure, the check, verifying zooms, rebuilds;
+  - `low` once the agent is told to finish (E4, the budget line, "nearly full") or a review lists no difference.
+- **How a change is stored.** It goes on that turn's user message (`StoredMessage.effort`), written once and never moved
+  or removed. The client sends it as the effort-only system message right after that message. Such a request goes to the
+  beta endpoint with the beta, on the count and on the message. Requests without a change are unchanged.
+- **Deviation from the brief.** Zoom planning before the first build stays `high`. The level must be set before the model
+  chooses its tool, so a turn that will zoom and one that will measure cannot be told apart. Raising back for the measure
+  is not reliable (quote above). Zoom planning after the first build (verifying a review) is at `medium`.
+- **New input (assumption to verify).** A marked message that holds only tool results gets the line "Results above.". The
+  docs say only that a turn of only `tool_result` blocks is not new input. Whether tool results plus a text line count as
+  new input is not stated: the paid plan checks it (§7.6).
+- **The reviewer** runs at a fixed top-level `medium` in its own conversation (COMPLEX's was `high`), which is cache-safe.
+- **Exempt.** A precision revision (OC-22, the owner's Opus high) keeps `high` for its agent and its reviewer.
+- **Fallback.** A request the provider refuses (`AI_PROVIDER_REQUEST`) while no reply has followed any change: the
+  changes go off for the round (`work.effortsOff`) and the call is made again without them. Dropping them edits nothing a
+  reply depends on. Without this, a refusal before a passing build would fail the round.
+
+### 7.3 E: Sonnet build phase (COMPLEX first rounds)
+
+- **The handoff.** At the commit of the turn after which the first build is due, the builds move to a new conversation:
+  Opus's table is accepted, the coverage gate's zooms are met (this turn's included), there is no build yet, and nothing
+  says finish.
+  - It is a newer seq of the agent transcript, written first; then one guarded `saveWork` points the round at it.
+  - `work.buildPhase.from` keeps where the Opus conversation ended, so a resumed run continues in the right
+    conversation.
+- **The seed** (its first message):
+  - the overview photos;
+  - up to 12 of Opus's zooms, the newest of each part first, with their part and line;
+  - the opening's facts: size, hint and exact colours;
+  - the accepted table, and "Begin with the first build.".
+  - The system prompt and the tools are the same, so the helpers' signatures come with `build`'s description.
+  - The fixed cache mark is on the seed's last image.
+- **The model.** Sonnet with COMPLEX's caps and budget; the reviewer stays Opus (at `medium`, §7.2). The skill: "Model
+  switch has no escape hatch: caches are model-scoped", and Opus 5.5's thinking blocks are read only by Fable / Mythos, so
+  this is a new conversation, not a switch.
+- **Falling back to Opus.** The build phase escalates as a MODERATE round does (A2's different-kind build failures, the
+  budget or calls with no passing build, or four review differences, §7.4).
+  - It goes back to Opus on COMPLEX's own row (3.00 USD, 40 calls, its long calls), not the escalated MODERATE row.
+  - It stays in the build conversation; Opus 5.5 reads Sonnet 5.5's thinking blocks on the Claude API.
+- **Handoff failures** (the owner's condition):
+  - A seed that cannot be made or written is not handed off: the Opus conversation goes on (`buildPhaseOff`).
+  - A first build-phase call refused by the provider or the model is undone: the Opus conversation is written again as a
+    newer seq of the same messages (byte for byte, so its cache still matches) and the round finishes there.
+- **Measured state of the build conversation.** Its prompt starts again from the seed (`promptTokens` 0), as after a prune.
+
+### 7.4 Escalation threshold
+
+- **The rule.** Under lean, one review escalates at 3 or more differences with at least one structural (shape or joint),
+  when the reviewer's answer says which are structural (`reviewStructural`, an `aspect` per difference). Otherwise it
+  escalates at 4 or more.
+- **Today it is the 4.** Since `sc-4b` the reviewer judges clay renders, is told not to judge colour, gloss or texture,
+  and names no kind per difference.
+- **The sehpa.** Its one review listed 3 differences (`c1`, replayed), so it no longer escalates: 1.33 becomes 0.90 USD
+  before D.
+- **Without lean** 3 still escalate (the existing test is unchanged).
+
+### 7.5 Replay estimate (`oc29-replay.ts`, no AI call)
+
+Kinds of number:
+- *decision*: the code's own rule on the recorded inputs (exact as a decision; the money is the §6 variant's estimate).
+- *rate*: the recorded tokens repriced on another model (exact arithmetic). Two assumptions: Sonnet writes as many tokens
+  as Opus did, and the seed is about 35k tokens (the first call's prompt, 11 zooms at the run's own 1,167 tokens each, and
+  the table).
+- *assumption*: a lower effort cuts a reply's thinking (output less its visible tool inputs and text, at 3.5 characters
+  a token) by 30 % at `medium` and 50 % at `low`. Each cut is carried into the same conversation's later cache writes
+  and reads, because thinking blocks stay in context. Nothing measured backs the 30/50.
+
+| USD | Armchair (COMPLEX) | Sehpa (MODERATE) |
+|---|---|---|
+| sc-4c, flag off (§6.2) | 2.03 | 1.33 |
+| Threshold (decision) | 2.03 | 0.90 |
+| E: Sonnet build phase from agent call 6 (rate) | 1.65 | n/a |
+| D: agent `medium` after the first build result (assumption) | 1.61 | 0.86 |
+| D: reviewer at `medium` (assumption) | **1.57** | **0.80** |
+| Target | 1.20 | 0.60 |
+| If the changes waited (no in-conversation saving) | 1.62 | 0.84 |
+| If Sonnet wrote 30 % more | 1.62 | n/a |
+| Sensitivity, not lean: the agent at `medium` from its first call | 1.35 | 0.74 |
+
+- **Neither target is reached.** What is left on the armchair is Opus seeing, zooming and measuring (agent calls 0 to 5):
+  about 0.59 USD of output, the measure turn alone 15.7k tokens, and their cache writes.
+- **On the sehpa** the Opus reviewer is a third of what is left (0.27). The sehpa's reviewer is `medium` under the
+  standard rules too, so §6.2's 0.90 was an upper bound; part of the 0.80 is that correction.
+- **Levers left for the owner** (not implemented):
+  - `medium` for Opus's seeing and measuring (one top-level level for that conversation, cache-safe; about 1.35);
+  - Sonnet for seeing and measuring too;
+  - Sonnet as the MODERATE and SIMPLE reviewer.
+
+### 7.6 Paid verification plan (needs the owner's go; about 3 to 4 USD)
+
+0. **Free, first.**
+   - One `count_tokens` request with an effort-only system message and the beta, on each model: it must not be refused.
+   - Deploy with `PHOTO_MODEL_COST_MODE=lean` on the test stack only.
+1. **Armchair, lean** (estimate 1.6 USD). Check:
+   - the handoff (`work.buildPhase`) and the seed call's cache write (estimate 35k tokens);
+   - the call after the handoff reads the cache: the seed is not written twice;
+   - after the first build result, the cache read stays the whole prefix (the change keeps the cache) and output falls
+     against the recorded turns (the change takes effect with "Results above.");
+   - the owner judges the model against paid run 1's.
+2. **Sehpa, lean** (estimate 0.8 USD): no escalation after its one review, the same effort checks, and the owner's
+   judgement.
+3. **One SIMPLE product, lean** (estimate 0.3 to 0.4 USD).
+4. **If 1 to 3 cost under about 2.8 USD:** the sehpa with the flag off (0.9 to 1.3 USD), so lean and standard compare on
+   one product.
+
+- **Stop rule.** A run that fails or looks worse to the owner stops the plan. Its numbers then go here as §7.7.
+- **Tests and checks (no paid call).**
+  - Client: wire form, beta endpoint, strict validation, unchanged requests without a change.
+  - Transcript: round trip, refused shapes.
+  - `agent-lean.spec.ts`: the effort rule, the seed, the zoom pick.
+  - `agent-tier.spec.ts`: threshold, build-phase escalation, COMPLEX's row, `work` fields.
+  - Nine loop tests (`OC-29 D and E`): off byte for byte, D's levels and fallback, revisions and precision, E's
+    handoff, its wait for coverage, undo and escalation, and the threshold.
+  - The replay's lean estimate on synthetic and recorded runs.
