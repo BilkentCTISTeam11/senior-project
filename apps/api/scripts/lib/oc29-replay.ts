@@ -13,8 +13,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
 import { agentContextAction, AGENT_REVIEW_MAX_CALLS_SC4C } from '../../src/photo-model/agent-loop';
-import { dropOverallSizeDifferences, emptyGates, parseMeasureInput, reviewCount, withZooms, zoomLabelOf, type MeasureTable } from '../../src/photo-model/agent-gates';
-import { AGENT_NEARLY_USED, AGENT_TIERS, buildFailureKind, effectiveTier, escalationTrigger, isAgentTierName, type AgentEscalationTrigger, type AgentTierName } from '../../src/photo-model/agent-tier';
+import { coverageGap, dropOverallSizeDifferences, emptyGates, parseMeasureInput, reviewCount, withZooms, zoomLabelOf, type MeasureTable } from '../../src/photo-model/agent-gates';
+import { AGENT_LEAN_SEED_ZOOMS } from '../../src/photo-model/agent-lean';
+import {
+  AGENT_BUILD_PHASE_MODEL, AGENT_NEARLY_USED, AGENT_TIERS, buildFailureKind, effectiveTier, escalationTrigger, isAgentTierName, reviewStructural, type AgentEscalationTrigger, type AgentTierName,
+} from '../../src/photo-model/agent-tier';
 import { imageCount, type StoredMessage } from '../../src/photo-model/agent-transcript';
 
 export const OC29_REPLAY_ENV = 'OC29_REPLAY_RUNS';
@@ -24,6 +27,8 @@ export interface RecordedBuild { status: string; errorClass?: string; passed: bo
 export interface RecordedRun {
   name: string;
   tier: AgentTierName;
+  /** The reviewer calls' recorded efforts, in order (`work.calls`); absent: unknown (taken as high). */
+  reviewerEfforts?: string[];
   /** Declared size in mm. */
   size: { W: number; D: number; H: number };
   calls: RecordedCall[];
@@ -45,7 +50,9 @@ export function readRecordedRun(dir: string, name = dir.split('/').filter(Boolea
     feature: col(row, 'feature'), model: col(row, 'model'), input: Number(col(row, 'input_tokens')), output: Number(col(row, 'output_tokens')),
     read: Number(col(row, 'cache_read_tokens')), write: Number(col(row, 'cache_write_tokens')),
   }));
-  const work = json(join(dir, 'work.json')) as { tier: string; size: { width: number; depth: number; height: number }; buildLog: { status: string; errorClass?: string; passed: boolean }[] };
+  const work = json(join(dir, 'work.json')) as {
+    tier: string; size: { width: number; depth: number; height: number }; buildLog: { status: string; errorClass?: string; passed: boolean }[]; calls?: { role?: string; effort?: string }[];
+  };
   if (!isAgentTierName(work.tier)) throw new Error(`${name}: work.tier ${work.tier}`);
   const roundDir = join(dir, 's3', 'a');
   const round = readdirSync(roundDir).find((entry) => !entry.startsWith('.'))!;
@@ -58,8 +65,10 @@ export function readRecordedRun(dir: string, name = dir.split('/').filter(Boolea
     if (snaps.length === 0) break;
     reviews.push(snaps.at(-1)!.messages);
   }
+  const reviewerEfforts = (work.calls ?? []).filter((call) => call.role === 'reviewer').map((call) => String(call.effort));
   return {
-    name, tier: work.tier, size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, calls, snapshots: bySeq('t'), reviews,
+    name, tier: work.tier, ...(reviewerEfforts.length > 0 ? { reviewerEfforts } : {}),
+    size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, calls, snapshots: bySeq('t'), reviews,
     builds: work.buildLog.map((entry) => ({ status: entry.status, ...(entry.errorClass ? { errorClass: entry.errorClass } : {}), passed: entry.passed })),
   };
 }
@@ -107,8 +116,21 @@ export interface Decisions {
   edits: number[];
   /** Per agent call: the recorded prompt (tokens), the prompt without pruning (projected), the images before it, and the decision under each rule set. */
   context: { k: number; prompt: number; projected: number; images: number; before: string; sc4c: string }[];
-  /** The first escalation each rule set calls for, at which agent call, and why. */
-  escalation: { before: { trigger: AgentEscalationTrigger; atCall: number } | null; sc4c: { trigger: AgentEscalationTrigger; atCall: number } | null };
+  /**
+   * The first escalation each rule set calls for, at which agent call, and why. OC-29 `lean`: the lean rules (four review
+   * differences; a COMPLEX round's build phase escalates as MODERATE does).
+   */
+  escalation: { before: { trigger: AgentEscalationTrigger; atCall: number } | null; sc4c: { trigger: AgentEscalationTrigger; atCall: number } | null; lean: { trigger: AgentEscalationTrigger; atCall: number } | null };
+  /**
+   * OC-29 E (lean): the agent call (0-based) that would be the build phase's first, a COMPLEX round's: the call after the turn
+   * whose table is accepted (sc-4c, with the draft) while the zooms of the turns so far meet the first build's coverage and no
+   * build has run. Null for other tiers, or when it never comes.
+   */
+  handoff: number | null;
+  /** OC-29 D: the turn (agent call) of the round's first build result from the worker (a model, or the script's or forma's refusal). */
+  firstBuilt: number | null;
+  /** OC-29 D: the turns that answered a check whose review lists no difference. */
+  cleanReviews: number[];
   /** Reviews: how many the agent asked for and their reviewer calls; how many the rules allow. */
   reviews: { asked: number; calls: number[]; allowedSc4c: number; reviewerCapSc4c: number };
   /** Each measure call: accepted before OC-29 (as recorded) and with the draft (sc-4c). */
@@ -140,20 +162,25 @@ export function decisions(run: RecordedRun): Decisions {
   }
   // Escalation: each turn's results in order (a build the worker ran, a check's review), with the builds shown so far; the
   // round's call count from the ledger rows (the agent call that follows the turn).
-  const events: { atCall: number; shown: number; check: { j: number; differences: number | null } | null }[] = [];
+  const events: { atCall: number; shown: number; check: { j: number; differences: number | null; structural: number | null } | null }[] = [];
   let shown = 0, checks = 0;
+  let firstBuilt: number | null = null;
+  const cleanReviews: number[] = [];
   for (const turn of turns) {
-    let check: { j: number; differences: number | null } | null = null;
+    let check: { j: number; differences: number | null; structural: number | null } | null = null;
     let built = false;
     for (const tool of turn.tools) {
       const result = resultText(turn.results, tool.id);
       if (tool.name === 'build' && WORKER_RESULT.test(result.text)) built = true;
       else if (tool.name === 'check' && result.text.startsWith('Independent review #')) {
         checks += 1;
-        check = { j: checks, differences: reviewCount(dropOverallSizeDifferences(result.text.slice(result.text.indexOf('\n') + 1)).answer) };
+        const answer = dropOverallSizeDifferences(result.text.slice(result.text.indexOf('\n') + 1)).answer;
+        check = { j: checks, differences: reviewCount(answer), structural: reviewStructural(answer) };
+        if (check.differences === 0) cleanReviews.push(turn.k);
       }
     }
     if (built) shown += 1;
+    if (built && firstBuilt === null) firstBuilt = turn.k;
     if (built || check) events.push({ atCall: turn.k + 1, shown, check });
   }
   const rowsBefore = (k: number): number => {
@@ -161,13 +188,15 @@ export function decisions(run: RecordedRun): Decisions {
     for (const [index, call] of run.calls.entries()) if (isAgent(call) && seen++ === k) return index;
     return run.calls.length;
   };
-  const escalationUnder = (sc4c: boolean): Decisions['escalation']['before'] => {
+  const escalationUnder = (sc4c: boolean, lean: { handoff: number | null } | null = null): Decisions['escalation']['before'] => {
     const current = effectiveTier({ tier: run.tier }, sc4c ? { oneReview: true } : {})!;
     for (const event of events) {
       const log = run.builds.slice(0, event.shown);
+      const buildPhase = lean !== null && lean.handoff !== null && event.atCall > lean.handoff;
       const trigger = escalationTrigger({
         tier: run.tier, escalated: false, current, builds: log.map((entry) => entry.status), hasPassingBuild: log.some((entry) => entry.passed), check: event.check,
         roundCalls: rowsBefore(event.atCall), spentMicroUsd: null, toldToFinish: false, ...(sc4c ? { sc4c: true, kinds: log.map(buildFailureKind) } : {}),
+        ...(lean ? { lean: true } : {}), ...(buildPhase ? { buildPhase: true } : {}),
       });
       if (trigger) return { trigger, atCall: event.atCall };
     }
@@ -188,6 +217,7 @@ export function decisions(run: RecordedRun): Decisions {
   let zooms = emptyGates().zooms;
   let table: { before: MeasureTable | null; sc4c: MeasureTable | null } = { before: null, sc4c: null };
   let draft: MeasureTable | null = null;
+  let handoff: number | null = null;
   for (const turn of turns) {
     const measure = turn.tools.find((tool) => tool.name === 'measure');
     if (measure) {
@@ -200,9 +230,12 @@ export function decisions(run: RecordedRun): Decisions {
     }
     const made = turn.tools.filter((tool) => tool.name === 'zoom').map((tool) => ({ photo: Number(tool.input.photo), part: zoomLabelOf(tool.input) }));
     zooms = withZooms(zooms, made, 0);
+    // OC-29 E: the loop's own condition at the commit of this turn (`handoffDue`): the table, the coverage, no build yet.
+    const builtYet = turns.slice(0, turn.k + 1).some((earlier) => earlier.tools.some((tool) => tool.name === 'build' && WORKER_RESULT.test(resultText(earlier.results, tool.id).text)));
+    if (handoff === null && run.tier === 'COMPLEX' && table.sc4c && !builtYet && coverageGap(zooms, AGENT_TIERS.COMPLEX.minZooms, photos.length) === null) handoff = turn.k + 1;
   }
   return {
-    edits, context, escalation: { before: escalationUnder(false), sc4c: escalationUnder(true) },
+    edits, context, escalation: { before: escalationUnder(false), sc4c: escalationUnder(true), lean: escalationUnder(true, { handoff }) }, handoff, firstBuilt, cleanReviews,
     reviews: { asked: turns.flatMap((turn) => turn.tools).filter((tool) => tool.name === 'check').length, calls: run.reviews.map((review) => review.filter((m) => m.role === 'assistant').length),
       allowedSc4c: effectiveTier({ tier: run.tier }, { oneReview: true })!.checks, reviewerCapSc4c: AGENT_REVIEW_MAX_CALLS_SC4C },
     measures,
@@ -210,6 +243,8 @@ export function decisions(run: RecordedRun): Decisions {
 }
 
 export interface Repriced {
+  /** The calls as the last step left them (dropped ones flagged): what `repriceLean` starts from. */
+  calls: Tagged[];
   recordedUsd: number;
   steps: { rule: string; usd: number; dropped: number }[];
   /** The repriced calls' cost by role and part (USD): output (thinking included), cache writes, cache reads, uncached input. */
@@ -224,7 +259,7 @@ export interface Repriced {
 }
 
 /** Calls tagged with what they were, for the reprice. */
-interface Tagged extends RecordedCall { index: number; agentK: number | null; review: number | null; reviewCall: number | null; drop?: string }
+export interface Tagged extends RecordedCall { index: number; agentK: number | null; review: number | null; reviewCall: number | null; drop?: string }
 
 /**
  * The reprice (an estimate, see `Repriced.notes`): A1 (the pruned call reads instead of writing; later calls read what was
@@ -233,7 +268,7 @@ interface Tagged extends RecordedCall { index: number; agentK: number | null; re
  * table re-sent after a refusal becomes an update), C (reviews after the first and the agent's turns that answered them are
  * dropped; a review is cut to its cap).
  */
-export function reprice(run: RecordedRun, decided: Decisions = decisions(run), options: { reviewEscalation?: boolean } = {}): Repriced {
+export function reprice(run: RecordedRun, decided: Decisions = decisions(run), options: { reviewEscalation?: boolean; escalation?: Decisions['escalation']['sc4c'] } = {}): Repriced {
   const notes: string[] = [];
   const { unpruned } = earlierTurnEdits(run.snapshots);
   const turns = agentTurns(unpruned);
@@ -275,8 +310,11 @@ export function reprice(run: RecordedRun, decided: Decisions = decisions(run), o
   // A2: the escalation the recorded run made and the one the sc-4c rules call for.
   const before = decided.escalation.before;
   // The owner's open decision (spec §3 A2): without an escalation after the round's one review.
-  const now = options.reviewEscalation === false && decided.escalation.sc4c?.trigger === 'REVIEW_DIFFERENCES' ? null : decided.escalation.sc4c;
+  // OC-29 (lean): `escalation` replaces the sc-4c rules' escalation (the lean rules' own, or none).
+  const now = options.escalation !== undefined ? options.escalation
+    : options.reviewEscalation === false && decided.escalation.sc4c?.trigger === 'REVIEW_DIFFERENCES' ? null : decided.escalation.sc4c;
   if (now === null && decided.escalation.sc4c) notes.push(`Variant: the sc-4c ${decided.escalation.sc4c.trigger} escalation at agent call ${decided.escalation.sc4c.atCall} is left out.`);
+  if (now && decided.escalation.sc4c && now.atCall !== decided.escalation.sc4c.atCall) notes.push(`Variant: the escalation is ${now.trigger} at agent call ${now.atCall} instead.`);
   const tierModel = AGENT_TIERS[run.tier].model;
   if (before && (!now || now.atCall !== before.atCall)) {
     for (const call of calls) {
@@ -416,8 +454,183 @@ export function reprice(run: RecordedRun, decided: Decisions = decisions(run), o
   }
   for (const row of Object.values(breakdown)) for (const key of ['output', 'write', 'read', 'input'] as const) row[key] = Math.round(row[key] * 1000) / 1000;
   return {
-    recordedUsd, steps, breakdown,
+    calls, recordedUsd, steps, breakdown,
     budgetLine: { recorded: line(recordedCalls, before?.atCall ?? null), repriced: line(calls, now?.atCall ?? null), budgetUsd: usd(AGENT_TIERS[run.tier].budgetMicroUsd), ...margins },
     notes,
   };
+}
+
+// ----------------------------------------------------------------------------------------------- OC-29 D and E: lean
+
+/**
+ * OC-29 D and E (spec §7): what the lean estimate assumes. Nothing here was measured on these models; the paid plan
+ * (spec §7.6) measures it.
+ */
+export const LEAN_ASSUMPTIONS = {
+  /** D: the share of a reply's thinking a lower effort saves (high to medium, high to low). */
+  thinkingCut: { medium: 0.3, low: 0.5 },
+  /** Characters a token of visible output (tool inputs, text) or of a table holds. */
+  charsPerToken: 3.5,
+  /** E: Sonnet writes as many output tokens as Opus did for the same turn (1); the 1.3 sensitivity is printed beside it. */
+  sonnetOutputFactor: 1,
+} as const;
+
+export interface LeanRepriced {
+  /** The sc-4c estimate with its own escalation (spec §6.2's last column). */
+  standardUsd: number;
+  /** Each lean step's cumulative total, and what kind of number it is: a decision of the code, a rate on recorded tokens, or an assumption. */
+  steps: { rule: string; usd: number; kind: 'decision' | 'rate' | 'assumption' }[];
+  /** The lean total if D's in-conversation changes took no effect (if a turn with tool results and a text line were not new input). */
+  effortsWaitUsd: number;
+  /** The lean total if Sonnet wrote 30 % more output than Opus in the build phase (null: no build phase). */
+  sonnetMoreUsd: number | null;
+  /** E: the estimated tokens of the build phase's first message (null: no build phase). */
+  seedTokens: number | null;
+  /** A sensitivity, not the lean rules: the agent's replies before the first build result at medium too (one top-level level for the whole conversation, cache-safe). */
+  allMediumUsd: number;
+  breakdown: Repriced['breakdown'];
+  notes: string[];
+}
+
+const visibleTokens = (message: StoredMessage | undefined): number => {
+  if (!message || message.role !== 'assistant') return 0;
+  const chars = message.content.reduce((sum, block) => sum + (block.type === 'tool_use' ? JSON.stringify(block.input ?? {}).length : block.type === 'text' && typeof block.text === 'string' ? block.text.length : 0), 0);
+  return Math.round(chars / LEAN_ASSUMPTIONS.charsPerToken);
+};
+
+/** D: a cut of a call's output, carried into the same conversation's later prompts (its thinking blocks are kept there). */
+function cutOutput(calls: Tagged[], at: Tagged, by: number, sameConversation: (call: Tagged) => boolean): void {
+  if (by <= 0) return;
+  at.output -= by;
+  let next = true;
+  for (const later of calls) {
+    if (later.index <= at.index || later.drop || !sameConversation(later)) continue;
+    if (next) {
+      const fromWrite = Math.min(later.write, by);
+      later.write -= fromWrite;
+      later.read = Math.max(0, later.read - (by - fromWrite));
+      next = false;
+    } else later.read = Math.max(0, later.read - by);
+  }
+}
+
+/**
+ * OC-29 D and E: the lean rules on a recorded run, from the sc-4c reprice (an estimate; every step says what kind of number
+ * it is, and `notes` and `LEAN_ASSUMPTIONS` list what it assumes):
+ *  - the threshold (a decision of the code): one review escalates at four differences; the sc-4c escalation the lean rules
+ *    no longer make is left out as in the §6.2 variant;
+ *  - E (rates on recorded tokens, with assumptions): a COMPLEX round's agent calls from the handoff on are Sonnet's, in a new
+ *    conversation that starts from the seed (its size estimated from the run: the first call's prompt, the zooms the seed
+ *    carries at the run's own tokens per zoom, the table) and grows as the recorded one did; an escalation of the build
+ *    phase goes back to Opus with a cold write;
+ *  - D (assumption): the agent's replies after the first build result at medium (low after a clean review), the reviewer's at
+ *    medium: their thinking (output less the visible tool inputs and text) cut by `thinkingCut`, and the cut carried into the
+ *    same conversation's later cache writes and reads.
+ */
+export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run), options: { sonnetOutputFactor?: number; effortsTakeEffect?: boolean; allMedium?: boolean } = {}): LeanRepriced {
+  const notes: string[] = [];
+  const steps: LeanRepriced['steps'] = [];
+  const standardUsd = reprice(run, decided).steps.at(-1)!.usd;
+  const complexPhase = run.tier === 'COMPLEX' && decided.handoff !== null;
+  // The threshold: the lean rules' escalation (outside a build phase; a build phase's is applied with E).
+  const base = reprice(run, decided, { escalation: complexPhase ? null : decided.escalation.lean });
+  notes.push(...base.notes.filter((note) => note.startsWith('Variant')));
+  const calls: Tagged[] = base.calls.map((call) => ({ ...call }));
+  const total = () => usd(calls.filter((call) => !call.drop).reduce((sum, call) => sum + microOf(call), 0n));
+  steps.push({ rule: 'threshold: one review escalates at 4 differences', usd: total(), kind: 'decision' });
+  const { unpruned } = earlierTurnEdits(run.snapshots);
+  const turns = agentTurns(unpruned);
+
+  // E: the build phase.
+  let seedTokens: number | null = null;
+  const h = complexPhase ? decided.handoff! : null;
+  const back = complexPhase && decided.escalation.lean && decided.escalation.lean.atCall > h! ? decided.escalation.lean.atCall : null;
+  if (h !== null) {
+    const recordedAgent = run.calls.filter(isAgent);
+    const perZoom: number[] = [];
+    for (const turn of turns) {
+      const zooms = turn.tools.filter((tool) => tool.name === 'zoom').length;
+      const next = recordedAgent[turn.k + 1];
+      if (zooms > 0 && zooms === turn.tools.length && next) perZoom.push((next.write - recordedAgent[turn.k]!.output) / zooms);
+    }
+    perZoom.sort((a, b) => a - b);
+    const zoomTokens = perZoom.length > 0 ? perZoom[Math.floor(perZoom.length / 2)]! : 1000;
+    const zoomsBefore = turns.filter((turn) => turn.k < h).reduce((sum, turn) => sum + turn.tools.filter((tool) => tool.name === 'zoom').length, 0);
+    const tableChars = Math.max(0, ...turns.filter((turn) => turn.k < h).flatMap((turn) => turn.tools.filter((tool) => tool.name === 'measure').map((tool) => JSON.stringify(tool.input).length)));
+    const first = recordedAgent[0]!;
+    seedTokens = Math.round(promptOf(first) + Math.min(AGENT_LEAN_SEED_ZOOMS, zoomsBefore) * zoomTokens + tableChars / LEAN_ASSUMPTIONS.charsPerToken);
+    const factor = options.sonnetOutputFactor ?? LEAN_ASSUMPTIONS.sonnetOutputFactor;
+    const start = calls.find((call) => call.agentK !== null && call.agentK >= h && !call.drop);
+    const startPrompt = start ? promptOf(start) : 0;
+    let firstInPhase = true, firstBack = true;
+    for (const call of calls) {
+      if (call.agentK === null || call.agentK < h || call.drop) continue;
+      const prompt = seedTokens + promptOf(call) - startPrompt;
+      const opus = back !== null && call.agentK >= back;
+      if (opus ? firstBack : firstInPhase) {
+        call.write = Math.max(0, prompt - call.input);
+        call.read = 0;
+        if (opus) firstBack = false; else firstInPhase = false;
+      } else {
+        call.write = Math.min(call.write, Math.max(0, prompt - call.input));
+        call.read = Math.max(0, prompt - call.write - call.input);
+      }
+      if (!opus) {
+        call.model = AGENT_BUILD_PHASE_MODEL;
+        call.output = Math.round(call.output * factor);
+      } else call.model = 'claude-opus-5-5';
+    }
+    notes.push(`E: agent calls from ${h} on are the build phase's, on Sonnet, in a new conversation seeded with about ${seedTokens} tokens (the first call's prompt, `
+      + `${Math.min(AGENT_LEAN_SEED_ZOOMS, zoomsBefore)} zooms at the run's ${Math.round(zoomTokens)} tokens each, the table); it grows as the recorded one did; output x${factor}.`);
+    if (back !== null) notes.push(`E: the build phase escalates (${decided.escalation.lean!.trigger}) at agent call ${back}: back to Opus with a cold write of the build conversation.`);
+    steps.push({ rule: 'E: Sonnet build phase', usd: total(), kind: 'rate' });
+  }
+
+  // D: the agent's replies after the first build result at medium, after a clean review at low.
+  const conversation = (call: Tagged): string => (call.review !== null ? `r${call.review}` : h !== null && call.agentK !== null && call.agentK >= h ? 'build' : 'agent');
+  if (options.effortsTakeEffect !== false && decided.firstBuilt !== null) {
+    let cut = 0;
+    for (const call of calls) {
+      if (call.agentK === null || call.drop || (call.agentK <= decided.firstBuilt && options.allMedium !== true)) continue;
+      const level = decided.cleanReviews.some((k) => k < call.agentK!) ? 'low' : 'medium';
+      const by = Math.round(LEAN_ASSUMPTIONS.thinkingCut[level] * Math.max(0, call.output - visibleTokens(unpruned[2 * call.agentK + 1])));
+      cut += by;
+      cutOutput(calls, call, by, (other) => conversation(other) === conversation(call));
+    }
+    notes.push(`D: the agent's replies after agent call ${decided.firstBuilt} (the first build result) at medium${decided.cleanReviews.length > 0 ? ', low after a clean review' : ''}: ${cut} thinking tokens less (assumed cut), carried into the later prompts.`);
+  }
+  steps.push({ rule: 'D: agent effort lowered after the first build', usd: total(), kind: 'assumption' });
+
+  // D: the reviewer at medium (its recorded calls at high).
+  let reviewerCut = 0, reviewerIndex = -1;
+  for (const call of calls) {
+    if (call.review === null) continue;
+    reviewerIndex += 1;
+    if (call.drop || (run.reviewerEfforts?.[reviewerIndex] ?? 'high') !== 'high') continue;
+    const by = Math.round(LEAN_ASSUMPTIONS.thinkingCut.medium * Math.max(0, call.output - visibleTokens((run.reviews[call.review - 1] ?? []).filter((m) => m.role === 'assistant')[call.reviewCall ?? 0])));
+    reviewerCut += by;
+    cutOutput(calls, call, by, (other) => other.review === call.review);
+  }
+  notes.push(`D: the reviewer at medium: ${reviewerCut} thinking tokens less (assumed cut on its recorded high calls; a MODERATE round's reviewer is medium under the standard rules too).`);
+  steps.push({ rule: 'D: reviewer at medium', usd: total(), kind: 'assumption' });
+
+  const part = (call: RecordedCall, usage: Partial<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>): number =>
+    usd(aiCostMicroUsd(call.model, { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, ...usage }));
+  const breakdown: Repriced['breakdown'] = { agent: { calls: 0, output: 0, write: 0, read: 0, input: 0 }, review: { calls: 0, output: 0, write: 0, read: 0, input: 0 }, precheck: { calls: 0, output: 0, write: 0, read: 0, input: 0 } };
+  for (const call of calls) {
+    if (call.drop) continue;
+    const row = breakdown[isAgent(call) ? 'agent' : call.feature === 'capture-review' ? 'review' : 'precheck'];
+    row.calls += 1;
+    row.output += part(call, { outputTokens: call.output });
+    row.write += part(call, { cacheWriteTokens: call.write });
+    row.read += part(call, { cacheReadTokens: call.read });
+    row.input += part(call, { inputTokens: call.input });
+  }
+  for (const row of Object.values(breakdown)) for (const key of ['output', 'write', 'read', 'input'] as const) row[key] = Math.round(row[key] * 1000) / 1000;
+  // The sensitivities, each from the lean rules with one assumption changed (computed once: a nested estimate computes none).
+  const nested = options.effortsTakeEffect === false || options.sonnetOutputFactor !== undefined || options.allMedium === true;
+  const effortsWaitUsd = nested ? total() : repriceLean(run, decided, { effortsTakeEffect: false }).steps.at(-1)!.usd;
+  const sonnetMoreUsd = h === null ? null : nested ? total() : repriceLean(run, decided, { sonnetOutputFactor: 1.3 }).steps.at(-1)!.usd;
+  const allMediumUsd = nested ? total() : repriceLean(run, decided, { allMedium: true }).steps.at(-1)!.usd;
+  return { standardUsd, steps, effortsWaitUsd, sonnetMoreUsd, seedTokens, allMediumUsd, breakdown, notes };
 }

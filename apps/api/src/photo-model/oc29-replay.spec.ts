@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decisions, earlierTurnEdits, OC29_REPLAY_ENV, readRecordedRun, reprice, type RecordedRun } from '../../scripts/lib/oc29-replay';
+import { decisions, earlierTurnEdits, OC29_REPLAY_ENV, readRecordedRun, reprice, repriceLean, type RecordedRun } from '../../scripts/lib/oc29-replay';
 import type { StoredMessage } from './agent-transcript';
 
 /**
@@ -67,6 +67,49 @@ describe('OC-29 §5.2: the cost rules on a run shaped as the recorded ones', () 
   });
 });
 
+describe('OC-29 D and E: the lean estimate (an estimate: each step says what kind of number it is)', () => {
+  it('MODERATE: the lean steps from the sc-4c reprice; D after the first build result and the reviewer at medium lower it; waiting changes save less', () => {
+    const run = synthetic();
+    const decided = decisions(run);
+    expect(decided).toMatchObject({ handoff: null, firstBuilt: 0, cleanReviews: [] });
+    expect(decided.escalation.lean).toBeNull();
+    const lean = repriceLean(run, decided);
+    expect(lean.standardUsd).toBe(reprice(run, decided).steps.at(-1)!.usd);
+    expect(lean.steps.map((step) => [step.rule, step.kind])).toEqual([
+      ['threshold: one review escalates at 4 differences', 'decision'], ['D: agent effort lowered after the first build', 'assumption'], ['D: reviewer at medium', 'assumption'],
+    ]);
+    const usds = lean.steps.map((step) => step.usd);
+    expect(usds[0]).toBe(lean.standardUsd);
+    for (let i = 1; i < usds.length; i++) expect(usds[i]).toBeLessThanOrEqual(usds[i - 1]!);
+    expect(usds.at(-1)).toBeLessThan(lean.standardUsd);
+    expect(lean.effortsWaitUsd).toBeGreaterThanOrEqual(usds.at(-1)!);
+    expect(lean.allMediumUsd).toBeLessThanOrEqual(usds.at(-1)!);
+    expect(lean.sonnetMoreUsd).toBeNull();
+    expect(lean.seedTokens).toBeNull();
+  });
+
+  it('a review with three differences that escalated under sc-4c is left out under lean; four still escalate', () => {
+    const run = synthetic();
+    const decided = decisions(run);
+    const three = { ...decided, escalation: { ...decided.escalation, sc4c: { trigger: 'REVIEW_DIFFERENCES' as const, atCall: 4 }, lean: null } };
+    expect(repriceLean(run, three).steps[0]!.usd).toBeLessThan(reprice(run, three).steps.at(-1)!.usd);
+    const four = { ...three, escalation: { ...three.escalation, lean: three.escalation.sc4c } };
+    expect(repriceLean(run, four).steps[0]!.usd).toBe(reprice(run, four).steps.at(-1)!.usd);
+  });
+
+  it('COMPLEX with a build phase: the calls from the handoff on are priced on Sonnet in a new conversation from the seed; Sonnet writing more costs more', () => {
+    const run: RecordedRun = { ...synthetic(), tier: 'COMPLEX' };
+    run.calls = run.calls.map((call) => (call.feature === 'capture-build' ? { ...call, model: 'claude-opus-5-5' } : call));
+    const decided = { ...decisions(run), handoff: 1 };
+    const lean = repriceLean(run, decided);
+    expect(lean.steps.map((step) => step.kind)).toEqual(['decision', 'rate', 'assumption', 'assumption']);
+    expect(lean.steps[1]!.usd).toBeLessThan(lean.steps[0]!.usd);
+    expect(lean.seedTokens).toBeGreaterThan(20_000);
+    expect(lean.sonnetMoreUsd).toBeGreaterThan(lean.steps.at(-1)!.usd);
+    expect(lean.notes.some((note) => note.startsWith('E: agent calls from 1 on are the build phase\'s, on Sonnet'))).toBe(true);
+  });
+});
+
 const dirs = (process.env[OC29_REPLAY_ENV] ?? '').split(',').filter((dir) => dir.trim() !== '' && existsSync(dir));
 describe.skipIf(dirs.length === 0)('OC-29 §5.2: the recorded runs (OC29_REPLAY_RUNS)', () => {
   it.each(dirs)('%s: no earlier-turn edit under sc-4c, no model switch on same-kind failures, one review; the reprice is below the recording', (dir) => {
@@ -84,5 +127,10 @@ describe.skipIf(dirs.length === 0)('OC-29 §5.2: the recorded runs (OC29_REPLAY_
       expect(decided.escalation.before.trigger).toBe('BUILD_FAILURES');
       expect(decided.measures.some((measure) => measure.update && !measure.before && measure.sc4c)).toBe(true);
     }
+    // OC-29 D and E: the lean rules never escalate on the recorded reviews (three differences), and their estimate is below sc-4c's.
+    expect(decided.escalation.lean).toBeNull();
+    const lean = repriceLean(run, decided);
+    expect(lean.steps.at(-1)!.usd).toBeLessThan(lean.standardUsd);
+    if (run.tier === 'COMPLEX') expect(decided.handoff).not.toBeNull();
   });
 });

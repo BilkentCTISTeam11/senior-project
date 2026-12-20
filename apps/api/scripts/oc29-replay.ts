@@ -9,7 +9,7 @@
  * every OC-29 property holds (no earlier-turn edit under sc-4c, no escalation on same-kind failures, one review), else 1.
  * Keep the run folders outside git: their transcripts hold the model's text.
  */
-import { decisions, OC29_REPLAY_ENV, readRecordedRun, reprice } from './lib/oc29-replay';
+import { decisions, LEAN_ASSUMPTIONS, OC29_REPLAY_ENV, readRecordedRun, reprice, repriceLean } from './lib/oc29-replay';
 
 function main(): number {
   const dirs = process.argv.slice(2).length > 0 ? process.argv.slice(2) : (process.env[OC29_REPLAY_ENV] ?? '').split(',').filter((dir) => dir.trim() !== '');
@@ -44,6 +44,14 @@ function main(): number {
       console.log(`variant without the escalation after the one review: ${variant.steps.at(-1)!.usd} USD; budget line at agent call ${v.repriced ?? 'never'} (spend before the last agent call `
         + `${v.lastSpendUsd} against ${v.lineUsd}; before the first reviewer call ${v.reviewSpendUsd ?? '-'} against ${v.reviewLimitUsd}); breakdown ${JSON.stringify(variant.breakdown)}`);
     }
+    // OC-29 D and E: the lean rules (PHOTO_MODEL_COST_MODE=lean), an estimate whose steps say what kind of number they are.
+    const lean = repriceLean(run, decided);
+    console.log(`lean: escalation ${JSON.stringify(decided.escalation.lean)}, build phase from agent call ${decided.handoff ?? '-'}, first build result at agent call ${decided.firstBuilt ?? '-'}`);
+    console.log(`lean reprice: sc-4c ${lean.standardUsd} USD -> ${lean.steps.map((entry) => `${entry.rule} ${entry.usd} [${entry.kind}]`).join(' -> ')}`);
+    console.log(`lean if the effort changes waited (no in-conversation saving): ${lean.effortsWaitUsd} USD; if Sonnet wrote 30 % more: ${lean.sonnetMoreUsd ?? '-'} USD; seed ${lean.seedTokens ?? '-'} tokens`);
+    console.log(`sensitivity, not the lean rules: the agent at medium from its first call (one top-level level, cache-safe): ${lean.allMediumUsd} USD`);
+    console.log(`lean breakdown (USD): ${JSON.stringify(lean.breakdown)}; assumptions ${JSON.stringify(LEAN_ASSUMPTIONS)}`);
+    for (const note of lean.notes) console.log(`  - ${note}`);
     console.log(`properties: ${JSON.stringify(properties)}`);
   }
   return ok ? 0 : 1;
