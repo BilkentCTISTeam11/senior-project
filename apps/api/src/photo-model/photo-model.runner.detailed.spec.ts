@@ -2473,13 +2473,16 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       return inputs;
     };
 
-    it('f2: the agent\'s finish takes colour regions; every finish call gets them (stored photo, index, close-up flag); the close-up region is refused once, then left out; the report records the measured colour; the draft keeps them', async () => {
+    it('f2: the agent\'s finish takes colour regions; every finish call gets them (stored photo, index, close-up flag); the close-up region is refused once, then left out; the report records the measured colour; the draft keeps the measured one', async () => {
       const first = finishWith();
-      const t = setup([...gatedRound().slice(0, 5), [first], [finishWith()]], { ...SC4A, finishVersion: () => 'f2' });
+      // Read while the second finish's call is in flight: told once (region:walnut), and one of walnut's two refusals used (walnut).
+      let warned: string[] | undefined;
+      const t: ReturnType<typeof setup> = setup([...gatedRound().slice(0, 5), [first], duringConverse(() => { warned = t.work().swatchWarned; }, [finishWith()])], { ...SC4A, finishVersion: () => 'f2' });
       await withCloseUp(t);
       const inputs = recordFinishes(t);
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
+      expect(warned).toEqual(['region:walnut', 'walnut']);
       const finishTool = t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'finish')!;
       expect(finishTool.input_schema.properties).toHaveProperty('colour_regions');
       // OC-27 decision 1: the guard run's measurement refused the close-up region: told once, naming the material and why.
@@ -2503,7 +2506,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         material: 'walnut', code: 'APPLIED', normalise: { reference: 'measured', outcome: 'NORMALISE' },
         measured: { regions: [{ photo: 1, code: 'MEASURED' }, { photo: 3, code: 'REGION_CLOSE_UP', colour: null }], colour: [176, 160, 144], code: null },
       });
-      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: regions });
+      // OC-27 decision 1: the draft keeps only the region FINISH measured, so a revision does not give the refused one again.
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: [regions[0]] });
     });
 
     it('f1: the tool and the draft carry the regions, but no finish input names them (f1\'s input is as it was)', async () => {
@@ -2543,7 +2547,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(answer).not.toContain('swatch of walnut');
       // Told once: the second finish with the same regions goes to FINISH (five calls to the review's answer, two finishes).
       expect(t.ai.converseCalls).toHaveLength(7);
-      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: framed });
+      expect(t.store.versions[0]!.input.draft).not.toHaveProperty('colourRegions');
       expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ measured: { regions: [{ photo: 3, code: 'REGION_CLOSE_UP' }], colour: null } });
     });
 
@@ -2613,7 +2617,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store).toMatchObject({ status: 'READY' });
       expect(t.ai.converseCalls).toHaveLength(5 + 22 + 1);
       const version = t.store.versions[0]!.input;
-      expect(version.draft).toMatchObject({ summary: 'Kept.', colourRegions: [bad[0]] });
+      // Both left out: photo 9 before FINISH (recorded below), the close-up by FINISH's measurement (recorded in its report).
+      expect(version.draft).toMatchObject({ summary: 'Kept.' });
+      expect(version.draft).not.toHaveProperty('colourRegions');
       expect(version.buildReport).toMatchObject({ forced: null, colourRegionsDropped: [{ material: 'walnut', region: { photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }, code: 'REGION_NO_PHOTO' }] });
       expect((version.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ measured: { regions: [{ photo: 3, code: 'REGION_CLOSE_UP' }], colour: null } });
     });
@@ -2629,15 +2635,16 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
       await drive(t, [], () => t.store.step === 'AGENT_BUILD');
       const opening = (t.ai.converseCalls[at]!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
-      expect(opening).toContain('colour_regions [{"material":"walnut","photo":1,"x0":20,"y0":20,"x1":44,"y1":44},{"material":"walnut","photo":3,"x0":1100,"y0":100,"x1":1400,"y1":400}].');
-      expect(t.work().revision).toMatchObject({ colourRegions: regions });
+      // The base's draft dropped the close-up region its FINISH refused (OC-27 decision 1): only the measured one is given again.
+      expect(opening).toContain('colour_regions [{"material":"walnut","photo":1,"x0":20,"y0":20,"x1":44,"y1":44}].');
+      expect(t.work().revision).toMatchObject({ colourRegions: [regions[0]] });
       expect(await t.build()).toBe(true);
       t.store.roundSpentMicroUsd = 50_000_000n;
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       expect(t.store.versions[1]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET' });
-      expect(inputs.at(-1)!.colourRegions!.map((region) => region.index)).toEqual([1, 3]);
-      expect(t.store.versions[1]!.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 0 }], colourRegions: regions });
+      expect(inputs.at(-1)!.colourRegions!.map((region) => region.index)).toEqual([1]);
+      expect(t.store.versions[1]!.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 0 }], colourRegions: [regions[0]] });
       expect((t.store.versions[1]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ normalise: { reference: 'measured' } });
     });
 

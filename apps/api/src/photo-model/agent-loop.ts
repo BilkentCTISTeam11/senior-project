@@ -617,6 +617,20 @@ export function overviewFrameText(region: { photo: number; x0: number; y0: numbe
     + `but coordinates are ORIGINAL pixels (photo ${region.photo} is ${size.width}x${size.height}; read the rulers). If you read these numbers off the overview image, `
     + `multiply them by ${suspect.factor}: x ${f(region.x0)}..${f(region.x1)}, y ${f(region.y0)}..${f(region.y1)}.`;
 }
+/**
+ * OC-27 decision 1 (review of step 1): the colour regions a version keeps: without those FINISH's measurement refused (a
+ * material's i-th region is its i-th `measured` row, as `referenceOf` reads them), so a revision does not give them again.
+ * A material with no `measured` (`f1`, a pin, a revised colour, no swatch, a failed finish) keeps its regions as given.
+ */
+function measuredColourRegions(regions: readonly FinishColourRegion[], report: Pick<AgentFinishReport, 'swatches'>): FinishColourRegion[] {
+  const seen = new Map<string, number>();
+  return regions.filter((region) => {
+    const i = seen.get(region.material) ?? 0;
+    seen.set(region.material, i + 1);
+    const row = report.swatches.find((swatch) => swatch.material === region.material && swatch.measured)?.measured?.regions[i];
+    return !row || row.code === 'MEASURED';
+  });
+}
 /** A stored draft's swatches (`widthMm`), read back into closed shapes. */
 function finishSwatchesOf(value: unknown): FinishSwatch[] {
   if (!Array.isArray(value)) return [];
@@ -1800,6 +1814,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (!('glb' in finished)) return finished.outcome;
     const { glb, report: finishReport } = finished;
     if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
+    const draftRegions = measuredColourRegions(chosen.colourRegions ?? [], finishReport);
     const n = 1 + Math.max(0, ...(await this.host.store.versionsOfRunUnscoped(run.id)).map((version) => version.n));
     // OC-22: the parts held to the mirror check (a later revision holds them too).
     const mirroredParts = sc3(run) ? this.symmetricNames(work, work.gates ?? emptyGates()) : [];
@@ -1820,8 +1835,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       draft: {
         engine: 'DETAILED', tier: work.tier, materials: report.materials,
         swatches: chosen.swatches.map((swatch) => ({ material: swatch.material, photo: swatch.photo, x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1, widthMm: swatch.widthMm })),
-        // OC-27 `sc-4a`: the colour regions, so a revision gives them again and its forced finish keeps them (absent: none).
-        ...(chosen.colourRegions && chosen.colourRegions.length > 0 ? { colourRegions: chosen.colourRegions.map((region) => ({ ...region })) } : {}),
+        // OC-27 `sc-4a`: the colour regions, so a revision gives them again and its forced finish keeps them (absent: none);
+        // under `f2` without those FINISH's measurement refused (OC-27 decision 1: left out; `finish.swatches[].measured` records why).
+        ...(draftRegions.length > 0 ? { colourRegions: draftRegions.map((region) => ({ ...region })) } : {}),
         evidence: chosen.evidence.map((item) => ({ part: item.part, photos: item.photos })),
         merged: report.merged.map((group) => ({ keep: group.keep, members: group.members })), summary: chosen.summary,
       },
