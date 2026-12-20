@@ -1,5 +1,6 @@
 import type * as ReactNativeModule from 'react-native';
 import type * as ReactModule from 'react';
+import type * as UnreadSentences from '../objectCapture/unreadSentences';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
@@ -498,7 +499,7 @@ describe('C7 §6 upload, start, poll, result', () => {
   it('OC-27: the proposed sentences stay held (flags false); released, COULD_NOT_BUILD no longer names the photos and CONFIGURATION shows only when the API marks it', () => {
     const t = i18n.t.bind(i18n) as never;
     // The real flags (this file mocks the module): both held until the owner reads the sentences.
-    const actual = jest.requireActual<typeof import('../objectCapture/unreadSentences')>('../objectCapture/unreadSentences');
+    const actual = jest.requireActual<typeof UnreadSentences>('../objectCapture/unreadSentences');
     expect(actual.BUILD_FAILURE_SENTENCE_RELEASED).toBe(false);
     expect(actual.CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(false);
     const failed = run({ status: 'FAILED', reason: 'COULD_NOT_BUILD' });
