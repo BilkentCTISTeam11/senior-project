@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
 import type { AiConverseMessage, AiConverseRequest, AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
-import { boxesGlb } from './__fixtures__/oc21-glb';
+import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
@@ -2701,6 +2701,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(built).not.toContain('add()');
       expect(built).not.toContain('must touch or overlap');
       expect(built).not.toContain('No overlapping same-material parts.');
+      // The embedding probe's line: this test GLB has no triangles to read.
+      expect(built).toContain(SC4B_TEXT.embeddedUnchecked);
+      expect((t.store.versions[0]!.input.buildReport as { builds: unknown[] }).builds[0]).toMatchObject({ embedded: { checked: false, parts: [] } });
       const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
       const task = blocks(review, 0).filter((block: Block) => block.type === 'text').map((block: Block) => block.text as string).join('\n');
       expect(task).toContain('then clay renders of a 3D model of it');
@@ -2719,6 +2722,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         const built = resultText(t.ai.converseCalls[2]!, build.id);
         expect(built).toContain('forma OK. Renders: front, left, iso (front looks at the front, the -Y side).');
         expect(built).toContain('Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.');
+        expect(built).not.toContain('Rigid parts inside soft ones');
+        expect((t.store.versions[0]!.input.buildReport as { builds: unknown[] }).builds[0]).not.toHaveProperty('embedded');
         expect(t.ai.converseCalls[0]!.systemPrefix).toContain('joined with add() into one solid');
       }
     });
@@ -2750,6 +2755,50 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const old = setup([[...tenZooms()], [toolUse('measure', TABLE), oldBuild], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-4a' });
       await drive(old, [pieces], () => old.ai.converseCalls.length >= 3);
       expect(resultText(old.ai.converseCalls[2]!, oldBuild.id)).toContain('Against your measurements:\n- top is 50 high, measured 100 mm');
+    });
+
+    it('the embedding probe: a line on every build; at finish a rigid part inside a soft one is refused twice within the gates, then let through; the build log records it', async () => {
+      // An upholstered body (800 x 300 x 500 box) with two oak posts inside its front corners and two oak legs under it.
+      const parts: GlbPart[] = [
+        { name: 'body', material: 'chenille', boxes: [{ min: [-400, -150, 100], max: [400, 150, 500] }] },
+        { name: 'post_fl', material: 'oak', boxes: [{ min: [-360, -146, 0], max: [-300, -100, 450] }] },
+        { name: 'post_fr', material: 'oak', boxes: [{ min: [300, -146, 0], max: [360, -100, 450] }] },
+        { name: 'leg_bl', material: 'oak', boxes: [{ min: [-360, 80, 0], max: [-300, 120, 100] }] },
+        { name: 'leg_br', material: 'oak', boxes: [{ min: [300, 80, 0], max: [360, 120, 100] }] },
+      ];
+      const glb = boxesGlb(parts);
+      const box: TestBox = { parts: parts.map((part) => ({ name: part.name, material: part.material, bboxMin: part.boxes[0]!.min, bboxMax: part.boxes[0]!.max })) };
+      const zooms = [zoomOf(0, 'body'), zoomOf(1, 'body'), zoomOf(2, 'body'), zoomOf(0, 'post_fl'), zoomOf(1, 'post_fl'), zoomOf(1, 'post_fr'), zoomOf(2, 'post_fr'),
+        zoomOf(1, 'leg_bl'), zoomOf(2, 'leg_br'), zoomOf(0, 'top')];
+      const evidence = [{ part: 'body', photos: [0, 1] }, { part: 'post_fl', photos: [0, 1] }, { part: 'post_fr', photos: [1, 2] }, { part: 'leg_bl', photos: [1, 2] }, { part: 'leg_br', photos: [0, 2] }];
+      const finishOf = () => toolUse('finish', { swatches: [], evidence, summary: 'A sofa.', plain: ['chenille', 'oak'] });
+      const review = JSON.stringify({ parts: parts.map((part) => ({ part: part.name, verdict: 'ok' })), missing: [], invented: [], differences: [] });
+      const build = BUILD();
+      const [first, second, third] = [finishOf(), finishOf(), finishOf()];
+      const t = setup([[...zooms], [toolUse('measure', TABLE)], [build], [toolUse('check')], [zoomOf(0), zoomOf(1), zoomOf(2), zoomOf(0), zoomOf(1)], [say(review)], [first], [second], [third]], SC4B);
+      for (let i = 0; i < 80 && !['READY', 'FAILED'].includes(t.store.status); i++) {
+        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) expect(await t.build({ glb, box })).toBe(true);
+        else if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) expect(t.store.renderResult('READY')).toBe(true);
+        else await t.tick();
+      }
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const built = resultText(t.ai.converseCalls[3]!, build.id);
+      expect(built).toContain('Must be fixed before finish:\n- rigid parts inside soft ones (measured through the model):\n  - post_fl is 50 mm inside body (along y, at z ');
+      expect(built).toContain('  - post_fr is 50 mm inside body (along y');
+      expect(built).not.toContain('leg_bl is');
+      const refusals = t.ai.converseCalls.filter((call) => call.feature === 'capture-build').map((call) => resultText(call, first.id) || resultText(call, second.id)).filter((text) => text !== '');
+      expect(refusals).toHaveLength(2);
+      for (const text of refusals) expect(text).toMatch(/^Not finished\. Fix these and call finish again:\n- rigid parts inside soft ones \(measured through the model\):\n {2}- post_fl is 50 mm inside body/);
+      expect(t.store.versions).toHaveLength(1);
+      const report = t.store.versions[0]!.input.buildReport as { gates: { refusals: Record<string, number>; bypassed: Record<string, number> }; builds: { embedded?: unknown }[] };
+      expect(report.gates.refusals).toMatchObject({ embedding: 2 });
+      expect(report.gates.bypassed).toMatchObject({ embedding: 1 });
+      expect(report.builds[0]!.embedded).toEqual({ checked: true, parts: [
+        { part: 'post_fl', soft: 'body', depthMm: 50, axis: 'y', z: expect.any(Number) }, { part: 'post_fr', soft: 'body', depthMm: 50, axis: 'y', z: expect.any(Number) },
+      ] });
+      // The worker's report is untouched: the probe is the API's own record.
+      const stored = JSON.parse(t.storage.agentObjects.get(photoModelSculptOutputKey(t.store.id, t.sculpt.jobs[0]!.roundId, { build: 1, wait: t.sculpt.jobs[0]!.wait, tries: 1 }, 'report.json'))!.toString('utf8'));
+      expect(JSON.stringify(stored)).not.toContain('embedded');
     });
 
     it('a build in the same turn as measure is not run: the table is read and answered, no gate counts it, the next turn\'s build runs', async () => {

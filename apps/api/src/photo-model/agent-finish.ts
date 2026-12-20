@@ -26,6 +26,7 @@ import { ALL_EXTENSIONS, KHRMaterialsClearcoat } from '@gltf-transform/extension
 import sharp from 'sharp';
 import type { ColourPin } from './agent-colour';
 import type { GrainReading } from './swatch-grain';
+import { FABRIC_NAME, normaliseMaterialName, WOOD_NAME } from './material-class';
 import {
   combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
   type FinishVersion, type SwatchNormalisation, type SwatchReference, type SwatchRegion,
@@ -421,10 +422,8 @@ export function boxUv(p: readonly number[], axis: 0 | 1 | 2, repeatMm: readonly 
  * tile is not turned (the sign fix still applies).
  */
 export type GrainRule = 'WOOD_LONG_AXIS' | 'FABRIC_VERTICAL';
-const WOOD_NAME = /wood|walnut|oak|(^|[^a-z])ash([^a-z]|$)|beech|teak|pine|maple|cherry|birch|elm|mahogany|veneer|ahsap|ceviz|(^|[^a-z])mese([^a-z]|$)|kayin/;
-const FABRIC_NAME = /fabric|textile|upholster|chenille|velvet|boucl|linen|cotton|wool|tweed|leather|suede|kumas|kadife|keten|(^|[^a-z])deri([^a-z]|$)/;
 export function grainRuleOf(material: string): GrainRule | null {
-  const name = material.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');
+  const name = normaliseMaterialName(material);
   const wood = WOOD_NAME.test(name), fabric = FABRIC_NAME.test(name);
   return wood === fabric ? null : wood ? 'WOOD_LONG_AXIS' : 'FABRIC_VERTICAL';
 }

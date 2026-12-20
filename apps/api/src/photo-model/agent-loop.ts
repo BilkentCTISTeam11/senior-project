@@ -59,6 +59,7 @@ import {
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
 import { unitePieces } from './agent-pieces';
+import { embeddingProbe, partMaterialClasses, type EmbeddedPart } from './agent-embedding';
 import { partWidths, taperDeltas } from './agent-taper';
 import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
 import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
@@ -152,6 +153,11 @@ interface BuildEntry {
   errorClass?: FormaErrorClass;
   /** OC-20 C8 (`sc-3`): how many of the reviewer's points the build said it applied or rejected (counts only). */
   responses?: { apply: number; reject: number };
+  /**
+   * OC-27 `sc-4b`: the embedding probe on this build (admin-only: the version's `buildReport.builds`, never the worker's
+   * report): whether it could measure (a rigid and a soft part by their materials) and the rigid parts inside soft ones.
+   */
+  embedded?: { checked: boolean; parts: EmbeddedPart[] };
 }
 interface CheckState {
   j: number;
@@ -530,6 +536,8 @@ const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the drift check, the stability check
  * and the stored files always see the pieces as built.
  */
+/** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
+const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
 function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null): { report: R; glb: Uint8Array | null } {
   return sc4b(run) ? unitePieces(report, glb) : { report, glb };
 }
@@ -1229,6 +1237,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // OC-23: the parts whose build lacks, reverses or misses the taper the table declares (first rounds: the table's).
             const tapered = firstRound && gates.table ? taperDeltas(gates.table.parts, view.glb, view.report) : null;
             if (tapered && tapered.lines.length > 0 && refuse('taper')) lines.push(GATE_TEXT.taper(tapered.lines));
+            // OC-27 `sc-4b`: a rigid part inside a soft one (a revision: the parts it changed), within the gates' bounds.
+            if (sc4b(run)) {
+              const probe = embeddingProbe(build.glb, partMaterialClasses(build.report, glbMaterialColours(build.glb)));
+              const drift = work.revision ? this.driftOf(work, build.report) : null;
+              const changed = drift ? new Set([...drift.changed, ...drift.added]) : null;
+              const held = probe?.checked ? probe.embedded.filter((found) => !changed || changed.has(found.part)) : [];
+              if (held.length > 0 && refuse('embedding')) lines.push(SC4B_TEXT.embedded(held.map(embeddedLine)));
+            }
             failures.push(...lines);
           }
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
@@ -1483,6 +1499,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // OC-23: each tapered part's top and bottom width, measured through the model, against the table.
             const tapered = gates.table && !work.revision ? taperDeltas(gates.table.parts, view.glb, view.report) : null;
             if (tapered && tapered.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.taper(tapered.lines)}`);
+            // OC-27 `sc-4b`: a rigid part inside a soft one, on every build (a revision: on the parts it changed); refused at finish.
+            if (sc4b(run)) {
+              const probe = embeddingProbe(glb, partMaterialClasses(report, glbMaterialColours(glb)));
+              const held = probe?.checked ? probe.embedded.filter((found) => !changedNow || changedNow.has(found.part)) : [];
+              entry = { ...entry, embedded: { checked: probe?.checked === true, parts: held } };
+              extra.push(!probe?.checked ? SC4B_TEXT.embeddedUnchecked : held.length > 0 ? `Must be fixed before finish:\n- ${SC4B_TEXT.embedded(held.map(embeddedLine))}` : SC4B_TEXT.embeddedNone);
+              if (held.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: ${held.length} rigid part(s) inside soft ones, deepest ${held[0]!.depthMm} mm.`);
+            }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
           }

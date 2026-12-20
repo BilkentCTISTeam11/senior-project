@@ -351,7 +351,7 @@ describe('OC-17 A4: runAgentFinish (the thread)', () => {
     const out = join(__dirname, '..', '..', 'node_modules', '.cache', `oc17-finish-thread-${process.pid}`);
     mkdirSync(out, { recursive: true });
     try {
-      for (const name of ['finish-thread', 'agent-finish', 'swatch-tile', 'swatch-grain']) {
+      for (const name of ['finish-thread', 'agent-finish', 'swatch-tile', 'swatch-grain', 'material-class']) {
         const { code } = transformFileSync(join(__dirname, `${name}.ts`), {
           jsc: { parser: { syntax: 'typescript' }, target: 'es2022' }, module: { type: 'commonjs' }, swcrc: false,
         });
