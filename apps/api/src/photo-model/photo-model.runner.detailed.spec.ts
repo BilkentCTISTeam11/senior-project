@@ -3551,6 +3551,28 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(effectiveTier(t.work(), { oneReview: true })).toMatchObject({ model: 'claude-opus-5-5', budgetMicroUsd: 3_000_000n, callCap: 40 });
     });
 
+    it('D: a revision lowers after its first build result too; a precision revision (Opus high, OC-22) never lowers and its reviewer stays high', async () => {
+      const revision = (): ConverseStep[] => [[BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', { ...FINISH, changed: [] })]];
+      const t = setup([...round(), ...revision(), ...revision()], LEAN);
+      await drive(t);
+      expect(t.store.versions).toHaveLength(1);
+      const sentence = (text: string, base: string) => t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: base, points: [{ text, photo: null, render: null, counts: null }], by: 'author-1' });
+      const atPrecise = t.ai.converseCalls.length;
+      sentence('Etek simetrik olsun.', t.store.versions[0]!.id);
+      await drive(t);
+      expect(t.store.versions).toHaveLength(2);
+      const precise = t.ai.converseCalls.slice(atPrecise);
+      expect(precise.map((call) => `${call.feature}:${call.model}:${call.effort}`).every((entry) => entry.endsWith('claude-opus-5-5:high'))).toBe(true);
+      expect(precise.every((call) => call.messages.every((message) => !('effort' in message)))).toBe(true);
+      const atOrdinary = t.ai.converseCalls.length;
+      sentence('Tabla daha kalın olmalı.', t.store.versions[1]!.id);
+      await drive(t);
+      expect(t.store.versions).toHaveLength(3);
+      const ordinary = t.ai.converseCalls.slice(atOrdinary);
+      expect(ordinary.filter((call) => call.feature === 'capture-build').map((call) => efforts(call).at(-1))).toEqual([null, 'medium', 'low']);
+      expect(ordinary.filter((call) => call.feature === 'capture-review').every((call) => call.effort === 'medium')).toBe(true);
+    });
+
     it('the threshold: one review with three differences does not escalate a lean MODERATE round; four do', async () => {
       const FOUR = JSON.stringify({ ...JSON.parse(THREE), invented: ['drawer'], differences: [...JSON.parse(THREE).differences, { part: 'drawer', photos: '0', evidence: 'photo 0', model: 'a drawer', fix: 'remove it' }] });
       const script = (answer: string): ConverseStep[] => [[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(answer)], [zoomOf(0)], [toolUse('finish', FINISH3)]];

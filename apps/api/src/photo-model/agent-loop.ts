@@ -607,6 +607,8 @@ const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * `PHOTO_MODEL_COST_MODE=lean`). Every lean rule asks this; without it a round is as before, byte for byte.
  */
 const leanRules = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'lean'>): boolean => sc4c(run) && work.lean === true;
+/** OC-29 D: whether the round lowers effort (lean, except a precision revision, which the owner put on Opus high, OC-22). */
+const leanEffort = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'lean' | 'revision'>): boolean => leanRules(run, work) && !isPrecisionRevision(work.revision);
 /** OC-29 E: the tier the agent's calls run at: a COMPLEX round's build phase on Sonnet until an escalation sends it back to Opus. */
 function agentTierOf(run: Pick<ClaimedRun, 'promptVersion'>, work: DetailedWork): AgentTier | null {
   const tier = effectiveTier(work, tierRules(run));
@@ -1563,7 +1565,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const content = [...results, ...extra, ...finishNow];
     // OC-29 D (lean): the level of the agent's next reply, stored on this message when it is lower than the one in effect
     // (`agent-lean.ts`); the conversation's top-level effort never changes, so its cache holds.
-    const lowered = leanRules(run, merged) && merged.effortsOff !== true ? effortChange(effortInEffect(transcript.messages, tier.effort), leanTurnEffort({
+    const lowered = leanEffort(run, merged) && merged.effortsOff !== true ? effortChange(effortInEffect(transcript.messages, tier.effort), leanTurnEffort({
       built: merged.buildLog.length > 0, finishing: content.some((block) => block.type === 'text' && FINISHING_LINES.includes(block.text)), reviewClean: checked?.differences === 0,
     })) : null;
     const next = nextTranscript(transcript, lowered ? withEffort(content, lowered) : { role: 'user', content });
@@ -2064,7 +2066,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`).
     // OC-29 D (lean): the reviewer's conversation runs at one fixed lower effort (`AGENT_LEAN_REVIEWER_EFFORT`).
     const reviewRow = sc3(run) ? reviewerTierOf(tier) : tier;
-    const fittedReview = await this.fitCall(run, 'capture-review', leanRules(run, work) ? { ...reviewRow, effort: AGENT_LEAN_REVIEWER_EFFORT } : reviewRow);
+    const fittedReview = await this.fitCall(run, 'capture-review', leanEffort(run, work) ? { ...reviewRow, effort: AGENT_LEAN_REVIEWER_EFFORT } : reviewRow);
     if ('outcome' in fittedReview) return fittedReview.outcome;
     const reviewTier = fittedReview.tier;
     const ended = await this.host.setStillHolds(run, claim);
