@@ -13,6 +13,9 @@ jest.mock('../config', () => ({ API_URL: 'https://api.test/api/v1' }));
 // The C3 module's own tests cover the shape check; here only "returned by the latest prepare" matters.
 const mockPrepared = new Set<string>();
 jest.mock('../objectCapture/depthCapture', () => ({ isPreparedUploadUri: jest.fn((_captureId: string, uri: string) => mockPrepared.has(uri)), markUploadInFlight: jest.fn() }));
+// OC-28: the library encoder's pins (libraryPhotos tests cover the pinning itself).
+const mockLibrary = new Set<string>();
+jest.mock('../objectCapture/libraryPhotos', () => ({ isLibraryUploadUri: jest.fn((uri: string) => mockLibrary.has(uri)) }));
 
 class FakeFormData {
   parts: Array<[string, unknown]> = [];
@@ -59,6 +62,7 @@ let deps: UploadDeps & { token: jest.Mock; refresh: jest.Mock; active: jest.Mock
 beforeEach(() => {
   mockPrepared.clear();
   for (let n = 0; n < 13; n += 1) mockPrepared.add(photoUri(n));
+  mockLibrary.clear();
   FakeXHR.instances = [];
   FakeXHR.answers = [];
   deps = {
@@ -151,6 +155,19 @@ describe('uploadPhotoSet', () => {
     expect(await upload({ photos: [...photos.slice(0, 2), { uri: `file:///x/${captureId}/007.jpg`, slot: 'SIDE' }] }))
       .toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
     expect(FakeXHR.instances).toHaveLength(0);
+  });
+
+  it('OC-28: sends a library photo the encoder pinned next to prepared copies, in the given order; an unpinned file is refused', async () => {
+    const libraryUri = 'file:///var/mobile/Containers/Data/Library/Caches/ImageManipulator/5B1F0C2E.jpg';
+    const mixed = [...photos.slice(0, 2), { uri: libraryUri, slot: 'SIDE' as const }];
+    expect(await upload({ photos: mixed })).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(FakeXHR.instances).toHaveLength(0);
+    mockLibrary.add(libraryUri);
+    FakeXHR.answers = [{ status: 201, body: setBody }];
+    expect((await upload({ photos: mixed })).kind).toBe('uploaded');
+    const parts = FakeXHR.instances[0]!.body!.parts;
+    expect(parts.find(([key]) => key === 'slots')?.[1]).toBe('FRONT,DIAGONAL_LEFT,SIDE');
+    expect(parts.filter(([key]) => key === 'photos').map(([, value]) => (value as { uri: string }).uri)).toEqual([photoUri(0), photoUri(4), libraryUri]);
   });
 
   it('refuses fewer than 3 or more than 12 photos and unknown slots before sending', async () => {

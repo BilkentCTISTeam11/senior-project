@@ -2995,6 +2995,15 @@
   "objectCapture": {
     "pendingOpen": "Aç",
     "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
+    "library": {
+      "add": "Galeriden ekle",
+      "note": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
+      "tile": "Galeriden",
+      "full": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
+      "failed_one": "{{count}} fotoğraf eklenemedi; başka bir fotoğraf seç.",
+      "failed_other": "{{count}} fotoğraf eklenemedi; başka fotoğraflar seç.",
+      "unavailable": "Galeri açılamadı. Tekrar dene."
+    },
     "review": {
       "prepareFailed": "Fotoğraflar hazırlanamadı ({{code}}); hiçbir şey gönderilmedi.",
       "count": "{{count}} / 12 fotoğraf seçildi",

@@ -16,7 +16,7 @@ import { useVendorMe } from '../vendor/vendor.api';
 import { useObjectCaptureConsent } from './consent';
 import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
-  guidedCaptureBuild, guidedEntryShown, productCaptureFileSource, productCaptureStillSource, type GuidedCaptureBuild,
+  guidedCaptureBuild, guidedEntryShown, productCaptureFileSource, productCaptureStillSource, productDepthCaptureEnabled, type GuidedCaptureBuild,
   PRODUCT_CAPTURE_MAX_FRAMES, readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
   type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureStill, type ProductCaptureTemplateId,
 } from './depthCapture';
@@ -32,10 +32,13 @@ import {
   failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine,
   startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
 } from './photoModel.api';
-import { DETAILED_ENGINE_SENTENCES_RELEASED } from './unreadSentences';
+import { DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED } from './unreadSentences';
+import { LIBRARY_PHOTO_MAX, libraryPhotosAvailable, pickLibraryPhotos } from './libraryPhotos';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
-import { choosePhotoSlot, initialPhotoChoices, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, type PhotoChoice, type PhotoStill } from './photoSlots';
+import {
+  choosePhotoSlot, initialPhotoChoices, isLibraryIndex, LIBRARY_INDEX_BASE, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, type PhotoChoice, type PhotoStill,
+} from './photoSlots';
 import { useScanProducts } from './products.api';
 import { requestGuide, requestRecognise } from './captureAi';
 import {
@@ -458,11 +461,15 @@ function GuidedCaptureFlow() {
   const runProduct = useRef<BoundProduct | null>(null);
   // OC-15 P2 §5, §6: the review grid, the upload and start, the run and its poll; one line for every step and refusal.
   const [photoLine, setPhotoLine] = useState<string | null>(null);
-  const [review, setReview] = useState<{ captureId: string; product: BoundProduct; stills: PhotoStill[]; choices: PhotoChoice[] } | null>(null);
+  /** OC-28: `assetIds` are the library photos' asset ids already shown (a second pick of one adds no tile). */
+  const [review, setReview] = useState<{ captureId: string; product: BoundProduct; stills: PhotoStill[]; choices: PhotoChoice[]; assetIds?: string[] } | null>(null);
   const reviewRef = useRef(review);
   useEffect(() => { reviewRef.current = review; }, [review]);
   const [uploading, setUploading] = useState(false);
   const uploadInFlight = useRef(false);
+  /** OC-28: a library pick and its encoding (one at a time; "Yükle" waits for it). */
+  const [picking, setPicking] = useState(false);
+  const libraryInFlight = useRef(false);
   /** The product whose run the result section reads, and the capture it is for (null when not known: OC-16b §4.4). */
   const [modelFor, setModelFor] = useState<{ productId: string; captureId: string | null; poll: number } | null>(null);
   const [modelRun, setModelRun] = useState<PhotoModelRun | null>(null);
@@ -504,7 +511,8 @@ function GuidedCaptureFlow() {
   /** Bindings this screen already tried to write from a list row or to name: a failed write is not retried in a loop. */
   const bindTried = useRef(new Set<string>());
   /** One photo action at a time: a pending row, "Çekime başla", an upload or a start never overlap. */
-  const photoBusy = () => pendingInFlight.current || startInFlight.current || runInFlight.current || uploadInFlight.current || startModelInFlight.current;
+  const photoBusy = () => pendingInFlight.current || startInFlight.current || runInFlight.current || uploadInFlight.current || startModelInFlight.current
+    || libraryInFlight.current;
   /** OC-16b §4.2: started captures whose run FAILED and is theirs, with the run (for its lines); replaced by each read. */
   const [failed, setFailed] = useState<Record<string, { action: FailedAction; run: PhotoModelRun }>>({});
   /** Bumped when a photo action begins (a retry, a start, an upload, a pending row): reads begun before it are dropped. */
@@ -872,8 +880,13 @@ function GuidedCaptureFlow() {
       const labelled = manifest ? manifestWithLabels(manifest, labelsFor(captureId)) : null;
       const shown = reviewStills(stills, labelled);
       if (!mounted.current) return;
-      const previous = reviewRef.current?.captureId === captureId ? reviewRef.current.choices : null;
-      setReview({ captureId, product: bound, stills: shown, choices: mergedChoices(previous, initialPhotoChoices(shown, MIN_SHARPNESS)) });
+      const same = reviewRef.current?.captureId === captureId ? reviewRef.current : null;
+      const previous = same ? same.choices : null;
+      // OC-28: the library tiles are not in the native list; they stay (with the vendor's views) when the grid is read again.
+      const library = (same?.stills ?? []).filter((still) => isLibraryIndex(still.index));
+      const libraryChoices = library.map((still) => ({ index: still.index, slot: null }));
+      setReview({ captureId, product: bound, stills: [...shown, ...library],
+        choices: mergedChoices(previous, [...initialPhotoChoices(shown, MIN_SHARPNESS), ...libraryChoices]), ...(same?.assetIds ? { assetIds: same.assetIds } : {}) });
     } catch (failure) {
       line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
       if (mounted.current) setPrepareRetry({ kind: 'open', captureId, bound });
@@ -1000,33 +1013,42 @@ function GuidedCaptureFlow() {
 
   /**
    * "Yükle" (§6.1, §14 items 1, 6): the upload copies of the selected stills (one at a time: a second tap does nothing), one
-   * photo-set POST, the copies cleared whatever the answer, the set's mark, then the start.
+   * photo-set POST, the copies cleared whatever the answer, the set's mark, then the start. OC-28: a library photo is sent
+   * as its encoded file (no copy); the stills' copies are prepared only when a still is selected, and the files and the
+   * slots keep the grid's order (stills first, then the library photos).
    */
   const uploadReview = async () => {
     const current = reviewRef.current;
     const source = productCaptureStillSource();
-    if (!ownerKey || !current || !source || photoBusy() || !photoUploadState(current.choices).canUpload) return;
+    if (!ownerKey || !current || photoBusy() || !photoUploadState(current.choices).canUpload) return;
     const { captureId, product: bound } = current;
     const photos = selectedPhotos(current.choices);
+    const stills = photos.filter((photo) => !isLibraryIndex(photo.index));
+    if (stills.length > 0 && !source) return;
     // OC-17 B3: the engine as the chips showed it at the tap (none when they were not shown: the start has no body).
     const engine = engineChipsFor(bound.productId)?.chosen;
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
     failedGen.current += 1;
     try {
       line('objectCapture.photoModel.slots.uploadingUnknown');
-      let prepared;
-      try { prepared = await source.prepare(ownerKey, captureId, photos.map((photo) => photo.index)); }
-      catch (failure) {
-        line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
-        if (mounted.current) setPrepareRetry({ kind: 'upload' });
-        return;
+      let prepared: { uri: string }[] = [];
+      if (stills.length > 0 && source) {
+        try { prepared = await source.prepare(ownerKey, captureId, stills.map((photo) => photo.index)); }
+        catch (failure) {
+          line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
+          if (mounted.current) setPrepareRetry({ kind: 'upload' });
+          return;
+        }
       }
+      const copies = new Map(stills.map((photo, position) => [photo.index, prepared[position]?.uri ?? '']));
+      const library = new Map(current.stills.filter((still) => isLibraryIndex(still.index)).map((still) => [still.index, still.uri]));
+      // A file without a URI is refused by `uploadPhotoSet` (INVALID_PHOTOS): nothing is sent with a slot out of place.
+      const files = photos.map((photo) => ({ uri: (isLibraryIndex(photo.index) ? library.get(photo.index) : copies.get(photo.index)) ?? '', slot: photo.slot }));
       let sent;
       try {
-        sent = await uploadPhotoSet({ productId: bound.productId, captureId, userId: ownerKey,
-          photos: prepared.map((copy, position) => ({ uri: copy.uri, slot: photos[position]!.slot })) });
+        sent = await uploadPhotoSet({ productId: bound.productId, captureId, userId: ownerKey, photos: files });
       } finally {
-        await source.clear(ownerKey, captureId).catch(() => undefined);
+        if (stills.length > 0 && source) await source.clear(ownerKey, captureId).catch(() => undefined);
       }
       // The set's mark is written whatever happens to the screen meanwhile (the pending row reads it).
       if (sent.kind === 'uploaded') {
@@ -1052,6 +1074,37 @@ function GuidedCaptureFlow() {
       uploadInFlight.current = false;
       // OC-16b §4.5: reads dropped by this upload's `failedGen` bump are made again.
       if (mounted.current) { setUploading(false); setFailedReads((n) => n + 1); }
+    }
+  };
+
+  /**
+   * OC-28 (spec §1): "Galeriden ekle", shown while its sentences are released (or in the test build) on a build with the
+   * picker. The picked photos (at most 12 library tiles in all; one already shown is not added again) become tiles after
+   * the stills, without a view; a line says how many could not be added.
+   */
+  const libraryShown = (PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED || productDepthCaptureEnabled()) && libraryPhotosAvailable();
+  const addFromLibrary = async () => {
+    const current = reviewRef.current;
+    if (!current || photoBusy()) return;
+    const held = current.stills.filter((still) => isLibraryIndex(still.index)).length;
+    if (held >= LIBRARY_PHOTO_MAX) { line('objectCapture.library.full'); return; }
+    libraryInFlight.current = true; setPicking(true);
+    try {
+      const picked = await pickLibraryPhotos(LIBRARY_PHOTO_MAX - held, new Set(current.assetIds ?? []));
+      if (!mounted.current || picked.kind === 'cancelled') return;
+      if (picked.kind === 'unavailable') { line('objectCapture.library.unavailable'); return; }
+      setPhotoLine(picked.failed > 0 ? t('objectCapture.library.failed', { count: picked.failed }) : null);
+      if (picked.photos.length === 0) return;
+      setReview((latest) => {
+        if (!latest || latest.captureId !== current.captureId) return latest;
+        let next = Math.max(LIBRARY_INDEX_BASE - 1, ...latest.stills.map((still) => still.index)) + 1;
+        const added: PhotoStill[] = picked.photos.map((photo) => ({ index: next++, uri: photo.uri, target: 'library', sharpness: 0, turns: 0 }));
+        return { ...latest, stills: [...latest.stills, ...added], choices: [...latest.choices, ...added.map((still) => ({ index: still.index, slot: null }))],
+          assetIds: [...(latest.assetIds ?? []), ...picked.photos.flatMap((photo) => (photo.assetId ? [photo.assetId] : []))] };
+      });
+    } finally {
+      libraryInFlight.current = false;
+      if (mounted.current) setPicking(false);
     }
   };
 
@@ -1335,9 +1388,10 @@ function GuidedCaptureFlow() {
       </>}
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
       {/* OC-15 P2: the photo sections only while the photos' consent holds. */}
-      {review && photoConsent && <PhotoReviewSection stills={review.stills} choices={review.choices} busy={uploading || busy || startingModel} onChoose={chooseSlot}
+      {review && photoConsent && <PhotoReviewSection stills={review.stills} choices={review.choices} busy={uploading || busy || startingModel || picking} onChoose={chooseSlot}
         engine={reviewEngine ? { ...reviewEngine, onChoose: (engine) => chooseEngine(review.product.productId, engine) } : undefined}
-        onUpload={() => { void uploadReview(); }} onMore={appendSource ? () => { void moreForReview(); } : undefined} />}
+        onUpload={() => { void uploadReview(); }} onMore={appendSource ? () => { void moreForReview(); } : undefined}
+        onLibrary={libraryShown ? () => { void addFromLibrary(); } : undefined} />}
       {photoLine && <Text testID="photo-line" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{photoLine}</Text>}
       {prepareRetry && photoConsent && <Button testID="photo-prepare-retry" variant="secondary" disabled={uploading || pendingBusy}
         onPress={() => { if (prepareRetry.kind === 'open') { if (!photoBusy()) void openReview(prepareRetry.captureId, prepareRetry.bound); } else void uploadReview(); }}>{t('common.retry')}</Button>}

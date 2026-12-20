@@ -3000,6 +3000,15 @@
   "objectCapture": {
     "pendingOpen": "Open",
     "pendingRowNoName": "Capture finished, photos not uploaded",
+    "library": {
+      "add": "Add from library",
+      "note": "Mark the view of every photo you add from your library.",
+      "tile": "From library",
+      "full": "You can add at most 12 photos from your library.",
+      "failed_one": "{{count}} photo could not be added; choose another one.",
+      "failed_other": "{{count}} photos could not be added; choose other ones.",
+      "unavailable": "The photo library could not be opened. Try again."
+    },
     "review": {
       "prepareFailed": "The photos could not be prepared ({{code}}); nothing was sent.",
       "count": "{{count}} / 12 photos chosen",

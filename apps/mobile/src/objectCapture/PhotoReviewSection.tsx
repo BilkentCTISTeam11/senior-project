@@ -6,7 +6,7 @@ import { colors, spacing, typography } from '../theme';
 import { Button, Card, Chip } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import type { PhotoModelEngine } from './photoModel.api';
-import { PHOTO_UPLOAD_MAX, PHOTO_UPLOAD_MIN, photoUploadState, type PhotoChoice, type PhotoStill, type PhotoUploadState } from './photoSlots';
+import { isLibraryIndex, PHOTO_UPLOAD_MAX, PHOTO_UPLOAD_MIN, photoUploadState, type PhotoChoice, type PhotoStill, type PhotoUploadState } from './photoSlots';
 
 /** The grid's thumbnail side (expo-image at a fixed small size, §14 item 8). */
 export const REVIEW_THUMB_PX = 96;
@@ -43,10 +43,12 @@ export function uploadBlockedReason(choices: readonly PhotoChoice[], state: Phot
  * "Yükle" (3-12 selected, every required group there), what "Yükle" sends (R8) and "Bir fotoğraf daha çek" (the append).
  * Nothing leaves the phone before "Yükle". OC-17 B3 (spec §9): with `engine` (the product offers more than one) the
  * engine chips ("Model türü", each with its hint) stand above "Yükle"; the selected one is what the start asks for.
+ * OC-28: with `onLibrary` "Galeriden ekle" stands under the append with its note; a library photo's tile (index
+ * `LIBRARY_INDEX_BASE` and up) has its caption and starts without a view, like any other tile.
  */
-export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore, engine }: {
+export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, onMore, onLibrary, engine }: {
   stills: readonly PhotoStill[]; choices: readonly PhotoChoice[]; busy: boolean;
-  onChoose: (index: number, slot: CapturePhotoSlot | null) => void; onUpload: () => void; onMore?: () => void;
+  onChoose: (index: number, slot: CapturePhotoSlot | null) => void; onUpload: () => void; onMore?: () => void; onLibrary?: () => void;
   engine?: { engines: readonly PhotoModelEngine[]; chosen: PhotoModelEngine; onChoose: (engine: PhotoModelEngine) => void };
 }) {
   const { t } = useTranslation();
@@ -65,6 +67,8 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
             accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
             style={{ width: REVIEW_THUMB_PX, height: REVIEW_THUMB_PX, transform: [{ rotate: thumbRotation(still.turns) }] }} />
         </View>
+        {isLibraryIndex(still.index) && <Text testID={`photo-library-tile-${still.index}`} maxFontSizeMultiplier={MAX_FONT_SCALE}
+          style={{ color: colors.ink[700] }}>{t('objectCapture.library.tile')}</Text>}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2] }}>
           {CAPTURE_PHOTO_SLOTS.map((option) => <Chip key={option} testID={`photo-slot-${still.index}-${option}`} active={slot === option} disabled={busy}
             onPress={() => onChoose(still.index, option)}>{slotLabel(option)}</Chip>)}
@@ -92,5 +96,10 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
     <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.review.sendNote')}</Text>
     {onMore && <Button testID="photo-review-more" variant="secondary" disabled={busy} accessibilityLabel={t('objectCapture.review.more')}
       onPress={onMore}>{t('objectCapture.review.more')}</Button>}
+    {onLibrary && <>
+      <Button testID="photo-review-library" variant="secondary" disabled={busy} accessibilityLabel={t('objectCapture.library.add')}
+        onPress={onLibrary}>{t('objectCapture.library.add')}</Button>
+      <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.library.note')}</Text>
+    </>}
   </Card>;
 }

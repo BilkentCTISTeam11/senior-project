@@ -33,6 +33,12 @@ export type PhotoChoice = { index: number; slot: CapturePhotoSlot | null };
 
 export const PHOTO_UPLOAD_MIN = 3;
 export const PHOTO_UPLOAD_MAX = 12;
+/**
+ * OC-28: the first index of a photo picked from the library. Native still indices stay below 40
+ * (`PRODUCT_CAPTURE_MAX_FRAMES`), so a library tile never collides with a still and is sent after the stills.
+ */
+export const LIBRARY_INDEX_BASE = 1000;
+export const isLibraryIndex = (index: number): boolean => index >= LIBRARY_INDEX_BASE;
 
 const KNOWN_FACES = ['front', 'left', 'right', 'back', 'top'] as const;
 const CLOSEUP_TARGETS: readonly string[] = ['closeup_joint', 'closeup_foot', 'closeup_detail'];

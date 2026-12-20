@@ -5,6 +5,7 @@ import { useSession } from '../auth/session';
 import { API_URL } from '../config';
 import type { CaptureProductBinding } from './captureProduct';
 import { isPreparedUploadUri, markUploadInFlight } from './depthCapture';
+import { isLibraryUploadUri } from './libraryPhotos';
 import { PHOTO_UPLOAD_MAX, PHOTO_UPLOAD_MIN, photoSlotsField } from './photoSlots';
 import { diagnosticsDetail, xhrPost, XhrPostError, type XhrPart, type XhrReply } from './xhrPost';
 
@@ -209,7 +210,8 @@ function replyFailure(reply: XhrReply): { code: string | null } {
 /**
  * "Yükle": `POST vendor/products/:id/photo-set` with `slots`, `replace=true`, then the photos in the slots' order
  * (xhrPost.ts; React Native `{uri}` parts). §14 item 6: every URI must be one this capture's latest `prepare` returned
- * (`isPreparedUploadUri`); otherwise nothing is sent (INVALID_PHOTOS). 180 s; a 401 refreshes once and sends again (evidenceUpload.ts). No read before
+ * (`isPreparedUploadUri`) or, OC-28, one the library encoder wrote in this session (`isLibraryUploadUri`); otherwise
+ * nothing is sent (INVALID_PHOTOS). 180 s; a 401 refreshes once and sends again (evidenceUpload.ts). No read before
  * a resend (§14 item 1: a resend with replace=true before the start is safe under the product lock). The caller clears
  * the upload copies afterwards, whatever the answer.
  */
@@ -217,7 +219,7 @@ export async function uploadPhotoSet(input: { productId: string; captureId: stri
   deps: UploadDeps = defaultUploadDeps(input.userId)): Promise<UploadResult> {
   const { photos } = input;
   const valid = photos.length >= PHOTO_UPLOAD_MIN && photos.length <= PHOTO_UPLOAD_MAX
-    && photos.every((photo) => isPreparedUploadUri(input.captureId, photo.uri) && (CAPTURE_PHOTO_SLOTS as readonly string[]).includes(photo.slot));
+    && photos.every((photo) => (isPreparedUploadUri(input.captureId, photo.uri) || isLibraryUploadUri(photo.uri)) && (CAPTURE_PHOTO_SLOTS as readonly string[]).includes(photo.slot));
   if (!valid) return { kind: 'failed', status: 0, code: 'INVALID_PHOTOS' };
   // The copies have fixed names (upload/NNN.jpg): prepare/clear refuse BUSY while they are being sent.
   markUploadInFlight(input.captureId, true);

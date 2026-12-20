@@ -1,0 +1,286 @@
+// Types only: the packages themselves are required lazily (see photoModulesPresent in photos.ts).
+import type * as ImageManipulatorModule from 'expo-image-manipulator';
+import type * as ImagePicker from 'expo-image-picker';
+import { useSession } from '../auth/session';
+import { base64Bytes } from './glbMesh';
+import { photoModulesPresent } from './photos';
+import { PHOTO_UPLOAD_MAX } from './photoSlots';
+
+/**
+ * OC-28 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md): product photos the vendor picks from the phone's photo
+ * library for the review grid. Every picked photo is drawn again by `expo-image-manipulator` (orientation baked in by its
+ * fix-orientation step) and saved as a JPEG of at most 2048 px and 2 MiB - 48 KiB, as the native upload copies and the
+ * web (`apps/web/src/vendor/photoEncode.ts`) do; the saved bytes (the manipulator's `base64`) are checked before the
+ * photo is kept: a baseline JPEG without personal metadata. The picker's own copy of the original (HEIC/PNG/JPEG with
+ * its EXIF and GPS) is only the manipulator's input: it is never shown or uploaded.
+ *
+ * Permissions: `allowsEditing: false` opens PHPickerViewController, which needs no photo-library permission; the
+ * permission API is never called (the app has no NSPhotoLibraryUsageDescription).
+ */
+
+/** The long side the server keeps (`PRODUCT_PHOTO_MAX_EDGE`); a photo is never enlarged to it. */
+export const LIBRARY_PHOTO_EDGE = 2048;
+/** The route's limit per photo is 2 MiB; the target stays a little under it, as the native copies and the web. */
+export const LIBRARY_PHOTO_MAX_BYTES = 2 * 1024 * 1024 - 48 * 1024;
+/** JPEG qualities tried in this order at one size (the web's ladder). */
+export const LIBRARY_PHOTO_QUALITIES = [0.9, 0.84, 0.78, 0.72, 0.64, 0.56, 0.48, 0.4] as const;
+/** When no quality fits at a size, the long side shrinks by this factor and the qualities are tried again. */
+export const LIBRARY_PHOTO_SHRINK = 0.85;
+/** Below this long side the photo is given up. */
+export const LIBRARY_PHOTO_MIN_EDGE = 1024;
+/** At most this many library photos per grid (the set holds at most 12 photos in all). */
+export const LIBRARY_PHOTO_MAX = PHOTO_UPLOAD_MAX;
+/** The bytes of the saved JPEG that are checked (the web reads the same head). */
+const HEAD_BYTES = 64 * 1024;
+
+export type LibraryPhoto = { uri: string; width: number; height: number; bytes: number; assetId: string | null };
+export type LibraryEncodeFailure = 'UNREADABLE' | 'NOT_JPEG' | 'NOT_BASELINE' | 'METADATA' | 'TOO_LARGE';
+export class LibraryEncodeError extends Error {
+  readonly reason: LibraryEncodeFailure;
+  constructor(reason: LibraryEncodeFailure) {
+    super(`library photo: ${reason}`);
+    this.name = 'LibraryEncodeError';
+    this.reason = reason;
+  }
+}
+
+/** The picker is there to open: an iOS build holding the picker and manipulator modules. */
+export function libraryPhotosAvailable(): boolean {
+  return photoModulesPresent();
+}
+
+// ── Upload pins ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The URIs this session's library encoder wrote: the only library files `uploadPhotoSet` may send. */
+const libraryUris = new Set<string>();
+
+/** True for a URI the library encoder returned in this session (a plain `file://` path, no query or fragment). */
+export function isLibraryUploadUri(uri: string): boolean {
+  return typeof uri === 'string' && uri.startsWith('file:///') && !uri.includes('?') && !uri.includes('#') && libraryUris.has(uri);
+}
+
+/** Forgets every library pin (sign-out, account switch). */
+export function resetLibraryPhotos(): void {
+  libraryUris.clear();
+}
+
+// As depthCapture.ts's prepared uploads: a session change drops the previous owner's pins. Guarded for tests that mock
+// the session without `subscribe`.
+if (typeof useSession.subscribe === 'function') {
+  useSession.subscribe((state, previous) => {
+    if (state.principal?.id !== previous.principal?.id) resetLibraryPhotos();
+  });
+}
+
+// ── Sizes ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type PhotoSize = { width: number; height: number };
+
+/** The size a photo is drawn at: its long side at most `edge`, the proportions kept, never larger than the source. */
+export function planLibrarySize(source: PhotoSize, edge: number = LIBRARY_PHOTO_EDGE): PhotoSize {
+  const long = Math.max(source.width, source.height);
+  if (!(source.width >= 1) || !(source.height >= 1) || !Number.isFinite(long)) throw new LibraryEncodeError('UNREADABLE');
+  const scale = Math.min(1, edge / long);
+  return { width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)) };
+}
+
+// ── Byte checks ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The byte count of a base64 string (no decoding). */
+export function base64ByteLength(text: string): number {
+  const clean = text.replace(/\s+/g, '');
+  const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  return Math.floor(clean.length / 4) * 3 - pad;
+}
+
+/** The first `max` bytes of a base64 string (decodes only that much). */
+export function base64Head(text: string, max: number = HEAD_BYTES): Uint8Array {
+  const clean = text.replace(/\s+/g, '');
+  return base64Bytes(clean.slice(0, Math.ceil(max / 3) * 4));
+}
+
+/**
+ * What kind of JPEG these bytes are, from the first start-of-frame marker: `baseline` (SOF0), `other` (progressive and
+ * every other frame the server refuses), or null when they are not a JPEG (the web's `jpegKind`).
+ */
+export function jpegKind(bytes: Uint8Array): 'baseline' | 'other' | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let at = 2;
+  while (at + 3 < bytes.length) {
+    if (bytes[at] !== 0xff) return null;
+    const marker = bytes[at + 1]!;
+    if (marker === 0xff) { at += 1; continue; }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) { at += 2; continue; }
+    if (marker === 0xc0) return 'baseline';
+    if (marker >= 0xc1 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return 'other';
+    if (marker === 0xda || marker === 0xd9) return null;
+    at += 2 + ((bytes[at + 2]! << 8) | bytes[at + 3]!);
+  }
+  return null;
+}
+
+/**
+ * The EXIF tags an iOS ImageIO encode may write on its own, none of them personal: IFD0 orientation (must be 1: the
+ * pixels are upright), resolution, YCbCr positioning and the EXIF pointer; in the EXIF IFD the version fields, the
+ * colour space and the pixel dimensions. Any other tag (GPS pointer, make, model, dates, software, maker note, ...) is
+ * personal metadata.
+ */
+const IFD0_TAGS: readonly number[] = [0x0112, 0x011a, 0x011b, 0x0128, 0x0213, 0x8769];
+const EXIF_TAGS: readonly number[] = [0x9000, 0x9101, 0xa000, 0xa001, 0xa002, 0xa003];
+const ORIENTATION = 0x0112;
+const EXIF_POINTER = 0x8769;
+
+/** True when the TIFF block of an EXIF segment holds only the allowed tags (and no second IFD, e.g. a thumbnail). */
+function exifIsMinimal(tiff: Uint8Array): boolean {
+  if (tiff.length < 8) return false;
+  const little = tiff[0] === 0x49 && tiff[1] === 0x49;
+  if (!little && !(tiff[0] === 0x4d && tiff[1] === 0x4d)) return false;
+  const u16 = (at: number) => (little ? tiff[at]! | (tiff[at + 1]! << 8) : (tiff[at]! << 8) | tiff[at + 1]!);
+  const u32 = (at: number) => (little
+    ? (tiff[at]! | (tiff[at + 1]! << 8) | (tiff[at + 2]! << 16) | (tiff[at + 3]! << 24)) >>> 0
+    : ((tiff[at]! << 24) | (tiff[at + 1]! << 16) | (tiff[at + 2]! << 8) | tiff[at + 3]!) >>> 0);
+  if (u16(2) !== 42) return false;
+  /** The IFD's tags, or null when it does not fit or links to another IFD. */
+  const ifd = (offset: number): { tag: number; at: number }[] | null => {
+    if (offset < 8 || offset + 2 > tiff.length) return null;
+    const count = u16(offset);
+    const end = offset + 2 + count * 12;
+    if (end + 4 > tiff.length || u32(end) !== 0) return null;
+    return Array.from({ length: count }, (_, i) => ({ tag: u16(offset + 2 + i * 12), at: offset + 2 + i * 12 }));
+  };
+  const zero = ifd(u32(4));
+  if (!zero || !zero.every((entry) => IFD0_TAGS.includes(entry.tag))) return false;
+  const orientation = zero.find((entry) => entry.tag === ORIENTATION);
+  if (orientation && u16(orientation.at + 8) !== 1) return false;
+  const pointer = zero.find((entry) => entry.tag === EXIF_POINTER);
+  if (!pointer) return true;
+  const exif = ifd(u32(pointer.at + 8));
+  return !!exif && exif.every((entry) => EXIF_TAGS.includes(entry.tag));
+}
+
+/**
+ * True when the JPEG's head carries personal metadata: an EXIF block with any tag outside the minimal list, XMP or any
+ * other APP1, IPTC/Photoshop (APP13), any other APPn but JFIF (APP0), ICC (APP2) and Adobe (APP14), or a comment. A
+ * segment that runs past the head cannot be checked and counts as metadata.
+ */
+export function jpegHasPersonalMetadata(bytes: Uint8Array): boolean {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return true;
+  let at = 2;
+  while (at + 3 < bytes.length) {
+    if (bytes[at] !== 0xff) return true;
+    const marker = bytes[at + 1]!;
+    if (marker === 0xff) { at += 1; continue; }
+    if (marker === 0xda || marker === 0xd9) return false;
+    const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    const end = at + 2 + length;
+    if (length < 2 || end > bytes.length) return true;
+    if (marker === 0xfe) return true;
+    if (marker === 0xe1) {
+      const isExif = length >= 8 && bytes[at + 4] === 0x45 && bytes[at + 5] === 0x78 && bytes[at + 6] === 0x69 && bytes[at + 7] === 0x66
+        && bytes[at + 8] === 0 && bytes[at + 9] === 0;
+      if (!isExif || !exifIsMinimal(bytes.subarray(at + 10, end))) return true;
+    } else if (marker >= 0xe0 && marker <= 0xef && marker !== 0xe0 && marker !== 0xe2 && marker !== 0xee) {
+      return true;
+    }
+    at = end;
+  }
+  return true;
+}
+
+// ── Encoding ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** One manipulator save (the deprecated `manipulateAsync` shape), with the saved bytes as base64. */
+export type Manipulate = (uri: string, actions: { resize: { width?: number; height?: number } }[],
+  options: { compress: number; format: 'jpeg'; base64: true }) => Promise<{ uri: string; width: number; height: number; base64?: string }>;
+
+/**
+ * One picked image as an upright baseline JPEG of at most 2048 px and 2 MiB - 48 KiB without personal metadata: at the
+ * planned size from the best quality down, then smaller (by 0.85) down to 1024 px. The resize names the long side only
+ * (the proportions are kept); when the output is still longer than 2048 px (a size reported before the orientation),
+ * the other side is named. Throws `LibraryEncodeError`. The URI is pinned for `uploadPhotoSet`.
+ */
+export async function encodeLibraryPhoto(asset: { uri: string; width: number; height: number; assetId?: string | null }, manipulate: Manipulate): Promise<LibraryPhoto> {
+  let size = planLibrarySize(asset);
+  let byWidth = asset.width >= asset.height;
+  let swapped = false;
+  for (;;) {
+    let retry = false;
+    for (const quality of LIBRARY_PHOTO_QUALITIES) {
+      const long = Math.max(size.width, size.height);
+      const resize = Math.max(asset.width, asset.height) > long ? [{ resize: byWidth ? { width: long } : { height: long } }] : [];
+      let out: Awaited<ReturnType<Manipulate>>;
+      try { out = await manipulate(asset.uri, resize, { compress: quality, format: 'jpeg', base64: true }); }
+      catch { throw new LibraryEncodeError('UNREADABLE'); }
+      if (typeof out.base64 !== 'string' || out.base64.length === 0 || typeof out.uri !== 'string') throw new LibraryEncodeError('UNREADABLE');
+      if (Math.max(out.width, out.height) > LIBRARY_PHOTO_EDGE) {
+        if (swapped) throw new LibraryEncodeError('UNREADABLE');
+        swapped = true; byWidth = !byWidth; retry = true;
+        break;
+      }
+      let head: Uint8Array;
+      try { head = base64Head(out.base64); } catch { throw new LibraryEncodeError('NOT_JPEG'); }
+      const kind = jpegKind(head);
+      if (kind === null) throw new LibraryEncodeError('NOT_JPEG');
+      if (kind !== 'baseline') throw new LibraryEncodeError('NOT_BASELINE');
+      if (jpegHasPersonalMetadata(head)) throw new LibraryEncodeError('METADATA');
+      const bytes = base64ByteLength(out.base64);
+      if (bytes <= LIBRARY_PHOTO_MAX_BYTES) {
+        libraryUris.add(out.uri);
+        return { uri: out.uri, width: out.width, height: out.height, bytes, assetId: asset.assetId ?? null };
+      }
+    }
+    if (retry) continue;
+    const next = Math.floor(Math.max(size.width, size.height) * LIBRARY_PHOTO_SHRINK);
+    if (next < LIBRARY_PHOTO_MIN_EDGE) throw new LibraryEncodeError('TOO_LARGE');
+    size = planLibrarySize(asset, next);
+  }
+}
+
+// ── Picking ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type LibraryPickResult =
+  | { kind: 'picked'; photos: LibraryPhoto[]; failed: number }
+  | { kind: 'cancelled' }
+  /** No picker in this build, or the picker could not be opened (nothing added). */
+  | { kind: 'unavailable' };
+
+/**
+ * Opens the photo picker for up to `limit` images (ordered multiple selection) and encodes them one at a time (a 48 MP
+ * decode is large). An image whose `assetId` is in `known` (already a tile) or picked twice is skipped. `failed` counts
+ * the images that could not be encoded; the others are returned in the order picked.
+ */
+export async function pickLibraryPhotos(limit: number, known: ReadonlySet<string> = new Set()): Promise<LibraryPickResult> {
+  if (!libraryPhotosAvailable() || !(limit >= 1)) return { kind: 'unavailable' };
+  let picker: typeof ImagePicker;
+  let manipulator: typeof ImageManipulatorModule;
+  try {
+    // Required here, not imported: see photoModulesPresent.
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    picker = require('expo-image-picker') as typeof ImagePicker;
+    manipulator = require('expo-image-manipulator') as typeof ImageManipulatorModule;
+    /* eslint-enable @typescript-eslint/no-require-imports */
+  } catch { return { kind: 'unavailable' }; }
+  let result: ImagePicker.ImagePickerResult;
+  try {
+    result = await picker.launchImageLibraryAsync({
+      mediaTypes: ['images'], allowsMultipleSelection: true, orderedSelection: true, selectionLimit: Math.min(limit, LIBRARY_PHOTO_MAX),
+      allowsEditing: false, exif: false, quality: 1,
+    });
+  } catch { return { kind: 'unavailable' }; }
+  if (result.canceled || !result.assets || result.assets.length === 0) return { kind: 'cancelled' };
+  const seen = new Set(known);
+  const manipulate: Manipulate = (uri, actions, options) =>
+    manipulator.manipulateAsync(uri, actions, { ...options, format: manipulator.SaveFormat.JPEG });
+  const photos: LibraryPhoto[] = [];
+  let failed = 0;
+  for (const asset of result.assets.slice(0, limit)) {
+    if (asset.type && asset.type !== 'image') { failed += 1; continue; }
+    const assetId = asset.assetId ?? null;
+    if (assetId && seen.has(assetId)) continue;
+    try {
+      photos.push(await encodeLibraryPhoto({ uri: asset.uri, width: asset.width, height: asset.height, assetId }, manipulate));
+      if (assetId) seen.add(assetId);
+    } catch { failed += 1; }
+  }
+  return { kind: 'picked', photos, failed };
+}
