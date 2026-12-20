@@ -818,6 +818,7 @@ describe('the fields added after part 10', () => {
     expect(q('[data-testid="photo-model-in-review"]')).not.toBeNull();
     const html = host.innerHTML.toLowerCase();
     for (const leak of ['87.5', '1.42', 'claude', 'fable', 'pm-3', 'secret', 'tier3', 'score', 'cost', '14.9', 'calibrated', 'partly']) expect(html, leak).not.toContain(leak);
-    expect(body()).toContain(EN.run.reason.COULD_NOT_BUILD);
+    // OC-27 (owner-approved 2026-12-20): the round's COULD_NOT_BUILD reads with the sentence that does not blame the photos.
+    expect(body()).toContain(EN.run.buildFailure.couldNotBuild);
   });
 });

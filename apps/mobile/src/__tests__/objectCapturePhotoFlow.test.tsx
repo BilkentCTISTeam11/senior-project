@@ -512,19 +512,19 @@ describe('C7 §6 upload, start, poll, result', () => {
     expect(photoModelRunLines(null, t)).toEqual([]);
   });
 
-  it('OC-27: the proposed sentences stay held (flags false); released, COULD_NOT_BUILD no longer names the photos and CONFIGURATION shows only when the API marks it', () => {
+  it('OC-27: the sentences are released (owner, 2026-12-20); COULD_NOT_BUILD no longer names the photos and CONFIGURATION shows only when the API marks it', () => {
     const t = i18n.t.bind(i18n) as never;
-    // The real flags (this file mocks the module): both held until the owner reads the sentences.
+    // The real flags (this file mocks the module): both released by the owner on 2026-12-20.
     const actual = jest.requireActual<typeof UnreadSentences>('../objectCapture/unreadSentences');
-    expect(actual.BUILD_FAILURE_SENTENCE_RELEASED).toBe(false);
-    expect(actual.CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(false);
+    expect(actual.BUILD_FAILURE_SENTENCE_RELEASED).toBe(true);
+    expect(actual.CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(true);
     const failed = run({ status: 'FAILED', reason: 'COULD_NOT_BUILD' });
     const config = run({ status: 'FAILED', reason: 'SERVICE_UNAVAILABLE', failureClass: 'CONFIGURATION' });
-    // Held: exactly the old lines.
+    // Held (this file's mocked flags are false): exactly the old lines.
     expect(photoModelReasonLine(failed, t)).toBe('Bu fotoğraflardan model kurulamadı. Daha net fotoğraflarla yeniden dene.');
     expect(photoModelReasonLine(config, t)).toBe('Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden dene.');
-    // Released.
-    const both = { buildFailure: true, configuration: true };
+    // Released (the real flags' values).
+    const both = { buildFailure: actual.BUILD_FAILURE_SENTENCE_RELEASED, configuration: actual.CONFIGURATION_REASON_SENTENCE_RELEASED };
     expect(photoModelReasonLine(failed, t, both)).toBe('Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.');
     expect(photoModelReasonLine(config, t, both)).toBe('Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir.');
     // Never inferred from the reason alone.
