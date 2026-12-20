@@ -390,6 +390,17 @@ describe('OC-27 PHOTO_MODEL_TEST_STACK_REASONS (owner 2026-12-20: test stacks on
   });
 });
 
+describe('OC-27 PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4a needs the f2 finish in production (review of step 1)', () => {
+  const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+  it('production refuses sc-4a on f1 (set or by default) with a clear message; sc-4a on f2, sc-3 on f1 and sc-4a on f1 outside production start', () => {
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toThrow(/PHOTO_MODEL_DETAILED_PROMPT_VERSION: sc-4a needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a' })).toThrow(/sc-4a needs PHOTO_MODEL_FINISH_VERSION=f2/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f2' });
+    expect(validateEnv({ ...prod, PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-3', PHOTO_MODEL_FINISH_VERSION: 'f1' });
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f1' })).toMatchObject({ PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4a', PHOTO_MODEL_FINISH_VERSION: 'f1' });
+  });
+});
+
 describe('OC-12 "Onaya gönder" test switch (owner 2026-11-26: test stack only; CLO NO-GO for real vendors)', () => {
   const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
   it('is off by default with an empty allow-list', () => {

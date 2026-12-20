@@ -517,7 +517,7 @@ export const envSchema = z.object({
    * OC-27 §4.2a correction 5: the prompt version a new DETAILED run is enrolled with. `sc-3` (the default) is today's;
    * `sc-4a` is `sc-3` with `finish`'s colour regions (the overview patches whose measured colour B1 normalises a swatch to
    * under `f2`). A run keeps the version it was enrolled with. Paid runs on `sc-4a` only after the owner signs off the
-   * harness renders (spec §4.2a item 7).
+   * harness renders (spec §4.2a item 7). In production `sc-4a` refuses the start unless PHOTO_MODEL_FINISH_VERSION=f2.
    */
   PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a']).default('sc-3'),
   /**
@@ -628,6 +628,11 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_TEST_STACK_REASONS) {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_TEST_STACK_REASONS'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (the live vendor view must stay unchanged)' });
+  }
+  // OC-27 (review of step 1): sc-4a's colour regions only do anything under f2 (B1 measures them); on f1 the agent would be
+  // asked for regions that are never used, so production refuses the pair.
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4a' && env.PHOTO_MODEL_FINISH_VERSION !== 'f2') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4a needs PHOTO_MODEL_FINISH_VERSION=f2 when NODE_ENV=production (its colour regions are used only by the f2 finish)' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });
