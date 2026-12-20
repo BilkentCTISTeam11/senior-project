@@ -1,6 +1,6 @@
 # Opens the M0-05 spike design in the WebView editor (dev build only: the dev design list is __DEV__-only).
 # Needs `apps/api/prisma/dev/spike-scenes.ts` to have run. SPIKE_DESIGN picks "Spike — typical" or "Spike — budget".
-appId: com.keyif.app
+appId: com.renoda.app
 env:
   EMAIL: spike@keyif.local
   PASSWORD: spike12345

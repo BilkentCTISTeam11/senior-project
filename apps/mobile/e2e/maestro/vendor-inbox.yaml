@@ -1,5 +1,5 @@
 # Seeded approved store. Run with -e REPLY_BODY="Unique vendor reply" -e VENDOR_PASSWORD="$SEED_VENDOR_PASSWORD".
-appId: com.keyif.app
+appId: com.renoda.app
 ---
 - launchApp:
     stopApp: true
