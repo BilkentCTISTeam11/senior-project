@@ -185,7 +185,7 @@ describe('the vendor projection of a run (D10, plan rules 12, 19, 21)', () => {
       expect(vendorRunOf(PRODUCT, run({ status: 'FAILED', failureCode: code }), [], [], { corrections: [], answered: [], testStackReasons: true }).failureClass).toBe('CONFIGURATION');
     }
     // Not for any other code, nor for a working run whose code is the reason of its last wait.
-    for (const code of ['DRAFT_UNUSABLE', 'AI_UNAVAILABLE', 'BLENDER_UNAVAILABLE', 'SCULPT_UNAVAILABLE']) {
+    for (const code of ['DRAFT_UNUSABLE', 'AI_UNAVAILABLE', 'BLENDER_UNAVAILABLE', 'SCULPT_UNAVAILABLE', 'AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST']) {
       expect(vendorRunOf(PRODUCT, run({ status: 'FAILED', failureCode: code }), [], [], { corrections: [], answered: [], testStackReasons: true })).not.toHaveProperty('failureClass');
     }
     expect(vendorRunOf(PRODUCT, run({ status: 'RUNNING', failureCode: 'AI_PROVIDER_AUTH' }), [], [], { corrections: [], answered: [], testStackReasons: true })).not.toHaveProperty('failureClass');

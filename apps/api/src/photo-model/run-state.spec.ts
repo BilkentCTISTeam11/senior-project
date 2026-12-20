@@ -398,15 +398,14 @@ describe('what a failure does', () => {
     });
   });
 
-  it('OC-27 0.5: every CONFIGURATION code names the setting an operator checks; no other code does; the vendor still reads SERVICE_UNAVAILABLE', () => {
+  it('OC-27 0.5: the deployment\'s configuration faults name the setting an operator checks; no other code does (a refused request is the round\'s); the vendor still reads SERVICE_UNAVAILABLE', () => {
     const codes = Object.keys(PHOTO_MODEL_AI_FAILURES) as AiErrorCode[];
+    expect(codes.filter((code) => configurationSettingOf(code) !== null).sort()).toEqual(['AI_MODEL_UNPRICED', 'AI_NOT_CONFIGURED', 'AI_PROVIDER_AUTH', 'AI_SLOT_INVALID']);
+    expect(configurationSettingOf('AI_REQUEST_INVALID')).toBeNull();
+    expect(configurationSettingOf('AI_PROVIDER_REQUEST')).toBeNull();
     for (const code of codes) {
-      const setting = configurationSettingOf(code);
-      expect([code, setting !== null]).toEqual([code, PHOTO_MODEL_AI_FAILURES[code] === 'CONFIGURATION']);
-      if (!setting) continue;
-      expect(setting).not.toBe('the AI configuration');
-      // The vendor's text is unchanged (owner decision 5).
-      expect([code, vendorReasonOf(code)]).toEqual([code, 'SERVICE_UNAVAILABLE']);
+      // The vendor's text is unchanged for every AI code (owner decision 5).
+      if (PHOTO_MODEL_AI_FAILURES[code] === 'CONFIGURATION') expect([code, vendorReasonOf(code)]).toEqual([code, 'SERVICE_UNAVAILABLE']);
     }
     expect(configurationSettingOf('AI_PROVIDER_AUTH')).toContain('ANTHROPIC_API_KEY');
     expect(configurationSettingOf('AI_NOT_CONFIGURED')).toContain('ANTHROPIC_API_KEY');

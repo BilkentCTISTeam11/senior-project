@@ -668,10 +668,13 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
       expect(lines[0]![1]).toBe(`Photo model: run ${t.store.id} failed with AI_PROVIDER_AUTH (configuration); check ${(lines[0]![0] as { check: string }).check}.`);
       expect(JSON.stringify(errors.mock.calls)).not.toContain('sk-ant-secret');
 
-      errors.mockClear();
-      const refused = setup([new AiError('AI_REFUSAL')]);
-      expect(await refused.tick()).toEqual(['failed']);
-      expect(errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION')).toEqual([]);
+      // Not for a refusal, nor for a refused request (the round's own fault, not the deployment's).
+      for (const code of ['AI_REFUSAL', 'AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST'] as const) {
+        errors.mockClear();
+        const refused = setup([new AiError(code)]);
+        expect(await refused.tick()).toEqual(['failed']);
+        expect([code, errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION')]).toEqual([code, []]);
+      }
     } finally {
       errors.mockRestore();
     }
