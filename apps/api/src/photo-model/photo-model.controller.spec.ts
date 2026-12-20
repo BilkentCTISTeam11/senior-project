@@ -59,7 +59,7 @@ describe('OC-10a photo-model routes', () => {
   const at = new Date('2026-11-15T10:00:00Z');
 
   const initial = () => ({
-    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
+    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, detailedPromptVersion: undefined as 'sc-3' | 'sc-4a' | undefined, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
     review: true, evidence: true, capture: 200_000_000n, vendorBudget: 20_000_000n, build: 160_000_000n, v2: true,
     set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false, frameCount: 4 } as Record<string, unknown> | null,
     callerConsent: true, uploaderConsent: true, realRows: null as Record<string, FixtureConsentRow[]> | null, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
@@ -190,7 +190,7 @@ describe('OC-10a photo-model routes', () => {
         {
           provide: AppConfigService,
           useValue: {
-            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed, detailedEnabled: state.detailed, detailedVendorIds: state.detailedAllowed, formaSpecPath: state.formaSpecPath }; },
+            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed, detailedEnabled: state.detailed, detailedVendorIds: state.detailedAllowed, formaSpecPath: state.formaSpecPath, detailedPromptVersion: state.detailedPromptVersion }; },
             get aiCapture() { return { monthlyBudgetMicroUsd: state.capture, vendorMonthlyBudgetMicroUsd: state.vendorBudget, buildMonthlyBudgetMicroUsd: state.build }; },
             get ai() { return { key: state.aiKey }; },
             isProduction: true,
@@ -402,6 +402,18 @@ describe('OC-10a photo-model routes', () => {
           expect(res.body.engines).toEqual(['DETAILED', 'FAST']);
           expect(res.body.run).toMatchObject({ engine: 'DETAILED', status: 'WORKING', step: 'PREPARING' });
         }
+      });
+
+      it('OC-27 §4.2a: with PHOTO_MODEL_DETAILED_PROMPT_VERSION at sc-4a a DETAILED run enrols with sc-4a; FAST keeps pm-4', async () => {
+        open();
+        Object.assign(state, { detailedPromptVersion: 'sc-4a' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-4a' });
+        expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
+        Object.assign(state, { detailedPromptVersion: 'sc-3' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
       });
 
       it('a named engine is taken: FAST always, DETAILED when it is open', async () => {

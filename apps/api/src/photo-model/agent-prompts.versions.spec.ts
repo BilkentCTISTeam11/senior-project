@@ -140,3 +140,43 @@ describe('OC-27 0.1: the sc-3 texts are unchanged', () => {
       'swatchCoarse', 'swatchSmall', 'symmetry', 'taper', 'thicknessRows', 'unitsMm', 'verifyFirst']);
   });
 });
+
+/**
+ * OC-27 §4.2a correction 5: `sc-4a` is `sc-3` with `finish`'s colour regions. Its own texts are pinned here (hashes taken when
+ * it was introduced, at the commit that adds this block); a later change to them is a new prompt version. `sc-3`'s pins above
+ * hold with the new trailing argument at its default (false) and named false.
+ */
+const AT_SC4A: Record<string, string> = {
+  tools: 'fc6c421fe32392f69d05780eb35d17627dec4ffb8f0acdebf89554fc0d56548d',
+  revision: '2452ca864e33362137f254c1b993d70e411ff72121b08620d29e535c12a294fe',
+};
+
+describe('OC-27 §4.2a: the sc-4a texts', () => {
+  it('sc-3 is unchanged with sc4a false; sc-4a\'s tools and revision opening are pinned; its system prompt and every other text is sc-3\'s', () => {
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, false))))).toBe(AT_98AD9878F_SC3.tools);
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true))))).toBe(AT_SC4A.tools);
+    const base = { product, baseN: 1, previousSize: null, previews: true, language: 'python' as const, source: 'print(1)', parts: null, summary: 's', swatches: [], evidence: [], request: 'r', sc2: true };
+    expect(sha([
+      revisionOpeningTexts({ ...base, colourRegions: [] }),
+      revisionOpeningTexts({ ...base, colourRegions: [{ material: 'walnut', photo: 2, x0: 400, y0: 1045, x1: 1120, y1: 1085 }] }),
+    ])).toBe(AT_SC4A.revision);
+    // Without colour regions (sc-3) the revision opening is sc-3's.
+    expect(revisionOpeningTexts({ ...base, colourRegions: undefined })).toEqual(revisionOpeningTexts(base));
+  });
+
+  it('the finish tool states the colour regions and takes them, in first rounds and revisions; sc-3\'s does not', () => {
+    for (const revision of [false, true]) {
+      const finish = agentTools(3, revision, true, true, true).find((tool) => tool.name === 'finish')!;
+      expect(finish.description).toContain('In colour_regions, for each material you give a swatch, give 1 to 3 patches of that material on overview photos (never a close-up photo)');
+      expect(finish.description).toContain('Their colour is measured in code and becomes the swatch\'s colour on the model.');
+      const properties = finish.input_schema.properties as Record<string, { items: { required: string[] } }>;
+      expect(properties.colour_regions!.items.required).toEqual(['material', 'photo', 'x0', 'y0', 'x1', 'y1']);
+      expect(finish.input_schema.required).not.toContain('colour_regions');
+      const sc3 = agentTools(3, revision, true, true).find((tool) => tool.name === 'finish')!;
+      expect(sc3.description).not.toContain('colour_regions');
+      expect(sc3.input_schema.properties).not.toHaveProperty('colour_regions');
+    }
+    expect(revisionOpeningTexts({ product, baseN: 1, previousSize: null, previews: true, language: 'python', source: 'x', parts: null, summary: '', swatches: [], evidence: [], request: 'r', colourRegions: [{ material: 'walnut', photo: 2, x0: 1, y0: 2, x1: 3, y1: 4 }] })[2])
+      .toContain('swatches []; evidence []; colour_regions [{"material":"walnut","photo":2,"x0":1,"y0":2,"x1":3,"y1":4}].');
+  });
+});

@@ -340,6 +340,32 @@ describe('OC-17 part A2: the loop\'s checks (agent-checks)', () => {
     expect(of('a', 'b', 'c', 'd', 'e')).toEqual({ error: 'Swatches for at most 4 materials.' });
   });
 
+  it('OC-27 sc-4a: colour_regions is read only when asked (closed shapes, at most 3 per material and 4 materials); each names a material of the build inside its photo', () => {
+    const region = (material: string, extra: Record<string, unknown> = {}) => ({ material, photo: 1, x0: 400.9, y0: 1045, x1: 1120, y1: 1085, score: 3, ...extra });
+    const input = { swatches: [], evidence: [], summary: '', colour_regions: [region('walnut')] };
+    // Before sc-4a the key is ignored, as any key the tool does not have.
+    expect(parseFinishInput(input)).toEqual({ finish: { swatches: [], evidence: [], summary: '' } });
+    expect(parseFinishInput(input, { colourRegions: true })).toEqual({ finish: { swatches: [], evidence: [], summary: '', colourRegions: [{ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 }] } });
+    expect(parseFinishInput({ ...input, colour_regions: [] }, { colourRegions: true })).toEqual({ finish: { swatches: [], evidence: [], summary: '' } });
+    expect(parseFinishInput({ ...input, changed: ['top'] }, { colourRegions: true })).toMatchObject({ finish: { changed: ['top'], colourRegions: [{ material: 'walnut' }] } });
+    const of = (...materials: string[]) => parseFinishInput({ ...input, colour_regions: materials.map((material) => region(material)) }, { colourRegions: true });
+    expect(of('a', 'a', 'a', 'b', 'b', 'b', 'c', 'd')).toHaveProperty('finish');
+    expect(of('a', 'a', 'a', 'a')).toEqual({ error: 'At most 3 colour regions of one material.' });
+    expect(of('a', 'b', 'c', 'd', 'e')).toEqual({ error: 'Colour regions for at most 4 materials.' });
+    for (const bad of ['x', [region('walnut', { photo: 1.5 })], [region('walnut', { x0: 'a' })], [{ photo: 1, x0: 0, y0: 0, x1: 1, y1: 1 }], [null]]) {
+      expect(parseFinishInput({ ...input, colour_regions: bad }, { colourRegions: true })).toHaveProperty('error');
+    }
+    const ok = { swatches: [], evidence: [{ part: 'top', photos: [0, 1] }, { part: 'legs', photos: [1, 2] }], summary: '' };
+    const with_ = (region: { material: string; photo: number; x0: number; y0: number; x1: number; y1: number }) => finishInputFailures({ ...ok, colourRegions: [region] }, report, photos);
+    expect(with_({ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 })).toEqual([]);
+    // No minimum size here: a thin box on a leg is measured (and refused there when too small).
+    expect(with_({ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 410, y1: 1060 })).toEqual([]);
+    expect(with_({ material: 'oak', photo: 1, x0: 0, y0: 0, x1: 10, y1: 10 })).toEqual(['colour region: the build has no material "oak"']);
+    expect(with_({ material: 'walnut', photo: 3, x0: 0, y0: 0, x1: 10, y1: 10 })).toEqual(['colour region of walnut: there is no photo 3']);
+    expect(with_({ material: 'walnut', photo: 0, x0: 0, y0: 0, x1: 2049, y1: 10 })).toEqual(['colour region of walnut: the region is not inside photo 0 (2048x1536)']);
+    expect(with_({ material: 'walnut', photo: 0, x0: 10, y0: 0, x1: 10, y1: 10 })).toHaveLength(1);
+  });
+
   it('evidence: two different photos of the set for every part, every evidence part exists; a joined part counts its members\' photos', () => {
     const ok = { swatches: [], evidence: [{ part: 'top', photos: [0, 1] }, { part: 'legs', photos: [1, 2] }], summary: '' };
     expect(finishInputFailures(ok, report, photos)).toEqual([]);

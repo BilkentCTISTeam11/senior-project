@@ -314,8 +314,11 @@ export const AI_CONVERSE_LIMITS = {
   maxMessageBreakpoints: 2,
   /** OC-21b: five since `sc-3` (zoom, build, check, finish and, in a first round, measure). */
   maxTools: 5,
-  /** The tool definitions as JSON, in bytes. */
-  maxToolsJsonBytes: 8192,
+  /**
+   * The tool definitions as JSON, in bytes. OC-27 §4.2a correction 5: 12 288 since `sc-4a`, whose first-round tools (finish
+   * with its colour regions) are 8 224 bytes; `sc-3`'s are 7 503. Was 8 192.
+   */
+  maxToolsJsonBytes: 12_288,
   /** The request as JSON with every image's `data` emptied, in bytes: scripts travel inside `tool_use` inputs. */
   maxRequestJsonBytes: 2 * 1_048_576,
 } as const;

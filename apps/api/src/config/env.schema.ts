@@ -514,6 +514,13 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2']).default('f1'),
   /**
+   * OC-27 §4.2a correction 5: the prompt version a new DETAILED run is enrolled with. `sc-3` (the default) is today's;
+   * `sc-4a` is `sc-3` with `finish`'s colour regions (the overview patches whose measured colour B1 normalises a swatch to
+   * under `f2`). A run keeps the version it was enrolled with. Paid runs on `sc-4a` only after the owner signs off the
+   * harness renders (spec §4.2a item 7).
+   */
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a']).default('sc-3'),
+  /**
    * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
    * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
    * monthly AI ceiling that today's call fits under is made at today's limits, so it never makes a run wait.

@@ -29,6 +29,8 @@ export const AGENT_MAX_MATERIALS = 16;
 export const AGENT_MAX_SWATCH_MATERIALS = 4;
 export const AGENT_MAX_SWATCH_CANDIDATES = 3;
 export const AGENT_MAX_SWATCHES = AGENT_MAX_SWATCH_MATERIALS * AGENT_MAX_SWATCH_CANDIDATES;
+/** OC-27 §4.2a correction 5 (`sc-4a`): `finish`'s colour regions, at most this many per material (`COLOUR_REGION_MAX`). */
+export const AGENT_MAX_COLOUR_REGIONS = 3;
 export const AGENT_SWATCH_MIN_PX = 64;
 export const AGENT_EVIDENCE_MIN_PHOTOS = 2;
 export const AGENT_SUMMARY_MAX = 300;
@@ -129,11 +131,15 @@ export function glbFacts(glb: Uint8Array): GlbFacts | null {
 // ------------------------------------------------------------------------------------------------------ finish's input
 
 export interface FinishSwatch { material: string; photo: number; x0: number; y0: number; x1: number; y1: number; widthMm: number }
+/** OC-27 §4.2a (`sc-4a`): a patch of a material on an overview photo whose measured colour B1 gives its swatch (ORIGINAL pixels). */
+export interface FinishColourRegion { material: string; photo: number; x0: number; y0: number; x1: number; y1: number }
 export interface FinishEvidence { part: string; photos: number[] }
 export interface FinishInput {
   swatches: FinishSwatch[];
   evidence: FinishEvidence[];
   summary: string;
+  /** OC-27 `sc-4a` only: the colour regions the agent gave (absent before `sc-4a`, and when it gave none). */
+  colourRegions?: FinishColourRegion[];
   /**
    * Part A5: in a revision round, the parts the agent says it changed, added or removed for the vendor's request (the drift
    * check holds the build to it). Absent in a first round, and when the agent did not give one.
@@ -147,8 +153,10 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 /**
  * `finish`'s input as the model wrote it, read into closed shapes (nothing of it is stored as it came), or the text the
  * tool answers with. Names are printable ASCII as the report's; photo numbers are integers; the summary is cut to 300.
+ * OC-27 `sc-4a` (`colourRegions`): `colour_regions` is read too (at most `AGENT_MAX_COLOUR_REGIONS` per material); before
+ * `sc-4a` it is ignored, as any other key the tool does not have.
  */
-export function parseFinishInput(input: unknown): { finish: FinishInput } | { error: string } {
+export function parseFinishInput(input: unknown, options: { colourRegions?: boolean } = {}): { finish: FinishInput } | { error: string } {
   if (!isRecord(input)) return { error: 'finish needs swatches, evidence and summary.' };
   const swatches: FinishSwatch[] = [];
   for (const raw of list(input.swatches)) {
@@ -174,11 +182,32 @@ export function parseFinishInput(input: unknown): { finish: FinishInput } | { er
   }
   // eslint-disable-next-line no-control-regex
   const summary = typeof input.summary === 'string' ? input.summary.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, AGENT_SUMMARY_MAX) : '';
-  if (input.changed === undefined) return { finish: { swatches, evidence, summary } };
+  const regions = options.colourRegions === true ? colourRegionsOf(input.colour_regions) : null;
+  if (regions && 'error' in regions) return regions;
+  const colourRegions = regions && regions.list.length > 0 ? { colourRegions: regions.list } : {};
+  if (input.changed === undefined) return { finish: { swatches, evidence, summary, ...colourRegions } };
   if (!Array.isArray(input.changed) || input.changed.length > AGENT_MAX_PARTS * 2 || !input.changed.every((name) => typeof name === 'string' && NAME.test(name))) {
     return { error: 'changed is a list of the part names you changed, added or removed.' };
   }
-  return { finish: { swatches, evidence, summary, changed: [...new Set(input.changed as string[])] } };
+  return { finish: { swatches, evidence, summary, changed: [...new Set(input.changed as string[])], ...colourRegions } };
+}
+
+/** OC-27 `sc-4a`: `finish`'s `colour_regions` as the model wrote it (absent: none), or the text the tool answers with. */
+function colourRegionsOf(value: unknown): { list: FinishColourRegion[] } | { error: string } {
+  if (value === undefined) return { list: [] };
+  if (!Array.isArray(value)) return { error: 'colour_regions is a list of regions: material, photo, x0, y0, x1, y1.' };
+  const list: FinishColourRegion[] = [];
+  const perMaterial = new Map<string, number>();
+  for (const raw of value) {
+    if (!isRecord(raw) || typeof raw.material !== 'string' || !NAME.test(raw.material) || !Number.isInteger(raw.photo) || ![raw.x0, raw.y0, raw.x1, raw.y1].every(finite)) {
+      return { error: 'Each colour region needs material (a material name of the script), photo (an integer) and x0, y0, x1, y1 (numbers).' };
+    }
+    perMaterial.set(raw.material, (perMaterial.get(raw.material) ?? 0) + 1);
+    if (perMaterial.get(raw.material)! > AGENT_MAX_COLOUR_REGIONS) return { error: `At most ${AGENT_MAX_COLOUR_REGIONS} colour regions of one material.` };
+    list.push({ material: raw.material, photo: raw.photo as number, x0: Math.trunc(raw.x0 as number), y0: Math.trunc(raw.y0 as number), x1: Math.trunc(raw.x1 as number), y1: Math.trunc(raw.y1 as number) });
+  }
+  if (perMaterial.size > AGENT_MAX_SWATCH_MATERIALS) return { error: `Colour regions for at most ${AGENT_MAX_SWATCH_MATERIALS} materials.` };
+  return { list };
 }
 
 // ------------------------------------------------------------------------------------------------------------- checks
@@ -278,6 +307,16 @@ export function finishInputFailures(finish: FinishInput, report: PhotoModelSculp
     else if (swatch.x0 < 0 || swatch.y0 < 0 || swatch.x1 > photo.width || swatch.y1 > photo.height) failures.push(`swatch of ${swatch.material}: the region is outside photo ${swatch.photo} (${photo.width}x${photo.height})`);
     else if (swatch.x1 - swatch.x0 < AGENT_SWATCH_MIN_PX || swatch.y1 - swatch.y0 < AGENT_SWATCH_MIN_PX) failures.push(`swatch of ${swatch.material}: the region must be at least ${AGENT_SWATCH_MIN_PX} px on each side`);
     else if (!(swatch.widthMm > 0)) failures.push(`swatch of ${swatch.material}: width_mm must be above 0`);
+  }
+  // OC-27 `sc-4a`: a colour region names a material of the build and lies inside its photo; its size, a close-up photo and
+  // its content are judged when it is measured (the finish report records why one gives no colour).
+  for (const region of finish.colourRegions ?? []) {
+    const photo = photos[region.photo];
+    if (!report.materials.includes(region.material)) failures.push(`colour region: the build has no material "${region.material}"`);
+    else if (region.photo < 0 || !photo) failures.push(`colour region of ${region.material}: there is no photo ${region.photo}`);
+    else if (region.x0 < 0 || region.y0 < 0 || region.x1 > photo.width || region.y1 > photo.height || region.x1 <= region.x0 || region.y1 <= region.y0) {
+      failures.push(`colour region of ${region.material}: the region is not inside photo ${region.photo} (${photo.width}x${photo.height})`);
+    }
   }
   return failures;
 }
