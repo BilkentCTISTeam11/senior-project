@@ -1,0 +1,123 @@
+/**
+ * OC-27 step 0.3: the offline re-finish of a stored DETAILED run (no AI call, no database, no storage).
+ *
+ * It re-runs FINISH on the chosen build's GLB exactly as `AgentLoop.finishGlb` feeds it (`agent-loop.ts`): the build's own
+ * `out.glb` (not the version's `final/build.glb`, whose colour factors are already white), the version's `draft.swatches`
+ * in their order with the bytes of the photos they name, `minEdge` by each photo's size (`swatchMinimums`, sc-3),
+ * `maxBytes` = `PHOTO_MODEL_GLB_MAX_BYTES`, no pins and no released metals. `finishAgentGlb` is called directly: the API's
+ * `runAgentFinish` only moves the same pure call into a thread.
+ *
+ * The pack is a run's evidence folder (private: the photos are the vendor's). It is read from a path given at run time and
+ * never copied into git. Layout (`runs-<id>.tgz` from the evidence bundle, extracted):
+ *   summary.json                     versions[0].draft.swatches, .validation.{declared,sha256}, .build_report.{build,wait,tries,finish}
+ *   photos/NN.jpg                    the stored set photos, 0-based (`draft.swatches[].photo`)
+ *   builds/b<build>/w<wait>-<tries>/out.glb   the chosen build's GLB
+ *   final/build.glb                  the version's build.glb as the API wrote it (expected output of this step)
+ *
+ * The worker's half (read, normalise, write, render) is `apps/worker/scripts/oc27-refinish-glb.ts`.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { PHOTO_MODEL_GLB_MAX_BYTES } from '@keyif/jobs/photo-model';
+import sharp from 'sharp';
+import { finishAgentGlb, type AgentFinishInput, type AgentFinishReport } from '../../src/photo-model/agent-finish';
+import { swatchMinimums } from '../../src/photo-model/agent-gates';
+
+/** The env var the harness and its pack-backed tests read the pack's path from. */
+export const REFINISH_PACK_ENV = 'OC27_REFINISH_PACK';
+
+export interface PackSwatch { material: string; photo: number; x0: number; y0: number; x1: number; y1: number; widthMm: number }
+export interface RefinishPack {
+  /** The run folder (the one holding `summary.json`). */
+  dir: string;
+  runId: string;
+  promptVersion: string;
+  /** The chosen build's GLB path, relative to `dir`. */
+  buildGlb: string;
+  swatches: PackSwatch[];
+  /** Metres, as the version's validation stored it (the worker frames the render on it). */
+  declared: { width: number; depth: number; height: number };
+  /** sha256 of `final/build.glb` (null when the pack lacks it). */
+  expectedBuildSha: string | null;
+  /** The version's GLB sha256 (`validation.sha256`, the worker's output). */
+  expectedVersionSha: string | null;
+  /** The finish report the run stored (`build_report.finish`), for comparison. */
+  storedReport: unknown;
+}
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+/** The run folder: `dir` itself when it holds `summary.json`, else its only `runs/<id>/`. */
+export function packRunDir(dir: string): string {
+  if (existsSync(join(dir, 'summary.json'))) return dir;
+  const runs = join(dir, 'runs');
+  const entries = existsSync(runs) ? readdirSync(runs).filter((name) => statSync(join(runs, name)).isDirectory()) : [];
+  if (entries.length !== 1) throw new Error(`${dir}: no summary.json, and not exactly one runs/<id>/ folder (${entries.length})`);
+  return join(runs, entries[0]!);
+}
+
+export function readRefinishPack(dir: string, options: { buildGlb?: string } = {}): RefinishPack {
+  const runDir = packRunDir(dir);
+  const summary = JSON.parse(readFileSync(join(runDir, 'summary.json'), 'utf8')) as {
+    run_id: string; prompt_version: string;
+    versions: { n: number; draft: { swatches?: PackSwatch[] }; validation?: { declared?: RefinishPack['declared']; sha256?: string };
+      build_report?: { build: number; wait: string; tries: number; finish?: unknown } }[];
+  };
+  const version = [...summary.versions].sort((a, b) => a.n - b.n)[0];
+  if (!version) throw new Error(`${runDir}: summary.json has no version`);
+  const report = version.build_report;
+  if (!options.buildGlb && !report) throw new Error(`${runDir}: the version has no build_report; pass the build GLB`);
+  const buildGlb = options.buildGlb ?? join('builds', `b${report!.build}`, `w${report!.wait}-${report!.tries}`, 'out.glb');
+  const declared = version.validation?.declared;
+  if (!declared) throw new Error(`${runDir}: the version has no declared size (validation.declared)`);
+  const finalBuild = join(runDir, 'final', 'build.glb');
+  return {
+    dir: runDir, runId: summary.run_id, promptVersion: summary.prompt_version, buildGlb,
+    swatches: (version.draft.swatches ?? []).map((s) => ({ material: s.material, photo: s.photo, x0: s.x0, y0: s.y0, x1: s.x1, y1: s.y1, widthMm: s.widthMm })),
+    declared: { width: declared.width, depth: declared.depth, height: declared.height },
+    expectedBuildSha: existsSync(finalBuild) ? sha256(readFileSync(finalBuild)) : null,
+    expectedVersionSha: version.validation?.sha256 ?? null,
+    storedReport: report?.finish ?? null,
+  };
+}
+
+/** `photos/NN.jpg` for a 0-based index (two digits, as the evidence bundle names them). */
+export const packPhotoPath = (pack: RefinishPack, index: number): string => join(pack.dir, 'photos', `${String(index).padStart(2, '0')}.jpg`);
+
+/** The finish's input, as `AgentLoop.finishGlb` builds it for an sc-3 run with no pins and no released metals. */
+export async function refinishInput(pack: RefinishPack): Promise<AgentFinishInput> {
+  const glb = new Uint8Array(readFileSync(join(pack.dir, pack.buildGlb)));
+  const photos = new Map<number, Uint8Array | null>();
+  const sizes = new Map<number, { width: number; height: number } | undefined>();
+  for (const index of new Set(pack.swatches.map((s) => s.photo))) {
+    const path = packPhotoPath(pack, index);
+    if (!existsSync(path)) { photos.set(index, null); sizes.set(index, undefined); continue; }
+    const bytes = readFileSync(path);
+    photos.set(index, new Uint8Array(bytes));
+    const meta = await sharp(bytes).metadata();
+    sizes.set(index, meta.width && meta.height ? { width: meta.width, height: meta.height } : undefined);
+  }
+  // `minEdgeSizes` is passed for sc-3 only (`agent-loop.ts` FINISH); an older run had none.
+  const sc3 = /^sc-(\d+)$/.exec(pack.promptVersion) !== null && Number(/^sc-(\d+)$/.exec(pack.promptVersion)![1]) >= 3;
+  return {
+    glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES,
+    swatches: pack.swatches.map((swatch) => {
+      const minimums = sc3 ? swatchMinimums(sizes.get(swatch.photo)) : null;
+      return {
+        material: swatch.material, photo: photos.get(swatch.photo) ?? null, widthMm: swatch.widthMm,
+        region: { x0: swatch.x0, y0: swatch.y0, x1: swatch.x1, y1: swatch.y1 },
+        ...(minimums ? { minEdge: minimums.edge } : {}),
+      };
+    }),
+  };
+}
+
+export interface RefinishResult { glb: Uint8Array; report: AgentFinishReport; sha256: string; input: AgentFinishInput }
+
+/** FINISH on the pack's build, in this process (deterministic, as in its thread). */
+export async function refinishPack(pack: RefinishPack): Promise<RefinishResult> {
+  const input = await refinishInput(pack);
+  const { glb, report } = await finishAgentGlb(input);
+  return { glb, report, sha256: sha256(glb), input };
+}
