@@ -17,6 +17,11 @@ jest.mock('../objectCapture/depthCapture', () => ({
   guidedEntryShown: (status: string | undefined) => mockGuidedShown && status === 'APPROVED',
   guidedCaptureBuild: () => (mockGuidedShown ? 'vendor' : null),
 }));
+// OC-28 §11: the library-only path's own gate (an iPhone without LiDAR); its rules are tested in objectCaptureLibraryPhotos.
+let mockLibraryShown = false;
+jest.mock('../objectCapture/libraryPhotos', () => ({
+  photoEntryShown: (status: string | undefined) => (mockGuidedShown || mockLibraryShown) && status === 'APPROVED',
+}));
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
 const mockRefetch = jest.fn();
 const mockUnreadRefetch = jest.fn();
@@ -161,6 +166,15 @@ it('OC-19: hides the scan card on a supported iPhone while the scan build flag i
     process.env.EXPO_PUBLIC_OBJECT_CAPTURE_SCAN = '1';
     Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
   }
+});
+it('OC-28 §11: the guided entry also shows where only the library-only path is open (an iPhone without LiDAR)', async () => {
+  mockLibraryShown = true;
+  try {
+    const screen = await render(wrap());
+    await fireEvent.press(screen.getByTestId('guided-capture-entry'));
+    expect(router.push).toHaveBeenCalledWith('/vendor-scan/guided');
+    await screen.unmount();
+  } finally { mockLibraryShown = false; }
 });
 it.each(['web', 'android'] as const)('hides the card on %s even with a supported native mock', async (os) => {
   const originalOS = Platform.OS;

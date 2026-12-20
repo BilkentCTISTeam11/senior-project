@@ -16,7 +16,7 @@ import { useVendorMe } from '../vendor/vendor.api';
 import { useObjectCaptureConsent } from './consent';
 import {
   deleteProductDepthCapture, isProductDepthCaptureSupported, listProductDepthCaptures, manifestWithLabels, productCaptureAppendSource,
-  guidedCaptureBuild, guidedEntryShown, productCaptureFileSource, productCaptureStillSource, type GuidedCaptureBuild,
+  guidedCaptureBuild, productCaptureFileSource, productCaptureStillSource, productDepthCaptureEnabled, type GuidedCaptureBuild,
   PRODUCT_CAPTURE_MAX_FRAMES, readProductCaptureDraft, readProductDepthManifest, type ProductCaptureDraft, type ProductCaptureEntry, type ProductCaptureFrameLabel,
   type ProductCaptureManifest, type ProductCaptureSize, type ProductCaptureStill, type ProductCaptureTemplateId,
 } from './depthCapture';
@@ -30,12 +30,20 @@ import { GuidedProductStep, scannableProducts } from './GuidedProductStep';
 import { isScanId, listedSizeCm, type ScanProduct } from './model';
 import {
   failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine,
-  startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
+  appendPhotoSet, startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
 } from './photoModel.api';
-import { DETAILED_ENGINE_SENTENCES_RELEASED } from './unreadSentences';
+import {
+  DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
+} from './unreadSentences';
+import {
+  LIBRARY_PHOTO_MAX, libraryEntryShown, librarySetMode, libraryPhotosAvailable, newLibraryId, photoEntryShown, pickLibraryPhotos, type LibrarySetMode,
+} from './libraryPhotos';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
-import { choosePhotoSlot, initialPhotoChoices, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, type PhotoChoice, type PhotoStill } from './photoSlots';
+import {
+  appendUploadRules, choosePhotoSlot, initialPhotoChoices, isLibraryIndex, LIBRARY_INDEX_BASE, PHOTO_UPLOAD_MAX, photoUploadState, selectedPhotos, SET_UPLOAD_RULES,
+  type PhotoChoice, type PhotoStill, type PhotoUploadRules,
+} from './photoSlots';
 import { useScanProducts } from './products.api';
 import { requestGuide, requestRecognise } from './captureAi';
 import {
@@ -379,7 +387,8 @@ export function GuidedCaptureScreen() {
 function VendorGuidedCapture() {
   const vendor = useVendorMe();
   if (!vendor.data && vendor.isLoading) return <Screen><Spinner /></Screen>;
-  if (!guidedEntryShown(vendor.data?.status)) return <Redirect href="/" />;
+  // OC-28 §11: or the library-only path on an iPhone without LiDAR.
+  if (!photoEntryShown(vendor.data?.status)) return <Redirect href="/" />;
   return <GuidedCaptureFlow />;
 }
 
@@ -438,10 +447,13 @@ function GuidedCaptureFlow() {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // OC-15 P2 §8.2: the test build or the vendor build (the vendor entry waits for its sentences, VendorOverview).
   const build = guidedCaptureBuild();
-  const enabled = build !== null && isProductDepthCaptureSupported() && guidedCaptureAvailable();
-
   // OC-15 P2 §2: the product step (the route's optional `productId`, as ScanScreen), its preflight and size, the binding.
   const vendor = useVendorMe();
+  // OC-28 §11: the camera capture needs a LiDAR iPhone with the bridge; without it the screen is the library-only path
+  // (product, size, hint, "Galeriden ekle", the grid, the rows), where the library path is open.
+  const cameraCapture = build !== null && isProductDepthCaptureSupported() && guidedCaptureAvailable();
+  const libraryOnlyScreen = !cameraCapture && libraryEntryShown(vendor.data?.status);
+  const enabled = cameraCapture || libraryOnlyScreen;
   const { productId: productParam } = useLocalSearchParams<{ productId?: string | string[] }>();
   const requestedParam = Array.isArray(productParam) ? productParam[0] : productParam;
   const requestedProduct = requestedParam && isScanId(requestedParam) ? requestedParam.toLowerCase() : undefined;
@@ -453,16 +465,42 @@ function GuidedCaptureFlow() {
   const [requestUsed, setRequestUsed] = useState(false);
   const [starting, setStarting] = useState(false);
   const startInFlight = useRef(false);
-  const [replaceWarn, setReplaceWarn] = useState(false);
+  /** The replace warning, for the camera's start or (OC-28 §8.1) the library-only start. */
+  const [replaceWarn, setReplaceWarn] = useState<false | 'capture' | 'library'>(false);
   /** The product of the next `run` (a new capture, a resume, an append); `run` takes it at its start. */
   const runProduct = useRef<BoundProduct | null>(null);
   // OC-15 P2 §5, §6: the review grid, the upload and start, the run and its poll; one line for every step and refusal.
   const [photoLine, setPhotoLine] = useState<string | null>(null);
-  const [review, setReview] = useState<{ captureId: string; product: BoundProduct; stills: PhotoStill[]; choices: PhotoChoice[] } | null>(null);
+  /** OC-28: `assetIds` are the library photos' asset ids already shown (a second pick of one adds no tile). */
+  /** OC-28 §8: `library` for a library-only grid: the product's set as read at its opening, and whether the upload appends. */
+  const [review, setReview] = useState<{ captureId: string; product: BoundProduct; stills: PhotoStill[]; choices: PhotoChoice[]; assetIds?: string[];
+    /** OC-28 §8.3: the library tiles a photo-set 201 took (they are in the set: an append of them would be a duplicate). */
+    sent?: number[];
+    library?: { set: LibrarySetMode; append: boolean } } | null>(null);
   const reviewRef = useRef(review);
   useEffect(() => { reviewRef.current = review; }, [review]);
   const [uploading, setUploading] = useState(false);
   const uploadInFlight = useRef(false);
+  /** OC-28: a library pick and its encoding (one at a time; "Yükle" waits for it). */
+  const [picking, setPicking] = useState(false);
+  const libraryInFlight = useRef(false);
+  /** OC-28 §9: "Yükle" would replace a set no run uses: the question first (as the web's `slots.replaceWarn`). */
+  const [replaceAsk, setReplaceAsk] = useState(false);
+  /**
+   * OC-28 §8.2: library-only sessions. `libraryIds` are their ids (made here, or read from `source: 'library'` bindings);
+   * `libraryTiles` keeps each one's picked tiles for the session, so a grid opened again (reupload, a retry) has them;
+   * `libraryHints` the form's material hint at the entry. `libraryRows` are the stored library bindings (the rows).
+   */
+  const libraryIds = useRef(new Set<string>());
+  const libraryTiles = useRef(new Map<string, { productId: string; stills: PhotoStill[]; choices: PhotoChoice[]; assetIds?: string[]; sent?: number[] }>());
+  const libraryHints = useRef(new Map<string, string>());
+  const [libraryRows, setLibraryRows] = useState<{ captureId: string; binding: CaptureProductBinding }[]>([]);
+  const libraryRowsRef = useRef(libraryRows);
+  useEffect(() => { libraryRowsRef.current = libraryRows; }, [libraryRows]);
+  useEffect(() => {
+    if (review?.library) libraryTiles.current.set(review.captureId, { productId: review.product.productId, stills: review.stills, choices: review.choices,
+      ...(review.assetIds ? { assetIds: review.assetIds } : {}), ...(review.sent ? { sent: review.sent } : {}) });
+  }, [review]);
   /** The product whose run the result section reads, and the capture it is for (null when not known: OC-16b §4.4). */
   const [modelFor, setModelFor] = useState<{ productId: string; captureId: string | null; poll: number } | null>(null);
   const [modelRun, setModelRun] = useState<PhotoModelRun | null>(null);
@@ -504,7 +542,8 @@ function GuidedCaptureFlow() {
   /** Bindings this screen already tried to write from a list row or to name: a failed write is not retried in a loop. */
   const bindTried = useRef(new Set<string>());
   /** One photo action at a time: a pending row, "Çekime başla", an upload or a start never overlap. */
-  const photoBusy = () => pendingInFlight.current || startInFlight.current || runInFlight.current || uploadInFlight.current || startModelInFlight.current;
+  const photoBusy = () => pendingInFlight.current || startInFlight.current || runInFlight.current || uploadInFlight.current || startModelInFlight.current
+    || libraryInFlight.current;
   /** OC-16b §4.2: started captures whose run FAILED and is theirs, with the run (for its lines); replaced by each read. */
   const [failed, setFailed] = useState<Record<string, { action: FailedAction; run: PhotoModelRun }>>({});
   /** Bumped when a photo action begins (a retry, a start, an upload, a pending row): reads begun before it are dropped. */
@@ -530,7 +569,13 @@ function GuidedCaptureFlow() {
       await setCaptureProduct(ownerKey, row.captureId, bound, Number.isFinite(made) ? new Date(made) : new Date()).catch(() => undefined);
     }
     const all = await listCaptureProducts(ownerKey);
-    if (mounted.current) setFinished(rows.filter((row) => row.status === 'finished').map((entry) => ({ entry, binding: all[entry.captureId] ?? null })));
+    // OC-28 §8.2: library-only bindings have no native row; they are listed from the store.
+    const library = Object.entries(all).flatMap(([captureId, binding]) => (binding.source === 'library' ? [{ captureId, binding }] : []));
+    for (const row of library) libraryIds.current.add(row.captureId);
+    if (mounted.current) {
+      setFinished(rows.filter((row) => row.status === 'finished').map((entry) => ({ entry, binding: all[entry.captureId] ?? null })));
+      setLibraryRows(library);
+    }
   }, [ownerKey]);
   useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
   // A binding made before the product list was read (a killed capture's row, a killed draft's resume) has no name: it gets
@@ -570,7 +615,7 @@ function GuidedCaptureFlow() {
    * parallel; a FAILED run that is the capture's gives it the failed row. A failed read gives no row. Applied only when no
    * photo action began meanwhile (`failedGen`).
    */
-  const readFailedRuns = useCallback(async (rows: FinishedRow[]) => {
+  const readFailedRuns = useCallback(async (rows: readonly { captureId: string; binding: CaptureProductBinding | null }[]) => {
     const gen = failedGen.current;
     // Two reads of the same generation may answer out of order: only the latest one is applied.
     const seq = ++failedSeq.current;
@@ -580,7 +625,7 @@ function GuidedCaptureFlow() {
       const binding = row.binding;
       if (!isStartedCaptureProduct(binding)) continue;
       const have = newest.get(binding.productId);
-      if (!have || at(binding.setUploadedAt) > at(have.binding.setUploadedAt)) newest.set(binding.productId, { captureId: row.entry.captureId, binding });
+      if (!have || at(binding.setUploadedAt) > at(have.binding.setUploadedAt)) newest.set(binding.productId, { captureId: row.captureId, binding });
     }
     const picked = [...newest.values()].sort((a, b) => at(b.binding.setUploadedAt) - at(a.binding.setUploadedAt)).slice(0, 5);
     const reads = await Promise.all(picked.map((item) => getPhotoModelRun(item.binding.productId).catch(() => null)));
@@ -597,18 +642,20 @@ function GuidedCaptureFlow() {
   }, [noteEngines]);
   const finishedRef = useRef(finished);
   useEffect(() => { finishedRef.current = finished; }, [finished]);
-  const startedKey = finished.flatMap((row) => (isStartedCaptureProduct(row.binding)
-    ? [`${row.entry.captureId}:${row.binding.productId}:${row.binding.setUploadedAt}:${row.binding.startedAt}:${row.binding.runId}`] : [])).join('|');
+  const startedKey = [...finished.map((row) => ({ captureId: row.entry.captureId, binding: row.binding })), ...libraryRows].flatMap((row) => (isStartedCaptureProduct(row.binding)
+    ? [`${row.captureId}:${row.binding.productId}:${row.binding.setUploadedAt}:${row.binding.startedAt}:${row.binding.runId}`] : [])).join('|');
   // On focus (also the return from the panel page), when a started binding changes, and on a `failedReads` bump; only while
   // the photos' consent holds.
   useFocusEffect(useCallback(() => {
     if (!ownerKey || consent.state !== 'granted') return undefined;
-    void readFailedRuns(finishedRef.current);
+    void readFailedRuns([...finishedRef.current.map((row) => ({ captureId: row.entry.captureId, binding: row.binding })), ...libraryRowsRef.current]);
     return undefined;
     // `startedKey` and `failedReads` are the re-read triggers named above, not values the callback reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerKey, consent.state, startedKey, failedReads, readFailedRuns]));
 
+  // OC-28 §11: without the camera capture the library-only gate needs the vendor's status; a cold deep link waits for it.
+  if (!enabled && !vendor.data && vendor.isLoading) return <Screen><Spinner /></Screen>;
   if (!enabled) return <Redirect href="/" />;
 
   const measure = async (captureId: string) => {
@@ -800,6 +847,7 @@ function GuidedCaptureFlow() {
   const formReady = !!form && (build !== 'vendor' || (!!product && form.declared !== null));
   const line = (key: string, options?: Record<string, unknown>) => { if (mounted.current) setPhotoLine(t(key, options)); };
   const closePhotoFlow = () => {
+    setReplaceAsk(false);
     setReview(null); setModelFor(null); setModelRun(null); setPollTimedOut(false); setRetryStart(null); setSizeFix(null); setConsentProblem(false); setPhotoLine(null);
     setPrepareRetry(null);
   };
@@ -837,7 +885,7 @@ function GuidedCaptureFlow() {
         if (!replaceAccepted) {
           const answer = await preflight(chosen.id);
           if (answer === 'stop') return;
-          if (answer === 'warn') { if (mounted.current) setReplaceWarn(true); return; }
+          if (answer === 'warn') { if (mounted.current) setReplaceWarn('capture'); return; }
         }
         if (form.declared && sizeChanged(chosen.listed, form.declared)) {
           if (!(await saveProductSize(chosen.id, form.declared))) { line('objectCapture.errors.sizeSave'); return; }
@@ -858,6 +906,8 @@ function GuidedCaptureFlow() {
   /** OC-15 P2 §5: the grid for a finished, bound capture: its stills (faces and hints from the labelled manifest when it reads). */
   const openReview = async (captureId: string, bound: BoundProduct) => {
     if (!ownerKey) return;
+    // OC-28 §8.2: a library-only session has no stills: its grid is its kept tiles over the product's set.
+    if (libraryIds.current.has(captureId)) { await openLibraryReview(captureId, bound); return; }
     const source = productCaptureStillSource();
     setPrepareRetry(null);
     if (!source) { line('objectCapture.review.prepareFailed', { code: 'UNSUPPORTED' }); return; }
@@ -872,8 +922,13 @@ function GuidedCaptureFlow() {
       const labelled = manifest ? manifestWithLabels(manifest, labelsFor(captureId)) : null;
       const shown = reviewStills(stills, labelled);
       if (!mounted.current) return;
-      const previous = reviewRef.current?.captureId === captureId ? reviewRef.current.choices : null;
-      setReview({ captureId, product: bound, stills: shown, choices: mergedChoices(previous, initialPhotoChoices(shown, MIN_SHARPNESS)) });
+      const same = reviewRef.current?.captureId === captureId ? reviewRef.current : null;
+      const previous = same ? same.choices : null;
+      // OC-28: the library tiles are not in the native list; they stay (with the vendor's views) when the grid is read again.
+      const library = (same?.stills ?? []).filter((still) => isLibraryIndex(still.index));
+      const libraryChoices = library.map((still) => ({ index: still.index, slot: null }));
+      setReview({ captureId, product: bound, stills: [...shown, ...library],
+        choices: mergedChoices(previous, [...initialPhotoChoices(shown, MIN_SHARPNESS), ...libraryChoices]), ...(same?.assetIds ? { assetIds: same.assetIds } : {}) });
     } catch (failure) {
       line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
       if (mounted.current) setPrepareRetry({ kind: 'open', captureId, bound });
@@ -909,7 +964,7 @@ function GuidedCaptureFlow() {
     try {
       // OC-24: the capture's own material hint (from its manifest, so a start after a restart or from the pending row
       // sends it too); an unreadable manifest is no hint. Never logged: the hint is the vendor's own words.
-      const hint = await captureHintOf(ownerKey, captureId);
+      const hint = libraryIds.current.has(captureId) ? libraryHints.current.get(captureId) ?? null : await captureHintOf(ownerKey, captureId);
       const answer: StartResult = hint ? await startPhotoModel(productId, engine, hint)
         : engine ? await startPhotoModel(productId, engine) : await startPhotoModel(productId);
       if (answer.kind === 'started') {
@@ -966,7 +1021,8 @@ function GuidedCaptureFlow() {
         // No live set any more (expired or withdrawn): back to the grid to upload again.
         case 'reupload': {
           line('objectCapture.photoModel.setGone');
-          const bound = reviewRef.current?.captureId === captureId ? reviewRef.current.product : finished.find((row) => row.entry.captureId === captureId)?.binding;
+          const bound = reviewRef.current?.captureId === captureId ? reviewRef.current.product : finished.find((row) => row.entry.captureId === captureId)?.binding
+            ?? libraryRowsRef.current.find((row) => row.captureId === captureId)?.binding;
           if (bound && reviewRef.current?.captureId !== captureId) await openReview(captureId, { productId: bound.productId, productName: bound.productName });
           return;
         }
@@ -1000,38 +1056,69 @@ function GuidedCaptureFlow() {
 
   /**
    * "Yükle" (§6.1, §14 items 1, 6): the upload copies of the selected stills (one at a time: a second tap does nothing), one
-   * photo-set POST, the copies cleared whatever the answer, the set's mark, then the start.
+   * photo-set POST, the copies cleared whatever the answer, the set's mark, then the start. OC-28: a library photo is sent
+   * as its encoded file (no copy); the stills' copies are prepared only when a still is selected, and the files and the
+   * slots keep the grid's order (stills first, then the library photos).
    */
-  const uploadReview = async () => {
+  const uploadReview = async (replaceConfirmed = false) => {
     const current = reviewRef.current;
+    setReplaceAsk(false);
     const source = productCaptureStillSource();
-    if (!ownerKey || !current || !source || photoBusy() || !photoUploadState(current.choices).canUpload) return;
+    if (!ownerKey || !current || photoBusy() || !photoUploadState(current.choices, rulesFor(current)).canUpload) return;
     const { captureId, product: bound } = current;
     const photos = selectedPhotos(current.choices);
+    const stills = photos.filter((photo) => !isLibraryIndex(photo.index));
+    if (stills.length > 0 && !source) return;
     // OC-17 B3: the engine as the chips showed it at the tap (none when they were not shown: the start has no body).
     const engine = engineChipsFor(bound.productId)?.chosen;
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
     failedGen.current += 1;
+    const append = appendActive(current) && current.library?.set.kind === 'existing' ? current.library.set.stored : null;
     try {
-      line('objectCapture.photoModel.slots.uploadingUnknown');
-      let prepared;
-      try { prepared = await source.prepare(ownerKey, captureId, photos.map((photo) => photo.index)); }
-      catch (failure) {
-        line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
-        if (mounted.current) setPrepareRetry({ kind: 'upload' });
-        return;
+      // OC-28 §9: a replace of a set that no run uses asks first (a set a run uses was asked about at the start, with
+      // `replaceWarnRun`). The library grid knows its set; a capture's grid reads the set and the run (a failed read asks nothing).
+      if (!replaceConfirmed && append === null && replaceAskShown) {
+        const ask = current.library
+          ? current.library.set.kind === 'existing' && current.library.set.canAppend
+          : await Promise.all([getPhotoSet(bound.productId), getPhotoModelRun(bound.productId)]).then(([setRead, runRead]) =>
+            setRead.kind === 'ok' && !!setRead.value && runRead.kind === 'ok' && !runRead.value.run?.canCancel, () => false);
+        if (ask) { if (mounted.current) setReplaceAsk(true); return; }
       }
+      line('objectCapture.photoModel.slots.uploadingUnknown');
+      let prepared: { uri: string }[] = [];
+      if (stills.length > 0 && source) {
+        try { prepared = await source.prepare(ownerKey, captureId, stills.map((photo) => photo.index)); }
+        catch (failure) {
+          line('objectCapture.review.prepareFailed', { code: guidedErrorCode(failure, 'UNKNOWN') });
+          if (mounted.current) setPrepareRetry({ kind: 'upload' });
+          return;
+        }
+      }
+      const copies = new Map(stills.map((photo, position) => [photo.index, prepared[position]?.uri ?? '']));
+      const library = new Map(current.stills.filter((still) => isLibraryIndex(still.index)).map((still) => [still.index, still.uri]));
+      // A file without a URI is refused by `uploadPhotoSet` (INVALID_PHOTOS): nothing is sent with a slot out of place.
+      const files = photos.map((photo) => ({ uri: (isLibraryIndex(photo.index) ? library.get(photo.index) : copies.get(photo.index)) ?? '', slot: photo.slot }));
       let sent;
       try {
-        sent = await uploadPhotoSet({ productId: bound.productId, captureId, userId: ownerKey,
-          photos: prepared.map((copy, position) => ({ uri: copy.uri, slot: photos[position]!.slot })) });
+        sent = append !== null ? await appendPhotoSet({ productId: bound.productId, captureId, userId: ownerKey, photos: files, stored: append })
+          : await uploadPhotoSet({ productId: bound.productId, captureId, userId: ownerKey, photos: files });
       } finally {
-        await source.clear(ownerKey, captureId).catch(() => undefined);
+        if (stills.length > 0 && source) await source.clear(ownerKey, captureId).catch(() => undefined);
       }
       // The set's mark is written whatever happens to the screen meanwhile (the pending row reads it).
       if (sent.kind === 'uploaded') {
         let setId = sent.set?.id ?? null;
         if (!setId) { const read = await getPhotoSet(bound.productId); setId = read.kind === 'ok' ? read.value?.id ?? null : null; }
+        // OC-28 §8.2: a library-only set is bound at its 201 (an abandoned pick leaves nothing), then marked.
+        if (setId && current.library) {
+          await setCaptureProduct(ownerKey, captureId, { productId: bound.productId, productName: bound.productName, source: 'library' }).catch(() => undefined);
+          // The tiles this 201 took are in the set now: a replace's set is exactly them, an append adds them to those before.
+          const took = photos.filter((photo) => isLibraryIndex(photo.index)).map((photo) => photo.index);
+          const sent = append !== null ? [...new Set([...(current.sent ?? []), ...took])] : took;
+          const kept = libraryTiles.current.get(captureId);
+          if (kept) libraryTiles.current.set(captureId, { ...kept, sent });
+          if (mounted.current) setReview((latest) => (latest?.captureId === captureId ? { ...latest, sent } : latest));
+        }
         if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId, undefined, engine).catch(() => undefined);
         // OC-16b §4.6: the mark starts the binding over (pending until this set's start), so the list is read again.
         if (setId) void refresh();
@@ -1055,11 +1142,117 @@ function GuidedCaptureFlow() {
     }
   };
 
+  /** OC-28 §8.3: the library-only grid's upload rules (an append: 1 to 12 - stored, no views); otherwise a new or replacing set. */
+  const libraryOnlyReleased = PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED || productDepthCaptureEnabled();
+  /** OC-28 §9: the replace question, while its sentence is released (or in the test build). */
+  const replaceAskShown = PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED || productDepthCaptureEnabled();
+  /** A tile the set already holds is selected: an append would send it again (409 PHOTO_DUPLICATE), so the upload replaces. */
+  const sentSelected = (current: NonNullable<typeof review>): boolean =>
+    !!current.sent?.length && current.choices.some((choice) => choice.slot !== null && current.sent!.includes(choice.index));
+  /** The upload appends: chosen, offered by the set, and no tile of the set selected. */
+  const appendActive = (current: NonNullable<typeof review>): boolean =>
+    !!current.library?.append && current.library.set.kind === 'existing' && current.library.set.canAppend && !sentSelected(current);
+  const rulesFor = (current: NonNullable<typeof review>): PhotoUploadRules =>
+    appendActive(current) && current.library?.set.kind === 'existing' ? appendUploadRules(current.library.set.stored) : SET_UPLOAD_RULES;
+
+  /**
+   * OC-28 §8.2: the grid of a library-only session: its kept tiles over the product's set as the server has it now (create;
+   * or replace / append, append only while no run uses the set and its sentences are released). Returns what it opened.
+   */
+  const openLibraryReview = async (captureId: string, bound: BoundProduct): Promise<NonNullable<typeof review> | null> => {
+    setPrepareRetry(null);
+    const [runRead, setRead] = await Promise.all([getPhotoModelRun(bound.productId), getPhotoSet(bound.productId)]);
+    if (!mounted.current) return null;
+    if (runRead.kind === 'closed' || setRead.kind === 'closed') { line('objectCapture.photoModel.closed'); return null; }
+    if (runRead.kind !== 'ok' || setRead.kind !== 'ok') { line('objectCapture.photoModel.run.reason.SERVICE_UNAVAILABLE'); return null; }
+    noteEngines(bound.productId, runRead.value);
+    const set = librarySetMode(setRead.value, runRead.value.run);
+    const kept = libraryTiles.current.get(captureId);
+    const opened = { captureId, product: bound, stills: kept?.stills ?? [], choices: kept?.choices ?? [], ...(kept?.assetIds ? { assetIds: kept.assetIds } : {}),
+      ...(kept?.sent ? { sent: kept.sent } : {}),
+      // Append unless a kept tile was already sent (the set holds it): picked-but-unsent tiles keep the append (a replace would
+      // drop the stored photos); sent ones reopen on replace.
+      library: { set, append: libraryOnlyReleased && set.kind === 'existing' && set.canAppend && !kept?.sent?.length } };
+    setReview(opened);
+    return opened;
+  };
+
+  /**
+   * OC-28 §8.1: "Galeriden ekle" in the form card: the start's checks without the camera (the preflight unless the replace
+   * warning was just answered, the size PATCH), then the library-only grid for the product and the picker at once. The
+   * product's session of this screen (and its tiles) is reused; otherwise a new id.
+   */
+  const startLibrary = async (replaceAccepted = false) => {
+    const chosen = product;
+    if (!ownerKey || !form || !formReady || !chosen || photoBusy()) return;
+    startInFlight.current = true; setStarting(true); setReplaceWarn(false);
+    let opened: NonNullable<typeof review> | null;
+    try {
+      closePhotoFlow();
+      if (!replaceAccepted) {
+        const answer = await preflight(chosen.id);
+        if (answer === 'stop') return;
+        if (answer === 'warn') { if (mounted.current) setReplaceWarn('library'); return; }
+      }
+      if (form.declared && sizeChanged(chosen.listed, form.declared)) {
+        if (!(await saveProductSize(chosen.id, form.declared))) { line('objectCapture.errors.sizeSave'); return; }
+        if (mounted.current) setProduct({ ...chosen, listed: cmSize(form.declared) });
+      }
+      if (!mounted.current) return;
+      // This product's session: its tiles in this run of the app, else its stored library binding (after a restart), so
+      // a product never gets a second library binding next to an old pending row.
+      const known = [...libraryTiles.current.entries()].find(([, tiles]) => tiles.productId === chosen.id)?.[0]
+        ?? libraryRowsRef.current.find((row) => row.binding.productId === chosen.id)?.captureId;
+      const id = known ?? newLibraryId();
+      libraryIds.current.add(id);
+      const hint = materialHintOf(form.materialHints);
+      if (hint) libraryHints.current.set(id, hint); else libraryHints.current.delete(id);
+      opened = await openLibraryReview(id, { productId: chosen.id, productName: chosen.name });
+    } finally {
+      startInFlight.current = false;
+      if (mounted.current) setStarting(false);
+    }
+    if (opened && opened.stills.length === 0) await addFromLibrary(opened);
+  };
+
+  /**
+   * OC-28 (spec §1): "Galeriden ekle", shown while its sentences are released (or in the test build) on a build with the
+   * picker. The picked photos (at most 12 library tiles in all; one already shown is not added again) become tiles after
+   * the stills, without a view; a line says how many could not be added.
+   */
+  const libraryShown = (PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED || productDepthCaptureEnabled()) && libraryPhotosAvailable();
+  const addFromLibrary = async (opened?: NonNullable<typeof review>) => {
+    const current = opened ?? reviewRef.current;
+    if (!current || photoBusy()) return;
+    const held = current.stills.filter((still) => isLibraryIndex(still.index)).length;
+    if (held >= LIBRARY_PHOTO_MAX) { line('objectCapture.library.full'); return; }
+    libraryInFlight.current = true; setPicking(true);
+    try {
+      const picked = await pickLibraryPhotos(LIBRARY_PHOTO_MAX - held, new Set(current.assetIds ?? []));
+      if (!mounted.current || picked.kind === 'cancelled') return;
+      if (picked.kind === 'unavailable') { line('objectCapture.library.unavailable'); return; }
+      // The reasons go into the line (as `prepareFailed`'s code), so a device check can tell a refused encode from a failed one.
+      setPhotoLine(picked.failed.length > 0 ? t('objectCapture.library.failed', { count: picked.failed.length, code: [...new Set(picked.failed)].join(', ') }) : null);
+      if (picked.photos.length === 0) return;
+      setReview((latest) => {
+        if (!latest || latest.captureId !== current.captureId) return latest;
+        let next = Math.max(LIBRARY_INDEX_BASE - 1, ...latest.stills.map((still) => still.index)) + 1;
+        const added: PhotoStill[] = picked.photos.map((photo) => ({ index: next++, uri: photo.uri, target: 'library', sharpness: 0, turns: 0 }));
+        return { ...latest, stills: [...latest.stills, ...added], choices: [...latest.choices, ...added.map((still) => ({ index: still.index, slot: null }))],
+          assetIds: [...(latest.assetIds ?? []), ...picked.photos.flatMap((photo) => (photo.assetId ? [photo.assetId] : []))] };
+      });
+    } finally {
+      libraryInFlight.current = false;
+      if (mounted.current) setPicking(false);
+    }
+  };
+
   /** §5.4: "Bir fotoğraf daha çek": the append (one more still in the capture's world frame), then the grid again. */
   const moreForReview = async () => {
     const current = reviewRef.current;
     if (!ownerKey || !current || !appendSource || appending.current || photoBusy()) return;
-    if (current.stills.length >= PRODUCT_CAPTURE_MAX_FRAMES) { line('objectCapture.skeleton.appendFailed.full'); return; }
+    // OC-28: only the capture's own stills count (library tiles are not frames of the capture).
+    if (current.stills.filter((still) => !isLibraryIndex(still.index)).length >= PRODUCT_CAPTURE_MAX_FRAMES) { line('objectCapture.skeleton.appendFailed.full'); return; }
     appending.current = true;
     try {
       appended.current.add(current.captureId);
@@ -1137,6 +1330,14 @@ function GuidedCaptureFlow() {
     await deleteProductDepthCapture(ownerKey, row.entry.captureId).catch(() => undefined);
     await removeCaptureProduct(ownerKey, row.entry.captureId).catch(() => undefined);
     if (reviewRef.current?.captureId === row.entry.captureId) setReview(null);
+    void refresh();
+  };
+  /** OC-28 §8.2: "Sil" on a library row: only the binding (and the session's tiles) go; there is no capture. */
+  const removeLibrary = async (captureId: string) => {
+    if (!ownerKey || photoBusy()) return;
+    await removeCaptureProduct(ownerKey, captureId).catch(() => undefined);
+    libraryTiles.current.delete(captureId);
+    if (reviewRef.current?.captureId === captureId) setReview(null);
     void refresh();
   };
   /** §2.3 after a start refused for its size: the corrected size is saved on the product, then the same photos start again. */
@@ -1246,6 +1447,9 @@ function GuidedCaptureFlow() {
     ? isPendingCaptureProduct(row.binding) || (!!failureOf(row) && row.entry.captureId !== modelFor?.captureId)
     : vendorBuild && !row.entry.productId)
     && row.entry.captureId !== review?.captureId);
+  // OC-28 §8.2: the library rows shown (pending, or failed and not the result section's), never the open grid's.
+  const libraryListed = libraryRows.filter((row) => (isPendingCaptureProduct(row.binding)
+    || (isStartedCaptureProduct(row.binding) && !!failed[row.captureId] && row.captureId !== modelFor?.captureId)) && row.captureId !== review?.captureId);
   const reviewEngine = review ? engineChipsFor(review.product.productId) : null;
   const resultRetry = modelFor?.captureId && modelRun?.status === 'FAILED' && failedReasonAction(modelRun.reason) !== 'none'
     ? { captureId: modelFor.captureId, run: modelRun } : null;
@@ -1279,26 +1483,32 @@ function GuidedCaptureFlow() {
             onPress={() => { setProduct(null); setReplaceWarn(false); }}>{t('objectCapture.guided.changeProduct')}</Button>
         </Card> : <GuidedProductStep products={products} requestedId={requestUsed ? undefined : requestedProduct} onPick={pickProduct} />}
         {(!vendorBuild || product) && <Card style={{ gap: spacing[3] }}>
-          <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorFormNote' : 'objectCapture.guided.formNote')}</Text>
+          {/* The form note speaks of walking round the product: only where the camera capture is offered. */}
+          {cameraCapture && <Text testID="guided-form-note" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(vendorBuild ? 'objectCapture.guided.vendorFormNote' : 'objectCapture.guided.formNote')}</Text>}
           {!vendorBuild && label('objectCapture.guided.size')}
           {(['width', 'depth', 'height'] as const).map((key) => <Field key={key} testID={`guided-size-${key}`} label={t(`objectCapture.guided.${key}`)}
             keyboardType="decimal-pad" value={input[key]} onChangeText={(text) => setInput({ ...input, [key]: text })} />)}
           {!form && <ErrorText testID="guided-size-error" style={{ color: colors.danger }}>{t('objectCapture.guided.sizeInvalid')}</ErrorText>}
           <Field testID="guided-hint" label={t('objectCapture.guided.hint')} value={input.hint} maxLength={200}
             onChangeText={(hint) => setInput({ ...input, hint })} />
-          <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy || starting} disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel}
-            onPress={() => { void start(); }}>{t('objectCapture.guided.start')}</Button>
+          {cameraCapture && <Button testID="guided-start" accessibilityLabel={t('objectCapture.guided.start')} loading={busy || starting} disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel}
+            onPress={() => { void start(); }}>{t('objectCapture.guided.start')}</Button>}
+          {/* OC-28 §8.1: the library-only start (the approved "Galeriden ekle"), with the start's checks and no camera. */}
+          {product && libraryShown && <Button testID="guided-library-start" variant="secondary" accessibilityLabel={t('objectCapture.library.add')}
+            disabled={!formReady || busy || starting || pendingBusy || uploading || startingModel || picking}
+            onPress={() => { void startLibrary(); }}>{t('objectCapture.library.add')}</Button>}
         </Card>}
         {replaceWarn && <Card testID="guided-replace-warn" style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.photoModel.slots.replaceWarnRun')}</Text>
           <View style={{ flexDirection: 'row', gap: spacing[2] }}>
-            <Button testID="guided-replace-go" size="sm" disabled={starting} onPress={() => { void start(true); }}>{t('objectCapture.flow.continue')}</Button>
+            <Button testID="guided-replace-go" size="sm" disabled={starting}
+              onPress={() => { void (replaceWarn === 'library' ? startLibrary(true) : start(true)); }}>{t('objectCapture.flow.continue')}</Button>
             <Button testID="guided-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceWarn(false)}>{t('common.cancel')}</Button>
           </View>
         </Card>}
         {/* OC-15 P2 §2.4: finished, bound captures whose model did not start (the server is asked first); pre-P2 ones: "Sil".
             OC-16b §4.3: a started capture whose run FAILED: the product, the status, the reason and "Tekrar dene". */}
-        {finishedRows.length > 0 && <Card testID="guided-finished" style={{ gap: spacing[3] }}>
+        {(finishedRows.length > 0 || libraryListed.length > 0) && <Card testID="guided-finished" style={{ gap: spacing[3] }}>
           {finishedRows.map((row) => {
             const failure = failureOf(row);
             const reasonLine = failure ? photoModelReasonLine(failure.run, t) : null;
@@ -1320,8 +1530,30 @@ function GuidedCaptureFlow() {
               </View>
             </View>;
           })}
+          {/* OC-28 §8.2: library-only sets: pending (uploaded, not started) or failed, as the capture rows; "Sil" drops the binding. */}
+          {libraryListed.map((row) => {
+            const failure = failed[row.captureId] ?? null;
+            const reasonLine = failure ? photoModelReasonLine(failure.run, t) : null;
+            const disabled = busy || pendingBusy || uploading || starting || startingModel;
+            return <View key={row.captureId} testID={`guided-library-row-${row.captureId}`} style={{ gap: spacing[2] }}>
+              {!!row.binding.productName && <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{row.binding.productName}</Text>}
+              {failure ? <>
+                <Text testID={`guided-failed-${row.captureId}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.photoModel.run.FAILED')}</Text>
+                {reasonLine && <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{reasonLine}</Text>}
+              </> : libraryOnlyReleased && <Text testID={`guided-library-pending-${row.captureId}`} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+                {t('objectCapture.libraryOnly.pendingRow', { product: row.binding.productName })}</Text>}
+              <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+                {failure ? failure.action !== 'none' && <Button testID={`guided-failed-retry-${row.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
+                  onPress={() => { void retryFailed(row.captureId, failure.run); }}>{t('objectCapture.guided.retry')}</Button>
+                  : <Button testID={`guided-pending-${row.captureId}`} size="sm" loading={pendingBusy} disabled={disabled}
+                    onPress={() => { void continuePending(row.captureId, row.binding); }}>{t('objectCapture.pendingOpen')}</Button>}
+                <Button testID={`guided-finished-delete-${row.captureId}`} size="sm" variant="secondary" disabled={disabled}
+                  onPress={() => { void removeLibrary(row.captureId); }}>{t('objectCapture.guided.delete')}</Button>
+              </View>
+            </View>;
+          })}
         </Card>}
-        {drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
+        {cameraCapture && drafts.length > 0 && <Card testID="guided-drafts" style={{ gap: spacing[3] }}>
           {label('objectCapture.guided.drafts')}
           {drafts.map((entry) => <View key={entry.captureId} style={{ gap: spacing[2] }}>
             <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.guided.draftRow', { template: entry.templateNone ? t('objectCapture.guided.otherProduct')
@@ -1335,9 +1567,22 @@ function GuidedCaptureFlow() {
       </>}
       {result && <Text testID="guided-result" maxFontSizeMultiplier={MAX_FONT_SCALE}>{result}</Text>}
       {/* OC-15 P2: the photo sections only while the photos' consent holds. */}
-      {review && photoConsent && <PhotoReviewSection stills={review.stills} choices={review.choices} busy={uploading || busy || startingModel} onChoose={chooseSlot}
+      {review && photoConsent && <PhotoReviewSection stills={review.stills} choices={review.choices} busy={uploading || busy || startingModel || picking} onChoose={chooseSlot}
         engine={reviewEngine ? { ...reviewEngine, onChoose: (engine) => chooseEngine(review.product.productId, engine) } : undefined}
-        onUpload={() => { void uploadReview(); }} onMore={appendSource ? () => { void moreForReview(); } : undefined} />}
+        onUpload={() => { void uploadReview(); }} onMore={appendSource && !review.library ? () => { void moreForReview(); } : undefined}
+        onLibrary={libraryShown ? () => { void addFromLibrary(); } : undefined} rules={rulesFor(review)}
+        setMode={review.library && libraryOnlyReleased && review.library.set.kind === 'existing' ? {
+          stored: review.library.set.stored, append: appendActive(review), canAppend: review.library.set.canAppend && !sentSelected(review),
+          blocked: !review.library.set.canAppend,
+          onAppend: (append) => setReview((current) => (current?.library ? { ...current, library: { ...current.library, append } } : current)),
+        } : undefined} />}
+      {replaceAsk && review && photoConsent && <Card testID="photo-replace-ask" style={{ gap: spacing[3] }}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.replaceAsk.warn')}</Text>
+        <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+          <Button testID="photo-replace-go" size="sm" disabled={uploading} onPress={() => { void uploadReview(true); }}>{t('objectCapture.flow.continue')}</Button>
+          <Button testID="photo-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceAsk(false)}>{t('common.cancel')}</Button>
+        </View>
+      </Card>}
       {photoLine && <Text testID="photo-line" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{photoLine}</Text>}
       {prepareRetry && photoConsent && <Button testID="photo-prepare-retry" variant="secondary" disabled={uploading || pendingBusy}
         onPress={() => { if (prepareRetry.kind === 'open') { if (!photoBusy()) void openReview(prepareRetry.captureId, prepareRetry.bound); } else void uploadReview(); }}>{t('common.retry')}</Button>}

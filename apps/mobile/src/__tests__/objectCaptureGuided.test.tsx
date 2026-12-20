@@ -38,7 +38,8 @@ jest.mock('../objectCapture/products.api', () => ({ useScanProducts: () => ({ da
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 let mockConsent: { state: string; userId: string | undefined; text: unknown } = { state: 'granted', userId: 'vendor-user-1', text: null };
 // OC-15 P2: the vendor build's screen guard reads the vendor (unused in the test build).
-jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { status: 'APPROVED' }, isLoading: false }) }));
+let mockVendorRead: { data: { status: string } | undefined; isLoading: boolean } = { data: { status: 'APPROVED' }, isLoading: false };
+jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => mockVendorRead }));
 jest.mock('../objectCapture/consent', () => ({
   useObjectCaptureConsent: () => ({ ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn(), undecline: jest.fn() }),
 }));
@@ -911,7 +912,8 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     delete process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE;
     try {
       const native = { ...nativeModule(), isProductDepthCaptureSupported: jest.fn(() => supported) };
-      jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+      // OC-28 §11: without the photo picker module there is no library-only path either.
+      jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'ExponentImagePicker' ? null : native)) as never);
       const screen = await wrap();
       expect(screen.queryByTestId('guided-capture')).toBeNull();
       expect(Redirect).toHaveBeenCalled();
@@ -919,6 +921,36 @@ describe('GuidedCaptureScreen (own route, test stack only)', () => {
     } finally {
       if (photoFlag === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = photoFlag;
     }
+  });
+
+  it('OC-28 §11: a cold deep link on an iPhone without LiDAR waits for the vendor read (spinner), then opens the library-only screen', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    jest.mocked(Redirect).mockClear();
+    const native = { ...nativeModule(), isProductDepthCaptureSupported: jest.fn(() => false) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    mockVendorRead = { data: undefined, isLoading: true };
+    try {
+      const screen = await wrap();
+      expect(screen.queryByTestId('guided-capture')).toBeNull();
+      expect(Redirect).not.toHaveBeenCalled();
+      mockVendorRead = { data: { status: 'APPROVED' }, isLoading: false };
+      await screen.rerender(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, bottom: 0, left: 0, right: 0 } }}>
+        <GuidedCaptureScreen /></SafeAreaProvider>);
+      await waitFor(() => expect(screen.getByTestId('guided-capture')).toBeTruthy());
+      expect(Redirect).not.toHaveBeenCalled();
+    } finally { mockVendorRead = { data: { status: 'APPROVED' }, isLoading: false }; }
+  });
+
+  it('OC-28 §11: an iPhone without LiDAR but with the picker gets the library-only screen: no camera start, no drafts', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    const native = { ...nativeModule(), isProductDepthCaptureSupported: jest.fn(() => false) };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId('guided-capture')).toBeTruthy());
+    expect(screen.queryByTestId('guided-start')).toBeNull();
+    expect(screen.queryByTestId('guided-drafts')).toBeNull();
+    expect(screen.queryByTestId('guided-form-note')).toBeNull();
+    expect(native.startProductDepthCapture).not.toHaveBeenCalled();
   });
 
   it('§20: the form asks no template (no chips) and starts with its optional sizes, the one hint and the placeholder template; drafts resume', async () => {
