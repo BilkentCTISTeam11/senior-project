@@ -3171,6 +3171,8 @@ model InquiryThread {
   vendorNote    String?       @map("vendor_note")
   /// A28 "Thread'i kısıtla": nobody can write any more; both sides still read it.
   restrictedAt  DateTime?     @map("restricted_at")
+  /// TF-11 (App Review 1.2): the customer blocked the store in this conversation; nobody can write until they unblock.
+  blockedByUserAt DateTime?   @map("blocked_by_user_at")
   /// PRO-V1-6: the sender was a verified professional when the thread was opened (frozen: the label a vendor is billed by
   /// must not change when the badge later does).
   professional   Boolean       @default(false)

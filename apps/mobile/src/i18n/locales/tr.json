@@ -1650,6 +1650,40 @@
     }
   },
   "messages": {
+    "safety": {
+      "open": "Raporla veya engelle"
+    },
+    "report": {
+      "open": "Raporla",
+      "title": "Görüşmeyi raporla",
+      "intro": "Rapor Renoda ekibine gider; karşı taraf bilgilendirilmez.",
+      "reason": "Neden",
+      "reasons": {
+        "SPAM": "Spam veya tekrar eden mesaj",
+        "MISLEADING": "Yanıltıcı bilgi",
+        "ABUSIVE": "Taciz veya hakaret",
+        "OFF_PLATFORM": "Platform dışına yönlendirme",
+        "PERSONAL_DATA": "Kişisel veri paylaşımı",
+        "OTHER": "Diğer"
+      },
+      "note": "Açıklama (isteğe bağlı)",
+      "send": "Raporu gönder",
+      "sent": "Raporunuz alındı (#MSG-{{number}}). Ekibimiz inceleyecek.",
+      "alreadyOpen": "Bu görüşme için açık bir raporunuz zaten var; ekibimiz inceliyor."
+    },
+    "block": {
+      "title": "Bu satıcıyı engelle",
+      "body": "Engeli kaldırana kadar ne sen ne satıcı buraya yazabilir. Görüşmeyi okumaya devam edebilirsin.",
+      "block": "Engelle",
+      "unblockTitle": "Bu satıcıyı engelledin",
+      "unblockBody": "Tekrar yazışmak için engeli kaldır.",
+      "unblock": "Engeli kaldır",
+      "done": "Bu görüşmede satıcıyı engelledin.",
+      "undone": "Satıcının engelini kaldırdın.",
+      "notice": "Bu satıcıyı engelledin. Tekrar yazmak için bayrak düğmesinden engeli kaldırabilirsin.",
+      "vendorNotice": "Müşteri bu görüşmeyi engelledi. Okuyabilirsin ama yanıt veremezsin.",
+      "failure": "Bu görüşme engelli olduğu için mesaj gönderilmedi."
+    },
     "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
     "justNow": "Az önce",
     "minutesAgo_one": "{{count}} dakika önce",
@@ -1784,6 +1818,10 @@
     }
   },
   "settings": {
+    "support": {
+      "row": "Yardım ve iletişim",
+      "privacy": "Gizlilik bildirimi"
+    },
     "title": "Ayarlar",
     "language": "Dil",
     "languages": {

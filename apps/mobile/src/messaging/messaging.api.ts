@@ -142,3 +142,29 @@ export function useDiscardReply(threadId: string) {
   const qc = useQueryClient();
   return (localId: string) => qc.setQueryData<LocalMessage[]>(outboxKey(threadId), (old = []) => old.filter((message) => message.id !== localId));
 }
+
+/** TF-11: the reasons the API takes for "Raporla" (MessageReportReason). */
+export const REPORT_REASONS = ['SPAM', 'MISLEADING', 'ABUSIVE', 'OFF_PLATFORM', 'PERSONAL_DATA', 'OTHER'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+/** TF-11 (App Review 1.2): report the conversation to the Renoda team; a second open report answers 409 REPORT_OPEN. */
+export function useReportThread(threadId: string) {
+  return useMutation({
+    mutationFn: (input: { reason: ReportReason; note?: string }) =>
+      unwrap<{ id: string; number: number; status: string; createdAt: string }>(client.POST('/api/v1/inquiries/{id}/report', { params: { path: { id: threadId } }, body: input })),
+  });
+}
+
+/** TF-11: the customer blocks (true) or unblocks (false) the store in this conversation. */
+export function useSetBlocked(threadId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (blocked: boolean) => unwrap<{ blocked: boolean }>(blocked
+      ? client.POST('/api/v1/inquiries/{id}/block', { params: { path: { id: threadId } } })
+      : client.POST('/api/v1/inquiries/{id}/unblock', { params: { path: { id: threadId } } })),
+    onSuccess: ({ blocked }) => {
+      qc.setQueryData<ThreadDetail>(threadKey(threadId), (old) => old && ({ ...old, thread: { ...old.thread, blockedByUser: blocked } }));
+      void qc.invalidateQueries({ queryKey: ['inquiries'] });
+    },
+  });
+}

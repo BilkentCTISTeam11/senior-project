@@ -13,6 +13,7 @@ import { GuestGate } from '../../auth/GuestGate';
 import { DesignAttachment } from '../../messaging/DesignAttachment';
 import { DesignSnapshotCard } from '../../messaging/DesignSnapshotCard';
 import { Composer } from '../../messaging/Composer';
+import { ThreadSafetyButton } from '../../messaging/ThreadSafety';
 import { useDiscardReply, useMarkRead, useMessagingVisible, useReply, useThread } from '../../messaging/messaging.api';
 import { permanentReplyFailure, recoveredReplyFailure, conversationNotFound, firstUnreadDividerIndex, groupByDay, unreadDividerIds, type LocalMessage } from '../../messaging/model';
 import { colors, radii, spacing, typography } from '../../theme';
@@ -107,13 +108,15 @@ function Conversation({ id }: { id: string }) {
     ((replyCode === 'VENDOR_READ_ONLY' || replyCode === 'VENDOR_NOT_APPROVED') && !(vendorMe.dataUpdatedAt > reply.submittedAt)));
   const storeUnavailable = !vendor && (thread?.vendorAvailable === false ||
     (replyCode === 'VENDOR_UNAVAILABLE' && !(query.dataUpdatedAt > reply.submittedAt)));
-  const cannotReply = closed || vendorReadOnly || storeUnavailable || thread?.restricted;
+  const blocked = !!thread?.blockedByUser;
+  const cannotReply = closed || vendorReadOnly || storeUnavailable || thread?.restricted || blocked;
   const approved = vendor && vendorMe.data?.status === 'APPROVED' && !vendorReadOnly;
 
   const time = (iso: string) => new Date(iso).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hour12: false });
   if (conversationNotFound(query.error)) return <Screen><AppBar title={t('nav.messages')} back onBack={back} safeArea={false} /><Text accessibilityRole="alert">{t('messages.notFound')}</Text></Screen>;
   return <Screen padded={false}><KeyboardAvoidingView style={{ flex: 1 }} keyboardVerticalOffset={insets.top + spacing[4]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <AppBar titleRef={titleRef} title={(vendor ? thread?.user.name : thread?.vendor.companyName) ?? t('nav.messages')} back onBack={back} safeArea={false} />
+    <AppBar titleRef={titleRef} title={(vendor ? thread?.user.name : thread?.vendor.companyName) ?? t('nav.messages')} back onBack={back} safeArea={false}
+      actions={thread && (role === 'END_USER' || vendor) ? <ThreadSafetyButton threadId={id} customer={role === 'END_USER'} blocked={blocked} /> : undefined} />
     {vendor && !!thread && <VendorConversationContext id={id} approved={approved} status={thread.status} />}
     {!!thread?.product && <Pressable testID="thread-subject" accessibilityRole="button" onPress={() => router.push({ pathname: '/product/[slug]', params: { slug: thread.product!.slug } })} style={{ minHeight: 44, paddingHorizontal: spacing.gutter, justifyContent: 'center' }}><Text style={{ color: colors.emerald[600] }}>{thread.product.name}</Text></Pressable>}
     {query.isError && !query.data && <View style={{ padding: spacing.gutter, gap: spacing[2] }}><Text accessibilityRole="alert">{t('messages.unavailable')}</Text><Button onPress={() => { void query.refetch(); }}>{t('common.retry')}</Button></View>}
@@ -155,7 +158,7 @@ function Conversation({ id }: { id: string }) {
     {!!thread && <View style={{ paddingHorizontal: spacing.gutter, paddingTop: spacing[2], paddingBottom: keyboardOpen ? spacing[3] : Math.max(insets.bottom, spacing[3]), borderTopWidth: 1, borderColor: colors.ink[200], gap: spacing[2] }}>
       {approved && !cannotReply && <ChipRow>{(['stock', 'design', 'returns'] as const).map((key) => <Chip key={key} testID={`quick-reply-${key}`} onPress={() => setBody((current) => `${current ? `${current}\n` : ''}${t(`vendorInbox.quick.${key}Text`)}`)}>{t(`vendorInbox.quick.${key}`)}</Chip>)}</ChipRow>}
       {!cannotReply && role === 'END_USER' && <>{attachment && <View testID="attached-design-chip" style={{ padding: spacing[2], borderRadius: radii.pill, backgroundColor: colors.emerald[100], flexDirection: 'row', alignItems: 'center', gap: spacing[1] }}><Text style={{ flex: 1 }}>{attachment.name}</Text><Button variant="ghost" accessibilityLabel={t('messages.removeDesign', { name: attachment.name })} onPress={() => setAttachment(null)}>{t('messages.removeAttachment')}</Button></View>}</>}
-      {vendorReadOnly ? <Text testID="vendor-read-only" accessibilityRole="alert" maxFontSizeMultiplier={1.6}>{t('vendorMessaging.readOnly')}</Text> : storeUnavailable ? <Text testID="store-unavailable" accessibilityRole="alert" maxFontSizeMultiplier={1.6}>{t('vendorMessaging.unavailable')}</Text> : closed ? <><Text accessibilityRole="alert">{t('messages.closed')}</Text>{approved && <ReopenInquiry id={id} />}</> : <Composer disabled={!!thread.restricted} onAttach={role === 'END_USER' ? () => setChoosingDesign(true) : undefined} body={body} onChange={setBody} sending={reply.isPending} onSend={() => {
+      {vendorReadOnly ? <Text testID="vendor-read-only" accessibilityRole="alert" maxFontSizeMultiplier={1.6}>{t('vendorMessaging.readOnly')}</Text> : storeUnavailable ? <Text testID="store-unavailable" accessibilityRole="alert" maxFontSizeMultiplier={1.6}>{t('vendorMessaging.unavailable')}</Text> : closed ? <><Text accessibilityRole="alert">{t('messages.closed')}</Text>{approved && <ReopenInquiry id={id} />}</> : blocked ? <Text testID="thread-blocked" accessibilityRole="alert" maxFontSizeMultiplier={1.6}>{t(vendor ? 'messages.block.vendorNotice' : 'messages.block.notice')}</Text> : <Composer disabled={!!thread.restricted} onAttach={role === 'END_USER' ? () => setChoosingDesign(true) : undefined} body={body} onChange={setBody} sending={reply.isPending} onSend={() => {
         const text = body.trim();
         if (!text || reply.isPending) return;
         nearBottom.current = true;
@@ -177,7 +180,7 @@ function FailedReply({ message, closed, recovered, onRetry, onDiscard }: { messa
   const retry = useRef<View>(null);
   const permanent = permanentReplyFailure(message);
   const canRetry = !closed && (!permanent || recovered);
-  const failureKey = message.failureCode === 'THREAD_CLOSED' ? 'messages.closed' : message.failureCode === 'THREAD_RESTRICTED' ? 'messages.failureRestricted' : message.failureCode === 'VENDOR_UNAVAILABLE' ? 'vendorMessaging.unavailable' : ['VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'].includes(message.failureCode ?? '') ? 'vendorMessaging.readOnly' : message.failureCode === 'PRODUCT_DISPLAY_ONLY' ? 'messages.displayOnly' : message.failureCode === 'VENDOR_DISPLAY_ONLY' ? 'messages.vendorDisplayOnly' : 'messages.permanentFailure';
+  const failureKey = message.failureCode === 'THREAD_CLOSED' ? 'messages.closed' : message.failureCode === 'THREAD_RESTRICTED' ? 'messages.failureRestricted' : message.failureCode === 'THREAD_BLOCKED' ? 'messages.block.failure' : message.failureCode === 'VENDOR_UNAVAILABLE' ? 'vendorMessaging.unavailable' : ['VENDOR_READ_ONLY', 'VENDOR_NOT_APPROVED'].includes(message.failureCode ?? '') ? 'vendorMessaging.readOnly' : message.failureCode === 'PRODUCT_DISPLAY_ONLY' ? 'messages.displayOnly' : message.failureCode === 'VENDOR_DISPLAY_ONLY' ? 'messages.vendorDisplayOnly' : 'messages.permanentFailure';
   const failed = t(permanent && recovered && !closed ? 'messages.retryAvailable' : permanent ? failureKey : 'messages.failed');
   const latestRetry = useRef(onRetry);
   useEffect(() => { latestRetry.current = onRetry; });

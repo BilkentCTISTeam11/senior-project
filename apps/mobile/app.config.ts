@@ -77,6 +77,8 @@ const config: ExpoConfig = {
     webUrl: process.env.EXPO_PUBLIC_WEB_URL ?? 'http://localhost:5173',
     // P9: partner site for "Satıcı ol". Unset or empty = today's in-app vendor registration.
     partnerUrl: process.env.EXPO_PUBLIC_PARTNER_URL || undefined,
+    // TF-11: published support address (App Review 1.2); unset = info@renoda.app.
+    supportEmail: process.env.EXPO_PUBLIC_SUPPORT_EMAIL || undefined,
     // Set by `eas init` / the EAS project; kept out of the repo so forks and local builds need no Expo account.
     ...(easProjectId ? { eas: { projectId: easProjectId } } : {}),
   },
