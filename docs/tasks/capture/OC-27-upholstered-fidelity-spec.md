@@ -645,6 +645,9 @@ pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and
      colour that already holds the photo's light. So no rule on which face to box was added (a "most lit face" sentence was
      tried and dropped on this evidence). Matching render lightness needs the reference de-lit or the render judged against
      the photo (step 3, C1); open.
+     **OC-29 reverses this for hue and chroma:** sc-4c's finish now says a colour region lies on a lit face that faces up or
+     toward the camera, never a recess, a shaded inner face or a highlight (`OC-29-detailed-cost-spec.md` §3). The lightness
+     question stays open as above.
 2. **Wood repeat 15.2 mm** = the agent's `width_mm` 38 for a 640 px region of a post close-up (about half the post's width),
    × 0.5 (a window) × 0.8 (the cross-fade band).
    - Fix (`f2`, every f2 run, sc-4a+f2 included): `SWATCH_MIN_REPEAT_MM`, wood 40 and fabric 20 on the shorter side, both sides

@@ -199,5 +199,85 @@ Earlier what-if (cost1/whatif.py, rows picked by hand), as the baseline for §6:
 
 ## 6. Replay results
 
-Filled in from `oc29-replay.ts` (§5.2). Estimates only: a replay cannot know what the model would have written
-differently.
+Source: `oc29-replay.ts` on paid1/armchair1 (5e548f91) and paid1/sehpa (b608402b), with no AI call.
+
+- **What is measured.** The loop's own decisions on the recorded inputs.
+- **What is estimated.** The reprice: dropped calls, shifted cache reads, and the same tokens on another model. A replay
+  cannot know what the model would have written differently.
+- **Prices.** The app's price table, which matches the skill. No long-context tier for Opus 5.5 or Sonnet 5.5, so a
+  200k prompt is priced like a 100k one.
+
+### 6.1 Decisions (asserted by `oc29-replay.spec.ts` with `OC29_REPLAY_RUNS`)
+
+**Earlier-turn edits.**
+- Armchair: seq 27, the prune at agent call 13.
+- Under sc-4c none: the decision is "send" at every call.
+- The unpruned prompt peaks at about 108k tokens and 36 images, under 150k / 48, so no "nearly full" line.
+
+**Escalation.**
+- Armchair: none (COMPLEX).
+- Sehpa before OC-29: BUILD_FAILURES at agent call 11, as recorded.
+- Sehpa under sc-4c: none on the builds. REVIEW_DIFFERENCES at agent call 14, because its one review lists 3 differences.
+
+**Reviews.**
+- Armchair: 1 review of 5 calls (2 of them after "asked again").
+- Sehpa: 2 reviews, 3 and 6 calls.
+- sc-4c allows 1 review, at most 4 calls.
+
+**Measures (accepted as recorded / with the draft).**
+
+| Agent call | Armchair | Sehpa |
+|---|---|---|
+| 3 | refused / refused | |
+| 4 | refused / refused | refused / refused |
+| 5 | accepted / accepted | update: refused "none yet" / **accepted** |
+| 6 | | accepted / accepted |
+| 19 | | update: refused / refused |
+| 20 | | update: accepted / accepted |
+
+- The sehpa's own recorded update would have been accepted, so its full re-send was not needed.
+- The armchair re-sent whole tables: it did not know an update could fix a refused one.
+
+### 6.2 Reprice (USD, cumulative)
+
+| Run | Recorded | A1 | A2 | B | C (final) | Target |
+|---|---|---|---|---|---|---|
+| Armchair, COMPLEX | 2.389 | 2.154 | 2.154 | 2.026 | **2.03** | 1.20 |
+| Sehpa, MODERATE, with the escalation after its one review | 1.886 | 1.886 | 1.840 | 1.770 | **1.33** | 0.60 |
+| Sehpa, without that escalation (open decision) | 1.886 | | | | **0.90** | 0.60 |
+
+**Armchair breakdown.**
+- Agent: output 1.05 and cache writes 0.49.
+- Reviewer: 0.27.
+- Half of what is left is the agent's output, mostly thinking.
+
+**Sehpa without the review escalation.**
+- Agent (Sonnet): 0.57.
+- Reviewer: 0.33. Priced at the recorded Opus-high tokens; a MODERATE round's reviewer runs at Opus medium, so this is
+  an upper bound.
+
+**Not counted, both ways:**
+- *Could add cost.* Without the budget line the armchair agent would have tried to fix its failing form checks before
+  finishing: 1–3 more builds at about 0.10 USD each.
+- *Could save cost.*
+  - The split-solids line after the sehpa's second failure may save its third failed build.
+  - The colour-region text may save its refused finish.
+  - Thinking may shrink where rework is gone.
+
+### 6.3 Budget line (75 %)
+
+| Run | Recorded | Repriced |
+|---|---|---|
+| Armchair | fired at agent call 15 (2.30 of 3.00 USD) | never |
+| Sehpa (budget 1.20, line at 0.90 USD) | never | never (also in the variant) |
+
+It would rarely fire with these rules. The threshold is left as it is.
+
+### 6.4 Conclusion
+
+- The levers here remove the waste: the prune, the same-kind escalation, rework, and the second review.
+- **They do not reach the targets.**
+  - COMPLEX: about 2.0 USD against 1.20.
+  - MODERATE: 0.9 to 1.3 against 0.60, depending on the owner's decision on escalating after the one review.
+- Reaching the targets needs D (effort, mostly the agent's thinking) and, for COMPLEX, E (Sonnet build phase). Both are
+  described in §4 and need a quality comparison and the owner's go.
