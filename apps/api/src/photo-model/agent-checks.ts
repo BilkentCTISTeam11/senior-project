@@ -133,6 +133,15 @@ export function glbFacts(glb: Uint8Array): GlbFacts | null {
 export interface FinishSwatch { material: string; photo: number; x0: number; y0: number; x1: number; y1: number; widthMm: number }
 /** OC-27 §4.2a (`sc-4a`): a patch of a material on an overview photo whose measured colour B1 gives its swatch (ORIGINAL pixels). */
 export interface FinishColourRegion { material: string; photo: number; x0: number; y0: number; x1: number; y1: number }
+/**
+ * OC-27 decision (review of step 1): why a colour region of `finish` was left out before it could be measured. Its shape
+ * (`REGION_SHAPE`: not a region; `REGION_EXTRA`: past `AGENT_MAX_COLOUR_REGIONS` of its material; `REGION_MATERIALS`: past
+ * `AGENT_MAX_SWATCH_MATERIALS` materials), or what it names (`REGION_NO_MATERIAL`, `REGION_NO_PHOTO`, `REGION_OUTSIDE`).
+ */
+export type ColourRegionDropCode = 'REGION_SHAPE' | 'REGION_EXTRA' | 'REGION_MATERIALS' | 'REGION_NO_MATERIAL' | 'REGION_NO_PHOTO' | 'REGION_OUTSIDE';
+export const COLOUR_REGION_DROP_CODES: readonly ColourRegionDropCode[] = ['REGION_SHAPE', 'REGION_EXTRA', 'REGION_MATERIALS', 'REGION_NO_MATERIAL', 'REGION_NO_PHOTO', 'REGION_OUTSIDE'];
+/** A colour region left out (closed shape): its material (null: none could be read), its box (null: none could be read) and why. */
+export interface DroppedColourRegion { material: string | null; region: Omit<FinishColourRegion, 'material'> | null; code: ColourRegionDropCode }
 export interface FinishEvidence { part: string; photos: number[] }
 export interface FinishInput {
   swatches: FinishSwatch[];
@@ -154,9 +163,10 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
  * `finish`'s input as the model wrote it, read into closed shapes (nothing of it is stored as it came), or the text the
  * tool answers with. Names are printable ASCII as the report's; photo numbers are integers; the summary is cut to 300.
  * OC-27 `sc-4a` (`colourRegions`): `colour_regions` is read too (at most `AGENT_MAX_COLOUR_REGIONS` per material); before
- * `sc-4a` it is ignored, as any other key the tool does not have.
+ * `sc-4a` it is ignored, as any other key the tool does not have. A colour region that does not read never refuses here:
+ * it is left out and returned in `droppedRegions` (the loop decides whether the agent is told, `colourRegionsOf`).
  */
-export function parseFinishInput(input: unknown, options: { colourRegions?: boolean } = {}): { finish: FinishInput } | { error: string } {
+export function parseFinishInput(input: unknown, options: { colourRegions?: boolean } = {}): { finish: FinishInput; droppedRegions?: DroppedColourRegion[] } | { error: string } {
   if (!isRecord(input)) return { error: 'finish needs swatches, evidence and summary.' };
   const swatches: FinishSwatch[] = [];
   for (const raw of list(input.swatches)) {
@@ -182,32 +192,76 @@ export function parseFinishInput(input: unknown, options: { colourRegions?: bool
   }
   // eslint-disable-next-line no-control-regex
   const summary = typeof input.summary === 'string' ? input.summary.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, AGENT_SUMMARY_MAX) : '';
-  const regions = options.colourRegions === true ? colourRegionsOf(input.colour_regions) : null;
-  if (regions && 'error' in regions) return regions;
-  const colourRegions = regions && regions.list.length > 0 ? { colourRegions: regions.list } : {};
-  if (input.changed === undefined) return { finish: { swatches, evidence, summary, ...colourRegions } };
+  const regions = options.colourRegions === true ? colourRegionsOf(input.colour_regions) : { list: [], dropped: [] };
+  const colourRegions = regions.list.length > 0 ? { colourRegions: regions.list } : {};
+  const droppedRegions = regions.dropped.length > 0 ? { droppedRegions: regions.dropped } : {};
+  if (input.changed === undefined) return { finish: { swatches, evidence, summary, ...colourRegions }, ...droppedRegions };
   if (!Array.isArray(input.changed) || input.changed.length > AGENT_MAX_PARTS * 2 || !input.changed.every((name) => typeof name === 'string' && NAME.test(name))) {
     return { error: 'changed is a list of the part names you changed, added or removed.' };
   }
-  return { finish: { swatches, evidence, summary, changed: [...new Set(input.changed as string[])], ...colourRegions } };
+  return { finish: { swatches, evidence, summary, changed: [...new Set(input.changed as string[])], ...colourRegions }, ...droppedRegions };
 }
 
-/** OC-27 `sc-4a`: `finish`'s `colour_regions` as the model wrote it (absent: none), or the text the tool answers with. */
-function colourRegionsOf(value: unknown): { list: FinishColourRegion[] } | { error: string } {
-  if (value === undefined) return { list: [] };
-  if (!Array.isArray(value)) return { error: 'colour_regions is a list of regions: material, photo, x0, y0, x1, y1.' };
+/** At most this many entries of `colour_regions` are read (kept or left out); the rest are not looked at. */
+const COLOUR_REGIONS_READ_MAX = 32;
+
+/**
+ * OC-27 `sc-4a`: `finish`'s `colour_regions` as the model wrote it (absent: none): the regions that read, in its order, and
+ * those left out with why (an entry that is not a region; past `AGENT_MAX_COLOUR_REGIONS` of one material; past
+ * `AGENT_MAX_SWATCH_MATERIALS` materials, the first ones kept). Never refuses: a colour region never costs the finish.
+ */
+function colourRegionsOf(value: unknown): { list: FinishColourRegion[]; dropped: DroppedColourRegion[] } {
+  if (value === undefined) return { list: [], dropped: [] };
+  if (!Array.isArray(value)) return { list: [], dropped: [{ material: null, region: null, code: 'REGION_SHAPE' }] };
   const list: FinishColourRegion[] = [];
+  const dropped: DroppedColourRegion[] = [];
   const perMaterial = new Map<string, number>();
-  for (const raw of value) {
+  for (const raw of value.slice(0, COLOUR_REGIONS_READ_MAX)) {
     if (!isRecord(raw) || typeof raw.material !== 'string' || !NAME.test(raw.material) || !Number.isInteger(raw.photo) || ![raw.x0, raw.y0, raw.x1, raw.y1].every(finite)) {
-      return { error: 'Each colour region needs material (a material name of the script), photo (an integer) and x0, y0, x1, y1 (numbers).' };
+      dropped.push({ material: isRecord(raw) && typeof raw.material === 'string' && NAME.test(raw.material) ? raw.material : null, region: null, code: 'REGION_SHAPE' });
+      continue;
     }
-    perMaterial.set(raw.material, (perMaterial.get(raw.material) ?? 0) + 1);
-    if (perMaterial.get(raw.material)! > AGENT_MAX_COLOUR_REGIONS) return { error: `At most ${AGENT_MAX_COLOUR_REGIONS} colour regions of one material.` };
-    list.push({ material: raw.material, photo: raw.photo as number, x0: Math.trunc(raw.x0 as number), y0: Math.trunc(raw.y0 as number), x1: Math.trunc(raw.x1 as number), y1: Math.trunc(raw.y1 as number) });
+    const region = { photo: raw.photo as number, x0: Math.trunc(raw.x0 as number), y0: Math.trunc(raw.y0 as number), x1: Math.trunc(raw.x1 as number), y1: Math.trunc(raw.y1 as number) };
+    const n = perMaterial.get(raw.material) ?? 0;
+    if (n === 0 && perMaterial.size >= AGENT_MAX_SWATCH_MATERIALS) { dropped.push({ material: raw.material, region, code: 'REGION_MATERIALS' }); continue; }
+    if (n >= AGENT_MAX_COLOUR_REGIONS) { dropped.push({ material: raw.material, region, code: 'REGION_EXTRA' }); continue; }
+    perMaterial.set(raw.material, n + 1);
+    list.push({ material: raw.material, ...region });
   }
-  if (perMaterial.size > AGENT_MAX_SWATCH_MATERIALS) return { error: `Colour regions for at most ${AGENT_MAX_SWATCH_MATERIALS} materials.` };
-  return { list };
+  return { list, dropped };
+}
+
+/**
+ * OC-27 decision (review of step 1): `finish`'s colour regions held to the build and the photos: each names a material of
+ * the build and lies inside its photo (`kept`); the others are left out with why (`dropped`). Its size, a close-up photo
+ * and its content are judged when it is measured (under `f2`). Never refuses by itself: the loop decides whether the agent
+ * is told (once per material, never near the round's end); FINISH gets only the kept regions.
+ */
+export function colourRegionChecks(regions: readonly FinishColourRegion[], report: PhotoModelSculptReport, photos: readonly { width: number; height: number }[]): { kept: FinishColourRegion[]; dropped: DroppedColourRegion[] } {
+  const kept: FinishColourRegion[] = [];
+  const dropped: DroppedColourRegion[] = [];
+  for (const { material, ...region } of regions) {
+    const photo = photos[region.photo];
+    const code: ColourRegionDropCode | null = !report.materials.includes(material) ? 'REGION_NO_MATERIAL'
+      : region.photo < 0 || !photo ? 'REGION_NO_PHOTO'
+        : region.x0 < 0 || region.y0 < 0 || region.x1 > photo.width || region.y1 > photo.height || region.x1 <= region.x0 || region.y1 <= region.y0 ? 'REGION_OUTSIDE' : null;
+    if (code) dropped.push({ material, region: { ...region }, code });
+    else kept.push({ material, ...region });
+  }
+  return { kept, dropped };
+}
+
+/** OC-27: a stored record of colour regions left out (`DroppedColourRegion`), read back into closed shapes, at most 32. */
+export function droppedColourRegionsOf(value: unknown): DroppedColourRegion[] {
+  if (!Array.isArray(value)) return [];
+  const side = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= -100_000 && (v as number) <= 100_000;
+  return value.flatMap((raw): DroppedColourRegion[] => {
+    if (!isRecord(raw) || !(COLOUR_REGION_DROP_CODES as readonly unknown[]).includes(raw.code)) return [];
+    const material = typeof raw.material === 'string' && NAME.test(raw.material) ? raw.material : null;
+    const box = isRecord(raw.region) && [raw.region.photo, raw.region.x0, raw.region.y0, raw.region.x1, raw.region.y1].every(side)
+      ? { photo: raw.region.photo as number, x0: raw.region.x0 as number, y0: raw.region.y0 as number, x1: raw.region.x1 as number, y1: raw.region.y1 as number } : null;
+    return [{ material, region: box, code: raw.code as ColourRegionDropCode }];
+  }).slice(0, COLOUR_REGIONS_READ_MAX);
 }
 
 /**
@@ -292,7 +346,8 @@ export function geometryCheck(report: PhotoModelSculptReport, facts: GlbFacts | 
 /**
  * Spec §6.2, what `finish` adds: every part has at least two different photos of the set as evidence and every evidence
  * part exists (the photos of a joined part's members count for it, §6.1); every swatch names a material of the build and
- * a region of at least 64 px a side inside its photo. Returns what is wrong, as the agent reads it.
+ * a region of at least 64 px a side inside its photo. Returns what is wrong, as the agent reads it. OC-27: the colour
+ * regions are not held here (`colourRegionChecks`): a colour region never costs the finish.
  */
 export function finishInputFailures(finish: FinishInput, report: PhotoModelSculptReport, photos: readonly { width: number; height: number }[]): string[] {
   const failures: string[] = [];
@@ -322,16 +377,6 @@ export function finishInputFailures(finish: FinishInput, report: PhotoModelSculp
     else if (swatch.x0 < 0 || swatch.y0 < 0 || swatch.x1 > photo.width || swatch.y1 > photo.height) failures.push(`swatch of ${swatch.material}: the region is outside photo ${swatch.photo} (${photo.width}x${photo.height})`);
     else if (swatch.x1 - swatch.x0 < AGENT_SWATCH_MIN_PX || swatch.y1 - swatch.y0 < AGENT_SWATCH_MIN_PX) failures.push(`swatch of ${swatch.material}: the region must be at least ${AGENT_SWATCH_MIN_PX} px on each side`);
     else if (!(swatch.widthMm > 0)) failures.push(`swatch of ${swatch.material}: width_mm must be above 0`);
-  }
-  // OC-27 `sc-4a`: a colour region names a material of the build and lies inside its photo; its size, a close-up photo and
-  // its content are judged when it is measured (the finish report records why one gives no colour).
-  for (const region of finish.colourRegions ?? []) {
-    const photo = photos[region.photo];
-    if (!report.materials.includes(region.material)) failures.push(`colour region: the build has no material "${region.material}"`);
-    else if (region.photo < 0 || !photo) failures.push(`colour region of ${region.material}: there is no photo ${region.photo}`);
-    else if (region.x0 < 0 || region.y0 < 0 || region.x1 > photo.width || region.y1 > photo.height || region.x1 <= region.x0 || region.y1 <= region.y0) {
-      failures.push(`colour region of ${region.material}: the region is not inside photo ${region.photo} (${photo.width}x${photo.height})`);
-    }
   }
   return failures;
 }

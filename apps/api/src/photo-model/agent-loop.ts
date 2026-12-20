@@ -48,8 +48,9 @@ import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature,
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
-  AGENT_MAX_PARTS, AGENT_MAX_SWATCHES, detailedCheckRows, driftFailures, driftText, driftWithinLimit, finishColourRegionsOf, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize,
-  scaleParts, sizeOfParts, type DriftBase, type FinishColourRegion, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
+  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, colourRegionChecks, detailedCheckRows, driftFailures, driftText, driftWithinLimit, droppedColourRegionsOf, finishColourRegionsOf,
+  finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize, scaleParts, sizeOfParts, type ColourRegionDropCode, type DriftBase,
+  type DroppedColourRegion, type FinishColourRegion, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
@@ -66,7 +67,7 @@ import {
   reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
-import { SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type FinishVersion } from './swatch-tile';
+import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
   AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
 } from './agent-prompts';
@@ -176,6 +177,8 @@ interface FinishState {
   changed?: string[];
   /** OC-27 `sc-4a`: the colour regions the agent gave (a forced finish of a revision: the base's). Absent: none. */
   colourRegions?: FinishColourRegion[];
+  /** OC-27 `sc-4a`: the agent's colour regions left out before FINISH (`colourRegionChecks`), with why. Absent: none. */
+  droppedRegions?: DroppedColourRegion[];
 }
 
 /**
@@ -354,6 +357,8 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
       ...(Array.isArray(value.finish.changed) ? { changed: value.finish.changed.filter((name): name is string => typeof name === 'string').slice(0, 128) } : {}),
       ...(Array.isArray(value.finish.colourRegions) ? { colourRegions: finishColourRegionsOf(value.finish.colourRegions) } : {}),
     };
+    const dropped = droppedColourRegionsOf(value.finish.droppedRegions);
+    if (dropped.length > 0) work.finish.droppedRegions = dropped;
   }
   if (typeof value.forceFinish === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value.forceFinish)) work.forceFinish = value.forceFinish;
   if (Array.isArray(value.swatchWarned)) work.swatchWarned = value.swatchWarned.filter((key): key is string => typeof key === 'string' && key.length <= 80).slice(-SWATCH_WARNED_MAX);
@@ -544,6 +549,48 @@ const SWATCH_WARNED_MAX = 64;
 const SWATCH_REFUSED_ADVICE = 'For each, give another swatch in ORIGINAL photo pixels whose colour matches the material (up to 3 per material, best first: a flat, '
   + 'evenly lit patch with no reflections, nothing else in it), or leave it out to keep the flat colour, and call finish again. A material is '
   + `refused at most ${SWATCH_MAX_REFUSALS} times; after that its swatches are used if they pass and left out if not.`;
+/**
+ * OC-27 decision (review of step 1): a colour region never costs the vendor the finish. A material's colour region problem
+ * (one the parse or `colourRegionChecks` left out; under `f2` also one its measurement refused, or regions that disagree)
+ * refuses `finish` at most once per material (`region:<material>`; `region:*` for an entry that names no material), never
+ * near the round's end, and only while the material is under the swatch guard's `SWATCH_MAX_REFUSALS`: it is one of them
+ * (the bare `<material>`, at most once per finish call). After that, or near the end, the region is left out and recorded.
+ */
+const COLOUR_REGION_ADVICE = 'For each, give another colour region in ORIGINAL photo pixels: a lit, camera-facing patch of that material alone on an overview '
+  + 'photo (never a close-up), with no floor, shadow, seam or highlight in it, or leave it out, and call finish again. A material\'s colour regions are '
+  + 'refused once; after that a region that cannot be used is left out.';
+const regionKey = (material: string | null): string => `region:${material ?? '*'}`;
+/** Whether a colour region problem of `material` may still refuse `finish` (the caller holds the near-end rule). */
+const regionMayRefuse = (warned: readonly string[], material: string | null): boolean =>
+  !warned.includes(regionKey(material)) && (material === null || warned.filter((key) => key === material).length < SWATCH_MAX_REFUSALS);
+/** OC-27: why a colour region cannot be used, as the agent reads it (`photo`, `size`: the region's photo, when it names one). */
+function colourRegionReason(code: ColourRegionDropCode | ColourRegionRefusal | 'REGION_EXTRA', photo: number | null, size: PhotoSize | undefined): string {
+  switch (code) {
+    case 'REGION_SHAPE': return 'it is not a region: each needs material (a material name of the script), photo (an integer) and x0, y0, x1, y1 (numbers)';
+    case 'REGION_EXTRA': return `more than ${AGENT_MAX_COLOUR_REGIONS} regions of one material; only the first ${AGENT_MAX_COLOUR_REGIONS} are read`;
+    case 'REGION_MATERIALS': return `colour regions are read for at most ${AGENT_MAX_SWATCH_MATERIALS} materials`;
+    case 'REGION_NO_MATERIAL': return 'the build has no material of that name';
+    case 'REGION_NO_PHOTO': return `there is no photo ${photo}`;
+    case 'REGION_OUTSIDE': return size ? `the region is not inside photo ${photo} (${size.width}x${size.height})` : 'the region is not inside its photo';
+    case 'REGION_SMALL': return 'the region is too small to read a colour from';
+    case 'REGION_LARGE': return `the region is too large (at most ${Math.round(COLOUR_REGION_MAX_SHARE * 100)} % of the photo): box one surface of the material`;
+    case 'REGION_MIXED': return 'the region holds two different tones (another material, a shadow, a seam or the floor)';
+    case 'REGION_GLARE': return 'the region shows highlights or glare';
+    case 'REGION_UNREADABLE': return 'the region could not be read';
+    case 'REGION_CLOSE_UP': return `photo ${photo} is a close-up; a colour region must be on an overview photo`;
+  }
+}
+/**
+ * OC-27: one colour region the agent is told about: its material, where it is, why it cannot be used, and (§4.2a correction
+ * 5, OC-27 decision 2) when it lies wholly inside its photo's overview size, the frame line with the factor: the frame alone
+ * never refuses, only beside a reason the region cannot be used.
+ */
+function colourRegionLine(material: string | null, region: Omit<FinishColourRegion, 'material'> | null, reason: string, sizes: readonly PhotoSize[], edge: number): string {
+  const size = region ? sizes[region.photo] : undefined;
+  const suspect = region && size ? overviewFrameSuspect(region, size, edge) : null;
+  const where = region ? ` on photo ${region.photo} (x ${region.x0}..${region.x1}, y ${region.y0}..${region.y1})` : '';
+  return `${material === null ? 'colour_regions' : `colour region of ${material}`}${where}: ${reason}${region && size && suspect ? `; ${overviewFrameText(region, size, suspect)}` : ''}`;
+}
 /**
  * OC-21c (`sc-3`): after a size refusal, so a too-small swatch is not simply dropped (a flat colour loses the grain
  * altogether): a larger region, else the largest there is again (after two refusals FINISH applies it).
@@ -1091,14 +1138,31 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         else {
           const build = await this.readBuild(run, work.lastBuilt, size);
           if ('outcome' in build) return build.outcome;
+          const sizes = this.photoSizes(claim, work);
           const failures = 'missing' in build ? ['the last build is gone; build again']
-            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, this.photoSizes(claim, work)), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
+            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, sizes), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
+          // OC-27 decision (review of step 1, `sc-4a`): a colour region that does not read, names no material of the build or
+          // lies outside its photo is left out (FINISH gets the others) and recorded; its material is told once (`regionMayRefuse`),
+          // never near the round's end. Under `f2` the guard run below adds the regions its measurement refused.
+          const regionCheck = 'missing' in build ? { kept: parsed.finish.colourRegions ?? [], dropped: [] } : colourRegionChecks(parsed.finish.colourRegions ?? [], build.report, sizes);
+          const droppedRegions = [...(parsed.droppedRegions ?? []), ...regionCheck.dropped];
+          const warned = work.swatchWarned ?? [];
+          const regionTold: { text: string[]; keys: string[] } = { text: [], keys: [] };
+          if (!nearEnd) {
+            for (const material of [...new Set(droppedRegions.map((entry) => entry.material))]) {
+              if (!regionMayRefuse(warned, material)) continue;
+              const lines = droppedRegions.filter((entry) => entry.material === material)
+                .map((entry) => colourRegionLine(material, entry.region, colourRegionReason(entry.code, entry.region?.photo ?? null, entry.region ? sizes[entry.region.photo] : undefined), sizes, work.photoPlan.edge));
+              regionTold.text.push(...new Set(lines));
+              regionTold.keys.push(regionKey(material), ...(material === null ? [] : [material]));
+            }
+          }
           // The texture fixes (§17, OC-18 C1 and C9): the swatches are checked at the finish call, so the agent can pick again:
           // a region read off the overview's own pixels, then the guards on this build's own colours (a revision's kept
           // swatch included). Each material is refused at most twice; then FINISH leaves its flat colour.
           // Never near the round's end (told to finish, the budget line, or the E4 calls left): a refusal there could cost
           // the agent's own finish (its summary, evidence and swatches) to a forced one; FINISH keeps the flat colour instead.
-          let refused: { text: string[]; keys: string[]; sized?: boolean } = { text: [], keys: [] };
+          let refused: { text: string[]; keys: string[]; sized?: boolean; regionText?: string[] } = { text: [], keys: [] };
           // OC-20 (`sc-3`): C7 a check on the last (or second-last) passing build while checks are left; C11 the model stands;
           // C2 evidence photos that were zoomed for their part; C9 a patterned material with no swatch (unless plain).
           if (failures.length === 0 && gated && !('missing' in build)) {
@@ -1132,18 +1196,26 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             failures.push(...lines);
           }
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
-            const tried = await this.swatchRefusals(run, claim, work, build.glb, parsed.finish.swatches, build.report, parsed.finish.colourRegions ?? []);
+            const tried = await this.swatchRefusals(run, claim, work, build.glb, parsed.finish.swatches, build.report, regionCheck.kept, regionTold.keys);
             if ('outcome' in tried) return tried.outcome;
             refused = tried;
           }
-          if (failures.length === 0 && refused.text.length === 0) {
+          const regionText = [...regionTold.text, ...(refused.regionText ?? [])];
+          if (failures.length === 0 && refused.text.length === 0 && regionText.length === 0) {
             const { build: number, wait, tries } = work.lastBuilt;
-            return this.advance(run, 'FINISH', { ...work, ...(gated ? { gates } : {}), finish: { build: { build: number, wait, tries }, ...parsed.finish, forced: null } }, guardOf(work));
+            const { colourRegions: _given, ...given } = parsed.finish;
+            const regions = regionCheck.kept.length > 0 ? { colourRegions: regionCheck.kept } : {};
+            const dropped = droppedRegions.length > 0 ? { droppedRegions } : {};
+            return this.advance(run, 'FINISH', { ...work, ...(gated ? { gates } : {}), finish: { build: { build: number, wait, tries }, ...given, ...regions, ...dropped, forced: null } }, guardOf(work));
           }
-          if (refused.keys.length > 0) change = { ...change, swatchWarned: [...(work.swatchWarned ?? []), ...refused.keys].slice(-SWATCH_WARNED_MAX) };
+          // A material's swatch and colour region refused in one call count once against its two (`<material>`).
+          const keys = [...new Set([...regionTold.keys, ...refused.keys])];
+          if (keys.length > 0) change = { ...change, swatchWarned: [...(work.swatchWarned ?? []), ...keys].slice(-SWATCH_WARNED_MAX) };
+          const regionPart = regionText.length > 0 ? `These colour regions cannot be used:\n- ${regionText.join('\n- ')}\n${COLOUR_REGION_ADVICE}` : null;
           answered.set(major.id, errorResult(major.id, failures.length > 0
-            ? `Not finished. Fix these and call finish again:\n- ${failures.join('\n- ')}`
-            : `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}${refused.sized ? `\n${SWATCH_SIZE_ADVICE}` : ''}`));
+            ? `Not finished. Fix these and call finish again:\n- ${[...failures, ...regionText].join('\n- ')}${regionText.length > 0 ? `\n${COLOUR_REGION_ADVICE}` : ''}`
+            : [refused.text.length > 0 ? `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}${refused.sized ? `\n${SWATCH_SIZE_ADVICE}` : ''}` : 'Not finished.', regionPart]
+              .filter((part): part is string => part !== null).join('\n')));
         }
       }
     }
@@ -1615,7 +1687,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (error instanceof AiNotSentError) return this.notSent(run, error);
       if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
-      if (effect.kind === 'WAIT_BUDGET') return this.waitForBudget(run, 'capture-review', reviewTier.maxTokens, converseLookAhead(reviewTier));
+      // OC-27 D1: the wait is priced at today's call (`shortCallOf`): a refused long call never waits where a 16k call fits.
+      if (effect.kind === 'WAIT_BUDGET') {
+        const waitTier = shortCallOf(reviewTier) ?? reviewTier;
+        return this.waitForBudget(run, 'capture-review', waitTier.maxTokens, converseLookAhead(waitTier));
+      }
       if (effect.kind === 'RELEASE' && !effect.transient) return (await this.host.store.release(run, { afterMs: effect.afterMs, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
       if (effect.kind === 'FAIL_ROUND') return this.host.fail(run, effect.code, effect.pauseEnrolmentMs);
       return unavailable();
@@ -1758,6 +1834,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
         classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,
         notes: report.notes, photoPlan: work.photoPlan, finish: finishReport, partBoxes: partBoxesOf(report), declaredSize: { ...size },
+        // OC-27 (`sc-4a`): the agent's colour regions left out before FINISH, with why (one its measurement refused is in
+        // `finish.swatches[].measured`). Absent: none.
+        ...(chosen.droppedRegions && chosen.droppedRegions.length > 0 ? { colourRegionsDropped: chosen.droppedRegions.map((entry) => ({ ...entry, region: entry.region ? { ...entry.region } : null })) } : {}),
         // OC-20 (`sc-3` only): the gates' refusals and bypasses, and the accepted measurement table (closed shapes).
         ...(sc3(run) ? {
           gates: { refusals: { ...(work.gates?.refusals ?? {}) }, bypassed: { ...(work.gates?.bypassed ?? {}) }, zooms: work.gates?.zooms.n ?? 0, zoomedPhotos: work.gates?.zooms.photos.length ?? 0 },
@@ -1962,8 +2041,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
     const effect = detailedAiFailureEffect(error.code, { cutOffs: work.cutOffs, transients: work.transients, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
     switch (effect.kind) {
-      case 'WAIT_BUDGET':
-        return this.waitForBudget(run, 'capture-build', tier.maxTokens, converseLookAhead(tier));
+      case 'WAIT_BUDGET': {
+        // OC-27 D1: priced at today's call (`shortCallOf`), so a refused 20k call never waits a month where a 16k call fits
+        // (the next call's own look-ahead, `fitCall`, then makes it at 16k).
+        const waitTier = shortCallOf(tier) ?? tier;
+        return this.waitForBudget(run, 'capture-build', waitTier.maxTokens, converseLookAhead(waitTier));
+      }
       case 'RELEASE': {
         let current = run;
         if (effect.transient) {
@@ -2029,10 +2112,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * swatches go to FINISH, which leaves the flat colour. A finish thread that fails names nothing: FINISH decides then.
    * OC-21c (`sc-3`): before the guards, the size rule (a candidate region under its photo's minimum), and after them a
    * texture under its minimum edge; both named as a guard's refusal, within the same two, with the close-up photos.
+   * OC-27 decision (review of step 1, `f2`): a guarded material whose colour regions the guard run's measurement refused
+   * (or whose regions disagree, `REGION_SPREAD`) is told once (`regionText`, `region:<material>`), within its two, unless the
+   * finish call already told it (`told`); the frame line rides along with a refused region (§4.2a correction 5).
    */
   private async swatchRefusals(
     run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, swatches: readonly FinishSwatch[], report: PhotoModelSculptReport, colourRegions: readonly FinishColourRegion[] = [],
-  ): Promise<{ text: string[]; keys: string[]; sized?: boolean } | { outcome: PhotoModelRowOutcome }> {
+    told: readonly string[] = [],
+  ): Promise<{ text: string[]; keys: string[]; sized?: boolean; regionText?: string[] } | { outcome: PhotoModelRowOutcome }> {
     const warned = work.swatchWarned ?? [];
     const sizes = this.photoSizes(claim, work);
     const text: string[] = [];
@@ -2049,17 +2136,6 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         text.push(`swatch of ${material}: ${overviewFrameText(first, sizes[first.photo]!, suspects[0]!)}`);
         keys.push(`frame:${material}`);
         framed.add(material);
-      }
-    }
-    // OC-27 `sc-4a` (§4.2a correction 5): a swatched material's colour regions all read off an overview's own pixels, once per
-    // material (`region:<material>`), apart from the guards' two. Its swatches are still tried below.
-    for (const material of all) {
-      if (warned.includes(`region:${material}`)) continue;
-      const own = colourRegions.filter((region) => region.material === material);
-      const suspects = own.map((region) => (sizes[region.photo] ? overviewFrameSuspect(region, sizes[region.photo]!, work.photoPlan.edge) : null));
-      if (own.length > 0 && suspects.every((suspect) => suspect !== null)) {
-        text.push(`colour region of ${material}: ${overviewFrameText(own[0]!, sizes[own[0]!.photo]!, suspects[0]!)}`);
-        keys.push(`region:${material}`);
       }
     }
     const underBound = (material: string): boolean => !framed.has(material) && warned.filter((key) => key === material).length < SWATCH_MAX_REFUSALS;
@@ -2108,7 +2184,19 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       text.push(`swatch of ${report.material}: ${why}`);
       keys.push(report.material);
     }
-    return { text, keys, sized };
+    if (!f2) return { text, keys, sized };
+    const regionText: string[] = [];
+    for (const { material, measured } of tried.report.swatches) {
+      if (!measured || !guarded.includes(material) || told.includes(regionKey(material)) || keys.includes(regionKey(material)) || !regionMayRefuse(warned, material)) continue;
+      const lines = [
+        ...measured.regions.filter((row) => row.code !== 'MEASURED').map((row) => colourRegionLine(material, row, colourRegionReason(row.code as ColourRegionRefusal | 'REGION_EXTRA', row.photo, sizes[row.photo]), sizes, work.photoPlan.edge)),
+        ...(measured.code === 'REGION_SPREAD' ? [`colour regions of ${material}: they disagree in colour (one may be in shadow or on another material)`] : []),
+      ];
+      if (lines.length === 0) continue;
+      regionText.push(...lines);
+      keys.push(regionKey(material), ...(keys.includes(material) ? [] : [material]));
+    }
+    return { text, keys, sized, regionText };
   }
 
   /**

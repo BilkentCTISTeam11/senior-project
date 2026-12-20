@@ -2473,16 +2473,23 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       return inputs;
     };
 
-    it('f2: the agent\'s finish takes colour regions; both finish calls get them (stored photo, index, close-up flag); the report records the measured colour; the draft keeps them', async () => {
-      const t = setup([...gatedRound().slice(0, 5), [finishWith()]], { ...SC4A, finishVersion: () => 'f2' });
+    it('f2: the agent\'s finish takes colour regions; every finish call gets them (stored photo, index, close-up flag); the close-up region is refused once, then left out; the report records the measured colour; the draft keeps them', async () => {
+      const first = finishWith();
+      const t = setup([...gatedRound().slice(0, 5), [first], [finishWith()]], { ...SC4A, finishVersion: () => 'f2' });
       await withCloseUp(t);
       const inputs = recordFinishes(t);
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       const finishTool = t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'finish')!;
       expect(finishTool.input_schema.properties).toHaveProperty('colour_regions');
-      // The build loop's guards and FINISH: the same regions, f2.
-      expect(inputs).toHaveLength(2);
+      // OC-27 decision 1: the guard run's measurement refused the close-up region: told once, naming the material and why.
+      const answer = resultText(t.ai.converseCalls[6]!, first.id);
+      expect(answer).toBe('Not finished.\nThese colour regions cannot be used:\n- colour region of walnut on photo 3 (x 1100..1400, y 100..400): photo 3 is a close-up; a colour region must be on an overview photo\n'
+        + 'For each, give another colour region in ORIGINAL photo pixels: a lit, camera-facing patch of that material alone on an overview photo (never a close-up), with no floor, shadow, seam or '
+        + 'highlight in it, or leave it out, and call finish again. A material\'s colour regions are refused once; after that a region that cannot be used is left out.');
+      // The build loop's guards (both finish calls) and FINISH: the same regions, f2.
+      expect(t.ai.converseCalls).toHaveLength(7);
+      expect(inputs).toHaveLength(3);
       for (const input of inputs) {
         expect(input.finish).toBe('f2');
         expect(input.colourRegions!.map(({ photo, ...rest }) => ({ ...rest, bytes: photo?.length }))).toEqual([
@@ -2523,7 +2530,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ normalise: { reference: null, outcome: 'NO_REFERENCE' } });
     });
 
-    it('a material whose colour regions all lie inside an overview\'s own size is told once, with the factor (region:<material>); its swatch is still tried', async () => {
+    it('a region its measurement refuses that also lies inside the overview\'s own size is told once with the frame line and the factor (region:<material>); its swatch is still tried', async () => {
       const framed = [{ material: 'walnut', photo: 3, x0: 100, y0: 100, x1: 400, y1: 300 }];
       const first = finishWith({ colour_regions: framed });
       const t = setup([...gatedRound().slice(0, 5), [first], [finishWith({ colour_regions: framed })]], { ...SC4A, finishVersion: () => 'f2' });
@@ -2531,16 +2538,89 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       const answer = resultText(t.ai.converseCalls[6]!, first.id);
-      expect(answer).toContain('colour region of walnut: the region x 100..400, y 100..300 lies wholly inside');
+      expect(answer).toContain('colour region of walnut on photo 3 (x 100..400, y 100..300): photo 3 is a close-up; a colour region must be on an overview photo; the region x 100..400, y 100..300 lies wholly inside');
       expect(answer).toContain('multiply them by 2');
       expect(answer).not.toContain('swatch of walnut');
       // Told once: the second finish with the same regions goes to FINISH (five calls to the review's answer, two finishes).
       expect(t.ai.converseCalls).toHaveLength(7);
       expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: framed });
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ measured: { regions: [{ photo: 3, code: 'REGION_CLOSE_UP' }], colour: null } });
+    });
+
+    it('OC-27 decision 2: a region inside the overview\'s own size that lies inside its photo and measures cleanly is not refused for the frame', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith({ colour_regions: [{ material: 'walnut', photo: 3, x0: 100, y0: 100, x1: 400, y1: 300 }] })]], { ...SC4A, finishVersion: () => 'f2' });
+      // Photo 3: a 2048 x 1536 overview (not a close-up) of the walnut's colour, so the region measures cleanly.
+      t.world.frames = [...t.world.frames, await sharp({ create: { width: 2048, height: 1536, channels: 3, background: '#b0a090' } }).jpeg().toBuffer()];
+      t.world.slots = [...t.world.slots, 'DIAGONAL_RIGHT'];
+      t.world.sizes = [{ width: 64, height: 64 }, { width: 64, height: 64 }, { width: 64, height: 64 }, { width: 2048, height: 1536 }];
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      // The finish went straight to FINISH: five calls to the review's answer, one finish, no refusal.
+      expect(t.ai.converseCalls).toHaveLength(6);
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({
+        code: 'APPLIED', normalise: { reference: 'measured' }, measured: { regions: [{ photo: 3, code: 'MEASURED' }], code: null },
+      });
+    });
+
+    it('OC-27 decision 1 (f1): a region that names no photo and an entry that is not a region are told once each, naming the material and why; the same finish again goes to FINISH, the regions left out and recorded', async () => {
+      const bad = [{ material: 'walnut', photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }, null, { material: 'walnut', photo: 1, x0: 20, y0: 20, x1: 44, y1: 44 }];
+      const first = finishWith({ colour_regions: bad });
+      const t = setup([...gatedRound().slice(0, 5), [first], [finishWith({ colour_regions: bad })]], SC4A);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(7);
+      const answer = resultText(t.ai.converseCalls[6]!, first.id);
+      expect(answer).toContain('These colour regions cannot be used:\n- colour_regions: it is not a region: each needs material (a material name of the script), photo (an integer) and x0, y0, x1, y1 (numbers)\n'
+        + '- colour region of walnut on photo 9 (x 0..40, y 0..40): there is no photo 9\nFor each, give another colour region');
+      expect(answer).not.toContain('swatch of');
+      const version = t.store.versions[0]!.input;
+      expect(version.draft).toMatchObject({ colourRegions: [bad[2]] });
+      expect(version.buildReport).toMatchObject({ colourRegionsDropped: [{ material: null, region: null, code: 'REGION_SHAPE' }, { material: 'walnut', region: { photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }, code: 'REGION_NO_PHOTO' }] });
+    });
+
+    it('OC-27 decision 1: a colour region refusal is one of the material\'s two (with the swatch guard\'s); once they are used, a bad region is left out untold', async () => {
+      const dark = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+      const nowhere = [{ material: 'walnut', photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }];
+      const darkFinish = () => finishWith({ swatches: [dark], colour_regions: [] });
+      // 1: the region names no photo (told: one of walnut's two); 2: the dark swatch (its second); 3: the dark swatch again, not refused.
+      const tries = [finishWith({ colour_regions: nowhere }), darkFinish(), darkFinish()];
+      const t = setup([...gatedRound().slice(0, 5), ...tries.map((use) => [use] as ConverseStep)], SC4A);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(8);
+      expect(resultText(t.ai.converseCalls[6]!, tries[0]!.id)).toContain('colour region of walnut on photo 9 (x 0..40, y 0..40): there is no photo 9');
+      expect(resultText(t.ai.converseCalls[7]!, tries[1]!.id)).toContain('swatch of walnut: the patch is much darker');
+      // The third finish: walnut has used its two (one region, one swatch), so its swatch goes to FINISH, which leaves the flat colour.
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ material: 'walnut', code: 'SWATCH_COLOUR' });
+      // The other way round: walnut's two used by its swatch; the bad region is then left out untold, and recorded.
+      const others = [darkFinish(), darkFinish(), finishWith({ colour_regions: nowhere })];
+      const u = setup([...gatedRound().slice(0, 5), ...others.map((use) => [use] as ConverseStep)], SC4A);
+      await drive(u);
+      expect(u.store).toMatchObject({ status: 'READY' });
+      expect(u.ai.converseCalls).toHaveLength(8);
+      expect(u.store.versions[0]!.input.buildReport).toMatchObject({ colourRegionsDropped: [{ material: 'walnut', code: 'REGION_NO_PHOTO' }] });
+      expect(u.store.versions[0]!.input.draft).not.toHaveProperty('colourRegions');
+    });
+
+    it('OC-27 decision 1: near the round\'s end no colour region refuses (f2): the agent\'s own finish is kept, the bad regions left out and recorded', async () => {
+      const bad = [{ material: 'walnut', photo: 3, x0: 1100, y0: 100, x1: 1400, y1: 400 }, { material: 'walnut', photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }];
+      const finish = finishWith({ colour_regions: bad, summary: 'Kept.' });
+      // MODERATE: 32 calls. The classifier, five calls to the review's answer, then 22 zoom turns: the finish is the 29th call, three left.
+      const zooms = Array.from({ length: 22 }, () => [zoomOf(0)] as ConverseStep);
+      const t = setup([...gatedRound().slice(0, 5), ...zooms, [finish]], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(5 + 22 + 1);
+      const version = t.store.versions[0]!.input;
+      expect(version.draft).toMatchObject({ summary: 'Kept.', colourRegions: [bad[0]] });
+      expect(version.buildReport).toMatchObject({ forced: null, colourRegionsDropped: [{ material: 'walnut', region: { photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }, code: 'REGION_NO_PHOTO' }] });
+      expect((version.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ measured: { regions: [{ photo: 3, code: 'REGION_CLOSE_UP' }], colour: null } });
     });
 
     it('a revision of an sc-4a version gives its colour regions again (the opening) and a forced finish keeps them with the base\'s swatches', async () => {
-      const t = setup([...gatedRound().slice(0, 5), [finishWith()], [BUILD()]], { ...SC4A, finishVersion: () => 'f2' });
+      // The first finish is refused once for the close-up region (OC-27 decision 1); the second goes to FINISH.
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()], [finishWith()], [BUILD()]], { ...SC4A, finishVersion: () => 'f2' });
       await withCloseUp(t);
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
@@ -2691,6 +2771,40 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
     // Each call: priced at 20 000 first, then at today's 16 000, which fits.
     expect(t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build').map((call) => call.maxTokens)).toEqual(t.ai.converseCalls.flatMap(() => [20_000, 16_000]));
     expect(t.store.status).not.toBe('WAITING_BUDGET');
+  });
+
+  it('D1 on: a 20k call the budget refused is waited for at today\'s 16k call, so the run never waits for the month where a 16k call fits', async () => {
+    const t = setup([new AiError('AI_BUDGET_EXCEEDED')], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number, call?: { model?: string; promptTokens?: number }) => {
+        t.ai.ceilingCalls.push({ feature, maxTokens, ...(call ? { call: { ...call } } : {}) });
+        // Before the call nothing is crossed; once it was refused, the vendor's month is crossed by a 20k worst case only.
+        return { app: false, capture: false, vendor: t.ai.converseCalls.length > 0 && maxTokens > 16_000, build: false };
+      },
+    });
+    expect(await t.tick()).toEqual(['waiting-budget']);
+    expect(t.ai.converseCalls).toHaveLength(1);
+    expect(t.ai.converseCalls[0]).toMatchObject({ feature: 'capture-build', maxTokens: 20_000 });
+    expect(t.ai.ceilingCalls.at(-1)).toEqual({ feature: 'capture-build', maxTokens: 16_000, call: { model: 'claude-opus-5-5', promptTokens: 100_000 } });
+    // A recheck, not the next UTC month (VENDOR_BUDGET).
+    expect(t.store).toMatchObject({ status: 'WAITING_BUDGET', failureCode: 'AI_BUDGET_EXCEEDED' });
+  });
+
+  it('D1 on: the reviewer\'s refused 20k call is waited for at 16k too', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('check')], new AiError('AI_BUDGET_EXCEEDED')], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number, call?: { model?: string; promptTokens?: number }) => {
+        t.ai.ceilingCalls.push({ feature, maxTokens, ...(call ? { call: { ...call } } : {}) });
+        const refused = t.ai.converseCalls.some((request) => request.feature === 'capture-review');
+        return { app: false, capture: false, vendor: refused && maxTokens > 16_000, build: false };
+      },
+    });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    await t.build();
+    expect(await t.tick()).toEqual(['waiting-budget']);
+    expect(t.ai.converseCalls.at(-1)).toMatchObject({ feature: 'capture-review', maxTokens: 20_000 });
+    expect(t.ai.ceilingCalls.at(-1)).toMatchObject({ feature: 'capture-review', maxTokens: 16_000 });
+    expect(t.store).toMatchObject({ status: 'WAITING_BUDGET', failureCode: 'AI_BUDGET_EXCEEDED' });
   });
 
   it('D1 on, at a ceiling today\'s call crosses too: the run waits for the budget exactly as it would without D1', async () => {

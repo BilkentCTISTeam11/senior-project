@@ -278,7 +278,10 @@ The owner judges the renders of this rule before `f2` is enabled (owner, 20 Dec)
 4. **Reference order (OC-25 revisions).** pin > a colour released or changed by a revision in this round (the declared
    colour, explicitly chosen) > measured > none. `finishSwatchesOf` must carry the region.
 5. **Colour region field.** Name `colour_region`, per material (`colour_regions: [{material, photo, x0, y0, x1, y1}]`, at
-   most 3 per material), in ORIGINAL pixels, covered by `overviewFrameSuspect`. It cannot enter sc-3 (tools hash pinned):
+   most 3 per material), in ORIGINAL pixels, covered by `overviewFrameSuspect`. The frame warning refuses `finish` only
+   beside a region problem (out of bounds, or a measurement refusal); an in-bounds region that measures cleanly is never
+   refused for it. A region problem refuses `finish` at most once per material, never near the round's end and within the
+   swatch guard's two refusals; after that the region is left out and recorded. It cannot enter sc-3 (tools hash pinned):
    it is the first part of sc-4 (`sc-4a` = sc-3 + colour regions + `maxToolsJsonBytes` 12,288), built and verified before
    the A track. The internal type and the harness (`--colour-region`) carry it now.
 6. **One domain.** Region means, tile means, gains and G1 are all in linear light. The tile pipeline stays float from
