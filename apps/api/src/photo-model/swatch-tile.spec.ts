@@ -3,8 +3,9 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { pngOf as png, stripeImage, woodImage } from './__fixtures__/swatch-fixtures';
 import {
-  colourPasses, deltaE2000, glareOf, isGlare, linearToSrgb255, seamlessTile, seamRatio, srgbToLab, swatchDeltaE, swatchDeltaL, swatchTexture, swatchTextureOf, SWATCH_BAND,
-  SWATCH_MAX_DELTA_E, SWATCH_MAX_DELTA_L, SWATCH_MAX_EDGE, type RgbImage,
+  bimodalSplit, colourPasses, deltaE2000, f2ColourPasses, glareOf, isBimodal, isGlare, linearToSrgb255, luminanceYOf, meanLuminanceY, normaliseLuminance, seamlessTile, seamRatio, srgbToLab, swatchDeltaE,
+  swatchDeltaE4, swatchDeltaL, swatchTexture, swatchTextureOf, SWATCH_BAND, SWATCH_CLIP_MAX_SHARE, SWATCH_F2_MAX_Y_RATIO, SWATCH_F2_MIN_Y_RATIO, SWATCH_MAX_DELTA_E, SWATCH_MAX_DELTA_L, SWATCH_MAX_EDGE,
+  type RgbImage,
 } from './swatch-tile';
 
 const raw = async (jpeg: Buffer): Promise<RgbImage> => {
@@ -259,5 +260,154 @@ describe('OC-17 texture fixes: candidates and the window search', () => {
     // Both have clean windows; the tie on reflection is broken by the colour, then the larger window: the second photo's
     // 0.75 windows fit right of its reflection, the first's do not.
     if (out.ok) expect(out.region.x1 - out.region.x0).toBe(450);
+  });
+});
+
+const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+/** A raster of one colour. */
+const flat = (width: number, height: number, rgb: [number, number, number]): RgbImage => {
+  const data = new Uint8Array(width * height * 3);
+  for (let p = 0; p < width * height; p++) data.set(rgb, p * 3);
+  return { data, width, height };
+};
+/** The cream chair's patch of OC-21 that lay half on the floor: its mean is [152, 149, 138], as measured. */
+const halfOnFloor = (): RgbImage => {
+  const image = flat(400, 400, [236, 226, 204]);
+  for (let y = 0; y < 400; y++) for (let x = 200; x < 400; x++) image.data.set([68, 72, 72], (y * 400 + x) * 3);
+  return image;
+};
+
+describe('OC-27 B1 (f2): linear light, the bimodal test, the normalisation', () => {
+  it('Y is the mean of every pixel in linear light, not the Y of the encoded mean colour', () => {
+    expect(luminanceYOf([255, 255, 255])).toBeCloseTo(1, 4);
+    expect(luminanceYOf([0, 0, 0])).toBe(0);
+    expect(meanLuminanceY(flat(4, 4, [119, 119, 119]))).toBeCloseTo(luminanceYOf([119, 119, 119]), 6);
+    // Half black, half white: the mean Y is 0.5; the Y of the mean colour (127.5) is about 0.21.
+    const half = flat(2, 1, [0, 0, 0]);
+    half.data.set([255, 255, 255], 3);
+    expect(meanLuminanceY(half)).toBeCloseTo(0.5, 4);
+    expect(luminanceYOf([127.5, 127.5, 127.5])).toBeLessThan(0.22);
+  });
+
+  it('bimodal: a patch half on the floor and wide stripes are two clusters; a weave, a lighting gradient, wood and a flat colour are one', async () => {
+    expect(await isBimodal(halfOnFloor())).toBe(true);
+    expect(await isBimodal(stripeImage(400, 400, { ground: [40, 40, 120], stripe: [220, 210, 190], period: 80, stripeWidth: 40 }))).toBe(true);
+    expect(await isBimodal(stripeImage(400, 400, { ground: [90, 60, 45], stripe: [130, 95, 70], period: 6, stripeWidth: 3 }))).toBe(false);
+    const gradient = flat(400, 400, [0, 0, 0]);
+    for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) { const v = 60 + (x / 399) * 150; gradient.data.set([Math.round(v), Math.round(v * 0.8), Math.round(v * 0.6)], (y * 400 + x) * 3); }
+    expect(await isBimodal(gradient)).toBe(false);
+    expect(await isBimodal(woodImage(400, 300))).toBe(false);
+    expect(await isBimodal(flat(64, 64, [120, 90, 70]))).toBe(false);
+  });
+
+  it('the split needs both shares, the separation and the gap: a 10 % second cluster is not bimodal; two close levels are not either', () => {
+    const values = (low: number, high: number, share: number, n = 1000) => Float64Array.from({ length: n }, (_, i) => (i < n * share ? high : low));
+    expect(bimodalSplit(values(30, 70, 0.5)).bimodal).toBe(true);
+    expect(bimodalSplit(values(30, 70, 0.1)).bimodal).toBe(false);
+    expect(bimodalSplit(values(30, 36, 0.5)).bimodal).toBe(false);
+  });
+
+  it('normalises a bright tile to the reference\'s Y in linear light, keeping its hue (every channel the same gain)', () => {
+    const tile = woodImage(300, 200, { base: [150, 110, 80] });
+    const reference = [74, 48.5, 35.7];
+    const out = normaliseLuminance(tile, luminanceYOf(reference));
+    expect(out.gain).toBeLessThan(1);
+    expect(out.capped).toBe(false);
+    expect(out.clipped).toBe(0);
+    expect(meanLuminanceY(out.image) / luminanceYOf(reference)).toBeCloseTo(1, 2);
+    // Hue is the tile's own: the mean colour's a*/b* angle stays.
+    const hue = (rgb: number[]) => Math.atan2(srgbToLab(rgb)[2], srgbToLab(rgb)[1]);
+    const mean = (image: RgbImage) => [0, 1, 2].map((c) => image.data.filter((_v, i) => i % 3 === c).reduce((a, b) => a + b, 0) / (image.width * image.height));
+    expect(Math.abs(hue(mean(out.image)) - hue(mean(tile)))).toBeLessThan(0.05);
+  });
+
+  it('clipping: brightening is capped where more than 1 % of the pixels would clip in some channel', () => {
+    // A dark tile with a 5 % highlight band: lifting it to a light reference would blow the band out.
+    const tile = flat(100, 100, [40, 30, 25]);
+    for (let y = 0; y < 100; y++) for (let x = 0; x < 5; x++) tile.data.set([200, 200, 200], (y * 100 + x) * 3);
+    const out = normaliseLuminance(tile, luminanceYOf([200, 180, 160]));
+    expect(out.capped).toBe(true);
+    expect(out.gain).toBeGreaterThan(1);
+    expect(out.clipped).toBeLessThanOrEqual(SWATCH_CLIP_MAX_SHARE);
+    // Without the band, a lift that clips nothing is not capped.
+    expect(normaliseLuminance(flat(100, 100, [40, 30, 25]), luminanceYOf([60, 45, 38])).capped).toBe(false);
+  });
+
+  it('calibration on the measured means (spec §4.2): the f2 guards per case, against the f1 verdicts', () => {
+    const verdicts = (mean: number[], declaredFraction: number[]) => {
+      const declared = declaredFraction.map((v) => v * 255);
+      const yRatio = luminanceYOf(mean) / luminanceYOf(declared);
+      return { f1: colourPasses(swatchDeltaE(mean, declared), swatchDeltaL(mean, declared)), f2: f2ColourPasses(yRatio, swatchDeltaE4(mean, declared)), yRatio };
+    };
+    // The dim pedestal (run 808bfdf8 v1 and v2, F0's champagne): f1 refused all three for lightness. Under f2 the hue holds,
+    // the luminance is normalised, and the ratio decides: 0.24 and 0.25 pass, the lighter revision's 0.19 is under 0.2.
+    expect(verdicts([97, 88, 78], [0.74, 0.67, 0.55])).toMatchObject({ f1: false, f2: true });
+    expect(verdicts([97, 88, 78], [0.82, 0.75, 0.62])).toMatchObject({ f1: false, f2: false });
+    expect(verdicts([97, 88, 78], [0.72, 0.66, 0.57])).toMatchObject({ f1: false, f2: true });
+    // F0's patch half on the floor: its MEAN passes the unimodal guards (ratio 0.37); only the bimodal test catches it (above).
+    expect(verdicts([152, 149, 138], [0.93, 0.91, 0.85])).toMatchObject({ f1: false, f2: true });
+    // The good oak and walnut tops pass both; the coffee table's +15 L* walnut at a ratio of 3.5 (under 5).
+    for (const [mean, declared] of [
+      [[178, 165, 130], [0.80, 0.67, 0.49]], [[173, 160, 124], [0.80, 0.67, 0.48]], [[151, 137, 106], [0.76, 0.62, 0.42]],
+      [[85, 60, 42], [0.30, 0.18, 0.10]], [[82, 56, 37], [0.30, 0.18, 0.11]], [[86, 63, 45], [0.33, 0.20, 0.13]], [[86, 61, 43], [0.2, 0.11, 0.065]],
+    ] as [number[], number[]][]) expect(verdicts(mean, declared)).toMatchObject({ f1: true, f2: true });
+    expect(verdicts([86, 61, 43], [0.2, 0.11, 0.065]).yRatio).toBeLessThan(SWATCH_F2_MAX_Y_RATIO);
+    // A blue sofa for a cream chair: refused by both (f2: its hue, and a ratio of 0.12).
+    expect(verdicts([60, 80, 150], [236 / 255, 226 / 255, 204 / 255])).toMatchObject({ f1: false, f2: false });
+  });
+});
+
+describe('OC-27 B1 (f2): swatchTexture', () => {
+  it('f1 is the default and unchanged: the same bytes with no argument and with f1, and no f2 record', async () => {
+    const photo = await png(woodImage(500, 400, { base: [150, 110, 80] }));
+    const region = { x0: 20, y0: 20, x1: 480, y1: 380 };
+    const plain = await swatchTexture(photo, region, 300, [125, 82, 52]);
+    const f1 = await swatchTexture(photo, region, 300, [125, 82, 52], SWATCH_MAX_EDGE, 'f1');
+    expect(plain.ok && f1.ok).toBe(true);
+    if (!plain.ok || !f1.ok) return;
+    expect(sha(f1.jpeg)).toBe(sha(plain.jpeg));
+    expect(plain).not.toHaveProperty('normalise');
+    expect(plain).not.toHaveProperty('grain');
+  });
+
+  it('f2: an over-exposed close-up (as the armchair\'s, about 4x in Y) passes and its texture has the material\'s Y; its grain is measured', async () => {
+    const declared = [74, 48.5, 35.7];
+    const photo = await png(woodImage(500, 400, { base: [135, 98, 84], angle: 40 }));
+    const out = await swatchTexture(photo, { x0: 0, y0: 0, x1: 500, y1: 400 }, 100, declared, SWATCH_MAX_EDGE, 'f2');
+    expect(out).toMatchObject({ ok: true, normalise: { bimodal: false, capped: false } });
+    if (!out.ok) return;
+    // f1 would refuse it for lightness; the f2 guards hold its ratio and hue.
+    expect(Math.abs(out.deltaL!)).toBeGreaterThan(SWATCH_MAX_DELTA_L);
+    expect(out.normalise!.yRatio!).toBeGreaterThan(3);
+    expect(out.normalise!.yRatio!).toBeLessThan(SWATCH_F2_MAX_Y_RATIO);
+    expect(out.normalise!.gain!).toBeLessThan(0.35);
+    // The texture as stored (after the JPEG) is within 3 % of the reference's Y.
+    const stored = meanLuminanceY(await raw(out.jpeg)) / luminanceYOf(declared);
+    expect(stored).toBeGreaterThan(0.97);
+    expect(stored).toBeLessThan(1.03);
+    expect(out.grain!.angle).not.toBeNull();
+  });
+
+  it('f2 guards: a ratio outside 0.2-5 and a far hue are refused (SWATCH_COLOUR, values recorded); a bimodal patch keeps the f1 guards and is not normalised', async () => {
+    const dark = await swatchTexture(await png(woodImage(300, 300, { base: [20, 14, 10], amplitude: 0.2 })), { x0: 0, y0: 0, x1: 300, y1: 300 }, 120, [200, 170, 130], SWATCH_MAX_EDGE, 'f2');
+    expect(dark).toMatchObject({ ok: false, code: 'SWATCH_COLOUR', normalise: { bimodal: false, gain: null } });
+    expect(dark.normalise!.yRatio!).toBeLessThan(SWATCH_F2_MIN_Y_RATIO);
+    const blue = await swatchTexture(await png(woodImage(300, 300, { base: [60, 80, 150] })), { x0: 0, y0: 0, x1: 300, y1: 300 }, 120, [236, 226, 204], SWATCH_MAX_EDGE, 'f2');
+    expect(blue).toMatchObject({ ok: false, code: 'SWATCH_COLOUR' });
+    expect(blue.normalise!.deltaE4!).toBeGreaterThan(12);
+    // The cream chair's patch half on the floor: bimodal, so the f1 lightness bound refuses it as before.
+    const floor = await swatchTexture(await png(halfOnFloor()), { x0: 0, y0: 0, x1: 400, y1: 400 }, 200, [237, 232, 217], SWATCH_MAX_EDGE, 'f2');
+    expect(floor).toMatchObject({ ok: false, code: 'SWATCH_COLOUR', normalise: { bimodal: true } });
+    expect(floor.deltaL!).toBeLessThan(-SWATCH_MAX_DELTA_L);
+    // Wide stripes that pass the f1 guards are applied as they are: bimodal, not normalised.
+    const stripes = await swatchTexture(await png(stripeImage(400, 400, { ground: [120, 90, 70], stripe: [170, 135, 110], period: 80, stripeWidth: 40 })), { x0: 0, y0: 0, x1: 400, y1: 400 }, 200, [140, 108, 86], SWATCH_MAX_EDGE, 'f2');
+    expect(stripes).toMatchObject({ ok: true, normalise: { bimodal: true, gain: null } });
+  });
+
+  it('f2 is deterministic: the same bytes every time', async () => {
+    const photo = await png(woodImage(400, 300, { base: [135, 98, 84] }));
+    const a = await swatchTexture(photo, { x0: 0, y0: 0, x1: 400, y1: 300 }, 100, [74, 48.5, 35.7], SWATCH_MAX_EDGE, 'f2');
+    const b = await swatchTexture(photo, { x0: 0, y0: 0, x1: 400, y1: 300 }, 100, [74, 48.5, 35.7], SWATCH_MAX_EDGE, 'f2');
+    expect(a.ok && b.ok && sha(a.jpeg) === sha(b.jpeg)).toBe(true);
   });
 });
