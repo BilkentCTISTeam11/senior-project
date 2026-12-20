@@ -351,15 +351,33 @@ export interface EscalationInput {
   spentMicroUsd: bigint | null;
   /** An earlier turn told the agent to finish now (E4, or the budget line): the cap is never raised after that. */
   toldToFinish: boolean;
+  /**
+   * OC-29 A2 (`sc-4c`): each build's failure kind (`buildFailureKind`), oldest first, beside `builds`. With `sc4c`, two failures
+   * in a row escalate only when their kinds differ, and only a check with `AGENT_ESCALATE_DIFFERENCES` or more does (one
+   * review a round: every check is the last).
+   */
+  kinds?: readonly (string | null)[];
+  sc4c?: boolean;
 }
+
+/**
+ * OC-29 A2: a failed build's kind, its status and its forma error class (`PYTHON_FAILED:OTHER`, `STRICT_FAILED:NON_MANIFOLD`);
+ * null for a build that did not fail (BUILT, or the sandbox's timing). The class alone reads every Python error as OTHER.
+ */
+export const buildFailureKind = (entry: { status: string; errorClass?: string }): string | null => (FAILED_BUILD(entry.status) ? `${entry.status}:${entry.errorClass ?? 'OTHER'}` : null);
 
 /** The escalation this turn calls for, or null. At most once per round: an escalated round never escalates again. */
 export function escalationTrigger(input: EscalationInput): AgentEscalationTrigger | null {
   if (input.escalated || input.toldToFinish || !mayEscalate(input.tier)) return null;
   const { check } = input;
-  if (check && check.differences !== null && (check.differences >= AGENT_ESCALATE_DIFFERENCES || (check.differences >= AGENT_ESCALATE_LAST_CHECK_DIFFERENCES && check.j >= input.current.checks))) return 'REVIEW_DIFFERENCES';
+  const lastCheck = !input.sc4c && check !== null && check.j >= input.current.checks;
+  if (check && check.differences !== null && (check.differences >= AGENT_ESCALATE_DIFFERENCES || (check.differences >= AGENT_ESCALATE_LAST_CHECK_DIFFERENCES && lastCheck))) return 'REVIEW_DIFFERENCES';
   const recent = input.builds.slice(-AGENT_ESCALATE_BUILD_FAILURES);
-  if (recent.length === AGENT_ESCALATE_BUILD_FAILURES && recent.every(FAILED_BUILD)) return 'BUILD_FAILURES';
+  // OC-29 A2 (`sc-4c`): failures of one kind in a row are a tool limit Opus does not fix (paid run b608402b: the same
+  // non-manifold cut on Sonnet and then on Opus); they get the split-solids line instead. Different kinds escalate.
+  const kinds = input.sc4c ? (input.kinds ?? []).slice(-AGENT_ESCALATE_BUILD_FAILURES) : [];
+  const differ = !input.sc4c || (kinds.length === AGENT_ESCALATE_BUILD_FAILURES && new Set(kinds).size === kinds.length);
+  if (recent.length === AGENT_ESCALATE_BUILD_FAILURES && recent.every(FAILED_BUILD) && differ) return 'BUILD_FAILURES';
   if (input.hasPassingBuild) return null;
   if (input.spentMicroUsd !== null && nearlyUsedBudget(input.spentMicroUsd, input.current.budgetMicroUsd)) return 'BUDGET';
   if (input.roundCalls >= Math.ceil(input.current.callCap * AGENT_NEARLY_USED)) return 'CALLS';

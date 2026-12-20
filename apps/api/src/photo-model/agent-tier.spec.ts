@@ -5,7 +5,7 @@ import { detailedWorkOf } from './agent-loop';
 import { AI_CONVERSE_LIMITS, AI_LEASE_SCOPES } from '../ai/ai.types';
 import {
   AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierPhotos,
-  classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, reviewerTierOf, shortCallOf, tierFromClassifier, type EscalationInput,
+  buildFailureKind, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, reviewerTierOf, shortCallOf, tierFromClassifier, type EscalationInput,
 } from './agent-tier';
 import { PHOTO_MODEL_ROUND_CALLS_MAX } from './run-state';
 import { PHOTO_MODEL_ROW_LEASE_SECONDS } from './run-store';
@@ -161,6 +161,30 @@ describe('OC-17 part A3: escalation', () => {
     expect(escalationTrigger({ ...base, roundCalls: 23 })).toBeNull();
     // An unread spend skips only the budget rule.
     expect(escalationTrigger({ ...base, spentMicroUsd: null, roundCalls: 24 })).toBe('CALLS');
+  });
+
+  it('OC-29 A2 (sc-4c): two failures escalate only when their kinds differ; only three or more differences escalate (one review a round); BUDGET and CALLS as before', () => {
+    const sc4c = { ...base, sc4c: true, current: { ...AGENT_TIERS.MODERATE, checks: 1 } };
+    const kinds = (...entries: { status: string; errorClass?: string }[]) => ({ builds: entries.map((entry) => entry.status), kinds: entries.map(buildFailureKind) });
+    const strict = { status: 'STRICT_FAILED', errorClass: 'NON_MANIFOLD' };
+    // The recorded sehpa (b608402b): two non-manifold cuts in a row; and two Python errors (both class OTHER).
+    expect(escalationTrigger({ ...sc4c, ...kinds(strict, strict) })).toBeNull();
+    expect(escalationTrigger({ ...sc4c, ...kinds({ status: 'PYTHON_FAILED', errorClass: 'OTHER' }, { status: 'PYTHON_FAILED', errorClass: 'OTHER' }) })).toBeNull();
+    expect(escalationTrigger({ ...sc4c, ...kinds(strict, strict, strict, strict) })).toBeNull();
+    // Different kinds: the class, or the status with the same class.
+    expect(escalationTrigger({ ...sc4c, ...kinds({ status: 'PYTHON_FAILED', errorClass: 'OTHER' }, strict) })).toBe('BUILD_FAILURES');
+    expect(escalationTrigger({ ...sc4c, ...kinds({ status: 'EVAL_FAILED', errorClass: 'OTHER' }, { status: 'PYTHON_FAILED', errorClass: 'OTHER' }) })).toBe('BUILD_FAILURES');
+    expect(escalationTrigger({ ...sc4c, ...kinds(strict, { status: 'BUILT' }) })).toBeNull();
+    // Without the kinds nothing escalates on builds (never guessed).
+    expect(escalationTrigger({ ...sc4c, builds: ['EVAL_FAILED', 'PYTHON_FAILED'] })).toBeNull();
+    // One review: two differences at it do not escalate, three do (the sehpa's review listed three).
+    expect(escalationTrigger({ ...sc4c, check: { j: 1, differences: 2 } })).toBeNull();
+    expect(escalationTrigger({ ...sc4c, check: { j: 1, differences: 3 } })).toBe('REVIEW_DIFFERENCES');
+    expect(escalationTrigger({ ...sc4c, spentMicroUsd: 900_000n })).toBe('BUDGET');
+    expect(escalationTrigger({ ...sc4c, roundCalls: 24 })).toBe('CALLS');
+    expect(buildFailureKind({ status: 'BUILT' })).toBeNull();
+    expect(buildFailureKind({ status: 'TIMED_OUT' })).toBeNull();
+    expect(buildFailureKind({ status: 'PYTHON_FAILED' })).toBe('PYTHON_FAILED:OTHER');
   });
 
   it('with a passing build the budget and the call rules do not escalate (the agent is told to finish instead)', () => {

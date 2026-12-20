@@ -68,7 +68,7 @@ import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, t
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
-  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, buildFailureKind, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
@@ -1452,6 +1452,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const trigger = escalationTrigger({
         tier: merged.tier, escalated: merged.escalation !== undefined || precise, current: tier, builds: merged.buildLog.map((entry) => entry.status), hasPassingBuild: merged.lastPassing !== null,
         check: checked, roundCalls: run.roundCalls, spentMicroUsd: spent, toldToFinish: toldToFinish(transcript),
+        ...(sc4c(run) ? { sc4c: true, kinds: merged.buildLog.map(buildFailureKind) } : {}),
       });
       if (trigger) {
         turn.escalation = { from: merged.tier, to: 'OPUS_HIGH', trigger, roundCalls: run.roundCalls };
@@ -1639,7 +1640,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-27 §5.0f (`sc-4c`): never after a Python failure (a program's own error: separate solids do not fix it; paid run
       // 5e548f91 got the line after a helper's ValueError and a TypeError).
       const pythonFailed = sc4c(run) && entry.status === 'PYTHON_FAILED';
-      if (entry.errorClass && !pythonFailed && before?.errorClass === entry.errorClass && (!mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation || isPrecisionRevision(work.revision)) && !gates.splitHinted && block.type === 'tool_result') {
+      // OC-29 A2 (`sc-4c`): two failures of one kind never escalate, so any round gets the line (the same kind: status and class).
+      const sameWay = sc4c(run) ? before !== undefined && buildFailureKind(before) !== null && buildFailureKind(before) === buildFailureKind(entry) : before?.errorClass === entry.errorClass;
+      const cannotEscalate = sc4c(run) || !mayEscalate(work.tier ?? AGENT_DEFAULT_TIER) || work.escalation || isPrecisionRevision(work.revision);
+      if (entry.errorClass && !pythonFailed && sameWay && cannotEscalate && !gates.splitHinted && block.type === 'tool_result') {
         block = { ...block, content: [...block.content, { type: 'text', text: GATE_TEXT.splitSolids }] };
         gates = { ...gates, splitHinted: true };
       }

@@ -3232,6 +3232,33 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: 'AI_INPUT_TOO_LARGE' });
     });
 
+    it('A2: a MODERATE round under sc-4c does not escalate on two failures of one kind (it gets the split-solids line); a failure of another kind escalates', async () => {
+      const strict = { failed: 'STRICT_FAILED' as const, message: 'line 6: invariant violation on \'apron\': non-manifold result (WT=false); extend cutter/overlap by +1.000' };
+      const second = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [second], [BUILD()], [zoomOf(0)]], SC4C);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      expect(await t.build(strict)).toBe(true);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD' && t.work().builds === 2);
+      expect(await t.build(strict)).toBe(true);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD' && t.work().builds === 3);
+      expect(t.work().escalation).toBeUndefined();
+      expect(resultText(t.ai.converseCalls[4]!, second.id)).toContain(GATE_TEXT.splitSolids);
+      expect(t.ai.converseCalls.every((call) => call.model === 'claude-sonnet-5-5')).toBe(true);
+      // A Python failure after the non-manifold one is another kind: the round goes to Opus high.
+      expect(await t.build({ failed: 'PYTHON_FAILED', message: 'python failed (exit 1): ValueError: roll: give 2 to 16 path points (got 17)' })).toBe(true);
+      await drive(t, [], () => t.ai.converseCalls.length >= 6);
+      expect(t.work().escalation).toMatchObject({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES' });
+      expect(t.ai.converseCalls[5]!.model).toBe('claude-opus-5-5');
+      // sc-4b escalates at the second non-manifold failure, as recorded on paid run b608402b.
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [BUILD()], [zoomOf(0)]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.store.step === 'AGENT_BUILD');
+      expect(await old.build(strict)).toBe(true);
+      await drive(old, [], () => old.store.step === 'AGENT_BUILD' && old.work().builds === 2);
+      expect(await old.build(strict)).toBe(true);
+      await drive(old, [], () => old.ai.converseCalls.length >= 5);
+      expect(old.work().escalation).toMatchObject({ trigger: 'BUILD_FAILURES' });
+    });
+
     it('A1: the decision itself: before sc-4c it prunes over 90 000 tokens or 56 images; under sc-4c it never does', () => {
       expect(agentContextAction(false, 90_001, 10)).toBe('prune');
       expect(agentContextAction(false, 1000, AI_CONVERSE_LIMITS.maxImages - 7)).toBe('prune');
