@@ -4,7 +4,9 @@ export type LegalDocumentType =
   | 'OBJECT_PHOTOS'
   | 'OBJECT_PHOTOS_GEN'
   | 'TRAINING'
-  | 'OBJECT_CAPTURE';
+  | 'OBJECT_CAPTURE'
+  /** Terms of use (App Store 1.2): read at sign-up; not a consent type. */
+  | 'TERMS';
 
 export interface LegalDocumentEntry {
   type: LegalDocumentType;

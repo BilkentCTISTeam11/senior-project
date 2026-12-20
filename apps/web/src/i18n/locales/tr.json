@@ -10625,8 +10625,8 @@
       "versions": "Sürümler",
       "onlyTurkish": "Bu metin şimdilik yalnızca Türkçe yayımlanıyor.",
       "notFoundTitle": "Bu sürüm bulunamadı",
-      "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
-      "currentLink": "Güncel aydınlatma metnini aç"
+      "notFoundBody": "İstediğin metin sürümü yok.",
+      "currentLink": "Güncel sürümü aç"
     }
   },
   "vendorPhotoModel": {

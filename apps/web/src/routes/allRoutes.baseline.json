@@ -3,6 +3,8 @@
   "/share/project/:token",
   "/privacy",
   "/privacy/v/:version",
+  "/terms",
+  "/terms/v/:version",
   "/embed/product/:slug",
   "/configure/:systemSlug",
   "/embed/configure/:systemSlug",

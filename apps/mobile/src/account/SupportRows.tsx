@@ -13,5 +13,6 @@ export function SupportRows({ privacy = true }: { privacy?: boolean }) {
   return <>
     <ListRow title={t('settings.support.row')} subtitle={SUPPORT_EMAIL} onPress={() => open(`mailto:${SUPPORT_EMAIL}`)} />
     {privacy && <ListRow title={t('settings.support.privacy')} onPress={() => open(`${WEB_URL.replace(/\/$/, '')}/privacy`)} />}
+    {privacy && <ListRow title={t('settings.support.terms')} onPress={() => open(`${WEB_URL.replace(/\/$/, '')}/terms`)} />}
   </>;
 }

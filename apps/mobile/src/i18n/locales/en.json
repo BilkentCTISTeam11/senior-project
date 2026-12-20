@@ -164,7 +164,8 @@
     },
     "privacyPrefix": "I have read and accept the",
     "privacyLink": "privacy notice",
-    "privacySuffix": "",
+    "privacySuffix": " and the terms of use",
+    "termsLink": "Terms of use",
     "marketing": "Send me product news and offers (optional).",
     "chooseTitle": "Choose account type",
     "haveAccount": "Already have an account?",
@@ -1820,7 +1821,8 @@
   "settings": {
     "support": {
       "row": "Help and contact",
-      "privacy": "Privacy notice"
+      "privacy": "Privacy notice",
+      "terms": "Terms of use"
     },
     "title": "Settings",
     "language": "Language",

@@ -8,6 +8,11 @@ export function privacyRoutes(): RouteObject[] {
   return [
     { path: '/privacy', Component: PrivacyPage },
     { path: '/privacy/v/:version', Component: PrivacyPage },
+    // The terms of use (App Store 1.2): same page, another document.
+    ...['/terms', '/terms/v/:version'].map((path) => ({
+      path,
+      Component: () => <PrivacyPage type="TERMS" basePath="/terms" />,
+    })),
   ];
 }
 

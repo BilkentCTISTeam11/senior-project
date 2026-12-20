@@ -53,16 +53,15 @@ describe('legal documents', () => {
     expect(getCurrentLegalDocument('PRIVACY', 'xx')).toBeNull();
   });
 
-  it('current is the newest version; v1 is a draft with placeholders and no personal data', () => {
+  it('current is the newest version; v1 is a draft naming its controller', () => {
     expect(getCurrentLegalDocument('PRIVACY', 'tr')?.version).toBe(
       listLegalVersions('PRIVACY', 'tr')[0]?.version,
     );
     const doc = getLegalDocument('PRIVACY', 1, 'tr');
     expect(doc?.draft).toBe(true);
     expect(doc?.effectiveAt).toBeNull();
-    expect(doc?.markdown).toContain('[VERİ SORUMLUSU AD SOYAD]');
-    expect(doc?.markdown).toContain('[ADRES]');
-    expect(doc?.markdown).toContain('[E-POSTA]');
+    expect(doc?.markdown).toContain('Ulaş Çete');
+    expect(doc?.markdown).toContain('info@renoda.app');
   });
 
   it('holds a draft Turkish text for each of the four detector consents (M9-3b), hashed like the privacy notice', () => {
@@ -86,8 +85,10 @@ describe('legal documents', () => {
       const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
       expect(doc?.markdown.startsWith('# '), locale).toBe(true);
       expect(sha(doc?.markdown ?? ''), locale).toBe(entry?.sha256);
-      // The provider's own retention is not stated until the owner and the lawyer fill it in from its terms.
-      expect(doc?.markdown, locale).toMatch(/^- TODO\(owner, lawyer\): /m);
+      // Version 1 still has the provider placeholder open; version 2 states Anthropic's retention from its terms.
+      // Versions 1 and 2 keep their granted bytes (TODO lines included); version 3 states Anthropic's retention.
+      if (version < 3) expect(doc?.markdown, locale).toMatch(/^- TODO\(owner, lawyer\): /m);
+      else expect(doc?.markdown, locale).not.toMatch(/TODO\(/);
       expect(doc?.markdown, locale).toContain('Claude');
       expect(doc?.markdown, locale).toContain('30');
       expect(doc?.markdown, locale).not.toContain('\u2014'); // no em dash
@@ -98,14 +99,33 @@ describe('legal documents', () => {
       const v2 = getLegalDocument('OBJECT_CAPTURE', 2, locale)?.markdown ?? '';
       expect(v2.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
       expect(getLegalDocument('OBJECT_CAPTURE', 1, locale)?.markdown, locale).not.toBe(v2);
-      // Version 3 is version 2 plus exactly the library line (both TODO lines kept), in the safer wording.
+      // Version 3 is version 2 plus the library line, with the Anthropic TODO filled and the owner's note removed.
       const v3 = getLegalDocument('OBJECT_CAPTURE', 3, locale)?.markdown ?? '';
-      expect(v3.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
-      const added = v3.split('\n').filter((line) => !v2.split('\n').includes(line));
-      expect(added, locale).toHaveLength(1);
-      expect(v3.split('\n').filter((line) => line !== added[0]).join('\n'), locale).toBe(v2);
+      expect(v3, locale).not.toMatch(/TODO\(/);
+      const v2Kept = v2.split('\n').filter((line) => !line.startsWith('- TODO('));
+      const added = v3.split('\n').filter((line) => !v2Kept.includes(line));
+      expect(added, locale).toHaveLength(2);
       expect(added[0], locale).toMatch(locale === 'tr' ? /^- \*\*Galeriden seçtiğin fotoğraflar:\*\* .*gönderilmeden önce silinir\.$/ : /^- \*\*Photos you choose from your library:\*\* .*is removed before it is sent\.$/);
+      expect(added[1], locale).toMatch(/Anthropic/);
+      expect(v3.split('\n').filter((line) => !added.includes(line)).join('\n'), locale).toBe(v2Kept.join('\n'));
     }
+  });
+
+  it('holds the Turkish terms of use (App Store 1.2): zero tolerance, report and block, an age limit', () => {
+    const doc = getLegalDocument('TERMS', 1, 'tr');
+    expect(doc?.draft).toBe(true);
+    expect(doc?.markdown.startsWith('# Kullanım Koşulları')).toBe(true);
+    expect(doc?.markdown).toContain('sıfır tolerans');
+    expect(doc?.markdown).toContain('Şikayet');
+    expect(doc?.markdown).toContain('18 yaşını');
+    expect(sha(doc?.markdown ?? '')).toBe(doc?.sha256);
+  });
+
+  it('the privacy notice names every outside service the code uses and has no placeholder left', () => {
+    const md = getLegalDocument('PRIVACY', 1, 'tr')?.markdown ?? '';
+    for (const name of ['Anthropic', 'Resend', 'MapTiler', 'iyzico', 'Cloudflare', 'fal.ai']) expect(md, name).toContain(name);
+    expect(md).not.toMatch(/\[[^\]]*\](?!\()/);
+    expect(md).toContain('standart sözleşme');
   });
 
   // A placeholder left for the owner or the lawyer must never reach a released text: flipping `draft` alone is not enough.
