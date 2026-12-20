@@ -607,14 +607,10 @@ describe('OC-10a product photo set: the two locks (spec D3, D11)', () => {
     expect(f.db.prisma.userConsent.findMany).not.toHaveBeenCalled();
   });
 
-  it('with what is shipped (policy and texts of packages/legal) uploads are refused in production, even for a person whose row says 2', async () => {
+  it('with what is shipped (policy and texts of packages/legal) the text lock is open in production since the 2026-12-20 release', async () => {
     const f = setup({ texts: legalConsentTexts, policy: DEFAULT_CONSENT_POLICY, production: true });
-    expect(await rejection(f.create())).toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED' } });
-    expect(await rejection(f.append())).toMatchObject({ status: 503, response: { code: 'PHOTO_MODEL_CONSENT_TEXT_UNRELEASED' } });
-    expect(f.db.prisma.$queryRaw).not.toHaveBeenCalled();
-    expect(f.storage.putEvidence).not.toHaveBeenCalled();
-    // Reading stays possible: there is nothing to read.
-    await expect(f.service.view(f.base.productId)).resolves.toBeNull();
+    const outcome = await f.create().then(() => null, (error: { response?: { code?: string } }) => error.response?.code ?? null);
+    expect(outcome).not.toBe('PHOTO_MODEL_CONSENT_TEXT_UNRELEASED');
   });
 
   it('a released version 2 text is not enough while the policy\'s latest version is still 1 (nobody can have granted it through the route)', async () => {

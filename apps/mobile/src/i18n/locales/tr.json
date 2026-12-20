@@ -164,8 +164,10 @@
     },
     "privacyPrefix": "",
     "privacyLink": "KVKK aydınlatma metnini",
-    "privacySuffix": " okudum ve kullanım koşullarını kabul ediyorum.",
-    "termsLink": "Kullanım koşulları",
+    "privacySuffix": " okudum ve kullanıcı sözleşmesini kabul ediyorum.",
+    "termsLink": "Kullanıcı sözleşmesi",
+    "sellerLink": "Satıcı sözleşmesi",
+    "privacySuffixSeller": " okudum, kullanıcı sözleşmesini ve satıcı sözleşmesini kabul ediyorum.",
     "marketing": "Kampanya ve yenilik e-postaları almak istiyorum (isteğe bağlı).",
     "chooseTitle": "Hesap türünü seç",
     "haveAccount": "Zaten hesabın var mı?",
@@ -1822,7 +1824,11 @@
     "support": {
       "row": "Yardım ve iletişim",
       "privacy": "Gizlilik bildirimi",
-      "terms": "Kullanım koşulları"
+      "terms": "Kullanıcı sözleşmesi",
+      "community": "Topluluk kuralları",
+      "ai": "Yapay zekâ bilgilendirmesi",
+      "licenses": "Lisanslar ve atıflar",
+      "imprint": "Künye ve iletişim"
     },
     "title": "Ayarlar",
     "language": "Dil",
