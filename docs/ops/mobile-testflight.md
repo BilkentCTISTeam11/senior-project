@@ -26,8 +26,12 @@ npx eas-cli@latest submit --platform ios --profile production --latest
 - `eas-build-post-install` builds the workspace packages the app imports (`@keyif/mobile^...`).
 - The build number is kept by EAS (`appVersionSource: remote`, `autoIncrement`).
 - `ITSAppUsesNonExemptEncryption` is `false`, so App Store Connect does not ask about encryption per build.
-- Test-only flags (`EXPO_PUBLIC_OBJECT_CAPTURE_SCAN`, `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE`,
-  `EXPO_PUBLIC_OBJECT_CAPTURE_POSES`) stay unset in `production`.
+- `production` turns on home capture (`EXPO_PUBLIC_HOME_CAPTURE=1`) and the vendor guided photo capture
+  (`EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE=1`). The photo capture's model step also needs `PHOTO_MODEL_ENABLED` (and
+  `PHOTO_MODEL_VENDOR_IDS`) on the API.
+- Off in `production`: the Object Capture scan (`EXPO_PUBLIC_OBJECT_CAPTURE_SCAN`, owner decision 2026-12-14; it also needs
+  `OBJECT_CAPTURE_SCAN_ENABLED` on the API) and the test-stack flags `EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE` and
+  `EXPO_PUBLIC_OBJECT_CAPTURE_POSES`. `src/__tests__/easProductionProfile.test.ts` checks this.
 
 ## Testers
 

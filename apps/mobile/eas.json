@@ -17,7 +17,9 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://m.renoda.app/api/v1",
-        "EXPO_PUBLIC_WEB_URL": "https://m.renoda.app"
+        "EXPO_PUBLIC_WEB_URL": "https://m.renoda.app",
+        "EXPO_PUBLIC_HOME_CAPTURE": "1",
+        "EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE": "1"
       }
     }
   },
