@@ -137,6 +137,12 @@ const PRUNED_IMAGE_TOKENS = 1_000;
 export const AGENT_SC4C_MAX_PROMPT_TOKENS = AI_CONVERSE_LIMITS.maxPromptTokensCeiling;
 export const AGENT_SC4C_FULL_TOKENS = 150_000;
 export const AGENT_SC4C_FULL_IMAGES = AI_CONVERSE_LIMITS.maxImages - 16;
+/**
+ * OC-29 A1: the image data (base64 characters) of the last request at which the line is given: one more turn of 12 zooms
+ * (about 210k characters each, measured on the armchair pack) and 3 previews (sc-3's measured 58-100k) still fits under the
+ * limit (`AGENT_PRUNE_ABOVE_IMAGE_CHARS`).
+ */
+export const AGENT_SC4C_FULL_IMAGE_CHARS = AGENT_PRUNE_ABOVE_IMAGE_CHARS - 3_670_016;
 const BUILD_CODE_MAX_BYTES: Record<PhotoModelSculptLanguage, number> = { python: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['source.py'], forma: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['script.forma'] };
 const RESULT_TEXT_MAX = 20_000;
 const REVIEW_TEXT_MAX = 8_000;
@@ -299,6 +305,8 @@ export interface DetailedWork {
   transients: number;
   /** The previous agent call's prompt size, for the pruning rule. */
   promptTokens: number;
+  /** OC-29 A1 (`sc-4c`): the previous agent request's image data (base64 characters), for the "conversation nearly full" line. */
+  imageChars?: number;
   calls: CallEntry[];
   buildLog: BuildEntry[];
   /** Part A5: set in a revision round (origin CORRECTION): the round edits the base version's program. */
@@ -355,6 +363,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     checksUsed: int(value.checksUsed, 0, PHOTO_MODEL_MAX_CHECK) ? value.checksUsed : 0,
     noToolTurns: int(value.noToolTurns, 0, 9) ? value.noToolTurns : 0, cutOffs: int(value.cutOffs, 0, 9) ? value.cutOffs : 0, transients: int(value.transients, 0, 9) ? value.transients : 0,
     promptTokens: int(value.promptTokens, 0, 10_000_000) ? value.promptTokens : 0,
+    ...(int(value.imageChars, 0, 1_000_000_000) ? { imageChars: value.imageChars } : {}),
     calls: Array.isArray(value.calls) ? (value.calls.filter(isRecord) as unknown as CallEntry[]) : [],
     buildLog: Array.isArray(value.buildLog) ? (value.buildLog.filter(isRecord) as unknown as BuildEntry[]) : [],
   };
@@ -742,10 +751,10 @@ export function withinConverseLimits(messages: readonly AiConverseMessage[], ima
  * conversation's images. Before `sc-4c` (`appendOnly` false) it prunes over the spec §5.2 limits; under `sc-4c` it never
  * prunes: it says "nearly full" once near the limits, and a request that would cross one is not sent (the round finishes).
  */
-export function agentContextAction(appendOnly: boolean, promptTokens: number, images: number): 'send' | 'prune' | 'nearlyFull' | 'finish' {
+export function agentContextAction(appendOnly: boolean, promptTokens: number, images: number, imageChars = 0): 'send' | 'prune' | 'nearlyFull' | 'finish' {
   if (!appendOnly) return promptTokens > AGENT_PRUNE_ABOVE_TOKENS || images > AGENT_PRUNE_ABOVE_IMAGES ? 'prune' : 'send';
-  if (promptTokens > AGENT_SC4C_MAX_PROMPT_TOKENS || images > AI_CONVERSE_LIMITS.maxImages) return 'finish';
-  return promptTokens >= AGENT_SC4C_FULL_TOKENS || images >= AGENT_SC4C_FULL_IMAGES ? 'nearlyFull' : 'send';
+  if (promptTokens > AGENT_SC4C_MAX_PROMPT_TOKENS || images > AI_CONVERSE_LIMITS.maxImages || imageChars > AGENT_PRUNE_ABOVE_IMAGE_CHARS) return 'finish';
+  return promptTokens >= AGENT_SC4C_FULL_TOKENS || images >= AGENT_SC4C_FULL_IMAGES || imageChars >= AGENT_SC4C_FULL_IMAGE_CHARS ? 'nearlyFull' : 'send';
 }
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut]` : text);
 const isMajor = (name: string): name is 'build' | 'check' | 'finish' => name === 'build' || name === 'check' || name === 'finish';
@@ -1092,8 +1101,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-29 A1 (`sc-4c`): never; the conversation is append-only (`agentContextAction`).
     let pruned = false;
     const appendOnly = sc4c(run);
-    const tokensOver = !appendOnly && work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
-    const imagesOver = !appendOnly && imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
+    const prune = agentContextAction(appendOnly, work.promptTokens, imageCount(transcript.messages)) === 'prune';
+    const tokensOver = prune && work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
+    const imagesOver = prune && imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
     let messages = transcript.messages;
     // OC-27 `sc-4b` review of step 2: superseded build sources are no longer replaced by stubs (`pruneBuildSources`, not called).
     // An edit of an earlier assistant turn invalidates every later thinking block, which the provider refuses (HTTP 400) on an
@@ -1160,6 +1170,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const next: DetailedWork = {
       ...work, seq: answered.seq, transcriptSha: written.sha256, after: written.after, calls: [...work.calls, entry].slice(-64),
       promptTokens: result.usage.inputTokens + result.usage.cacheReadTokens + result.usage.cacheWriteTokens,
+      ...(appendOnly ? { imageChars: resolved.imageDataChars } : {}),
     };
     // The paid answer is kept by one statement; should the statement itself fail it is tried once more.
     if (!(await this.twice(() => this.host.store.saveWork(run, { ...next }, { freshAttempts: true, expect: guardOf(work) })))) return 'lost';
@@ -1489,7 +1500,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ? coverageNeeds(merged.gates.zooms, current.minZooms, merged.photoPlan.photos.length) : null;
     if (needs) extra.push({ type: 'text', text: SC4C_COST_TEXT.zoomStatus(needs.zooms, needs.photos, needs.minZooms, needs.needPhotos) });
     // OC-29 A1 (`sc-4c`): the conversation is never pruned, so once a round, near the request's limits, the agent is told to finish.
-    if (sc4c(run) && !merged.contextWarned && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }])) === 'nearlyFull') {
+    if (sc4c(run) && !merged.contextWarned && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }]), merged.imageChars ?? 0) === 'nearlyFull') {
       extra.push({ type: 'text', text: SC4C_COST_TEXT.contextNearlyFull });
       turn.contextWarned = true;
     }

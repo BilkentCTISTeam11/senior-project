@@ -33,12 +33,16 @@ function main(): number {
     console.log(`reviews asked ${decided.reviews.asked}, reviewer calls ${JSON.stringify(decided.reviews.calls)}; sc-4c allows ${decided.reviews.allowedSc4c}, reviewer cap ${decided.reviews.reviewerCapSc4c}`);
     console.log(`measures (agent call, update, accepted before / with the draft): ${decided.measures.map((m) => `${m.k}${m.update ? 'u' : ''}:${m.before}/${m.sc4c}`).join(' ')}`);
     console.log(`reprice: recorded ${priced.recordedUsd} USD -> ${priced.steps.map((entry) => `${entry.rule} ${entry.usd} (${entry.dropped} dropped)`).join(' -> ')}`);
-    console.log(`budget line (75 % of ${priced.budgetLine.budgetUsd} USD, or the escalated row's): recorded at agent call ${priced.budgetLine.recorded ?? 'never'}, repriced at ${priced.budgetLine.repriced ?? 'never'}`);
+    const b = priced.budgetLine;
+    console.log(`budget line (75 % of ${b.budgetUsd} USD, or the escalated row's): recorded at agent call ${b.recorded ?? 'never'}, repriced at ${b.repriced ?? 'never'}; `
+      + `repriced spend before the last agent call ${b.lastSpendUsd} against the line ${b.lineUsd}; before the first reviewer call ${b.reviewSpendUsd ?? '-'} against the reserve rule's ${b.reviewLimitUsd}`);
     console.log(`repriced breakdown (USD): ${JSON.stringify(priced.breakdown)}`);
     for (const note of priced.notes) console.log(`  - ${note}`);
     if (decided.escalation.sc4c?.trigger === 'REVIEW_DIFFERENCES') {
       const variant = reprice(run, decided, { reviewEscalation: false });
-      console.log(`variant without the escalation after the one review: ${variant.steps.at(-1)!.usd} USD; budget line at agent call ${variant.budgetLine.repriced ?? 'never'}; breakdown ${JSON.stringify(variant.breakdown)}`);
+      const v = variant.budgetLine;
+      console.log(`variant without the escalation after the one review: ${variant.steps.at(-1)!.usd} USD; budget line at agent call ${v.repriced ?? 'never'} (spend before the last agent call `
+        + `${v.lastSpendUsd} against ${v.lineUsd}; before the first reviewer call ${v.reviewSpendUsd ?? '-'} against ${v.reviewLimitUsd}); breakdown ${JSON.stringify(variant.breakdown)}`);
     }
     console.log(`properties: ${JSON.stringify(properties)}`);
   }

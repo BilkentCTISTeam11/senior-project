@@ -29,8 +29,9 @@ Prices are from the claude-api skill (cached 2026-11-03), in USD per million tok
 Both runs: output (thinking included) was about 50 % of the cost, cache writes about 38 %, and cache reads 8–12 %.
 
 - **Armchair.**
-  - At call 19 the prompt was 90.2k tokens, over the 90k prune trigger (`AGENT_PRUNE_ABOVE_TOKENS`, `agent-loop.ts:118`).
-    `pruneImages` replaced 17 earlier images with stubs. That edited six earlier turns (transcript seq 27) and re-wrote
+  - At call 19 of the run (agent call 12, counting agent calls from 0) the prompt was 90.2k tokens, over the 90k prune trigger
+    (`AGENT_PRUNE_ABOVE_TOKENS`). The next call (agent call 13) went out pruned: `pruneImages` replaced 17 earlier images with
+    stubs. That edited six earlier turns (transcript seq 27) and re-wrote
     55.5k cache tokens, about 0.28 USD.
   - The spend then crossed the 75 % budget line (2.25 of 3.00 USD). The agent was told "Budget nearly used" and finished
     with failing form checks.
@@ -70,19 +71,33 @@ Earlier what-if (cost1/whatif.py, rows picked by hand), as the baseline for §6:
     `AI_CONVERSE_LIMITS.maxPromptTokensCeiling` = 200k). Its look-ahead prices 200k: Opus 1.40 USD worst case, against
     0.90 at 100k.
   - Every other call, older versions and the reviewer included, keeps 100k and today's look-ahead.
+  - **Trade-off.** Near a monthly ceiling an sc-4c vendor waits about 0.50 USD earlier (Opus), also after `fitCall`'s
+    short-call fallback.
+  - An alternative is a limit from `work.promptTokens` plus headroom. It was not taken: the look-ahead would then price
+    less than the client may reserve after its count.
 - **No edits of history.** Under `sc-4c` the loop never calls `pruneImages`, not for tokens, image count or image bytes.
   The history is append-only.
 - **Images.** The image cap stays 64 and the image-data cap stays 12 MiB: the provider's per-request image cap was not
   confirmed, so neither was raised.
   - The unpruned recorded runs hold 36 images (armchair) and 35 (sehpa).
-  - Measured on the pack's photos: about 180k base64 characters per overview photo and 210k per zoom, so about
-    6.5 MiB for the armchair.
-- **"Conversation nearly full".** Once a round, when the previous prompt was ≥ 150k tokens or the conversation holds
-  ≥ 48 images, the turn's message ends with "Conversation nearly full: finish with your best build now.". This is
-  near-end like the budget line: no gate refusals after it.
-- **Fallback.** A request over a limit is never sent and the round finishes with its last passing build
-  (`finishOrFail('AI_INPUT_TOO_LARGE')`). This covers the client's count above 200k, more than 64 images, or more image
-  data than the cap.
+  - Measured on the pack's photos: about 180k base64 characters per overview photo and 210k per zoom. sc-3's stored
+    previews are 58–100k each (a clay preview was not measured).
+  - The armchair unpruned is therefore about 5.7M characters, under the 11.5M limit.
+- **"Conversation nearly full".** Once a round the turn's message ends with "Conversation nearly full: finish with your
+  best build now.". It is given when any of these holds:
+  - the previous prompt was ≥ 150k tokens;
+  - the conversation holds ≥ 48 images;
+  - the previous request carried ≥ 7.9M characters of image data (`work.imageChars`), so that one more turn of 12 zooms
+    and 3 previews still fits.
+
+  The line is near-end like the budget line: no gate refusals after it.
+- **Fallback.** A request over a limit is never sent (`finishOrFail('AI_INPUT_TOO_LARGE')`). This covers the client's
+  count above 200k, more than 64 images, or more image data than the cap.
+  - With a passing build, the round finishes with its last passing build. It is a forced finish: no swatches or colour
+    regions in a first round.
+  - Without one, the round fails with AI_INPUT_TOO_LARGE.
+  - The image-data branch has no loop test (it needs over 11.5M characters of images). Its decision is unit-tested
+    (`agentContextAction`).
 
 ### A2. No escalation on same-kind build failures
 
@@ -157,7 +172,9 @@ Earlier what-if (cost1/whatif.py, rows picked by hand), as the baseline for §6:
 - **Thinking blocks.** The per-message message must be appended after everything already sent and never moved or removed.
   Otherwise later thinking blocks are invalidated (preserved thinking).
 - **When it applies.** A change placed after a user turn of only `tool_result` blocks waits for the next user turn with
-  new input. Our turns that carry a text line count as new input.
+  new input. Whether our turns that end with a text line count as new input is *to verify* (the docs read do not say).
+- **The simplest form is cache-safe.** One fixed top-level effort for the whole round, or for the reviewer's own
+  conversation, invalidates nothing. Only a change in the middle of a conversation does.
 - **Plan.** Lower effort for zoom-only and finish turns, keep `high` for measure and builds, and run the reviewer at
   `medium` throughout. This needs an A/B on the same products (quality is judged by the owner) before any default
   changes.
@@ -266,12 +283,21 @@ Source: `oc29-replay.ts` on paid1/armchair1 (5e548f91) and paid1/sehpa (b608402b
 
 ### 6.3 Budget line (75 %)
 
-| Run | Recorded | Repriced |
+| Run | Recorded | Repriced: spend before the last agent call, against the line |
 |---|---|---|
-| Armchair | fired at agent call 15 (2.30 of 3.00 USD) | never |
-| Sehpa (budget 1.20, line at 0.90 USD) | never | never (also in the variant) |
+| Armchair (line at 2.25 USD) | fired at agent call 15 (2.30 USD) | 1.94 against 2.25: margin 0.31 |
+| Sehpa, with the review escalation (line at 2.40) | never | 1.28 against 2.40 |
+| Sehpa, without it (line at 0.90) | never | **0.88 against 0.90: margin 0.02** |
 
-It would rarely fire with these rules. The threshold is left as it is.
+- "It would rarely fire" is **not** supported for MODERATE: in the variant, one more call fires it.
+- The armchair's 0.31 margin is about three builds, roughly what fixing its form checks would take.
+- When the line fires, the swatch, colour-region and form refusals are skipped (near-end), which is the quality cost
+  the owner left open in OC-27 §5.0f.
+- The review reserve does not bind in these replays. The first reviewer call starts at 0.44 USD on the sehpa, against
+  the 0.93 USD that `reserveHolds` allows a MODERATE round (1.20 minus the 0.12 finish reserve and the 0.15 first-call
+  estimate), and at 1.33 on the armchair, against 2.50.
+- The threshold is left as it is (task). It interacts with the MODERATE budget, which now stays at 1.20 USD without the
+  build escalation; that is for the owner.
 
 ### 6.4 Conclusion
 

@@ -8,14 +8,14 @@ import sharp from 'sharp';
 import { Logger } from '@nestjs/common';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
-import { AI_CONVERSE_LIMITS, type AiConverseMessage, type AiConverseRequest, type AiProviderBlock } from '../ai/ai.types';
+import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiConverseMessage, type AiConverseRequest, type AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
+import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
@@ -3383,6 +3383,25 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(agentContextAction(true, 1000, AGENT_SC4C_FULL_IMAGES)).toBe('nearlyFull');
       expect(agentContextAction(true, AGENT_SC4C_MAX_PROMPT_TOKENS + 1, 10)).toBe('finish');
       expect(agentContextAction(true, 1000, AI_CONVERSE_LIMITS.maxImages + 1)).toBe('finish');
+      // The image data of the last request: the line while one more full turn (12 zooms, 3 previews) still fits.
+      expect(agentContextAction(true, 1000, 10, AGENT_SC4C_FULL_IMAGE_CHARS - 1)).toBe('send');
+      expect(agentContextAction(true, 1000, 10, AGENT_SC4C_FULL_IMAGE_CHARS)).toBe('nearlyFull');
+      expect(agentContextAction(true, 1000, 10, AI_CAPTURE_IMAGE_DATA_CHARS)).toBe('finish');
+      expect(AGENT_SC4C_FULL_IMAGE_CHARS).toBeGreaterThanOrEqual(12 * 260_000);
+      expect(agentContextAction(false, 1000, 10, AI_CAPTURE_IMAGE_DATA_CHARS)).toBe('send');
+    });
+
+    it('A1: the image data of each sc-4c request is kept in work and gives the line once it nears the limit (sc-4b keeps no such number)', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [zoomOf(0)], [zoomOf(1)]], { ...SC4C, classifier: COMPLEX });
+      await drive(t, [], () => t.ai.converseCalls.length >= 3);
+      expect(t.work().imageChars).toBeGreaterThan(0);
+      // As if the conversation's images had grown: the next turn's message ends with the line.
+      t.store.work = { ...t.store.work, imageChars: AGENT_SC4C_FULL_IMAGE_CHARS };
+      await drive(t, [], () => t.ai.converseCalls.length >= 4);
+      expect(blocks(t.ai.converseCalls[3]!).at(-1)).toMatchObject({ type: 'text', text: SC4C_COST_TEXT.contextNearlyFull });
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE)]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.ai.converseCalls.length >= 2);
+      expect(old.work()).not.toHaveProperty('imageChars');
     });
   });
 });

@@ -215,7 +215,11 @@ export interface Repriced {
   /** The repriced calls' cost by role and part (USD): output (thinking included), cache writes, cache reads, uncached input. */
   breakdown: Record<'agent' | 'review' | 'precheck', { calls: number; output: number; write: number; read: number; input: number }>;
   /** Where the 75 % budget line fires (agent call, 0-based), recorded and repriced, against the round's budget then. */
-  budgetLine: { recorded: number | null; repriced: number | null; budgetUsd: number };
+  budgetLine: {
+    recorded: number | null; repriced: number | null; budgetUsd: number;
+    /** Repriced: the spend before the last agent call against the line then (its margin), and before the first reviewer call against what `reserveHolds` allows. */
+    lastSpendUsd: number; lineUsd: number; reviewSpendUsd: number | null; reviewLimitUsd: number;
+  };
   notes: string[];
 }
 
@@ -380,6 +384,21 @@ export function reprice(run: RecordedRun, decided: Decisions = decisions(run), o
     }
     return null;
   };
+  const rowAt = (k: number, escalatedAt: number | null) => (escalatedAt !== null && k >= escalatedAt
+    ? effectiveTier({ tier: run.tier, escalation: { from: run.tier, to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES', roundCalls: 0 } })! : AGENT_TIERS[run.tier]);
+  let spent = 0n, lastSpend = 0n, lastK = 0, reviewSpend: bigint | null = null;
+  for (const call of calls) {
+    if (call.drop) continue;
+    if (call.agentK !== null) { lastSpend = spent; lastK = call.agentK; }
+    if (call.review !== null && reviewSpend === null) reviewSpend = spent;
+    spent += microOf(call);
+  }
+  const lastRow = rowAt(lastK, now?.atCall ?? null);
+  const reviewRow = rowAt(0, null);
+  const margins = {
+    lastSpendUsd: usd(lastSpend), lineUsd: usd((lastRow.budgetMicroUsd * BigInt(Math.round(AGENT_NEARLY_USED * 100))) / 100n),
+    reviewSpendUsd: reviewSpend === null ? null : usd(reviewSpend), reviewLimitUsd: usd(reviewRow.budgetMicroUsd - reviewRow.finishReserveMicroUsd - reviewRow.reviewStartMicroUsd),
+  };
   const recordedCalls: Tagged[] = run.calls.map((call, index) => ({ ...call, index, agentK: null, review: null, reviewCall: null }));
   let k = 0;
   for (const call of recordedCalls) if (isAgent(call)) call.agentK = k++;
@@ -398,7 +417,7 @@ export function reprice(run: RecordedRun, decided: Decisions = decisions(run), o
   for (const row of Object.values(breakdown)) for (const key of ['output', 'write', 'read', 'input'] as const) row[key] = Math.round(row[key] * 1000) / 1000;
   return {
     recordedUsd, steps, breakdown,
-    budgetLine: { recorded: line(recordedCalls, before?.atCall ?? null), repriced: line(calls, now?.atCall ?? null), budgetUsd: usd(AGENT_TIERS[run.tier].budgetMicroUsd) },
+    budgetLine: { recorded: line(recordedCalls, before?.atCall ?? null), repriced: line(calls, now?.atCall ?? null), budgetUsd: usd(AGENT_TIERS[run.tier].budgetMicroUsd), ...margins },
     notes,
   };
 }
