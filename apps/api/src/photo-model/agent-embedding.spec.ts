@@ -46,6 +46,10 @@ describe('OC-27 step 2 (sc-4b): the plan-free embedding probe', () => {
     // The same leg flush with the body's back face: along y the body's back lies in its box, but it leaves the body sooner downwards.
     const flush: GlbPart = { name: 'leg', material: 'beech', boxes: [{ min: [200, 300, 0], max: [250, 350, 280] }] };
     expect(probe([body, flush])).toEqual({ checked: true, embedded: [] });
+    // A board lying over the body's front edge, sunk 10 mm into its top: read inside the overlap (its own centre is past the edge).
+    const board: GlbPart = { name: 'board', material: 'oak', boxes: [{ min: [-100, -400, 590], max: [100, -330, 610] }] };
+    const front: GlbPart = { name: 'body', material: 'fabric', boxes: [{ min: [-385, -350, 250], max: [385, 350, 600] }] };
+    expect(probe([front, board])).toEqual({ checked: true, embedded: [] });
     // A wooden seat frame (a ring of four rails) with an upholstered panel in it, sunk 3 mm under each rail.
     const ring: GlbPart = { name: 'frame', material: 'oak', boxes: [
       { min: [-250, -250, 400], max: [250, -220, 440] }, { min: [-250, 220, 400], max: [250, 250, 440] },

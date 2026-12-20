@@ -2824,6 +2824,49 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       }
     });
 
+    it('the prompt ceiling keeps the newest build\'s source when it failed (the agent is still fixing it); the earlier passing builds before the last are stubbed', async () => {
+      const builds = ['first', 'second', 'third'].map((label) => toolUse('build', { language: 'python', code: `${PYTHON}\n# ${label} build ${'x'.repeat(2000)}` }));
+      const t: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], [builds[0]!], [builds[1]!], duringConverse(() => { t.ai.converseInputTokens = 95_000; }, [builds[2]!]),
+        duringConverse(() => { t.ai.converseInputTokens = 1000; }, [toolUse('check')])], SC4B);
+      const outcomes: Parameters<typeof t.build>[0][] = [{}, {}, { failed: 'EVAL_FAILED', message: 'forma failed (exit 1):\nline 3: bad' }];
+      for (let i = 0; i < 80 && t.ai.converseCalls.length < 6; i++) {
+        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) expect(await t.build(outcomes.shift())).toBe(true);
+        else await t.tick();
+      }
+      const after = t.ai.converseCalls[5]!;
+      const codeOf = (id: unknown) => (after.messages.flatMap((message) => (message.role === 'assistant' ? message.content : [])).find((block) => block.type === 'tool_use' && block.id === id)!.input as { code: string }).code;
+      // Build 1 is superseded; build 2 is the last built and passing; build 3 failed and is the newest.
+      expect(codeOf(builds[0]!.id)).toBe(SC4B_TEXT.sourceStub(1));
+      expect(codeOf(builds[1]!.id)).toContain('# second build');
+      expect(codeOf(builds[2]!.id)).toContain('# third build');
+    });
+
+    it('a piece of a part has no thickness of its own: a 10 mm piece top_1 is not held to a top\'s range (sc-4b); sc-4a holds it', async () => {
+      const glbParts: GlbPart[] = [
+        { name: 'top_1', material: 'walnut', boxes: [{ min: [-400, -150, 450], max: [400, 150, 460] }] },
+        { name: 'top_2', material: 'walnut', boxes: [{ min: [-400, -150, 460], max: [400, 150, 500] }] },
+        { name: 'legs', material: 'steel', boxes: [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => ({ min: [sx! * 400 - (sx! > 0 ? 40 : 0), sy! * 150 - (sy! > 0 ? 40 : 0), 0] as [number, number, number],
+          max: [sx! * 400 + (sx! < 0 ? 40 : 0), sy! * 150 + (sy! < 0 ? 40 : 0), 450] as [number, number, number] })) },
+      ];
+      const glb = boxesGlb(glbParts);
+      const box: TestBox = { parts: [
+        { name: 'top_1', material: 'walnut', bboxMin: [-400, -150, 450], bboxMax: [400, 150, 460] }, { name: 'top_2', material: 'walnut', bboxMin: [-400, -150, 460], bboxMax: [400, 150, 500] },
+        { name: 'legs', material: 'steel', bboxMin: [-400, -150, 0], bboxMax: [400, 150, 450] },
+      ] };
+      for (const promptVersion of ['sc-4b', 'sc-4a']) {
+        const build = BUILD();
+        const steps: ConverseStep[] = promptVersion === 'sc-4b' ? [[...tenZooms()], [toolUse('measure', TABLE)], [build], [toolUse('check')]] : [[...tenZooms()], [toolUse('measure', TABLE), build], [toolUse('check')]];
+        const t = setup(steps, { promptVersion });
+        for (let i = 0; i < 40 && !t.ai.converseCalls.some((call) => resultText(call, build.id) !== ''); i++) {
+          if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) expect(await t.build({ glb, box })).toBe(true);
+          else await t.tick();
+        }
+        const built = t.ai.converseCalls.map((call) => resultText(call, build.id)).find((text) => text !== '')!;
+        if (promptVersion === 'sc-4b') expect(built).not.toContain('top_1: 10 mm');
+        else expect(built).toContain('top_1: 10 mm thick');
+      }
+    });
+
     it('a build in the same turn as measure is not run: the table is read and answered, no gate counts it, the next turn\'s build runs', async () => {
       const together = BUILD();
       const t = setup([[...tenZooms()], [toolUse('measure', TABLE), together], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);

@@ -16,8 +16,8 @@
  * same point (a leg flush with a seat's back face whose top is sunk into the seat).
  *
  * Calibrated without a plan on the armchair run (spike §5): the stored out.glb of b1–b5 read 51.6–61.5 mm for the front posts
- * (and 21.7 mm for b5's aluminium arm caps, sunk into the arm), the hand-built target and its seven non-embedded controls
- * none, the control with an embedded post 57.9 mm; 2–19 ms a build. Pure: no I/O.
+ * (and 11.9 mm along x for b5's aluminium arm caps, whose sides lie inside the arm's top), the hand-built target and its
+ * seven non-embedded controls none, the control with an embedded post 57.9 mm; 3–22 ms a build. Pure: no I/O.
  */
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { glbPartMeshes, hitsAlong, type PartMesh } from './agent-thickness';
@@ -102,8 +102,10 @@ function embeddedIn(rigid: PartMesh, soft: PartMesh): Omit<EmbeddedPart, 'part' 
           if (ways.length === 0) continue;
           const depth = Math.min(...ways);
           if (depth <= EMBED_TOLERANCE_MM || (best && depth <= best.depthMm)) continue;
-          // A rigid part that would leave the soft part sooner up or down is sunk into it from below or above: not held.
-          if (verticalEscape(rigid, soft, centre[0], centre[1], z) < depth) continue;
+          // A rigid part that would leave the soft part sooner up or down is sunk into it from below or above: not held. Read
+          // inside the overlap it judges (a part lying on a sloped or curved soft surface may miss it at its own centre).
+          const mid = (Math.max(a0, b0) + Math.min(a1, b1)) / 2;
+          if (verticalEscape(rigid, soft, axis === 0 ? mid : other, axis === 0 ? other : mid, z) < depth) continue;
           best = { depthMm: tenth(depth), axis: axis === 0 ? 'x' : 'y', z: tenth(z) };
         }
       }

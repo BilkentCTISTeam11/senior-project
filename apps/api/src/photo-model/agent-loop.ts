@@ -540,8 +540,10 @@ const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(fou
  * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the drift check, the stability check
  * and the stored files always see the pieces as built.
  */
-function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null): { report: R; glb: Uint8Array | null } {
-  return sc4b(run) ? unitePieces(report, glb) : { report, glb };
+function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null): { report: R; glb: Uint8Array | null; pieces: Set<string> } {
+  if (!sc4b(run)) return { report, glb, pieces: new Set() };
+  const united = unitePieces(report, glb);
+  return { report: united.report, glb: united.glb, pieces: new Set(united.groups.flatMap((group) => group.pieces)) };
 }
 /** OC-20 (architect review): the share of the call cap after which a round with no build gets no more gate refusals. */
 const AGENT_GATE_NO_BUILD_SHARE = 0.5;
@@ -1044,10 +1046,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const imagesOver = imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
     let messages = transcript.messages;
     // OC-27 `sc-4b` (the prompt ceiling): when the conversation is pruned anyway, the sources of superseded builds go first, each
-    // as a stub naming its stored b<k>; the last built and the last passing build keep theirs. What they held is counted off
-    // the images to take (about four characters a token).
+    // as a stub naming its stored b<k>; the newest build (a failed one the agent is still fixing), the last built and the last
+    // passing build keep theirs. What they held is counted off the images to take (about four characters a token).
     if (sc4b(run) && Math.max(tokensOver, imagesOver) > 0) {
-      const keep = new Set([work.lastBuilt?.build, work.lastPassing?.build]);
+      const keep = new Set([work.builds, work.lastBuilt?.build, work.lastPassing?.build]);
       const stubs = new Map(work.buildLog.flatMap((entry) => (entry.toolUseId && !keep.has(entry.build) ? [[entry.toolUseId, SC4B_TEXT.sourceStub(entry.build)] as const] : [])));
       const sources = pruneBuildSources(messages, stubs);
       if (sources.removed > 0) {
@@ -1505,7 +1507,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // A revision is held only on the parts it changed (the others keep the base as the vendor accepted it).
             const changedNow = drift ? new Set([...drift.changed, ...drift.added]) : null;
             const skipped: string[] = [];
-            const measured = partThicknesses(glb, (name) => skipped.push(name))?.filter((part) => !changedNow || changedNow.has(part.part)) ?? null;
+            // OC-27 `sc-4b`: a piece of a part is not a part of its own (its thickness says nothing of the part's; no row binds to it).
+            const measured = partThicknesses(glb, (name) => skipped.push(name))?.filter((part) => (!changedNow || changedNow.has(part.part)) && !view.pieces.has(part.part)) ?? null;
             if (skipped.length > 0) this.host.log.warn(`Photo model: run ${run.id} build ${last.build}: thickness not measured on ${skipped.length} part(s) with a node transform.`);
             const thick = measured ? thicknessDeltas(gates.table?.thickness ?? [], measured, view.report) : null;
             if (thick && thick.lines.length > 0) extra.push(GATE_TEXT.thicknessRows(thick.lines));
@@ -1655,12 +1658,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-27 `sc-4b`: the reviewer judges parts, so a part's pieces are one part in its list, widths and code differences.
     const view = report ? checkView(run, report, glb) : null;
     const parts = gated && view ? view.report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
-    const thick = measured && view ? thicknessDeltas(gates.table?.thickness ?? [], measured, view.report).differences : [];
+    const thick = measured && view ? thicknessDeltas(gates.table?.thickness ?? [], measured.filter((part) => !view.pieces.has(part.part)), view.report).differences : [];
     const tapers = gated && view && gates.table && !work.revision ? taperDeltas(gates.table.parts, view.glb, view.report)?.differences ?? [] : [];
     // Taper differences first (at most four), then thickness: eight in all, as `CheckState.code` keeps them.
     const code = [...tapers.slice(0, 4), ...thick].filter((entry) => !onPurpose || onPurpose.includes(entry.part)).slice(0, 8);
     const widths = gated && view ? partWidths(view.glb, view.report) ?? undefined : undefined;
-    const thickness = measured ? measured.filter((part) => part.plate).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis })) : undefined;
+    const thickness = measured ? measured.filter((part) => part.plate && !view?.pieces.has(part.part)).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis })) : undefined;
     const content: StoredUserBlock[] = [];
     for (const [position, index] of work.photoPlan.photos.entries()) {
       content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === work.photoPlan.photos.length - 1 ? { fixed: true as const } : {}) });
