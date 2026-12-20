@@ -58,6 +58,7 @@ import {
   type FormaErrorClass, type GateState,
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
+import { unitePieces } from './agent-pieces';
 import { partWidths, taperDeltas } from './agent-taper';
 import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
 import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
@@ -524,6 +525,14 @@ const sc4a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * stubs of a pruned conversation.
  */
 const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B);
+/**
+ * OC-27 `sc-4b`: the build as the checks that match parts by name read it: a part's pieces (`<part>_<k>`) as one part
+ * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the drift check, the stability check
+ * and the stored files always see the pieces as built.
+ */
+function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null): { report: R; glb: Uint8Array | null } {
+  return sc4b(run) ? unitePieces(report, glb) : { report, glb };
+}
 /** OC-20 (architect review): the share of the call cap after which a round with no build gets no more gate refusals. */
 const AGENT_GATE_NO_BUILD_SHARE = 0.5;
 /** OC-20 C5: a forma script's unit line. */
@@ -1164,8 +1173,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const build = await this.readBuild(run, work.lastBuilt, size);
           if ('outcome' in build) return build.outcome;
           const sizes = this.photoSizes(claim, work);
-          const failures = 'missing' in build ? ['the last build is gone; build again']
-            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, sizes), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
+          // OC-27 `sc-4b`: the evidence, the table, the mirrored and tapered parts are matched on the parts as their pieces make them up.
+          const view = 'missing' in build ? null : checkView(run, build.report, build.glb);
+          const failures = 'missing' in build || !view ? ['the last build is gone; build again']
+            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, view.report, sizes), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
           // OC-27 decision (review of step 1, `sc-4a`): a colour region that does not read, names no material of the build or
           // lies outside its photo is left out (FINISH gets the others) and recorded; its material is told once (`regionMayRefuse`),
           // never near the round's end. Under `f2` the guard run below adds the regions its measurement refused.
@@ -1190,21 +1201,21 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           let refused: { text: string[]; keys: string[]; sized?: boolean; regionText?: string[] } = { text: [], keys: [] };
           // OC-20 (`sc-3`): C7 a check on the last (or second-last) passing build while checks are left; C11 the model stands;
           // C2 evidence photos that were zoomed for their part; C9 a patterned material with no swatch (unless plain).
-          if (failures.length === 0 && gated && !('missing' in build)) {
+          if (failures.length === 0 && gated && !('missing' in build) && view) {
             const lines: string[] = [];
             if (firstRound && this.needsCheck(work, tier) && refuse('checkFirst')) lines.push(GATE_TEXT.checkFirst);
             // C11: skipped in a revision that left what stands on the floor as the base had it.
             const baseParts = work.revision?.drift.parts ?? null;
             const unstable = baseParts && sameFloorParts(baseParts, build.report) ? null : stabilityCheck(build.report);
             if (unstable && refuse('stability')) lines.push(unstable);
-            const thin = firstRound ? evidenceZoomGaps(parsed.finish.evidence, build.report, gates.zooms.parts) : [];
+            const thin = firstRound ? evidenceZoomGaps(parsed.finish.evidence, view.report, gates.zooms.parts) : [];
             if (thin.length > 0 && refuse('evidence')) lines.push(GATE_TEXT.evidence(thin));
             // A material whose swatches the guards already refused was told it may keep its flat colour: it counts as plain.
             const warnedPlain = (work.swatchWarned ?? []).map((key) => key.replace(/^frame:/, ''));
             const bare = firstRound ? patternedWithoutSwatch(build.report.materials, parsed.finish.swatches, [...plainOf(major.input), ...warnedPlain]) : [];
             if (bare.length > 0 && refuse('noSwatch')) lines.push(GATE_TEXT.noSwatch(bare));
             // OC-21 A4: the build is the table's heights times one factor. OC-21 B: the vendor's exact colours.
-            const k = firstRound && gates.table ? stretchAgainstTable(gates.table.parts, build.report) : null;
+            const k = firstRound && gates.table ? stretchAgainstTable(gates.table.parts, view.report) : null;
             if (k !== null && refuse('stretch')) lines.push(GATE_TEXT.stretchTable(k));
             const changes = this.colourChanges(work);
             const wrong = (work.colours && work.colours.length > 0) || changes.length > 0
@@ -1213,10 +1224,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // OC-22: the parts built from one mirrored half (the table's symmetric profiles; a revision's named and inherited ones).
             const declared = firstRound ? [] : symmetricOf(major.input);
             if (declared.length > 0) gates = { ...gates, symmetric: declared };
-            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), build.glb, build.report);
+            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), view.glb, view.report);
             if (mirrored && mirrored.lines.length > 0 && refuse('symmetry')) lines.push(GATE_TEXT.symmetry(mirrored.lines));
             // OC-23: the parts whose build lacks, reverses or misses the taper the table declares (first rounds: the table's).
-            const tapered = firstRound && gates.table ? taperDeltas(gates.table.parts, build.glb, build.report) : null;
+            const tapered = firstRound && gates.table ? taperDeltas(gates.table.parts, view.glb, view.report) : null;
             if (tapered && tapered.lines.length > 0 && refuse('taper')) lines.push(GATE_TEXT.taper(tapered.lines));
             failures.push(...lines);
           }
@@ -1452,7 +1463,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // OC-20 C3/C11: the table's rows the build does not follow, and whether it stands (lines only: never part of `passed`).
           const extra: string[] = [];
           if (built) {
-            const rows = gates.table ? measureDeltas(gates.table, report) : [];
+            // OC-27 `sc-4b`: the table's rows, the mirrored and tapered parts are matched on the parts as their pieces make them up.
+            const view = checkView(run, report, glb);
+            const rows = gates.table ? measureDeltas(gates.table, view.report) : [];
             if (rows.length > 0) extra.push(GATE_TEXT.measureRows(rows));
             // OC-21 A3: each part's material thickness, measured through the model, against the table and the ranges. A4: a stretch of the table.
             // A revision is held only on the parts it changed (the others keep the base as the vendor accepted it).
@@ -1460,15 +1473,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             const skipped: string[] = [];
             const measured = partThicknesses(glb, (name) => skipped.push(name))?.filter((part) => !changedNow || changedNow.has(part.part)) ?? null;
             if (skipped.length > 0) this.host.log.warn(`Photo model: run ${run.id} build ${last.build}: thickness not measured on ${skipped.length} part(s) with a node transform.`);
-            const thick = measured ? thicknessDeltas(gates.table?.thickness ?? [], measured, report) : null;
+            const thick = measured ? thicknessDeltas(gates.table?.thickness ?? [], measured, view.report) : null;
             if (thick && thick.lines.length > 0) extra.push(GATE_TEXT.thicknessRows(thick.lines));
-            const k = gates.table && !work.revision ? stretchAgainstTable(gates.table.parts, report) : null;
+            const k = gates.table && !work.revision ? stretchAgainstTable(gates.table.parts, view.report) : null;
             if (k !== null) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.stretchTable(k)}`);
             // OC-22: the parts built from one mirrored half, checked for mirror symmetry.
-            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), glb, report);
+            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), view.glb, view.report);
             if (mirrored && mirrored.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.symmetry(mirrored.lines)}`);
             // OC-23: each tapered part's top and bottom width, measured through the model, against the table.
-            const tapered = gates.table && !work.revision ? taperDeltas(gates.table.parts, glb, report) : null;
+            const tapered = gates.table && !work.revision ? taperDeltas(gates.table.parts, view.glb, view.report) : null;
             if (tapered && tapered.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.taper(tapered.lines)}`);
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
@@ -1597,12 +1610,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       }
     }
     const gates = work.gates ?? emptyGates();
-    const parts = gated && report ? report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
-    const thick = measured && report ? thicknessDeltas(gates.table?.thickness ?? [], measured, report).differences : [];
-    const tapers = gated && report && gates.table && !work.revision ? taperDeltas(gates.table.parts, glb, report)?.differences ?? [] : [];
+    // OC-27 `sc-4b`: the reviewer judges parts, so a part's pieces are one part in its list, widths and code differences.
+    const view = report ? checkView(run, report, glb) : null;
+    const parts = gated && view ? view.report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
+    const thick = measured && view ? thicknessDeltas(gates.table?.thickness ?? [], measured, view.report).differences : [];
+    const tapers = gated && view && gates.table && !work.revision ? taperDeltas(gates.table.parts, view.glb, view.report)?.differences ?? [] : [];
     // Taper differences first (at most four), then thickness: eight in all, as `CheckState.code` keeps them.
     const code = [...tapers.slice(0, 4), ...thick].filter((entry) => !onPurpose || onPurpose.includes(entry.part)).slice(0, 8);
-    const widths = gated && report ? partWidths(glb, report) ?? undefined : undefined;
+    const widths = gated && view ? partWidths(view.glb, view.report) ?? undefined : undefined;
     const thickness = measured ? measured.filter((part) => part.plate).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis })) : undefined;
     const content: StoredUserBlock[] = [];
     for (const [position, index] of work.photoPlan.photos.entries()) {
@@ -1808,7 +1823,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if ('outcome' in read) return read.outcome;
     if ('missing' in read || !read.glb || !read.facts || !read.geometry.ok || !read.geometry.deltas) return this.host.fail(run, 'DRAFT_UNUSABLE');
     const { report, facts, geometry } = read;
-    if (!chosen.forced && finishInputFailures(chosen, report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
+    // OC-27 `sc-4b`: held as the loop held it (a part's pieces as one part).
+    const view = checkView(run, report, read.glb);
+    if (!chosen.forced && finishInputFailures(chosen, view.report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
     // Part A5: the drift check once more on the chosen build: its bound always, and with the agent's own finish its "changed" list.
     const drift = this.driftOf(work, report);
     if (drift && driftFailures(drift, chosen.forced ? null : chosen.changed ?? []).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
@@ -1887,10 +1904,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // OC-22: the parts held to the mirror check (a later revision holds them too), as measured on the chosen build, and
           // a precision revision's model (the tier stays the classified one: a later revision reads `draft.tier`).
           symmetric: mirroredParts,
-          symmetry: (symmetryDeltas(mirroredParts, read.glb, report)?.results ?? [])
+          symmetry: (symmetryDeltas(mirroredParts, view.glb, view.report)?.results ?? [])
             .map((result) => ({ part: result.part, axis: result.axis, worstMm: result.worstMm, toleranceMm: result.toleranceMm, ok: result.ok })),
           // OC-23: the table's tapered parts as measured on the chosen build (a first round's table only).
-          tapers: work.gates?.table && !work.revision ? (taperDeltas(work.gates.table.parts, read.glb, report)?.results ?? [])
+          tapers: work.gates?.table && !work.revision ? (taperDeltas(work.gates.table.parts, view.glb, view.report)?.results ?? [])
             .map((result) => ({ part: result.part, built: result.built, view: result.view, table: [...result.table], build: [...result.build], toleranceMm: result.toleranceMm, ok: result.ok })) : [],
           tierOverride: isPrecisionRevision(work.revision)
             ? { reason: 'GEOMETRY_PRECISION', model: AGENT_ESCALATED_TIER.model, effort: AGENT_ESCALATED_TIER.effort, words: [...(work.revision?.precision ?? [])] } : null,

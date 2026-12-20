@@ -2723,6 +2723,35 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       }
     });
 
+    it('a part built from pieces (top_1, top_2) is the table\'s "top" and the evidence\'s "top" (sc-4b); sc-4a binds the row to one piece and refuses the finish', async () => {
+      // The table's top: z 400..500. The build's top in two pieces that touch: 400..450 and 450..500.
+      const pieces: TestBox = { parts: [
+        { name: 'top_1', material: 'walnut', bboxMin: [-400, -150, 400], bboxMax: [400, 150, 450] },
+        { name: 'top_2', material: 'walnut', bboxMin: [-400, -150, 450], bboxMax: [400, 150, 500] },
+        { name: 'legs', material: 'steel', bboxMin: [-400, -150, 0], bboxMax: [400, 150, 400] },
+      ] };
+      const build = BUILD();
+      const finish = toolUse('finish', FINISH3);
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [build], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [finish]], SC4B);
+      await drive(t, [pieces]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const built = resultText(t.ai.converseCalls[3]!, build.id);
+      expect(built).toContain('- top_1 [walnut]');
+      expect(built).not.toContain('Against your measurements');
+      // The reviewer is given the part, not its pieces.
+      const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
+      const task = blocks(review, 0).at(-1).text as string;
+      expect(task).toContain('- top [walnut]: x -400..400, y -150..150, z 400..500');
+      expect(task).not.toContain('top_1');
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ evidence: [{ part: 'top' }, { part: 'legs' }] });
+
+      // sc-4a: the row binds to the first piece (a false line); its finish would be refused for the evidence (agent-pieces.spec).
+      const oldBuild = BUILD();
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE), oldBuild], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-4a' });
+      await drive(old, [pieces], () => old.ai.converseCalls.length >= 3);
+      expect(resultText(old.ai.converseCalls[2]!, oldBuild.id)).toContain('Against your measurements:\n- top is 50 high, measured 100 mm');
+    });
+
     it('a build in the same turn as measure is not run: the table is read and answered, no gate counts it, the next turn\'s build runs', async () => {
       const together = BUILD();
       const t = setup([[...tenZooms()], [toolUse('measure', TABLE), together], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);

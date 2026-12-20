@@ -1,0 +1,132 @@
+import { photoModelSculptReportSchema, type PhotoModelSculptReport } from '@keyif/jobs/photo-model';
+import { describe, expect, it } from 'vitest';
+import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
+import { finishInputFailures } from './agent-checks';
+import { evidenceZoomGaps, measureDeltas, type MeasureTable } from './agent-gates';
+import { pieceGroups, renameGlbNodes, unitePieces } from './agent-pieces';
+import { taperDeltas } from './agent-taper';
+import { glbPartMeshes } from './agent-thickness';
+
+type Vec3 = [number, number, number];
+/** A report of these parts (boxes in mm on the script's axes), as the worker writes it for a plan build (no union). */
+function reportOf(parts: readonly GlbPart[]): PhotoModelSculptReport {
+  const box = (part: GlbPart) => {
+    const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const b of part.boxes) for (const axis of [0, 1, 2] as const) { min[axis] = Math.min(min[axis], b.min[axis]); max[axis] = Math.max(max[axis], b.max[axis]); }
+    return { min, max };
+  };
+  const all = parts.map(box);
+  return photoModelSculptReportSchema.parse({
+    v: 1, build: 1, wait: 'abc', tries: 1, language: 'forma', status: 'BUILT', steps: { eval: { exit: 0, killed: null, ms: 1 } }, message: null,
+    parts: parts.map((part, i) => ({ name: part.name, material: part.material, tris: 12 * part.boxes.length, watertight: true, nonManifoldEdges: 0, boundaryEdges: 0, components: 1, volume: 1000, bboxMin: all[i]!.min, bboxMax: all[i]!.max })),
+    materials: [...new Set(parts.map((part) => part.material))], tris: 12, bounds: { min: [-400, -350, 0], max: [400, 350, 780] }, union: 'NONE', merged: [], findings: [], notes: [], previews: [],
+    scriptBytes: 10, glbBytes: 100, ms: 1,
+  });
+}
+
+/** A roll swept in three overlapping pieces along the right arm and the back, a shell, and four separate legs. */
+const ROLL: GlbPart[] = [
+  { name: 'roll_1', material: 'fabric', boxes: [{ min: [300, -350, 600], max: [380, 0, 700] }] },
+  { name: 'roll_2', material: 'fabric', boxes: [{ min: [250, -10, 640], max: [380, 300, 760] }] },
+  { name: 'roll_3', material: 'fabric', boxes: [{ min: [-300, 250, 680], max: [300, 350, 780] }] },
+];
+const SHELL: GlbPart = { name: 'shell', material: 'fabric', boxes: [{ min: [-385, -350, 250], max: [385, 350, 620] }] };
+const LEGS: GlbPart[] = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy], i) => ({
+  name: `leg_${i + 1}`, material: 'oak', boxes: [{ min: [sx! * 300 - 20, sy! * 250 - 20, 0], max: [sx! * 300 + 20, sy! * 250 + 20, 250] }],
+}));
+
+describe('OC-27 step 2 (sc-4b): a part built from pieces', () => {
+  it('pieces are <part>_<k> that touch in one chain, at least two, and no part has the part\'s own name', () => {
+    const groups = pieceGroups(reportOf([...ROLL, SHELL, ...LEGS]).parts);
+    // The roll's three pieces are one part; the four legs stand apart and stay four parts.
+    expect(groups).toEqual([{ part: 'roll', pieces: ['roll_1', 'roll_2', 'roll_3'] }]);
+    // Numbers order the pieces (roll_10 after roll_2); a part named "roll" itself means its _k parts are parts of their own.
+    expect(pieceGroups(reportOf([ROLL[1]!, { ...ROLL[0]!, name: 'roll_10' }]).parts)).toEqual([{ part: 'roll', pieces: ['roll_2', 'roll_10'] }]);
+    expect(pieceGroups(reportOf([...ROLL, { name: 'roll', material: 'fabric', boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }] }]).parts)).toEqual([]);
+    expect(pieceGroups(reportOf([ROLL[0]!]).parts)).toEqual([]);
+    // Two chains of one name (a gap between roll_1 and roll_3, no roll_2): not one part.
+    expect(pieceGroups(reportOf([ROLL[0]!, ROLL[2]!]).parts)).toEqual([]);
+    // Names that are not pieces: no number, a number of four digits, an underscore alone.
+    expect(pieceGroups(reportOf(['roll_a', 'roll_1234', '_1'].map((name) => ({ ...ROLL[0]!, name }))).parts)).toEqual([]);
+  });
+
+  it('unitePieces: one part in the report (boxes, counts, volume together; one solid), a joined group naming the pieces, the GLB\'s nodes renamed', () => {
+    const report = reportOf([SHELL, ...ROLL, ...LEGS]);
+    const glb = boxesGlb([SHELL, ...ROLL, ...LEGS]);
+    const united = unitePieces(report, glb);
+    expect(united.report.parts.map((part) => part.name)).toEqual(['shell', 'roll', 'leg_1', 'leg_2', 'leg_3', 'leg_4']);
+    expect(united.report.parts[1]).toMatchObject({ name: 'roll', material: 'fabric', tris: 36, components: 1, volume: 3000, bboxMin: [-300, -350, 600], bboxMax: [380, 350, 780], watertight: true });
+    expect(united.report.merged).toEqual([{ keep: 'roll', members: ['roll', 'roll_1', 'roll_2', 'roll_3'] }]);
+    // The report itself and its other fields are untouched.
+    expect(report.parts.map((part) => part.name)).toContain('roll_2');
+    expect(united.report.materials).toEqual(report.materials);
+    const meshes = glbPartMeshes(united.glb!)!;
+    expect(meshes.map((mesh) => mesh.name)).toEqual(['shell', 'roll', 'leg_1', 'leg_2', 'leg_3', 'leg_4']);
+    expect(meshes[1]!.tri.length).toBe(3 * 12 * 9);
+    meshes[1]!.min.forEach((value, axis) => expect(value).toBeCloseTo([-300, -350, 600][axis]!, 3));
+    // The real GLB still has the pieces; without pieces nothing is copied.
+    expect(glbPartMeshes(glb)!.map((mesh) => mesh.name)).toContain('roll_3');
+    const plain = reportOf([SHELL, ...LEGS]);
+    const same = unitePieces(plain, glb);
+    expect(same.report).toBe(plain);
+    expect(same.glb).toBe(glb);
+    // A piece of several solids makes a part of several.
+    const split = unitePieces({ ...report, parts: report.parts.map((part) => (part.name === 'roll_2' ? { ...part, components: 2 } : part)) }, null);
+    expect(split.report.parts.find((part) => part.name === 'roll')!.components).toBe(4);
+    expect(split.glb).toBeNull();
+  });
+
+  it('renameGlbNodes keeps the BIN chunk and a valid header; a file it cannot read is null', () => {
+    const glb = boxesGlb(ROLL);
+    const renamed = renameGlbNodes(glb, new Map([['roll_1', 'roll'], ['roll_2', 'roll']]))!;
+    expect(renamed.readUInt32LE(8)).toBe(renamed.length);
+    expect(renamed.readUInt32LE(12) % 4).toBe(0);
+    const tail = (bytes: Buffer) => bytes.subarray(20 + bytes.readUInt32LE(12));
+    expect(tail(renamed).equals(tail(glb))).toBe(true);
+    expect(glbPartMeshes(renamed)!.map((mesh) => mesh.name)).toEqual(['roll', 'roll_3']);
+    expect(renameGlbNodes(Buffer.from('not a glb at all, really'), new Map())).toBeNull();
+  });
+
+  it('the name-matching checks read a part\'s pieces as the part: the table\'s rows, the evidence, the zoom labels, the tapers', () => {
+    const parts = [SHELL, ...ROLL, ...LEGS];
+    const report = reportOf(parts);
+    const glb = boxesGlb(parts);
+    const united = unitePieces(report, glb);
+    const row = (part: string, z0: number, height: number) => ({ part, topMm: 100, bottomMm: 100, heightMm: height, z0Mm: z0, photos: [0, 1], single: false });
+    const table: MeasureTable = { scales: [], parts: [row('roll', 600, 180), row('shell', 250, 370)], profiles: [], thickness: [] };
+    // Today's matcher binds "roll" to its first piece (600..700): a false line on every build. The united view has none.
+    expect(measureDeltas(table, report)).toEqual(['roll is 100 high, measured 180 mm']);
+    expect(measureDeltas(table, united.report)).toEqual([]);
+    // A row that names one piece finds the part (as a joined part's member does).
+    expect(measureDeltas({ ...table, parts: [row('roll_2', 600, 180)] }, united.report)).toEqual([]);
+    // Evidence for the roll counts for its pieces; evidence that names a piece counts for the roll.
+    const photos = [{ width: 64, height: 64 }, { width: 64, height: 64 }, { width: 64, height: 64 }];
+    const evidence = [{ part: 'shell', photos: [0, 1] }, { part: 'roll', photos: [0, 2] }, ...LEGS.map((leg) => ({ part: leg.name, photos: [1, 2] }))];
+    const finish = { swatches: [], evidence, summary: 's' };
+    expect(finishInputFailures(finish, report, photos)).toEqual(['evidence names parts the build does not have: roll', 'evidence: these parts need at least 2 different photos (0 to 2) that show them: roll_1, roll_2, roll_3']);
+    expect(finishInputFailures(finish, united.report, photos)).toEqual([]);
+    expect(finishInputFailures({ ...finish, evidence: [...evidence.filter((entry) => entry.part !== 'roll'), { part: 'roll_1', photos: [0] }, { part: 'roll_3', photos: [2] }] }, united.report, photos)).toEqual([]);
+    // A zoom labelled with the roll covers the roll's evidence.
+    expect(evidenceZoomGaps(evidence, united.report, [{ part: 'roll', photos: [0] }, { part: 'shell', photos: [0] }, ...LEGS.map((leg) => ({ part: leg.name, photos: [1] }))])).toEqual([]);
+  });
+
+  it('a tapered post built in two pieces is held to its row as one part (today\'s matcher finds no part for the row)', () => {
+    // Two frustums, one above the other: 40 mm at the floor, 35 at z 100, 30 at z 200.
+    const post: GlbPart[] = [
+      { name: 'post_1', material: 'oak', boxes: [{ min: [-20, -20, 0], max: [20, 20, 100], top: { min: [-17.5, -17.5], max: [17.5, 17.5] } }] },
+      { name: 'post_2', material: 'oak', boxes: [{ min: [-17.5, -17.5, 100], max: [17.5, 17.5, 200], top: { min: [-15, -15], max: [15, 15] } }] },
+    ];
+    const report = reportOf(post);
+    const glb = boxesGlb(post);
+    const rows = [{ part: 'post', topMm: 30, bottomMm: 40, heightMm: 200, z0Mm: 0, photos: [0, 1], single: false, taper: 'outward' as const,
+      widths: [{ photo: 0, view: 'front' as const, topMm: 30, bottomMm: 40 }, { photo: 1, view: 'side' as const, topMm: 30, bottomMm: 40 }] }];
+    expect(taperDeltas(rows, glb, report)!.results).toEqual([]);
+    const united = unitePieces(report, glb);
+    const results = taperDeltas(rows, united.glb, united.report)!.results;
+    expect(results.map((result) => ({ part: result.part, built: result.built, view: result.view, ok: result.ok }))).toEqual([
+      { part: 'post', built: 'post', view: 'front', ok: true }, { part: 'post', built: 'post', view: 'side', ok: true },
+    ]);
+    expect(results[0]!.build[0]).toBeCloseTo(30, 0);
+    expect(results[0]!.build[1]).toBeCloseTo(40, 0);
+  });
+});
