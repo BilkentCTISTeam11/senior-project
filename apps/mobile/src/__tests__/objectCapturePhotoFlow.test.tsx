@@ -19,7 +19,7 @@ import {
 } from '../objectCapture/photoModel.api';
 import { PhotoModelResult, photoModelReasonLine, photoModelRunLines } from '../objectCapture/PhotoModelResult';
 import { thumbRotation } from '../objectCapture/PhotoReviewSection';
-import { pickLibraryPhotos, type LibraryPhoto } from '../objectCapture/libraryPhotos';
+import { pickLibraryPhotos, takeCameraPhoto, type LibraryPhoto } from '../objectCapture/libraryPhotos';
 import { fakeXhr } from '../test-utils/fakeXhr';
 
 /**
@@ -67,14 +67,18 @@ jest.mock('../objectCapture/unreadSentences', () => ({
   get PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED() { return mockLibraryOnlyReleased; },
   get PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED() { return mockReplaceAskReleased; },
   BUILD_FAILURE_SENTENCE_RELEASED: false, CONFIGURATION_REASON_SENTENCE_RELEASED: false,
+  get PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED() { return mockCameraReleased; },
+  get PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED() { return mockLibraryEntryReleased; },
 }));
+let mockCameraReleased = false;
+let mockLibraryEntryReleased = false;
 let mockReplaceAskReleased = false;
 let mockDetailedReleased = true;
 let mockLibraryReleased = false;
 let mockLibraryOnlyReleased = false;
 jest.mock('../objectCapture/libraryPhotos', () => ({
   ...jest.requireActual<object>('../objectCapture/libraryPhotos'),
-  pickLibraryPhotos: jest.fn(),
+  pickLibraryPhotos: jest.fn(), takeCameraPhoto: jest.fn(),
 }));
 const PRODUCT = { id: '7d1c9a52-1111-4a2b-8c3d-0e1f2a3b4c5d', name: 'Koltuk', kind: 'OBJECT', thumbnailUrl: null, asset: null, width: 0.8, depth: 0.7, height: 0.9 };
 const LOADED = { data: { pages: [{ items: [PRODUCT], page: 1, pageSize: 30, total: 1 }] }, isPending: false, isError: false, hasNextPage: false };
@@ -144,6 +148,9 @@ beforeEach(async () => {
   mockLibraryReleased = false;
   mockLibraryOnlyReleased = false;
   mockReplaceAskReleased = false;
+  mockCameraReleased = false;
+  mockLibraryEntryReleased = false;
+  jest.mocked(takeCameraPhoto).mockReset().mockResolvedValue({ kind: 'cancelled' });
   jest.mocked(appendPhotoSet).mockReset().mockResolvedValue({ kind: 'uploaded', set: { id: 'set-1', createdAt: null, photoCount: 5, missing: [] } });
   jest.mocked(pickLibraryPhotos).mockReset().mockResolvedValue({ kind: 'cancelled' });
   mockConsent = { state: 'granted', userId: OWNER, text: null };
@@ -1906,5 +1913,165 @@ describe('OC-28 §11 an iPhone without LiDAR', () => {
     const screen = await wrap();
     expect(screen.queryByTestId('guided-capture')).toBeNull();
     expect(Redirect).toHaveBeenCalled();
+  });
+});
+
+/**
+ * OC-28 §13 (owner, 2026-12-20): "Fotoğraf çek", plain camera stills through the same slots, grid and upload as library
+ * photos, on any iPhone (no LiDAR, no AR). Its sentences are held: the button shows in the test build or once released.
+ */
+describe('OC-28 §13 plain camera photos', () => {
+  const noDepth = () => nativeModule({ isProductDepthCaptureSupported: jest.fn(() => false) });
+  const cameraPhoto = (n: number): LibraryPhoto => ({ uri: `file:///cache/ImageManipulator/C${n}.jpg`, width: 2048, height: 1536, bytes: 800_000, assetId: null });
+  const shots = (...photos: LibraryPhoto[]) => {
+    for (const photo of photos) jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'taken', photo });
+  };
+  const noLidarScreen = async () => {
+    mockLibraryReleased = true;
+    const mod = noDepth();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    return { screen, mod };
+  };
+
+  it('held in the vendor build: no "Fotoğraf çek" at the entry or in the grid', async () => {
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [cameraPhoto(1)], failed: [] });
+    const { screen } = await noLidarScreen();
+    expect(screen.queryByTestId('guided-camera-start')).toBeNull();
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    expect(screen.queryByTestId('photo-review-camera')).toBeNull();
+    expect(takeCameraPhoto).not.toHaveBeenCalled();
+  });
+
+  it('released, an iPhone without LiDAR: the entry opens the camera; the stills become tiles with their caption, take views and upload as library files', async () => {
+    mockCameraReleased = true;
+    shots(cameraPhoto(1), cameraPhoto(2), cameraPhoto(3));
+    const { screen, mod } = await noLidarScreen();
+    await fireEvent.press(screen.getByTestId('guided-camera-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
+    expect(pickLibraryPhotos).not.toHaveBeenCalled();
+    expect(screen.getByTestId('photo-camera-tile-1000').props.children).toBe(tr('objectCapture.cameraStills.tile'));
+    expect(screen.queryByTestId('photo-library-tile-1000')).toBeNull();
+    // One still per press; the grid's own button takes the next ones.
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1001')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    expect(takeCameraPhoto).toHaveBeenCalledTimes(3);
+    // Each starts without a view, like a library photo: nothing is selected, so "Yükle" waits.
+    expect(screen.getByTestId('photo-review-count').props.children).toBe(tr('objectCapture.review.count', { count: 0 }));
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].photos).toEqual([
+      { uri: cameraPhoto(1).uri, slot: 'FRONT' }, { uri: cameraPhoto(2).uri, slot: 'DIAGONAL_LEFT' }, { uri: cameraPhoto(3).uri, slot: 'SIDE' },
+    ]);
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
+    expect(mod.prepareProductDepthUploadStills).not.toHaveBeenCalled();
+  });
+
+  it('camera and library tiles mix in one grid; the 12 added photos are shared and the camera says so when full', async () => {
+    mockCameraReleased = true;
+    const library = Array.from({ length: 11 }, (_, n) => ({ ...cameraPhoto(100 + n), assetId: `l-${n}` }));
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: library, failed: [] });
+    shots(cameraPhoto(1));
+    const { screen } = await noLidarScreen();
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1010')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(screen.getByTestId('photo-camera-tile-1011')).toBeTruthy());
+    expect(screen.getByTestId('photo-library-tile-1000')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.full')));
+    expect(takeCameraPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it('denied, unavailable and a refused still: their lines, nothing added; cancel: nothing', async () => {
+    mockCameraReleased = true;
+    const { screen } = await noLidarScreen();
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'denied' });
+    await fireEvent.press(screen.getByTestId('guided-camera-start'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.denied')));
+    expect(screen.getByTestId('photo-review')).toBeTruthy();
+    expect(screen.queryByTestId('photo-tile-1000')).toBeNull();
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'unavailable' });
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.unavailable')));
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'failed', reason: 'METADATA' });
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.failed', { code: 'METADATA' })));
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'cancelled' });
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('photo-tile-1000')).toBeNull();
+  });
+
+  it('the start\'s replace warning from "Fotoğraf çek": "Devam et" opens the camera again, not the picker', async () => {
+    mockCameraReleased = true;
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    shots(cameraPhoto(1));
+    const { screen } = await noLidarScreen();
+    await fireEvent.press(screen.getByTestId('guided-camera-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-replace-warn')).toBeTruthy());
+    expect(takeCameraPhoto).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('guided-replace-go'));
+    await waitFor(() => expect(takeCameraPhoto).toHaveBeenCalledTimes(1));
+    expect(pickLibraryPhotos).not.toHaveBeenCalled();
+  });
+
+  it('the test build: a LiDAR capture\'s grid with the append keeps "Bir fotoğraf daha çek" alone (its own camera); without the append it offers "Fotoğraf çek"', async () => {
+    setFlags(true, false);
+    const { screen } = await toGrid(nativeModule({ prepareProductDepthAppend: jest.fn(async () => undefined) }));
+    expect(screen.getByTestId('photo-review-more')).toBeTruthy();
+    expect(screen.queryByTestId('photo-review-camera')).toBeNull();
+    // The entry still offers it next to "Galeriden ekle" (a library session).
+    expect(screen.getByTestId('guided-camera-start')).toBeTruthy();
+    await screen.unmount();
+    shots(cameraPhoto(9));
+    const plain = (await toGrid()).screen;
+    expect(plain.queryByTestId('photo-review-more')).toBeNull();
+    await fireEvent.press(plain.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(plain.getByTestId('photo-camera-tile-1000')).toBeTruthy());
+  });
+
+  it('Android: no button (the picker modules are iOS-only)', async () => {
+    mockCameraReleased = true;
+    mockLibraryReleased = true;
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(noDepth() as never);
+    const screen = await wrap();
+    expect(screen.queryByTestId('guided-camera-start')).toBeNull();
+    expect(screen.queryByTestId('photo-review-camera')).toBeNull();
+  });
+});
+
+/** OC-28 §11.7: the library-only screen's title and hint (held). */
+describe('OC-28 §11.7 the library-only wording', () => {
+  const noDepth = () => nativeModule({ isProductDepthCaptureSupported: jest.fn(() => false) });
+  it('held: the approved vendor hint; released: the library entry\'s; with "Fotoğraf çek" released: the approved one again', async () => {
+    mockLibraryReleased = true;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(noDepth() as never);
+    let screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.guided.vendorEntryHint'));
+    await screen.unmount();
+    mockLibraryEntryReleased = true;
+    screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.libraryEntry.hint'));
+    expect(screen.getByText(tr('objectCapture.libraryEntry.title'))).toBeTruthy();
+    await screen.unmount();
+    mockCameraReleased = true;
+    screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.guided.vendorEntryHint'));
+    await screen.unmount();
+  });
+  it('a LiDAR phone (the camera capture) never reads it', async () => {
+    mockLibraryReleased = true;
+    mockLibraryEntryReleased = true;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.guided.vendorEntryHint'));
   });
 });

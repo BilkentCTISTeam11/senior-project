@@ -90,3 +90,17 @@ export const BUILD_FAILURE_SENTENCE_RELEASED = true;
  * sentence was shown.
  */
 export const CONFIGURATION_REASON_SENTENCE_RELEASED = true;
+
+/**
+ * OC-28 §13 (owner, 2026-12-20: plain camera photos on every iPhone), "Fotoğraf çek" next to "Galeriden ekle": every key
+ * under `objectCapture.cameraStills` (the button, its note, the tile caption, the shared limit and the failure lines). Not
+ * yet read by the owner. While this is false the button renders only in the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`).
+ */
+export const PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED = false;
+
+/**
+ * OC-28 §11.7, the entry's title and hint on a phone with only the library path: `objectCapture.libraryEntry.title` and
+ * `.hint`. Not yet read by the owner. While this is false such a phone shows the approved vendor title and hint (which
+ * speak of shooting); the test build shows the new ones.
+ */
+export const PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false;

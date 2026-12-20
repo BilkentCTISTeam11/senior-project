@@ -2,11 +2,14 @@
 import type * as ImageManipulatorModule from 'expo-image-manipulator';
 import type * as ImagePicker from 'expo-image-picker';
 import { useSession } from '../auth/session';
-import { guidedCaptureBuild, guidedEntryShown } from './depthCapture';
+import { guidedCaptureBuild, guidedEntryShown, productDepthCaptureEnabled } from './depthCapture';
 import { base64Bytes } from './glbMesh';
 import { photoModulesPresent } from './photos';
 import { PHOTO_UPLOAD_MAX } from './photoSlots';
-import { PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED } from './unreadSentences';
+import {
+  PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED, PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED,
+  PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED,
+} from './unreadSentences';
 
 /**
  * OC-28 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md): product photos the vendor picks from the phone's photo
@@ -341,6 +344,64 @@ export async function pickLibraryPhotos(limit: number, known: ReadonlySet<string
   return { kind: 'picked', photos, failed };
 }
 
+// ── Plain camera photos (OC-28 §13) ────────────────────────────────────────────────────────────────────────────────
+
+export type CameraTakeResult =
+  | { kind: 'taken'; photo: LibraryPhoto }
+  | { kind: 'cancelled' }
+  /** The camera permission is not granted (asked once by iOS; after a refusal only Settings can change it). */
+  | { kind: 'denied' }
+  /** No picker in this build, or the camera could not be opened (nothing added). */
+  | { kind: 'unavailable' }
+  /** The photo was taken but could not be kept (the same reasons as a library photo). */
+  | { kind: 'failed'; reason: LibraryEncodeFailure };
+
+/**
+ * OC-28 §13: one plain still from the iPhone camera (`launchCameraAsync`, no AR, any iPhone, LiDAR or not), kept exactly
+ * as a library photo: re-encoded by the manipulator to an upright baseline JPEG of at most 2048 px and 2 MiB - 48 KiB,
+ * the saved bytes checked for personal metadata, and the URI pinned for `uploadPhotoSet` (`encodeLibraryPhoto`). The
+ * camera's own file is only the manipulator's input. The permission is asked first: the native `launchCameraAsync`
+ * refuses without it (`NSCameraUsageDescription` is in `app.config.ts`; images need no microphone).
+ */
+export async function takeCameraPhoto(): Promise<CameraTakeResult> {
+  if (!libraryPhotosAvailable()) return { kind: 'unavailable' };
+  let picker: typeof ImagePicker;
+  let manipulator: typeof ImageManipulatorModule;
+  try {
+    // Required here, not imported: see photoModulesPresent.
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    picker = require('expo-image-picker') as typeof ImagePicker;
+    manipulator = require('expo-image-manipulator') as typeof ImageManipulatorModule;
+    /* eslint-enable @typescript-eslint/no-require-imports */
+  } catch { return { kind: 'unavailable' }; }
+  try {
+    const permission = await picker.requestCameraPermissionsAsync();
+    if (!permission.granted) return { kind: 'denied' };
+  } catch { return { kind: 'unavailable' }; }
+  let result: ImagePicker.ImagePickerResult;
+  try {
+    result = await picker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, exif: false, quality: 1 });
+  } catch { return { kind: 'unavailable' }; }
+  const asset = result.canceled ? undefined : result.assets?.[0];
+  if (!asset) return { kind: 'cancelled' };
+  if (asset.type && asset.type !== 'image') return { kind: 'failed', reason: 'UNREADABLE' };
+  const manipulate: Manipulate = (uri, actions, options) =>
+    manipulator.manipulateAsync(uri, actions, { ...options, format: manipulator.SaveFormat.JPEG });
+  try {
+    return { kind: 'taken', photo: await encodeLibraryPhoto({ uri: asset.uri, width: asset.width, height: asset.height, assetId: null }, manipulate) };
+  } catch (error) { return { kind: 'failed', reason: error instanceof LibraryEncodeError ? error.reason : 'UNREADABLE' }; }
+}
+
+/**
+ * OC-28 §13: "Fotoğraf çek" (plain camera stills through the slots) is offered where "Galeriden ekle" is: the picker and
+ * manipulator modules (iOS only), the library sentences, and its own sentences released (`objectCapture.cameraStills`,
+ * held) or the test build.
+ */
+export function cameraStillsShown(): boolean {
+  return (PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED || productDepthCaptureEnabled())
+    && (PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED || productDepthCaptureEnabled()) && libraryPhotosAvailable();
+}
+
 // ── Library-only sets (OC-28 §8) ───────────────────────────────────────────────────────────────────────────────────
 
 /** A random v4 UUID: the id of a library-only photo session (the binding store and the upload guard expect UUID ids). */
@@ -385,4 +446,19 @@ export function libraryEntryShown(status: string | undefined): boolean {
 /** The guided screen's entry and route: the camera capture (a LiDAR iPhone) or, without it, the library-only path. */
 export function photoEntryShown(status: string | undefined): boolean {
   return guidedEntryShown(status) || libraryEntryShown(status);
+}
+
+/**
+ * OC-28 §11.7: the entry's title and hint on a phone that has only the library path. The approved vendor title and hint
+ * ("Ürünü çek, 3B modelini oluştur" / "Ürününü telefonla çek; …") speak of shooting, which a phone without the guided
+ * capture and without "Fotoğraf çek" cannot do; there `objectCapture.libraryEntry` is shown instead, once its sentences
+ * are released (held) or in the test build. `libraryOnly`: the camera capture is not offered and the library path is.
+ */
+export function libraryEntryWording(libraryOnly: boolean): boolean {
+  return libraryOnly && !cameraStillsShown() && (PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED || productDepthCaptureEnabled());
+}
+
+/** The VendorOverview side of `libraryEntryWording`: the library-only gate without the guided capture's. */
+export function libraryOnlyEntry(status: string | undefined): boolean {
+  return !guidedEntryShown(status) && libraryEntryShown(status);
 }
