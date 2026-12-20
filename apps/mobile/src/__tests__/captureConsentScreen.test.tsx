@@ -26,10 +26,10 @@ jest.mock('../capture/detectorModel', () => ({ syncDetectorModel: jest.fn().mock
 let mockClass: 'A' | 'B' = 'A';
 jest.mock('../capabilities', () => ({ get capabilityClass() { return mockClass; } }));
 // Pretends the lawyer approved the package texts, to see the draft banners follow the flag.
-let mockNoDraft = false;
+let mockDraft = false;
 jest.mock('@keyif/legal', () => {
   const actual = jest.requireActual<typeof Legal>('@keyif/legal');
-  return { ...actual, getCurrentLegalDocument: (...args: Parameters<typeof actual.getCurrentLegalDocument>) => { const doc = actual.getCurrentLegalDocument(...args); return doc && mockNoDraft ? { ...doc, draft: false } : doc; } };
+  return { ...actual, getCurrentLegalDocument: (...args: Parameters<typeof actual.getCurrentLegalDocument>) => { const doc = actual.getCurrentLegalDocument(...args); return doc && mockDraft ? { ...doc, draft: true } : doc; } };
 });
 
 const requirements = { CAPTURE: 4, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1 };
@@ -47,7 +47,7 @@ const renderScreen = () => render(
 beforeEach(async () => {
   jest.clearAllMocks();
   mockClass = 'A';
-  mockNoDraft = false;
+  mockDraft = false;
   await i18n.changeLanguage('tr');
   discardCapture();
   useConsentDeclines.getState().reset();
@@ -162,11 +162,13 @@ describe('T4 scan notice', () => {
   it('the notice draft banner follows the package draft flag', async () => {
     ready();
     (useMe as jest.Mock).mockReturnValue(me([row('DETECTOR'), row('OBJECT_PHOTOS')]));
+    // The shipped texts are released (2026-12-20): no banner; a draft text brings it back.
+    mockDraft = true;
     const screen = await renderScreen();
     await fireEvent.press(screen.getByTestId('capture-start'));
     expect(screen.getByTestId('scan-notice-draft')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('scan-notice-cancel'));
-    mockNoDraft = true;
+    mockDraft = false;
     await fireEvent.press(screen.getByTestId('capture-start'));
     expect(screen.getByTestId('scan-notice')).toBeTruthy();
     expect(screen.queryByTestId('scan-notice-draft')).toBeNull();

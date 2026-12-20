@@ -164,8 +164,10 @@
     },
     "privacyPrefix": "I have read and accept the",
     "privacyLink": "privacy notice",
-    "privacySuffix": " and the terms of use",
-    "termsLink": "Terms of use",
+    "privacySuffix": " and the user agreement",
+    "termsLink": "User agreement",
+    "sellerLink": "Seller agreement",
+    "privacySuffixSeller": ", the user agreement and the seller agreement",
     "marketing": "Send me product news and offers (optional).",
     "chooseTitle": "Choose account type",
     "haveAccount": "Already have an account?",
@@ -1822,7 +1824,11 @@
     "support": {
       "row": "Help and contact",
       "privacy": "Privacy notice",
-      "terms": "Terms of use"
+      "terms": "User agreement",
+      "community": "Community rules",
+      "ai": "AI notice",
+      "licenses": "Licences and attributions",
+      "imprint": "Legal notice"
     },
     "title": "Settings",
     "language": "Language",

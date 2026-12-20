@@ -142,11 +142,11 @@ describe('useObjectCaptureConsent({ purpose })', () => {
 });
 
 describe('OC-28 §10: OBJECT_CAPTURE text v3 (way B, a non-material change)', () => {
-  it('this build holds v3 in tr and en, a draft with its own hash, and the library line in the safer wording', () => {
+  it('this build holds v3 in tr and en, released (2026-12-20) with its own hash, and the library line in the safer wording', () => {
     for (const language of ['tr', 'en']) {
       const v2 = legalText('OBJECT_CAPTURE', 2, language)!;
       const v3 = legalText('OBJECT_CAPTURE', 3, language)!;
-      expect(v3).toMatchObject({ version: 3, locale: language, draft: true });
+      expect(v3).toMatchObject({ version: 3, locale: language, draft: false });
       expect(v3.sha256).not.toBe(v2.sha256);
     }
     expect(legalText('OBJECT_CAPTURE', 3, 'tr')!.markdown).toContain('**Galeriden seçtiğin fotoğraflar:**');

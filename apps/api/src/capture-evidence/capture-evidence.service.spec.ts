@@ -431,8 +431,11 @@ describe('OC-08 part 4 upload: the consent is required, read and never written',
       await expect(p.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(2);
     });
 
-    it('as shipped in production (every text a draft): even the shipped sha is OUTDATED, since no text can be granted there', async () => {
+    it('as shipped in production (v3 released on 2026-12-20, v1 and v2 still drafts): a v3 grant counts, a v2 grant is OUTDATED', async () => {
       const f = setup({ production: true });
+      f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 3, withdrawnAt: null }]);
+      await expect(f.service.assertObjectCaptureConsent('user-a', 'PRODUCT_PHOTOS')).resolves.toBe(3);
+      f.db.setConsents([{ userId: 'user-a', type: 'OBJECT_CAPTURE', textVersion: 2, withdrawnAt: null }]);
       expect(await rejection(f.service.assertObjectCaptureConsent('user-a'))).toMatchObject(outdated);
     });
 

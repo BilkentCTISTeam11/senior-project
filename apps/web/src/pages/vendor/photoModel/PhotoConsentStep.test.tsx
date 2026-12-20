@@ -52,10 +52,10 @@ describe('photoConsentText: the legal package\'s text, as it is', () => {
 });
 
 describe('OC-28 §10: OBJECT_CAPTURE text v3 (way B, a non-material change)', () => {
-  it('this build holds v3 (tr, en), a draft with its own hash; the library line in the safer wording', () => {
+  it('this build holds v3 (tr, en), released (2026-12-20) with its own hash; the library line in the safer wording', () => {
     for (const language of ['tr', 'en']) {
       const v3 = photoConsentText(3, language)!;
-      expect(v3).toMatchObject({ version: 3, locale: language, draft: true });
+      expect(v3).toMatchObject({ version: 3, locale: language, draft: false });
       expect(v3.sha256).not.toBe(photoConsentText(2, language)!.sha256);
     }
     expect(photoConsentText(3, 'en')!.markdown).toContain('is removed before it is sent.');
