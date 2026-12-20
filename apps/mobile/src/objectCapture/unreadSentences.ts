@@ -66,3 +66,10 @@ export const PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = true;
  * showed its product name and "Aç" without a sentence.
  */
 export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 §9, the question before "Yükle" replaces a photo set that no run uses (the owner asked for it on 2026-12-20, as on
+ * the web): `objectCapture.replaceAsk.warn` (its buttons are the approved "Devam et" and "Vazgeç"). Not yet read by the owner.
+ * While this is false the upload replaces without the question, as before (the test build asks).
+ */
+export const PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = false;

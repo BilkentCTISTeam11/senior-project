@@ -3000,6 +3000,9 @@
   "objectCapture": {
     "pendingOpen": "Open",
     "pendingRowNoName": "Capture finished, photos not uploaded",
+    "replaceAsk": {
+      "warn": "The current photos are deleted and the new ones take their place. Do you want to continue?"
+    },
     "libraryOnly": {
       "hasSet_one": "{{count}} photo is uploaded for this product.",
       "hasSet_other": "{{count}} photos are uploaded for this product.",

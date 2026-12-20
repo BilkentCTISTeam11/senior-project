@@ -64,7 +64,9 @@ jest.mock('../objectCapture/unreadSentences', () => ({
   get DETAILED_ENGINE_SENTENCES_RELEASED() { return mockDetailedReleased; },
   get PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED() { return mockLibraryReleased; },
   get PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED() { return mockLibraryOnlyReleased; },
+  get PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED() { return mockReplaceAskReleased; },
 }));
+let mockReplaceAskReleased = false;
 let mockDetailedReleased = true;
 let mockLibraryReleased = false;
 let mockLibraryOnlyReleased = false;
@@ -139,6 +141,7 @@ beforeEach(async () => {
   mockDetailedReleased = true;
   mockLibraryReleased = false;
   mockLibraryOnlyReleased = false;
+  mockReplaceAskReleased = false;
   jest.mocked(appendPhotoSet).mockReset().mockResolvedValue({ kind: 'uploaded', set: { id: 'set-1', createdAt: null, photoCount: 5, missing: [] } });
   jest.mocked(pickLibraryPhotos).mockReset().mockResolvedValue({ kind: 'cancelled' });
   mockConsent = { state: 'granted', userId: OWNER, text: null };
@@ -1655,5 +1658,91 @@ describe('OC-28 §8 the library-only path', () => {
     await waitFor(() => expect(screen.queryByTestId(`guided-library-row-${id}`)).toBeNull());
     expect(mod.deleteProductDepthCapture).not.toHaveBeenCalled();
     expect(await getCaptureProduct(OWNER, id)).toBeNull();
+  });
+});
+
+/**
+ * OC-28 §9: "Yükle" that would replace a photo set no run uses asks first (the owner, 2026-12-20, as the web does); the
+ * sentence is held (`PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED`), so these tests release it unless they say otherwise.
+ */
+describe('OC-28 §9 the question before a replace', () => {
+  const libraryPhoto = (n: number): LibraryPhoto => ({ uri: `file:///cache/ImageManipulator/R${n}.jpg`, width: 2048, height: 1536, bytes: 900_000, assetId: `r-${n}` });
+  const SET = { id: 'set-9', createdAt: null, photoCount: 4, missing: [] };
+  beforeEach(() => { mockLibraryReleased = true; mockReplaceAskReleased = true; });
+  const libraryGrid = async () => {
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    return screen;
+  };
+
+  it('a library replace of a set no run uses: the question; "Vazgeç" sends nothing, "Devam et" uploads with replace=true', async () => {
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    const screen = await libraryGrid();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-replace-ask')).toBeTruthy());
+    expect(screen.getByText('Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('photo-replace-keep'));
+    expect(screen.queryByTestId('photo-replace-ask')).toBeNull();
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-replace-ask')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-replace-go'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('photo-replace-ask')).toBeNull();
+  });
+
+  it('no question for a new set', async () => {
+    const screen = await libraryGrid();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('photo-replace-ask')).toBeNull();
+  });
+
+  it('no question while the sentence is held (the replace goes through, as before)', async () => {
+    mockReplaceAskReleased = false;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    const screen = await libraryGrid();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('photo-replace-ask')).toBeNull();
+  });
+
+  it('an append never asks', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: [] });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-slot-1000-CLOSEUP'));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(appendPhotoSet).toHaveBeenCalled());
+    expect(screen.queryByTestId('photo-replace-ask')).toBeNull();
+  });
+
+  it('a capture\'s grid: the set and the run are read; a set no run uses asks, then uploads', async () => {
+    const { screen, mod } = await toGrid();
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-replace-ask')).toBeTruthy());
+    expect(mod.prepareProductDepthUploadStills).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('photo-replace-go'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+  });
+
+  it('a capture\'s grid over a set a live run uses: no second question (the start asked with replaceWarnRun)', async () => {
+    const { screen } = await toGrid();
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('photo-replace-ask')).toBeNull();
   });
 });

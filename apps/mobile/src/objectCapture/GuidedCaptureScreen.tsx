@@ -32,7 +32,9 @@ import {
   failedReasonAction, failedRunAction, getPhotoModelRun, getPhotoSet, offersEngineChoice, pendingRowAction, PHOTO_MODEL_LIVE_STATUSES, pollPhotoModel, startEngine,
   appendPhotoSet, startHintOf, startPhotoModel, uploadPhotoSet, type FailedAction, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult,
 } from './photoModel.api';
-import { DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED } from './unreadSentences';
+import {
+  DETAILED_ENGINE_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED, PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED, PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED,
+} from './unreadSentences';
 import { LIBRARY_PHOTO_MAX, librarySetMode, libraryPhotosAvailable, newLibraryId, pickLibraryPhotos, type LibrarySetMode } from './libraryPhotos';
 import { PhotoModelResult, photoModelPanelPath, photoModelReasonLine } from './PhotoModelResult';
 import { PhotoReviewSection } from './PhotoReviewSection';
@@ -474,6 +476,8 @@ function GuidedCaptureFlow() {
   /** OC-28: a library pick and its encoding (one at a time; "Yükle" waits for it). */
   const [picking, setPicking] = useState(false);
   const libraryInFlight = useRef(false);
+  /** OC-28 §9: "Yükle" would replace a set no run uses: the question first (as the web's `slots.replaceWarn`). */
+  const [replaceAsk, setReplaceAsk] = useState(false);
   /**
    * OC-28 §8.2: library-only sessions. `libraryIds` are their ids (made here, or read from `source: 'library'` bindings);
    * `libraryTiles` keeps each one's picked tiles for the session, so a grid opened again (reupload, a retry) has them;
@@ -833,6 +837,7 @@ function GuidedCaptureFlow() {
   const formReady = !!form && (build !== 'vendor' || (!!product && form.declared !== null));
   const line = (key: string, options?: Record<string, unknown>) => { if (mounted.current) setPhotoLine(t(key, options)); };
   const closePhotoFlow = () => {
+    setReplaceAsk(false);
     setReview(null); setModelFor(null); setModelRun(null); setPollTimedOut(false); setRetryStart(null); setSizeFix(null); setConsentProblem(false); setPhotoLine(null);
     setPrepareRetry(null);
   };
@@ -1045,8 +1050,9 @@ function GuidedCaptureFlow() {
    * as its encoded file (no copy); the stills' copies are prepared only when a still is selected, and the files and the
    * slots keep the grid's order (stills first, then the library photos).
    */
-  const uploadReview = async () => {
+  const uploadReview = async (replaceConfirmed = false) => {
     const current = reviewRef.current;
+    setReplaceAsk(false);
     const source = productCaptureStillSource();
     if (!ownerKey || !current || photoBusy() || !photoUploadState(current.choices, rulesFor(current)).canUpload) return;
     const { captureId, product: bound } = current;
@@ -1057,7 +1063,17 @@ function GuidedCaptureFlow() {
     const engine = engineChipsFor(bound.productId)?.chosen;
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
     failedGen.current += 1;
+    const append = current.library?.append && current.library.set.kind === 'existing' ? current.library.set.stored : null;
     try {
+      // OC-28 §9: a replace of a set that no run uses asks first (a set a run uses was asked about at the start, with
+      // `replaceWarnRun`). The library grid knows its set; a capture's grid reads the set and the run (a failed read asks nothing).
+      if (!replaceConfirmed && append === null && replaceAskShown) {
+        const ask = current.library
+          ? current.library.set.kind === 'existing' && current.library.set.canAppend
+          : await Promise.all([getPhotoSet(bound.productId), getPhotoModelRun(bound.productId)]).then(([setRead, runRead]) =>
+            setRead.kind === 'ok' && !!setRead.value && runRead.kind === 'ok' && !runRead.value.run?.canCancel, () => false);
+        if (ask) { if (mounted.current) setReplaceAsk(true); return; }
+      }
       line('objectCapture.photoModel.slots.uploadingUnknown');
       let prepared: { uri: string }[] = [];
       if (stills.length > 0 && source) {
@@ -1072,7 +1088,6 @@ function GuidedCaptureFlow() {
       const library = new Map(current.stills.filter((still) => isLibraryIndex(still.index)).map((still) => [still.index, still.uri]));
       // A file without a URI is refused by `uploadPhotoSet` (INVALID_PHOTOS): nothing is sent with a slot out of place.
       const files = photos.map((photo) => ({ uri: (isLibraryIndex(photo.index) ? library.get(photo.index) : copies.get(photo.index)) ?? '', slot: photo.slot }));
-      const append = current.library?.append && current.library.set.kind === 'existing' ? current.library.set.stored : null;
       let sent;
       try {
         sent = append !== null ? await appendPhotoSet({ productId: bound.productId, captureId, userId: ownerKey, photos: files, stored: append })
@@ -1113,6 +1128,8 @@ function GuidedCaptureFlow() {
 
   /** OC-28 §8.3: the library-only grid's upload rules (an append: 1 to 12 - stored, no views); otherwise a new or replacing set. */
   const libraryOnlyReleased = PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED || productDepthCaptureEnabled();
+  /** OC-28 §9: the replace question, while its sentence is released (or in the test build). */
+  const replaceAskShown = PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED || productDepthCaptureEnabled();
   const rulesFor = (current: NonNullable<typeof review>): PhotoUploadRules =>
     current.library?.append && current.library.set.kind === 'existing' ? appendUploadRules(current.library.set.stored) : SET_UPLOAD_RULES;
 
@@ -1533,6 +1550,13 @@ function GuidedCaptureFlow() {
           stored: review.library.set.stored, append: review.library.append, canAppend: review.library.set.canAppend,
           onAppend: (append) => setReview((current) => (current?.library ? { ...current, library: { ...current.library, append } } : current)),
         } : undefined} />}
+      {replaceAsk && review && photoConsent && <Card testID="photo-replace-ask" style={{ gap: spacing[3] }}>
+        <Text maxFontSizeMultiplier={MAX_FONT_SCALE}>{t('objectCapture.replaceAsk.warn')}</Text>
+        <View style={{ flexDirection: 'row', gap: spacing[2] }}>
+          <Button testID="photo-replace-go" size="sm" disabled={uploading} onPress={() => { void uploadReview(true); }}>{t('objectCapture.flow.continue')}</Button>
+          <Button testID="photo-replace-keep" size="sm" variant="secondary" onPress={() => setReplaceAsk(false)}>{t('common.cancel')}</Button>
+        </View>
+      </Card>}
       {photoLine && <Text testID="photo-line" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{photoLine}</Text>}
       {prepareRetry && photoConsent && <Button testID="photo-prepare-retry" variant="secondary" disabled={uploading || pendingBusy}
         onPress={() => { if (prepareRetry.kind === 'open') { if (!photoBusy()) void openReview(prepareRetry.captureId, prepareRetry.bound); } else void uploadReview(); }}>{t('common.retry')}</Button>}

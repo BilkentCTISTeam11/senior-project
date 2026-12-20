@@ -284,4 +284,32 @@ The web's append sentences are formal ("-iniz") and approved for the web only, s
 7. Device check: does the panel's photo page in the app's WebView already open the photo library? If it does, part of
    §8 duplicates it.
 8. Append onto an idle run (a new round) on the phone: needs the run's limits from the API. Today the phone offers only replace there.
-9. Replacing a set that no run uses happens without a question on the phone, as the guided upload always did. The web asks first (`slots.replaceWarn`, formal wording). Should the phone ask too? That needs a new sentence.
+9. **Answered (owner, 2026-12-20): ask, as the web does; see §9.** Replacing a set that no run uses happens without a question on the phone, as the guided upload always did. The web asks first (`slots.replaceWarn`, formal wording). Should the phone ask too? That needs a new sentence.
+
+## 9. The question before a replace (owner, 2026-12-20)
+
+The phone asks before "Yükle" replaces a photo set that no run uses, as the web does (`slots.replaceWarn`).
+
+- **When:** the upload is a replace (create/replace, not append), a set exists, and no run uses it.
+  - Library grid: it knows the set from its opening (`existing` and `canAppend`).
+  - Capture grid: "Yükle" reads the set and the run first. A failed read asks nothing; the server's own rules still apply.
+  - A set that a live run uses was already asked about at the start (`replaceWarnRun`), so there is no second question.
+  - An append, or a product without a set, never asks.
+- **UI:** a card under the grid with the sentence. "Devam et" uploads; "Vazgeç" closes the card and sends nothing.
+  Both buttons are the approved `objectCapture.flow.continue` and `common.cancel`, as the start's replace warning uses.
+- **Hold:** `PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = false`. While held, the upload replaces without the question,
+  as before. The test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`) asks.
+
+### Proposed string (PENDING OWNER APPROVAL), `objectCapture.replaceAsk`
+
+| Key | tr | en |
+| --- | --- | --- |
+| `warn` | Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun? | The current photos are deleted and the new ones take their place. Do you want to continue? |
+
+This is the web's `slots.replaceWarn` in the mobile "-sin" register. On release, add `objectCapture.replaceAsk` to `VENDOR_KEY_PREFIXES`.
+
+Tests (`objectCapturePhotoFlow.test.tsx`, "OC-28 §9"):
+- library replace asks; "Vazgeç" sends nothing; "Devam et" uploads;
+- no question for a new set, while the sentence is held, or for an append;
+- a capture grid over a set asks, then uploads;
+- a capture grid over a set that a live run uses does not ask again.
