@@ -4,7 +4,9 @@
  * It re-runs FINISH on the chosen build's GLB exactly as `AgentLoop.finishGlb` feeds it (`agent-loop.ts`): the build's own
  * `out.glb` (not the version's `final/build.glb`, whose colour factors are already white), the version's `draft.swatches`
  * in their order with the bytes of the photos they name, `minEdge` by each photo's size (`swatchMinimums`, sc-3),
- * `maxBytes` = `PHOTO_MODEL_GLB_MAX_BYTES`, no pins and no released metals. `finishAgentGlb` is called directly: the API's
+ * `maxBytes` = `PHOTO_MODEL_GLB_MAX_BYTES`, and (OC-27 step 1, sc-3) the vendor's pins and the released metals as FINISH
+ * made them: `colourPins` of the version's recorded demands (`build_report.colours`) on the build's own report, and the
+ * materials of the released metal parts (`build_report.colourReleased`). `finishAgentGlb` is called directly: the API's
  * `runAgentFinish` only moves the same pure call into a thread.
  *
  * The pack is a run's evidence folder (private: the photos are the vendor's). It is read from a path given at run time and
@@ -12,6 +14,7 @@
  *   summary.json                     versions[0].draft.swatches, .validation.{declared,sha256}, .build_report.{build,wait,tries,finish}
  *   photos/NN.jpg                    the stored set photos, 0-based (`draft.swatches[].photo`)
  *   builds/b<build>/w<wait>-<tries>/out.glb   the chosen build's GLB
+ *   builds/b<build>/w<wait>-<tries>/report.json   its sculpt report (needed only when the version recorded colour demands)
  *   final/build.glb                  the version's build.glb as the API wrote it (expected output of this step)
  *
  * The worker's half (read, normalise, write, render) is `apps/worker/scripts/oc27-refinish-glb.ts`.
@@ -21,6 +24,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PHOTO_MODEL_GLB_MAX_BYTES } from '@keyif/jobs/photo-model';
 import sharp from 'sharp';
+import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
+import { colourDemandOf, colourPins, colourReleaseOf, partMaterials, type ColourDemand, type ColourRelease } from '../../src/photo-model/agent-colour';
 import { finishAgentGlb, type AgentFinishInput, type AgentFinishReport } from '../../src/photo-model/agent-finish';
 import { swatchMinimums } from '../../src/photo-model/agent-gates';
 import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from '../../src/photo-model/runner-rules';
@@ -46,6 +51,9 @@ export interface RefinishPack {
   expectedVersionSha: string | null;
   /** The finish report the run stored (`build_report.finish`), for comparison. */
   storedReport: unknown;
+  /** OC-27 step 1: the version's exact-colour demands and releases as recorded (`build_report.colours`, `.colourReleased`). */
+  colours: ColourDemand[];
+  colourReleased: ColourRelease[];
 }
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -64,7 +72,7 @@ export function readRefinishPack(dir: string, options: { buildGlb?: string } = {
   const summary = JSON.parse(readFileSync(join(runDir, 'summary.json'), 'utf8')) as {
     run_id: string; prompt_version: string;
     versions: { n: number; draft: { swatches?: PackSwatch[] }; validation?: { declared?: RefinishPack['declared']; sha256?: string };
-      build_report?: { build: number; wait: string; tries: number; finish?: unknown } }[];
+      build_report?: { build: number; wait: string; tries: number; finish?: unknown; colours?: unknown[]; colourReleased?: unknown[] } }[];
   };
   const version = [...summary.versions].sort((a, b) => a.n - b.n)[0];
   if (!version) throw new Error(`${runDir}: summary.json has no version`);
@@ -81,6 +89,8 @@ export function readRefinishPack(dir: string, options: { buildGlb?: string } = {
     expectedBuildSha: existsSync(finalBuild) ? sha256(readFileSync(finalBuild)) : null,
     expectedVersionSha: version.validation?.sha256 ?? null,
     storedReport: report?.finish ?? null,
+    colours: (report?.colours ?? []).map(colourDemandOf).filter((demand): demand is ColourDemand => demand !== null),
+    colourReleased: (report?.colourReleased ?? []).map(colourReleaseOf).filter((release): release is ColourRelease => release !== null),
   };
 }
 
@@ -105,8 +115,17 @@ export async function refinishInput(pack: RefinishPack, finish: FinishVersion = 
   }
   // `minEdgeSizes` is passed for sc-3 only (`agent-loop.ts` FINISH); an older run had none.
   const sc3 = promptVersionAtLeast(pack.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3);
+  // FINISH's pins and released metals (sc-3 only), on the build's own sculpt report, as `AgentLoop.finish` computes them.
+  let pins: AgentFinishInput['pins'] = [];
+  let metals: string[] = [];
+  if (sc3 && (pack.colours.length > 0 || pack.colourReleased.length > 0)) {
+    const sculpt = JSON.parse(readFileSync(join(pack.dir, pack.buildGlb.replace(/out\.glb$/, 'report.json')), 'utf8')) as Pick<PhotoModelSculptReport, 'parts'>;
+    pins = colourPins(pack.colours, sculpt);
+    metals = [...new Set(pack.colourReleased.flatMap((release) => (release.part !== null && (release.metal ?? release.fromMetal) !== null ? partMaterials(release.part, sculpt) : [])))];
+  }
   return {
     glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES, ...(finish === 'f2' ? { finish } : {}),
+    ...(pins.length > 0 ? { pins } : {}), ...(metals.length > 0 ? { metals } : {}),
     swatches: pack.swatches.map((swatch) => {
       const minimums = sc3 ? swatchMinimums(sizes.get(swatch.photo)) : null;
       return {
