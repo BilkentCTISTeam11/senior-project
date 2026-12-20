@@ -1173,6 +1173,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if ('outcome' in attempt) return attempt.outcome;
       resolved = attempt;
       if (attempt.imageDataChars <= AGENT_PRUNE_ABOVE_IMAGE_CHARS) break;
+      // OC-29 E (lean): a build phase's seed the request limits refuse goes back to the Opus conversation instead.
+      if (this.firstBuildPhaseCall(run, work, transcript)) return this.undoBuildPhase(run, claim, work, 'AI_INPUT_TOO_LARGE');
       // OC-29 A1 (`sc-4c`): too much image data is never pruned away; the round finishes with its last passing build.
       if (appendOnly) return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
       const result = pruneImages(messages, 8);
@@ -1191,7 +1193,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       run = { ...run, work: { ...next } };
     }
     if (!toolResultsComplete(transcript.messages)) return this.host.fail(run, 'INTERNAL');
-    if (!withinConverseLimits(resolved.messages, resolved.images)) return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
+    if (!withinConverseLimits(resolved.messages, resolved.images)) {
+      if (this.firstBuildPhaseCall(run, work, transcript)) return this.undoBuildPhase(run, claim, work, 'AI_INPUT_TOO_LARGE');
+      return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
+    }
 
     const sizes = this.photoSizes(claim, work);
     const noted = await this.note(run, claim, work, tier);
@@ -1632,7 +1637,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   private async leanFallback(run: ClaimedRun, claim: C, work: DetailedWork, transcript: Transcript, sent: readonly AiConverseMessage[], error: unknown): Promise<AgentStepResult | null> {
     if (!leanRules(run, work) || !(error instanceof AiError) || error instanceof AiNotSentError) return null;
     const refused = error.code === 'AI_PROVIDER_REQUEST';
-    if (work.buildPhase && !work.escalation && transcript.messages.length === 1 && (refused || error.code === 'AI_REFUSAL')) return this.undoBuildPhase(run, claim, work, error.code);
+    // The client's own refusal of the request (AI_REQUEST_INVALID) and too large an input count as the seed's fault too.
+    if (this.firstBuildPhaseCall(run, work, transcript) && (refused || ['AI_REFUSAL', 'AI_REQUEST_INVALID', 'AI_INPUT_TOO_LARGE'].includes(error.code))) return this.undoBuildPhase(run, claim, work, error.code);
     if (refused && work.effortsOff !== true && sent.some((message) => message.role === 'user' && message.effort !== undefined) && effortsUnanswered(transcript.messages)) {
       this.host.log.warn(`Photo model: run ${run.id}: the provider refused a request with an effort change; the round goes on without them.`);
       const next: DetailedWork = { ...work, effortsOff: true };
@@ -1640,6 +1646,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       return { next: { ...run, work: { ...next } } };
     }
     return null;
+  }
+
+  /** OC-29 E (lean): the next call would be the build phase's first (its conversation is the seed alone, perhaps with a cut-off note). */
+  private firstBuildPhaseCall(run: ClaimedRun, work: DetailedWork, transcript: Transcript): boolean {
+    return leanRules(run, work) && work.buildPhase !== undefined && !work.escalation && transcript.messages.length === 1;
   }
 
   /**

@@ -3519,8 +3519,10 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(agentCalls(moderate).every((call) => call.model === 'claude-sonnet-5-5')).toBe(true);
     });
 
-    it('E: the build phase\'s first call refused by the provider goes back to the Opus conversation, byte for byte, and the round finishes there', async () => {
-      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], new AiError('AI_PROVIDER_REQUEST'), [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]],
+    it.each([
+      ['the provider', () => new AiError('AI_PROVIDER_REQUEST')], ['the model (a refusal)', () => new AiError('AI_REFUSAL')], ['the client', () => new AiRequestInvalidError('messages.0.content:too_big')],
+    ])('E: the build phase\'s first call refused by %s goes back to the Opus conversation, byte for byte, and the round finishes there', async (_who, refusal) => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], refusal(), [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]],
         { ...LEAN, classifier: complex() });
       await drive(t, [], () => agentCalls(t).length >= 4);
       expect(t.work()).toMatchObject({ buildPhaseOff: true });

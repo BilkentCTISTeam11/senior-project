@@ -4,7 +4,9 @@ import type { AppConfigService } from '../config/app-config.service';
 import { AGENT_REVISION_SOURCE_MAX_BYTES } from '../photo-model/agent-loop';
 import { colourDemandsOf, colourDemandsText } from '../photo-model/agent-colour';
 import { agentOpeningText, agentSystemPrompt, agentTools, REVIEWER_SYSTEM, reviewerTools, revisionOpeningTexts } from '../photo-model/agent-prompts';
-import { AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
+import { AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, buildPhaseTier, effectiveTier, reviewerTierOf, type AgentTier, type AgentTierName } from '../photo-model/agent-tier';
+import { AGENT_LEAN_SEED_ZOOMS, buildPhaseSeed, seedZooms, withEffort } from '../photo-model/agent-lean';
+import { EVIDENCE_MAX_FRAMES } from '../storage/evidence-storage.service';
 import { resolveMessages, type StoredMessage, type StoredUserBlock } from '../photo-model/agent-transcript';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
 import { AiClient, converseRequestSize } from './ai.client';
@@ -694,6 +696,30 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       tools: agentTools(checks, revision, true, true), messages, effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, model: tier.model,
     });
     const firstOpening = (): StoredMessage => ({ role: 'user', content: [...overviews(), { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }] });
+
+    it('OC-29 E and D (lean): the build phase\'s seed at the largest photo set (12 photos, 12 zooms) and a turn with an effort change are sent as the loop makes them', async () => {
+      const twelve = Array.from({ length: EVIDENCE_MAX_FRAMES }, () => ({ width: 1536, height: 2048 }));
+      const opening: StoredUserBlock[] = [...twelve.flatMap((_size, i): StoredUserBlock[] => [{ type: 'text', text: `Photo ${i}:` }, { type: 'image', ref: { kind: 'photo', i }, ...(i === 11 ? { fixed: true as const } : {}) }]),
+        { type: 'text', text: agentOpeningText(product, { hint, colours: colourDemandsText(colours) }) }];
+      const zooms = Array.from({ length: AGENT_LEAN_SEED_ZOOMS }, (_v, i) => ({ ref: { kind: 'zoom' as const, photo: i, x0: 0, y0: 0, x1: 400, y1: 400, sha: 'ab'.repeat(32) }, text: 'x'.repeat(300), part: `part ${i}` }));
+      const seed = buildPhaseSeed(opening, seedZooms(zooms), 'T'.repeat(6000))!;
+      const tier = buildPhaseTier(effectiveTier({ tier: 'COMPLEX', longCalls: true }, { oneReview: true })!);
+      const resolved = await resolve([{ role: 'user', content: seed }]);
+      await expect(client.converse(request(tier, false, resolved.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
+      expect(sent()).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 20_000 });
+      expect(resolved.images).toBe(24);
+      // The next turns: the build's result as a message with its effort change (a short line added), on the beta endpoint.
+      const answer: StoredMessage = { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_01Build', name: 'build', input: { language: 'python', code: 'print(1)' } }] };
+      const turn = withEffort([{ type: 'tool_result', tool_use_id: 'toolu_01Build', content: [{ type: 'text', text: 'forma OK.' }, { type: 'image', ref: { kind: 'preview', build: 1, wait: 'abc', tries: 1, view: 'front' } }] }], 'medium');
+      const next = await resolveMessages([{ role: 'user', content: seed }, answer, turn], async (ref) => (ref.kind === 'preview' ? png() : jpeg()), { efforts: true });
+      vi.clearAllMocks();
+      mock.endpoints.length = 0;
+      mock.count.mockResolvedValue({ input_tokens: 100 });
+      mock.final.mockResolvedValue(toolAnswer());
+      await expect(client.converse(request(tier, false, next.messages, tier.checks))).resolves.toMatchObject({ stopReason: 'tool_use' });
+      expect(mock.endpoints).toEqual(['beta.count', 'beta.stream']);
+      expect(sent().messages.at(-1)).toEqual({ role: 'system', content: [], output_config: { effort: 'medium' } });
+    });
 
     it('OC-27 D1: a COMPLEX round with long calls is sent as it is (20 000 tokens, 300 s under the 400 s build lease): never AI_REQUEST_INVALID', async () => {
       const tier = effectiveTier({ tier: 'COMPLEX', longCalls: true })!;

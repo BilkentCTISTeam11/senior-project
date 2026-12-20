@@ -358,9 +358,13 @@ Source: `oc29-replay.ts` on paid1/armchair1 (5e548f91) and paid1/sehpa (b608402b
 - **How a change is stored.** It goes on that turn's user message (`StoredMessage.effort`), written once and never moved
   or removed. The client sends it as the effort-only system message right after that message. Such a request goes to the
   beta endpoint with the beta, on the count and on the message. Requests without a change are unchanged.
-- **Deviation from the brief.** Zoom planning before the first build stays `high`. The level must be set before the model
-  chooses its tool, so a turn that will zoom and one that will measure cannot be told apart. Raising back for the measure
-  is not reliable (quote above). Zoom planning after the first build (verifying a review) is at `medium`.
+- **Deviations from the brief.**
+  - Zoom planning before the first build stays `high`. The level must be set before the model chooses its tool, so a turn
+    that will zoom and one that will measure cannot be told apart. Raising back for the measure is not reliable (quote
+    above). Zoom planning after the first build (verifying a review) is at `medium`.
+  - A build a gate refuses (units, stretch, coverage, measure first, verify) is not a build result: its retry keeps the
+    level in effect, so before the first build result it stays `high`. Lowering there would run the first real build at
+    `medium`, with no reliable way back.
 - **New input (assumption to verify).** A marked message that holds only tool results gets the line "Results above.". The
   docs say only that a turn of only `tool_result` blocks is not new input. Whether tool results plus a text line count as
   new input is not stated: the paid plan checks it (§7.6).
@@ -434,8 +438,11 @@ Kinds of number:
 
 - **Neither target is reached.** What is left on the armchair is Opus seeing, zooming and measuring (agent calls 0 to 5):
   about 0.59 USD of output, the measure turn alone 15.7k tokens, and their cache writes.
-- **On the sehpa** the Opus reviewer is a third of what is left (0.27). The sehpa's reviewer is `medium` under the
-  standard rules too, so §6.2's 0.90 was an upper bound; part of the 0.80 is that correction.
+- **On the sehpa** lean's own effect is the threshold (1.33 to 0.90, a decision) and D on the agent (about 0.04,
+  assumed). The reviewer step (0.06) is a correction, not a lean saving: the standard rules run that reviewer at `medium`
+  too, so §6.2's 0.90 was an upper bound. The Opus reviewer is a third of what is left (0.27).
+- **D is small and unverified.** It is worth at most about 0.08 USD on either run, and all of its in-conversation part
+  rests on reading tool results plus a text line as new input (§7.2).
 - **Levers left for the owner** (not implemented):
   - `medium` for Opus's seeing and measuring (one top-level level for that conversation, cache-safe; about 1.35);
   - Sonnet for seeing and measuring too;
@@ -459,11 +466,16 @@ Kinds of number:
    one product.
 
 - **Stop rule.** A run that fails or looks worse to the owner stops the plan. Its numbers then go here as §7.7.
+- **Measure from the ledger, not the replay.** `oc29-replay.ts` reads one agent conversation (`earlierTurnEdits`,
+  `agentTurns`); a lean COMPLEX run has two (the build phase is a newer seq that does not extend the Opus one), so the
+  replay would misread it as a prune. The paid checks come from `ai_calls.csv`, `work.calls` and the run log.
 - **Tests and checks (no paid call).**
   - Client: wire form, beta endpoint, strict validation, unchanged requests without a change.
   - Transcript: round trip, refused shapes.
   - `agent-lean.spec.ts`: the effort rule, the seed, the zoom pick.
   - `agent-tier.spec.ts`: threshold, build-phase escalation, COMPLEX's row, `work` fields.
-  - Nine loop tests (`OC-29 D and E`): off byte for byte, D's levels and fallback, revisions and precision, E's
-    handoff, its wait for coverage, undo and escalation, and the threshold.
+  - Eleven loop tests (`OC-29 D and E`): off byte for byte, D's levels and fallback, revisions and precision, E's
+    handoff, its wait for coverage, its undo (provider, model and client refusals) and escalation, and the threshold.
+  - The real client takes the seed at the largest photo set (12 photos, 12 zooms: 61 blocks, 24 images) and a turn with
+    a change. A seed the request limits refuse is undone too.
   - The replay's lean estimate on synthetic and recorded runs.
