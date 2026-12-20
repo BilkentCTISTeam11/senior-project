@@ -389,7 +389,8 @@ Implementation order for step 2 (each part reviewed and committed separately):
     the part is embedded. Reported as a line on every build, refusing only at finish within `gateRefuses` and never near
     the end. `JOINT_UNMET`/embedding goes to the API build log (admin-only), not the worker's report.json;
   - the reviewer gets plain-text joint questions;
-  - prompt ceiling: pruning replaces superseded build sources with a stub (they are stored under `b<k>/`);
+  - prompt ceiling: pruning replaces superseded build sources with a stub (they are stored under `b<k>/`); **withdrawn in
+    §5.0e** (it edited earlier assistant turns);
   - sc-4b forbids `measure` and a build in one turn.
 - **Part 2, only if the paid run misses:**
   - A1 plan in `measure` (profiles `kind`/`part`, `joints`; drop `make`). A bad plan field is dropped with a line, not
@@ -543,6 +544,44 @@ B (items 3, 6, 7, 9 of the review above) is wired in; no AI call was made. Spike
   `0:36:1.725:2.0:1200`) and writes [photo | clay | photo with the silhouette outlined] at 768 × 1024 per panel (about 3 s). It
   reproduces research3's b5 framing; the camera is a hand fit (b5's legs end ~10 px above the photo's feet), so the sheet is for
   shape and proportion, not pixels. Keep sheets outside git (vendor photo).
+
+### 5.0e Review of step 2: fixes (20 Dec, implemented, no AI call)
+
+Gated to `sc-4b`/`sc-4c` (unreleased; their system pins and sc-4c's tools pin re-taken); sc-3/sc-4a pins and behaviour
+unchanged. Owner's condition: nothing new may stop a vendor getting a result.
+
+- **Revision drift on pieces.** Under sc-4b+ `revisionDrift` unites the pieces of base and build (an edge re-swept as
+  `roll_1..5` where the base had `roll_1..2` is one part, not two moved and three new); the bound stays the base's raw part
+  count; a part's or one of its pieces' name in `changed` covers it; the embedding and thickness filters expand a changed
+  part to its raw pieces. This covers the passed check, the finish call and FINISH's re-check (DRAFT_UNUSABLE before).
+- **Measure with build.** The refusal is a gate of its own (`measureBuild`, one refusal, inside the total of eight), let
+  through near the round's end and past half the round's calls while no build has passed; a build let through runs with the
+  turn's table, as on sc-4a.
+- **Separate parts named `<x>_<k>`.** A family the accepted measure table lists as separate rows (two or more member rows,
+  none for `<x>`) is never united as pieces; every check site and FINISH use the same table. Overlap is not required (roll
+  pieces meet on a shared ring). The parts rule says separate repeated parts never take the `_<k>` ending.
+- **Source stubs withdrawn.** Claude API docs (preserved thinking, history-editing check; applies to claude-opus-5-5 and
+  claude-sonnet-5-5, which run adaptive thinking when `thinking` is omitted, as `converse` does): "Editing, reordering, or
+  removing an earlier turn while keeping later ones - including deleting old tool results" invalidates every later thinking
+  block, and "Where the check is enforced, a request that replays an invalidated block is rejected with a 400
+  invalid_request_error, decided before any output"; "the token-counting endpoint runs the same check". Enforced by default
+  for accounts created on or after 2026-08-31 (older accounts only when a request sets `block_binding`). The stub call is
+  removed; image pruning is exactly as before. **Open (owner):** image pruning edits earlier tool results too, so on an
+  enforced account any pruned round (all prompt versions) can get the 400. A 400 maps to `AI_PROVIDER_REQUEST` →
+  `FINISH_OR_FAIL`: a round with a passing build finishes with it (forced), one without fails; the pruned transcript is
+  already stored. Remedies to decide: check the account's creation date, or send `drop_block` (beta
+  `thinking-binding-controls-2026-08-01`), or server-side context editing. Source sizes with the prelude: demo `chair.py`
+  1,690 bytes against the hand-written `spike2/build/spike.py` 18,998.
+- **Probe.** The sc-4b rule now sinks a swept edge into the soft part beneath it, never into a rigid part; the probe reads
+  past a soft piece of a part (`<part>_<k>`) that a rigid part is inside by at most 20 mm (`EMBED_PIECE_SINK_MM`); it runs
+  in try/catch (an error reads as not measured).
+- **Update form (sc-4c).** Scales merge by photo and known side; a part's thickness rows are replaced together.
+- **Deploy order.** Worker first (it must accept `mode: 'plan'` and `prelude: 'p1'`; both schemas are strict), then the API;
+  set `PHOTO_MODEL_DETAILED_PROMPT_VERSION` to `sc-4b`/`sc-4c` only after the worker is deployed. **API rollback caveat:** an
+  API that knows sc-4a but not sc-4b/sc-4c reads a stored `sc-4b`/`sc-4c` run as `sc-4a` (the version order puts them after
+  it): its in-flight
+  rounds continue on sc-4a's texts and checks without plan mode, and the changed system prompt also invalidates the round's
+  earlier thinking blocks (the 400 above on an enforced account).
 
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 

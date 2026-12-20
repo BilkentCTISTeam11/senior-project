@@ -536,8 +536,8 @@ const sc3 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAt
 const sc4a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A);
 /**
  * OC-27 step 2 part 1: `sc-4b` and later: the construction texts, the worker's `plan` mode (no union, clay previews), checks
- * on a part's pieces as one (`unitePieces`), the embedding probe, no measure with a build in one turn, and the build-source
- * stubs of a pruned conversation.
+ * on a part's pieces as one (`unitePieces`), the embedding probe, and no measure with a build in one turn (a bounded gate).
+ * The build-source stubs of a pruned conversation were taken out in the review of step 2 (they edited earlier turns).
  */
 const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B);
 /**

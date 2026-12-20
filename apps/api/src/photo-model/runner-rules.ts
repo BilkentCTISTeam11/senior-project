@@ -67,7 +67,8 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A = 'sc-4a';
  * OC-27 step 2 part 1 (spec §5.0, architect review): `sc-4b` is `sc-4a` with the construction texts (forma's loft and sweep
  * as they behave, the pieces and setback rules, rigid parts mounted on soft ones, no `measure` with a build in one turn, the
  * reviewer's clay and joint wording), the worker's `plan` mode (no same-material union, clay previews), checks on a part's
- * pieces as one, the plan-free embedding probe and the build-source stubs of a pruned conversation. Selectable by
+ * pieces as one and the plan-free embedding probe (the build-source stubs of a pruned conversation were taken out in the
+ * review of step 2: they edited earlier assistant turns). Selectable by
  * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`, not the default; production requires `f2` as for `sc-4a`.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';

@@ -743,7 +743,7 @@ export const SC4B_TEXT = {
   embeddedPart: (part: string, soft: string, depthMm: number, axis: 'x' | 'y', z: number): string =>
     `${part} is ${mm(depthMm)} mm inside ${soft} (along ${axis}, at z ${mm(z)}): mount it against ${soft}'s face (in a notch where it sits at its corner), `
     + 'never inside it',
-  /** A pruned conversation's superseded build source (the source is kept under the round's `b<k>/`). */
+  /** A pruned conversation's superseded build source (the source is kept under the round's `b<k>/`). Not sent since the review of step 2. */
   sourceStub: (build: number): string => `[the source of build ${build} is stored as b${build}; removed here to save space: a later build replaced it]`,
 } as const;
 
