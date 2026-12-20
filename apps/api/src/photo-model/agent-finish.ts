@@ -20,13 +20,17 @@
  * on the material's overview regions; with none it keeps f1's colour, `swatch-tile.ts`, spec §4.2a) and B2: box UVs that read
  * the same from outside every face (`dominantFace`, `faceUv`), and a tile turned so that its streaks follow the material's
  * rule (`grainRuleOf`, `faceTarget`). The report then says `version: 'f2'` and records both per swatch.
+ * OC-27 §5.0b (architect item 8): `f2` also gives each matte fabric (`takesFabricSpecular`: soft class, not leather or suede,
+ * roughness at least 0.7, no clearcoat, not a metal) `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`, never marked
+ * required, so the render and the in-app viewer show the fabric's colour without a neutral reflection veil over it. The
+ * report lists them (`specular`, absent when none); `f1` writes none.
  */
 import { Accessor, Document, NodeIO, Primitive, TextureInfo, type Material, type mat4 } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, KHRMaterialsClearcoat, KHRMaterialsSpecular } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import type { ColourPin } from './agent-colour';
 import type { GrainReading } from './swatch-grain';
-import { FABRIC_NAME, normaliseMaterialName, WOOD_NAME } from './material-class';
+import { FABRIC_NAME, FABRIC_SPECULAR_FACTOR, normaliseMaterialName, takesFabricSpecular, WOOD_NAME } from './material-class';
 import {
   combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
   type FinishVersion, type SwatchNormalisation, type SwatchReference, type SwatchRegion,
@@ -159,6 +163,8 @@ export interface AgentFinishReport {
   split?: string[];
   /** OC-27 step 1: the finish's version when it is not `f1` (absent: `f1`, as every report before it). */
   version?: 'f2';
+  /** OC-27 §5.0b (`f2` only): the matte fabrics given `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`. Absent: none. */
+  specular?: string[];
 }
 /**
  * Why a finish kept the build's own bytes: `GLB_UNREADABLE` (gltf-transform could not read or write it), `GLB_TOO_LARGE`
@@ -198,6 +204,10 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     materials.forEach((material, index) => { if (!byName.has(nameOf(material, index))) byName.set(nameOf(material, index), material); });
     const metals = new Set([...pinOutcome.metals, ...(input.metals ?? [])]);
     const glossy = [...byName].filter(([name, material]) => !metals.has(name) && material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
+    // OC-27 §5.0b (`f2` only): the matte fabrics' low specular, read after the pins (roughness and metallic as they end up).
+    const specular = f2 ? [...byName].filter(([name, material]) => !metals.has(name) && !glossy.includes(name)
+      && takesFabricSpecular(name, material.getMetallicFactor(), material.getRoughnessFactor())).map(([name]) => name) : [];
+    const specularReport = specular.length > 0 ? { specular } : {};
     const pinned = pinOutcome.applied.length > 0 ? { pinned: pinOutcome.applied, ...(pinOutcome.split.length > 0 ? { split: pinOutcome.split } : {}) } : {};
 
     // The swatches, by material in the order of their first swatch: up to three candidates each, the colour held to the
@@ -243,7 +253,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       reports.push(report);
       if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report, ...(mapping ? { mapping } : {}) });
     }
-    if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0) return unchanged({ swatches: reports });
+    if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0) return unchanged({ swatches: reports });
 
     for (const edge of [...TEXTURE_EDGES, null]) {
       const used = edge === null ? [] : accepted;
@@ -253,6 +263,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       const doc = await io().readBinary(input.glb);
       applyPins(doc, pins);
       applyClearcoat(doc, new Set(glossy));
+      applySpecular(doc, new Set(specular));
       for (const swatch of textures) {
         swatch.report.primitives = applySwatch(doc, swatch.material, swatch.jpeg, swatch.repeatMm, swatch.mapping);
         swatch.report.edge = swatch.edge;
@@ -267,8 +278,10 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       }
       if (glb.byteLength <= input.maxBytes || edge === null) {
         if (edge === null) for (const swatch of accepted) Object.assign(swatch.report, { code: 'SWATCH_TOO_LARGE', edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
-        if (edge === null && glossy.length === 0 && pinOutcome.applied.length === 0) return unchanged({ swatches: reports });
-        return { glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null, ...pinned, ...version } };
+        if (edge === null && glossy.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0) return unchanged({ swatches: reports });
+        return {
+          glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null, ...pinned, ...version, ...specularReport },
+        };
       }
     }
     return unchanged({ swatches: reports, error: 'FAILED' });
@@ -358,6 +371,20 @@ export function applyClearcoat(doc: Document, names: ReadonlySet<string>): void 
     if (!names.has(name)) return;
     material.setExtension('KHR_materials_clearcoat', extension.createClearcoat().setClearcoatFactor(CLEARCOAT_FACTOR).setClearcoatRoughnessFactor(CLEARCOAT_ROUGHNESS));
     material.setRoughnessFactor(Math.max(material.getRoughnessFactor(), CLEARCOAT_BASE_MIN_ROUGHNESS));
+  });
+}
+
+/** OC-27 §5.0b (`f2`): `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR` on the named materials (the first of a name), not required. */
+export function applySpecular(doc: Document, names: ReadonlySet<string>): void {
+  if (names.size === 0) return;
+  const extension = doc.createExtension(KHRMaterialsSpecular);
+  const seen = new Set<string>();
+  doc.getRoot().listMaterials().forEach((material, index) => {
+    const name = nameOf(material, index);
+    if (seen.has(name)) return;
+    seen.add(name);
+    if (!names.has(name)) return;
+    material.setExtension('KHR_materials_specular', extension.createSpecular().setSpecularFactor(FABRIC_SPECULAR_FACTOR));
   });
 }
 

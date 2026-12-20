@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { transformFileSync } from '@swc/core';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, type Clearcoat, type Specular } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { pngOf, woodImage } from './__fixtures__/swatch-fixtures';
 import { boxUv, dominantAxis, dominantFace, faceTarget, faceUv, finishAgentGlb, grainRuleOf, turnTo, type AgentFinishInput } from './agent-finish';
+import { FABRIC_SPECULAR_FACTOR, takesFabricSpecular } from './material-class';
 import { runAgentFinish } from './photo-model-builder';
 
 const io = () => new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -577,5 +578,78 @@ describe('OC-27 B2 (f2): sign-aware box UVs and the grain rule', () => {
     const a = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
     const b = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
     expect(sha(a.glb)).toBe(sha(b.glb));
+  });
+});
+
+describe('OC-27 §5.0b (f2): the matte fabric specular', () => {
+  const FABRIC: [number, number, number, number] = [lin(64), lin(38), lin(30), 1];
+  /** The GLB's JSON chunk (extensionsUsed, extensionsRequired). */
+  const jsonOf = (glb: Uint8Array): { extensionsUsed?: string[]; extensionsRequired?: string[] } => {
+    const bytes = Buffer.from(glb);
+    return JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12))) as { extensionsUsed?: string[]; extensionsRequired?: string[] };
+  };
+  const specularOf = async (glb: Uint8Array): Promise<Record<string, number>> => Object.fromEntries((await io().readBinary(glb)).getRoot().listMaterials()
+    .flatMap((material) => { const ext = material.getExtension<Specular>('KHR_materials_specular'); return ext ? [[material.getName(), ext.getSpecularFactor()] as const] : []; }));
+
+  it('the rule: soft class, not leather or suede (Turkish too), roughness >= 0.7; metals and rigid or mixed names never', () => {
+    expect(FABRIC_SPECULAR_FACTOR).toBe(0.25);
+    for (const name of ['fabric', 'seat_fabric', 'chenille', 'Kumaş', 'bouclé', 'velvet', 'upholstery', 'linen', 'foam']) expect(takesFabricSpecular(name, 0, 0.9), name).toBe(true);
+    for (const name of ['leather', 'suede', 'deri', 'Süet', 'nubuk', 'faux_leather', 'walnut', 'wood', 'steel', 'glass', 'marble', 'paint', 'wood_fabric']) expect(takesFabricSpecular(name, 0, 0.9), name).toBe(false);
+    expect(takesFabricSpecular('fabric', 0, 0.7)).toBe(true);
+    expect(takesFabricSpecular('fabric', 0, 0.69)).toBe(false);
+    expect(takesFabricSpecular('fabric', 0.95, 0.9)).toBe(false);
+    // `deri` is a word, not a part of one.
+    expect(takesFabricSpecular('fabric_derived', 0, 0.9)).toBe(true);
+  });
+
+  it('f2 writes KHR_materials_specular 0.25 on each matte fabric (not required) and lists it; leather, satin, glossy, metal and wood are left as they are', async () => {
+    const glb = await boxGlb([
+      { name: 'shell', material: 'fabric', colour: FABRIC, roughness: 0.9 },
+      { name: 'seat', material: 'seat_fabric', colour: FABRIC, roughness: 0.75, size: [0.6, 0.1, 0.5] },
+      { name: 'arm_pad', material: 'leather', colour: FABRIC, roughness: 0.9, size: [0.1, 0.1, 0.5] },
+      { name: 'cushion', material: 'satin_fabric', colour: FABRIC, roughness: 0.5, size: [0.4, 0.1, 0.4] },
+      { name: 'trim', material: 'glossy_fabric', colour: FABRIC, roughness: 0.1, size: [0.05, 0.05, 0.5] },
+      { name: 'legs', material: 'wood', colour: WALNUT, roughness: 0.9, size: [0.05, 0.2, 0.05] },
+    ]);
+    const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2' });
+    expect(out.report).toMatchObject({ version: 'f2', changed: true, error: null, specular: ['fabric', 'seat_fabric'], clearcoat: ['glossy_fabric'] });
+    expect(await specularOf(out.glb)).toEqual({ fabric: 0.25, seat_fabric: 0.25 });
+    expect(jsonOf(out.glb).extensionsUsed).toContain('KHR_materials_specular');
+    expect(jsonOf(out.glb).extensionsRequired ?? []).not.toContain('KHR_materials_specular');
+    // A fabric pinned as a metal (a vendor's metal finish) is a metal: no specular.
+    const pinned = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2', pins: [{ material: 'fabric', parts: ['shell'], hex: '#888888', linear: [0.25, 0.25, 0.25], metallic: 1, roughness: 0.9 }] });
+    expect(pinned.report.specular).toEqual(['seat_fabric']);
+    // A released metal (by name) too.
+    expect((await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2', metals: ['fabric'] })).report.specular).toEqual(['seat_fabric']);
+  });
+
+  it('f1 writes no specular: a fabric GLB with nothing else to do comes back as the same bytes, and with a swatch its file names no specular', async () => {
+    const glb = await boxGlb([{ name: 'shell', material: 'fabric', colour: FABRIC, roughness: 0.9 }]);
+    for (const finish of [undefined, 'f1'] as const) {
+      const out = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, ...(finish ? { finish } : {}) });
+      expect(out.glb).toBe(glb);
+      expect(out.report).toEqual({ clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null });
+    }
+    const swatch = { ...walnutSwatch(), material: 'fabric' };
+    const f1 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20 });
+    expect(f1.report.swatches[0]).toMatchObject({ material: 'fabric' });
+    expect(f1.report).not.toHaveProperty('specular');
+    expect(jsonOf(f1.glb).extensionsUsed ?? []).not.toContain('KHR_materials_specular');
+    expect(await specularOf(f1.glb)).toEqual({});
+    // f2 with the same swatch: the swatch as f2 makes it, and the specular.
+    const f2 = await finishAgentGlb({ glb, swatches: [swatch], maxBytes: 6 << 20, finish: 'f2' });
+    expect(f2.report.specular).toEqual(['fabric']);
+    expect(f2.report.swatches[0]!.code).toBe(f1.report.swatches[0]!.code);
+    expect(await specularOf(f2.glb)).toEqual({ fabric: 0.25 });
+  });
+
+  it('the box-product control: a walnut product under f2 gets no specular and no report field (its finish is as before)', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }, { name: 'legs', material: 'walnut', colour: WALNUT, roughness: 0.6, size: [0.05, 0.4, 0.05] }]);
+    const bare = await finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f2' });
+    expect(bare.glb).toBe(glb);
+    expect(bare.report).not.toHaveProperty('specular');
+    const textured = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
+    expect(textured.report).not.toHaveProperty('specular');
+    expect(jsonOf(textured.glb).extensionsUsed ?? []).not.toContain('KHR_materials_specular');
   });
 });

@@ -6,6 +6,7 @@
  *    main thread can read a material's kind without loading the finishing code.
  *  - `materialClassOf`: OC-27 step 2 (`sc-4b`), the embedding probe's two classes, product-neutral: `rigid` (wood, metal, stone,
  *    glass) and `soft` (fabric, leather, upholstery, foam). A name that says both, or neither, has no class.
+ *  - `takesFabricSpecular`: OC-27 §5.0b (architect item 8, `f2` only), the matte fabrics FINISH gives a low specular.
  * Pure: no I/O.
  */
 
@@ -30,4 +31,25 @@ export function materialClassOf(material: string | null, metallic = 0): Material
   const rigid = metallic >= METALLIC || WOOD_NAME.test(name) || RIGID_NAME.test(name);
   const soft = FABRIC_NAME.test(name) || SOFT_NAME.test(name);
   return rigid === soft ? null : rigid ? 'rigid' : 'soft';
+}
+
+/** Leather and suede: soft, but with a sheen of their own, so they keep the full specular (Turkish deri, süet, nubuk too). */
+const LEATHER_NAME = /leather|suede|nubuck|(^|[^a-z])deri([^a-z]|$)|(^|[^a-z])suet([^a-z]|$)|nubuk/;
+/**
+ * OC-27 §5.0b (architect review item 8, `f2` only): the `KHR_materials_specular` factor FINISH writes on a matte fabric.
+ * Without it a viewer uses the full dielectric reflection (F0 about 4 %), which on a dark fabric adds about as much light as
+ * the fabric's own colour (the render +5–15 L*, −2–8 C*). Blender's importer reads it as Specular IOR Level 0.5 × factor;
+ * three.js honours it. Owner to confirm the value.
+ */
+export const FABRIC_SPECULAR_FACTOR = 0.25;
+/** The roughness from which a soft material is a matte fabric (a satin or glossy one keeps the full specular). */
+export const FABRIC_SPECULAR_MIN_ROUGHNESS = 0.7;
+
+/**
+ * Whether a material takes the fabric specular: its class is soft (`materialClassOf`, the metallic factor included), its name
+ * does not say leather or suede, and its roughness is at least `FABRIC_SPECULAR_MIN_ROUGHNESS`. The caller leaves out
+ * materials with clearcoat and metals.
+ */
+export function takesFabricSpecular(material: string, metallic: number, roughness: number): boolean {
+  return materialClassOf(material, metallic) === 'soft' && !LEATHER_NAME.test(normaliseMaterialName(material)) && roughness >= FABRIC_SPECULAR_MIN_ROUGHNESS;
 }
