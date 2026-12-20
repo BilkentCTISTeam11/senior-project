@@ -132,13 +132,17 @@ export const AGENT_REVISE_ESCALATED_CAPS: Readonly<Pick<AgentTier, 'callCap' | '
  * OC-27 D1: a round recorded with `longCalls` on the COMPLEX row makes its calls at `AGENT_COMPLEX_LONG_CALL` (its other
  * limits, a revision's REVISE caps included, unchanged). Without it every row is the one above, as before.
  */
-export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown; longCalls?: boolean }): AgentTier | null {
+export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown; longCalls?: boolean }, rules: { oneReview?: boolean } = {}): AgentTier | null {
   if (!work.tier) return null;
   const row = work.escalation || isPrecisionRevision(work.revision) ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
   const long = work.longCalls === true && row === AGENT_TIERS.COMPLEX ? AGENT_COMPLEX_LONG_CALL : null;
-  if (!work.revision) return long ? { ...row, ...long } : row;
-  return { ...row, ...(work.escalation || isPrecisionRevision(work.revision) ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS), ...(long ?? {}) };
+  const tier = !work.revision ? (long ? { ...row, ...long } : row)
+    : { ...row, ...(work.escalation || isPrecisionRevision(work.revision) ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS), ...(long ?? {}) };
+  // OC-29 C (`sc-4c`): one review a round, on every row (an escalation or a revision adds none).
+  return rules.oneReview && tier.checks > AGENT_ONE_REVIEW ? { ...tier, checks: AGENT_ONE_REVIEW } : tier;
 }
+/** OC-29 C (`sc-4c`): the checks of a round under the cost rules. */
+export const AGENT_ONE_REVIEW = 1;
 
 // ------------------------------------------------------------------------------------------------- geometric precision
 

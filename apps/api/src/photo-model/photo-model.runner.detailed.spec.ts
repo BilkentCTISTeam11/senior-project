@@ -15,8 +15,9 @@ import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_ESCALATED_TIER, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
+import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
+import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
 import { checksNowText, GATE_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT } from './agent-prompts';
@@ -3257,6 +3258,119 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(await old.build(strict)).toBe(true);
       await drive(old, [], () => old.ai.converseCalls.length >= 5);
       expect(old.work().escalation).toMatchObject({ trigger: 'BUILD_FAILURES' });
+    });
+
+    const THREE = JSON.stringify({ parts: [{ part: 'top', verdict: 'differs' }, { part: 'legs', verdict: 'differs' }], missing: ['shelf'], invented: [],
+      differences: [{ part: 'top', photos: '0', evidence: 'photo 0', model: 'x', fix: 'y' }, { part: 'legs', photos: '1', evidence: 'photo 1', model: 'x', fix: 'y' }, { part: 'shelf', photos: '2', evidence: 'photo 2', model: 'none', fix: 'add it' }] });
+
+    it('C: one review a round under sc-4c: the check tool says so, a second check is answered "no checks left", the reviewer is told before its last call', async () => {
+      const second = toolUse('check');
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0)], [zoomOf(1)], [zoomOf(2)], [say(OK_REVIEW)], [second], [toolUse('finish', FINISH3)]], SC4C);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'check')!.description).toContain('Once a round, on a build that passes the checks.');
+      const reviews = t.ai.converseCalls.filter((call) => call.feature === 'capture-review');
+      expect(reviews).toHaveLength(AGENT_REVIEW_MAX_CALLS_SC4C);
+      const lastLine = (call: AiConverseRequest) => blocks(call).filter((block: Block) => block.type === 'text' && block.text === SC4C_COST_TEXT.reviewerLastTurn).length;
+      expect(reviews.map(lastLine)).toEqual([0, 0, 0, 1]);
+      expect(blocks(reviews[0]!, 0).at(-1).text).toContain('Zoom at least 2 regions before your final answer');
+      const agent = t.ai.converseCalls.filter((call) => call.feature === 'capture-build');
+      expect(resultText(agent.at(-1)!, second.id)).toBe(TEXT.noChecksLeft);
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ checksUsed: 1 });
+    });
+
+    it('C: the reviewer stops at its cap of 4 calls under sc-4c (its review is unavailable); sc-4b\'s reviewer goes on', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0)], [zoomOf(1)], [zoomOf(2)], [zoomOf(0)], [zoomOf(1)]], SC4C);
+      await drive(t, [], () => t.ai.converseCalls.filter((call) => call.feature === 'capture-build').length >= 5);
+      expect(t.ai.converseCalls.filter((call) => call.feature === 'capture-review')).toHaveLength(AGENT_REVIEW_MAX_CALLS_SC4C);
+      expect(resultText(t.ai.converseCalls.at(-1)!)).toBe(TEXT.reviewUnavailable);
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0)], [zoomOf(1)], [zoomOf(2)], [zoomOf(0)], [say(OK_REVIEW)], [zoomOf(1)]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.ai.converseCalls.filter((call) => call.feature === 'capture-build').length >= 5);
+      expect(old.ai.converseCalls.filter((call) => call.feature === 'capture-review')).toHaveLength(5);
+    });
+
+    it('C: check is answered without a review when the last build does not pass the loop\'s checks (sc-4c); sc-4b reviews it', async () => {
+      const check = toolUse('check');
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [check], [zoomOf(0)]], SC4C);
+      await drive(t, [{ width: 0.4 }], () => t.ai.converseCalls.length >= 5);
+      expect(t.work()).toMatchObject({ builds: 1, checksUsed: 0, lastPassing: null });
+      expect(resultText(t.ai.converseCalls[4]!, check.id)).toBe(SC4C_COST_TEXT.checkPassing);
+      expect(t.ai.converseCalls.some((call) => call.feature === 'capture-review')).toBe(false);
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [say(OK_REVIEW)]], { promptVersion: 'sc-4b' });
+      await drive(old, [{ width: 0.4 }], () => old.ai.converseCalls.some((call) => call.feature === 'capture-review'));
+      expect(old.ai.converseCalls.some((call) => call.feature === 'capture-review')).toBe(true);
+    });
+
+    it('C with A2: an sc-4c review with three differences escalates a MODERATE round, which gets no extra check', async () => {
+      const again = toolUse('check');
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(THREE)], [zoomOf(0)], [again], [toolUse('finish', FINISH3)]], SC4C);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ escalations: [{ trigger: 'REVIEW_DIFFERENCES' }], checksUsed: 1 });
+      expect(JSON.stringify(t.ai.converseCalls.map((call) => call.messages))).not.toContain('You may now call check');
+      expect(resultText(t.ai.converseCalls.at(-1)!, again.id)).toBe(TEXT.noChecksLeft);
+    });
+
+    it('B1: an update against a refused table merges into it (sc-4c): the refusal says the table is kept; the merged table is accepted and the first build runs', async () => {
+      const noScale = { ...TABLE, scales: TABLE.scales.slice(0, 2) };
+      const fix = { update: true, scales: [TABLE.scales[2]] };
+      const t = setup([[...tenZooms()], [toolUse('measure', noScale)], [toolUse('measure', fix)], [BUILD()]], SC4C);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      const refused = resultText(t.ai.converseCalls[2]!);
+      expect(refused).toContain('Measurements not accepted:\n- give a scale for every photo you measured in: 2');
+      expect(refused.endsWith(`\n${MEASURE_SC4C_TEXT.kept}`)).toBe(true);
+      expect(resultText(t.ai.converseCalls[3]!).startsWith('Update merged (scale H of photo 2); the whole table was checked again. Measurements accepted: 2 parts, 3 scales')).toBe(true);
+      expect(t.work().builds).toBe(1);
+      expect(t.work().gates!.draft).toBeUndefined();
+      expect(t.work().gates!.table!.scales).toHaveLength(3);
+      // sc-4b has no update form; an sc-4c update with no table at all is still refused, with the reworded text.
+      const none = setup([[...tenZooms()], [toolUse('measure', fix)]], SC4C);
+      await drive(none, [], () => none.ai.converseCalls.length >= 3);
+      expect(resultText(none.ai.converseCalls[2]!)).toBe(`Measurements not accepted:\n- ${MEASURE_SC4C_TEXT.updateNone}`);
+    });
+
+    it('B1: a draft is read the same on every path: an update refused again keeps the merged draft; a later full table replaces it', async () => {
+      const ctx = { photos: [{ width: 64, height: 64 }, { width: 64, height: 64 }, { width: 64, height: 64 }], size: { W: 800, D: 300, H: 500 }, shape: true, previous: null };
+      const first = parseMeasureInput({ ...TABLE, scales: TABLE.scales.slice(0, 1) }, ctx);
+      expect(first.table).toBeNull();
+      expect(first.draft!.scales).toHaveLength(1);
+      // The update merges into the draft (read back as the store keeps it); read twice against the same stored state: the same answer.
+      const stored = gateStateOf(JSON.parse(JSON.stringify({ ...emptyGates(), draft: first.draft }))).draft!;
+      expect(stored).toEqual(first.draft);
+      const update = { update: true, scales: [TABLE.scales[1]] };
+      const once = parseMeasureInput(update, { ...ctx, draft: stored });
+      const twice = parseMeasureInput(update, { ...ctx, draft: once.draft });
+      expect(once.table).toBeNull();
+      expect(once.text).toContain('give a scale for every photo you measured in: 2');
+      expect(twice.text).toBe(once.text);
+      expect(twice.draft).toEqual(once.draft);
+      expect(once.draft!.scales).toHaveLength(2);
+      // Accepted: the same update read against the table it made gives the same table and answer (the commit after a build).
+      const fixed = parseMeasureInput({ update: true, scales: [TABLE.scales[2]] }, { ...ctx, draft: once.draft });
+      expect(fixed.table).not.toBeNull();
+      expect(parseMeasureInput({ update: true, scales: [TABLE.scales[2]] }, { ...ctx, previous: fixed.table }).text).toBe(fixed.text);
+      // Without the shape option (sc-3 to sc-4b) no draft is kept and the refusal is as before.
+      const old = parseMeasureInput({ ...TABLE, scales: TABLE.scales.slice(0, 1) }, { photos: ctx.photos, size: ctx.size });
+      expect(old.draft).toBeUndefined();
+      expect(old.text).not.toContain(MEASURE_SC4C_TEXT.kept);
+    });
+
+    it('B2: after an accepted measure the agent sees its zoom count and what the first build needs (sc-4c), so the build is not refused for it; sc-4b says nothing', async () => {
+      const nine = tenZooms().slice(0, 9);
+      const t = setup([[...nine], [toolUse('measure', TABLE)], [zoomOf(2, 'legs')], [BUILD()]], SC4C);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      const line = blocks(t.ai.converseCalls[2]!).at(-1);
+      expect(line).toMatchObject({ type: 'text', text: SC4C_COST_TEXT.zoomStatus(9, [0, 1, 2], 10, 3) });
+      expect(t.work()).toMatchObject({ builds: 1 });
+      expect(t.work().gates!.refusals.coverage ?? 0).toBe(0);
+      // With enough zooms there is no line.
+      const enough = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()]], SC4C);
+      await drive(enough, [], () => enough.store.step === 'AGENT_BUILD');
+      expect(JSON.stringify(enough.ai.converseCalls[2]!.messages)).not.toContain('Zooms so far');
+      const old = setup([[...nine], [toolUse('measure', TABLE)], [BUILD()]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.ai.converseCalls.length >= 4);
+      expect(JSON.stringify(old.ai.converseCalls[2]!.messages)).not.toContain('Zooms so far');
+      expect(resultText(old.ai.converseCalls[3]!)).toContain('Measure before the first build: zoom at least 10 regions');
     });
 
     it('A1: the decision itself: before sc-4c it prunes over 90 000 tokens or 56 images; under sc-4c it never does', () => {

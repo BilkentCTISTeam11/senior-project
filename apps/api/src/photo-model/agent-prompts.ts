@@ -144,7 +144,7 @@ const MEASURE_SHAPE_SC4C = 'Each part\'s shape (give it for every part; straight
   + 'middle above its edges (0: flat), crown_face top (the default), front, back or sides; edges: the radii in mm of its rounded edges, each read edge-on '
   + 'in a zoom against the part\'s own thickness: front and back (its top front and top back edge, seen from the side), sides (its top left and right edges, '
   + 'seen from the front), top (an upright part\'s top edge, seen from the side); 0 is sharp. Zoom every soft edge and every leg before you build. A shape '
-  + 'value that does not read is left out with a line. update: true changes the accepted table: give only the rows that change (parts merged by part, '
+  + 'value that does not read is left out with a line. update: true changes your last table, accepted or refused: give only the rows that change (parts merged by part, '
   + 'profiles by edge, thickness by part, scales by photo and known side); without it give all four lists. The merged table is checked again.';
 const NUMBER = { type: 'number' } as const;
 const MEASURE_SCHEMA = MEASURE_TOOL.input_schema as { properties: Record<string, { items: { properties: Record<string, unknown>; required: string[] } }> };
@@ -200,9 +200,16 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
 
 /**
  * OC-27 §5.0f (`sc-4c`, with `f2`): a swatch's width and the least repeat FINISH shows a texture at (`SWATCH_MIN_REPEAT_MM`,
- * `agent-finish.ts`; a test holds the numbers equal). No rule on which face a colour region takes: on paid run 5e548f91 the
- * shaded inside of the back rendered the seat at L* 17.8 and the lit seat at 29.5, against the photo's 22.7 (§5.0f).
+ * `agent-finish.ts`; a test holds the numbers equal). §5.0f added no rule on which face a colour region takes (the shaded
+ * inside of the back rendered the seat at L* 17.8, the lit seat at 29.5, against the photo's 22.7); OC-29 adds one, for hue and
+ * chroma (`COLOUR_FACE_RULE_SC4C`, below).
  */
+/**
+ * OC-29 (`sc-4c`, product-neutral): which face a colour region takes. This reverses §5.0f's "no face rule": on paid run 5e548f91
+ * the lit seat gave the photo's hue and chroma (47°, 16.8 against 49°, 16.9) where the agent's shaded inner back gave 31°,
+ * 11.3; the lit region's render is about 7 L* light, which is the render's relighting (open, step 3 C1), not the region's.
+ */
+const COLOUR_FACE_RULE_SC4C = ' A colour region lies on a lit face of its material that faces up or toward the camera: never a recess, a shaded inner face or a highlight.';
 const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region covers on the product: read it against the part it lies on. A texture is never '
   + 'repeated finer than every 40 mm for wood or 20 mm for fabric: a smaller width is raised to that.';
 
@@ -233,7 +240,8 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.' : '')
       + (sc3 && revision ? ' In symmetric, name each part whose shaped edge you built from one measured half mirrored in Python; it is checked for mirror symmetry.' : '')
       + (sc4a ? COLOUR_REGION_RULE : '')
-      + (sc4c ? SWATCH_REPEAT_RULE_SC4C : ''),
+      + (sc4c ? SWATCH_REPEAT_RULE_SC4C : '')
+      + (sc4c && sc4a ? COLOUR_FACE_RULE_SC4C : ''),
     input_schema: {
       type: 'object',
       properties: {
@@ -291,7 +299,9 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
     },
     {
       name: 'check',
-      description: `Ask an independent reviewer to compare the photos with your LAST build and list differences. At most ${checks} times.`,
+      // OC-29 C (`sc-4c`): one review a round, on a passing build.
+      description: sc4c ? 'Ask an independent reviewer to compare the photos with your LAST build and list differences. Once a round, on a build that passes the checks.'
+        : `Ask an independent reviewer to compare the photos with your LAST build and list differences. At most ${checks} times.`,
       input_schema: { type: 'object', properties: {} },
     },
     finish,
@@ -649,6 +659,15 @@ const REVIEWER_JOINTS_SC4B = '\nJudge the JOINTS the product has, each in a phot
  * OC-27 `sc-4c` (§5.0c C, architect review item 7): the generic shape questions of every part against its row (the builder's
  * table carries each part's axis, crown and edge radii), and the pieces' joint lines of the clay renders. Product-neutral.
  */
+/**
+ * OC-29 B3/C (`sc-4c`): the reviewer's zoom rule with its number (`reviewerZoomsNeeded`: one per part, at most 8, a test holds
+ * them equal) and its turns (`AGENT_REVIEW_MAX_CALLS_SC4C`), up front: paid run 5e548f91's reviewer zoomed 6 regions for 7
+ * parts and was asked again; b608402b's second review took 6 calls of one or two zooms.
+ */
+export const REVIEWER_MAX_TURNS_SC4C = 4;
+const reviewerZoomRuleSc4c = (parts: number): string => `\nZoom at least ${Math.min(parts, 8)} region${Math.min(parts, 8) === 1 ? '' : 's'} before your final answer (one per part above), `
+  + `and ask for them together: up to 12 zooms fit in one turn. An answer after fewer zooms, or without a verdict for every part, is asked again. You have at most `
+  + `${REVIEWER_MAX_TURNS_SC4C} turns in all.`;
 const REVIEWER_SHAPE_SC4C = '\nJudge each part\'s SHAPE in a photo that shows it, against its row of the builder\'s measurements: is its axis straight or curved '
   + '(bent, leaning or splayed), are its faces flat or crowned (domed), are its edges sharp or rounded, and by about how much? A part the photos show '
   + 'soft or curved but built flat, sharp or straight differs, and so does one built rounder or more curved than the photos show; give the photo\'s shape in '
@@ -700,7 +719,7 @@ function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false): st
     + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
     + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
     + (sc4b ? REVIEWER_JOINTS_SC4B : '')
-    + (sc4c ? REVIEWER_SHAPE_SC4C : '')
+    + (sc4c ? REVIEWER_SHAPE_SC4C + reviewerZoomRuleSc4c(input.parts.length) : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
     + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
     + 'empty lists if it matches.';

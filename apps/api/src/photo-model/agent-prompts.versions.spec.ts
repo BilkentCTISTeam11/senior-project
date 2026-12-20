@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
 import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
-import { AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT, zoomText } from './agent-prompts';
+import {
+  AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
+  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT, zoomText,
+} from './agent-prompts';
+import { MEASURE_SC4C_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -301,13 +305,17 @@ const AT_SC4C: Record<string, string> = {
   system: '93d1d68b43a090690669dcacba8f80d6862bf306c29d954b0f3a5815467ede24',
   // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before), and with the
   // update form's scale key, photo and known side (review of step 2). Re-pinned with the helpers' limits, the build rule for
-  // declared shapes and finish's repeat rule (§5.0f).
-  tools: 'fcc345cf1de4add4a1a4195794ded23495352fc7843ba42600822dfd4ff6e5f1',
-  // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run.
-  'reviewer task': 'c68106b3e870fc5230f708d5196c5156f4c3bddcb567a9345525f9db7fb52566',
+  // declared shapes and finish's repeat rule (§5.0f). Re-pinned with OC-29's cost rules (unreleased): the update form on a refused
+  // table, one check a round on a passing build, the colour region's face.
+  tools: '7a0480f47de5b61e713626fc1874d13229b690a79013a80e3b973e3303f426bb',
+  // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run. Re-pinned with OC-29's zoom rule (its
+  // number and the reviewer's turns, up front).
+  'reviewer task': 'a4203e0a27f74faba80299f8de6fc458e0e314b5797963be79dde1f4f2fa7cee',
   // The form lines of a build (§5.0c C), added with them before any sc-4c run; re-pinned with formLimited (§5.0c B, item 3),
   // and with the held differences and the repeat note (§5.0f: form no longer says "never refused").
   text: 'e4b97970dc04b3a5e6330810d62a77abaa64c54ae2c579ae729f742fb8f0ac16',
+  // OC-29: the cost rules' lines (`SC4C_COST_TEXT`) and measure's update texts, added before any run with them.
+  costText: '347c13588249f6d041cbba2a0ddfc258e611bc2d8965d5fd0e8a99c34801125d',
 };
 
 describe('OC-27 §5.0c: the sc-4c texts', () => {
@@ -349,13 +357,20 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
   it('measure takes each part\'s shape, the profiles\' part and height and update; no list is required; build names the helpers; every other tool is sc-4b\'s', () => {
     const now = agentTools(3, false, true, true, true, true, true);
     const before = agentTools(3, false, true, true, true, true, false);
-    for (const name of ['zoom', 'check']) expect(now.find((tool) => tool.name === name)).toEqual(before.find((tool) => tool.name === name));
-    // OC-27 §5.0f: finish is sc-4b's with the repeat rule after it (its numbers are FINISH's, `SWATCH_MIN_REPEAT_MM`).
+    expect(now.find((tool) => tool.name === 'zoom')).toEqual(before.find((tool) => tool.name === 'zoom'));
+    // OC-29 C: one check a round, on a passing build (the number is no longer the tier's); its schema is sc-4b's.
+    const checkNow = now.find((tool) => tool.name === 'check')!;
+    expect(checkNow.input_schema).toEqual(before.find((tool) => tool.name === 'check')!.input_schema);
+    expect(checkNow.description).toBe('Ask an independent reviewer to compare the photos with your LAST build and list differences. Once a round, on a build that passes the checks.');
+    // OC-27 §5.0f: finish is sc-4b's with the repeat rule after it (its numbers are FINISH's, `SWATCH_MIN_REPEAT_MM`); OC-29: and
+    // the colour region's face (product-neutral).
     const finishNow = now.find((tool) => tool.name === 'finish')!;
     const finishBefore = before.find((tool) => tool.name === 'finish')!;
     expect(finishNow.input_schema).toEqual(finishBefore.input_schema);
     expect(finishNow.description).toBe(`${finishBefore.description} width_mm is the real width the swatch region covers on the product: read it against the part it lies on. `
-      + `A texture is never repeated finer than every ${SWATCH_MIN_REPEAT_MM.WOOD_LONG_AXIS} mm for wood or ${SWATCH_MIN_REPEAT_MM.FABRIC_VERTICAL} mm for fabric: a smaller width is raised to that.`);
+      + `A texture is never repeated finer than every ${SWATCH_MIN_REPEAT_MM.WOOD_LONG_AXIS} mm for wood or ${SWATCH_MIN_REPEAT_MM.FABRIC_VERTICAL} mm for fabric: a smaller width is raised to that.`
+      + ' A colour region lies on a lit face of its material that faces up or toward the camera: never a recess, a shaded inner face or a highlight.');
+    for (const word of ['seat', 'back', 'arm', 'cushion', 'top']) expect(finishNow.description.slice(finishBefore.description.length)).not.toContain(word);
     // build: sc-4b's description and schema, then the helpers' signatures (the prelude's, at most 600 bytes) and when to use them.
     const build = now.find((tool) => tool.name === 'build')!;
     const buildBefore = before.find((tool) => tool.name === 'build')!;
@@ -393,7 +408,7 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(measure.description).toContain('3 to 8 centreline points [x_mm, y_mm, z_mm] of a part that bends or leans');
     expect(measure.description).toContain('Zoom every soft edge and every leg before you build.');
     expect(measure.description).toContain('A shape value that does not read is left out with a line.');
-    expect(measure.description).toContain('update: true changes the accepted table: give only the rows that change');
+    expect(measure.description).toContain('update: true changes your last table, accepted or refused: give only the rows that change');
     expect(measure.description).toContain('A profile may name its part and z_mm');
     expect(measure.description).toContain('never in the same turn as a build');
     expect(measure.description).not.toContain('every flat part');
@@ -414,6 +429,27 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(reviewerTaskText(product, undefined, true, null, true, true)).not.toContain('SHAPE');
   });
 
+  it('OC-29: the reviewer is told up front how many zooms its answer needs (one per part, at most 8: the loop\'s own number) and its turns; the cost lines are pinned', () => {
+    const text = reviewerTaskText(product, undefined, true, reviewerParts, true, true);
+    const need = reviewerZoomsNeeded(reviewerParts.parts.length);
+    expect(text).toContain(`\nZoom at least ${need} region${need === 1 ? '' : 's'} before your final answer (one per part above), and ask for them together: up to 12 zooms fit in one turn. `
+      + `An answer after fewer zooms, or without a verdict for every part, is asked again. You have at most ${REVIEWER_MAX_TURNS_SC4C} turns in all.\nFinal answer JSON only`);
+    const many = { ...reviewerParts, parts: Array.from({ length: 12 }, (_v, i) => ({ ...reviewerParts.parts[0]!, name: `p${i}` })) };
+    expect(reviewerTaskText(product, undefined, true, many, true, true)).toContain(`Zoom at least ${reviewerZoomsNeeded(12)} regions before`);
+    expect(reviewerZoomsNeeded(12)).toBe(8);
+    expect(reviewerTaskText(product, undefined, true, reviewerParts, true, false)).not.toContain('turns in all');
+    expect(sha({
+      contextNearlyFull: SC4C_COST_TEXT.contextNearlyFull, checkPassing: SC4C_COST_TEXT.checkPassing, reviewerLastTurn: SC4C_COST_TEXT.reviewerLastTurn,
+      zoomStatus: [SC4C_COST_TEXT.zoomStatus(9, [8, 0, 2, 3], 10, 3), SC4C_COST_TEXT.zoomStatus(10, [0, 2], 10, 3), SC4C_COST_TEXT.zoomStatus(4, [1], 8, 3), SC4C_COST_TEXT.zoomStatus(0, [], 6, 1)],
+      kept: MEASURE_SC4C_TEXT.kept, updateNone: MEASURE_SC4C_TEXT.updateNone,
+    })).toBe(AT_SC4C.costText);
+    expect(SC4C_COST_TEXT.zoomStatus(9, [8, 0, 2, 3], 10, 3)).toBe('Zooms so far: 9, in photos 0, 2, 3, 8. The first build needs at least 10 zooms in at least 3 different photos, '
+      + 'asked for in earlier turns: zoom 1 more (give each zoom its part) before you build.');
+    expect(Object.keys(SC4C_COST_TEXT).sort()).toEqual(['checkPassing', 'contextNearlyFull', 'reviewerLastTurn', 'zoomStatus']);
+    // The older line sets are untouched.
+    expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
+  });
+
   it('the first round\'s tools fit the JSON limit (12,288 bytes) and each description the client\'s 4,000 characters', () => {
     for (const checks of [1, 2, 3]) for (const revision of [false, true]) {
       const list = agentTools(checks, revision, true, true, true, true, true);
@@ -422,8 +458,9 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     }
     // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133; with the helpers in build (§5.0c B) 10,953; with the
     // update form's scale key (photo and known side, review of step 2) 10,968; with the helpers' limits, the declared-shape rule
-    // and finish's repeat rule (§5.0f) 11,556.
-    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(11_556);
+    // and finish's repeat rule (§5.0f) 11,556; with OC-29's update wording, check text and colour region face 11,745 (any checks).
+    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(11_745);
+    expect(Buffer.byteLength(JSON.stringify(agentTools(1, false, true, true, true, true, true)), 'utf8')).toBe(11_745);
   });
 
   it('the system prompt: seats and cushions are not called flat; a first round asks every part\'s shape and the zooms of soft edges and legs; product-neutral', () => {
