@@ -116,5 +116,7 @@ export function logBlenderBootCheck(result: BlenderBootCheckResult, log: BootLog
 /** Runs the check in the background and logs its line; never throws, never awaited by the caller. */
 export function startBlenderBootCheck(deps: BlenderBootCheckDeps, log: BootLog): Promise<void> {
   return blenderBootCheck(deps).then((result) => logBlenderBootCheck(result, log),
-    (error: unknown) => log.error({ mode: deps.mode, reason: reasonOf(error) }, 'blender boot check failed; render jobs answer BLENDER_UNAVAILABLE'));
+    (error: unknown) => log.error({ mode: deps.mode, reason: reasonOf(error) }, 'blender boot check failed; render jobs answer BLENDER_UNAVAILABLE'))
+    // A logger that throws (in either handler) must not become an unhandled rejection: the check only ever logs.
+    .catch(() => {});
 }

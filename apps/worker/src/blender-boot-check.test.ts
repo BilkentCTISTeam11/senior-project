@@ -77,4 +77,12 @@ describe('OC-27 0.4: the Blender boot check', () => {
     await expect(startBlenderBootCheck(deps({ mode: 'runner', runnerHost: () => { throw new Error('sync throw'); } }), log)).resolves.toBeUndefined();
     expect(log.error).toHaveBeenCalledWith({ mode: 'runner', reason: 'socket not bound: sync throw' }, 'blender boot check failed; render jobs answer BLENDER_UNAVAILABLE');
   });
+
+  it('a logger that throws does not escape as an unhandled rejection', async () => {
+    const throwing = { info: vi.fn(() => { throw new Error('log sink down'); }), error: vi.fn(() => { throw new Error('log sink down'); }) };
+    await expect(startBlenderBootCheck(deps({ mode: 'off' }), throwing)).resolves.toBeUndefined();
+    await expect(startBlenderBootCheck(deps({ exec: vi.fn().mockRejectedValue(enoent()) }), throwing)).resolves.toBeUndefined();
+    expect(throwing.info).toHaveBeenCalledTimes(1);
+    expect(throwing.error).toHaveBeenCalledTimes(1);
+  });
 });
