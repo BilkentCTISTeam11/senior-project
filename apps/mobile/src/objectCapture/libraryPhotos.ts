@@ -162,8 +162,9 @@ function exifIsMinimal(tiff: Uint8Array): boolean {
 
 /**
  * True when the JPEG's head carries personal metadata: an EXIF block with any tag outside the minimal list, XMP or any
- * other APP1, IPTC/Photoshop (APP13), any other APPn but JFIF (APP0), ICC (APP2) and Adobe (APP14), or a comment. A
- * segment that runs past the head cannot be checked and counts as metadata.
+ * other APP1, an APP2 that is not an ICC profile (`ICC_PROFILE\0`: MPF and its appended images are refused),
+ * IPTC/Photoshop (APP13), any other APPn but JFIF (APP0) and Adobe (APP14), or a comment. A segment that runs past the head
+ * cannot be checked and counts as metadata.
  */
 export function jpegHasPersonalMetadata(bytes: Uint8Array): boolean {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return true;
@@ -181,12 +182,60 @@ export function jpegHasPersonalMetadata(bytes: Uint8Array): boolean {
       const isExif = length >= 8 && bytes[at + 4] === 0x45 && bytes[at + 5] === 0x78 && bytes[at + 6] === 0x69 && bytes[at + 7] === 0x66
         && bytes[at + 8] === 0 && bytes[at + 9] === 0;
       if (!isExif || !exifIsMinimal(bytes.subarray(at + 10, end))) return true;
-    } else if (marker >= 0xe0 && marker <= 0xef && marker !== 0xe0 && marker !== 0xe2 && marker !== 0xee) {
+    } else if (marker === 0xe2) {
+      if (length < 14 || !ICC_ID.every((byte, i) => bytes[at + 4 + i] === byte)) return true;
+    } else if (marker >= 0xe0 && marker <= 0xef && marker !== 0xe0 && marker !== 0xee) {
       return true;
     }
     at = end;
   }
   return true;
+}
+
+/** `ICC_PROFILE\0`: the identifier of an APP2 colour profile (any other APP2, such as MPF, is refused). */
+const ICC_ID = [0x49, 0x43, 0x43, 0x5f, 0x50, 0x52, 0x4f, 0x46, 0x49, 0x4c, 0x45, 0x00];
+
+/**
+ * True when the JPEG ends at its first end-of-image marker: nothing after it (an appended image, a trailer with data).
+ * Scanned from the first start of scan: in entropy-coded data `FF` is followed only by `00` (stuffing) or a restart marker.
+ */
+export function jpegEndsAtFirstEoi(bytes: Uint8Array): boolean {
+  let at = 2;
+  // The headers up to the first SOS (their lengths are read, never scanned for FF D9).
+  while (at + 3 < bytes.length) {
+    if (bytes[at] !== 0xff) return false;
+    const marker = bytes[at + 1]!;
+    if (marker === 0xff) { at += 1; continue; }
+    if (marker === 0xd9) return at + 2 === bytes.length;
+    at += 2 + ((bytes[at + 2]! << 8) | bytes[at + 3]!);
+    if (marker === 0xda) break;
+  }
+  for (let i = at; i + 1 < bytes.length; i += 1) {
+    if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) return i + 2 === bytes.length;
+  }
+  return false;
+}
+
+const BASE64_INDEX = (() => {
+  const table = new Int16Array(128).fill(-1);
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.split('').forEach((char, i) => { table[char.charCodeAt(0)] = i; });
+  return table;
+})();
+/** Base64 → bytes with a lookup table (the whole saved photo, up to ~2 MB). Throws on a character outside base64. */
+export function base64ToBytes(text: string): Uint8Array {
+  const clean = text.replace(/\s+/g, '');
+  const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  const out = new Uint8Array(Math.floor(clean.length / 4) * 3 - pad);
+  let o = 0;
+  for (let i = 0; i + 3 < clean.length; i += 4) {
+    const v = [0, 1, 2, 3].map((k) => { const c = clean.charCodeAt(i + k); return c === 61 ? 0 : c < 128 ? BASE64_INDEX[c]! : -1; });
+    if (v.some((x) => x < 0)) throw new Error('INVALID_BASE64');
+    const n = (v[0]! << 18) | (v[1]! << 12) | (v[2]! << 6) | v[3]!;
+    if (o < out.length) out[o++] = (n >> 16) & 255;
+    if (o < out.length) out[o++] = (n >> 8) & 255;
+    if (o < out.length) out[o++] = n & 255;
+  }
+  return out;
 }
 
 // ── Encoding ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -227,6 +276,10 @@ export async function encodeLibraryPhoto(asset: { uri: string; width: number; he
       if (jpegHasPersonalMetadata(head)) throw new LibraryEncodeError('METADATA');
       const bytes = base64ByteLength(out.base64);
       if (bytes <= LIBRARY_PHOTO_MAX_BYTES) {
+        // Nothing after the image's end (an appended MPF image or another trailer would carry data the head does not show).
+        let whole: Uint8Array;
+        try { whole = base64ToBytes(out.base64); } catch { throw new LibraryEncodeError('NOT_JPEG'); }
+        if (!jpegEndsAtFirstEoi(whole)) throw new LibraryEncodeError('METADATA');
         libraryUris.add(out.uri);
         return { uri: out.uri, width: out.width, height: out.height, bytes, assetId: asset.assetId ?? null };
       }
@@ -305,13 +358,14 @@ export function newLibraryId(): string {
 
 /**
  * OC-28 §8.3: what a library-only grid may send to a product's set, mirroring the web's `use` (`VendorPhotoModelPage`):
- * no set → create; a set → replace always, append only while no run uses it (no run, or one that cannot be cancelled).
+ * no set → create; a set → replace always, append only while no run uses it (no run, or one that cannot be cancelled) and
+ * the set has room (fewer than 12 photos).
  * A run that works, is in review or is idle (a web "round") blocks append on the phone (it does not read the run's limits).
  */
 export type LibrarySetMode = { kind: 'create' } | { kind: 'existing'; stored: number; canAppend: boolean };
 export function librarySetMode(set: { photoCount: number } | null, run: { canCancel: boolean } | null): LibrarySetMode {
   if (!set) return { kind: 'create' };
-  return { kind: 'existing', stored: set.photoCount, canAppend: !run || !run.canCancel };
+  return { kind: 'existing', stored: set.photoCount, canAppend: (!run || !run.canCancel) && set.photoCount < PHOTO_UPLOAD_MAX };
 }
 
 // ── Reach (OC-28 §11) ──────────────────────────────────────────────────────────────────────────────────────────────

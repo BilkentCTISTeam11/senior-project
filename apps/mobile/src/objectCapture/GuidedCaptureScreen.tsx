@@ -474,6 +474,8 @@ function GuidedCaptureFlow() {
   /** OC-28: `assetIds` are the library photos' asset ids already shown (a second pick of one adds no tile). */
   /** OC-28 §8: `library` for a library-only grid: the product's set as read at its opening, and whether the upload appends. */
   const [review, setReview] = useState<{ captureId: string; product: BoundProduct; stills: PhotoStill[]; choices: PhotoChoice[]; assetIds?: string[];
+    /** OC-28 §8.3: the library tiles a photo-set 201 took (they are in the set: an append of them would be a duplicate). */
+    sent?: number[];
     library?: { set: LibrarySetMode; append: boolean } } | null>(null);
   const reviewRef = useRef(review);
   useEffect(() => { reviewRef.current = review; }, [review]);
@@ -490,14 +492,14 @@ function GuidedCaptureFlow() {
    * `libraryHints` the form's material hint at the entry. `libraryRows` are the stored library bindings (the rows).
    */
   const libraryIds = useRef(new Set<string>());
-  const libraryTiles = useRef(new Map<string, { productId: string; stills: PhotoStill[]; choices: PhotoChoice[]; assetIds?: string[] }>());
+  const libraryTiles = useRef(new Map<string, { productId: string; stills: PhotoStill[]; choices: PhotoChoice[]; assetIds?: string[]; sent?: number[] }>());
   const libraryHints = useRef(new Map<string, string>());
   const [libraryRows, setLibraryRows] = useState<{ captureId: string; binding: CaptureProductBinding }[]>([]);
   const libraryRowsRef = useRef(libraryRows);
   useEffect(() => { libraryRowsRef.current = libraryRows; }, [libraryRows]);
   useEffect(() => {
     if (review?.library) libraryTiles.current.set(review.captureId, { productId: review.product.productId, stills: review.stills, choices: review.choices,
-      ...(review.assetIds ? { assetIds: review.assetIds } : {}) });
+      ...(review.assetIds ? { assetIds: review.assetIds } : {}), ...(review.sent ? { sent: review.sent } : {}) });
   }, [review]);
   /** The product whose run the result section reads, and the capture it is for (null when not known: OC-16b §4.4). */
   const [modelFor, setModelFor] = useState<{ productId: string; captureId: string | null; poll: number } | null>(null);
@@ -652,6 +654,8 @@ function GuidedCaptureFlow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownerKey, consent.state, startedKey, failedReads, readFailedRuns]));
 
+  // OC-28 §11: without the camera capture the library-only gate needs the vendor's status; a cold deep link waits for it.
+  if (!enabled && !vendor.data && vendor.isLoading) return <Screen><Spinner /></Screen>;
   if (!enabled) return <Redirect href="/" />;
 
   const measure = async (captureId: string) => {
@@ -1069,7 +1073,7 @@ function GuidedCaptureFlow() {
     const engine = engineChipsFor(bound.productId)?.chosen;
     uploadInFlight.current = true; setUploading(true); setConsentProblem(false); setRetryStart(null); setPrepareRetry(null);
     failedGen.current += 1;
-    const append = current.library?.append && current.library.set.kind === 'existing' ? current.library.set.stored : null;
+    const append = appendActive(current) && current.library?.set.kind === 'existing' ? current.library.set.stored : null;
     try {
       // OC-28 §9: a replace of a set that no run uses asks first (a set a run uses was asked about at the start, with
       // `replaceWarnRun`). The library grid knows its set; a capture's grid reads the set and the run (a failed read asks nothing).
@@ -1108,6 +1112,12 @@ function GuidedCaptureFlow() {
         // OC-28 §8.2: a library-only set is bound at its 201 (an abandoned pick leaves nothing), then marked.
         if (setId && current.library) {
           await setCaptureProduct(ownerKey, captureId, { productId: bound.productId, productName: bound.productName, source: 'library' }).catch(() => undefined);
+          // The tiles this 201 took are in the set now: a replace's set is exactly them, an append adds them to those before.
+          const took = photos.filter((photo) => isLibraryIndex(photo.index)).map((photo) => photo.index);
+          const sent = append !== null ? [...new Set([...(current.sent ?? []), ...took])] : took;
+          const kept = libraryTiles.current.get(captureId);
+          if (kept) libraryTiles.current.set(captureId, { ...kept, sent });
+          if (mounted.current) setReview((latest) => (latest?.captureId === captureId ? { ...latest, sent } : latest));
         }
         if (setId) await markCaptureSetUploaded(ownerKey, captureId, setId, undefined, engine).catch(() => undefined);
         // OC-16b §4.6: the mark starts the binding over (pending until this set's start), so the list is read again.
@@ -1136,8 +1146,14 @@ function GuidedCaptureFlow() {
   const libraryOnlyReleased = PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED || productDepthCaptureEnabled();
   /** OC-28 §9: the replace question, while its sentence is released (or in the test build). */
   const replaceAskShown = PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED || productDepthCaptureEnabled();
+  /** A tile the set already holds is selected: an append would send it again (409 PHOTO_DUPLICATE), so the upload replaces. */
+  const sentSelected = (current: NonNullable<typeof review>): boolean =>
+    !!current.sent?.length && current.choices.some((choice) => choice.slot !== null && current.sent!.includes(choice.index));
+  /** The upload appends: chosen, offered by the set, and no tile of the set selected. */
+  const appendActive = (current: NonNullable<typeof review>): boolean =>
+    !!current.library?.append && current.library.set.kind === 'existing' && current.library.set.canAppend && !sentSelected(current);
   const rulesFor = (current: NonNullable<typeof review>): PhotoUploadRules =>
-    current.library?.append && current.library.set.kind === 'existing' ? appendUploadRules(current.library.set.stored) : SET_UPLOAD_RULES;
+    appendActive(current) && current.library?.set.kind === 'existing' ? appendUploadRules(current.library.set.stored) : SET_UPLOAD_RULES;
 
   /**
    * OC-28 §8.2: the grid of a library-only session: its kept tiles over the product's set as the server has it now (create;
@@ -1153,8 +1169,10 @@ function GuidedCaptureFlow() {
     const set = librarySetMode(setRead.value, runRead.value.run);
     const kept = libraryTiles.current.get(captureId);
     const opened = { captureId, product: bound, stills: kept?.stills ?? [], choices: kept?.choices ?? [], ...(kept?.assetIds ? { assetIds: kept.assetIds } : {}),
-      // Kept tiles were sent before (the set holds them; an append of them is refused as PHOTO_DUPLICATE): they reopen on replace.
-      library: { set, append: libraryOnlyReleased && set.kind === 'existing' && set.canAppend && !kept?.stills.length } };
+      ...(kept?.sent ? { sent: kept.sent } : {}),
+      // Append unless a kept tile was already sent (the set holds it): picked-but-unsent tiles keep the append (a replace would
+      // drop the stored photos); sent ones reopen on replace.
+      library: { set, append: libraryOnlyReleased && set.kind === 'existing' && set.canAppend && !kept?.sent?.length } };
     setReview(opened);
     return opened;
   };
@@ -1554,7 +1572,8 @@ function GuidedCaptureFlow() {
         onUpload={() => { void uploadReview(); }} onMore={appendSource && !review.library ? () => { void moreForReview(); } : undefined}
         onLibrary={libraryShown ? () => { void addFromLibrary(); } : undefined} rules={rulesFor(review)}
         setMode={review.library && libraryOnlyReleased && review.library.set.kind === 'existing' ? {
-          stored: review.library.set.stored, append: review.library.append, canAppend: review.library.set.canAppend,
+          stored: review.library.set.stored, append: appendActive(review), canAppend: review.library.set.canAppend && !sentSelected(review),
+          blocked: !review.library.set.canAppend,
           onAppend: (append) => setReview((current) => (current?.library ? { ...current, library: { ...current.library, append } } : current)),
         } : undefined} />}
       {replaceAsk && review && photoConsent && <Card testID="photo-replace-ask" style={{ gap: spacing[3] }}>

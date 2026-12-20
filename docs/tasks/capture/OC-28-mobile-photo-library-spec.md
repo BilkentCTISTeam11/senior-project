@@ -456,3 +456,21 @@ stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera
     differently? (New sentences.)
 11. Which consent way (§10.2 A/B/C) and the line's wording (§10.4), with the lawyer.
 12. Proceed with camera stills through the slots (§11.5 row 1) next?
+
+## 12. Review fixes (independent review, 2026-12-20)
+
+1. **Metadata check, hardened.**
+   - APP2 must carry the `ICC_PROFILE\0` identifier; MPF and any other APP2 is refused.
+   - The whole saved file is decoded (a lookup-table base64 decoder), and a file with data after its first EOI is refused
+     (`METADATA`).
+   - Device-check note: an HDR photo encoded with an MPF gain map would now be refused. This is part of the open device check.
+2. **Append / replace with kept tiles.**
+   - A library tile is marked `sent` after a 201: a replace's set is exactly the tiles it took; an append adds its tiles to
+     those before.
+   - A grid reopens on append unless a kept tile was sent. Tiles picked but never uploaded no longer turn a reopened grid into a
+     replace.
+   - While a sent tile is selected, append cannot be chosen and the upload replaces. Unselecting them enables append again,
+     so the server never sees a duplicate.
+3. **A full set** (12 photos) offers no append.
+4. **Cold deep link** without the camera capture (no-LiDAR iPhone, test build): the screen shows the spinner while the vendor
+   is read, then decides, instead of redirecting at once.

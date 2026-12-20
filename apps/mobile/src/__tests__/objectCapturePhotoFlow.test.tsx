@@ -1646,6 +1646,63 @@ describe('OC-28 §8 the library-only path', () => {
     expect(screen.getByTestId('photo-tile-1000')).toBeTruthy();
   });
 
+  it('review fix: tiles picked but never uploaded reopen on append, so an 8-photo set is never replaced by surprise', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: { ...SET, photoCount: 8 } });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1001')).toBeTruthy());
+    // Leave the grid and come back through "Galeriden ekle": the kept (unsent) tiles keep the append.
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1001')).toBeTruthy());
+    expect(pickLibraryPhotos).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ selected: true });
+    await choose(screen, [[1000, 'CLOSEUP'], [1001, 'BACK']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(appendPhotoSet).toHaveBeenCalledTimes(1));
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('review fix: sent tiles block the append while selected (no 409 PHOTO_DUPLICATE); a new tile alone appends', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'reupload' });
+    jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] })
+      .mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(4)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-set-replace'));
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.setGone')));
+    // The three are in the set now: while one is selected, append cannot be chosen (no blocked-run line).
+    expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+    expect(screen.queryByTestId('photo-set-append-blocked')).toBeNull();
+    await fireEvent.press(screen.getByTestId('photo-set-append'));
+    expect(screen.getByTestId('photo-set-replace').props.accessibilityState).toMatchObject({ selected: true });
+    // Unselect the sent ones, add a new photo: append is offered and sends only the new one.
+    for (const index of [1000, 1001, 1002]) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-none`));
+    await fireEvent.press(screen.getByTestId('photo-review-library'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1003')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-slot-1003-CLOSEUP'));
+    await fireEvent.press(screen.getByTestId('photo-set-append'));
+    expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(appendPhotoSet).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(appendPhotoSet).mock.calls[0]![0].photos).toEqual([{ uri: libraryPhoto(4).uri, slot: 'CLOSEUP' }]);
+  });
+
+  it('review fix: a full set (12 photos) offers no append', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: { ...SET, photoCount: 12 } });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
+    expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+    expect(screen.getByTestId('photo-set-replace').props.accessibilityState).toMatchObject({ selected: true });
+  });
+
   it('"Sil" on a library row drops only the binding (no capture delete)', async () => {
     const id = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0e';
     await setCaptureProduct(OWNER, id, { productId: PRODUCT.id, productName: 'Koltuk', source: 'library' });

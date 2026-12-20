@@ -56,7 +56,7 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
   /** OC-28 §8.3: the upload's rules (default: a new or replacing set). */
   rules?: PhotoUploadRules;
   /** OC-28 §8.3: a library-only grid over a product's set: the set line and the append / replace switch (held sentences). */
-  setMode?: { stored: number; append: boolean; canAppend: boolean; onAppend: (append: boolean) => void };
+  setMode?: { stored: number; append: boolean; canAppend: boolean; onAppend: (append: boolean) => void; blocked?: boolean };
 }) {
   const { t } = useTranslation();
   const state = photoUploadState(choices, rules);
@@ -72,7 +72,7 @@ export function PhotoReviewSection({ stills, choices, busy, onChoose, onUpload, 
         <Chip testID="photo-set-append" active={setMode.append} disabled={busy || !setMode.canAppend} onPress={() => setMode.onAppend(true)}>{t('objectCapture.libraryOnly.append')}</Chip>
         <Chip testID="photo-set-replace" active={!setMode.append} disabled={busy} onPress={() => setMode.onAppend(false)}>{t('objectCapture.libraryOnly.replace')}</Chip>
       </View>
-      {!setMode.canAppend && <Text testID="photo-set-append-blocked" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.libraryOnly.appendBlocked')}</Text>}
+      {(setMode.blocked ?? !setMode.canAppend) && <Text testID="photo-set-append-blocked" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t('objectCapture.libraryOnly.appendBlocked')}</Text>}
     </View>}
     {stills.map((still) => {
       const slot = slotOf(still.index);

@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 import {
   base64ByteLength, encodeLibraryPhoto, isLibraryUploadUri, jpegHasPersonalMetadata, jpegKind, LIBRARY_PHOTO_EDGE, LIBRARY_PHOTO_MAX_BYTES,
-  LibraryEncodeError, libraryEntryShown, librarySetMode, newLibraryId, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
+  base64ToBytes, jpegEndsAtFirstEoi, LibraryEncodeError, libraryEntryShown, librarySetMode, newLibraryId, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
 } from '../objectCapture/libraryPhotos';
 import { appendUploadRules, photoUploadState, SET_UPLOAD_RULES } from '../objectCapture/photoSlots';
 
@@ -57,9 +57,12 @@ const IPTC = segment(0xed, [...Buffer.from('Photoshop 3.0\0')]);
 
 const jpeg = (...parts: number[][]) => new Uint8Array([0xff, 0xd8, ...parts.flat(), ...SOS, 0, 0, 0xff, 0xd9]);
 /** A base64 JPEG of `bytes` in all: the head as given, then filler. */
+/** A base64 JPEG of `bytes` in all: the head as given, filler inside the scan, and the end-of-image marker last. */
 const jpegBase64 = (head: Uint8Array, bytes: number) => {
   const all = new Uint8Array(Math.max(bytes, head.length));
-  all.set(head);
+  const endsWithEoi = head.length >= 2 && head[head.length - 2] === 0xff && head[head.length - 1] === 0xd9;
+  all.set(endsWithEoi ? head.subarray(0, head.length - 2) : head);
+  if (endsWithEoi) { all[all.length - 2] = 0xff; all[all.length - 1] = 0xd9; }
   return Buffer.from(all).toString('base64');
 };
 const BASELINE = jpeg(JFIF, ICC, SOF0);
@@ -95,8 +98,41 @@ describe('sizes and byte checks', () => {
     expect(jpegHasPersonalMetadata(BASELINE)).toBe(false);
     expect(jpegHasPersonalMetadata(jpeg(JFIF, MINIMAL_EXIF, ICC, SOF0))).toBe(false);
     for (const part of [GPS_EXIF, MAKE_EXIF, ROTATED_EXIF, XMP, IPTC, COMMENT]) expect(jpegHasPersonalMetadata(jpeg(JFIF, part, SOF0))).toBe(true);
+    // APP2 only as an ICC profile: MPF (appended images) or any other APP2 is refused.
+    const MPF = segment(0xe2, [...Buffer.from('MPF\0'), 0x4d, 0x4d, 0, 42]);
+    expect(jpegHasPersonalMetadata(jpeg(JFIF, MPF, SOF0))).toBe(true);
+    expect(jpegHasPersonalMetadata(jpeg(JFIF, segment(0xe2, [...Buffer.from('FPXR\0')]), SOF0))).toBe(true);
     // A segment that runs past the checked head cannot be checked.
     expect(jpegHasPersonalMetadata(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x40, 0, 0x45, 0x78]))).toBe(true);
+  });
+});
+
+describe('the end of the file', () => {
+  it('ends at the first EOI: nothing after it (an appended image or a trailer refuses the photo)', () => {
+    const good = jpeg(JFIF, SOF0);
+    expect(jpegEndsAtFirstEoi(good)).toBe(true);
+    expect(jpegEndsAtFirstEoi(new Uint8Array([...good, 0xff, 0xd8, 0xff, 0xd9]))).toBe(false);
+    expect(jpegEndsAtFirstEoi(new Uint8Array([...good, 0, 0]))).toBe(false);
+    // No EOI at all.
+    expect(jpegEndsAtFirstEoi(good.subarray(0, good.length - 2))).toBe(false);
+    // Stuffed FF 00 inside the scan is not an end.
+    expect(jpegEndsAtFirstEoi(new Uint8Array([0xff, 0xd8, ...SOS, 0xff, 0x00, 0x12, 0xff, 0xd9]))).toBe(true);
+  });
+
+  it('the lookup decoder equals Buffer for any length', () => {
+    for (const n of [0, 1, 2, 3, 100, 65_537]) {
+      const data = Uint8Array.from({ length: n }, (_, i) => (i * 37) & 255);
+      expect(Buffer.from(base64ToBytes(Buffer.from(data).toString('base64'))).equals(Buffer.from(data))).toBe(true);
+    }
+    expect(() => base64ToBytes('ab$d')).toThrow();
+  });
+
+  it('an encode with data after its EOI is refused (METADATA) and not pinned', async () => {
+    const asset = { uri: 'file:///cache/ImagePicker/x.heic', width: 1000, height: 800 };
+    const trailing = Buffer.from(new Uint8Array([...jpeg(JFIF, SOF0), 0xff, 0xd8, 0, 0, 0xff, 0xd9])).toString('base64');
+    await expect(encodeLibraryPhoto(asset, jest.fn(async () => ({ uri: 'file:///cache/ImageManipulator/t.jpg', width: 1000, height: 800, base64: trailing }))))
+      .rejects.toMatchObject({ reason: 'METADATA' });
+    expect(isLibraryUploadUri('file:///cache/ImageManipulator/t.jpg')).toBe(false);
   });
 });
 
@@ -285,6 +321,9 @@ describe('OC-28 §8 the library-only set', () => {
     expect(librarySetMode({ photoCount: 4 }, null)).toEqual({ kind: 'existing', stored: 4, canAppend: true });
     expect(librarySetMode({ photoCount: 4 }, { canCancel: false })).toEqual({ kind: 'existing', stored: 4, canAppend: true });
     expect(librarySetMode({ photoCount: 4 }, { canCancel: true })).toEqual({ kind: 'existing', stored: 4, canAppend: false });
+    // A full set takes no append.
+    expect(librarySetMode({ photoCount: 12 }, null)).toEqual({ kind: 'existing', stored: 12, canAppend: false });
+    expect(librarySetMode({ photoCount: 11 }, null)).toEqual({ kind: 'existing', stored: 11, canAppend: true });
   });
 
   it('an append needs 1 to 12 - stored photos and no required views; a set needs 3-12 with them', () => {
