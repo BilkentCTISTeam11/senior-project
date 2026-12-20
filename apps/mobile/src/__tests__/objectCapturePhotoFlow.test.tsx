@@ -11,6 +11,7 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { client } from '../api/client';
+import { queryClient } from '../api/queryClient';
 import { captureProductKey, getCaptureProduct, listCaptureProducts, markCaptureSetUploaded, setCaptureProduct } from '../objectCapture/captureProduct';
 import { parseProductCaptureManifest, resetPreparedUploads, type ProductCaptureStill } from '../objectCapture/depthCapture';
 import { GuidedCaptureScreen, materialHintOf, mergedChoices, reviewStills, sizeChanged } from '../objectCapture/GuidedCaptureScreen';
@@ -52,11 +53,12 @@ jest.mock('expo-image', () => {
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn(), PATCH: jest.fn() }, useMe: jest.fn() }));
 jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.fn(async () => undefined) } }));
-let mockConsent: { state: string; userId: string; text: null; grantable?: boolean } = { state: 'granted', userId: 'vendor-user-1', text: null };
+let mockConsent: { state: string; userId: string; text: unknown; grantable?: boolean } = { state: 'granted', userId: 'vendor-user-1', text: null };
+const mockGive = jest.fn(async () => undefined);
 const mockUndecline = jest.fn(async () => undefined);
 const mockPurposes: unknown[] = [];
 jest.mock('../objectCapture/consent', () => ({
-  useObjectCaptureConsent: (options: { purpose?: string } = {}) => (mockPurposes.push(options.purpose), { ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn(), undecline: mockUndecline, blocked: false }),
+  useObjectCaptureConsent: (options: { purpose?: string } = {}) => (mockPurposes.push(options.purpose), { ...mockConsent, grant: 'unknown', request: null, give: mockGive, decline: jest.fn(), undecline: mockUndecline, blocked: false }),
 }));
 jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { id: 'vendor-1', status: 'APPROVED' }, isLoading: false }) }));
 jest.mock('../objectCapture/unreadSentences', () => ({
@@ -155,6 +157,7 @@ beforeEach(async () => {
   jest.mocked(pickLibraryPhotos).mockReset().mockResolvedValue({ kind: 'cancelled' });
   mockConsent = { state: 'granted', userId: OWNER, text: null };
   mockUndecline.mockClear();
+  mockGive.mockReset().mockResolvedValue(undefined);
   mockPurposes.length = 0;
   mockFocusCleanups.clear();
   resetPreparedUploads();
@@ -2073,5 +2076,23 @@ describe('OC-28 §11.7 the library-only wording', () => {
     jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
     const screen = await wrap();
     expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.guided.vendorEntryHint'));
+  });
+});
+
+/** Review M1: a refused consent grant (CONSENT_OUTDATED with a stale /me) shows the approved line and reads /me again. */
+describe('review M1 a refused consent grant', () => {
+  it('shows objectCapture.consent.grantFailed and invalidates the account; a later grant clears the line', async () => {
+    mockConsent = { state: 'ask', userId: OWNER, text: { type: 'OBJECT_CAPTURE', version: 2, locale: 'tr', sha256: 'a'.repeat(64), markdown: '# Metin', draft: true } };
+    mockGive.mockRejectedValueOnce(Object.assign(new Error('CONSENT_OUTDATED'), { code: 'CONSENT_OUTDATED' }));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    jest.mocked(queryClient.invalidateQueries).mockClear();
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-capture-consent-checkbox'));
+    await fireEvent.press(screen.getByTestId('guided-capture-consent-grant'));
+    await waitFor(() => expect(screen.getByTestId('guided-capture-consent-error').props.children).toBe(tr('objectCapture.consent.grantFailed')));
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
+    await fireEvent.press(screen.getByTestId('guided-capture-consent-grant'));
+    await waitFor(() => expect(mockGive).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('guided-capture-consent-error').props.children || null).toBeNull());
   });
 });

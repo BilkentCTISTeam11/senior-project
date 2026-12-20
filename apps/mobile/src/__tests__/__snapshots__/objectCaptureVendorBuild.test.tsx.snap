@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 230,
+  "count": 231,
   "keys": [
     {
       "en": "Cancel",
@@ -33,6 +33,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "Allow and continue",
       "key": "objectCapture.consent.grant",
       "tr": "İzin ver ve devam et",
+    },
+    {
+      "en": "The consent could not be saved. Try again or continue without allowing.",
+      "key": "objectCapture.consent.grantFailed",
+      "tr": "İzin kaydedilemedi. Tekrar dene veya izin vermeden devam et.",
     },
     {
       "en": "Without consent for the photos no 3D model can be built.",

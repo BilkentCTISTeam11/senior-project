@@ -372,6 +372,8 @@ const VENDOR_KEY_PREFIXES = [
   ...['vendorTitle', 'vendorEntryHint', 'pickProduct', 'sizeFromProduct', 'vendorFormNote', 'changeProduct'],
 ].map((key) => `objectCapture.guided.${key}`).concat([
   'consent.checkbox', 'consent.grant', 'consent.decline', 'consent.draft', 'consent.needed', 'consent.rowGive',
+  // review M1: the guided screen's refused grant shows the scan flow's approved line
+  'consent.grantFailed',
   // OC-15 P2 §9 R6-R18, R20 and the copied web sentences
   'review', 'result.open', 'result.keepGoing', 'result.refresh', 'pendingRow', 'pendingRowNoName', 'pendingOpen', 'errors.upload', 'errors.retryAt', 'errors.dayLimit', 'errors.sizeSave',
   'photoModel',

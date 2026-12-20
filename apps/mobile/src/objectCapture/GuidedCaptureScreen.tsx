@@ -1469,9 +1469,18 @@ function GuidedCaptureFlow() {
     await deleteProductDepthCapture(ownerKey, entry.captureId).catch(() => undefined);
     void refresh();
   };
+  /**
+   * Review M1: a refused grant (for example CONSENT_OUTDATED after a newer text, with a stale `/me`) shows the approved
+   * `consent.grantFailed` on the card and reads the account again, so the card can show the newest text.
+   */
+  const [consentError, setConsentError] = useState<string | null>(null);
   const answerConsent = async (grant: boolean) => {
-    setConsentBusy(true);
-    try { await (grant ? consent.give() : consent.decline()); } finally { if (mounted.current) setConsentBusy(false); }
+    setConsentBusy(true); setConsentError(null);
+    try { await (grant ? consent.give() : consent.decline()); }
+    catch {
+      if (mounted.current) setConsentError(t('objectCapture.consent.grantFailed'));
+      await queryClient.invalidateQueries({ queryKey: ['me'] }).catch(() => undefined);
+    } finally { if (mounted.current) setConsentBusy(false); }
   };
   const label = (key: string) => <Text maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ fontWeight: typography.weights.semibold }}>{t(key)}</Text>;
   const vendorBuild = build === 'vendor';
@@ -1499,7 +1508,7 @@ function GuidedCaptureFlow() {
     <View testID="guided-capture" style={{ gap: spacing[4] }}>
       <Text testID="guided-entry-hint" maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ color: colors.ink[700] }}>{t(libraryWording ? 'objectCapture.libraryEntry.hint' : vendorBuild ? 'objectCapture.guided.vendorEntryHint' : 'objectCapture.guided.entryHint')}</Text>
       {consent.state === 'loading' && <Spinner />}
-      {consent.state === 'ask' && consent.text && <ConsentCard testID="guided-capture-consent" text={consent.text} busy={consentBusy} error={null}
+      {consent.state === 'ask' && consent.text && <ConsentCard testID="guided-capture-consent" text={consent.text} busy={consentBusy} error={consentError}
         labels={{ checkbox: t('objectCapture.consent.checkbox'), grant: t('objectCapture.consent.grant'),
           decline: t('objectCapture.consent.decline'), draft: t('objectCapture.consent.draft') }}
         onGrant={() => { void answerConsent(true); }} onDecline={() => { void answerConsent(false); }} />}
