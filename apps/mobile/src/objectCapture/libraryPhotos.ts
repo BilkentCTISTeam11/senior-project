@@ -239,15 +239,16 @@ export async function encodeLibraryPhoto(asset: { uri: string; width: number; he
 // ── Picking ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type LibraryPickResult =
-  | { kind: 'picked'; photos: LibraryPhoto[]; failed: number }
+  /** `failed`: one reason per picked item that could not be kept (`NOT_IMAGE` for a video), in the order picked. */
+  | { kind: 'picked'; photos: LibraryPhoto[]; failed: (LibraryEncodeFailure | 'NOT_IMAGE')[] }
   | { kind: 'cancelled' }
   /** No picker in this build, or the picker could not be opened (nothing added). */
   | { kind: 'unavailable' };
 
 /**
  * Opens the photo picker for up to `limit` images (ordered multiple selection) and encodes them one at a time (a 48 MP
- * decode is large). An image whose `assetId` is in `known` (already a tile) or picked twice is skipped. `failed` counts
- * the images that could not be encoded; the others are returned in the order picked.
+ * decode is large). An image whose `assetId` is in `known` (already a tile) or picked twice is skipped. `failed` holds
+ * the reason of each item that could not be kept; the others are returned in the order picked.
  */
 export async function pickLibraryPhotos(limit: number, known: ReadonlySet<string> = new Set()): Promise<LibraryPickResult> {
   if (!libraryPhotosAvailable() || !(limit >= 1)) return { kind: 'unavailable' };
@@ -272,15 +273,15 @@ export async function pickLibraryPhotos(limit: number, known: ReadonlySet<string
   const manipulate: Manipulate = (uri, actions, options) =>
     manipulator.manipulateAsync(uri, actions, { ...options, format: manipulator.SaveFormat.JPEG });
   const photos: LibraryPhoto[] = [];
-  let failed = 0;
+  const failed: (LibraryEncodeFailure | 'NOT_IMAGE')[] = [];
   for (const asset of result.assets.slice(0, limit)) {
-    if (asset.type && asset.type !== 'image') { failed += 1; continue; }
+    if (asset.type && asset.type !== 'image') { failed.push('NOT_IMAGE'); continue; }
     const assetId = asset.assetId ?? null;
     if (assetId && seen.has(assetId)) continue;
     try {
       photos.push(await encodeLibraryPhoto({ uri: asset.uri, width: asset.width, height: asset.height, assetId }, manipulate));
       if (assetId) seen.add(assetId);
-    } catch { failed += 1; }
+    } catch (error) { failed.push(error instanceof LibraryEncodeError ? error.reason : 'UNREADABLE'); }
   }
   return { kind: 'picked', photos, failed };
 }

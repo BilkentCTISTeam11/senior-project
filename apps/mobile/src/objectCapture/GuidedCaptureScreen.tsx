@@ -1093,7 +1093,8 @@ function GuidedCaptureFlow() {
       const picked = await pickLibraryPhotos(LIBRARY_PHOTO_MAX - held, new Set(current.assetIds ?? []));
       if (!mounted.current || picked.kind === 'cancelled') return;
       if (picked.kind === 'unavailable') { line('objectCapture.library.unavailable'); return; }
-      setPhotoLine(picked.failed > 0 ? t('objectCapture.library.failed', { count: picked.failed }) : null);
+      // The reasons go into the line (as `prepareFailed`'s code), so a device check can tell a refused encode from a failed one.
+      setPhotoLine(picked.failed.length > 0 ? t('objectCapture.library.failed', { count: picked.failed.length, code: [...new Set(picked.failed)].join(', ') }) : null);
       if (picked.photos.length === 0) return;
       setReview((latest) => {
         if (!latest || latest.captureId !== current.captureId) return latest;
@@ -1112,7 +1113,8 @@ function GuidedCaptureFlow() {
   const moreForReview = async () => {
     const current = reviewRef.current;
     if (!ownerKey || !current || !appendSource || appending.current || photoBusy()) return;
-    if (current.stills.length >= PRODUCT_CAPTURE_MAX_FRAMES) { line('objectCapture.skeleton.appendFailed.full'); return; }
+    // OC-28: only the capture's own stills count (library tiles are not frames of the capture).
+    if (current.stills.filter((still) => !isLibraryIndex(still.index)).length >= PRODUCT_CAPTURE_MAX_FRAMES) { line('objectCapture.skeleton.appendFailed.full'); return; }
     appending.current = true;
     try {
       appended.current.add(current.captureId);

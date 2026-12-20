@@ -201,7 +201,7 @@ describe('pickLibraryPhotos', () => {
     expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledWith({
       mediaTypes: ['images'], allowsMultipleSelection: true, orderedSelection: true, selectionLimit: 5, allowsEditing: false, exif: false, quality: 1,
     });
-    expect(result).toEqual({ kind: 'picked', failed: 0, photos: [
+    expect(result).toEqual({ kind: 'picked', failed: [], photos: [
       { uri: 'file:///cache/ImageManipulator/1.jpg', width: 2048, height: 1536, bytes: 1_000_000, assetId: 'asset-1' },
       { uri: 'file:///cache/ImageManipulator/2.jpg', width: 2048, height: 1536, bytes: 1_000_000, assetId: 'asset-2' },
     ] });
@@ -235,7 +235,7 @@ describe('pickLibraryPhotos', () => {
     picked([asset(1), asset(2), asset(3), asset(1), asset(4, { type: 'video' })]);
     saving((call) => (call === 2 ? jpeg(JFIF, GPS_EXIF, SOF0) : BASELINE));
     const result = await pickLibraryPhotos(12, new Set(['asset-3']));
-    expect(result).toEqual({ kind: 'picked', failed: 2, photos: [expect.objectContaining({ assetId: 'asset-1' })] });
+    expect(result).toEqual({ kind: 'picked', failed: ['METADATA', 'NOT_IMAGE'], photos: [expect.objectContaining({ assetId: 'asset-1' })] });
   });
 
   it('the pins are dropped by a reset (sign-out, account switch)', async () => {

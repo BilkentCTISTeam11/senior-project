@@ -1267,7 +1267,7 @@ describe('OC-28 photos from the library on the review grid', () => {
 
   it('picked photos become tiles without a view; a mixed upload sends the prepared copies, then the library files, slots in file order', async () => {
     mockLibraryReleased = true;
-    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2)], failed: 0 });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2)], failed: [] });
     const { screen, mod } = await toGrid();
     await fireEvent.press(screen.getByTestId('photo-review-library'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
@@ -1294,8 +1294,8 @@ describe('OC-28 photos from the library on the review grid', () => {
 
   it('a library-only selection skips prepare and clear; a second pick passes the shown asset ids and what is left of 12', async () => {
     mockLibraryReleased = true;
-    jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2)], failed: 0 })
-      .mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(3)], failed: 0 });
+    jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2)], failed: [] })
+      .mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(3)], failed: [] });
     const { screen, mod } = await toGrid();
     await fireEvent.press(screen.getByTestId('photo-review-library'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1001')).toBeTruthy());
@@ -1315,7 +1315,7 @@ describe('OC-28 photos from the library on the review grid', () => {
 
   it('the library tiles and their views survive "Bir fotoğraf daha çek"', async () => {
     mockLibraryReleased = true;
-    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: 0 });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: [] });
     const draft = JSON.stringify({ ...JSON.parse(FIXTURE), status: 'draft', segments: 2, templateNone: true, templateConfirmed: false });
     const { face: _face, ...back } = STILLS[3]!;
     const fifth = { ...back, index: 4, name: '004.jpg', uri: STILLS[3]!.uri.replace('003.jpg', '004.jpg'), target: 'manual' };
@@ -1331,6 +1331,21 @@ describe('OC-28 photos from the library on the review grid', () => {
     expect(screen.getByTestId('photo-slot-1000-CLOSEUP').props.accessibilityState).toMatchObject({ selected: true });
   });
 
+  it('library tiles do not count toward the capture\'s frame cap for "Bir fotoğraf daha çek"', async () => {
+    mockLibraryReleased = true;
+    const many = Array.from({ length: 39 }, (_, index) => ({ ...STILLS[0]!, index, name: `${stem(index)}.jpg`, uri: STILLS[0]!.uri.replace('000.jpg', `${stem(index)}.jpg`) }));
+    const draft = JSON.stringify({ ...JSON.parse(FIXTURE), status: 'draft', segments: 2, templateNone: true, templateConfirmed: false });
+    const mod = nativeModule({ listProductDepthCaptureStills: jest.fn(async () => many), prepareProductDepthAppend: jest.fn(async () => undefined),
+      readProductDepthCaptureDraft: jest.fn(async () => draft) }) as ReturnType<typeof nativeModule> & { prepareProductDepthAppend: jest.Mock };
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2)], failed: [] });
+    const { screen } = await toGrid(mod);
+    await fireEvent.press(screen.getByTestId('photo-review-library'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1001')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-review-more'));
+    await waitFor(() => expect(mod.prepareProductDepthAppend).toHaveBeenCalledWith(OWNER, CAPTURE_ID));
+    expect(lineOf(screen)).not.toBe(tr('objectCapture.skeleton.appendFailed.full'));
+  });
+
   it('cancel changes nothing; failed photos and an unavailable picker get their lines; 12 library tiles is the most', async () => {
     mockLibraryReleased = true;
     const { screen } = await toGrid();
@@ -1341,11 +1356,11 @@ describe('OC-28 photos from the library on the review grid', () => {
     jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'unavailable' });
     await fireEvent.press(screen.getByTestId('photo-review-library'));
     await waitFor(() => expect(lineOf(screen)).toBe('Galeri açılamadı. Tekrar dene.'));
-    jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'picked', photos: Array.from({ length: 10 }, (_, n) => libraryPhoto(n)), failed: 2 });
+    jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'picked', photos: Array.from({ length: 10 }, (_, n) => libraryPhoto(n)), failed: ['METADATA', 'METADATA'] });
     await fireEvent.press(screen.getByTestId('photo-review-library'));
-    await waitFor(() => expect(lineOf(screen)).toBe('2 fotoğraf eklenemedi; başka fotoğraflar seç.'));
+    await waitFor(() => expect(lineOf(screen)).toBe('2 fotoğraf eklenemedi (METADATA); başka fotoğraflar seç.'));
     expect(screen.getByTestId('photo-tile-1009')).toBeTruthy();
-    jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(10), libraryPhoto(11)], failed: 0 });
+    jest.mocked(pickLibraryPhotos).mockResolvedValueOnce({ kind: 'picked', photos: [libraryPhoto(10), libraryPhoto(11)], failed: [] });
     await fireEvent.press(screen.getByTestId('photo-review-library'));
     await waitFor(() => expect(screen.getByTestId('photo-tile-1011')).toBeTruthy());
     expect(lineOf(screen)).toBeNull();
@@ -1353,6 +1368,6 @@ describe('OC-28 photos from the library on the review grid', () => {
     expect(lineOf(screen)).toBe('Galeriden en çok 12 fotoğraf ekleyebilirsin.');
     expect(pickLibraryPhotos).toHaveBeenCalledTimes(4);
     await i18n.changeLanguage('en');
-    expect(i18n.t('objectCapture.library.failed', { count: 1 })).toBe('1 photo could not be added; choose another one.');
+    expect(i18n.t('objectCapture.library.failed', { count: 1, code: 'UNREADABLE' })).toBe('1 photo could not be added (UNREADABLE); choose another one.');
   });
 });

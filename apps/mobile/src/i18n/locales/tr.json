@@ -3000,8 +3000,8 @@
       "note": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
       "tile": "Galeriden",
       "full": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
-      "failed_one": "{{count}} fotoğraf eklenemedi; başka bir fotoğraf seç.",
-      "failed_other": "{{count}} fotoğraf eklenemedi; başka fotoğraflar seç.",
+      "failed_one": "{{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç.",
+      "failed_other": "{{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç.",
       "unavailable": "Galeri açılamadı. Tekrar dene."
     },
     "review": {

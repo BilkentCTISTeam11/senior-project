@@ -3005,8 +3005,8 @@
       "note": "Mark the view of every photo you add from your library.",
       "tile": "From library",
       "full": "You can add at most 12 photos from your library.",
-      "failed_one": "{{count}} photo could not be added; choose another one.",
-      "failed_other": "{{count}} photos could not be added; choose other ones.",
+      "failed_one": "{{count}} photo could not be added ({{code}}); choose another one.",
+      "failed_other": "{{count}} photos could not be added ({{code}}); choose other ones.",
       "unavailable": "The photo library could not be opened. Try again."
     },
     "review": {

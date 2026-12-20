@@ -16,7 +16,7 @@ slot chips, "Yükle"), then `uploadReview`, which runs native `prepare` and `upl
 This slice adds **"Add from library" to that review grid**. Library photos become more tiles next to the stills,
 with the same chips, count, reason line and "Yükle". The grid exists only after a guided capture, which needs a LiDAR
 iPhone and a product bound to the capture. A **library-only path** (no capture at all, as on the web) is not part of
-this slice. It needs a capture-less binding, pending row and resume. That is open question 1.
+this slice. It needs a capture-less binding, pending row and resume. That is open question 2.
 
 ## 1. UX
 
@@ -30,10 +30,15 @@ this slice. It needs a capture-less binding, pending row and resume. That is ope
   The existing count / reason lines apply unchanged, since library tiles are ordinary `PhotoChoice`s.
 - Picking the same library photo again (same `assetId`) does not add a second tile; the server would refuse the pair
   with 409 `PHOTO_DUPLICATE`.
-- Cancel: nothing changes, no line. One or more photos that cannot be encoded: the rest are added and a line says how
-  many failed. Picker unavailable or failing: one line, nothing added.
+- Cancel: nothing changes, no line. One or more photos that cannot be encoded: the rest are added, and a line gives the
+  count and the reason codes (`UNREADABLE`, `NOT_JPEG`, `NOT_BASELINE`, `METADATA`, `TOO_LARGE`, `NOT_IMAGE`). It works like
+  `review.prepareFailed`'s `{{code}}`, so a device check can tell a refused encode from a failed one. Picker unavailable or
+  failing: one line, nothing added.
 - The tiles survive "Bir fotoğraf daha çek" (the append re-reads the native stills and keeps the library tiles and
-  their chosen views).
+  their chosen views). Library tiles do not count toward the capture's 40-frame append cap.
+- **Known limit:** library tiles live only in the open grid. When the grid is rebuilt from nothing they are gone and
+  must be picked again. That happens after a start (`showRun` clears the review), then a `reupload` answer, a failed
+  row's "photos" retry or a pending row's grid.
 - Camera behaviour (`takePhonePhoto`, the guided capture, the append) is unchanged.
 
 ### Proposed strings (PENDING OWNER APPROVAL), namespace `objectCapture.library`
@@ -44,13 +49,15 @@ this slice. It needs a capture-less binding, pending row and resume. That is ope
 | `note` | Galeriden eklediğin her fotoğrafın görünümünü işaretle. | Mark the view of every photo you add from your library. |
 | `tile` | Galeriden | From library |
 | `full` | Galeriden en çok 12 fotoğraf ekleyebilirsin. | You can add at most 12 photos from your library. |
-| `failed_one` | {{count}} fotoğraf eklenemedi; başka bir fotoğraf seç. | {{count}} photo could not be added; choose another one. |
-| `failed_other` | {{count}} fotoğraf eklenemedi; başka fotoğraflar seç. | {{count}} photos could not be added; choose other ones. |
+| `failed_one` | {{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç. | {{count}} photo could not be added ({{code}}); choose another one. |
+| `failed_other` | {{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç. | {{count}} photos could not be added ({{code}}); choose other ones. |
 | `unavailable` | Galeri açılamadı. Tekrar dene. | The photo library could not be opened. Try again. |
 
 They are under their own namespace on purpose. The vendor-build key list (`objectCaptureVendorBuild.test.tsx` snapshot,
 the owner's approved list) is unchanged, and the button renders only when the sentences are released or in the test
-build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`), the same hold as `SKELETON_RESULT_SENTENCES_RELEASED`.
+build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`), the same hold as `SKELETON_RESULT_SENTENCES_RELEASED`. **Release step:** when the owner approves them, flip
+`PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED` and add `objectCapture.library` to `VENDOR_KEY_PREFIXES` in
+`objectCaptureVendorBuild.test.tsx`, so the owner's key list includes them.
 
 ## 2. Privacy and format
 
@@ -100,7 +107,7 @@ pixels, and no personal metadata.
 
 **Verified here vs open:** unit tests prove the wiring. Only manipulator output is ever uploaded. The size loop,
 baseline and metadata checks decide on the bytes they are given, and HEIC, oversized, EXIF/GPS, progressive and
-cancel cases are mapped. They **do not prove** what iOS writes. A device check of one HEIC with GPS is open question 2.
+cancel cases are mapped. They **do not prove** what iOS writes. A device check of one HEIC with GPS is open question 1.
 The server strips all metadata in any case.
 
 ## 3. Permissions and the native build
@@ -154,9 +161,10 @@ open question 3.
 
 ## 6. Out of scope
 
-- A library-only photo set without a guided capture (open question 1).
+- A library-only photo set without a guided capture (open question 2).
 - Android.
-- Deleting the picker's cached original (needs `expo-file-system`).
+- Deleting the picker's cached original, and the manipulator's JPEGs from refused or oversized attempts, which stay in
+  `Caches/ImageManipulator` (needs `expo-file-system`; iOS may purge the cache).
 - Removing a library tile ("Kullanma" deselects it, and the tile stays).
 - Cropping or editing.
 - Transparent PNGs: iOS `jpegData` has no white matte option in the manipulator, so the transparent ground may come out
@@ -166,10 +174,11 @@ open question 3.
 
 ## 7. Open questions for the owner
 
-1. Should vendors be able to build a model from library photos **without** a guided capture (as on the web)? That is a
+1. **Device check first: the metadata gate may reject every photo until checked.** The EXIF allow-list is based on
+   reading the source, not on a device. Pick one HEIC with GPS and one PNG. The photo should be added (no `METADATA`
+   code in the line), the uploaded photo upright and under 2 MiB. If `METADATA` shows, the allow-list needs the tag iOS writes.
+2. Should vendors be able to build a model from library photos **without** a guided capture (as on the web)? That is a
    larger change: a capture-less binding, pending row and resume.
-2. Device check: one HEIC with GPS from the library. Confirm the uploaded photo is upright and under 2 MiB, and that
-   the phone's metadata check passes, which shows the iOS EXIF output stays inside the allow-list.
 3. Consent text: add a line for library photos (for example "photos you choose from your library may show other
    things too")?
 4. Transparent PNG product cut-outs: is a black ground acceptable, or should a white matte be added (a native change)?
