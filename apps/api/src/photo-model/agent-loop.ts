@@ -59,7 +59,7 @@ import {
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
 import { unitePieces } from './agent-pieces';
-import { embeddingProbe, partMaterialClasses, type EmbeddedPart } from './agent-embedding';
+import { embeddingProbe, partMaterialClasses, type EmbeddedPart, type EmbeddingProbe } from './agent-embedding';
 import { formChecks, formLines, helperNotes, type HelperNote, type PartForm } from './agent-form';
 import { declaresForm } from './agent-shape';
 import { partWidths, taperDeltas } from './agent-taper';
@@ -1264,7 +1264,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (tapered && tapered.lines.length > 0 && refuse('taper')) lines.push(GATE_TEXT.taper(tapered.lines));
             // OC-27 `sc-4b`: a rigid part inside a soft one (a revision: the parts it changed), within the gates' bounds.
             if (sc4b(run)) {
-              const probe = embeddingProbe(build.glb, partMaterialClasses(build.report, glbMaterialColours(build.glb)));
+              const probe = this.embeddingOf(run, work.lastBuilt.build, build.glb, build.report, view.pieces);
               const drift = work.revision ? this.driftOf(run, work, build.report) : null;
               const changed = drift ? driftChangedParts(drift) : null;
               const held = probe?.checked ? probe.embedded.filter((found) => !changed || changed.has(found.part)) : [];
@@ -1541,7 +1541,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (tapered && tapered.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.taper(tapered.lines)}`);
             // OC-27 `sc-4b`: a rigid part inside a soft one, on every build (a revision: on the parts it changed); refused at finish.
             if (sc4b(run)) {
-              const probe = embeddingProbe(glb, partMaterialClasses(report, glbMaterialColours(glb)));
+              const probe = this.embeddingOf(run, last.build, glb, report, view.pieces);
               const held = probe?.checked ? probe.embedded.filter((found) => !changedNow || changedNow.has(found.part)) : [];
               entry = { ...entry, embedded: { checked: probe?.checked === true, parts: held } };
               extra.push(!probe?.checked ? SC4B_TEXT.embeddedUnchecked : held.length > 0 ? `Must be fixed before finish:\n- ${SC4B_TEXT.embedded(held.map(embeddedLine))}` : SC4B_TEXT.embeddedNone);
@@ -1615,6 +1615,19 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       return new Map();
     }
     return helperNotes(file.toString('utf8'));
+  }
+
+  /**
+   * OC-27 `sc-4b`: the embedding probe on a build (`embeddingProbe`; `pieces`, the build's parts that are pieces of a part). Review
+   * of step 2: as the shape read (`formsOf`), an error inside it is logged and read as a probe that could not be made (null).
+   */
+  private embeddingOf(run: ClaimedRun, build: number, glb: Uint8Array | null, report: PhotoModelSculptReport, pieces: ReadonlySet<string>): EmbeddingProbe | null {
+    try {
+      return embeddingProbe(glb, partMaterialClasses(report, glbMaterialColours(glb)), pieces);
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: the embedding probe could not be made (${error instanceof Error ? error.name : 'error'}).`);
+      return null;
+    }
   }
 
   private formsOf(run: ClaimedRun, build: number, table: MeasureTable, glb: Uint8Array | null, view: { report: Pick<PhotoModelSculptReport, 'merged'>; glb: Uint8Array | null },

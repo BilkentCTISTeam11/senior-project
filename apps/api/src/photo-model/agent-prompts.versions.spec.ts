@@ -189,8 +189,9 @@ describe('OC-27 §4.2a: the sc-4a texts', () => {
  * named false.
  */
 const AT_SC4B: Record<string, string> = {
-  // Re-pinned (review of step 2): separate repeated parts never take the _<k> ending of pieces; sc-4b was never enrolled.
-  system: 'd5a1f1cdb51088e4ec03d40994ece5ca59d5979559f522413ac574a59942a3c3',
+  // Re-pinned (review of step 2; sc-4b was never enrolled): separate repeated parts never take the _<k> ending of pieces, and a
+  // swept edge sinks into the soft part beneath it, never into a rigid one.
+  system: '31c0cf058520cafa7fac6fe3e6f36d6d2be36ce4794cdc11831457942d5b71df',
   tools: 'd8c76e9973509991cd7434f293ca00bd8d64ef4da124d28ef97c5f30a799d438',
   'reviewer task': 'd795630c4627f65b855a116baba7dd89255f248923a9011f2389e8dd07b90a5f',
   text: '1242ddb9de788a5d5192e47b481b762cc47cbc64947cebdd50ebd8533277a30c',
@@ -232,7 +233,9 @@ describe('OC-27 step 2: the sc-4b texts', () => {
       expect(sc3).not.toContain('never take the _<k> ending');
       expect(sc4b).toContain('subsurf only on a swept or lofted primitive, at level 1');
       expect(sc4b).toContain('never crease=true');
-      expect(sc4b).toContain('A swept edge that sits on another part goes about 15 mm into that part');
+      // Review of step 2: into the soft part beneath, never into a rigid one (the embedding probe would read the rigid part as inside it).
+      expect(sc4b).toContain('A swept edge goes about 15 mm into the soft part beneath it');
+      expect(sc4b).toContain('It never sinks into a rigid part: it rests against one.');
       expect(sc4b).toContain('a rigid part is never sunk inside a soft block');
       // Product-neutral (owner): no one product's parts in the rules.
       for (const word of ['armchair', ' arm ', 'arm\'s', 'post on', 'the back']) expect(sc4b.slice(sc4b.indexOf('Modelling rules'))).not.toContain(word);
@@ -291,8 +294,8 @@ describe('OC-27 step 2: the sc-4b texts', () => {
  * sc-4c run was enrolled); a later change to them is a new prompt version. Every pin above holds with `sc4c` false.
  */
 const AT_SC4C: Record<string, string> = {
-  // Re-pinned with sc-4b's parts rule (review of step 2; sc-4c was never enrolled).
-  system: '8418eeee8e85cda87a9bce4a5afda2b5fe2932929672a338a2777da3f81a25cd',
+  // Re-pinned with sc-4b's parts and sink rules (review of step 2; sc-4c was never enrolled).
+  system: '7ebd853b48b5e3525e9a965cb006850f406f74799e39ff9b546823629748496d',
   // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before).
   tools: '4cd88fea9c937587265a75813d85aa673d051ed6d95dd5d4b21e2b3bef3df713',
   // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run.

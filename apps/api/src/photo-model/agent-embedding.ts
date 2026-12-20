@@ -25,6 +25,12 @@ import { materialClassOf, type MaterialClass } from './material-class';
 
 /** The joint tolerance (spec §5.5): an overlap or an embedding up to this is a touch. */
 export const EMBED_TOLERANCE_MM = 5;
+/**
+ * Review of step 2: how far a piece of a swept soft edge (a part built in pieces, `<part>_<k>`) may sit inside a rigid part
+ * without being held: the prompt sinks a swept edge about 15 mm into the soft part beneath it, and one set that much into a
+ * rigid part reads as that rigid part inside the edge. A rigid part deeper inside (the armchair's posts, 52–62 mm) is held.
+ */
+export const EMBED_PIECE_SINK_MM = 20;
 /** The heights read in the band two parts share, as shares of it (its ends are where bevels and caps sit). */
 const HEIGHTS = [0.1, 0.233, 0.367, 0.5, 0.633, 0.767, 0.9] as const;
 /** At most this many rigid and soft parts are read (a build is held to 64 parts). */
@@ -116,9 +122,10 @@ function embeddedIn(rigid: PartMesh, soft: PartMesh): Omit<EmbeddedPart, 'part' 
 
 /**
  * The probe on a build's GLB (the stored out.glb: under `plan` it is the build as written, with no union). `classes` gives
- * each part's material class (`partMaterialClasses`). Null when the GLB cannot be read.
+ * each part's material class (`partMaterialClasses`). Null when the GLB cannot be read. `pieces`: the build's parts that are
+ * pieces of a part (`pieceGroups`); a soft one a rigid part is inside by at most `EMBED_PIECE_SINK_MM` is not held.
  */
-export function embeddingProbe(glb: Uint8Array | null, classes: ReadonlyMap<string, MaterialClass>): EmbeddingProbe | null {
+export function embeddingProbe(glb: Uint8Array | null, classes: ReadonlyMap<string, MaterialClass>, pieces: ReadonlySet<string> = new Set()): EmbeddingProbe | null {
   if (!glb) return null;
   const meshes = glbPartMeshes(glb);
   if (!meshes) return null;
@@ -131,6 +138,8 @@ export function embeddingProbe(glb: Uint8Array | null, classes: ReadonlyMap<stri
     for (const block of soft) {
       if (!overlaps(part, block)) continue;
       const found = embeddedIn(part, block);
+      // A swept edge's piece set into the rigid part as far as the prompt's sink (review of step 2): read past, before the deepest is chosen.
+      if (found && pieces.has(block.name) && found.depthMm <= EMBED_PIECE_SINK_MM) continue;
       if (found && (!deepest || found.depthMm > deepest.depthMm)) deepest = { part: part.name, soft: block.name, ...found };
     }
     if (deepest) embedded.push(deepest);

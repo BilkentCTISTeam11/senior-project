@@ -337,8 +337,8 @@ const PARTS_RULE_SC4B = `- Name every visible part; _name for helpers. Nothing f
   3D points (such as bezier(points, segs=24) or nurbs(points, degree=3, segs=32) returns). sweep has no up direction: on a
   path that rises while it turns, the section rolls over and opens a wedge against the part beside it. Sweep such a path
   in separate pieces (rising straight runs, turns, level runs), named <part>_<k>.
-- A swept edge that sits on another part goes about 15 mm into that part, so no slit opens where the two curve
-  differently, and its end starts 0.5 mm behind that part's end face.
+- A swept edge goes about 15 mm into the soft part beneath it, so no slit opens where the two curve differently, and
+  its end starts 0.5 mm behind that part's end face. It never sinks into a rigid part: it rests against one.
 - Round soft parts with subsurf only on a swept or lofted primitive, at level 1: never on a solid made with cut or add (it
   fails the strict check), never crease=true, and never where rounding would move a face that meets another part by more
   than 5 mm.

@@ -4,7 +4,7 @@ import { photoModelSculptReportSchema } from '@keyif/jobs/photo-model';
 import { describe, expect, it } from 'vitest';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { glbMaterialColours } from './agent-colour';
-import { EMBED_TOLERANCE_MM, embeddingProbe, partMaterialClasses } from './agent-embedding';
+import { EMBED_PIECE_SINK_MM, EMBED_TOLERANCE_MM, embeddingProbe, partMaterialClasses } from './agent-embedding';
 import { materialClassOf } from './material-class';
 
 /** Classes from the parts' materials, as the loop reads them (no metallic factor unless given). */
@@ -72,6 +72,35 @@ describe('OC-27 step 2 (sc-4b): the plan-free embedding probe', () => {
     const glb = boxesGlb(parts, [{ name: 'dark', metallic: 1 }]);
     const classes = partMaterialClasses({ parts: parts.map((part) => ({ name: part.name, material: part.material })) } as never, glbMaterialColours(glb));
     expect(embeddingProbe(glb, classes)).toMatchObject({ checked: true, embedded: [{ part: 'cap', soft: 'arm' }] });
+  });
+
+  it('review of step 2: a seat pad swept in pieces, set into the frame rails by up to 20 mm, is not held; deeper, or as one part, it is; a post 50 mm inside a pieced block still is', () => {
+    const rails: GlbPart = { name: 'frame', material: 'oak', boxes: [
+      { min: [-250, -250, 400], max: [250, -220, 440] }, { min: [-250, 220, 400], max: [250, 250, 440] },
+      { min: [-250, -220, 400], max: [-220, 220, 440] }, { min: [220, -220, 400], max: [250, 220, 440] },
+    ] };
+    /** The pad in two pieces meeting at x 10, its edges `sink` mm into the rails (their inner faces at ±220). */
+    const pad = (sink: number): GlbPart[] => [
+      { name: 'pad_1', material: 'fabric', boxes: [{ min: [-220 - sink, -220 - sink, 405], max: [10, 220 + sink, 450] }] },
+      { name: 'pad_2', material: 'fabric', boxes: [{ min: [10, -220 - sink, 405], max: [220 + sink, 220 + sink, 450] }] },
+    ];
+    const pieces = new Set(['pad_1', 'pad_2']);
+    const embeddedOf = (parts: GlbPart[], given: ReadonlySet<string>) => embeddingProbe(boxesGlb(parts), classesOf(parts), given) as { checked: true; embedded: { part: string; soft: string; depthMm: number }[] };
+    expect(EMBED_PIECE_SINK_MM).toBe(20);
+    expect(embeddedOf([rails, ...pad(14)], pieces)).toEqual({ checked: true, embedded: [] });
+    expect(embeddedOf([rails, ...pad(20)], pieces)).toEqual({ checked: true, embedded: [] });
+    // Without the pieces named (as before, and for a pad that is one part) the rails read as inside the pad.
+    expect(embeddedOf([rails, ...pad(14)], new Set()).embedded).toMatchObject([{ part: 'frame', depthMm: 14 }]);
+    expect(embeddedOf([rails, { ...pad(14)[0]!, name: 'pad', boxes: [{ min: [-234, -234, 405], max: [234, 234, 450] }] }], pieces).embedded).toMatchObject([{ part: 'frame', soft: 'pad', depthMm: 14 }]);
+    // Deeper than the prompt's sink allows: held, pieces or not.
+    expect(embeddedOf([rails, ...pad(26)], pieces).embedded).toMatchObject([{ part: 'frame', depthMm: 26 }]);
+    // A post 50 mm inside an upholstered block built in two pieces is held.
+    const block: GlbPart[] = [
+      { name: 'arm_1', material: 'chenille', boxes: [{ min: [265, -350, 250], max: [385, 0, 600] }] },
+      { name: 'arm_2', material: 'chenille', boxes: [{ min: [265, 0, 250], max: [385, 300, 600] }] },
+    ];
+    const post: GlbPart = { name: 'front_post', material: 'walnut', boxes: [{ min: [340, -346, 0], max: [400, -300, 598] }] };
+    expect(embeddedOf([...block, post], new Set(['arm_1', 'arm_2'])).embedded).toMatchObject([{ part: 'front_post', soft: 'arm_1', depthMm: 50 }]);
   });
 
   it('nothing is measured without a rigid and a soft part; a file that cannot be read gives null', () => {
