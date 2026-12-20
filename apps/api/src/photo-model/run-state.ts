@@ -431,6 +431,25 @@ export const PHOTO_MODEL_AI_FAILURES = {
 } as const satisfies Record<AiErrorCode, AiRow>;
 
 /**
+ * OC-27 0.5: for a run that failed with a CONFIGURATION code, the setting an operator checks (never its value). The vendor
+ * reads every `AI_*` code as SERVICE_UNAVAILABLE (`vendorReasonOf`); this is what the operator's log line names instead.
+ */
+const CONFIGURATION_SETTINGS: Readonly<Record<string, string>> = {
+  AI_PROVIDER_AUTH: 'the AI provider key (ANTHROPIC_API_KEY): the provider refused it',
+  AI_NOT_CONFIGURED: 'the AI settings (ANTHROPIC_API_KEY is empty)',
+  AI_MODEL_UNPRICED: 'the AI price table (the model has no price)',
+  AI_REQUEST_INVALID: 'the request the AI client built (refused before it was sent)',
+  AI_PROVIDER_REQUEST: 'the request the provider refused (a 4xx other than auth or rate limit)',
+  AI_SLOT_INVALID: 'the AI slot settings',
+};
+
+/** The setting to check for a CONFIGURATION code (`PHOTO_MODEL_AI_FAILURES`), or null for any other code. */
+export function configurationSettingOf(code: string): string | null {
+  if (!Object.hasOwn(PHOTO_MODEL_AI_FAILURES, code) || PHOTO_MODEL_AI_FAILURES[code as AiErrorCode] !== 'CONFIGURATION') return null;
+  return CONFIGURATION_SETTINGS[code] ?? 'the AI configuration';
+}
+
+/**
  * Whether a failed call keeps its entry in `round_tasks`. A call that was never billed (the client refused it before it
  * was sent: a budget, a busy lease, configuration; or the provider refused it with a rate limit) gives its start back
  * (`PhotoModelRunStore.unnoteCall`), so that waiting for a budget or a busy lease can never use up a task's two starts.

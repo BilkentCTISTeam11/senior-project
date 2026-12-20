@@ -657,6 +657,26 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
     expect(t.pause.claimsPausedUntil).toBeGreaterThan(Date.now());
   });
 
+  it('OC-27 0.5: a configuration failure logs one ERROR line with the run, the code and the setting to check (no key, no message); others do not', async () => {
+    const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const t = setup([Object.assign(new AiError('AI_PROVIDER_AUTH'), { message: 'invalid x-api-key sk-ant-secret' })]);
+      expect(await t.tick()).toEqual(['failed']);
+      const lines = errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION');
+      expect(lines).toHaveLength(1);
+      expect(lines[0]![0]).toEqual({ runId: t.store.id, failureCode: 'AI_PROVIDER_AUTH', failureClass: 'CONFIGURATION', check: expect.stringContaining('ANTHROPIC_API_KEY') });
+      expect(lines[0]![1]).toBe(`Photo model: run ${t.store.id} failed with AI_PROVIDER_AUTH (configuration); check ${(lines[0]![0] as { check: string }).check}.`);
+      expect(JSON.stringify(errors.mock.calls)).not.toContain('sk-ant-secret');
+
+      errors.mockClear();
+      const refused = setup([new AiError('AI_REFUSAL')]);
+      expect(await refused.tick()).toEqual(['failed']);
+      expect(errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION')).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it.each(['AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST'] as const)('a refused request (%s) is the conversation\'s: no pause; the round fails without a passing build and finishes with one', async (code) => {
     const none = setup([new AiError(code)]);
     expect(await none.tick()).toEqual(['failed']);

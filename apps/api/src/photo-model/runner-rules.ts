@@ -139,6 +139,17 @@ export function photoModelStartWarnings(input: {
   return warnings;
 }
 
+/**
+ * OC-27 0.5 (2): the shape of the provider key at API start, logged as one of three words (never any part of the value). No
+ * provider call is made: a well-formed key can still be refused (AI_PROVIDER_AUTH at the first call). Well formed: no
+ * surrounding whitespace and Anthropic's `sk-ant-` prefix followed by at least 20 key characters.
+ */
+export type AiKeyShape = 'MISSING' | 'MALFORMED' | 'WELL_FORMED';
+export function aiKeyShapeOf(key: string | null | undefined): AiKeyShape {
+  if (!key || !key.trim()) return 'MISSING';
+  return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key) ? 'WELL_FORMED' : 'MALFORMED';
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**

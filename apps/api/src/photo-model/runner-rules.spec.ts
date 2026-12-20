@@ -8,7 +8,16 @@ import {
 import { PHOTO_MODEL_WORKER_DEADLINE_SECONDS } from '@keyif/jobs/photo-model';
 import { assembleCheckTable } from '@keyif/photo-model';
 import { parseQuestions } from './correction';
-import { CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from './runner-rules';
+import { aiKeyShapeOf, CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from './runner-rules';
+
+describe('OC-27 0.5 (2): the AI key\'s shape at start', () => {
+  it('missing, malformed or well formed; never more than the word', () => {
+    expect([undefined, null, '', '   '].map(aiKeyShapeOf)).toEqual(['MISSING', 'MISSING', 'MISSING', 'MISSING']);
+    expect(['sk-ant-short', ' sk-ant-api03-abcdefghijklmnopqrstuvwxyz', 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz\n', 'not-a-key-abcdefghijklmnopqrstuvwxyz', 'sk-ant-api03-abc def ghi jkl mno pqr'].map(aiKeyShapeOf))
+      .toEqual(Array(5).fill('MALFORMED'));
+    expect(aiKeyShapeOf('sk-ant-api03-abcdefghijklmnopqrstuvwxyz_0123-AA')).toBe('WELL_FORMED');
+  });
+});
 
 describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
   it('sc-<n> reads as its number; any other value has no order', () => {
