@@ -53,7 +53,16 @@ const zoomTool = (sc2: boolean, sc3 = false): AiToolDefinition => ({
   },
 });
 
-/** OC-20 C3 (`sc-3`, first rounds): the measurement table, checked in code before the first build. OC-21: its thickness rows. */
+/**
+ * OC-20 C3 (`sc-3`, first rounds): the measurement table, checked in code before the first build. OC-21: its thickness rows.
+ * OC-27 `sc-4b`: never with a build in one turn (`MEASURE_TURN_SC4B` replaces the last sentence; everything else is `sc-3`'s).
+ */
+const MEASURE_TURN_SC3 = 'Checked in code; one measure per turn (it may come with a build, which then sees it).';
+const MEASURE_TURN_SC4B = 'Checked in code; one measure per turn, never in the same turn as a build (that build is not run): build after you have read the table\'s answer.';
+const measureTool = (sc4b: boolean): AiToolDefinition => ({
+  ...MEASURE_TOOL,
+  description: sc4b ? MEASURE_TOOL.description.replace(MEASURE_TURN_SC3, MEASURE_TURN_SC4B) : MEASURE_TOOL.description,
+});
 const MEASURE_TOOL: AiToolDefinition = {
   name: 'measure',
   description: 'Write down your measurements before the first build (the first build is refused without an accepted table; a later table replaces it). '
@@ -69,7 +78,7 @@ const MEASURE_TOOL: AiToolDefinition = {
     + 'Plausible ranges are checked (top 15-60, glass 4-19, apron 20-250, seat 8-100, upholstered_seat 40-200, backrest 8-120, shelf 12-40, panel 3-50, '
     + 'plate 3-20, cushion 30-200 mm). A shaped edge of a symmetric product (a scalloped apron, an arched rail) is symmetric: true with its part, '
     + 'and its points trace ONE half, from the edge\'s end (along 0) to its centre (along length_mm/2); mirror the other half in Python: every build\'s '
-    + 'part is checked for mirror symmetry. Checked in code; one measure per turn (it may come with a build, which then sees it).',
+    + `part is checked for mirror symmetry. ${MEASURE_TURN_SC3}`,
   input_schema: {
     type: 'object',
     properties: {
@@ -141,8 +150,9 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  * OC-27 `sc-4a` (`sc4a`, with `sc3`): `finish` also takes `colour_regions` (`COLOUR_REGION_RULE`), in first rounds and revisions.
+ * OC-27 `sc-4b` (`sc4b`, with `sc4a`): `build` returns clay renders and never comes with `measure`; `measure` says so.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -203,7 +213,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       name: 'build',
       description: 'Build the model. language "forma": code is a Forma-Pipe script. language "python": code is a Python 3 program (stdlib only, no files, '
         + 'no network) that PRINTS the Forma-Pipe script to stdout; use it to compute outlines with if/min/max/loops. Returns the forma report and '
-        + 'front/left/iso renders. One build per turn.'
+        + (sc4b ? BUILD_RETURNS_SC4B : 'front/left/iso renders. One build per turn.')
         + (sc3 ? ' A forma script must set units("mm"). After a review that listed differences, zoom to verify them before this build (it is refused '
           + 'otherwise) and say in responses what you applied or rejected.' : ''),
       input_schema: {
@@ -221,9 +231,13 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       input_schema: { type: 'object', properties: {} },
     },
     finish,
-    ...(sc3 && !revision ? [MEASURE_TOOL] : []),
+    ...(sc3 && !revision ? [measureTool(sc4b)] : []),
   ];
 }
+
+/** OC-27 `sc-4b`: what `build` returns (the worker's `plan` previews) and its turn rule. */
+const BUILD_RETURNS_SC4B = 'front/left/iso clay renders (every part in a light clay tone, one tone per material, edges drawn: shape and joints, not colour). '
+  + 'One build per turn, never in the same turn as measure.';
 
 /** The reviewer has the zoom only. */
 export const reviewerTools = (sc2 = true): AiToolDefinition[] => [zoomTool(sc2)];
@@ -234,10 +248,39 @@ export const REVIEWER_TOOLS: AiToolDefinition[] = reviewerTools();
 export const mm = (value: number): string => String(Math.round(value * 10) / 10);
 
 /**
- * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
- * photos in set order (what `zoom` crops).
+ * OC-27 `sc-4b` (spec §5.0 and the step-2 spike §7, binding): the construction rules. They replace the "touch or overlap,
+ * join with add()" rule and add how forma 0.4.6's `loft` and `sweep` actually behave (the appended `forma spec` text has
+ * neither `loft`'s `segs` nor `sweep`): written here in our own words, never copied from forma's GPL text.
  */
-export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = []): string {
+const PARTS_RULE_SC3 = `- Name every visible part; _name for helpers. Parts touch or overlap where they join; nothing floats. Pieces of one part
+  that overlap (e.g. rails meeting at a corner) are joined with add() into one solid, never left as overlapping solids.`;
+const PARTS_RULE_SC4B = `- Name every visible part; _name for helpers. Nothing floats: every part rests on or against the part that carries it.
+  A part made of several pieces (a roll swept in pieces, rails meeting at a corner) names them <part>_1, <part>_2, ...:
+  they overlap where they meet and are checked as one part. Do not join pieces with add() (on swept pieces it fails the
+  strict check). Never let two parts share a face plane (it renders as a black slot): set one 0.5 mm back.
+- Upholstered and curved parts (rolls, shells, cushions) are swept or lofted along your traced curves, never carved from a
+  box. forma's loft resamples every section to segs points spaced evenly along its outline (default 24, at most 128), so a
+  corner survives only where a point lands: pass segs=128 and write each section as 128 evenly spaced points.
+  sweep(section, path, scale_end=1.0, twist=0.0, closed=false) sweeps a 2D section along a list of 3D points (such as
+  bezier(points, segs=24) or nurbs(points, degree=3, segs=32) returns). sweep has no up direction: on a path that rises
+  while it turns, the section rolls over (about 14 degrees on an armchair's back corner) and opens a wedge. Sweep a rising
+  roll in separate pieces (the rising straight arm, the corner, the level back), named <part>_<k>.
+- Sink a roll about 15 mm into the wall it sits on, so no slit opens at the curved corners, and start its end 0.5 mm behind
+  the wall's front face.
+- Round upholstery with subsurf only on a swept or lofted primitive, at level 1: never on a shell made with cut or add (it
+  fails the strict check), never crease=true, and never where rounding would move a face that meets another part by more
+  than 5 mm.
+- Wooden posts and legs are separate boards. A post is mounted on the front of the arm it carries (in a notch of the arm
+  where it sits at the corner), its front and outer faces flush with the arm's; it is never sunk inside a fabric block.
+  Every build is measured for wood inside fabric.`;
+
+/**
+ * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
+ * photos in set order (what `zoom` crops). OC-27 `sc-4b` (`sc4b`, with `sc3`): the construction rules (`PARTS_RULE_SC4B`),
+ * clay renders, and no measure with a build in one turn; every other line is `sc-3`'s.
+ */
+export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
+  sc4b = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
@@ -271,7 +314,7 @@ Work like a careful draughtsman:
    (zooms of earlier turns: you must have seen them).` : ''}
 2. Build with the build tool. Use language "python" to compute outlines from your measured points (if/min/max, loops,
    interpolation, mirroring) and print the Forma-Pipe script.
-3. Look at the renders, zoom into the photos again where they differ, fix, rebuild. Use check (an independent reviewer)
+3. Look at the renders${sc4b ? ' (clay: one light tone per material, edges drawn; they show shape and joints, not colour)' : ''}, zoom into the photos again where they differ, fix, rebuild. Use check (an independent reviewer)
    when you think it matches. The reviewer can be wrong: zoom to verify each of its points, apply only what the photos
    confirm, and never undo a shape you measured unless a zoom shows you misread it.${first ? `
    check is required: finish is refused until the reviewer has seen your last (or second-last) passing build, while checks
@@ -284,8 +327,7 @@ Modelling rules
 - units("mm"); Z up; X = width (left-right seen from the front), Y = depth, the front faces -Y; origin = footprint centre on the
   floor. The whole product's bounding box must be exactly W x D x H: x in [-W/2, W/2], y in [-D/2, D/2], z in [0, H].
   All lengths are millimetres, never metres.
-- Name every visible part; _name for helpers. Parts touch or overlap where they join; nothing floats. Pieces of one part
-  that overlap (e.g. rails meeting at a corner) are joined with add() into one solid, never left as overlapping solids.
+${sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
 - Materials with mat("name", color=(r,g,b), metallic=, roughness=): colours read from the photos (sRGB 0..1). Gloss lacquer or
   varnish: roughness <= 0.1; satin about 0.4. Parts of one material share the material name.${forma}
 - Only model what at least two photos show. Reflections, shadows and grain are not geometry: no invented grooves or lines.${sc3 ? `
@@ -314,7 +356,7 @@ ${first ? `- Tapers and flares: read every part's width at its top and at its bo
   from the measured top width to the measured bottom width, never vertical at one of them: every build is measured at
   the top and the bottom of each part.
 ` : ''}- Curves: 40-200 points. Under about 40 000 triangles.
-- One build, check or finish per turn${first ? ' (and at most one measure, which may come with a build)' : ''}; any number of zooms.
+- One build, check or finish per turn${first ? (sc4b ? ' (and at most one measure, never in the same turn as a build)' : ' (and at most one measure, which may come with a build)') : ''}; any number of zooms.
 ${frame}
 
 Forma-Pipe reference
@@ -457,12 +499,24 @@ export interface ReviewerParts {
   widths?: { part: string; x: readonly [number, number]; y: readonly [number, number] }[];
 }
 
-export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null): string {
+/**
+ * OC-27 `sc-4b` (spec §5.0, §5.3, §5.7): the reviewer sees clay renders (the worker's `plan` previews), so colour is not
+ * judged from them, and it answers plain-text joint questions (a post on the arm front, the roll into the arm, the legs).
+ */
+const REVIEWER_RENDERS_SC4B = 'Photos of a real product, then clay renders of a 3D model of it: every part in a light clay tone, one tone per material, '
+  + 'with its edges drawn (they show shape, parts and joints; colour, gloss and texture are not shown, so never judge them from the renders). The overall size ';
+const REVIEWER_JOINTS_SC4B = '\nJudge the JOINTS the product has, each in a photo that shows it: is each wooden post or leg a separate board mounted where the photos '
+  + 'show it (a front post on the front of the arm, its front and outer faces flush with the arm, the arm\'s fabric beside it as in the photos), or sunk into '
+  + 'a fabric block that juts out beside or in front of it? Does a roll run into the arm and the back with no step, ledge or slit on the inside or at the '
+  + 'curved corners? Do the legs meet the body where the photos show, and lean or splay the way the photos show? Report every joint that differs in '
+  + 'differences, with its part and photo.';
+
+export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null, sc4b = false): string {
   const revision = onPurpose === undefined ? ''
     : onPurpose.length > 0
       ? ` This model is a revision of an earlier one. These parts were changed on purpose, on the product owner's request, and may differ from the photos: ${onPurpose.map((name) => unmark(name)).join(', ')}.`
       : ' This model is a revision of an earlier one; no part was changed against it.';
-  return `Photos of a real product, then flat-shaded renders of a 3D model of it (ignore lighting, gloss, texture). The overall size `
+  return (sc4b ? REVIEWER_RENDERS_SC4B : `Photos of a real product, then flat-shaded renders of a 3D model of it (ignore lighting, gloss, texture). The overall size `)
     + `W ${mm(product.width * 1000)} x D ${mm(product.depth * 1000)} x H ${mm(product.height * 1000)} mm is the vendor's measured size and is CORRECT: never `
     // OC-21 A5 (`sc-3`): the overall size stays unquestioned; a part's thickness is judged part by part.
     + (sc3 ? 'question the overall W, D or H. Judge THICKNESS PART BY PART: for every top, board, seat and backrest, zoom an edge-on view and judge '
@@ -470,16 +524,16 @@ export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' |
       + 'proportion, not the overall size. Compare everything else: part shapes and proportions relative to each other, edge '
       : 'question overall proportions or height. Compare everything else: part shapes and proportions relative to each other, edge ')
     + 'profiles (exact pattern of curves and scallops), tapers and flares (top vs bottom widths of each part), part count and position, '
-    + 'colour, and anything the model has that the photos do not show. Zoom into the original photos to verify each point before you '
+    + (sc4b ? '' : 'colour, ') + 'and anything the model has that the photos do not show. Zoom into the original photos to verify each point before you '
     + (sc2 ? 'report it (zoom coordinates are ORIGINAL photo pixels, as the rulers on the photos show; never the photo image\'s own pixels); ' : 'report it; ')
     + 'report only what you verified. '
-    + (sc3 ? reviewerPartsText(sc3) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
+    + (sc3 ? reviewerPartsText(sc3, sc4b) : 'Final answer JSON only: {"differences":[{"part":"","photos":"","evidence":"photo N, '
     + 'region","model":"","fix":""}]}; an empty list if it matches.')
     + revision;
 }
 
-/** OC-20 C7.2 (`sc-3`): the part-by-part answer, with the model's parts and the agent's table. */
-function reviewerPartsText(input: ReviewerParts): string {
+/** OC-20 C7.2 (`sc-3`): the part-by-part answer, with the model's parts and the agent's table. OC-27 `sc-4b`: and the joint questions. */
+function reviewerPartsText(input: ReviewerParts, sc4b = false): string {
   const thick = (name: string) => {
     const found = input.thickness?.find((entry) => entry.part === name);
     return found ? `, material thickness ${mm(found.mm)} (along ${found.axis})` : '';
@@ -498,6 +552,7 @@ function reviewerPartsText(input: ReviewerParts): string {
     + `\nThe model's parts, mm (x width, y depth, z up; the front faces -y):\n${input.parts.map(box).join('\n')}`
     + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
     + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
+    + (sc4b ? REVIEWER_JOINTS_SC4B : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
     + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
     + 'empty lists if it matches.';
@@ -562,6 +617,30 @@ export const TEXT = {
   finishNow: 'Calls nearly used: finish with your best build now.',
   budgetNearlyUsed: 'Budget nearly used: finish with your best build now.',
   zoomTooSmall: 'Region too small.',
+} as const;
+
+/**
+ * OC-27 `sc-4b`: the loop's own lines of the version (pinned in `AT_SC4B`); `TEXT` and `GATE_TEXT` stay `sc-3`'s byte for byte.
+ */
+export const SC4B_TEXT = {
+  /** The first line of a built model's result: the worker's `plan` previews are clay. */
+  rendered: (views: readonly string[]): string => `forma OK. Clay renders (one light tone per material, edges drawn): ${views.join(', ') || 'none'} (front looks at the front, the -Y side).`,
+  /** In place of the union line: the worker does not join the parts of a `plan` build. */
+  parts: 'Parts are kept as you built them; pieces named <part>_<k> are checked as one part.',
+  /** In place of "parts must touch or overlap" (a 0.5 mm setback is intended). */
+  contact: 'A DISJOINT or NEAR_GAP finding is a part that does not reach the part that carries it: close the gap (only the 0.5 mm setback of two faces that '
+    + 'would share a plane may stay).',
+  /** A build in the same turn as measure: not run (the table is read). */
+  measureWithBuild: 'Not built: measure and build never go in one turn. Your table was read (its answer is in this turn\'s results); build in your next turn, from the accepted table.',
+  /** The embedding probe's line on every build (`agent-embedding.ts`). */
+  embeddedNone: 'Wood inside fabric (measured through the model): none.',
+  embeddedUnchecked: 'Wood inside fabric: not measured (no material is named as wood, or none as fabric).',
+  embedded: (lines: readonly string[]): string => `wood inside fabric (measured through the model):\n  - ${lines.slice(0, 8).join('\n  - ')}`,
+  embeddedPart: (part: string, fabric: string, depthMm: number, axis: 'x' | 'y', z: number): string =>
+    `${part} is ${mm(depthMm)} mm inside ${fabric} (along ${axis}, at z ${mm(z)}): mount it on the face of the part it belongs to (in a notch where it sits at `
+    + 'a corner), never inside a fabric block',
+  /** A pruned conversation's superseded build source (the source is kept under the round's `b<k>/`). */
+  sourceStub: (build: number): string => `[the source of build ${build} is stored as b${build}; removed here to save space: a later build replaced it]`,
 } as const;
 
 /** Part A3: after an escalation that adds a check (the tool's own text never changes mid-round). */

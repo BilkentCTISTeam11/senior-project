@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, TEXT, zoomText } from './agent-prompts';
+import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
+import { agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, SC4B_TEXT, TEXT, zoomText } from './agent-prompts';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -178,5 +179,101 @@ describe('OC-27 §4.2a: the sc-4a texts', () => {
     }
     expect(revisionOpeningTexts({ product, baseN: 1, previousSize: null, previews: true, language: 'python', source: 'x', parts: null, summary: '', swatches: [], evidence: [], request: 'r', colourRegions: [{ material: 'walnut', photo: 2, x0: 1, y0: 2, x1: 3, y1: 4 }] })[2])
       .toContain('swatches []; evidence []; colour_regions [{"material":"walnut","photo":2,"x0":1,"y0":2,"x1":3,"y1":4}].');
+  });
+});
+
+/**
+ * OC-27 step 2 part 1: `sc-4b` is `sc-4a` with the construction texts (spec §5.0, architect review of step 2). Its own texts
+ * are pinned here (hashes taken at the commit that adds this block); a later change to them is a new prompt version (the
+ * next part bumps the letter). `sc-3`'s and `sc-4a`'s pins above hold with the new trailing arguments at their defaults and
+ * named false.
+ */
+const AT_SC4B: Record<string, string> = {
+  system: '597d0f9e55f3efd9abe1cca24ce825073d016e83c1a3da6ee5882ad24cc96c4e',
+  tools: 'd8c76e9973509991cd7434f293ca00bd8d64ef4da124d28ef97c5f30a799d438',
+  'reviewer task': '543a256bb9bfc433d94c6c49b5b2a70d6951ca5714e0922b7665caa561bea8e4',
+  text: '70e739a0daa4441af78b395ded6c5c16b6a66a68a7ac151e08319fbc8df2ab2d',
+};
+
+describe('OC-27 step 2: the sc-4b texts', () => {
+  const slotsList = [[], ['FRONT', 'SIDE', 'CLOSEUP'], ['FRONT', null, 'CLOSEUP']];
+  it('sc-3 and sc-4a are unchanged with sc4b false; sc-4b\'s system prompt, tools, reviewer task and loop lines are pinned', () => {
+    expect(sha([false, true].flatMap((revision) => slotsList.map((slots) => agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, slots, false))))).toBe(AT_98AD9878F_SC3.system);
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, false, false))))).toBe(AT_98AD9878F_SC3.tools);
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, false))))).toBe(AT_SC4A.tools);
+    expect(sha([undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }].map((parts) => reviewerTaskText(product, onPurpose, true, parts, false)))))
+      .toBe(AT_98AD9878F_SC3['reviewer task']);
+    expect(sha([false, true].flatMap((revision) => slotsList.map((slots) => agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, slots, true))))).toBe(AT_SC4B.system);
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true))))).toBe(AT_SC4B.tools);
+    expect(sha([undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }].map((parts) => reviewerTaskText(product, onPurpose, true, parts, true)))))
+      .toBe(AT_SC4B['reviewer task']);
+    expect(sha({
+      rendered: [SC4B_TEXT.rendered(['front', 'left', 'iso']), SC4B_TEXT.rendered([])], parts: SC4B_TEXT.parts, contact: SC4B_TEXT.contact, measureWithBuild: SC4B_TEXT.measureWithBuild,
+      embeddedNone: SC4B_TEXT.embeddedNone, embeddedUnchecked: SC4B_TEXT.embeddedUnchecked, embedded: SC4B_TEXT.embedded(['a', 'b']),
+      embeddedPart: SC4B_TEXT.embeddedPart('front_post_right', 'shell', 61.46, 'y', 517.25), sourceStub: SC4B_TEXT.sourceStub(3),
+    })).toBe(AT_SC4B.text);
+    expect(Object.keys(SC4B_TEXT).sort()).toEqual(['contact', 'embedded', 'embeddedNone', 'embeddedPart', 'embeddedUnchecked', 'measureWithBuild', 'parts', 'rendered', 'sourceStub']);
+    // The existing lines are untouched: SC4B_TEXT is its own object.
+    expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
+  });
+
+  it('the system prompt states the construction rules and drops "join with add()" and "touch or overlap"; the rest is sc-3\'s', () => {
+    for (const revision of [false, true]) {
+      const sc4b = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], true);
+      const sc3 = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], false);
+      expect(sc4b).toContain('pass segs=128 and write each section as 128 evenly spaced points');
+      expect(sc4b).toContain('sweep(section, path, scale_end=1.0, twist=0.0, closed=false)');
+      expect(sc4b).toContain('Sweep a rising\n  roll in separate pieces');
+      expect(sc4b).toContain('names them <part>_1, <part>_2, ...');
+      expect(sc4b).toContain('set one 0.5 mm back');
+      expect(sc4b).toContain('subsurf only on a swept or lofted primitive, at level 1');
+      expect(sc4b).toContain('never crease=true');
+      expect(sc4b).toContain('Sink a roll about 15 mm into the wall');
+      expect(sc4b).toContain('A post is mounted on the front of the arm it carries');
+      expect(sc4b).not.toContain('joined with add() into one solid');
+      expect(sc4b).not.toContain('Parts touch or overlap where they join');
+      expect(sc3).toContain('joined with add() into one solid');
+      // Every sc-3 line that sc-4b does not replace is there, in order.
+      const replaced = ['- Name every visible part', '  that overlap (e.g. rails', '3. Look at the renders', '- One build, check or finish per turn'];
+      const kept = sc3.split('\n').filter((line) => !replaced.some((start) => line.startsWith(start)));
+      const lines = sc4b.split('\n');
+      let at = 0;
+      for (const line of kept) {
+        at = lines.indexOf(line, at);
+        expect(at, line).toBeGreaterThanOrEqual(0);
+      }
+    }
+    expect(agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, false, [], true)).toContain('(and at most one measure, never in the same turn as a build)');
+    expect(agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, true, [], true)).toContain('- One build, check or finish per turn; any number of zooms.');
+  });
+
+  it('build says clay renders and no measure in its turn; measure says the build is not run; the first round\'s tools fit the JSON limit', () => {
+    const tools = agentTools(3, false, true, true, true, true);
+    expect(tools.find((tool) => tool.name === 'build')!.description).toContain('front/left/iso clay renders (every part in a light clay tone, one tone per material, edges drawn');
+    expect(tools.find((tool) => tool.name === 'build')!.description).toContain('One build per turn, never in the same turn as measure.');
+    const measure = tools.find((tool) => tool.name === 'measure')!;
+    expect(measure.description).toContain('one measure per turn, never in the same turn as a build (that build is not run)');
+    expect(measure.description).not.toContain('it may come with a build');
+    expect(measure.input_schema).toEqual(agentTools(3, false, true, true, true, false).find((tool) => tool.name === 'measure')!.input_schema);
+    expect(agentTools(3, false, true, true, true, false).find((tool) => tool.name === 'measure')!.description).toContain('(it may come with a build, which then sees it)');
+    // Everything but build's and measure's descriptions is sc-4a's.
+    const sc4a = agentTools(3, false, true, true, true, false);
+    for (const name of ['zoom', 'check', 'finish']) expect(tools.find((tool) => tool.name === name)).toEqual(sc4a.find((tool) => tool.name === name));
+    for (const checks of [1, 2, 3]) for (const revision of [false, true]) {
+      expect(Buffer.byteLength(JSON.stringify(agentTools(checks, revision, true, true, true, true)), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    }
+  });
+
+  it('the reviewer sees clay renders, is not asked about colour, and answers the joint questions', () => {
+    const text = reviewerTaskText(product, undefined, true, reviewerParts, true);
+    expect(text.startsWith('Photos of a real product, then clay renders of a 3D model of it: every part in a light clay tone, one tone per material')).toBe(true);
+    expect(text).not.toContain('flat-shaded');
+    expect(text).not.toContain('colour, and anything');
+    expect(text).toContain('part count and position, and anything the model has');
+    expect(text).toContain('Judge the JOINTS the product has');
+    expect(text).toContain('a front post on the front of the arm');
+    expect(text).toContain('Does a roll run into the arm and the back with no step, ledge or slit');
+    expect(text).toContain('Do the legs meet the body where the photos show');
+    expect(reviewerTaskText(product, undefined, true, reviewerParts, false)).toContain('colour, and anything');
   });
 });
