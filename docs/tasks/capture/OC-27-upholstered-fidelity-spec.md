@@ -606,6 +606,99 @@ unchanged. Owner's condition: nothing new may stop a vendor getting a result.
   rounds continue on sc-4a's texts and checks without plan mode, and the changed system prompt also invalidates the round's
   earlier thinking blocks (the 400 above on an enforced account).
 
+### 5.0f Paid run 1 results (20 Dec) and step 2b fixes (no AI call)
+
+**Runs** (`sc-4c`, `f2`, prelude p1, test stack). Armchair 5e548f91: COMPLEX, READY, 2.39 USD, 22 calls (16 agent, 5 review, 1
+precheck), 7 builds of which 3 failed in Python on helpers (a roll of 17 points; named()'s list joined as a string; a roll bent
+to 44 mm where its section allows 53 mm). The only finish call came at round call 22, right after "Budget nearly used" (75 % of
+3.00 USD). Sehpa control b608402b: 1.89 USD and 34 calls, against 0.76 USD and 18 calls for sc-3 (682e2dad). It escalated to
+Opus after three failed builds (13 Opus and 11 Sonnet agent calls); 4 of its 7 builds failed.
+
+**Findings and what changed.** Gated to `sc-4c` (unreleased, re-pinned: system, tools, text) and `f2`. The sc-3, sc-4a and sc-4b
+pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and its stored report.
+
+1. **Fabric shipped flat, silently.**
+   - The photo-9 close-up was 13.2 times the measured overview colour (45, 23, 20) in Y, over the measured bound of 10, so the
+     swatch was refused with `SWATCH_COLOUR` (gains 0.12, 0.06, 0.05; ΔE4 8.2).
+   - Fix (`f2`, measured reference only): no upper bound on the Y ratio (darkening). The brightening bound, the gain bounds and
+     ΔE4 stay; `swatchLightnessRefusal` follows. This also changes sc-4a+f2, which is unreleased.
+   - Harness on the paid run's own build: the fabric is now `APPLIED`/`NORMALISE` (repeat 56 mm, nothing clipped). The sehpa
+     paid run re-finishes byte-identical (`ad978b2b…`).
+   - Why the agent was not told: not a bug. The finish call came after the budget line, so `nearEnd` was true, and the finish
+     call's swatch guard skips near the end by design.
+   - Tests now hold both branches under sc-4c+f2: before the end, one refusal within the material's two; near the end, none, and
+     FINISH keeps the flat colour.
+   - **Owner decision:** in this run neither the swatch refusal nor the new form refusal (4) could have fired. If the budget
+     line should not count as "near the end" for these refusals, that loosens the owner's condition, so it is left open.
+   - Render against photo 00 (30–70 % band medians, hand-picked regions):
+
+     | Where | L* | C* | h |
+     |---|---|---|---|
+     | Photo seat | 22.7 | 16.9 | 49° |
+     | Photo inner back (the agent's colour region, in shade) | 11.2 | 12.9 | 35° |
+     | Paid render, flat colour (owner (h): about a tone too light) | 27.6 | 14.9 | 54° |
+     | Harness render, textured | 17.8 | 11.3 | 31° |
+
+     The textured render is about a tone darker than the photo and redder, because the region sat on the shaded inside of the
+     back. sc-4c's finish text now asks for the face of the material the light falls on most.
+2. **Wood repeat 15.2 mm** = the agent's `width_mm` 38 for a 640 px region of a post close-up (about half the post's width),
+   × 0.5 (a window) × 0.8 (the cross-fade band).
+   - Fix (`f2`): `SWATCH_MIN_REPEAT_MM`, wood 40 and fabric 20 on the shorter side, both sides scaled together. It is recorded as
+     `repeatRaised {askedMm, minMm}`. Repeats seen before are untouched (wood 49.6, walnut 160–200, fabric 56–80).
+   - Never a refusal. The agent learns the rule from sc-4c's finish text. When a finish call is refused for another reason, a
+     note rides along. An accepted finish has no answer to carry it.
+3. **Helper limits.**
+   - sc-4c's build text now states them: roll 2–16 points; bend radius ≥ 0.6 × the larger side for bar and about 0.7 × for
+     roll; bar never turns back; named() returns a list (`lines += named(...)`).
+   - Sizes: signature 720 bytes (the cap is raised from 600 to 720); tools JSON 11,649 of 12,288 bytes.
+   - New prelude **p2**: p1 with refusals that say how to fix the call, and a runner note when a helper's list is put where a
+     string goes. All 16,984 grid and fuzz calls give the same output as p1, and the note line keeps its `# p1` form.
+   - sc-4c sends `prelude: 'p2'`. **Deploy the worker first.** The API reads helper notes from any prelude.
+   - Under sc-4c, the split-solids line no longer follows two Python failures (the paid run got it after a TypeError).
+4. **Declared curvature not built.** The seat declared a 10 mm crown and built 0; its sides declared 10 mm and built 21.9;
+   soft_block was never used.
+   - Fix (sc-4c, first rounds): a declared crown ≥ 5 mm or edge radius ≥ 8 mm that the form check reads outside tolerance is
+     listed under "Must be fixed before finish" on every build. It also refuses finish once (gate `form`, max 1, within the
+     shared 8, never near the end). Never for a value not read, or one a helper limited.
+   - The text names the part and suggests soft_block or bar, or correcting the row with measure.
+   - The build text now says a part with a declared crown, rounded edges or a bent axis is built with the helpers.
+5. **Sehpa regression** (checked on forma 0.4.6).
+   - Builds 1–3 failed in the cut of a lofted apron ring by scallop cutters. The cut fails with plain 4-corner sections too, so
+     the 128-point text did not cause it. Build 4's four extruded panels passed.
+   - Build 5's thin lofted top intersected itself. A 12 mm square loft fails at half-width 306.740 and passes at 306.741. The
+     sc-3 program's own top, rewritten as 128-point sections, fails the same way.
+   - sc-3 lofted as well, so the sc-4b text did not introduce lofting. It did, however, offer only the loft recipe.
+   - Fix (sc-4c rules): flat and straight-sided parts use box or extrude2d of the traced outline (panels as pieces). A thick part
+     that tapers on every side is a 4-corner loft with segs=128: default segs cuts a rectangle's corners, and segs=4 gives a
+     diamond. Never loft a thin part, and never cut a loft. Loft, sweep and the helpers are for curved forms.
+   - Cost: the failures caused the escalation, and model choice is not changed here.
+
+**Owner review (a)–(i):**
+
+- (a) Colour and leg better: noted.
+- (b) Thicker sehpa top: 25 mm (z 605–630) against sc-3's 12 mm. The agent called the top's edge hidden and took a "typical"
+  25. Review 1 asked for about 20 mm; build 5 tried a lofted top and failed (5 above), so 25 stayed. Item 5's rules remove that
+  failure; nothing else changed.
+- (c) Angular scallops: the curve sampling is fine (3 mm and 2.5 mm steps, a monotone cubic). The traced half-profile itself is
+  a steep straight flank (rise 29 mm over 19 mm) under a flat top, while sc-3's points traced a round arch. This is a reading
+  issue, not a text cause; not fixed.
+- (d) Seat too wide, flat walls: the seat is a vertical-sided block (±272 mm) between flat inner walls (measured on build 7:
+  inner wall at x 266.6–269.6 for z 220–260 and 277.6 at z 305). It pushes 2–6 mm into the walls low down, and its rounded top
+  leaves a gap of about 16 mm at z 305. Its crown and side radius are now held (4). Joints between two soft parts are not
+  probed (Part 3).
+- (e) Post top too high: the post's 530 mm is the agent's measured height, and the arm roll stops short of it. The `flush_with`
+  probe is Part 3; not fixed.
+- (f) C against reverse C: no mirroring bug. The posts mirror within 1.2 mm, the rim sections within about 5 mm (piece
+  boundaries differ), and the shell is mirrored by construction. The agent's axis puts the foot at the knee's x (the photo shows
+  an outward splay), and bar's smooth curve through the three points bows the lower run about 4 mm inward. This is the reading
+  plus interpolation; not fixed (changing bar's curve changes geometry and needs the spike's strict checks again).
+- (g) Sides thinner towards the top: a constant 65 mm wall with no inward bulge; the rows hold no bulge. Not fixed (A1/matched
+  views).
+- (h) One tone darker: see 1. The flat render was a tone light; the textured one is a tone dark because of the shaded region.
+- (i) Line along the top: the roll is 72 mm wide on a 65 mm wall, with its centre 8 mm above the wall top, so it leaves a step.
+  sc-4c's rule now sinks a roll by half its height and makes it as wide as the wall, so its sides run on from the wall's faces.
+  This is text only; it is not render-verified.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
