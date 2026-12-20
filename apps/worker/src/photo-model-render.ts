@@ -20,12 +20,13 @@
  *    runner holds it (224 s of CPU either way); the runner's two cores are not faster. The old fixed 180 s would not
  *    do. 480 s is the starting value, chosen to be enough rather than tight; the runner allows at most 600.
  *  - arguments: six (mode, size, samples, width, depth, height) of the runner's eight; OC-22: seven for a DETAILED version
- *    (its look's fixed token).
+ *    (its look's fixed token); OC-27: eight when PHOTO_MODEL_DETAILED_TOP_LIGHT adds the top light's fixed token.
  */
 import { readFile } from 'node:fs/promises';
 import { VIEW_NAMES, type ViewName } from '@keyif/photo-model';
 import type { BlueprintSize } from '@keyif/scene-engine/blueprint';
 import { BlenderInfrastructureError } from './blender-runner/runner-link.js';
+import { config } from './config.js';
 import { blenderWorkspace, ConversionError, plumbingFailure, type BlenderJobLimits, type BlenderOutput } from './convert.js';
 
 export const PHOTO_MODEL_RENDER = {
@@ -44,6 +45,8 @@ export const PHOTO_MODEL_RENDER = {
  */
 export type PhotoModelRenderEngine = 'FAST' | 'DETAILED';
 export const PHOTO_MODEL_DETAILED_LOOK = 'look=detailed';
+/** OC-27 §5.0b: the fixed token of the DETAILED look's top light (`render.py`'s `light=top`), sent only with the look. */
+export const PHOTO_MODEL_DETAILED_TOP_LIGHT = 'light=top';
 
 /** The outputs of a render job, in the order of `VIEW_NAMES`; the first is the one Blender is given as its destination. */
 export const PHOTO_MODEL_RENDER_OUTPUTS: BlenderOutput[] = VIEW_NAMES.map((view) => `${view}.png` as const);
@@ -61,8 +64,10 @@ export async function renderPhotoModelViews(glb: Buffer, size: BlueprintSize, si
   const python = await readFile(new URL('./photo-model/render.py', import.meta.url), 'utf8');
   // Numbers only: nothing a vendor or a model wrote reaches Blender's command line. OC-22: a DETAILED version adds the
   // fixed token of its look (seven of the runner's eight arguments); a FAST one sends exactly the six it always did.
+  // OC-27: with PHOTO_MODEL_DETAILED_TOP_LIGHT on, a DETAILED version also sends the top light's fixed token (eight).
+  const detailed = engine === 'DETAILED' ? [PHOTO_MODEL_DETAILED_LOOK, ...(config.PHOTO_MODEL_DETAILED_TOP_LIGHT === 'on' ? [PHOTO_MODEL_DETAILED_TOP_LIGHT] : [])] : [];
   const args = ['views', String(PHOTO_MODEL_RENDER.sizePx), String(PHOTO_MODEL_RENDER.samples), String(size.width), String(size.depth), String(size.height),
-    ...(engine === 'DETAILED' ? [PHOTO_MODEL_DETAILED_LOOK] : [])];
+    ...detailed];
   const outputs = await blenderWorkspace(glb, 'glb', python, PHOTO_MODEL_RENDER_OUTPUTS, args, signal, {
     pngSize: PHOTO_MODEL_RENDER.sizePx,
     timeoutSeconds: PHOTO_MODEL_RENDER.timeoutSeconds,
