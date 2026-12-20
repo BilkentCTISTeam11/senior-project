@@ -6,11 +6,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { parsePhotoModelSculptReport, photoModelSculptOutputPrefix, photoModelSculptSourceKey, type PhotoModelSculptJob } from '@keyif/jobs/photo-model';
+import {
+  PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, parsePhotoModelSculptReport, photoModelPreludeProgram, photoModelPreludeText, photoModelSculptOutputPrefix, photoModelSculptSourceKey, type PhotoModelSculptJob,
+} from '@keyif/jobs/photo-model';
 import {
   EXPIRE_SCULPT_DEADLINE_SQL, RECORD_SCULPT_RESULT_SQL, SCULPT_MAY_WRITE_SQL, SCULPT_TARGET_SQL, handleSculptJob, type SculptJobDeps,
 } from './sculpt-job.js';
-import { SculptUnavailableError, type SculptJob, type SculptResult, type SculptRunner } from './sculpt-types.js';
+import { SCULPT_INPUT_MAX_BYTES, SculptUnavailableError, type SculptJob, type SculptResult, type SculptRunner } from './sculpt-types.js';
 
 const RUN = '0b8f6d0e-6c1e-4d0a-9d55-0c5a3f1f2a01';
 const ROUND = '7a4d1c22-93b5-4a59-8f0e-5b1d6e7c8f02';
@@ -201,6 +203,63 @@ describe('OC-27 step 2: mode plan (sc-4b runs)', () => {
   it('a plan payload with a mode the worker does not know is refused without a read', async () => {
     const w = world();
     expect(await handleSculptJob({ ...w.job, mode: 'clay' }, log, w.deps)).toMatchObject({ status: 'STALE', reason: 'PAYLOAD_INVALID' });
+    expect(w.reads).toEqual([]);
+  });
+});
+
+describe('OC-27 §5.0c B: the helper prelude (sc-4c Python builds)', () => {
+  const SOURCE = 'out = [\'units("mm")\']\nout += named("seat", soft_block(500, 500, 100, r=20))\nprint("\\n".join(out))\n';
+
+  it('a Python build with prelude p1 runs the prelude and its source; the report names it; the stored source stays the agent\'s', async () => {
+    const w = world({ language: 'python', source: SOURCE });
+    w.onStep((step) => (step.kind === 'python' ? exited(0, 'units("mm")\nseat = box(500,500,100)\n') : step.kind === 'render' ? rendered() : evalOk({ seat: 'fabric' })));
+    expect(await handleSculptJob({ ...w.job, mode: 'plan', prelude: 'p1' }, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    const code = (w.steps[0] as { kind: 'python'; code: string }).code;
+    expect(code).toBe(photoModelPreludeProgram('p1', SOURCE));
+    expect(code.startsWith(photoModelPreludeText('p1'))).toBe(true);
+    expect(code).not.toContain('soft_block(500');
+    expect(w.report()).toMatchObject({ status: 'BUILT', language: 'python', prelude: 'p1' });
+    // The worker writes no source: the one the API wrote is untouched, and nothing of the prelude is stored.
+    expect(w.objects.get(photoModelSculptSourceKey(RUN, ROUND, w.job.build, 'source.py'))!.toString()).toBe(SOURCE);
+    expect(w.written()).toEqual(['front.png', 'iso.png', 'left.png', 'out.glb', 'report.json', 'script.forma']);
+    for (const file of w.written()) expect(w.objects.get(`${w.prefix}${file}`)!.includes('_keyif_prelude')).toBe(false);
+  });
+
+  it('a failed program with the prelude reports as before and still names the prelude', async () => {
+    const w = world({ language: 'python', source: SOURCE });
+    w.onStep(() => exited(1, '', 'Traceback (most recent call last):\n  File "program", line 2, in <module>\nValueError: soft_block w must be a positive number of mm'));
+    expect(await handleSculptJob({ ...w.job, mode: 'plan', prelude: 'p1' }, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'PYTHON_FAILED' });
+    expect(w.report()).toMatchObject({ status: 'PYTHON_FAILED', prelude: 'p1' });
+    expect(w.report()!.message).toContain('File "program", line 2');
+  });
+
+  it('without the prelude the program is the source itself, byte for byte, and the report has no prelude key', async () => {
+    const w = world({ language: 'python', source: SOURCE });
+    w.onStep((step) => (step.kind === 'python' ? exited(0, 'seat = box(1,1,1)\n') : step.kind === 'render' ? rendered() : evalOk({ seat: 'fabric' })));
+    expect(await handleSculptJob({ ...w.job, mode: 'plan' }, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    expect((w.steps[0] as { code: string }).code).toBe(SOURCE);
+    expect(Object.keys(w.report()!)).not.toContain('prelude');
+  });
+
+  it('a forma build ignores the prelude: its script is evaluated as written and the report has no prelude', async () => {
+    const w = world({ language: 'forma' });
+    expect(await handleSculptJob({ ...w.job, mode: 'plan', prelude: 'p1' }, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    expect(w.steps.map((step) => step.kind)).toEqual(['eval', 'render', 'render', 'render']);
+    expect((w.steps[0] as { script: string }).script).toBe('top = box(1,1,1)\n');
+    expect(Object.keys(w.report()!)).not.toContain('prelude');
+  });
+
+  it('the largest source the job reads, in the characters that cost most, fits the step\'s input cap with the prelude', () => {
+    const cap = PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['source.py'];
+    for (const char of ['\u0000', 'é', '€', '😀', "'"]) {
+      const source = char.repeat(Math.floor(cap / Buffer.byteLength(char)));
+      expect(Buffer.byteLength(photoModelPreludeProgram('p1', source)), JSON.stringify(char)).toBeLessThan(SCULPT_INPUT_MAX_BYTES / 2);
+    }
+  });
+
+  it('a payload naming a prelude the worker does not know is refused without a read', async () => {
+    const w = world({ language: 'python' });
+    expect(await handleSculptJob({ ...w.job, prelude: 'p2' }, log, w.deps)).toMatchObject({ status: 'STALE', reason: 'PAYLOAD_INVALID' });
     expect(w.reads).toEqual([]);
   });
 });
