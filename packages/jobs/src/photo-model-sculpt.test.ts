@@ -54,7 +54,7 @@ describe('the photo-model-sculpt job (OC-17 part S0)', () => {
     ['an unknown mode', { ...JOB, mode: 'clay' }],
     ['a mode in upper case', { ...JOB, mode: 'PLAN' }],
     ['a null mode', { ...JOB, mode: null }],
-    ['an unknown prelude', { ...JOB, prelude: 'p2' }],
+    ['an unknown prelude', { ...JOB, prelude: 'p3' }],
     ['a prelude in upper case', { ...JOB, prelude: 'P1' }],
     ['a null prelude', { ...JOB, prelude: null }],
     ['a prelude given as its text', { ...JOB, prelude: 'def bar(): pass' }],
@@ -72,12 +72,13 @@ describe('the photo-model-sculpt job (OC-17 part S0)', () => {
     expect(photoModelSculptJobId({ ...JOB, mode: 'plan' })).toBe(photoModelSculptJobId(JOB));
   });
 
-  it('OC-27 §5.0c B: takes one optional prelude id, p1, beside the mode; a payload without it parses to exactly itself', () => {
-    expect(PHOTO_MODEL_SCULPT_PRELUDES).toEqual(['p1']);
+  it('OC-27 §5.0c B: takes one optional prelude id (p1; p2 since §5.0f) beside the mode; a payload without it parses to exactly itself', () => {
+    expect(PHOTO_MODEL_SCULPT_PRELUDES).toEqual(['p1', 'p2']);
     const plan = { ...JOB, mode: 'plan' as const };
     expect(JSON.stringify(photoModelSculptJobSchema.parse(plan))).toBe(JSON.stringify(plan));
     expect(Object.keys(photoModelSculptJobSchema.parse(plan))).not.toContain('prelude');
     expect(photoModelSculptJobSchema.parse({ ...plan, prelude: 'p1' })).toEqual({ ...plan, prelude: 'p1' });
+    expect(photoModelSculptJobSchema.parse({ ...plan, prelude: 'p2' })).toEqual({ ...plan, prelude: 'p2' });
     // The prelude does not name another job either.
     expect(photoModelSculptJobId({ ...plan, prelude: 'p1' })).toBe(photoModelSculptJobId(JOB));
   });
@@ -207,7 +208,7 @@ describe('a build\'s report.json (OC-17 part S0)', () => {
     ['a box of two numbers', { ...BUILT, bounds: { min: [0, 0], max: [1, 1, 1] } }],
     ['a message past the cap', { ...FAILED, message: 'x'.repeat(4001) }],
     ['a negative triangle count', { ...BUILT, tris: -1 }],
-    ['an unknown prelude', { ...BUILT, prelude: 'p2' }],
+    ['an unknown prelude', { ...BUILT, prelude: 'p3' }],
     ['a prelude on a forma build', { ...BUILT, language: 'forma', steps: { eval: BUILT.steps.eval }, prelude: 'p1' }],
     ['text', 'report'],
     ['null', null],
@@ -217,6 +218,7 @@ describe('a build\'s report.json (OC-17 part S0)', () => {
 
   it('OC-27 §5.0c B: a Python build\'s report may name the prelude it ran with; without one it is as before', () => {
     expect(photoModelSculptReportSchema.parse({ ...BUILT, prelude: 'p1' })).toEqual({ ...BUILT, prelude: 'p1' });
+    expect(photoModelSculptReportSchema.parse({ ...BUILT, prelude: 'p2' })).toEqual({ ...BUILT, prelude: 'p2' });
     expect(Object.keys(photoModelSculptReportSchema.parse(BUILT))).not.toContain('prelude');
     expect(parsePhotoModelSculptReport({ ...BUILT, prelude: 'p1' }, { build: 3, wait: WAIT, tries: 1 })).toMatchObject({ prelude: 'p1' });
     // The same report without the key is what an older worker wrote: it reads as before.

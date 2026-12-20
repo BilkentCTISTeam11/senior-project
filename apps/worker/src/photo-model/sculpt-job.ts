@@ -9,7 +9,7 @@
  * (`clayEpilogue`: one light tone per material, the edge lines kept) under the same file names. The stored script,
  * `out.glb` and the report's shape are as without the mode.
  *
- * OC-27 §5.0c B (architect review item 6): a Python build whose payload names a prelude (`prelude: 'p1'`, sent only on `sc-4c`
+ * OC-27 §5.0c B (architect review item 6): a Python build whose payload names a prelude (`prelude: 'p1'`, or `'p2'` since §5.0f; sent only on `sc-4c`
  * runs) runs `photoModelPreludeProgram(prelude, source)` (the pinned helper prelude, then the source from base64, run as
  * `exec(compile(src, 'program', 'exec'))`) instead of the source; the stored source stays the agent's own (the API wrote it),
  * and the report names the prelude. The input cap of the step applies to that program, which every source within its own cap

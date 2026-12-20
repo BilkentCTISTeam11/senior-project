@@ -20,12 +20,13 @@
  */
 
 /** The preludes a sculpt job may name. */
-export const PHOTO_MODEL_SCULPT_PRELUDES = ['p1'] as const;
+export const PHOTO_MODEL_SCULPT_PRELUDES = ['p1', 'p2'] as const;
 export type PhotoModelSculptPrelude = (typeof PHOTO_MODEL_SCULPT_PRELUDES)[number];
 
 /** The sha256 of each prelude's text (UTF-8). A test hashes `photoModelPreludeText(id)` against it. */
 export const PHOTO_MODEL_SCULPT_PRELUDE_SHA256: Readonly<Record<PhotoModelSculptPrelude, string>> = {
   p1: '44cd4aaa0cdc4055e7d31f55179c23a7f510f26122cc361a5a6c4f61dbb230a3',
+  p2: 'e9c85496fa7b41692c695cbb8807f90e81256bcebbb97df6923a3dce0ffdb289',
 };
 
 /** A prelude's text, exactly as pinned. */
@@ -791,4 +792,58 @@ soft_block, bar, roll, named, _keyif_run = _keyif_prelude()
 del _keyif_prelude
 `;
 
-const PRELUDE_TEXT: Readonly<Record<PhotoModelSculptPrelude, string>> = { p1: PRELUDE_P1 };
+/**
+ * p2 (OC-27 §5.0f, paid run 5e548f91: three of its seven builds failed in Python on a helper call): p1 with refusals that say
+ * how to fix the call, and the runner's note when a program puts a helper's list (named(), roll()) where a string goes (that
+ * run's `TypeError: sequence item 2: expected str instance, list found`). Nothing else changes: every call that p1 answers with
+ * text gives the same text (the note line above a part keeps its `# p1 soft_block` form, which the API reads), and every call p1
+ * refuses is refused (a ValueError, its message longer). Made from p1's text by exact replacements, each found exactly once;
+ * the result is pinned by its sha256 like any prelude.
+ */
+const P2_REPLACEMENTS: readonly (readonly [string, string])[] = [
+  ['"""keyif forma helper prelude p1 (OC-27 step 2, spec 5.0c B).',
+    '"""keyif forma helper prelude p2 (OC-27 step 2b, spec 5.0f: p1 whose refusals say how to fix the call).'],
+  ["raise ValueError('bar: give 2 to 8 axis points')",
+    "raise ValueError('bar: give 2 to 8 axis points (got %d); keep the points where the axis bends and drop the others' % len(pts))"],
+  ["raise ValueError('bar: the first and last axis points coincide')",
+    "raise ValueError('bar: the first and last axis points coincide; give the axis from one end of the part to the other')"],
+  ["raise ValueError('bar: the axis turns back along its main direction (%s); split it into two bars' % AXES[main][1])",
+    "raise ValueError('bar: the axis turns back along its main direction (%s); every point must go on one way along %s: split it '\n"
+    + "                                 'into two bars that meet where it turns' % (AXES[main][1], AXES[main][1]))"],
+  ["raise ValueError('bar: the axis bends tighter (radius %d mm) than the section allows (%d mm)' % (radius, 1.2 * reach + 1))",
+    "raise ValueError('bar: the axis bends tighter (radius %d mm) than the section allows (%d mm); spread the points of that bend '\n"
+    + "                                     'further apart, or give a thinner section' % (radius, 1.2 * reach + 1))"],
+  ["raise ValueError('roll: the path turns back on itself near (%d, %d, %d)' % origin)",
+    "raise ValueError('roll: the path turns back on itself near (%d, %d, %d); remove the point that doubles back' % origin)"],
+  ["raise ValueError('roll: give 2 to 16 path points')",
+    "raise ValueError('roll: give 2 to 16 path points (got %d); thin the path to at most 16 points, or split it into two rolls '\n"
+    + "                             'that share an end point' % len(pts))"],
+  ["raise ValueError('roll: the path bends tighter (radius %d mm) than the section allows (%d mm)'\n                                     % (radius, 1.3 * reach + 1))",
+    "raise ValueError('roll: the path bends tighter (radius %d mm) than the section allows (%d mm); spread the points of that '\n"
+    + "                                     'bend further apart, or give a smaller section' % (radius, 1.3 * reach + 1))"],
+  ["raise ValueError('named: name must be an identifier')",
+    "raise ValueError('named: name must be an identifier: a letter, then letters, digits or _')"],
+  ["        except Exception:\n            rebound = [name for name, helper in own if scope.get(name) is not helper]\n            if not rebound:\n                raise\n",
+    "        except Exception as error:\n            rebound = [name for name, helper in own if scope.get(name) is not helper]\n"
+    + "            listed = isinstance(error, TypeError) and 'list' in str(error)\n            if not rebound and not listed:\n                raise\n"],
+  ["            sys.stderr.write('note: your program rebinds %s, predefined helper name%s; if you meant a helper, give your own '\n"
+    + "                             'variable another name\\n' % (', '.join(rebound), '' if len(rebound) == 1 else 's'))\n",
+    "            if rebound:\n"
+    + "                sys.stderr.write('note: your program rebinds %s, predefined helper name%s; if you meant a helper, give your own '\n"
+    + "                                 'variable another name\\n' % (', '.join(rebound), '' if len(rebound) == 1 else 's'))\n"
+    + "            if listed:\n"
+    + "                sys.stderr.write('note: named() and roll() return a list (forma lines, pieces), not a string: add it to your list of '\n"
+    + "                                 'lines with lines += named(...), never put it inside a string or as one item of a list\\n')\n"],
+];
+function p2Of(p1: string): string {
+  let text = p1;
+  for (const [from, to] of P2_REPLACEMENTS) {
+    const at = text.indexOf(from);
+    if (at < 0 || text.indexOf(from, at + 1) >= 0) throw new Error(`prelude p2: "${from.slice(0, 60)}" is not in p1 exactly once`);
+    text = text.slice(0, at) + to + text.slice(at + from.length);
+  }
+  return text;
+}
+const PRELUDE_P2 = p2Of(PRELUDE_P1);
+
+const PRELUDE_TEXT: Readonly<Record<PhotoModelSculptPrelude, string>> = { p1: PRELUDE_P1, p2: PRELUDE_P2 };

@@ -225,6 +225,14 @@ describe('OC-27 §5.0c B: the helper prelude (sc-4c Python builds)', () => {
     for (const file of w.written()) expect(w.objects.get(`${w.prefix}${file}`)!.includes('_keyif_prelude')).toBe(false);
   });
 
+  it('OC-27 §5.0f: a Python build with prelude p2 runs p2 (the report names p2)', async () => {
+    const w = world({ language: 'python', source: SOURCE });
+    w.onStep((step) => (step.kind === 'python' ? exited(0, 'units("mm")\nseat = box(500,500,100)\n') : step.kind === 'render' ? rendered() : evalOk({ seat: 'fabric' })));
+    expect(await handleSculptJob({ ...w.job, mode: 'plan', prelude: 'p2' }, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    expect((w.steps[0] as { kind: 'python'; code: string }).code).toBe(photoModelPreludeProgram('p2', SOURCE));
+    expect(w.report()).toMatchObject({ status: 'BUILT', language: 'python', prelude: 'p2' });
+  });
+
   it('a failed program with the prelude reports as before and still names the prelude', async () => {
     const w = world({ language: 'python', source: SOURCE });
     w.onStep(() => exited(1, '', 'Traceback (most recent call last):\n  File "program", line 2, in <module>\nValueError: soft_block w must be a positive number of mm'));
@@ -259,7 +267,7 @@ describe('OC-27 §5.0c B: the helper prelude (sc-4c Python builds)', () => {
 
   it('a payload naming a prelude the worker does not know is refused without a read', async () => {
     const w = world({ language: 'python' });
-    expect(await handleSculptJob({ ...w.job, prelude: 'p2' }, log, w.deps)).toMatchObject({ status: 'STALE', reason: 'PAYLOAD_INVALID' });
+    expect(await handleSculptJob({ ...w.job, prelude: 'p3' }, log, w.deps)).toMatchObject({ status: 'STALE', reason: 'PAYLOAD_INVALID' });
     expect(w.reads).toEqual([]);
   });
 });
