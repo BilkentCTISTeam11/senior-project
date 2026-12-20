@@ -4,8 +4,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 import {
   base64ByteLength, encodeLibraryPhoto, isLibraryUploadUri, jpegHasPersonalMetadata, jpegKind, LIBRARY_PHOTO_EDGE, LIBRARY_PHOTO_MAX_BYTES,
-  LibraryEncodeError, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
+  LibraryEncodeError, librarySetMode, newLibraryId, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
 } from '../objectCapture/libraryPhotos';
+import { appendUploadRules, photoUploadState, SET_UPLOAD_RULES } from '../objectCapture/photoSlots';
 
 /**
  * OC-28 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md §2, §3): library photos re-encoded to what the photo-set
@@ -246,5 +247,29 @@ describe('pickLibraryPhotos', () => {
     expect(isLibraryUploadUri(uri)).toBe(true);
     resetLibraryPhotos();
     expect(isLibraryUploadUri(uri)).toBe(false);
+  });
+});
+
+describe('OC-28 §8 the library-only set', () => {
+  it('a new id is a v4 UUID, different each time', () => {
+    const a = newLibraryId();
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(newLibraryId()).not.toBe(a);
+  });
+
+  it('mirrors the web: no set → create; a set → append only while no run uses it', () => {
+    expect(librarySetMode(null, null)).toEqual({ kind: 'create' });
+    expect(librarySetMode({ photoCount: 4 }, null)).toEqual({ kind: 'existing', stored: 4, canAppend: true });
+    expect(librarySetMode({ photoCount: 4 }, { canCancel: false })).toEqual({ kind: 'existing', stored: 4, canAppend: true });
+    expect(librarySetMode({ photoCount: 4 }, { canCancel: true })).toEqual({ kind: 'existing', stored: 4, canAppend: false });
+  });
+
+  it('an append needs 1 to 12 - stored photos and no required views; a set needs 3-12 with them', () => {
+    const choices = (slots: ('FRONT' | 'SIDE' | 'CLOSEUP' | 'DIAGONAL_LEFT')[]) => slots.map((slot, index) => ({ index, slot }));
+    expect(photoUploadState(choices(['CLOSEUP']), appendUploadRules(4))).toMatchObject({ canUpload: true, missing: [] });
+    expect(photoUploadState(choices([]), appendUploadRules(4)).canUpload).toBe(false);
+    expect(photoUploadState(choices(['CLOSEUP', 'CLOSEUP', 'CLOSEUP']), appendUploadRules(10)).canUpload).toBe(false);
+    expect(photoUploadState(choices(['CLOSEUP', 'CLOSEUP', 'CLOSEUP']), SET_UPLOAD_RULES).canUpload).toBe(false);
+    expect(photoUploadState(choices(['FRONT', 'DIAGONAL_LEFT', 'SIDE'])).canUpload).toBe(true);
   });
 });

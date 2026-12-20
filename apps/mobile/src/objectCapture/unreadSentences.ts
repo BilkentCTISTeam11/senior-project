@@ -58,3 +58,11 @@ export const DETAILED_ENGINE_SENTENCES_RELEASED = true;
  * was false the button rendered only in the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`).
  */
 export const PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 §8.6, the library-only path's own sentences: every key under `objectCapture.libraryOnly` (the set line, append /
+ * replace, the append limits and the library pending row). Not yet read by the owner. While this is false a library-only
+ * upload is a create or replace (approved sentences only), append is not offered, and a library row shows its product name
+ * and "Aç" without a sentence.
+ */
+export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = false;

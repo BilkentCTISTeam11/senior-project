@@ -285,3 +285,29 @@ export async function pickLibraryPhotos(limit: number, known: ReadonlySet<string
   }
   return { kind: 'picked', photos, failed };
 }
+
+// ── Library-only sets (OC-28 §8) ───────────────────────────────────────────────────────────────────────────────────
+
+/** A random v4 UUID: the id of a library-only photo session (the binding store and the upload guard expect UUID ids). */
+export function newLibraryId(): string {
+  const cryptoApi = (globalThis as { crypto?: { randomUUID?: () => string; getRandomValues?: (a: Uint8Array) => Uint8Array } }).crypto;
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID().toLowerCase();
+  const bytes = new Uint8Array(16);
+  if (typeof cryptoApi?.getRandomValues === 'function') cryptoApi.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * OC-28 §8.3: what a library-only grid may send to a product's set, mirroring the web's `use` (`VendorPhotoModelPage`):
+ * no set → create; a set → replace always, append only while no run uses it (no run, or one that cannot be cancelled).
+ * A run that works, is in review or is idle (a web "round") blocks append on the phone (it does not read the run's limits).
+ */
+export type LibrarySetMode = { kind: 'create' } | { kind: 'existing'; stored: number; canAppend: boolean };
+export function librarySetMode(set: { photoCount: number } | null, run: { canCancel: boolean } | null): LibrarySetMode {
+  if (!set) return { kind: 'create' };
+  return { kind: 'existing', stored: set.photoCount, canAppend: !run || !run.canCancel };
+}

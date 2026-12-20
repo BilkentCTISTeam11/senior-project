@@ -185,3 +185,102 @@ open question 3.
    things too")?
 4. Transparent PNG product cut-outs: is a black ground acceptable, or should a white matte be added (a native change)?
 5. Approve the seven strings in §1.
+
+## 8. Library-only path (owner-approved 2026-12-20, open question 2)
+
+A vendor builds a model from library photos alone, without a guided capture, as on the web
+(`VendorPhotoModelPage` + `PhotoSlotsCard`).
+
+### 8.1 Reach and entry
+
+- The phone has no native "model screen" for a product: its model page is the web panel in a WebView. The native place
+  where a product and its start meet is the guided screen's form card (`GuidedCaptureScreen`, product chosen, size fields,
+  "Çekime başla"). **"Galeriden ekle"** (the approved `objectCapture.library.add`) stands next to "Çekime başla" there.
+- It runs `start()`'s checks without the camera: the preflight (closed / in review stop; a live run asks the approved
+  replace warning `photoModel.slots.replaceWarnRun` with "Devam et" / "Vazgeç"), the size PATCH when the form's size
+  changed, then an **empty review grid** for this product and the picker at once.
+- Reach: the guided screen is gated as before (approved vendor, guided build flag, LiDAR iPhone with the native bridge:
+  `guidedEntryShown`). A non-LiDAR iPhone does not reach this path natively (open question 6). The web panel inside the
+  app already shows `PhotoSlotsCard` on the product's model page. Whether its file input offers the photo library in
+  the WebView is a device check (open question 7).
+
+### 8.2 Binding, pending row, resume
+
+- A library session gets a generated v4 UUID as its id (the binding store and the upload guard expect UUID-shaped ids)
+  and is stored in the existing capture-product store with a new optional field **`source: 'library'`** (old bindings
+  read as before; an unknown value reads as absent). The binding is written **at the photo-set 201** (bind, then mark),
+  so an abandoned pick leaves nothing behind.
+- Rows: library bindings are listed with the guided screen's finished rows. Pending (uploaded, model not started): the
+  product name and **"Aç"** (`pendingOpen`); the sentence `objectCapture.libraryOnly.pendingRow` is shown only when its
+  flag is released (§8.6), until then the row shows the product name alone. "Aç" goes through the unchanged
+  `pendingRowAction`: a live run → poll; our set → start; an ended run of ours → start again; otherwise an empty grid.
+  A started library binding whose run FAILED gets the same failed row and "Tekrar dene" as a capture (OC-16b). "Sil"
+  removes only the binding (there is no capture to delete).
+- Every native call that takes a capture id is skipped for a library id: the still list (`openReview`), the manifest hint
+  (`captureHintOf`; the form's hint at the entry is used instead, for this session), the append camera ("Bir fotoğraf daha
+  çek" is not offered), and the capture delete.
+- **Resume after a restart** resumes what the server holds (the uploaded set, the run). Photos picked but not uploaded
+  cannot be resumed: the pins are in memory and the files sit in the cache (no `expo-file-system`).
+- **Known limit, fixed for this path:** the library tiles (with their views and asset ids) are kept per library id for
+  the session. So a start refused with `reupload`, the failed row's "photos" retry or a pending row that needs a new
+  upload reopen the grid with the tiles already picked. They are still lost on an app restart.
+
+### 8.3 Grid and upload
+
+- The same `PhotoReviewSection`: tiles, view chips, "Kullanma", the 3–12 count, the required views (FRONT, a diagonal,
+  SIDE), the reason line, the engine chips, "Yükle". Upload goes through the existing photo-set route.
+- **Create** (no set) and **replace** (a set exists): `POST …/photo-set` with `replace=true`, 3–12 photos with every
+  required view (as the guided upload). A replace over a live run was confirmed at the entry (§8.1).
+- **Append** (a set exists, behind §8.6's flag): `POST …/photo-set/photos` without `replace`, 1 to `12 − stored`
+  photos, no required-view check (the set has them), as the web's append. Mirroring the web's `use`
+  (`VendorPhotoModelPage`): append is offered only when no run uses the set (no run, or `canCancel` false). A run that
+  works, is in review, or is idle (`READY` / `WAITING_ANSWER`, the web's "round") blocks it, because the phone does not
+  read the run's limits (`canCorrect`, rounds left). The phone says so and offers replace (the web panel still
+  takes a round). Only the set's uploader may append. Another member's append is refused by the server
+  and shown with the existing upload line and its code.
+- With a set, the grid shows "N photos are uploaded" and two buttons, **append** (default, as on the web) and **replace**.
+  While the flag is held there is no switch, and the upload is a replace, as the guided upload always was.
+- After the 201: bind + mark, then the start (`startPhotoModel`, the engine chips' choice, the session's hint). Every
+  start answer keeps its existing line (`slotsMissing` → "Eksik görünüm: …", `size` → the size fields and "Tekrar dene",
+  `reupload` → the grid again with the tiles, and so on).
+
+### 8.4 Consent
+
+The same product-photos consent. The entry and the grid render only while it holds, and the server checks it on both
+upload routes.
+
+### 8.5 Tests
+
+- A start from library photos alone: entry → picker → tiles → views → upload `replace=true` with only library files,
+  no native call, binding with `source: 'library'` written at the 201, then the start.
+- A missing required view: "Yükle" disabled with the existing "Eksik görünüm" line; the server's `slotsMissing` answer
+  gives the same line.
+- Append and replace: with a set and no run, append sends `…/photos` with 1 photo and no required views; replace sends
+  `replace=true`; a live run blocks append; another uploader's refusal shows its code.
+- Resume after an app restart: a pending library binding gets a row; "Aç" starts on our set, or opens an empty grid when the
+  set is gone.
+- Cancel: the picker cancelled at the entry leaves an empty grid and nothing written.
+- The tiles survive a `reupload`. The binding parser keeps old bindings and reads `source`.
+
+### 8.6 New strings (PENDING OWNER APPROVAL), namespace `objectCapture.libraryOnly`, held by `PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = false`
+
+Create and replace use only approved sentences and are available now. While the flag is held, append and the row
+sentence are hidden.
+
+| Key | tr | en |
+| --- | --- | --- |
+| `hasSet_one` / `hasSet_other` | Bu ürün için {{count}} fotoğraf yüklü. | {{count}} photo is uploaded for this product. / {{count}} photos are uploaded for this product. |
+| `append` | Yüklü fotoğraflara ekle | Add to the uploaded photos |
+| `replace` | Fotoğrafları değiştir | Replace the photos |
+| `appendBlocked` | Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin. | Photos cannot be added while a model run is open; you can replace them. |
+| `appendMax_one` / `appendMax_other` | Bu ürüne en çok {{count}} fotoğraf daha eklenebilir. | At most {{count}} more photo can be added to this product. / At most {{count}} more photos can be added to this product. |
+| `pendingRow` | {{product}}: fotoğraflar yüklendi, model başlatılmadı | {{product}}: photos uploaded, model not started |
+
+The web's append sentences are formal ("-iniz") and approved for the web only, so they are not copied.
+
+### 8.7 Open questions added
+
+6. Should the library-only path reach iPhones without LiDAR (a route outside the guided screen's gate)?
+7. Device check: does the panel's photo page in the app's WebView already open the photo library? If it does, part of
+   §8 duplicates it.
+8. Append onto an idle run (a new round) on the phone: needs the run's limits from the API. Today the phone offers only replace there.

@@ -1,8 +1,8 @@
 import { client } from '../api/client';
 import {
-  getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
+  appendPhotoSet, getPhotoModelRun, getPhotoSet, failedRunAction, newestRenderUrl, offersEngineChoice, pendingRowAction, runIsOurs, photoModelRenderUrl, photoModelPollLimitMs,
   photoModelStateOf, pollPhotoModel, PHOTO_MODEL_DETAILED_POLL_LIMIT_MS, PHOTO_MODEL_POLL_LIMIT_MS, PHOTO_MODEL_POLL_MS, PHOTO_SET_UPLOAD_TIMEOUT_MS, startEngine,
-  PHOTO_MODEL_HINT_MAX, startHintOf, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps,
+  PHOTO_MODEL_HINT_MAX, startHintOf, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type PhotoSet, type ReadResult, type UploadDeps, type UploadPhoto,
 } from '../objectCapture/photoModel.api';
 
 // OC-15 P2 §6 with §14 B2 and items 1, 5, 6, 11: upload, start, reads, poll, render link and the pending row.
@@ -168,6 +168,25 @@ describe('uploadPhotoSet', () => {
     const parts = FakeXHR.instances[0]!.body!.parts;
     expect(parts.find(([key]) => key === 'slots')?.[1]).toBe('FRONT,DIAGONAL_LEFT,SIDE');
     expect(parts.filter(([key]) => key === 'photos').map(([, value]) => (value as { uri: string }).uri)).toEqual([photoUri(0), photoUri(4), libraryUri]);
+  });
+
+  it('OC-28 §8.3: appendPhotoSet posts …/photo-set/photos with slots and no replace; 1 to 12 - stored photos, else nothing is sent', async () => {
+    const libraryUri = 'file:///var/mobile/Containers/Data/Library/Caches/ImageManipulator/A1.jpg';
+    mockLibrary.add(libraryUri);
+    const append = (photosToSend: UploadPhoto[], stored: number) => appendPhotoSet({ productId, captureId, userId: 'u1', photos: photosToSend, stored }, deps);
+    expect(await append([], 4)).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }, ...photos], 9)).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(await append([{ uri: 'file:///elsewhere/x.jpg', slot: 'CLOSEUP' }], 4)).toEqual({ kind: 'failed', status: 0, code: 'INVALID_PHOTOS' });
+    expect(FakeXHR.instances).toHaveLength(0);
+    FakeXHR.answers = [{ status: 201, body: { ...setBody, photos: [...setBody.photos, { index: 3 }] } }];
+    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }], 3)).toEqual({ kind: 'uploaded', set: { id: 'set-1', createdAt: setBody.createdAt, photoCount: 4, missing: [] } });
+    const [request] = FakeXHR.instances;
+    expect(request!.url).toBe(`https://api.test/api/v1/vendor/products/${productId}/photo-set/photos`);
+    expect(request!.body!.parts.map(([key]) => key)).toEqual(['slots', 'photos']);
+    expect(request!.body!.parts[0]![1]).toBe('CLOSEUP');
+    // Another member's set: the server's refusal keeps its code.
+    FakeXHR.answers = [{ status: 403, body: { code: 'PHOTO_SET_NOT_YOURS', message: 'm' } }];
+    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }], 3)).toMatchObject({ kind: 'failed', status: 403, code: 'PHOTO_SET_NOT_YOURS' });
   });
 
   it('refuses fewer than 3 or more than 12 photos and unknown slots before sending', async () => {

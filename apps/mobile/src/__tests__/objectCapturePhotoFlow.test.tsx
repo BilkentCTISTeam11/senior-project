@@ -10,11 +10,11 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { client } from '../api/client';
-import { captureProductKey, getCaptureProduct } from '../objectCapture/captureProduct';
+import { captureProductKey, getCaptureProduct, listCaptureProducts, markCaptureSetUploaded, setCaptureProduct } from '../objectCapture/captureProduct';
 import { parseProductCaptureManifest, resetPreparedUploads, type ProductCaptureStill } from '../objectCapture/depthCapture';
 import { GuidedCaptureScreen, materialHintOf, mergedChoices, reviewStills, sizeChanged } from '../objectCapture/GuidedCaptureScreen';
 import {
-  getPhotoModelRun, getPhotoSet, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult, type UploadResult,
+  appendPhotoSet, getPhotoModelRun, getPhotoSet, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult, type UploadResult,
 } from '../objectCapture/photoModel.api';
 import { PhotoModelResult, photoModelRunLines } from '../objectCapture/PhotoModelResult';
 import { thumbRotation } from '../objectCapture/PhotoReviewSection';
@@ -63,9 +63,11 @@ jest.mock('../objectCapture/unreadSentences', () => ({
   PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED: false, SKELETON_RESULT_SENTENCES_RELEASED: false, PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED: true,
   get DETAILED_ENGINE_SENTENCES_RELEASED() { return mockDetailedReleased; },
   get PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED() { return mockLibraryReleased; },
+  get PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED() { return mockLibraryOnlyReleased; },
 }));
 let mockDetailedReleased = true;
 let mockLibraryReleased = false;
+let mockLibraryOnlyReleased = false;
 jest.mock('../objectCapture/libraryPhotos', () => ({
   ...jest.requireActual<object>('../objectCapture/libraryPhotos'),
   pickLibraryPhotos: jest.fn(),
@@ -76,7 +78,7 @@ let mockProducts: unknown = LOADED;
 jest.mock('../objectCapture/products.api', () => ({ useScanProducts: () => mockProducts }));
 jest.mock('../objectCapture/photoModel.api', () => ({
   ...jest.requireActual<object>('../objectCapture/photoModel.api'),
-  getPhotoModelRun: jest.fn(), getPhotoSet: jest.fn(), uploadPhotoSet: jest.fn(), startPhotoModel: jest.fn(), pollPhotoModel: jest.fn(),
+  getPhotoModelRun: jest.fn(), getPhotoSet: jest.fn(), uploadPhotoSet: jest.fn(), appendPhotoSet: jest.fn(), startPhotoModel: jest.fn(), pollPhotoModel: jest.fn(),
 }));
 
 const OWNER = 'vendor-user-1';
@@ -136,6 +138,8 @@ beforeEach(async () => {
   mockProducts = LOADED;
   mockDetailedReleased = true;
   mockLibraryReleased = false;
+  mockLibraryOnlyReleased = false;
+  jest.mocked(appendPhotoSet).mockReset().mockResolvedValue({ kind: 'uploaded', set: { id: 'set-1', createdAt: null, photoCount: 5, missing: [] } });
   jest.mocked(pickLibraryPhotos).mockReset().mockResolvedValue({ kind: 'cancelled' });
   mockConsent = { state: 'granted', userId: OWNER, text: null };
   mockUndecline.mockClear();
@@ -1244,7 +1248,8 @@ describe('OC-28 photos from the library on the review grid', () => {
     mockLibraryReleased = true;
     const { screen } = await toGrid();
     expect(screen.getByTestId('photo-review-library')).toBeTruthy();
-    expect(screen.getByText('Galeriden ekle')).toBeTruthy();
+    // The grid's button and (OC-28 §8.1) the form card's library-only start.
+    expect(screen.getAllByText('Galeriden ekle')).toHaveLength(2);
     expect(screen.getByText('Galeriden eklediğin her fotoğrafın görünümünü işaretle.')).toBeTruthy();
   });
 
@@ -1369,5 +1374,252 @@ describe('OC-28 photos from the library on the review grid', () => {
     expect(pickLibraryPhotos).toHaveBeenCalledTimes(4);
     await i18n.changeLanguage('en');
     expect(i18n.t('objectCapture.library.failed', { count: 1, code: 'UNREADABLE' })).toBe('1 photo could not be added (UNREADABLE); choose another one.');
+  });
+});
+
+/**
+ * OC-28 §8 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md): the library-only path. "Galeriden ekle" in the form card
+ * runs the start's checks without the camera and opens an empty grid with the picker; the upload is a create / replace
+ * (`replace=true`) or, with the held sentences released and no run using the set, an append (`…/photos`). The binding is
+ * written at the 201 with `source: 'library'`; its row resumes through the server.
+ */
+describe('OC-28 §8 the library-only path', () => {
+  const libraryPhoto = (n: number): LibraryPhoto => ({ uri: `file:///cache/ImageManipulator/L${n}.jpg`, width: 2048, height: 1536, bytes: 900_000, assetId: `asset-${n}` });
+  const SET = { id: 'set-9', createdAt: null, photoCount: 4, missing: [] };
+  // The library sentences are released (owner, 2026-12-20); the library-only ones are held unless a test says otherwise.
+  beforeEach(() => { mockLibraryReleased = true; });
+  /** Picks the product and taps the library-only start; waits for the grid. */
+  const toLibraryGrid = async (mod = nativeModule()) => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    return { screen, mod };
+  };
+  const choose = async (screen: Screen, pairs: [number, string][]) => {
+    for (const [index, slot] of pairs) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+  };
+
+  it('a model from library photos alone: no camera, no native still call; replace=true upload; the binding at the 201; then the start', async () => {
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    const { screen, mod } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    expect(pickLibraryPhotos).toHaveBeenCalledWith(12, new Set());
+    expect(screen.queryByTestId('photo-tile-0')).toBeNull();
+    expect(screen.queryByTestId('photo-review-more')).toBeNull();
+    expect(screen.queryByTestId('photo-set-mode')).toBeNull();
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_RIGHT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
+    const sent = jest.mocked(uploadPhotoSet).mock.calls[0]![0];
+    expect(sent.photos).toEqual([{ uri: libraryPhoto(1).uri, slot: 'FRONT' }, { uri: libraryPhoto(2).uri, slot: 'DIAGONAL_RIGHT' }, { uri: libraryPhoto(3).uri, slot: 'SIDE' }]);
+    expect(sent.captureId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(appendPhotoSet).not.toHaveBeenCalled();
+    expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
+    expect(mod.listProductDepthCaptureStills).not.toHaveBeenCalled();
+    expect(mod.prepareProductDepthUploadStills).not.toHaveBeenCalled();
+    expect(mod.readProductDepthCaptureManifest).not.toHaveBeenCalled();
+    expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id);
+    await waitFor(async () => expect(await getCaptureProduct(OWNER, sent.captureId)).toMatchObject({
+      productId: PRODUCT.id, productName: 'Koltuk', source: 'library', setId: 'set-1' }));
+  });
+
+  it('the form\'s material hint goes to the start of a library-only set', async () => {
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.changeText(screen.getByTestId('guided-hint'), 'meşe');
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id, undefined, 'meşe'));
+  });
+
+  it('a missing required view: "Yükle" disabled with the existing line; the server\'s slotsMissing gives the same line', async () => {
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    await choose(screen, [[1000, 'FRONT'], [1001, 'SIDE'], [1002, 'CLOSEUP']]);
+    expect(screen.getByTestId('photo-review-upload').props.accessibilityState).toMatchObject({ disabled: true });
+    const missing = `${tr('captureAdvice.slot.DIAGONAL_LEFT')} / ${tr('captureAdvice.slot.DIAGONAL_RIGHT')}`;
+    expect(screen.getByTestId('photo-review-reason').props.children).toBe(tr('objectCapture.photoModel.slots.reason.missing', { slots: missing }));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+    // A server that still finds a view missing at the start answers with the same line.
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'slotsMissing', missing: [['DIAGONAL_LEFT', 'DIAGONAL_RIGHT']] });
+    await fireEvent.press(screen.getByTestId('photo-slot-1002-DIAGONAL_LEFT'));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.slots.reason.missing', { slots: missing })));
+  });
+
+  it('cancel at the entry: an empty grid, nothing sent, nothing bound', async () => {
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(pickLibraryPhotos).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('photo-tile-1000')).toBeNull();
+    expect(screen.getByTestId('photo-review-upload').props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByTestId('photo-review-library')).toBeTruthy();
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+    expect(await listCaptureProducts(OWNER)).toEqual({});
+  });
+
+  it('a set and no run, sentences released: append (default) sends …/photos with one photo and no views; replace sends replace=true', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
+    expect(screen.getByTestId('photo-set-stored').props.children).toBe('Bu ürün için 4 fotoğraf yüklü.');
+    expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ selected: true });
+    await choose(screen, [[1000, 'CLOSEUP']]);
+    expect(screen.getByTestId('photo-review-upload').props.accessibilityState).toMatchObject({ disabled: false });
+    // Replace needs 3 photos with every view again.
+    await fireEvent.press(screen.getByTestId('photo-set-replace'));
+    expect(screen.getByTestId('photo-review-upload').props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByTestId('photo-review-reason').props.children).toBe(tr('objectCapture.review.needMore'));
+    await fireEvent.press(screen.getByTestId('photo-set-append'));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(appendPhotoSet).toHaveBeenCalled());
+    expect(jest.mocked(appendPhotoSet).mock.calls[0]![0]).toMatchObject({ productId: PRODUCT.id, stored: 4, photos: [{ uri: libraryPhoto(1).uri, slot: 'CLOSEUP' }] });
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalled());
+  });
+
+  it('replace from an existing set sends replace=true with 3 photos and every view', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-set-replace'));
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
+    expect(appendPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('an append past 12 photos in all: its own limit line', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: { ...SET, photoCount: 11 } });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1001')).toBeTruthy());
+    await choose(screen, [[1000, 'CLOSEUP'], [1001, 'BACK']]);
+    expect(screen.getByTestId('photo-review-reason').props.children).toBe('Bu ürüne en çok 1 fotoğraf daha eklenebilir.');
+    expect(screen.getByTestId('photo-review-upload').props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  it('a live run: the replace warning first; after "Devam et" append is blocked (its line) and the upload replaces', async () => {
+    mockLibraryOnlyReleased = true;
+    // An idle run the vendor can still cancel (the web's round): it uses the set.
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run({ status: 'READY', step: null, canCancel: true })) });
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-replace-warn')).toBeTruthy());
+    expect(screen.queryByTestId('photo-review')).toBeNull();
+    await fireEvent.press(screen.getByTestId('guided-replace-go'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByTestId('photo-set-replace').props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId('photo-set-append-blocked').props.children).toBe(tr('objectCapture.libraryOnly.appendBlocked'));
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
+    expect(appendPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('while the library-only sentences are held: no set line or switch; a set is replaced (approved sentences only)', async () => {
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    expect(screen.queryByTestId('photo-set-mode')).toBeNull();
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
+    expect(appendPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('another member\'s set: the append refusal shows the upload line with its code', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(appendPhotoSet).mockResolvedValue({ kind: 'failed', status: 403, code: 'PHOTO_SET_NOT_YOURS' });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
+    await choose(screen, [[1000, 'CLOSEUP']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.errors.upload', { code: 'PHOTO_SET_NOT_YOURS' })));
+    expect(startPhotoModel).not.toHaveBeenCalled();
+  });
+
+  it('resume after an app restart: the pending library row; "Aç" starts on our set (its sentence only once released)', async () => {
+    const id = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c';
+    await setCaptureProduct(OWNER, id, { productId: PRODUCT.id, productName: 'Koltuk', source: 'library' });
+    await markCaptureSetUploaded(OWNER, id, 'set-9');
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-library-row-${id}`)).toBeTruthy());
+    expect(screen.queryByTestId(`guided-library-pending-${id}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`guided-pending-${id}`));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    await waitFor(async () => expect((await getCaptureProduct(OWNER, id))?.startedAt).not.toBeNull());
+  });
+
+  it('resume when the set is gone: an empty grid for the session; picking again uploads under the same id', async () => {
+    mockLibraryOnlyReleased = true;
+    const id = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0d';
+    await setCaptureProduct(OWNER, id, { productId: PRODUCT.id, productName: 'Koltuk', source: 'library' });
+    await markCaptureSetUploaded(OWNER, id, 'set-old');
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-library-pending-${id}`).props.children).toBe('Koltuk: fotoğraflar yüklendi, model başlatılmadı'));
+    await fireEvent.press(screen.getByTestId(`guided-pending-${id}`));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    expect(pickLibraryPhotos).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('photo-review-library'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
+    expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].captureId).toBe(id);
+  });
+
+  it('the picked tiles stay for the session: a second library start for the product reopens them without the picker', async () => {
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'reupload' });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.photoModel.setGone')));
+    // The grid is still there with its tiles; a new library start for the product keeps them (and their views).
+    expect(screen.getByTestId('photo-slot-1001-DIAGONAL_LEFT').props.accessibilityState).toMatchObject({ selected: true });
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    expect(screen.getByTestId('photo-slot-1001-DIAGONAL_LEFT').props.accessibilityState).toMatchObject({ selected: true });
+    expect(pickLibraryPhotos).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Sil" on a library row drops only the binding (no capture delete)', async () => {
+    const id = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0e';
+    await setCaptureProduct(OWNER, id, { productId: PRODUCT.id, productName: 'Koltuk', source: 'library' });
+    await markCaptureSetUploaded(OWNER, id, 'set-9');
+    const mod = nativeModule();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-library-row-${id}`)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(`guided-finished-delete-${id}`));
+    await waitFor(() => expect(screen.queryByTestId(`guided-library-row-${id}`)).toBeNull());
+    expect(mod.deleteProductDepthCapture).not.toHaveBeenCalled();
+    expect(await getCaptureProduct(OWNER, id)).toBeNull();
   });
 });

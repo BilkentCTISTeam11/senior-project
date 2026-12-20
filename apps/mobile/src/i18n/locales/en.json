@@ -3000,6 +3000,16 @@
   "objectCapture": {
     "pendingOpen": "Open",
     "pendingRowNoName": "Capture finished, photos not uploaded",
+    "libraryOnly": {
+      "hasSet_one": "{{count}} photo is uploaded for this product.",
+      "hasSet_other": "{{count}} photos are uploaded for this product.",
+      "append": "Add to the uploaded photos",
+      "replace": "Replace the photos",
+      "appendBlocked": "Photos cannot be added while a model run is open; you can replace them.",
+      "appendMax_one": "At most {{count}} more photo can be added to this product.",
+      "appendMax_other": "At most {{count}} more photos can be added to this product.",
+      "pendingRow": "{{product}}: photos uploaded, model not started"
+    },
     "library": {
       "add": "Add from library",
       "note": "Mark the view of every photo you add from your library.",

@@ -2995,6 +2995,16 @@
   "objectCapture": {
     "pendingOpen": "Aç",
     "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
+    "libraryOnly": {
+      "hasSet_one": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "hasSet_other": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "append": "Yüklü fotoğraflara ekle",
+      "replace": "Fotoğrafları değiştir",
+      "appendBlocked": "Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin.",
+      "appendMax_one": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "appendMax_other": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "pendingRow": "{{product}}: fotoğraflar yüklendi, model başlatılmadı"
+    },
     "library": {
       "add": "Galeriden ekle",
       "note": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",

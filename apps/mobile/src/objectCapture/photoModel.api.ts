@@ -230,13 +230,32 @@ export async function uploadPhotoSet(input: { productId: string; captureId: stri
   }
 }
 
-async function sendPhotoSet(input: { productId: string; captureId: string }, deps: UploadDeps, photos: readonly UploadPhoto[]): Promise<UploadResult> {
+/**
+ * OC-28 §8.3: "Yükle" in append mode: `POST vendor/products/:id/photo-set/photos` with `slots` and 1 to `12 − stored`
+ * photos (no `replace`, no required-view check: the set has them). The same guard (prepared or library-pinned URIs only),
+ * deadline, 401 refresh and answers as `uploadPhotoSet`; only the set's uploader may append (the server's refusal is mapped).
+ */
+export async function appendPhotoSet(input: { productId: string; captureId: string; userId: string; photos: readonly UploadPhoto[]; stored: number },
+  deps: UploadDeps = defaultUploadDeps(input.userId)): Promise<UploadResult> {
+  const { photos } = input;
+  const valid = photos.length >= 1 && photos.length + input.stored <= PHOTO_UPLOAD_MAX
+    && photos.every((photo) => (isPreparedUploadUri(input.captureId, photo.uri) || isLibraryUploadUri(photo.uri)) && (CAPTURE_PHOTO_SLOTS as readonly string[]).includes(photo.slot));
+  if (!valid) return { kind: 'failed', status: 0, code: 'INVALID_PHOTOS' };
+  markUploadInFlight(input.captureId, true);
+  try {
+    return await sendPhotoSet(input, deps, photos, true);
+  } finally {
+    markUploadInFlight(input.captureId, false);
+  }
+}
+
+async function sendPhotoSet(input: { productId: string; captureId: string }, deps: UploadDeps, photos: readonly UploadPhoto[], append = false): Promise<UploadResult> {
   const parts: [string, XhrPart][] = [
     ['slots', photoSlotsField(photos)],
-    ['replace', 'true'],
+    ...(append ? [] : [['replace', 'true'] as [string, XhrPart]]),
     ...photos.map((photo, index): [string, XhrPart] => ['photos', { uri: photo.uri, name: `${String(index).padStart(2, '0')}.jpg`, type: 'image/jpeg' }]),
   ];
-  const url = `${API_URL.replace(/\/$/, '')}/vendor/products/${encodeURIComponent(input.productId)}/photo-set`;
+  const url = `${API_URL.replace(/\/$/, '')}/vendor/products/${encodeURIComponent(input.productId)}/photo-set${append ? '/photos' : ''}`;
   const send = async (token: string): Promise<XhrReply | UploadResult> => {
     try {
       return await xhrPost(url, token, parts, deps.timeoutMs ?? PHOTO_SET_UPLOAD_TIMEOUT_MS, deps.xhr);
