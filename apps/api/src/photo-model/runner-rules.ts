@@ -71,8 +71,18 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A = 'sc-4a';
  * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`, not the default; production requires `f2` as for `sc-4a`.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';
+/**
+ * OC-27 §5.0c (architect review of 5.0b/5.0c, items 1-5 and 7): `sc-4c` is `sc-4b` with each part's shape in `measure`
+ * (axis, section, crown, edge radii; profiles with their part and height; a partial update form; the shape fields kept on
+ * reload), "every flat part" reworded so soft parts are not called flat, and per-part form lines on every build for the parts
+ * declared curved or soft (`agent-form.ts`: lines only, never a refusal). Selectable by `PHOTO_MODEL_DETAILED_PROMPT_VERSION`,
+ * not the default; production requires `f2` as for `sc-4a`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C = 'sc-4c';
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
-export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B] as const;
+export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
+] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**
  * OC-27 0.2: a DETAILED prompt version's order (`sc-<n>`: n), or null for any other value (a FAST `pm-*`, an unknown string).
