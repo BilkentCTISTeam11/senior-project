@@ -575,8 +575,16 @@ Hold: `PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED = false`. While held, the buttons
 | `tile` | Kamerayla çekildi | Taken with the camera |
 | `full` | Kamerayla ve galeriden toplam en çok 12 fotoğraf ekleyebilirsin. | You can add at most 12 photos in all with the camera and from your library. |
 | `failed` | Fotoğraf eklenemedi ({{code}}); yeniden çek. | The photo could not be added ({{code}}); take it again. |
-| `denied` | Kamera izni kapalı. Ayarlar’dan Renoda’ya kamera izni ver. | Camera access is off. Allow Renoda to use the camera in Settings. |
+| `denied` | Kamera kullanılamıyor. İzin kapalıysa Ayarlar’dan Renoda’ya kamera izni ver. | The camera cannot be used. If access is off, allow Renoda to use the camera in Settings. |
 | `unavailable` | Kamera açılamadı. Tekrar dene. | The camera could not be opened. Try again. |
+
+Review M3: `denied` also covers iOS `.restricted` (Screen Time or MDM), which Settings cannot change for the user, so it
+says the camera cannot be used and only then points at Settings.
+
+Review M4: the buttons need a real device. On the iOS Simulator `launchCameraAsync` sets the camera source without
+checking and throws a native exception. `expo-device` is not a dependency (it needs a native build), so
+`cameraDevicePresent` uses the existing `KeyifCapabilities.isARSupported()`: false on the Simulator, true on every
+iPhone that runs iOS 17.
 
 ### 13.4 Tests
 

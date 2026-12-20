@@ -3004,7 +3004,7 @@
       "tile": "Kamerayla çekildi",
       "full": "Kamerayla ve galeriden toplam en çok 12 fotoğraf ekleyebilirsin.",
       "failed": "Fotoğraf eklenemedi ({{code}}); yeniden çek.",
-      "denied": "Kamera izni kapalı. Ayarlar’dan Renoda’ya kamera izni ver.",
+      "denied": "Kamera kullanılamıyor. İzin kapalıysa Ayarlar’dan Renoda’ya kamera izni ver.",
       "unavailable": "Kamera açılamadı. Tekrar dene."
     },
     "libraryEntry": {

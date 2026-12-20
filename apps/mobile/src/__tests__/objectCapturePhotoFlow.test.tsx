@@ -112,6 +112,8 @@ const uploadUri = (index: number) => `file:///docs/ProductDepthCaptures/o/${CAPT
 
 const nativeModule = (extra: Record<string, unknown> = {}) => ({
   isProductDepthCaptureSupported: jest.fn(() => true), listProductDepthCaptures: jest.fn(async () => [] as unknown[]),
+  // Review M4: a real iPhone (false on the Simulator), the camera button's device check.
+  isARSupported: jest.fn(() => true),
   readProductDepthCaptureManifest: jest.fn(async () => { throw Object.assign(new Error('NOT_FOUND'), { code: 'NOT_FOUND' }); }),
   readProductDepthCaptureDraft: jest.fn(), deleteProductDepthCapture: jest.fn(async () => undefined),
   startProductDepthCapture: jest.fn(async (..._args: unknown[]) => ({ status: 'finished', captureId: CAPTURE_ID, frameCount: 4, endReason: 'done' })),
@@ -2038,6 +2040,16 @@ describe('OC-28 §13 plain camera photos', () => {
     expect(plain.queryByTestId('photo-review-more')).toBeNull();
     await fireEvent.press(plain.getByTestId('photo-review-camera'));
     await waitFor(() => expect(plain.getByTestId('photo-camera-tile-1000')).toBeTruthy());
+  });
+
+  it('review M4: the iOS Simulator (no AR) shows no button, so the camera is never launched there', async () => {
+    mockCameraReleased = true;
+    mockLibraryReleased = true;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ isProductDepthCaptureSupported: jest.fn(() => false), isARSupported: jest.fn(() => false) }) as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    expect(screen.getByTestId('guided-library-start')).toBeTruthy();
+    expect(screen.queryByTestId('guided-camera-start')).toBeNull();
   });
 
   it('Android: no button (the picker modules are iOS-only)', async () => {

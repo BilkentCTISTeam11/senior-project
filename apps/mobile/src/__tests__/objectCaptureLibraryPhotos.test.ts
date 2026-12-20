@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import {
   base64ByteLength, encodeLibraryPhoto, isLibraryUploadUri, jpegHasPersonalMetadata, jpegKind, LIBRARY_PHOTO_EDGE, LIBRARY_PHOTO_MAX_BYTES,
   base64ToBytes, jpegEndsAtFirstEoi, LibraryEncodeError, libraryEntryShown, librarySetMode, newLibraryId, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
-  cameraStillsShown, libraryEntryWording, libraryOnlyEntry, takeCameraPhoto,
+  cameraDevicePresent, cameraStillsShown, libraryEntryWording, libraryOnlyEntry, takeCameraPhoto,
 } from '../objectCapture/libraryPhotos';
 import type * as LibraryPhotos from '../objectCapture/libraryPhotos';
 import * as UnreadSentences from '../objectCapture/unreadSentences';
@@ -348,6 +348,8 @@ describe('OC-28 §13 plain camera photos (any iPhone, no AR)', () => {
   beforeEach(() => {
     jest.mocked(ImagePicker.launchCameraAsync).mockReset();
     jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockReset();
+    // A real iPhone: KeyifCapabilities.isARSupported() is true (review M4).
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
   });
 
   it('asks for the camera, takes one still and keeps it exactly as a library photo (re-encoded, checked, pinned)', async () => {
@@ -367,7 +369,8 @@ describe('OC-28 §13 plain camera photos (any iPhone, no AR)', () => {
   });
 
   it('works without LiDAR: no depth-capture module is asked for, only the picker and the manipulator', async () => {
-    jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'ExponentImagePicker' || name === 'ExpoImageManipulator' ? {} : null)) as never);
+    jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'ExponentImagePicker' || name === 'ExpoImageManipulator' ? {}
+      : name === 'KeyifCapabilities' ? { isARSupported: () => true } : null)) as never);
     granted(true);
     jest.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({ canceled: false, assets: [shot()] });
     saving();
@@ -398,7 +401,7 @@ describe('OC-28 §13 plain camera photos (any iPhone, no AR)', () => {
     expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
     jest.mocked(requireOptionalNativeModule).mockReturnValue(null);
     expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
-    jest.mocked(requireOptionalNativeModule).mockReturnValue({} as never);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
     jest.replaceProperty(Platform, 'OS', 'android');
     jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockReset();
     expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
@@ -430,7 +433,25 @@ describe('OC-28 §13 / §11.7 the camera button and the library entry wording (h
     expect(UnreadSentences.PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED).toBe(false);
   });
 
+  it('review M4: the iOS Simulator (isARSupported false, or no capabilities module): no button and the camera is never launched', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    jest.mocked(ImagePicker.launchCameraAsync).mockReset();
+    jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockReset();
+    for (const capabilities of [{ isARSupported: () => false }, {}, { isARSupported: () => { throw new Error('x'); } }]) {
+      jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'KeyifCapabilities' ? capabilities : {})) as never);
+      expect(cameraDevicePresent()).toBe(false);
+      expect(cameraStillsShown()).toBe(false);
+      expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
+    }
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+    jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'KeyifCapabilities' ? { isARSupported: () => true } : {})) as never);
+    expect(cameraDevicePresent()).toBe(true);
+    expect(cameraStillsShown()).toBe(true);
+  });
+
   it('"Fotoğraf çek": hidden in the vendor build while held, shown in the test build or once released; never without the modules or on Android', () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
     delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
     process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = '1';
     expect(cameraStillsShown()).toBe(false);
@@ -439,12 +460,13 @@ describe('OC-28 §13 / §11.7 the camera button and the library entry wording (h
     expect(cameraStillsShown()).toBe(true);
     jest.mocked(requireOptionalNativeModule).mockReturnValue(null);
     expect(cameraStillsShown()).toBe(false);
-    jest.mocked(requireOptionalNativeModule).mockReturnValue({} as never);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
     jest.replaceProperty(Platform, 'OS', 'android');
     expect(cameraStillsShown()).toBe(false);
   });
 
   it('the library entry wording: only on a library-only phone without "Fotoğraf çek", once released', () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
     delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
     process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = '1';
     // Held (shipped): never.

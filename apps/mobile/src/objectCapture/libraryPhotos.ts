@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo';
 // Types only: the packages themselves are required lazily (see photoModulesPresent in photos.ts).
 import type * as ImageManipulatorModule from 'expo-image-manipulator';
 import type * as ImagePicker from 'expo-image-picker';
@@ -364,7 +365,7 @@ export type CameraTakeResult =
  * refuses without it (`NSCameraUsageDescription` is in `app.config.ts`; images need no microphone).
  */
 export async function takeCameraPhoto(): Promise<CameraTakeResult> {
-  if (!libraryPhotosAvailable()) return { kind: 'unavailable' };
+  if (!libraryPhotosAvailable() || !cameraDevicePresent()) return { kind: 'unavailable' };
   let picker: typeof ImagePicker;
   let manipulator: typeof ImageManipulatorModule;
   try {
@@ -393,13 +394,26 @@ export async function takeCameraPhoto(): Promise<CameraTakeResult> {
 }
 
 /**
+ * Review M4: a real iPhone, not the iOS Simulator, where `launchCameraAsync` sets `UIImagePickerController.sourceType =
+ * .camera` without checking it and throws a native exception. `expo-device` is not a dependency (adding it needs a native
+ * build), so the existing check is used: `KeyifCapabilities.isARSupported()` (`ARWorldTrackingConfiguration.isSupported`)
+ * is false on the Simulator and true on every iPhone that runs iOS 17 (the app's deployment target; A12 and later).
+ */
+export function cameraDevicePresent(): boolean {
+  try {
+    const mod = requireOptionalNativeModule<{ isARSupported?: () => boolean }>('KeyifCapabilities');
+    return typeof mod?.isARSupported === 'function' && mod.isARSupported() === true;
+  } catch { return false; }
+}
+
+/**
  * OC-28 §13: "Fotoğraf çek" (plain camera stills through the slots) is offered where "Galeriden ekle" is: the picker and
- * manipulator modules (iOS only), the library sentences, and its own sentences released (`objectCapture.cameraStills`,
- * held) or the test build.
+ * manipulator modules (iOS only), a real device (not the Simulator), the library sentences, and its own sentences released
+ * (`objectCapture.cameraStills`, held) or the test build.
  */
 export function cameraStillsShown(): boolean {
   return (PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED || productDepthCaptureEnabled())
-    && (PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED || productDepthCaptureEnabled()) && libraryPhotosAvailable();
+    && (PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED || productDepthCaptureEnabled()) && libraryPhotosAvailable() && cameraDevicePresent();
 }
 
 // ── Library-only sets (OC-28 §8) ───────────────────────────────────────────────────────────────────────────────────

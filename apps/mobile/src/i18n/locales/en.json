@@ -3009,7 +3009,7 @@
       "tile": "Taken with the camera",
       "full": "You can add at most 12 photos in all with the camera and from your library.",
       "failed": "The photo could not be added ({{code}}); take it again.",
-      "denied": "Camera access is off. Allow Renoda to use the camera in Settings.",
+      "denied": "The camera cannot be used. If access is off, allow Renoda to use the camera in Settings.",
       "unavailable": "The camera could not be opened. Try again."
     },
     "libraryEntry": {
