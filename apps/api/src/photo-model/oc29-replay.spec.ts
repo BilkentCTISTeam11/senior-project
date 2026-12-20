@@ -1,0 +1,86 @@
+import { existsSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { decisions, earlierTurnEdits, OC29_REPLAY_ENV, readRecordedRun, reprice, type RecordedRun } from '../../scripts/lib/oc29-replay';
+import type { StoredMessage } from './agent-transcript';
+
+/**
+ * OC-29 §5.2: the cost rules replayed. A synthetic run always (the shape of paid run b608402b: two non-manifold failures, a
+ * pruned conversation, two reviews); the recorded runs when OC29_REPLAY_RUNS names their folders (kept outside git: the
+ * transcripts hold the model's text), as the re-finish pack is (`refinish-pack.spec.ts`).
+ */
+const use = (id: string, name: string, input: Record<string, unknown> = {}): StoredMessage => ({ role: 'assistant', content: [{ type: 'tool_use', id, name, input }] });
+const result = (id: string, text: string, error = false): StoredMessage => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text }], ...(error ? { is_error: true } : {}) }] });
+const STRICT = 'forma strict check failed (exit 3): | line 6: invariant violation on \'apron\': non-manifold result (WT=false); extend cutter/overlap by +1.000';
+const review = (j: number, differences: number) => `Independent review #${j} (verify each point yourself with zoom before acting; apply only what the photos confirm):\n${JSON.stringify({
+  parts: [], missing: [], invented: [], differences: Array.from({ length: differences }, (_v, i) => ({ part: `p${i}`, photos: '0', evidence: 'photo 0', model: 'x', fix: 'y' })),
+})}`;
+
+function synthetic(): RecordedRun {
+  const opening: StoredMessage = { role: 'user', content: [{ type: 'text', text: 'Photo 0:' }, { type: 'image', ref: { kind: 'photo', i: 0 } }, { type: 'text', text: 'Begin.' }] };
+  const messages: StoredMessage[] = [
+    opening, use('b1', 'build'), result('b1', STRICT, true), use('b2', 'build'), result('b2', STRICT, true), use('b3', 'build'), result('b3', 'forma OK. Clay renders (one light tone per material, edges drawn): front, left, iso.'),
+    use('c1', 'check'), result('c1', review(1, 2)), use('b4', 'build'), result('b4', 'forma OK. Clay renders.'), use('c2', 'check'), result('c2', review(2, 1)), use('f1', 'finish'),
+  ];
+  const snapshots = messages.map((_m, i) => ({ seq: i, messages: messages.slice(0, i + 1) })).filter((_s, i) => i % 2 === 0 || i === messages.length - 1);
+  // A pruned snapshot at seq 8: an earlier result rewritten (what `pruneImages` does to a zoom or a preview).
+  const pruned = snapshots.findIndex((snapshot) => snapshot.seq === 8);
+  snapshots[pruned] = { seq: 8, messages: snapshots[pruned]!.messages.map((message, i) => (i === 6 ? result('b3', '[preview front of build 3 removed to save space; build again to see it] forma OK.') : message)) };
+  const agent = (read: number, write: number, output = 1000) => ({ feature: 'capture-build', model: 'claude-sonnet-5-5', input: 2, output, read, write });
+  const reviewer = (read: number, write: number) => ({ feature: 'capture-review', model: 'claude-opus-5-5', input: 2, output: 2000, read, write });
+  return {
+    name: 'synthetic', tier: 'MODERATE', size: { W: 800, D: 300, H: 500 },
+    calls: [
+      { feature: 'capture-precheck', model: 'claude-haiku-5-5', input: 6000, output: 100, read: 0, write: 600 },
+      agent(0, 20_000), agent(20_000, 3000), agent(0, 60_000, 2000), agent(60_000, 31_000), reviewer(0, 12_000), reviewer(12_000, 5000),
+      agent(70_000, 3000), agent(73_000, 3000), reviewer(0, 12_000), reviewer(12_000, 4000), agent(76_000, 2000),
+    ],
+    snapshots, reviews: [[], []],
+    builds: [{ status: 'STRICT_FAILED', errorClass: 'NON_MANIFOLD', passed: false }, { status: 'STRICT_FAILED', errorClass: 'NON_MANIFOLD', passed: false }, { status: 'BUILT', passed: true }, { status: 'BUILT', passed: true }],
+  };
+}
+
+describe('OC-29 §5.2: the cost rules on a run shaped as the recorded ones', () => {
+  it('finds the recorded earlier-turn edit; under sc-4c nothing is pruned, two failures of one kind do not escalate, and one review is allowed', () => {
+    const run = synthetic();
+    const { edits, unpruned } = earlierTurnEdits(run.snapshots);
+    expect(edits).toEqual([8]);
+    // The history without the edit is the full conversation as sent.
+    expect(JSON.stringify(unpruned)).not.toContain('removed to save space');
+    const decided = decisions(run);
+    expect(decided.context.some((entry) => entry.before === 'prune')).toBe(true);
+    expect(decided.context.some((entry) => entry.sc4c === 'prune')).toBe(false);
+    expect(decided.escalation.before).toEqual({ trigger: 'BUILD_FAILURES', atCall: 2 });
+    expect(decided.escalation.sc4c).toBeNull();
+    expect(decided.reviews).toMatchObject({ asked: 2, allowedSc4c: 1, reviewerCapSc4c: 4 });
+  });
+
+  it('the reprice drops the second review and its turns, and never costs more than the recording', () => {
+    const run = synthetic();
+    const priced = reprice(run);
+    expect(priced.steps.map((step) => step.rule)).toEqual(['A1 no pruning', 'A2 escalation', 'B rework', 'C one review']);
+    expect(priced.steps.at(-1)!.usd).toBeLessThan(priced.recordedUsd);
+    // The second check and its two reviewer calls (the finish after it stays; the build before it answered review 1).
+    expect(priced.steps.at(-1)!.dropped).toBe(3);
+    expect(priced.notes.some((note) => note.startsWith('C: review 2'))).toBe(true);
+  });
+});
+
+const dirs = (process.env[OC29_REPLAY_ENV] ?? '').split(',').filter((dir) => dir.trim() !== '' && existsSync(dir));
+describe.skipIf(dirs.length === 0)('OC-29 §5.2: the recorded runs (OC29_REPLAY_RUNS)', () => {
+  it.each(dirs)('%s: no earlier-turn edit under sc-4c, no model switch on same-kind failures, one review; the reprice is below the recording', (dir) => {
+    const run = readRecordedRun(dir);
+    const decided = decisions(run);
+    expect(decided.context.every((entry) => entry.sc4c !== 'prune')).toBe(true);
+    expect(decided.context.every((entry) => entry.projected < 200_000)).toBe(true);
+    expect(decided.escalation.sc4c?.trigger).not.toBe('BUILD_FAILURES');
+    expect(decided.reviews.allowedSc4c).toBe(1);
+    const priced = reprice(run, decided);
+    expect(priced.steps.at(-1)!.usd).toBeLessThan(priced.recordedUsd);
+    // The recorded facts: the armchair's pruned conversation (5e548f91), the sehpa's escalation and its update refused for "none yet" (b608402b).
+    if (decided.edits.length > 0) expect(decided.context.some((entry) => entry.before === 'prune')).toBe(true);
+    if (decided.escalation.before) {
+      expect(decided.escalation.before.trigger).toBe('BUILD_FAILURES');
+      expect(decided.measures.some((measure) => measure.update && !measure.before && measure.sc4c)).toBe(true);
+    }
+  });
+});
