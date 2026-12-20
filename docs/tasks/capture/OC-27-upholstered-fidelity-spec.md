@@ -373,6 +373,38 @@ Implementation order for step 2 (each part reviewed and committed separately):
 4. A4 reviewer joint/profile questions with structured regions; B3 narrow swatch regions.
 `sc-4b` = `sc-4a` + these; selectable, not default; production requires `f2` as for `sc-4a`.
 
+**Architect review of step 2 (20 Dec), binding; replaces the 4-part order above:**
+
+- **Part 1 (ship first, then one paid run):**
+  - forma text: loft `segs=128`, sweep pieces, subsurf rules, sink the roll into the wall, never two parts sharing a face
+    plane (0.5 mm setback);
+  - pieces named `<part>_<k>`, and checks run on the union of a part's pieces;
+  - sc-4b drops "join them with add()" and "parts must touch or overlap" (`agent-loop.ts:1519,1525`);
+  - worker contract: one optional enum in the sculpt payload (`mode: 'plan'` = same-material union off + clay
+    previews), sent only on sc-4b runs, so sc-3/sc-4a payloads stay byte-identical. The worker deploys first. No new
+    report enum values;
+  - clay previews replace the three previews under the same file names (one clay tone per material); the reviewer text
+    describes clay;
+  - a plan-free embedding probe: a fabric surface in front of a wood part's face, inside the wood part's own box, means
+    the part is embedded. Reported as a line on every build, refusing only at finish within `gateRefuses` and never near
+    the end. `JOINT_UNMET`/embedding goes to the API build log (admin-only), not the worker's report.json;
+  - the reviewer gets plain-text joint questions;
+  - prompt ceiling: pruning replaces superseded build sources with a stub (they are stored under `b<k>/`);
+  - sc-4b forbids `measure` and a build in one turn.
+- **Part 2, only if the paid run misses:**
+  - A1 plan in `measure` (profiles `kind`/`part`, `joints`; drop `make`). A bad plan field is dropped with a line, not
+    a refusal;
+  - persist the plan with the version so revisions can use it;
+  - cap the stored points.
+- **Part 3:** A2 contact/flush/continues_into on the shipped out.glb (with the union off it is the probed GLB; no pre-union
+  GLB). `continues_into` reports only until validated blind. The reviewer's code list makes room for joints.
+- **Part 4:** A4 structured reviewer regions; B3.
+- sc-4b becomes enrolable only when its texts are final for the part being verified (each part bumps the version letter).
+- **Budget:** the armchair run spent 2.17 of COMPLEX's 3.00 USD, and joint refusals cost rebuilds, so §5.5's "no AI
+  cost" is wrong. The sc-4b COMPLEX budget is the owner's decision.
+- **Gates:** G2a has no fixed tolerance (§5.0). Step 2 pass = the owner's judgment + the embedding probe and G2b on blind
+  builds from a new run. The 4 % mentions in §8/§10 are superseded.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
