@@ -260,6 +260,7 @@
     "limitUsage": "Usage: {{used}} / {{limit}}",
     "chooseTitle": "Pick the plan that fits you",
     "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
+    "yourPlan": "Your plan",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -2375,6 +2376,7 @@
           "capture": "Your plan does not include room scanning; the remaining rooms wait on this phone."
         },
         "upgrade": "Upgrade your plan",
+        "seeLimits": "See plan limits",
         "consentContinue": "Give consent and continue",
         "details": "Details",
         "retrying": "Waiting for a connection; the rooms will be sent when it is back.",

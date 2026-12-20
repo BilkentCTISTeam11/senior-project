@@ -1,6 +1,6 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Modal, Text, View } from 'react-native';
+import { Modal, Text, View, Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { queryClient } from '../../api/queryClient';
 import { useSession } from '../../auth/session';
@@ -401,7 +401,7 @@ function PauseCard({ paused, pausedLimit, retrying, localError, consentAccepted,
       <Text accessibilityRole="alert" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE}>{message}</Text>
       {(paused === 'quota' || paused === 'capture') && (
         <Button testID="home-review-upgrade" onPress={() => router.push(`/plans?reason=${paused}`)}>
-          {t('capture.home.review.upgrade')}
+          {t(Platform.OS === 'ios' ? 'capture.home.review.seeLimits' : 'capture.home.review.upgrade')}
         </Button>
       )}
       {(paused === 'limit' || paused === 'rooms' || (!paused && localError)) && (
