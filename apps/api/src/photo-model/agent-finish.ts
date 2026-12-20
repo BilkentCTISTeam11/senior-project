@@ -16,16 +16,20 @@
  * marked required: a viewer without them shows the flat material. A GLB that needs nothing comes back as the same bytes.
  *
  * OC-27 step 1: the finish's version (`input.finish`, absent `f1`). `f1` is everything above, byte for byte. `f2` adds B1 (the
- * swatch's luminance normalised to the material's colour after pins, `swatch-tile.ts`) and B2: box UVs that read the same
- * from outside every face (`dominantFace`, `faceUv`), and a tile turned so that its streaks follow the material's rule
- * (`grainRuleOf`, `faceTarget`). The report then says `version: 'f2'` and records both per swatch.
+ * swatch's mean colour set per channel to its reference: a pin, a colour this round's revision chose, or the colour measured
+ * on the material's overview regions; with none it keeps f1's colour, `swatch-tile.ts`, spec §4.2a) and B2: box UVs that read
+ * the same from outside every face (`dominantFace`, `faceUv`), and a tile turned so that its streaks follow the material's
+ * rule (`grainRuleOf`, `faceTarget`). The report then says `version: 'f2'` and records both per swatch.
  */
 import { Accessor, Document, NodeIO, Primitive, TextureInfo, type Material, type mat4 } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import type { ColourPin } from './agent-colour';
 import type { GrainReading } from './swatch-grain';
-import { linearToSrgb255, swatchTextureOf, SWATCH_MAX_EDGE, type FinishVersion, type SwatchNormalisation, type SwatchRegion } from './swatch-tile';
+import {
+  combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
+  type FinishVersion, type SwatchNormalisation, type SwatchReference, type SwatchRegion,
+} from './swatch-tile';
 
 /** The F0 rule. */
 export const CLEARCOAT_MAX_ROUGHNESS = 0.12;
@@ -66,6 +70,26 @@ export interface AgentFinishInput {
   metals?: string[];
   /** OC-27 step 1: the finish's version; absent is `f1` (the finish as it was). */
   finish?: FinishVersion;
+  /**
+   * OC-27 §4.2a (`f2` only; `f1` ignores it): overview regions whose measured colour is a material's reference when no pin and
+   * no revised colour sets it (`measureColourRegion`), at most `COLOUR_REGION_MAX` per material, in the agent's order.
+   */
+  colourRegions?: AgentFinishColourRegionInput[];
+  /**
+   * OC-27 §4.2a correction 4 (`f2` only): the materials whose colour a revision released or changed in this round. Their
+   * declared colour (explicitly chosen) is the reference, ahead of a measured one.
+   */
+  revised?: string[];
+}
+/** One colour region (§4.2a): its material, the stored set photo it names (null: unreadable), its index, the region in its pixels. */
+export interface AgentFinishColourRegionInput {
+  material: string;
+  photo: Uint8Array | null;
+  /** The photo's index in the set (the record names it). */
+  index: number;
+  region: SwatchRegion;
+  /** The photo is a close-up (the CLOSEUP slot): never a colour region (`REGION_CLOSE_UP`). */
+  closeUp?: boolean;
 }
 export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL';
 /**
@@ -93,15 +117,31 @@ export interface AgentFinishSwatchReport {
   /** OC-21c (`sc-3`): set when the used candidate's tile (before the size cap) is under its `minEdge`: the tile's longer edge and the minimum. */
   lowResolution?: { edge: number; min: number };
   /**
-   * OC-27 B1, `f2` only (spec §4.2 "Record"): the reference (`declared`: the build's colour; `pinned`: the vendor's exact
-   * colour set on this material), the guards' values and what the normalisation did. Absent under `f1`.
+   * OC-27 B1, `f2` only (§4.2a "Record"): the reference's source (`pinned`, `revised`, `measured`, or none), which guards held
+   * the region, their values and what the normalisation did. Absent under `f1`.
    */
-  normalise?: SwatchNormalisation & { reference: 'declared' | 'pinned' };
+  normalise?: SwatchNormalisation;
+  /** OC-27 §4.2a, `f2` only, a material whose reference fell to its colour regions: what they measured. */
+  measured?: MeasuredReport;
   /**
    * OC-27 B2, `f2` only, an applied swatch: the measured streak direction (`angle` null: isotropic, "grain: none"), the rule
    * the tile was turned to (null: the material's name says neither wood nor fabric), and whether it was turned.
    */
   grain?: GrainReading & { rule: GrainRule | null; turned: boolean };
+}
+/**
+ * OC-27 §4.2a "Record": a material's colour regions as measured. Per region its photo and box, `MEASURED` or why it gives no
+ * colour, and its colour (sRGB 0-255, one decimal); the material's colour from them (`combineColourRegions`; null: none), the
+ * largest distance between two of them, `REGION_SPREAD` when they disagree, and the declared colour's CIEDE2000 (kL = 1) from
+ * the measured one with `declaredFar` above `DECLARED_FAR_DELTA_E` (the agent misread the colour; the measured value wins).
+ */
+export interface MeasuredReport {
+  regions: { photo: number; x0: number; y0: number; x1: number; y1: number; code: 'MEASURED' | ColourRegionRefusal | 'REGION_EXTRA'; colour: [number, number, number] | null }[];
+  colour: [number, number, number] | null;
+  spread: number | null;
+  code: 'REGION_SPREAD' | null;
+  declaredDeltaE: number | null;
+  declaredFar: boolean;
 }
 export interface AgentFinishReport {
   clearcoat: string[];
@@ -175,8 +215,12 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       groups.set(swatch.material, group);
     }
     for (const [name, group] of groups) {
-      // OC-27 B1 (`f2`): the reference is the material's colour after pins (the same colour the guards compare with).
-      const texture = await swatchTextureOf(group, linearToSrgb255(byName.get(name)!.getBaseColorFactor()), SWATCH_MAX_EDGE, f2 ? 'f2' : 'f1');
+      // The guards compare with the material's colour after pins. OC-27 B1 (`f2`, §4.2a correction 4): the target is a pin,
+      // else a colour this round's revision released or changed, else the colour measured on the material's regions, else none.
+      const factor = byName.get(name)!.getBaseColorFactor();
+      const declared = linearToSrgb255(factor);
+      const resolved = f2 ? await referenceOf(name, [factor[0], factor[1], factor[2]], pinOutcome.own, input) : null;
+      const texture = await swatchTextureOf(group, declared, SWATCH_MAX_EDGE, f2 ? 'f2' : 'f1', resolved?.reference ?? null);
       const report: AgentFinishSwatchReport = {
         ...blank(name, texture.ok ? 'APPLIED' : texture.code), deltaE: texture.deltaE, deltaL: texture.deltaL,
         glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null, candidates: group.length,
@@ -186,7 +230,8 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       if (texture.ok && minEdge !== undefined && Math.max(texture.width, texture.height) < minEdge) report.lowResolution = { edge: Math.max(texture.width, texture.height), min: minEdge };
       let mapping: BoxUvMapping | undefined;
       if (f2) {
-        if (texture.normalise) report.normalise = { ...texture.normalise, reference: pinOutcome.own.includes(name) ? 'pinned' : 'declared' };
+        if (texture.normalise) report.normalise = texture.normalise;
+        if (resolved?.measured) report.measured = resolved.measured;
         if (texture.ok) {
           const rule = grainRuleOf(name);
           const angle = texture.grain?.angle ?? null;
@@ -230,6 +275,38 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     return unchanged({ error: 'GLB_UNREADABLE' });
   }
 }
+
+/**
+ * OC-27 §4.2a correction 4: a material's reference under `f2`, in order: a pin set its own colour (`pinned`); a revision
+ * released or changed its colour in this round (`revised`); its colour regions measure a colour (`measured`, with what they
+ * measured); none. `factor`: the material's colour after pins, linear. A region on a close-up photo is refused unread; past
+ * `COLOUR_REGION_MAX` per material, recorded as `REGION_EXTRA` and not read.
+ */
+async function referenceOf(name: string, factor: [number, number, number], pinnedOwn: readonly string[], input: AgentFinishInput): Promise<{ reference: SwatchReference | null; measured?: MeasuredReport }> {
+  if (pinnedOwn.includes(name)) return { reference: { source: 'pinned', linear: factor } };
+  if ((input.revised ?? []).includes(name)) return { reference: { source: 'revised', linear: factor } };
+  const regions = (input.colourRegions ?? []).filter((entry) => entry.material === name);
+  if (regions.length === 0) return { reference: null };
+  const rows: MeasuredReport['regions'] = [];
+  const colours: [number, number, number][] = [];
+  for (const [i, entry] of regions.entries()) {
+    const box = { photo: entry.index, x0: entry.region.x0, y0: entry.region.y0, x1: entry.region.x1, y1: entry.region.y1 };
+    if (i >= COLOUR_REGION_MAX) { rows.push({ ...box, code: 'REGION_EXTRA', colour: null }); continue; }
+    const reading = entry.closeUp ? { ok: false as const, code: 'REGION_CLOSE_UP' as const }
+      : entry.photo ? await measureColourRegion(entry.photo, entry.region) : { ok: false as const, code: 'REGION_UNREADABLE' as const };
+    if (!reading.ok) { rows.push({ ...box, code: reading.code, colour: null }); continue; }
+    colours.push(reading.linear);
+    rows.push({ ...box, code: 'MEASURED', colour: srgb1(reading.linear) });
+  }
+  const combined = combineColourRegions(colours);
+  const declaredDeltaE = combined.linear ? Math.round(deltaE2000(linearToLab(factor), linearToLab(combined.linear)) * 100) / 100 : null;
+  const measured: MeasuredReport = {
+    regions: rows, colour: combined.linear ? srgb1(combined.linear) : null, spread: combined.spread, code: combined.code, declaredDeltaE,
+    declaredFar: declaredDeltaE !== null && declaredDeltaE > DECLARED_FAR_DELTA_E,
+  };
+  return { reference: combined.linear ? { source: 'measured', linear: combined.linear } : null, measured };
+}
+const srgb1 = (linear: readonly number[]): [number, number, number] => linearToSrgb255(linear).map((v) => Math.round(v * 10) / 10) as [number, number, number];
 
 /**
  * OC-21 B: each pin's colour (linear, alpha kept) and, for a metal, its metallic and roughness. Only the pin's parts take

@@ -66,7 +66,7 @@ import {
   reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
-import { SWATCH_F2_MAX_Y_RATIO, SWATCH_F2_MIN_Y_RATIO, SWATCH_MAX_DELTA_L, type FinishVersion } from './swatch-tile';
+import { SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type FinishVersion } from './swatch-tile';
 import {
   AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
 } from './agent-prompts';
@@ -570,11 +570,15 @@ function finishSwatchesOf(value: unknown): FinishSwatch[] {
 }
 /**
  * Whether a swatch's colour refusal was its lightness, and which way (the build loop's line to the agent): by the L* bound
- * under f1 and for an f2 bimodal region, by the luminance ratio for an f2 unimodal one (OC-27 B1). Null: hue or chroma.
+ * where the f1 guards held the region (f1, and every f2 region that is not normalised), by the luminance ratio against its
+ * reference's guard set where f2 normalises it (OC-27 B1, §4.2a correction 1). Null: hue or chroma.
  */
 export function swatchLightnessRefusal(report: Pick<AgentFinishSwatchReport, 'deltaL' | 'normalise'>): 'darker' | 'lighter' | null {
-  const ratio = report.normalise && !report.normalise.bimodal ? report.normalise.yRatio : null;
-  if (ratio !== null) return ratio < SWATCH_F2_MIN_Y_RATIO ? 'darker' : ratio > SWATCH_F2_MAX_Y_RATIO ? 'lighter' : null;
+  const held = report.normalise?.outcome === 'NORMALISE' && report.normalise.reference ? report.normalise : null;
+  if (held && held.yRatio !== null) {
+    const guards = SWATCH_F2_GUARDS[held.reference!];
+    return held.yRatio < guards.minYRatio ? 'darker' : held.yRatio > guards.maxYRatio ? 'lighter' : null;
+  }
   return report.deltaL !== null && Math.abs(report.deltaL) > SWATCH_MAX_DELTA_L ? (report.deltaL < 0 ? 'darker' : 'lighter') : null;
 }
 /** Never an empty text block: the client refuses one (AI_REQUEST_INVALID), and a refused request ends the round with what it has. */

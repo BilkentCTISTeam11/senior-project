@@ -18,6 +18,7 @@ import {
 import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
+import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
 import { checksNowText, GATE_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
@@ -1619,7 +1620,7 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
       const { t, inputs, v1, v2 } = await twoRounds('f2', 'f1');
       for (const input of inputs.flat()) expect(input.finish).toBe('f2');
       for (const version of [v1, v2]) {
-        expect(version.input.buildReport.finish).toMatchObject({ version: 'f2', swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: 'declared', bimodal: false }, grain: { rule: 'WOOD_LONG_AXIS' } }] });
+        expect(version.input.buildReport.finish).toMatchObject({ version: 'f2', swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: null, outcome: 'NO_REFERENCE' }, grain: { rule: 'WOOD_LONG_AXIS' } }] });
       }
       expect(t.store.versions).toHaveLength(2);
     });
@@ -2478,11 +2479,9 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
     const finish = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
     expect(finish).toMatchObject({
       version: 'f2', changed: true,
-      swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: 'declared', bimodal: false, yRatio: expect.any(Number), gain: expect.any(Number), capped: false }, grain: { angle: null, rule: 'WOOD_LONG_AXIS', turned: false } }],
+      // OC-27 §4.2a: no pin, no revised colour and no colour region (sc-3 gives none): nothing is normalised, f1's colour.
+      swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: null, outcome: 'NO_REFERENCE', yRatio: null, gains: null, tileGains: null, capped: false }, grain: { angle: null, rule: 'WOOD_LONG_AXIS', turned: false } }],
     });
-    // The photo is the material's own colour: the ratio is about 1, and so is the gain.
-    expect(finish.swatches[0]!.normalise!.yRatio).toBeCloseTo(1, 1);
-    expect(finish.swatches[0]!.normalise!.gain).toBeCloseTo(1, 1);
   });
 
   it('f1 (the default): no version in the work, the finish inputs or the report, and no f2 fields', async () => {
@@ -2500,16 +2499,23 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
     expect(Object.keys(finish.swatches[0]!).sort()).toEqual(['candidate', 'candidates', 'code', 'deltaE', 'deltaL', 'edge', 'glare', 'material', 'primitives', 'reflection', 'region', 'repeatMm', 'textureBytes', 'window']);
   });
 
-  it('the build loop\'s line for a colour refusal: by the L* bound under f1 (and an f2 bimodal patch), by the luminance ratio for an f2 unimodal one', () => {
+  it('the build loop\'s line for a colour refusal: by the L* bound where the f1 guards held the patch, by the ratio against its reference\'s set where f2 would normalise it', () => {
     expect(swatchLightnessRefusal({ deltaL: -30 })).toBe('darker');
     expect(swatchLightnessRefusal({ deltaL: 25 })).toBe('lighter');
     expect(swatchLightnessRefusal({ deltaL: 10 })).toBeNull();
-    const f2 = (yRatio: number, bimodal = false) => ({ bimodal, yRatio, deltaE4: 3, gain: null, clipped: null, capped: false, reference: 'declared' as const });
-    // An f2 unimodal patch 30 L* darker but at a ratio of 0.3 was not refused for lightness (its hue was): no lightness line.
+    const f2 = (yRatio: number, outcome: NormaliseOutcome = 'NORMALISE', reference: ReferenceSource | null = 'measured') => (
+      { reference, outcome, bimodal: outcome === 'BIMODAL', yRatio, deltaE4: 3, gains: null, tileGains: null, clipped: null, capped: false });
+    // A patch f2 would normalise, 30 L* darker but at a ratio of 0.3, was not refused for lightness (its hue was): no line.
     expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.3) })).toBeNull();
     expect(swatchLightnessRefusal({ deltaL: -45, normalise: f2(0.15) })).toBe('darker');
-    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6) })).toBe('lighter');
-    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, true) })).toBe('darker');
+    // The ratio's upper bound is the reference's: 10x for a measured colour, 5x for a pin.
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6) })).toBeNull();
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6, 'NORMALISE', 'pinned') })).toBe('lighter');
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(11) })).toBe('lighter');
+    // Held by the f1 guards (bimodal, gains out of range, no reference): the L* bound.
+    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, 'BIMODAL') })).toBe('darker');
+    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, 'GAIN_OUT_OF_RANGE') })).toBe('darker');
+    expect(swatchLightnessRefusal({ deltaL: -10, normalise: f2(0.4, 'NO_REFERENCE', null) })).toBeNull();
   });
 
   const complex = { tier: 'COMPLEX', features: [], reason: 'seen' };

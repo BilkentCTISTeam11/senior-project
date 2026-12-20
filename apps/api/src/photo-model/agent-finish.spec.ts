@@ -83,12 +83,24 @@ const primitivesOf = async (glb: Uint8Array) => {
 let woodPhoto: Buffer;
 let shinyPhoto: Buffer;
 let bluePhoto: Buffer;
+let overviewPhoto: Buffer;
 beforeAll(async () => {
   woodPhoto = await pngOf(woodImage(900, 600));
+  // An overview photo whose walnut reads (150, 105, 70) in the regions below.
+  overviewPhoto = await pngOf(flatImage(1536, 2048, [150, 105, 70]));
   shinyPhoto = await pngOf(woodImage(400, 400, { base: [70, 42, 25], streak: [190, 188, 185], streakShare: 0.2 }));
   bluePhoto = await pngOf(woodImage(400, 400, { base: [60, 80, 150] }));
 });
 const walnutSwatch = (photo: Uint8Array | null = woodPhoto) => ({ material: 'walnut', photo, region: { x0: 50, y0: 50, x1: 850, y1: 550 }, widthMm: 400 });
+const overviewRegion = (region = { x0: 200, y0: 200, x1: 600, y1: 500 }) => ({ material: 'walnut', photo: overviewPhoto, index: 2, region });
+/** A raster of one colour. */
+function flatImage(width: number, height: number, rgb: [number, number, number]) {
+  const data = new Uint8Array(width * height * 3);
+  for (let p = 0; p < width * height; p++) data.set(rgb, p * 3);
+  return { data, width, height };
+}
+/** The first texture's image bytes in a GLB. */
+const textureOf = async (glb: Uint8Array): Promise<Uint8Array> => (await io().readBinary(glb)).getRoot().listTextures()[0]!.getImage()!;
 
 describe('OC-17 A4: finishAgentGlb', () => {
   it('OC-21c: a used candidate whose tile is under its minEdge is applied and marked lowResolution; at or over it, or without minEdge (sc-1/sc-2), no mark', async () => {
@@ -474,12 +486,12 @@ describe('OC-27 B2 (f2): sign-aware box UVs and the grain rule', () => {
     const f2 = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2' });
     expect(f2.report).toMatchObject({ version: 'f2', changed: true, error: null });
     const [swatch] = f2.report.swatches;
+    // No pin, no revised colour, no colour region: the declared colour is never the target, so nothing is normalised.
     expect(swatch).toMatchObject({
       material: 'walnut', code: 'APPLIED', primitives: 1,
-      normalise: { reference: 'declared', bimodal: false, capped: false }, grain: { rule: 'WOOD_LONG_AXIS', turned: true },
+      normalise: { reference: null, outcome: 'NO_REFERENCE', tileGains: null }, grain: { rule: 'WOOD_LONG_AXIS', turned: true },
     });
-    expect(swatch!.normalise!.yRatio!).toBeGreaterThan(0.8);
-    expect(swatch!.normalise!.yRatio!).toBeLessThan(1.25);
+    expect(swatch).not.toHaveProperty('measured');
     // The photo's bands run at 160°; the box's 800 mm width is its longest side.
     expect(Math.abs(swatch!.grain!.angle! - 160)).toBeLessThanOrEqual(3);
     const [top] = (await primitivesOf(f2.glb)).byMaterial('walnut');
@@ -489,6 +501,8 @@ describe('OC-27 B2 (f2): sign-aware box UVs and the grain rule', () => {
     expect(new Set(uvAreaSigns((await primitivesOf(f1.glb)).byMaterial('walnut')[0]!)).size).toBe(2);
     expect(f1.report).not.toHaveProperty('version');
     expect(f1.report.swatches[0]).not.toHaveProperty('normalise');
+    // Not normalised: the texture is f1's, byte for byte (only the UVs differ).
+    expect(sha(await textureOf(f2.glb))).toBe(sha(await textureOf(f1.glb)));
   });
 
   it('f1 named explicitly is the finish as it was: the same bytes and report as no version at all', async () => {
@@ -499,14 +513,63 @@ describe('OC-27 B2 (f2): sign-aware box UVs and the grain rule', () => {
     expect(f1.report).toEqual(none.report);
   });
 
-  it('f2 reference: a material the vendor pinned is normalised to the pinned colour (reference "pinned"); a pin on a copy leaves the original "declared"', async () => {
+  it('f2 reference order (§4.2a correction 4): pin > revised this round > measured > none; a pin on a copy leaves the original unpinned', async () => {
     const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: [0.5, 0.5, 0.5, 1], roughness: 0.6 }, { name: 'side', material: 'walnut', colour: [0.5, 0.5, 0.5, 1], roughness: 0.6, size: [0.1, 0.1, 0.1] }]);
     const pin = (parts: string[]) => ({ material: 'walnut', parts, hex: '#7d5234', linear: [WALNUT[0], WALNUT[1], WALNUT[2]] as [number, number, number], metallic: null, roughness: null });
-    const own = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', pins: [pin(['top', 'side'])] });
-    expect(own.report.swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'pinned' } });
+    const regions = [overviewRegion()];
+    const own = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', pins: [pin(['top', 'side'])], revised: ['walnut'], colourRegions: regions });
+    expect(own.report.swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'pinned', outcome: 'NORMALISE' } });
+    expect(own.report.swatches[0]).not.toHaveProperty('measured');
     const copy = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', pins: [pin(['top'])] });
     expect(copy.report.split).toEqual(['walnut_7d5234']);
-    expect(copy.report.swatches[0]!.normalise!.reference).toBe('declared');
+    expect(copy.report.swatches[0]!.normalise).toMatchObject({ reference: null, outcome: 'NO_REFERENCE' });
+    // A colour this round's revision released or changed: the declared colour (here the grey) is the target, ahead of regions.
+    const walnutGlb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const revised = await finishAgentGlb({ glb: walnutGlb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', revised: ['walnut'], colourRegions: regions });
+    expect(revised.report.swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'revised', outcome: 'NORMALISE' } });
+    expect(revised.report.swatches[0]).not.toHaveProperty('measured');
+    const measured = await finishAgentGlb({ glb: walnutGlb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', revised: ['oak'], colourRegions: regions });
+    expect(measured.report.swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'measured', outcome: 'NORMALISE' } });
+  });
+
+  it('f2 measured: the regions\' colour is the target and recorded (per region, combined, declared distance); close-up and extra regions are refused unread', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const out = await finishAgentGlb({
+      glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2',
+      colourRegions: [overviewRegion(), { ...overviewRegion(), index: 9, closeUp: true }, overviewRegion({ x0: 900, y0: 900, x1: 1200, y1: 1200 }), overviewRegion(), { ...overviewRegion(), material: 'oak' }],
+    });
+    const [swatch] = out.report.swatches;
+    expect(swatch).toMatchObject({ code: 'APPLIED', normalise: { reference: 'measured', outcome: 'NORMALISE', capped: false } });
+    expect(swatch!.measured!.regions.map((row) => row.code)).toEqual(['MEASURED', 'REGION_CLOSE_UP', 'MEASURED', 'REGION_EXTRA']);
+    expect(swatch!.measured!.regions[1]).toEqual({ photo: 9, x0: 200, y0: 200, x1: 600, y1: 500, code: 'REGION_CLOSE_UP', colour: null });
+    expect(swatch!.measured).toMatchObject({ colour: [150, 105, 70], spread: 0, code: null, declaredFar: false });
+    expect(swatch!.measured!.declaredDeltaE!).toBeGreaterThan(3);
+    // The texture's mean colour is the measured one.
+    const image = await sharp(await textureOf(out.glb)).raw().toBuffer();
+    const mean = [0, 1, 2].map((c) => { let sum = 0; for (let i = c; i < image.length; i += 3) sum += lin(image[i]!); return sum / (image.length / 3); });
+    for (const [c, want] of [150, 105, 70].entries()) expect(Math.abs(mean[c]! / lin(want) - 1)).toBeLessThan(0.04);
+  });
+
+  it('f2 measured far from the declared colour: declaredFar is recorded; gains out of range keep the f1 guards and the f1 texture', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const light = await pngOf(flatImage(1536, 2048, [205, 165, 125]));
+    const out = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', colourRegions: [{ material: 'walnut', photo: light, index: 0, region: { x0: 200, y0: 200, x1: 600, y1: 500 } }] });
+    const [swatch] = out.report.swatches;
+    expect(swatch).toMatchObject({ code: 'APPLIED', normalise: { reference: 'measured', outcome: 'GAIN_OUT_OF_RANGE', tileGains: null }, measured: { declaredFar: true } });
+    expect(swatch!.measured!.declaredDeltaE!).toBeGreaterThan(15);
+    const f1 = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    expect(sha(await textureOf(out.glb))).toBe(sha(await textureOf(f1.glb)));
+    // No readable region: no colour, no reference.
+    const none = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, finish: 'f2', colourRegions: [{ material: 'walnut', photo: null, index: 0, region: { x0: 200, y0: 200, x1: 600, y1: 500 } }] });
+    expect(none.report.swatches[0]).toMatchObject({ normalise: { reference: null, outcome: 'NO_REFERENCE' }, measured: { colour: null, regions: [{ code: 'REGION_UNREADABLE' }] } });
+  });
+
+  it('f1 ignores colour regions and revised colours: the same bytes and report as without them', async () => {
+    const glb = await boxGlb([{ name: 'top', material: 'walnut', colour: WALNUT, roughness: 0.6 }]);
+    const plain = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20 });
+    const extra = await finishAgentGlb({ glb, swatches: [walnutSwatch()], maxBytes: 6 << 20, colourRegions: [overviewRegion()], revised: ['walnut'] });
+    expect(sha(extra.glb)).toBe(sha(plain.glb));
+    expect(extra.report).toEqual(plain.report);
   });
 
   it('f2 is deterministic: the same input gives the same bytes', async () => {
