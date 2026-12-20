@@ -37,12 +37,15 @@ export interface PieceGroup {
 const touches = (a: Pick<Part, 'bboxMin' | 'bboxMax'>, b: Pick<Part, 'bboxMin' | 'bboxMax'>): boolean =>
   [0, 1, 2].every((axis) => a.bboxMin[axis]! <= b.bboxMax[axis]! + TOUCH_MM && b.bboxMin[axis]! <= a.bboxMax[axis]! + TOUCH_MM);
 
+/** A name as a table row and a part are compared here: lower case, each run of other characters one underscore ("Drawer 1" is drawer_1). */
+const rowKey = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
 /**
- * The names the accepted measure table lists as separate parts of a `<part>_<k>` family: the family's base name when two or
- * more rows name its members and none names the base itself (compared without case). Empty without a table.
+ * The names the accepted measure table lists as separate parts of a `<part>_<k>` family: the family's base name (`rowKey`)
+ * when two or more rows name its members and none names the base itself. Empty without a table.
  */
 export function separateFamilies(rows: readonly string[]): Set<string> {
-  const named = new Set(rows.map((row) => row.toLowerCase()));
+  const named = new Set(rows.map(rowKey));
   const members = new Map<string, number>();
   for (const row of named) {
     const match = PIECE_NAME.exec(row);
@@ -66,7 +69,7 @@ export function pieceGroups(parts: readonly Pick<Part, 'name' | 'bboxMin' | 'bbo
   }
   const groups: PieceGroup[] = [];
   for (const [name, entries] of byPart) {
-    if (entries.length < 2 || separate.has(name.toLowerCase())) continue;
+    if (entries.length < 2 || separate.has(rowKey(name))) continue;
     // One chain: every piece reached from the first through boxes that touch.
     const reached = new Set([0]);
     for (let grew = true; grew;) {

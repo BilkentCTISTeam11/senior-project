@@ -64,6 +64,8 @@ describe('OC-27 step 2 (sc-4b): a part built from pieces', () => {
     // Two rows of the family are enough, in any case; one row naming one piece (no row for the part) still unites, as does a
     // row naming the part itself; overlap is not required (pieces that meet on one shared face still unite).
     expect(separateFamilies(['Drawer_1', 'drawer_3'])).toEqual(new Set(['drawer']));
+    expect(separateFamilies(['drawer 1', 'Drawer-2', 'seat-rail 1', 'seat rail_2'])).toEqual(new Set(['drawer', 'seat_rail']));
+    expect(pieceGroups(parts, ['drawer 1', 'drawer 2', 'roll', 'shell']).map((group) => group.part)).toEqual(['roll']);
     expect(separateFamilies(['roll_2', 'shell'])).toEqual(new Set());
     expect(separateFamilies(['roll', 'roll_1', 'roll_2'])).toEqual(new Set());
     expect(pieceGroups(parts, ['roll_2'])).toHaveLength(2);
@@ -179,10 +181,25 @@ describe('OC-27 step 2 (sc-4b): a part built from pieces', () => {
     expect(driftFailures(united, ['roll'])).toEqual([]);
     expect(driftFailures(united, ['roll_3'])).toEqual([]);
     expect(driftFailures(united, ['seat'])).toEqual(['these parts differ from the current model but are not in "changed": roll. Put them back as they were, or name them in "changed" if the request needs them changed']);
-    // A side whose pieces are not one chain keeps their names; a named part covers them.
+    // A family whose _<k> parts are not one chain on one side is read part by part on both sides, as before (uniting the base
+    // alone would count one gone and two new); a named part still covers them.
     const apart = revisionDrift(base, [seat, back, box('roll_1', 'fabric', [-400, -150, 300], [-200, -100, 350]), box('roll_2', 'fabric', [200, -150, 300], [400, -100, 350]), ...legs], size, true);
-    expect(apart).toMatchObject({ changed: [], added: ['roll_1', 'roll_2'], removed: ['roll'], differing: 3 });
+    expect(apart).toMatchObject({ changed: ['roll_1', 'roll_2'], added: [], removed: [], differing: 2, pieces: [] });
     expect(driftFailures(apart, ['roll'])).toEqual([]);
+    // Three drawers 0.5 mm apart in the base (a revision has no table to keep them apart); the revision makes the middle one
+    // shorter, so they no longer chain: one part changed, as read part by part (never one gone and three new).
+    const drawers = (middle: [number, number]) => [
+      box('drawer_1', 'oak', [-300, -150, 0], [300, -130, 150]), box('drawer_2', 'oak', [-300, -150, middle[0]], [300, -130, middle[1]]), box('drawer_3', 'oak', [-300, -150, 301], [300, -130, 451]),
+    ];
+    const chest = { parts: [seat, ...drawers([150.5, 300.5])], count: 4, countOnly: null };
+    expect(revisionDrift(chest, [seat, ...drawers([160, 290])], size, true)).toMatchObject({ changed: ['drawer_2'], added: [], removed: [], differing: 1 });
+    expect(revisionDrift(chest, [seat, ...drawers([160, 290])], size)).toMatchObject({ changed: ['drawer_2'], differing: 1 });
+    // One piece named roll_1 in the base, five that chain in the build: one part.
+    expect(revisionDrift({ parts: [seat, box('roll_1', 'fabric', [-400, -150, 300], [400, -100, 340])], count: 2, countOnly: null }, [seat, ...resweep], size, true))
+      .toMatchObject({ changed: ['roll'], added: [], removed: [], differing: 1 });
+    // A side holding a part named roll beside roll_1 and roll_2: separate parts, never united.
+    expect(revisionDrift({ parts: [seat, box('roll', 'fabric', [0, 0, 0], [10, 10, 10]), ...baseParts.slice(2, 4)], count: 4, countOnly: null }, next.slice(0, 7), size, true))
+      .toMatchObject({ changed: ['roll_1', 'roll_2'], added: ['back', 'roll_3', 'roll_4', 'roll_5'], removed: ['roll'] });
     // The raw names the drift stands for (the embedding probe and the thickness read the build as built).
     expect([...driftChangedParts(united)].sort()).toEqual(['roll', 'roll_1', 'roll_2', 'roll_3', 'roll_4', 'roll_5']);
     expect(driftChangedParts(raw)).toEqual(new Set(['roll_1', 'roll_2', 'roll_3', 'roll_4', 'roll_5']));
