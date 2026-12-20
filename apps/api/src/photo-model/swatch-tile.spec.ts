@@ -333,7 +333,7 @@ describe('OC-27 B1 (f2): linear light, the bimodal test, the normalisation', () 
     expect(normaliseLuminance(flat(100, 100, [40, 30, 25]), luminanceYOf([60, 45, 38])).capped).toBe(false);
   });
 
-  it('calibration on the measured means (spec §4.2): the f2 guards per case, against the f1 verdicts', () => {
+  it('calibration on the measured means (spec §4.2; the guard reads the Y of a region\'s mean colour, as here): the f2 guards per case, against the f1 verdicts', () => {
     const verdicts = (mean: number[], declaredFraction: number[]) => {
       const declared = declaredFraction.map((v) => v * 255);
       const yRatio = luminanceYOf(mean) / luminanceYOf(declared);
@@ -380,6 +380,11 @@ describe('OC-27 B1 (f2): swatchTexture', () => {
     expect(Math.abs(out.deltaL!)).toBeGreaterThan(SWATCH_MAX_DELTA_L);
     expect(out.normalise!.yRatio!).toBeGreaterThan(3);
     expect(out.normalise!.yRatio!).toBeLessThan(SWATCH_F2_MAX_Y_RATIO);
+    // The guard's ratio is the Y of the region's mean colour (the spec's metric); the per-pixel linear mean reads it higher.
+    const region = await raw(photo);
+    const meanRgb = [0, 1, 2].map((c) => region.data.filter((_v, i) => i % 3 === c).reduce((a, b) => a + b, 0) / (region.width * region.height));
+    expect(out.normalise!.yRatio!).toBeCloseTo(luminanceYOf(meanRgb) / luminanceYOf(declared), 3);
+    expect(meanLuminanceY(region) / luminanceYOf(declared)).toBeGreaterThan(out.normalise!.yRatio!);
     expect(out.normalise!.gain!).toBeLessThan(0.35);
     // The texture as stored (after the JPEG) is within 3 % of the reference's Y.
     const stored = meanLuminanceY(await raw(out.jpeg)) / luminanceYOf(declared);

@@ -62,7 +62,11 @@ export const SWATCH_MAX_DELTA_L = 22;
  */
 export type FinishVersion = 'f1' | 'f2';
 export const FINISH_VERSIONS: readonly FinishVersion[] = ['f1', 'f2'];
-/** The f2 wrong-patch guard on region Y ÷ reference Y (spec §4.2 start values; to calibrate before f2 is enabled). */
+/**
+ * The f2 wrong-patch guard on region Y ÷ reference Y (spec §4.2 start values; to calibrate before f2 is enabled). The
+ * region's Y is the Y of its mean colour, the metric the spec's bounds were set in (the armchair's fabric 3.8x, its wood
+ * 4.5x); the per-pixel linear mean reads a textured region 10-15 % higher (4.2x, 5.2x) and is used only for the gain.
+ */
 export const SWATCH_F2_MIN_Y_RATIO = 0.2;
 export const SWATCH_F2_MAX_Y_RATIO = 5;
 /** The f2 hue/chroma guard: CIEDE2000 with kL = 4 (lightness counts a quarter: normalisation corrects it), start ≤ 12. */
@@ -117,7 +121,7 @@ export interface GlareShares { glare: number; reflection: number }
 
 /**
  * OC-27 B1 (`f2`): what the guards measured and what the normalisation did, closed numbers only. `bimodal`: the region is two
- * luminance clusters, so the f1 guards held it and it was not normalised. `yRatio`: region Y ÷ reference Y (linear means).
+ * luminance clusters, so the f1 guards held it and it was not normalised. `yRatio`: region Y ÷ reference Y (the Y of the region's mean colour, as the guard's bounds; the gain is on the tile's per-pixel linear mean).
  * `deltaE4`: CIEDE2000 with kL = 4 against the reference. `gain`: the factor on the tile's linear RGB (null: not normalised).
  * `clipped`: the share of the tile's pixels clipped in some channel after the gain. `capped`: the gain was capped at the
  * clipping rule. Without a reference colour every value is null and nothing is normalised.
@@ -577,9 +581,9 @@ async function verdictOf(image: RgbImage, declared: readonly number[] | null, fi
   }
   // OC-27 B1 (spec §4.2 "Guards"): a bimodal region keeps the f1 guards and is not normalised; a unimodal one is held to its
   // luminance ratio (a wrong patch) and its hue and chroma (kL = 4), before it is normalised (after, a lightness guard would
-  // pass by construction). The ratio and the distance are measured on the region as cut, in linear light for Y.
+  // pass by construction). Both on the region's mean colour as cut (the metric of the spec's bounds, `SWATCH_F2_MIN_Y_RATIO`).
   const bimodal = declared ? await isBimodal(image) : false;
-  const yRatio = declared ? round4(meanLuminanceY(image) / Math.max(1e-9, luminanceYOf(declared))) : null;
+  const yRatio = declared ? round4(luminanceYOf(mean) / Math.max(1e-9, luminanceYOf(declared))) : null;
   const deltaE4 = declared ? round2(swatchDeltaE4(mean, declared)) : null;
   const passes = bimodal ? colourPasses(deltaE, deltaL) : f2ColourPasses(yRatio, deltaE4);
   const code: SwatchRefusal | null = isGlare(glare) ? 'SWATCH_GLARE' : passes ? null : 'SWATCH_COLOUR';
