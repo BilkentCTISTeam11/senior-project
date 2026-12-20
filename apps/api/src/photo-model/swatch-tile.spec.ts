@@ -368,6 +368,34 @@ describe('OC-27 B1 (f2): linear light, the bimodal test, the normalisation', () 
     expect(f2ColourPasses(10.01, 3, SWATCH_F2_GUARDS.measured)).toBe(false);
   });
 
+  it('calibration on the OC-21 measured means (§4.2 "Calibration"), as a pinned or revised colour: the verdict path per case, against the f1 verdicts', () => {
+    // Means only (no pixels): the gains and the ratio are taken on each mean colour in linear light.
+    const verdicts = (mean: number[], declaredFraction: number[]) => {
+      const declared = declaredFraction.map((v) => v * 255);
+      const f1 = colourPasses(swatchDeltaE(mean, declared), swatchDeltaL(mean, declared));
+      const [m, ref] = [srgbLinear(mean), srgbLinear(declared)];
+      const guards = SWATCH_F2_GUARDS.pinned;
+      const gains = gainsOf(m, ref);
+      if (!gainsInRange(gains, guards)) return { f1, path: 'GAIN_OUT_OF_RANGE', f2: f1 };
+      const yRatio = luminanceYOfLinear(m) / luminanceYOfLinear(ref);
+      return { f1, path: 'NORMALISE', f2: f2ColourPasses(yRatio, swatchDeltaE4(m, ref), guards), yRatio };
+    };
+    // The dim pedestal (run 808bfdf8 v1 and v2, F0's champagne): f1 refused all three for lightness. Brightening it to the
+    // declared colour needs a gain of about 4 (over 3): it is not normalised, the f1 guards keep refusing it (the rejected
+    // luminance-only f2 passed two of them).
+    for (const declared of [[0.74, 0.67, 0.55], [0.82, 0.75, 0.62], [0.72, 0.66, 0.57]]) expect(verdicts([97, 88, 78], declared)).toMatchObject({ f1: false, path: 'GAIN_OUT_OF_RANGE', f2: false });
+    // F0's patch half on the floor: its MEAN passes the guard set (ratio about 0.37); only the bimodal test catches it (above).
+    expect(verdicts([152, 149, 138], [0.93, 0.91, 0.85])).toMatchObject({ f1: false, path: 'NORMALISE', f2: true });
+    // The good oak and walnut tops pass both; the coffee table's +15 L* walnut is normalised, under 5x.
+    for (const [mean, declared] of [
+      [[178, 165, 130], [0.80, 0.67, 0.49]], [[173, 160, 124], [0.80, 0.67, 0.48]], [[151, 137, 106], [0.76, 0.62, 0.42]],
+      [[85, 60, 42], [0.30, 0.18, 0.10]], [[82, 56, 37], [0.30, 0.18, 0.11]], [[86, 63, 45], [0.33, 0.20, 0.13]], [[86, 61, 43], [0.2, 0.11, 0.065]],
+    ] as [number[], number[]][]) expect(verdicts(mean, declared)).toMatchObject({ f1: true, path: 'NORMALISE', f2: true });
+    expect(verdicts([86, 61, 43], [0.2, 0.11, 0.065]).yRatio!).toBeLessThan(SWATCH_F2_GUARDS.pinned.maxYRatio);
+    // A blue sofa for a cream chair: refused (its red gain is about 18: the f1 guards hold it, and refuse its hue).
+    expect(verdicts([60, 80, 150], [236 / 255, 226 / 255, 204 / 255])).toMatchObject({ f1: false, path: 'GAIN_OUT_OF_RANGE', f2: false });
+  });
+
   it('the edge case (§4.2a correction 2): the armchair\'s fabric close-up against a measured overview colour normalises; the same ratio against a pin is refused', () => {
     // Measured on run 4a58fb15 (linear light): the close-up's per-pixel mean (photo 9) and the prototype's seat-and-back
     // colour (sRGB 66, 41, 32). §4.2a's "Y ratio ≈ 4.97" is the Y of the close-up's encoded mean colour; per pixel it is 5.45.
