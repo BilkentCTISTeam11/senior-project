@@ -260,6 +260,37 @@ Prototype (scratch, per-channel gain on the `f2` textures; regions picked by han
 
 The owner judges the renders of this rule before `f2` is enabled (owner, 20 Dec).
 
+**Architect review of 4.2a (20 Dec) — binding corrections; where they differ from the tables above, these win:**
+
+1. **Guards follow the outcome.** The loose f2 guards (Y 0.2–5×, kL = 4) apply only when the tile *will* be normalised.
+   The gains, region guards and `GAIN_OUT_OF_RANGE` are computed in the verdict (before a candidate is accepted), not in
+   `textureOf`. When nothing is normalised (no reference, region refused, gain out of range) the f1 guards apply
+   unchanged. The build-loop guard (`agent-loop.ts`, runs with no pins) uses the same reference rule.
+2. **Gain bounds.** Darkening is harmless: no lower bound per channel beyond 0.02. Brightening is bounded at 3× linear per
+   channel, and max/min gain ≤ 6. One guard set per reference type (pinned, declared-this-round, measured), stated as
+   constants with tests at the edges (fabric vs measured: Y ratio ≈ 4.97, blue gain ≈ 0.13).
+3. **Region measurement.** Minimum *area* (≥ 600 px at a 1536 short side, scaled), no minimum side, so a 20 px post fits.
+   Erode the region by 15 % of its short side (at least 2 px). Refuse a second luminance cluster ≥ 8 % (`REGION_MIXED`).
+   Median of pixels between the 30th and 70th luminance percentiles, in linear light. Per material, 1–3 regions on ≥ 1
+   overview photo; with ≥ 2 regions a spread guard (ΔE00 ≤ 8 between region means, else the median region, logged).
+   Restated wood evidence: tight boxes on the legs of photo 00 read L* 23–27; the declared 17.7 is 6–10 L* too dark (not
+   15–30), and the prototype's 40.4 was 13–17 L* too light because its boxes caught floor and highlights.
+4. **Reference order (OC-25 revisions).** pin > a colour released or changed by a revision in this round (the declared
+   colour, explicitly chosen) > measured > none. `finishSwatchesOf` must carry the region.
+5. **Colour region field.** Name `colour_region`, per material (`colour_regions: [{material, photo, x0, y0, x1, y1}]`, at
+   most 3 per material), in ORIGINAL pixels, covered by `overviewFrameSuspect`. It cannot enter sc-3 (tools hash pinned):
+   it is the first part of sc-4 (`sc-4a` = sc-3 + colour regions + `maxToolsJsonBytes` 12,288), built and verified before
+   the A track. The internal type and the harness (`--colour-region`) carry it now.
+6. **One domain.** Region means, tile means, gains and G1 are all in linear light. The tile pipeline stays float from
+   `flattenLighting` to one final quantisation; the clipping cap scales all three gains by one factor.
+7. **Verification moves.** Colour cannot be judged on sc-3 paid runs (no region ⇒ f1 colour). Offline: the owner judges
+   *harness* output (not the scratch prototype). Paid (owner approved 5.8 USD on 20 Dec): run on `sc-4a` with `f2` and
+   D1 on, armchair ×2 + sehpa ×1, after the owner signs off the harness renders.
+8. **G1.** Replace Δh with ΔH* (or a C* floor of 8 below which hue is ignored). Annotated regions are drawn by someone
+   other than the code under test, on photos other than those the agent used where possible.
+9. **Render check.** The harness review adds a hand-masked render-vs-photo reading (L*, C*) per material, and records
+   each overview photo's grey-world cast (the per-channel gain imports a room's cast, e.g. the sehpa's cool room).
+
 ### 4.3 B2: sign-aware box UVs and grain alignment
 
 - **Sign.** `dominantAxis` also returns the sign. `boxUv` flips u on the +x, −z and −y faces so the tile reads the same from
@@ -434,7 +465,7 @@ sehpa and this armchair before it blocks anything.
 | Step | Contents | AI cost | Verification |
 |---|---|---|---|
 | 0 | 0.1–0.7 | None | Unit and jest tests. The harness reproduces `31cd83ae…` → `4863b907…`. The worker startup shows the Blender check |
-| 1 | B1 (as revised in §4.2a), B2 (`f2`, off by default), D1 | None to build | Harness re-finish (with `--colour-region`) of the armchair and the sehpa, and the owner signs off the renders. Then paid runs with the owner's go (about 5.8 USD): this armchair twice on COMPLEX for variance, plus one sehpa regression run. Pass: the owner judges colour and pattern as matching, there is no herringbone, the sehpa does not regress, and cut-offs are counted |
+| 1 | B1 (as revised in §4.2a), B2 (`f2`, off by default), D1, and `sc-4a` (colour regions) | None to build | Harness re-finish (with `--colour-region`) of the armchair and the sehpa, and the owner signs off the renders. Then paid runs (approved 20 Dec, about 5.8 USD) on `sc-4a` with `f2` and D1 on: this armchair twice on COMPLEX for variance, plus one sehpa regression run. Pass: the owner judges colour and pattern as matching, there is no herringbone, the sehpa does not regress, and cut-offs are counted |
 | 2 | Spike, then sc-4: B3, A5, A1, A3, A2, A4 | A1 +0.15–0.35, A4 +0.12–0.35 per run | The spike separates good from bad. Then paid runs per the owner. Pass: the owner judges joints, back and posts as matching, and G2a/G2b pass |
 | 3 | C1 + material-ID pass | +0.15–0.35 per run | G1b ≤ 10 |
 
