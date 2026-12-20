@@ -85,8 +85,9 @@ describe('legal documents', () => {
       const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
       expect(doc?.markdown.startsWith('# '), locale).toBe(true);
       expect(sha(doc?.markdown ?? ''), locale).toBe(entry?.sha256);
-      // The provider's own retention is not stated until the owner and the lawyer fill it in from its terms.
-      expect(doc?.markdown, locale).toMatch(/^- TODO\(owner, lawyer\): /m);
+      // Version 1 still has the provider placeholder open; version 2 states Anthropic's retention from its terms.
+      if (version === 1) expect(doc?.markdown, locale).toMatch(/^- TODO\(owner, lawyer\): /m);
+      else expect(doc?.markdown, locale).not.toMatch(/TODO\(/);
       expect(doc?.markdown, locale).toContain('Claude');
       expect(doc?.markdown, locale).toContain('30');
       expect(doc?.markdown, locale).not.toContain('\u2014'); // no em dash
@@ -95,9 +96,27 @@ describe('legal documents', () => {
     // Version 2 says what version 1 does not: models built from product photos, and pieces of photos in a published model.
     for (const locale of ['tr', 'en'] as const) {
       const v2 = getLegalDocument('OBJECT_CAPTURE', 2, locale)?.markdown ?? '';
-      expect(v2.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
+      expect(v2, locale).toMatch(/Anthropic/);
+      expect(v2, locale).toMatch(/30/);
       expect(getLegalDocument('OBJECT_CAPTURE', 1, locale)?.markdown, locale).not.toBe(v2);
     }
+  });
+
+  it('holds the Turkish terms of use (App Store 1.2): zero tolerance, report and block, the owner fields still open', () => {
+    const doc = getLegalDocument('TERMS', 1, 'tr');
+    expect(doc?.draft).toBe(true);
+    expect(doc?.markdown.startsWith('# Kullanım Koşulları')).toBe(true);
+    expect(doc?.markdown).toContain('sıfır tolerans');
+    expect(doc?.markdown).toContain('Şikayet');
+    expect(doc?.markdown).toContain('[E-POSTA]');
+    expect(sha(doc?.markdown ?? '')).toBe(doc?.sha256);
+  });
+
+  it('the privacy notice names every outside service the code uses and leaves only the owner fields open', () => {
+    const md = getLegalDocument('PRIVACY', 1, 'tr')?.markdown ?? '';
+    for (const name of ['Anthropic', 'Resend', 'MapTiler', 'iyzico', 'Cloudflare', 'fal.ai']) expect(md, name).toContain(name);
+    const open = [...md.matchAll(/\[[^\]]*\](?!\()/g)].map((m) => m[0]);
+    expect(new Set(open)).toEqual(new Set(['[VERİ SORUMLUSU AD SOYAD]', '[ADRES]', '[E-POSTA]', '[AKTARIM DAYANAĞI]']));
   });
 
   // A placeholder left for the owner or the lawyer must never reach a released text: flipping `draft` alone is not enough.

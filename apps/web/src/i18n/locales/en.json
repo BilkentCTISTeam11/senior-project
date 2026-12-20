@@ -10633,8 +10633,8 @@
       "versions": "Versions",
       "onlyTurkish": "This text is currently published in Turkish only.",
       "notFoundTitle": "This version was not found",
-      "notFoundBody": "The privacy notice version you asked for does not exist.",
-      "currentLink": "Open the current privacy notice"
+      "notFoundBody": "The version you asked for does not exist.",
+      "currentLink": "Open the current version"
     }
   },
   "vendorPhotoModel": {

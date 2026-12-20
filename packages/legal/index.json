@@ -3,7 +3,7 @@
     "type": "PRIVACY",
     "version": 1,
     "locale": "tr",
-    "sha256": "f67d379de3c1b327cb20b921671457d276fc4d99cd91327842db70c0992b1b26",
+    "sha256": "b47390e540c90aa939b83d267cbef47c8792554cc78b473121e8b1babef81a49",
     "effectiveAt": null,
     "draft": true
   },
@@ -59,7 +59,7 @@
     "type": "OBJECT_CAPTURE",
     "version": 2,
     "locale": "tr",
-    "sha256": "03edbc161c14619435a7e9236e995e046987c7f5aa9cb19d8f2fce2d5ed3aa3b",
+    "sha256": "1b2b653f2f784e9bd3e286338d0af6f593870ebb3f201858f4145043bda89efe",
     "effectiveAt": null,
     "draft": true
   },
@@ -67,7 +67,15 @@
     "type": "OBJECT_CAPTURE",
     "version": 2,
     "locale": "en",
-    "sha256": "41b5fc0b07664db075087ae9da1e221433797499c587e3b48913e10e3f9e5bab",
+    "sha256": "ff59de19d3a303ea9287f16a74ff609ce9f31eb9d5a55bfd7249793e35379f5a",
+    "effectiveAt": null,
+    "draft": true
+  },
+  {
+    "type": "TERMS",
+    "version": 1,
+    "locale": "tr",
+    "sha256": "9f2504024bdb343a82e5931b13958db856912a73ab46bd4836eeab1be9899c7c",
     "effectiveAt": null,
     "draft": true
   }

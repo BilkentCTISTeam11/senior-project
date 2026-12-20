@@ -1,4 +1,9 @@
-import { getCurrentLegalDocument, getLegalDocument, listLegalVersions } from '@keyif/legal';
+import {
+  getCurrentLegalDocument,
+  getLegalDocument,
+  listLegalVersions,
+  type LegalDocumentType,
+} from '@keyif/legal';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Alert } from '../../components/ui/Alert';
@@ -18,7 +23,10 @@ function formatDate(iso: string, language: string): string {
  * `/privacy` shows the current version, `/privacy/v/:version` an older one. `?locale=` picks the language when a text
  * exists in it; otherwise the Turkish text is shown.
  */
-export function PrivacyPage() {
+export function PrivacyPage({
+  type = 'PRIVACY',
+  basePath = '/privacy',
+}: { type?: LegalDocumentType; basePath?: string } = {}) {
   const { t, i18n } = useTranslation();
   const { version } = useParams();
   const [search] = useSearchParams();
@@ -26,17 +34,17 @@ export function PrivacyPage() {
   const wanted = (search.get('locale') ?? i18n.language ?? FALLBACK_LOCALE)
     .slice(0, 2)
     .toLowerCase();
-  const locale = listLegalVersions('PRIVACY', wanted).length > 0 ? wanted : FALLBACK_LOCALE;
-  const versions = listLegalVersions('PRIVACY', locale);
+  const locale = listLegalVersions(type, wanted).length > 0 ? wanted : FALLBACK_LOCALE;
+  const versions = listLegalVersions(type, locale);
   const localeQuery = search.get('locale')
     ? `?locale=${encodeURIComponent(search.get('locale') ?? '')}`
     : '';
 
   const doc =
     version === undefined
-      ? getCurrentLegalDocument('PRIVACY', locale)
+      ? getCurrentLegalDocument(type, locale)
       : /^\d+$/.test(version)
-        ? getLegalDocument('PRIVACY', Number(version), locale)
+        ? getLegalDocument(type, Number(version), locale)
         : null;
 
   return (
@@ -80,7 +88,7 @@ export function PrivacyPage() {
                   {versions.map((v) => (
                     <li key={v.version}>
                       <Link
-                        to={`/privacy/v/${v.version}${localeQuery}`}
+                        to={`${basePath}/v/${v.version}${localeQuery}`}
                         className="text-accent-600 underline"
                         aria-current={v.version === doc.version ? 'page' : undefined}
                       >
@@ -99,7 +107,7 @@ export function PrivacyPage() {
             </h1>
             <p className="mt-2 text-ink-500">{t('legal.privacy.notFoundBody')}</p>
             <Link
-              to={`/privacy${localeQuery}`}
+              to={`${basePath}${localeQuery}`}
               className="mt-4 inline-block text-accent-600 underline"
             >
               {t('legal.privacy.currentLink')}
