@@ -2886,6 +2886,48 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(old.ai.converseCalls).toHaveLength(2);
     });
   });
+
+  describe('OC-27 §5.0c (sc-4c): each part\'s shape in measure and the update form', () => {
+    const SC4C = { promptVersion: 'sc-4c' };
+    const SHAPED = { ...TABLE, parts: [{ ...TABLE.parts[0]!, section: 'superellipse', crown_mm: 12, edges: { front: 30 } }, { ...TABLE.parts[1]!, axis: [[0, 0, 0], [0, 25, 200], [0, 0, 400]], section: 'round' }] };
+    const textsOf = (t: ReturnType<typeof setup>): string[] => t.ai.converseCalls.map((call) => resultText(call));
+
+    it('sc-4c: measure takes the shape; an update in a later turn merges by part; the shape is kept with the version; sc-4b\'s build texts are kept', async () => {
+      const update = { update: true, parts: [{ ...TABLE.parts[1]!, axis: [[0, 0, 0], [0, 30, 200], [0, 0, 400]], section: 'round', edges: { top: 0 } }] };
+      const t = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [BUILD()], [toolUse('measure', update)], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4C);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const first = t.ai.converseCalls[0]!;
+      const measure = first.tools.find((tool) => tool.name === 'measure')!;
+      expect(measure.description).toContain('Each part\'s shape (give it for every part');
+      expect(measure.input_schema.properties).toHaveProperty('update');
+      expect(first.systemPrefix).toContain('- Shape: soft and curved parts are rarely boxes.');
+      expect(first.systemPrefix).not.toContain('every flat part');
+      // The construction rules and plan mode are sc-4b's.
+      expect(first.systemPrefix).toContain('pass segs=128');
+      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ mode: 'plan' });
+      const texts = textsOf(t);
+      expect(texts.some((text) => text.startsWith('Measurements accepted: 2 parts'))).toBe(true);
+      expect(texts.some((text) => text.startsWith('Update merged (legs); the whole table was checked again. Measurements accepted: 2 parts'))).toBe(true);
+      const parts = (t.store.versions[0]!.input.buildReport as { measurements: { parts: Record<string, unknown>[] } }).measurements.parts;
+      expect(parts[0]).toMatchObject({ part: 'top', section: 'superellipse', crownMm: 12, crownFace: 'top', edges: { front: 30 } });
+      expect(parts[1]).toMatchObject({ part: 'legs', section: 'round', axis: [[0, 0, 0], [0, 30, 200], [0, 0, 400]], edges: { top: 0 } });
+    });
+
+    it('the box-product control: a table with no shape field is accepted under sc-4c with sc-4b\'s answer; a bad shape value is a line, never a refusal', async () => {
+      const plain = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()]], SC4C);
+      await drive(plain, [], () => plain.store.step === 'AGENT_BUILD');
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.store.step === 'AGENT_BUILD');
+      expect(plain.work().gates!.table).toEqual(old.work().gates!.table);
+      expect(resultText(plain.ai.converseCalls[2]!)).toBe(resultText(old.ai.converseCalls[2]!));
+      const bad = setup([[...tenZooms()], [toolUse('measure', { ...TABLE, parts: [{ ...TABLE.parts[0]!, section: 'oval' }, TABLE.parts[1]!] })], [BUILD()]], SC4C);
+      await drive(bad, [], () => bad.store.step === 'AGENT_BUILD');
+      expect(bad.work()).toMatchObject({ builds: 1 });
+      expect(bad.work().gates!.refusals.measure ?? 0).toBe(0);
+      expect(resultText(bad.ai.converseCalls[2]!)).toContain('- top: section not read: rect, round or superellipse');
+    });
+  });
 });
 
 describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {

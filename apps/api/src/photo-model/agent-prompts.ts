@@ -59,7 +59,7 @@ const zoomTool = (sc2: boolean, sc3 = false): AiToolDefinition => ({
  */
 const MEASURE_TURN_SC3 = 'Checked in code; one measure per turn (it may come with a build, which then sees it).';
 const MEASURE_TURN_SC4B = 'Checked in code; one measure per turn, never in the same turn as a build (that build is not run): build after you have read the table\'s answer.';
-const measureTool = (sc4b: boolean): AiToolDefinition => ({
+const measureTool = (sc4b: boolean, sc4c = false): AiToolDefinition => (sc4c ? MEASURE_TOOL_SC4C : {
   ...MEASURE_TOOL,
   description: sc4b ? MEASURE_TOOL.description.replace(MEASURE_TURN_SC3, MEASURE_TURN_SC4B) : MEASURE_TOOL.description,
 });
@@ -130,6 +130,57 @@ const MEASURE_TOOL: AiToolDefinition = {
 };
 
 /**
+ * OC-27 §5.0c (`sc-4c`, architect review items 1-5): `measure` with each part's shape (`agent-shape.ts`), the profiles' part
+ * and height, and the update form; "every flat part" reworded so a seat or a cushion is not called flat. Its own object:
+ * `MEASURE_TOOL` (sc-3 to sc-4b) is never changed.
+ */
+const MEASURE_PROFILE_SC4C = 'over its whole length. A profile may name its part and z_mm, the height it is traced at (a plan_outline at two or more heights for a '
+  + 'part that narrows). thickness: every board or panel (top board, shelf, panel) and every seat, backrest or cushion (a soft one is not flat: give its shape too) '
+  + 'with its kind';
+const MEASURE_SHAPE_SC4C = 'Each part\'s shape (give it for every part; straight, flat and sharp are answers too): axis: 3 to 8 centreline points '
+  + '[x_mm, y_mm, z_mm] of a part that bends or leans (a curved or splayed leg, a rail), on the build\'s axes (x width, y depth with the front at -y, z up from '
+  + 'the floor), read in a front and a side photo; section: rect, round or superellipse (a block with rounded sides); crown_mm: how far a face rises at its '
+  + 'middle above its edges (0: flat), crown_face top (the default), front, back or sides; edges: the radii in mm of its rounded edges, each read edge-on '
+  + 'in a zoom against the part\'s own thickness: front and back (its top front and top back edge, seen from the side), sides (its top left and right edges, '
+  + 'seen from the front), top (an upright part\'s top edge, seen from the side); 0 is sharp. Zoom every soft edge and every leg before you build. A shape '
+  + 'value that does not read is left out with a line. update: true changes the accepted table: give only the rows that change (parts merged by part, '
+  + 'profiles by edge, thickness by part, scales by photo); without it give all four lists. The merged table is checked again.';
+const NUMBER = { type: 'number' } as const;
+const MEASURE_SCHEMA = MEASURE_TOOL.input_schema as { properties: Record<string, { items: { properties: Record<string, unknown>; required: string[] } }> };
+const MEASURE_TOOL_SC4C: AiToolDefinition = {
+  name: 'measure',
+  description: MEASURE_TOOL.description
+    .replace('over its whole length. thickness: every flat part (top board, seat, backrest, shelf, panel, cushion) with its kind', MEASURE_PROFILE_SC4C)
+    .replace(`part is checked for mirror symmetry. ${MEASURE_TURN_SC3}`, `part is checked for mirror symmetry. ${MEASURE_SHAPE_SC4C} ${MEASURE_TURN_SC4B}`),
+  input_schema: {
+    type: 'object',
+    properties: {
+      update: { type: 'boolean' },
+      scales: MEASURE_SCHEMA.properties.scales!,
+      parts: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            ...MEASURE_SCHEMA.properties.parts!.items.properties,
+            axis: { type: 'array', items: { type: 'array', items: NUMBER } }, section: { type: 'string', enum: ['rect', 'round', 'superellipse'] },
+            crown_mm: NUMBER, crown_face: { type: 'string', enum: ['top', 'front', 'back', 'sides'] },
+            edges: { type: 'object', properties: { front: NUMBER, back: NUMBER, sides: NUMBER, top: NUMBER } },
+          },
+          required: MEASURE_SCHEMA.properties.parts!.items.required,
+        },
+      },
+      profiles: {
+        type: 'array',
+        items: { type: 'object', properties: { ...MEASURE_SCHEMA.properties.profiles!.items.properties, z_mm: NUMBER }, required: MEASURE_SCHEMA.properties.profiles!.items.required },
+      },
+      thickness: MEASURE_SCHEMA.properties.thickness!,
+    },
+    // No list is required: an update gives only what changes (the code asks for scales and parts without update).
+  },
+};
+
+/**
  * OC-21c (`sc-3`): where a swatch comes from and how large it is (`agent-gates.ts`, `SWATCH_MIN_REGION_PX` and the rest;
  * written out here, as `agent-gates.ts` imports this file).
  */
@@ -151,8 +202,9 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
  * OC-27 `sc-4a` (`sc4a`, with `sc3`): `finish` also takes `colour_regions` (`COLOUR_REGION_RULE`), in first rounds and revisions.
  * OC-27 `sc-4b` (`sc4b`, with `sc4a`): `build` returns clay renders and never comes with `measure`; `measure` says so.
+ * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`).
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -231,7 +283,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       input_schema: { type: 'object', properties: {} },
     },
     finish,
-    ...(sc3 && !revision ? [measureTool(sc4b)] : []),
+    ...(sc3 && !revision ? [measureTool(sc4b, sc4c)] : []),
   ];
 }
 
@@ -276,12 +328,29 @@ const PARTS_RULE_SC4B = `- Name every visible part; _name for helpers. Nothing f
   show that; a rigid part is never sunk inside a soft block. Every build is measured for rigid parts inside soft ones.`;
 
 /**
+ * OC-27 `sc-4c` (§5.0c, architect review item 1): what step 1 lists for measure, the thickness rule's opening (a seat or a
+ * cushion is not called flat) and the shape rule of a first round. `sc-3` to `sc-4b` keep their lines.
+ */
+const MEASURE_LIST_SC3 = 'each flat part\'s thickness read edge-on, and each part\'s taper with its top and bottom width read in each photo).';
+const MEASURE_LIST_SC4C = `each board's, seat's and cushion's thickness read edge-on, each part's taper with its top and bottom width read in
+   each photo, and each part's shape: axis, section, crown and rounded edges).`;
+const THICKNESS_OPENING_SC3 = '- Thickness: measure the thickness of every flat part (top board, apron or skirt, shelf, seat, backrest, panel, cushion)';
+const THICKNESS_OPENING_SC4C = `- Thickness: measure the thickness of every board or panel (top board, apron or skirt, shelf, panel) and of every seat,
+  backrest or cushion (a soft one is not flat)`;
+const SHAPE_RULE_SC4C = `- Shape: soft and curved parts are rarely boxes. Before the first build, zoom every soft or rounded edge (a rolled edge,
+  the front of a seat or a cushion, a crowned top) and every leg, edge-on and in a front and a side photo. In measure give
+  every part its shape: axis (a part that bends or leans), section, crown_mm and edges. Straight, flat (rect, crown 0) and
+  sharp (radius 0) are answers: give them too. Build each part to its shape; every build reports how far it is from it.
+`;
+
+/**
  * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
  * photos in set order (what `zoom` crops). OC-27 `sc-4b` (`sc4b`, with `sc3`): the construction rules (`PARTS_RULE_SC4B`),
- * clay renders, and no measure with a build in one turn; every other line is `sc-3`'s.
+ * clay renders, and no measure with a build in one turn; every other line is `sc-3`'s. OC-27 `sc-4c` (`sc4c`, with `sc4b`):
+ * the measure list, the thickness rule's opening and the shape rule of a first round (`SHAPE_RULE_SC4C`).
  */
 export function agentSystemPrompt(formaSpec: string, sizes: readonly { width: number; height: number }[], overviewEdge = 1024, sc2 = true, sc3 = false, revision = false, slots: readonly (string | null)[] = [],
-  sc4b = false): string {
+  sc4b = false, sc4c = false): string {
   // OC-20: a revision round (no measure tool, no first-build or check gate) keeps only the zoom, verify, size and symmetry lines.
   const first = sc3 && !revision;
   // OC-21c (`sc-3` only): a photo of the CLOSEUP slot is marked close-up in the list (the swatch rule points to it).
@@ -310,7 +379,7 @@ Work like a careful draughtsman:
    Write down the measurements (part sizes, profile points as distance-from-corner and height pairs, tapers, flares).${sc3 ? `
    Give each zoom its part, and ask for all the zooms one part needs in one turn (up to 12).` : ''}${first ? ` Then call measure with the
    table (a scale per photo, every part's top and bottom width, height and z0 in two photos, each shaped edge's profile,
-   each flat part's thickness read edge-on, and each part's taper with its top and bottom width read in each photo).
+   ${sc4c ? MEASURE_LIST_SC4C : MEASURE_LIST_SC3}
    The first build is refused until the table is accepted and you have zoomed enough regions in at least three photos
    (zooms of earlier turns: you must have seen them).` : ''}
 2. Build with the build tool. Use language "python" to compute outlines from your measured points (if/min/max, loops,
@@ -338,7 +407,7 @@ ${sc4b ? PARTS_RULE_SC4B : PARTS_RULE_SC3}
   measure again in a straight-on photo. Never scale one axis to fit: never multiply coordinates, heights or a profile by a
   factor (k, sz, scale) to reach it; a build that does is refused. Explain a shortfall by measuring the missing height
   again (usually the perspective), never by scaling every part.
-- Thickness: measure the thickness of every flat part (top board, apron or skirt, shelf, seat, backrest, panel, cushion)
+${sc4c ? THICKNESS_OPENING_SC4C : THICKNESS_OPENING_SC3}
   on its own, from an edge-on or side view at that part's own edge, with a scale at the same depth (that edge's own length
   in that photo). Never derive it from H minus other parts, from a top seen obliquely, or by stretching. A top over an
   apron is a board plus a thin apron ring with an open underside unless a photo of the underside shows it solid. When no
@@ -356,7 +425,7 @@ ${first ? `- Tapers and flares: read every part's width at its top and at its bo
   plinth) is taper outward; one that narrows downwards (a tapered leg, a tulip pedestal) inward. Build its sides sloped
   from the measured top width to the measured bottom width, never vertical at one of them: every build is measured at
   the top and the bottom of each part.
-` : ''}- Curves: 40-200 points. Under about 40 000 triangles.
+${sc4c ? SHAPE_RULE_SC4C : ''}` : ''}- Curves: 40-200 points. Under about 40 000 triangles.
 - One build, check or finish per turn${first ? (sc4b ? ' (and at most one measure, never in the same turn as a build)' : ' (and at most one measure, which may come with a build)') : ''}; any number of zooms.
 ${frame}
 

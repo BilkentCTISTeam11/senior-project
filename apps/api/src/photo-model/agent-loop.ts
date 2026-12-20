@@ -86,7 +86,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -533,6 +533,11 @@ const sc4a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * stubs of a pruned conversation.
  */
 const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B);
+/**
+ * OC-27 §5.0c: `sc-4c` and later: each part's shape in `measure` (and its update form), the shape texts, and the per-part
+ * form lines on every build of a first round (`agent-form.ts`; lines only, never a refusal).
+ */
+const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C);
 /** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
 const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
 /**
@@ -1101,8 +1106,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run)), resolved.messages);
+      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run));
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run)), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -1149,7 +1154,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     };
     const measureUse = gated && firstRound ? uses.find((use) => use.name === 'measure') : undefined;
     if (measureUse) {
-      const table = parseMeasureInput(measureUse.input, this.measureContext(claim, work)).table;
+      const table = parseMeasureInput(measureUse.input, this.measureContext(run, claim, work)).table;
       // A rejected table counts against the measure gate's bound (its answer is the refusal).
       if (table) gates = { ...gates, table };
       else refuse('measure');
@@ -1305,10 +1310,17 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return work.buildLog.filter((entry) => entry.passed && entry.build > checked).length > 1;
   }
 
-  /** OC-20 C3: what `measure` is checked against: the photos' sizes and the declared size in millimetres. */
-  private measureContext(claim: C, work: DetailedWork): Parameters<typeof parseMeasureInput>[1] {
+  /**
+   * OC-20 C3: what `measure` is checked against: the photos' sizes and the declared size in millimetres. OC-27 `sc-4c`: the
+   * shape fields, and the accepted table an update merges into (the merge replaces by key, so the answer read when the turn
+   * is committed after a check, with the merged table already in `work`, is the same).
+   */
+  private measureContext(run: ClaimedRun, claim: C, work: DetailedWork): Parameters<typeof parseMeasureInput>[1] {
     // OC-21: the labelled zooms of earlier turns (the turn's own are added only when it is committed, so both reads agree).
-    return { photos: this.photoSizes(claim, work), size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, zoomed: work.gates?.zooms.parts ?? [] };
+    return {
+      photos: this.photoSizes(claim, work), size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, zoomed: work.gates?.zooms.parts ?? [],
+      ...(sc4c(run) ? { shape: true, previous: work.gates?.table ?? null } : {}),
+    };
   }
 
   /**
@@ -1328,7 +1340,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         if (measured) results.push(errorResult(use.id, TEXT.oneMeasurePerTurn));
         else {
           measured = true;
-          const read = parseMeasureInput(use.input, this.measureContext(claim, work));
+          const read = parseMeasureInput(use.input, this.measureContext(run, claim, work));
           results.push(read.table ? textResult(use.id, read.text) : errorResult(use.id, read.text));
         }
       } else if (use.name === 'zoom') {

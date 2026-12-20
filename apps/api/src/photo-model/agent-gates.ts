@@ -12,12 +12,15 @@
  *  - OC-21c: the swatch size rule (a region large enough, a texture edge large enough) and the round's close-up photos;
  *  - OC-22: a symmetric profile of `measure` (one half traced, its part named) and the parts a finish names as mirrored;
  *    the mirror check itself is `agent-symmetry.ts`;
- *  - OC-23: each part's taper and its widths read photo by photo (`agent-taper.ts`, which also holds the build to them).
+ *  - OC-23: each part's taper and its widths read photo by photo (`agent-taper.ts`, which also holds the build to them);
+ *  - OC-27 `sc-4c`: each part's shape (axis, section, crown, edge radii), the profiles' part, height and points, and the
+ *    partial update (`agent-shape.ts`; a shape value that does not read is dropped with a line, never refused).
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
+import { mergeByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
 import { isTaper, isWidthView, MAX_WIDTH_READINGS, taperRowErrors, widthReadingsOf, type Taper, type WidthReading } from './agent-taper';
 import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
 
@@ -53,7 +56,8 @@ export interface GateZooms {
   after: number;
 }
 export interface MeasureScale { photo: number; known: 'W' | 'D' | 'H'; px: number; mmPerPx: number }
-export interface MeasureRow {
+/** OC-27 `sc-4c`: a row may carry its part's shape (`PartShape`: axis, section, crown, edge radii); older rows have none. */
+export interface MeasureRow extends PartShape {
   part: string; topMm: number; bottomMm: number; heightMm: number; z0Mm: number; photos: number[]; single: boolean;
   /** OC-23: which way the part goes from its top to its bottom, and its widths read photo by photo (a table stored before OC-23 has neither). */
   taper?: Taper;
@@ -63,7 +67,12 @@ export interface MeasureRow {
  * A shaped edge of the table. OC-22: `symmetric` (with its `part`): the edge is mirror-symmetric, its points trace one half
  * (from the edge's end, along 0, to its centre, along length/2), and every build's `part` is checked for mirror symmetry.
  */
-export interface MeasureProfile { edge: string; points: number; photos: number[]; symmetric?: true; part?: string }
+export interface MeasureProfile {
+  edge: string; points: number; photos: number[]; symmetric?: true; part?: string;
+  /** OC-27 `sc-4c`: the traced points (at most 64, resampled) and the height the edge was traced at; `part` also without `symmetric`. */
+  pointsMm?: [number, number][];
+  zMm?: number;
+}
 export interface MeasureTable {
   scales: MeasureScale[];
   parts: MeasureRow[];
@@ -126,7 +135,18 @@ function rowOf(raw: Record<string, unknown>): MeasureRow {
   const widths = widthReadingsOf(raw.widths);
   return {
     part: raw.part as string, topMm: raw.topMm as number, bottomMm: raw.bottomMm as number, heightMm: raw.heightMm as number, z0Mm: raw.z0Mm as number, photos: photoList(raw.photos, MAX_PHOTOS), single: raw.single === true,
-    ...(isTaper(raw.taper) ? { taper: raw.taper } : {}), ...(widths ? { widths } : {}),
+    ...(isTaper(raw.taper) ? { taper: raw.taper } : {}), ...(widths ? { widths } : {}), ...shapeOfStored(raw),
+  };
+}
+
+/** A stored profile read back; OC-27 `sc-4c`: its part (also when not symmetric), its height and its points. */
+function profileOf(raw: Record<string, unknown>): MeasureProfile {
+  const named = typeof raw.part === 'string' && NAME.test(raw.part) ? raw.part : null;
+  const points = storedPointsOf(raw.pointsMm);
+  return {
+    edge: raw.edge as string, points: raw.points as number, photos: photoList(raw.photos, MAX_PHOTOS),
+    ...(raw.symmetric === true && named !== null ? { symmetric: true as const, part: named } : named !== null ? { part: named } : {}),
+    ...(points ? { pointsMm: points } : {}), ...(finite(raw.zMm) ? { zMm: raw.zMm } : {}),
   };
 }
 
@@ -136,7 +156,7 @@ function tableOf(value: Record<string, unknown>): MeasureTable | null {
   const parts = Array.isArray(value.parts) ? value.parts.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && [raw.topMm, raw.bottomMm, raw.heightMm, raw.z0Mm].every(finite)
     ? [rowOf(raw)] : [])).slice(0, 64) : [];
   const profiles = Array.isArray(value.profiles) ? value.profiles.flatMap((raw): MeasureProfile[] => (isRecord(raw) && typeof raw.edge === 'string' && NAME.test(raw.edge) && int(raw.points, 0, 200)
-    ? [{ edge: raw.edge, points: raw.points, photos: photoList(raw.photos, MAX_PHOTOS), ...(raw.symmetric === true && typeof raw.part === 'string' && NAME.test(raw.part) ? { symmetric: true as const, part: raw.part } : {}) }] : [])).slice(0, 16) : [];
+    ? [profileOf(raw)] : [])).slice(0, 16) : [];
   const thickness = Array.isArray(value.thickness) ? value.thickness.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && isThicknessKind(raw.kind)
     && finite(raw.thicknessMm) && int(raw.photo, 0, 63) && isThicknessMethod(raw.method)
     ? [{ part: raw.part, kind: raw.kind, thicknessMm: raw.thicknessMm, photo: raw.photo, method: raw.method } as ThicknessRow] : [])).slice(0, MEASURE_MAX_PARTS) : [];
@@ -249,6 +269,13 @@ export interface MeasureContext {
    * are answered): a thickness row's photo must have been zoomed for its part. Left out, that is not checked.
    */
   zoomed?: readonly { part: string; photos: readonly number[] }[];
+  /** OC-27 `sc-4c`: read each part's shape and the profiles' part, height and points, and take `update: true`. */
+  shape?: boolean;
+  /**
+   * OC-27 `sc-4c`: the accepted table an `update: true` is merged into (`work.gates.table` before the turn). The merge replaces
+   * by key, so reading the same update against the table it already made gives the same table and answer.
+   */
+  previous?: MeasureTable | null;
 }
 const MEASURE_SCALE_TOLERANCE = 0.05;
 const MEASURE_MAX_PARTS = 64;
@@ -258,27 +285,47 @@ const MEASURE_MAX_POINTS = 200;
 const MEASURE_PROFILE_COVER = 0.8;
 const tolerance = (value: number, ratio: number): number => Math.max(10, ratio * value);
 
+/** OC-27 `sc-4c`: the answers of the update form and of the shape values (texts of `measure`'s answer). */
+export const MEASURE_SC4C_TEXT = {
+  updateNone: 'update: true changes an accepted table, and there is none yet: send the whole table (scales, parts, profiles, thickness) without update.',
+  updateLists: 'with update: true, each of scales, parts, profiles and thickness you give is a list (leave out the ones that do not change).',
+  updated: (names: readonly string[]): string => `Update merged (${names.length > 0 ? names.slice(0, 24).join(', ') : 'nothing changed'}); the whole table was checked again. `,
+  dropped: (lines: readonly string[]): string => `\nShape values not read (left out; the rest of the table stands):\n- ${lines.slice(0, 16).join('\n- ')}`,
+  lacking: (parts: readonly string[]): string => `thickness: give a row for every board, panel, seat, backrest and cushion (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel; a soft one is not flat, give its shape too): ${parts.slice(0, 16).join(', ')}`,
+} as const;
+
 /**
  * C3: `measure`'s input read and checked. The answer is a function of the input, the photos' sizes and the declared size
- * alone, so the loop can recompute the same text when it commits the turn later (after a build or a check).
+ * alone (OC-27 `sc-4c`: and, for an update, the accepted table it merges into), so the loop can recompute the same text when
+ * it commits the turn later (after a build or a check).
  */
 export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table: MeasureTable | null; text: string } {
   const errors: string[] = [];
+  // OC-27 `sc-4c`: shape values that do not read, each left out with a line (never a refusal).
+  const shapeDropped: string[] = [];
+  const answer = (text: string): string => (shapeDropped.length > 0 ? `${text}${MEASURE_SC4C_TEXT.dropped(shapeDropped)}` : text);
   const no = (text: string) => ({ table: null, text: `Measurements not accepted:\n- ${text}` });
-  if (!isRecord(input) || !Array.isArray(input.scales) || !Array.isArray(input.parts)) return no('measure needs scales and parts (and profiles, which may be empty).');
-  if (input.parts.length > MEASURE_MAX_PARTS || input.scales.length > 64 || (Array.isArray(input.profiles) && input.profiles.length > MEASURE_MAX_PROFILES)) {
+  // OC-27 `sc-4c` (item 4): `update: true` merges into the accepted table; each list is optional then.
+  const update = ctx.shape === true && isRecord(input) && input.update === true;
+  const previous = update ? ctx.previous ?? null : null;
+  if (update && !previous) return no(MEASURE_SC4C_TEXT.updateNone);
+  if (update && [input.scales, input.parts, input.profiles, input.thickness].some((list) => list !== undefined && !Array.isArray(list))) return no(MEASURE_SC4C_TEXT.updateLists);
+  if (!isRecord(input) || (!update && (!Array.isArray(input.scales) || !Array.isArray(input.parts)))) return no('measure needs scales and parts (and profiles, which may be empty).');
+  const inScales: unknown[] = Array.isArray(input.scales) ? input.scales : [];
+  const inParts: unknown[] = Array.isArray(input.parts) ? input.parts : [];
+  if (inParts.length > MEASURE_MAX_PARTS || inScales.length > 64 || (Array.isArray(input.profiles) && input.profiles.length > MEASURE_MAX_PROFILES)) {
     return no(`at most ${MEASURE_MAX_PARTS} parts, 64 scales and ${MEASURE_MAX_PROFILES} profiles.`);
   }
   const count = ctx.photos.length;
-  const scales: MeasureScale[] = [];
-  for (const raw of input.scales) {
+  let scales: MeasureScale[] = [];
+  for (const raw of inScales) {
     if (!isRecord(raw) || !int(raw.photo, 0, count - 1) || (raw.known !== 'W' && raw.known !== 'D' && raw.known !== 'H') || !finite(raw.px) || !finite(raw.mm_per_px) || raw.px <= 0 || raw.mm_per_px <= 0) {
       return no(`each scale needs photo (0 to ${count - 1}), known ("W", "D" or "H"), px and mm_per_px (numbers above 0).`);
     }
     scales.push({ photo: raw.photo, known: raw.known, px: raw.px, mmPerPx: raw.mm_per_px });
   }
-  const parts: MeasureRow[] = [];
-  for (const raw of input.parts) {
+  let parts: MeasureRow[] = [];
+  for (const raw of inParts) {
     if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || ![raw.top_width_mm, raw.bottom_width_mm, raw.height_mm, raw.z0_mm].every(finite) || !Array.isArray(raw.photos)) {
       return no('each part needs part (its name), top_width_mm, bottom_width_mm, height_mm, z0_mm (numbers) and photos (photo numbers).');
     }
@@ -294,12 +341,22 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
       }
       widths.push({ photo: reading.photo, view: reading.view, topMm: reading.top_mm, bottomMm: reading.bottom_mm });
     }
-    parts.push({
+    const row: MeasureRow = {
       part: raw.part, topMm: raw.top_width_mm as number, bottomMm: raw.bottom_width_mm as number, heightMm: raw.height_mm as number, z0Mm: raw.z0_mm as number,
       photos: photoList(raw.photos, count), single: raw.single === true, taper: raw.taper, widths,
-    });
+    };
+    if (ctx.shape) {
+      // OC-27 `sc-4c`: the part's shape; a value that does not read is left out with a line.
+      const read = shapeOfInput(raw, raw.part, { size: ctx.size, row });
+      Object.assign(row, read.shape);
+      shapeDropped.push(...read.dropped);
+    }
+    parts.push(row);
   }
-  const profiles: MeasureProfile[] = [];
+  // OC-27 `sc-4c`: an update's rows replace the accepted ones of the same part (new parts are added).
+  const changed = update ? [...parts.map((row) => row.part)] : [];
+  if (previous) parts = mergeByKey(previous.parts, parts, (row) => row.part);
+  let profiles: MeasureProfile[] = [];
   for (const raw of Array.isArray(input.profiles) ? input.profiles : []) {
     if (!isRecord(raw) || typeof raw.edge !== 'string' || !NAME.test(raw.edge) || !finite(raw.length_mm) || !Array.isArray(raw.points) || !Array.isArray(raw.photos)) {
       return no('each profile needs edge (its name), length_mm, photos and points ([along_mm, depth_mm] pairs).');
@@ -324,18 +381,45 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
     }
     const part = symmetric ? raw.part as string : null;
     if (part !== null && !parts.some((row) => sameLoosely(row.part, part))) errors.push(`profile ${raw.edge}: its part ${part} is not a part of the table; name the part (as in parts) whose edge it is`);
-    profiles.push({ edge: raw.edge, points: points.length, photos: photoList(raw.photos, count), ...(part !== null ? { symmetric: true as const, part } : {}) });
+    // OC-27 `sc-4c`: any profile may name its part (one not in the table is read without it) and the height it was traced at;
+    // its points are kept, resampled to at most 64.
+    const extra: Partial<MeasureProfile> = {};
+    if (ctx.shape) {
+      extra.pointsMm = resamplePoints(points);
+      if (part === null && raw.part !== undefined) {
+        if (typeof raw.part === 'string' && NAME.test(raw.part) && parts.some((row) => sameLoosely(row.part, raw.part as string))) extra.part = raw.part;
+        else shapeDropped.push(SHAPE_DROPPED.profilePart(raw.edge, typeof raw.part === 'string' ? raw.part.slice(0, 64) : String(raw.part).slice(0, 16)));
+      }
+      if (raw.z_mm !== undefined) {
+        if (finite(raw.z_mm) && raw.z_mm >= -10 && raw.z_mm <= ctx.size.H + tolerance(ctx.size.H, 0.02)) extra.zMm = Math.round(raw.z_mm * 10) / 10;
+        else shapeDropped.push(SHAPE_DROPPED.profileZ(raw.edge, ctx.size.H));
+      }
+    }
+    profiles.push({ edge: raw.edge, points: points.length, photos: photoList(raw.photos, count), ...(part !== null ? { symmetric: true as const, part } : {}), ...extra });
+  }
+  if (previous) {
+    changed.push(...profiles.map((profile) => profile.edge));
+    profiles = mergeByKey(previous.profiles, profiles, (profile) => profile.edge);
   }
   if (parts.length === 0) errors.push('no parts: give a row for every visible part');
 
   // OC-21 A2: the thickness of every flat part, read edge-on in a photo zoomed for that part, within its kind's range.
   if (input.thickness !== undefined && (!Array.isArray(input.thickness) || input.thickness.length > MEASURE_MAX_PARTS)) return no(`thickness is a list of at most ${MEASURE_MAX_PARTS} rows.`);
-  const thickness: ThicknessRow[] = [];
+  let thickness: ThicknessRow[] = [];
   for (const raw of Array.isArray(input.thickness) ? input.thickness : []) {
     if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || !isThicknessKind(raw.kind) || !finite(raw.thickness_mm) || !int(raw.photo, 0, count - 1) || !isThicknessMethod(raw.method)) {
       return no(`each thickness row needs part (its name), kind (${Object.keys(THICKNESS_KINDS).join(', ')}), thickness_mm (a number), photo (0 to ${count - 1}) and method (edge_on, side_view or hidden).`);
     }
     thickness.push({ part: raw.part, kind: raw.kind, thicknessMm: raw.thickness_mm, photo: raw.photo, method: raw.method });
+  }
+  if (previous) {
+    // The rest of the update merged, then the whole table checked again below (item 4).
+    changed.push(...thickness.map((row) => `${row.part} thickness`), ...scales.map((scale) => `scale of photo ${scale.photo}`));
+    thickness = mergeByKey(previous.thickness, thickness, (row) => row.part);
+    scales = mergeByKey(previous.scales, scales, (scale) => String(scale.photo));
+    if (parts.length > MEASURE_MAX_PARTS || scales.length > 64 || profiles.length > MEASURE_MAX_PROFILES || thickness.length > MEASURE_MAX_PARTS) {
+      return no(`at most ${MEASURE_MAX_PARTS} parts, 64 scales and ${MEASURE_MAX_PROFILES} profiles.`);
+    }
   }
   for (const row of thickness) {
     // The kind is held to the part's name: a part named top is a top (or glass), never "other" or an apron.
@@ -353,7 +437,9 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   // Matched by the same name (a row for `top` does not cover `top_apron`).
   const lacking = parts.filter((part) => isFlatRow(part) && !thickness.some((row) => sameName(row.part, part.part))).map((part) => part.part);
   if (lacking.length > 0) {
-    errors.push(`thickness: give a row for every flat part (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel): ${lacking.slice(0, 16).join(', ')}`);
+    // OC-27 `sc-4c` (item 1): a seat or a cushion is not called flat.
+    errors.push(ctx.shape ? MEASURE_SC4C_TEXT.lacking(lacking)
+      : `thickness: give a row for every flat part (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel): ${lacking.slice(0, 16).join(', ')}`);
   }
 
   // Every scale is the declared size over its pixels; and its pixels fit in the photo.
@@ -388,16 +474,16 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
         + 'your reading of the perspective is wrong; measure again in a straight-on photo. Never scale one axis to fit');
     }
   }
-  if (errors.length > 0) return { table: null, text: `Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}` };
+  if (errors.length > 0) return { table: null, text: answer(`Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}`) };
   const single = parts.filter((part) => part.single).map((part) => part.part);
   const tapered = parts.filter((part) => part.taper && part.taper !== 'none').map((part) => `${part.part} ${part.taper}`);
-  const mirrored = [...new Set(profiles.flatMap((profile) => (profile.part ? [profile.part] : [])))];
+  const mirrored = [...new Set(profiles.flatMap((profile) => (profile.symmetric && profile.part ? [profile.part] : [])))];
   return {
     table: { scales, parts, profiles, thickness },
-    text: `Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
+    text: answer(`${previous ? MEASURE_SC4C_TEXT.updated(changed) : ''}Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
       + (mirrored.length > 0 ? ` Mirror-symmetric (one half measured; mirror it in Python, every build is checked): ${mirrored.join(', ')}.` : '')
-      + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : ''),
+      + (tapered.length > 0 ? ` Tapered (build its sides sloped from its top to its bottom width; every build is checked): ${tapered.slice(0, 16).join(', ')}.` : '')),
   };
 }
 
@@ -427,7 +513,9 @@ export function tableText(table: MeasureTable): string {
   return [
     ...table.parts.map((row) => `- ${row.part}: top width ${mm(row.topMm)}, bottom width ${mm(row.bottomMm)}, height ${mm(row.heightMm)}, from z ${mm(row.z0Mm)} mm; photos ${row.photos.join(', ') || 'none'}${row.single ? ' (one photo only)' : ''}`
       + (row.taper ? `; taper ${row.taper}` : '')
-      + (row.widths && row.widths.length > 0 ? ` (read: ${row.widths.map((reading) => `photo ${reading.photo} ${reading.view} ${mm(reading.topMm)} -> ${mm(reading.bottomMm)}`).join(', ')})` : '')),
+      + (row.widths && row.widths.length > 0 ? ` (read: ${row.widths.map((reading) => `photo ${reading.photo} ${reading.view} ${mm(reading.topMm)} -> ${mm(reading.bottomMm)}`).join(', ')})` : '')
+      // OC-27 `sc-4c`: the row's shape (nothing for a row without one).
+      + shapeText(row)),
     ...(table.thickness ?? []).map((row) => `- ${row.part} (${row.kind}): ${row.kind === 'apron' ? 'height' : 'thickness'} ${mm(row.thicknessMm)} mm, photo ${row.photo}, ${row.method === 'hidden' ? 'not visible in any photo (a typical value)' : row.method}`),
   ].join('\n');
 }

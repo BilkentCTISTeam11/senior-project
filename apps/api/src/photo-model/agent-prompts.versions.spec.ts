@@ -280,3 +280,92 @@ describe('OC-27 step 2: the sc-4b texts', () => {
     expect(reviewerTaskText(product, undefined, true, reviewerParts, false)).toContain('colour, and anything');
   });
 });
+
+/**
+ * OC-27 §5.0c: `sc-4c` is `sc-4b` with each part's shape in `measure`, the update form and "every flat part" reworded
+ * (architect review of 5.0b/5.0c, items 1-5). Its own texts are pinned here (hashes taken when it was introduced, before any
+ * sc-4c run was enrolled); a later change to them is a new prompt version. Every pin above holds with `sc4c` false.
+ */
+const AT_SC4C: Record<string, string> = {
+  system: '9367d96ce25ca9ef8fc0356e1cb0d97a65dd41864a596e19d271b9279df6a2b3',
+  tools: '0f0a0f1d510ddaf66e22ec1df0ab3f68d26d19ca1657f9de19f9c32b330c6ee1',
+};
+
+describe('OC-27 §5.0c: the sc-4c texts', () => {
+  const slotsList = [[], ['FRONT', 'SIDE', 'CLOSEUP'], ['FRONT', null, 'CLOSEUP']];
+  const system = (sc4b: boolean, sc4c: boolean) => [false, true].flatMap((revision) => slotsList.map((slots) => agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, slots, sc4b, sc4c)));
+  const tools = (sc4a: boolean, sc4b: boolean, sc4c: boolean) => [1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, sc4a, sc4b, sc4c)));
+
+  it('sc-3, sc-4a and sc-4b are unchanged with sc4c false; sc-4c\'s system prompt and tools are pinned', () => {
+    expect(sha(system(false, false))).toBe(AT_98AD9878F_SC3.system);
+    expect(sha(system(true, false))).toBe(AT_SC4B.system);
+    expect(sha(tools(false, false, false))).toBe(AT_98AD9878F_SC3.tools);
+    expect(sha(tools(true, false, false))).toBe(AT_SC4A.tools);
+    expect(sha(tools(true, true, false))).toBe(AT_SC4B.tools);
+    expect(sha(system(true, true))).toBe(AT_SC4C.system);
+    expect(sha(tools(true, true, true))).toBe(AT_SC4C.tools);
+  });
+
+  it('measure takes each part\'s shape, the profiles\' part and height and update; no list is required; every other tool is sc-4b\'s', () => {
+    const now = agentTools(3, false, true, true, true, true, true);
+    const before = agentTools(3, false, true, true, true, true, false);
+    for (const name of ['zoom', 'build', 'check', 'finish']) expect(now.find((tool) => tool.name === name)).toEqual(before.find((tool) => tool.name === name));
+    const measure = now.find((tool) => tool.name === 'measure')!;
+    const schema = measure.input_schema as { properties: Record<string, { items?: { properties: Record<string, unknown>; required: string[] } }>; required?: string[] };
+    expect(schema.required).toBeUndefined();
+    expect(schema.properties.update).toEqual({ type: 'boolean' });
+    expect(Object.keys(schema.properties.parts!.items!.properties)).toEqual(expect.arrayContaining(['axis', 'section', 'crown_mm', 'crown_face', 'edges']));
+    expect(schema.properties.parts!.items!.properties.section).toEqual({ type: 'string', enum: ['rect', 'round', 'superellipse'] });
+    expect(schema.properties.parts!.items!.properties.crown_face).toEqual({ type: 'string', enum: ['top', 'front', 'back', 'sides'] });
+    expect(schema.properties.parts!.items!.required).toEqual(['part', 'top_width_mm', 'bottom_width_mm', 'height_mm', 'z0_mm', 'photos', 'taper', 'widths']);
+    expect(schema.properties.profiles!.items!.properties).toHaveProperty('z_mm');
+    expect(schema.properties.profiles!.items!.properties).toHaveProperty('part');
+    // sc-4b's measure is untouched (sc-4c has its own object).
+    expect((before.find((tool) => tool.name === 'measure')!.input_schema as { required: string[] }).required).toEqual(['scales', 'parts', 'profiles', 'thickness']);
+    expect(measure.description).toContain('Each part\'s shape (give it for every part; straight, flat and sharp are answers too)');
+    expect(measure.description).toContain('3 to 8 centreline points [x_mm, y_mm, z_mm] of a part that bends or leans');
+    expect(measure.description).toContain('Zoom every soft edge and every leg before you build.');
+    expect(measure.description).toContain('A shape value that does not read is left out with a line.');
+    expect(measure.description).toContain('update: true changes the accepted table: give only the rows that change');
+    expect(measure.description).toContain('A profile may name its part and z_mm');
+    expect(measure.description).toContain('never in the same turn as a build');
+    expect(measure.description).not.toContain('every flat part');
+    expect(measure.description).toContain('every seat, backrest or cushion (a soft one is not flat');
+  });
+
+  it('the first round\'s tools fit the JSON limit (12,288 bytes) and each description the client\'s 4,000 characters', () => {
+    for (const checks of [1, 2, 3]) for (const revision of [false, true]) {
+      const list = agentTools(checks, revision, true, true, true, true, true);
+      expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+      for (const tool of list) expect(tool.description.length, tool.name).toBeLessThanOrEqual(4000);
+    }
+    // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133.
+    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(10_133);
+  });
+
+  it('the system prompt: seats and cushions are not called flat; a first round asks every part\'s shape and the zooms of soft edges and legs; product-neutral', () => {
+    for (const revision of [false, true]) {
+      const now = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], true, true);
+      const before = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], true, false);
+      expect(now).not.toContain('every flat part');
+      expect(now).toContain('- Thickness: measure the thickness of every board or panel (top board, apron or skirt, shelf, panel) and of every seat,\n  backrest or cushion (a soft one is not flat)');
+      expect(before).toContain('every flat part (top board, apron or skirt, shelf, seat, backrest, panel, cushion)');
+      for (const word of ['armchair', ' arm ', 'arm\'s', 'post on', 'the back']) expect(now.slice(now.indexOf('Modelling rules'))).not.toContain(word);
+      // Every sc-4b line that sc-4c does not replace is there, in order.
+      const replaced = ['   each flat part\'s thickness', '- Thickness: measure'];
+      const kept = before.split('\n').filter((line) => !replaced.some((start) => line.startsWith(start)));
+      const lines = now.split('\n');
+      let at = 0;
+      for (const line of kept) {
+        at = lines.indexOf(line, at);
+        expect(at, line).toBeGreaterThanOrEqual(0);
+      }
+    }
+    const first = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, false, [], true, true);
+    expect(first).toContain('each part\'s shape: axis, section, crown and rounded edges).');
+    expect(first).toContain('- Shape: soft and curved parts are rarely boxes. Before the first build, zoom every soft or rounded edge');
+    expect(first).toContain('Straight, flat (rect, crown 0) and\n  sharp (radius 0) are answers: give them too.');
+    // A revision has no measure: no shape rule.
+    expect(agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, true, [], true, true)).not.toContain('- Shape:');
+  });
+});
