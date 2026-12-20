@@ -402,11 +402,12 @@ The last sentence holds for the library path because the phone refuses a photo t
   - Someone who declined at v2 without granting is asked once more, because a decline is remembered per text version.
   - On a phone whose JS bundle predates v3 (no v3 text), a person without a grant sees the step as `off` until the bundle
     updates. A person with a grant is unaffected.
-- **Open item for the release (pinned in `consent.spec.ts`, not changed):** `isObjectCapturePurposeReleased` checks the
-  purpose's **floor** text (v2 for product photos, v1 for scan frames), not any text from floor to latest. If the lawyer
-  releases only v3 and v2 stays a draft, product photos stay dark in production. At the release, either release v2 too or
-  widen that check to floor..latest, and decide it then. In production no v2 grant exists today (drafts cannot be granted
-  there), so a v2-only grant becoming OUTDATED after a v3-only release affects only test stacks.
+- **Release check (fixed after review I1):** `isObjectCapturePurposeReleased` used to check only the purpose's floor
+  text (v2 for product photos), so releasing only v3 would have kept product photos dark in production (503
+  PHOTO_MODEL_CONSENT_TEXT_UNRELEASED) while v3 could be granted. It now opens when any text from the floor to `latest`
+  can be granted (`grantableConsentTexts(...).length > 0`, as `leaveCheckGrantableTexts`), and stays closed while every
+  text is a draft. In production no v2 grant exists today (drafts cannot be granted there), so a v2-only grant becoming
+  OUTDATED after a v3-only release affects only test stacks.
 
 ## 11. Reach: iPhones without LiDAR and Android (owner, 2026-12-20)
 

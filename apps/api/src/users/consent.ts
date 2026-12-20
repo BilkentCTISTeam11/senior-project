@@ -60,7 +60,11 @@ export function objectCaptureRequiredVersion(policy: ConsentPolicy, purpose: Obj
 export function isObjectCapturePurposeReleased(texts: ConsentTexts, policy: ConsentPolicy, purpose: ObjectCapturePurpose, production: boolean): boolean {
   const version = objectCaptureRequiredVersion(policy, purpose);
   if (policy.latest.OBJECT_CAPTURE < version) return false;
-  return CONSENT_LOCALES.some((locale) => isTextGrantable(texts, OBJECT_CAPTURE_CONSENT, version, locale, production));
+  // OC-28 §10 (review I1): any text from the purpose's version up to `latest` that can be granted here opens the route, the
+  // range a grant is counted in (`objectCaptureConsentStanding`, as `leaveCheckGrantableTexts`). Before, only the floor text
+  // was asked, so releasing only v3 (v2 left a draft) kept product photos dark although v3 could be granted. Every text a
+  // draft in production: still closed.
+  return grantableConsentTexts(texts, OBJECT_CAPTURE_CONSENT, version, policy.latest.OBJECT_CAPTURE, production).length > 0;
 }
 
 /** Every type that is granted through `ConsentsService.grant` against a text in `packages/legal`. */

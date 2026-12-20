@@ -103,11 +103,26 @@ describe('consent policy (M9-3b)', () => {
     expect(range.map((text) => `${text.version}:${text.locale}`).sort()).toEqual(['2:en', '2:tr', '3:en', '3:tr']);
   });
 
-  it('OC-28 §10 open item (pinned, not changed): the release check tests the purpose\'s floor text, so releasing only v3 leaves product photos dark in production', () => {
-    // When the lawyer approves, v2 must be released as well (or this check widened to floor..latest); see spec §10.
+  it('OC-28 §10 (review I1): the release check takes any grantable text from the floor to latest; closed while every text is a draft', () => {
     const texts = (released: number[]): ConsentTexts => ({ sha256: (_type, version) => (version <= 3 ? 'a'.repeat(64) : undefined), approved: (_type, version) => released.includes(version) });
-    expect(isObjectCapturePurposeReleased(texts([3]), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(false);
-    expect(isObjectCapturePurposeReleased(texts([2, 3]), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(true);
+    // Only v3 released (v2 left a draft): open, since v3 can be granted and a v3 grant counts for product photos.
+    expect(isObjectCapturePurposeReleased(texts([3]), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(true);
+    expect(isObjectCapturePurposeReleased(texts([3]), DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES', true)).toBe(true);
+    // Only v2 released: open too (the range is 2..3).
+    expect(isObjectCapturePurposeReleased(texts([2]), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(true);
+    // Only v1 released: scan frames open, product photos (floor 2) stay dark.
+    expect(isObjectCapturePurposeReleased(texts([1]), DEFAULT_CONSENT_POLICY, 'SCAN_FRAMES', true)).toBe(true);
+    expect(isObjectCapturePurposeReleased(texts([1]), DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(false);
+    // Nothing released (every text a draft): closed in production, open outside it.
+    for (const purpose of ['SCAN_FRAMES', 'PRODUCT_PHOTOS'] as const) {
+      expect(isObjectCapturePurposeReleased(texts([]), DEFAULT_CONSENT_POLICY, purpose, true)).toBe(false);
+      expect(isObjectCapturePurposeReleased(texts([]), DEFAULT_CONSENT_POLICY, purpose, false)).toBe(true);
+    }
+    // A text above latest never counts, released or not.
+    const latest2 = { ...DEFAULT_CONSENT_POLICY, latest: { ...DEFAULT_CONSENT_POLICY.latest, OBJECT_CAPTURE: 2 } };
+    expect(isObjectCapturePurposeReleased(texts([3]), latest2, 'PRODUCT_PHOTOS', true)).toBe(false);
+    // The shipped texts (all drafts): closed in production.
+    expect(isObjectCapturePurposeReleased(legalConsentTexts, DEFAULT_CONSENT_POLICY, 'PRODUCT_PHOTOS', true)).toBe(false);
   });
 
   it('OC-10a: a version 2 that is a draft opens development only; released in one locale it opens production; never before the policy\'s latest reaches 2', () => {
