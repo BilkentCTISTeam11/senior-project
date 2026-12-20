@@ -22,9 +22,11 @@ function synthetic(): RecordedRun {
     use('c1', 'check'), result('c1', review(1, 2)), use('b4', 'build'), result('b4', 'forma OK. Clay renders.'), use('c2', 'check'), result('c2', review(2, 1)), use('f1', 'finish'),
   ];
   const snapshots = messages.map((_m, i) => ({ seq: i, messages: messages.slice(0, i + 1) })).filter((_s, i) => i % 2 === 0 || i === messages.length - 1);
-  // A pruned snapshot at seq 8: an earlier result rewritten (what `pruneImages` does to a zoom or a preview).
-  const pruned = snapshots.findIndex((snapshot) => snapshot.seq === 8);
-  snapshots[pruned] = { seq: 8, messages: snapshots[pruned]!.messages.map((message, i) => (i === 6 ? result('b3', '[preview front of build 3 removed to save space; build again to see it] forma OK.') : message)) };
+  // Pruned at seq 8: an earlier result rewritten (what `pruneImages` does to a zoom or a preview), and kept so in every later snapshot.
+  const prunedResult = result('b3', '[preview front of build 3 removed to save space; build again to see it] forma OK.');
+  for (const [at, snapshot] of snapshots.entries()) {
+    if (snapshot.seq >= 8) snapshots[at] = { seq: snapshot.seq, messages: snapshot.messages.map((message, i) => (i === 6 ? prunedResult : message)) };
+  }
   const agent = (read: number, write: number, output = 1000) => ({ feature: 'capture-build', model: 'claude-sonnet-5-5', input: 2, output, read, write });
   const reviewer = (read: number, write: number) => ({ feature: 'capture-review', model: 'claude-opus-5-5', input: 2, output: 2000, read, write });
   return {

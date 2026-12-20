@@ -66,17 +66,19 @@ export function readRecordedRun(dir: string, name = dir.split('/').filter(Boolea
 
 const unmarked = (messages: readonly StoredMessage[]): string => JSON.stringify(messages, (key, value: unknown) => (key === 'cache' ? undefined : value));
 
-/** The seqs whose snapshot is not the one before it plus appended messages (an earlier turn edited), and the history without those edits. */
+/**
+ * The seqs whose snapshot is not the snapshot before it plus appended messages (an earlier turn edited), and the history
+ * without those edits (each edited snapshot's new messages appended to the unedited history).
+ */
 export function earlierTurnEdits(snapshots: RecordedRun['snapshots']): { edits: number[]; unpruned: StoredMessage[] } {
   const edits: number[] = [];
   let full: StoredMessage[] = [];
+  let last: StoredMessage[] = [];
   for (const snapshot of snapshots) {
-    const prefix = snapshot.messages.slice(0, full.length);
-    if (snapshot.messages.length >= full.length && unmarked(prefix) === unmarked(full)) full = snapshot.messages;
-    else {
-      edits.push(snapshot.seq);
-      full = [...full, ...snapshot.messages.slice(full.length)];
-    }
+    const extends_ = (base: StoredMessage[]) => snapshot.messages.length >= base.length && unmarked(snapshot.messages.slice(0, base.length)) === unmarked(base);
+    if (!extends_(last)) edits.push(snapshot.seq);
+    full = extends_(full) ? snapshot.messages : [...full, ...snapshot.messages.slice(full.length)];
+    last = snapshot.messages;
   }
   return { edits, unpruned: full };
 }
