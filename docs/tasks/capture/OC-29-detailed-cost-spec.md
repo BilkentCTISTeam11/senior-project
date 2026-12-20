@@ -64,7 +64,7 @@ Earlier what-if (cost1/whatif.py, rows picked by hand), as the baseline for §6:
 - **How large a prompt may be.**
   - The provider is not what binds. The client's look-ahead prices `maxPromptTokens` as a cache write: Opus at 1M
     would make every look-ahead about 5.4 USD.
-  - The unpruned armchair reaches about 105k by its 16th agent call, growing about 4.5k per call. A COMPLEX round of
+  - The unpruned armchair reaches about 108k by its 16th agent call, growing about 4.5k per call. A COMPLEX round of
     ≈35 agent calls would reach about 180k.
   - So an `sc-4c` agent call carries `maxPromptTokens: 200_000` (new optional field of `AiConverseRequest`, at most
     `AI_CONVERSE_LIMITS.maxPromptTokensCeiling` = 200k). Its look-ahead prices 200k: Opus 1.40 USD worst case, against
