@@ -69,7 +69,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
+  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
@@ -83,7 +83,9 @@ import type { PhotoModelProduct } from './photo-model.service';
 import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
-import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_TICK_MS, promptVersionAtLeast } from './runner-rules';
+import {
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+} from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
   PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_MAX_CHECK, PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_MAX_BUILD,
@@ -516,6 +518,12 @@ const sc2 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAt
 const sc3 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3);
 /** OC-27 §4.2a correction 5: `sc-4a` and later: `finish` takes colour regions (`agentTools`), read and kept through FINISH. */
 const sc4a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A);
+/**
+ * OC-27 step 2 part 1: `sc-4b` and later: the construction texts, the worker's `plan` mode (no union, clay previews), checks
+ * on a part's pieces as one (`unitePieces`), the embedding probe, no measure with a build in one turn, and the build-source
+ * stubs of a pruned conversation.
+ */
+const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B);
 /** OC-20 (architect review): the share of the call cap after which a round with no build gets no more gate refusals. */
 const AGENT_GATE_NO_BUILD_SHARE = 0.5;
 /** OC-20 C5: a forma script's unit line. */
@@ -1059,7 +1067,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : []), agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run)), resolved.messages);
+      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run));
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run)), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -1115,7 +1124,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const language = major.input.language;
       const code = major.input.code;
       let refusal: string | null = null;
-      if (!isLanguage(language) || typeof code !== 'string' || code.trim() === '') answered.set(major.id, errorResult(major.id, 'build needs language ("python" or "forma") and code (a string).'));
+      // OC-27 `sc-4b`: a build never comes with measure: the table is read (answered below), the build is not run (no gate counts it).
+      if (measureUse && sc4b(run)) answered.set(major.id, errorResult(major.id, SC4B_TEXT.measureWithBuild));
+      else if (!isLanguage(language) || typeof code !== 'string' || code.trim() === '') answered.set(major.id, errorResult(major.id, 'build needs language ("python" or "forma") and code (a string).'));
       else if (Buffer.byteLength(code, 'utf8') > BUILD_CODE_MAX_BYTES[language]) answered.set(major.id, errorResult(major.id, `The ${language} code is longer than ${BUILD_CODE_MAX_BYTES[language] / 1024} KiB; make it shorter.`));
       else if (work.builds >= PHOTO_MODEL_SCULPT_MAX_BUILD) answered.set(major.id, errorResult(major.id, TEXT.noBuildsLeft));
       else {
@@ -1387,11 +1398,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return 'waiting-worker';
   }
 
+  /** OC-27 `sc-4b`: the job carries `mode: 'plan'` (no union, clay previews); every earlier version's payload is as it was. */
   private async enqueueSculpt(run: ClaimedRun, build: number, wait: string, tries: number, language: PhotoModelSculptLanguage): Promise<void> {
     const waitMs = waitMsOf(wait);
     try {
       if (waitMs === null) throw new Error('wait');
-      await this.host.sculptJobs.enqueue({ type: PHOTO_MODEL_SCULPT_JOB, runId: run.id, roundId: run.round.id, build, wait, waitMs, tries, language });
+      await this.host.sculptJobs.enqueue({ type: PHOTO_MODEL_SCULPT_JOB, runId: run.id, roundId: run.round.id, build, wait, waitMs, tries, language, ...(sc4b(run) ? { mode: 'plan' as const } : {}) });
     } catch (error) {
       // As a render job: a refused enqueue counts as the try; the row's deadline passes and the job is sent once more.
       this.host.log.warn(`Photo model: a sculpt job could not be enqueued (${(error as Error)?.name ?? 'error'}); its deadline will count the try.`);
@@ -1462,7 +1474,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (unstable) extra.push(unstable);
           }
           if (!built) entry = { ...entry, errorClass: formaErrorClass(report.message) };
-          block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+          block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra, sc4b(run)) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
         } else {
           block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
         }
@@ -1502,27 +1514,31 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, change, 'AGENT', tier);
   }
 
-  /** A built model as the agent reads it: the three previews, the report, the size against the declared one, the union. */
+  /**
+   * A built model as the agent reads it: the three previews, the report, the size against the declared one, the union.
+   * OC-27 `sc-4b` (`plan`): the previews are clay, the parts are never joined, and the contact line has no "must touch or overlap".
+   */
   private builtResult(
     id: string, attempt: PhotoModelSculptAttempt, report: PhotoModelSculptReport, geometry: GeometryCheck, size: { width: number; depth: number; height: number }, drift: RevisionDrift | null = null,
-    extra: readonly string[] = [],
+    extra: readonly string[] = [], plan = false,
   ): StoredUserBlock {
     const content: StoredResultPart[] = report.previews.map((preview) => ({ type: 'image', ref: { kind: 'preview', build: attempt.build, wait: attempt.wait, tries: attempt.tries, view: preview.view } }));
     const box = (part: PhotoModelSculptReport['parts'][number]): string =>
       `x ${mm(part.bboxMin[0])}..${mm(part.bboxMax[0])}, y ${mm(part.bboxMin[1])}..${mm(part.bboxMax[1])}, z ${mm(part.bboxMin[2])}..${mm(part.bboxMax[2])}`;
     const lines = [
-      `forma OK. Renders: ${report.previews.map((preview) => preview.view).join(', ') || 'none'} (front looks at the front, the -Y side).`,
+      plan ? SC4B_TEXT.rendered(report.previews.map((preview) => preview.view)) : `forma OK. Renders: ${report.previews.map((preview) => preview.view).join(', ') || 'none'} (front looks at the front, the -Y side).`,
       `Parts (${report.parts.length}), mm:`,
       ...report.parts.map((part) => `- ${part.name} [${part.material ?? 'no material'}]: ${part.tris} tris, WT=${part.watertight ? 'ok' : 'NO'}, NM=${part.nonManifoldEdges}, ${box(part)}`),
       `Triangles: ${report.tris}.`,
-      report.union === 'MERGED' ? `Joined same-material overlapping parts: ${report.merged.map((group) => `${group.keep} <- ${group.members.filter((member) => member !== group.keep).join(', ')}`).join('; ')}.`
-        : report.union === 'KEPT_SEPARATE' ? 'Overlapping parts of one material were NOT joined; join them with add() in your script.' : 'No overlapping same-material parts.',
+      plan ? SC4B_TEXT.parts
+        : report.union === 'MERGED' ? `Joined same-material overlapping parts: ${report.merged.map((group) => `${group.keep} <- ${group.members.filter((member) => member !== group.keep).join(', ')}`).join('; ')}.`
+          : report.union === 'KEPT_SEPARATE' ? 'Overlapping parts of one material were NOT joined; join them with add() in your script.' : 'No overlapping same-material parts.',
       ...(report.findings.length > 0 ? [`Findings: ${report.findings.map((finding) => `${finding.code}${finding.part ? ` ${finding.part}` : ''} (${finding.severity})`).join('; ')}`] : []),
       ...(report.notes.length > 0 ? [`Notes: ${report.notes.join(' | ')}`] : []),
       geometry.deltas ? `Model size minus declared size: W ${mm(geometry.deltas.widthMm)} mm, D ${mm(geometry.deltas.depthMm)} mm, H ${mm(geometry.deltas.heightMm)} mm.` : 'The model file could not be measured.',
       ...(geometry.failures.length > 0 ? [`Must be fixed before finish:\n- ${geometry.failures.join('\n- ')}`] : []),
       ...(drift ? [driftText(drift), ...(driftWithinLimit(drift) ? [] : [`Must be fixed before finish:\n- ${driftFailures(drift, null).join('\n- ')}`])] : []),
-      `Declared size W ${mm(size.width * 1000)} D ${mm(size.depth * 1000)} H ${mm(size.height * 1000)} mm. Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.`,
+      `Declared size W ${mm(size.width * 1000)} D ${mm(size.depth * 1000)} H ${mm(size.height * 1000)} mm. ${plan ? SC4B_TEXT.contact : 'Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.'}`,
       ...extra,
     ];
     content.push({ type: 'text', text: cut(lines.join('\n'), RESULT_TEXT_MAX) });
@@ -1597,7 +1613,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
       parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
-    } : null) });
+    } : null, sc4b(run)) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;

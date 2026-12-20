@@ -19,7 +19,7 @@ import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf, swatchLightnessRefus
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { checksNowText, GATE_TEXT, TEXT } from './agent-prompts';
+import { checksNowText, GATE_TEXT, SC4B_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
@@ -2446,8 +2446,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(later.ai.converseCalls[0]!.tools.map((tool) => tool.name)).toContain('measure');
     expect(later.work().builds).toBe(0);
     expect(resultText(later.ai.converseCalls[1]!)).toContain('Measure before the first build');
-    // The whole gated round runs on sc-4 as on sc-3.
-    const gated = setup(gatedRound(), { promptVersion: 'sc-4' });
+    // The whole gated round runs on sc-4 as on sc-3 (OC-27 step 2: with sc-4b's turn rule, the build after the table's turn).
+    const gated = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], ...gatedRound().slice(2)], { promptVersion: 'sc-4' });
     await drive(gated);
     expect(gated.store).toMatchObject({ status: 'READY' });
     expect(blocks(gated.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).toContain('PART BY PART');
@@ -2673,6 +2673,73 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         expect((input.pins ?? []).map((pin) => pin.material)).not.toContain('walnut');
       }
       expect((t.store.versions[1]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'revised', outcome: 'NORMALISE' } });
+    });
+  });
+
+  describe('OC-27 step 2 part 1 (sc-4b): the construction texts, the plan mode and the turn rule', () => {
+    const SC4B = { promptVersion: 'sc-4b' };
+    /** sc-4b's first-build steps: the zooms, the table, then the build in a turn of its own. */
+    const measuredSc4b = (): ConverseStep[] => [[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()]];
+    const roundSc4b = (): ConverseStep[] => [...measuredSc4b(), [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]];
+
+    it('sc-4b: the system prompt and tools are sc-4b\'s; every sculpt job carries mode plan; the build result says clay, parts kept, no add() and no "touch or overlap"; the reviewer is told clay and the joints', async () => {
+      const t = setup(roundSc4b(), SC4B);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const first = t.ai.converseCalls[0]!;
+      expect(first.systemPrefix).toContain('pass segs=128 and write each section as 128 evenly spaced points');
+      expect(first.systemPrefix).not.toContain('joined with add() into one solid');
+      expect(first.tools.find((tool) => tool.name === 'build')!.description).toContain('clay renders');
+      expect(first.tools.find((tool) => tool.name === 'finish')!.input_schema.properties).toHaveProperty('colour_regions');
+      expect(t.sculpt.jobs.length).toBeGreaterThan(0);
+      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ mode: 'plan' });
+      const built = resultText(t.ai.converseCalls[3]!);
+      expect(built).toContain(SC4B_TEXT.rendered(['front', 'left', 'iso']));
+      expect(t.ai.converseCalls[3]!.tools).toEqual(first.tools);
+      expect(built).toContain(SC4B_TEXT.parts);
+      expect(built).toContain(`Declared size W 800 D 300 H 500 mm. ${SC4B_TEXT.contact}`);
+      expect(built).not.toContain('add()');
+      expect(built).not.toContain('must touch or overlap');
+      expect(built).not.toContain('No overlapping same-material parts.');
+      const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
+      const task = blocks(review, 0).filter((block: Block) => block.type === 'text').map((block: Block) => block.text as string).join('\n');
+      expect(task).toContain('then clay renders of a 3D model of it');
+      expect(task).toContain('Judge the JOINTS the product has');
+    });
+
+    it('sc-4a and sc-3: no mode key in the sculpt payload, and the build result is as it was', async () => {
+      for (const promptVersion of ['sc-3', 'sc-4a']) {
+        const build = BUILD();
+        const t = setup([[...tenZooms()], [toolUse('measure', TABLE), build], ...gatedRound().slice(2)], { promptVersion });
+        await drive(t);
+        expect(t.store).toMatchObject({ status: 'READY' });
+        for (const job of t.sculpt.jobs) {
+          expect(Object.keys(job).sort()).toEqual(['build', 'language', 'roundId', 'runId', 'tries', 'type', 'wait', 'waitMs']);
+        }
+        const built = resultText(t.ai.converseCalls[2]!, build.id);
+        expect(built).toContain('forma OK. Renders: front, left, iso (front looks at the front, the -Y side).');
+        expect(built).toContain('Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.');
+        expect(t.ai.converseCalls[0]!.systemPrefix).toContain('joined with add() into one solid');
+      }
+    });
+
+    it('a build in the same turn as measure is not run: the table is read and answered, no gate counts it, the next turn\'s build runs', async () => {
+      const together = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE), together], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      const answer = t.ai.converseCalls[2]!;
+      expect(resultText(answer, together.id)).toBe(SC4B_TEXT.measureWithBuild);
+      expect(resultText(answer)).toContain('Measurements accepted: 2 parts');
+      expect(t.work()).toMatchObject({ builds: 1 });
+      expect(t.work().gates!.table!.parts.map((row) => row.part)).toEqual(['top', 'legs']);
+      expect(t.work().gates!.refusals).toEqual({});
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      // sc-4a keeps the old rule: the build in the measure's turn runs.
+      const old = setup(gatedRound(), { promptVersion: 'sc-4a' });
+      await drive(old, [], () => old.store.step === 'AGENT_BUILD');
+      expect(old.work()).toMatchObject({ builds: 1 });
+      expect(old.ai.converseCalls).toHaveLength(2);
     });
   });
 });
