@@ -9,7 +9,7 @@ import { colors, spacing } from '../theme';
 import { Button, Card } from '../ui';
 import { MAX_FONT_SCALE } from '../ui/fontScale';
 import { newestRenderUrl, type PhotoModelRun } from './photoModel.api';
-import { DETAILED_ENGINE_SENTENCES_RELEASED } from './unreadSentences';
+import { BUILD_FAILURE_SENTENCE_RELEASED, CONFIGURATION_REASON_SENTENCE_RELEASED, DETAILED_ENGINE_SENTENCES_RELEASED } from './unreadSentences';
 
 /** The panel page where the vendor reviews and accepts the model (web `router.tsx`; every accept needs the size tick). */
 export const photoModelPanelPath = (productId: string): string => `/vendor/products/${encodeURIComponent(productId)}/photo-model`;
@@ -17,8 +17,14 @@ export const photoModelPanelPath = (productId: string): string => `/vendor/produ
 const RENDER_PX = 240;
 
 /** The run's reason line: its own sentence when this build has one, else the unknown one; null without a reason. */
-export function photoModelReasonLine(run: PhotoModelRun, t: TFunction): string | null {
+export function photoModelReasonLine(run: PhotoModelRun, t: TFunction, released = {
+  buildFailure: BUILD_FAILURE_SENTENCE_RELEASED, configuration: CONFIGURATION_REASON_SENTENCE_RELEASED,
+}): string | null {
   if (!run.reason) return null;
+  // OC-27: a configuration fault only as the API marks it (test stacks), never inferred from the reason; and the build
+  // failure's sentence that does not name the photos. Each once the owner has read it.
+  if (run.failureClass === 'CONFIGURATION' && released.configuration) return t('objectCapture.photoModel.run.buildFailure.configuration');
+  if (run.reason === 'COULD_NOT_BUILD' && released.buildFailure) return t('objectCapture.photoModel.run.buildFailure.couldNotBuild');
   const key = `objectCapture.photoModel.run.reason.${run.reason}`;
   return i18n.exists(key) ? t(key) : t('objectCapture.photoModel.run.reason.unknown');
 }
