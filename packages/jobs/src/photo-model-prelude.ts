@@ -26,7 +26,7 @@ export type PhotoModelSculptPrelude = (typeof PHOTO_MODEL_SCULPT_PRELUDES)[numbe
 /** The sha256 of each prelude's text (UTF-8). A test hashes `photoModelPreludeText(id)` against it. */
 export const PHOTO_MODEL_SCULPT_PRELUDE_SHA256: Readonly<Record<PhotoModelSculptPrelude, string>> = {
   p1: '44cd4aaa0cdc4055e7d31f55179c23a7f510f26122cc361a5a6c4f61dbb230a3',
-  p2: 'e9c85496fa7b41692c695cbb8807f90e81256bcebbb97df6923a3dce0ffdb289',
+  p2: '8c21e11827ad50416e91a7220c0c5fcd009d8eae29e7d2d60c550bff92935ad7',
 };
 
 /** A prelude's text, exactly as pinned. */
@@ -825,7 +825,9 @@ const P2_REPLACEMENTS: readonly (readonly [string, string])[] = [
     "raise ValueError('named: name must be an identifier: a letter, then letters, digits or _')"],
   ["        except Exception:\n            rebound = [name for name, helper in own if scope.get(name) is not helper]\n            if not rebound:\n                raise\n",
     "        except Exception as error:\n            rebound = [name for name, helper in own if scope.get(name) is not helper]\n"
-    + "            listed = isinstance(error, TypeError) and 'list' in str(error)\n            if not rebound and not listed:\n                raise\n"],
+    + "            listed = isinstance(error, TypeError) and ('expected str instance, list found' in str(error)\n"
+    + "                                                       or 'can only concatenate str (not \"list\")' in str(error))\n"
+    + "            if not rebound and not listed:\n                raise\n"],
   ["            sys.stderr.write('note: your program rebinds %s, predefined helper name%s; if you meant a helper, give your own '\n"
     + "                             'variable another name\\n' % (', '.join(rebound), '' if len(rebound) == 1 else 's'))\n",
     "            if rebound:\n"

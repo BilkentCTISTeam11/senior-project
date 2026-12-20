@@ -183,6 +183,11 @@ describe.skipIf(!python)(`the helper prelude p2 (${python ?? 'no Python 3.9+'})`
     expect(lastLine(listed)).toBe('note: named() and roll() return a list (forma lines, pieces), not a string: add it to your list of lines with lines += named(...), never '
       + 'put it inside a string or as one item of a list');
     expect(withPrelude("lines = ['units(\"mm\")', named('top', 'box(1,1,1)')]\nprint('\\n'.join(lines))\n").stderr).not.toContain('note:');
+    // Only those two shapes: another TypeError that names a list is the program's own and gets no note.
+    for (const own of ['x = [1, 2]["a"]\n', 'x = {[1]: 2}\n', 'x = [1]()\n']) expect(withP2(own).stderr, own).not.toContain('note:');
+    const joined = withP2("print('units(\"mm\")\\n' + named('top', 'box(1,1,1)'))\n");
+    expect(joined.stderr).toContain('can only concatenate str (not "list") to str');
+    expect(lastLine(joined)).toMatch(/^note: named\(\) and roll\(\) return a list/);
     const rebound = withP2('bar = 40\nprint(bar([(0, 0, 0), (0, 0, 1)], (1, 1)))\n');
     expect(lastLine(rebound)).toBe('note: your program rebinds bar, predefined helper name; if you meant a helper, give your own variable another name');
     expect(lastLine(withP2('raise ValueError("mine")\n'))).toBe('ValueError: mine');
