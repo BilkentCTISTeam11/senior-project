@@ -552,6 +552,17 @@ describe('OC-10a photo-model routes', () => {
       expect(runs.enrol).not.toHaveBeenCalled();
     });
 
+    it('OC-28 §10 (the real check, latest 3): a set uploaded under a version-2 grant still starts; no PHOTO_SET_CONSENT_OUTDATED, no re-consent', async () => {
+      // Caller and uploader both hold only version 2 (the real v2 hashes); the set records 2.
+      Object.assign(state, initial(), { realRows: { caller: [{ textVersion: 2 }], u: [{ textVersion: 2 }] } });
+      expect((state.set as { consentVersion: number }).consentVersion).toBe(2);
+      expect((await http().post(base)).status).toBe(201);
+      // A caller who granted version 3 starts on the same version-2 set.
+      Object.assign(state, initial(), { realRows: { caller: [{ textVersion: 3 }], u: [{ textVersion: 2, locale: 'en' }] } });
+      expect((await http().post(base)).status).toBe(201);
+      expect(runs.enrol).toHaveBeenCalledTimes(2);
+    });
+
     it('the caps refuse a start: the day\'s runs, the product\'s cap, a live run; and no start while a call of the previous run may be in flight', async () => {
       for (const [kind, code] of [['DAY_CAPPED', 'PHOTO_MODEL_DAY_LIMIT'], ['PRODUCT_CAPPED', 'PHOTO_MODEL_PRODUCT_LIMIT'], ['CONFLICT', 'PHOTO_MODEL_RUN_EXISTS'], ['NO_SET', 'PHOTO_SET_REQUIRED']]) {
         state.enrol = { kind };

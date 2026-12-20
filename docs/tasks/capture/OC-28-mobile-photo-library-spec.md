@@ -316,7 +316,7 @@ Tests (`objectCapturePhotoFlow.test.tsx`, "OC-28 §9"):
 - a capture grid over a set asks, then uploads;
 - a capture grid over a set that a live run uses does not ask again.
 
-## 10. A consent line for library photos (owner asked 2026-12-20; NOT applied, pending decision and approval)
+## 10. A consent line for library photos (owner decided 2026-12-20: way B, applied as a draft v3; lawyer pending)
 
 ### 10.1 How the OBJECT_CAPTURE text is versioned today
 
@@ -376,6 +376,37 @@ To go under "Fotoğrafa başka şeyler girebilir" / "Other things may be in the 
 
 The last sentence holds for the library path because the phone refuses a photo that still carries personal metadata
 (§2), but that check is not yet verified on a device (§7 question 1). Until then the safer wording is the existing "is removed".
+
+### 10.5 Applied: way B, v3 (owner approval 2026-12-20, "bütün hepsini onaylıyorum")
+
+- **Text:** `packages/legal/documents/object_capture/{tr,en}/v3.md` = v2 plus the §10.4 line as a new bullet under
+  "Fotoğrafa başka şeyler girebilir" / "Other things may be in the photos". The last sentence uses the safer wording
+  ("gönderilmeden önce silinir" / "is removed before it is sent"), not "on your phone": the phone's metadata check is not
+  yet verified on a device (§7 question 1). Both `TODO(owner, lawyer)` lines are kept.
+- **Draft:** `index.json` has v3 tr/en with `draft: true`, `effectiveAt: null`, as v2. `generate.mjs` wrote the hashes
+  (tr `83e0a551…`, en `e992348c…`); v2's hashes and bytes are unchanged. In production a draft cannot be granted, so
+  production grants wait for the lawyer, as before.
+- **Policy:** `CONSENT_POLICY.latest.OBJECT_CAPTURE = 3`. `required.OBJECT_CAPTURE` stays 1 and the PRODUCT_PHOTOS floor stays 2
+  (non-material).
+- **Verified (tests):**
+  - API `consents.service.spec.ts`: a v2 grant (tr, en) stays CURRENT for scan frames and product photos; v3 is CURRENT; v1
+    still covers scan frames only; a grant is now made at v3 only (v2 → CONSENT_OUTDATED on the grant route, while existing v2 rows still count).
+  - API `capture-evidence.service.spec.ts`: a v2 holder passes `assertObjectCaptureConsent` for both purposes.
+  - API `photo-model.controller.spec.ts` (the real check): a set with `consent_version` 2 whose uploader holds v2 starts (201),
+    also for a caller who holds v3. There is no PHOTO_SET_CONSENT_OUTDATED.
+  - API `consent.spec.ts`: v2's hashes are pinned to their pre-v3 values; the grantable range for product photos is v2..v3.
+  - Clients: web `PhotoConsentStep.test.tsx` and mobile `objectCaptureConsentPhotos.test.tsx`. A v2 grant with `/me`
+    latest 3 reads as granted, on mobile also on an older bundle without the v3 text. Both clients decide from the server's
+    `productPhotos` / `scanFrames` standing and never compare a grant with `latest`.
+- **Side effects:**
+  - Someone who declined at v2 without granting is asked once more, because a decline is remembered per text version.
+  - On a phone whose JS bundle predates v3 (no v3 text), a person without a grant sees the step as `off` until the bundle
+    updates. A person with a grant is unaffected.
+- **Open item for the release (pinned in `consent.spec.ts`, not changed):** `isObjectCapturePurposeReleased` checks the
+  purpose's **floor** text (v2 for product photos, v1 for scan frames), not any text from floor to latest. If the lawyer
+  releases only v3 and v2 stays a draft, product photos stay dark in production. At the release, either release v2 too or
+  widen that check to floor..latest, and decide it then. In production no v2 grant exists today (drafts cannot be granted
+  there), so a v2-only grant becoming OUTDATED after a v3-only release affects only test stacks.
 
 ## 11. Reach: iPhones without LiDAR and Android (owner, 2026-12-20)
 
@@ -456,7 +487,7 @@ stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera
 
 10. The guided entry's approved title and hint speak of shooting; on a phone with only the library path, should they read
     differently? (New sentences.)
-11. Which consent way (§10.2 A/B/C) and the line's wording (§10.4), with the lawyer.
+11. **Answered (owner, 2026-12-20): way B, the safer wording; applied as draft v3 (§10.5).** The lawyer still approves the text and its materiality.
 12. Proceed with camera stills through the slots (§11.5 row 1) next?
 
 ## 12. Review fixes (independent review, 2026-12-20)

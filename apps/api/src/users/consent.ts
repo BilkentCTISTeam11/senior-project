@@ -102,7 +102,10 @@ export const CONSENT_POLICY = Symbol('CONSENT_POLICY');
 export const DEFAULT_CONSENT_POLICY: ConsentPolicy = {
   required: { CAPTURE: 2, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1, OBJECT_CAPTURE: 1 },
   // CAPTURE latest is v4 (P3-2 home-scan text); required stays 2 (the legacy rule).
-  latest: { CAPTURE: CAPTURE_CONSENT_LATEST_VERSION, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1, OBJECT_CAPTURE: 2 },
+  // OBJECT_CAPTURE latest is v3 (OC-28 §10, owner 2026-12-20, way B): the library-photos line as a NON-material change.
+  // `required` (1) and the PRODUCT_PHOTOS purpose floor (2) stay, so v2 grants and sets with consent_version 2 stay valid.
+  // v3 is a draft like v2 (lawyer TODO): production grants wait for the lawyer's release either way.
+  latest: { CAPTURE: CAPTURE_CONSENT_LATEST_VERSION, DETECTOR: 1, OBJECT_PHOTOS: 1, OBJECT_PHOTOS_GEN: 1, TRAINING: 1, OBJECT_CAPTURE: 3 },
 };
 
 /**
