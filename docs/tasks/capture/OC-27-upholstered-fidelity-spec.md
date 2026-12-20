@@ -469,6 +469,36 @@ distinct seat edge depths) were not even perceived. Research (`scratchpad/resear
 → one paid run (owner-approved 5.8 USD: armchair ×2, sehpa ×1 as control) → D → Part 3 joint probes → Part 4.
 Budget: more rows mean more output tokens; the COMPLEX budget (3.00 USD) is the owner's call after the paid run.
 
+**Architect review of 5.0b/5.0c (20 Dec), binding; wins over 5.0c where they differ:**
+
+1. A ships as a new version **`sc-4c`** (sc-3/4a/4b byte-identical). sc-4c rewords "every flat part" (`agent-prompts.ts:340`)
+   so seat and cushion are not called flat.
+2. Shape fields survive reload: extend `MeasureRow`/`rowOf`/`tableOf` (`agent-gates.ts:133-144`); axis ≤ 8 points; stored
+   profile points ≤ 64 per profile (resampled); profiles gain optional `part` and `z_mm` (back tuck = `plan_outline` at
+   heights, no new kind).
+3. A bad shape field is **dropped with a line, never refused** (no `return no(...)`).
+4. Partial update: optional `update: true`; rows merged by `part`, profiles by `edge`; the four lists not required when
+   updating; row validation re-run on the merged table.
+5. Fields: `axis` (3–8 points), `section` (rect | round | superellipse; `traced` later), `crown_mm` with `crown_face`
+   (default top), `edges: {front, back, sides, top}` radii in mm (each optional, one default). Budget: sc-4b tools 8,422
+   bytes; A estimated +0.9–1.1 KB within 12,288.
+6. Prelude **worker-side**: optional payload field `prelude: 'p1'` beside `mode`, absent for sc-3/4a/4b; text is an
+   immutable constant per id in `@keyif/jobs` with a sha test; id stored in report and version; never in `source.py`;
+   run as prelude + `exec(compile(src,'program','exec'))`; stdlib `math` only, deterministic, golden tests; zero
+   parameters reproduce today's primitive (sehpa GLB identical); pieces named `<part>_<k>`; prompt carries signatures
+   only (≤ 600 bytes). The worker deploys first. Paid-run minimum: `soft_block` and `bar`; `roll` after the spike.
+7. C needs a new `sliceAlong(mesh, point, normal)` returning per-loop centres (z-slices merge a C-leg's arms).
+   Unreadable cases report "not read". Lines only in the paid run (start tolerances: axis max(5 mm, 10 % of section),
+   edge radius and crown ±max(3 mm, 30 %)); flat-area share is a log line. Later refusals take ≤ 1 of the shared 8.
+   Declared-curved rows naming a piece are checked per piece.
+8. Fabric specular: `KHR_materials_specular` under f2 only for the soft class **excluding leather/suede**, roughness ≥ 0.7,
+   no clearcoat; factor 0.25 (owner to confirm). Blender 5.2 importer maps it (Specular IOR Level = 0.5 × factor);
+   three.js (web and the mobile WebView) honours it. f1 bytes asserted.
+9. D is not fully deferred: the owner's pass criterion includes matched-camera clay views of the result from the harness
+   (photo-00 camera fitted in research3), because C only checks the build against the agent's own reading.
+10. Sehpa control: no shape field forced ("flat / sharp" accepted), zero-parameter geometry identical, output-token delta
+    reported.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
