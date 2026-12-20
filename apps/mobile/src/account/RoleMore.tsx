@@ -13,6 +13,7 @@ import {
 import { purgeLocalEvidence } from '../objectCapture/evidenceUpload';
 import { AppBar, Button, Card, ListGroup, ListRow, Screen, toast } from '../ui';
 import { moreRows } from './model';
+import { SupportRows } from './SupportRows';
 
 export function RoleMore() {
   const { t, i18n } = useTranslation();
@@ -61,6 +62,7 @@ export function RoleMore() {
         {rows.includes('account') && <ListRow title={t('account.accountInfo')} onPress={() => router.push('/settings/account')} />}
         {rows.includes('password') && <ListRow title={t('settings.changePassword')} onPress={() => router.push('/settings/password')} />}
         {rows.includes('language') && <ListRow title={t('settings.language')} meta={t(`settings.languages.${i18n.language === 'en' ? 'en' : 'tr'}`)} onPress={() => router.push('/settings/language')} />}
+        <SupportRows privacy={false} />
         {rows.includes('privacy') && <ListRow title={t('register.privacyLink')} onPress={() => { void Linking.openURL(`${WEB_URL.replace(/\/$/, '')}/privacy`).catch(() => toast.show(t('common.error'))); }} />}
       </ListGroup>
       {scanPhotos && <ListGroup>

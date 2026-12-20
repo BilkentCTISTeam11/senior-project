@@ -1649,6 +1649,40 @@
     }
   },
   "messages": {
+    "safety": {
+      "open": "Report or block"
+    },
+    "report": {
+      "open": "Report",
+      "title": "Report this conversation",
+      "intro": "The report goes to the Renoda team; the other side is not told.",
+      "reason": "Reason",
+      "reasons": {
+        "SPAM": "Spam or repeated messages",
+        "MISLEADING": "Misleading information",
+        "ABUSIVE": "Harassment or abuse",
+        "OFF_PLATFORM": "Taking it off the platform",
+        "PERSONAL_DATA": "Sharing personal data",
+        "OTHER": "Other"
+      },
+      "note": "Details (optional)",
+      "send": "Send report",
+      "sent": "Your report was received (#MSG-{{number}}). Our team will look at it.",
+      "alreadyOpen": "You already have an open report for this conversation; our team is looking at it."
+    },
+    "block": {
+      "title": "Block this store",
+      "body": "Neither you nor the store can write here until you unblock. You can still read the conversation.",
+      "block": "Block",
+      "unblockTitle": "You blocked this store",
+      "unblockBody": "Unblock to write to each other again.",
+      "unblock": "Unblock",
+      "done": "You blocked this store in this conversation.",
+      "undone": "You unblocked this store.",
+      "notice": "You blocked this store. Unblock it from the flag button to write again.",
+      "vendorNotice": "The customer blocked this conversation. You can read it but not reply.",
+      "failure": "This conversation is blocked, so the message was not sent."
+    },
     "vendorPendingEmpty": "Customers can write to you once your store is approved",
     "justNow": "Just now",
     "minutesAgo_one": "{{count}} minute ago",
@@ -1783,6 +1817,10 @@
     }
   },
   "settings": {
+    "support": {
+      "row": "Help and contact",
+      "privacy": "Privacy notice"
+    },
     "title": "Settings",
     "language": "Language",
     "languages": {
