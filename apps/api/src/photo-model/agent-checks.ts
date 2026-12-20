@@ -13,6 +13,7 @@
  */
 import type { CheckRow } from '@keyif/photo-model';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
+import { PIECE_NAME, pieceGroups, type PieceGroup } from './agent-pieces';
 import { mm } from './agent-prompts';
 import { PHOTO_MODEL_GLB_MAX_BYTES } from './storage-keys';
 
@@ -494,25 +495,73 @@ export interface RevisionDrift {
   limit: number;
   countOnly: DriftBase['countOnly'];
   scaled: boolean;
+  /**
+   * OC-27 `sc-4b` (review of step 2): the drift was read on the parts as their pieces make them up (`unitedPartBoxes`), and
+   * the build's parts made of pieces. Absent before `sc-4b` (never stored: the version records the fields above by name).
+   */
+  pieces?: PieceGroup[];
 }
 
-/** Part A5: what a build changed against the base version (pure). `declared` is the size the round holds the model to (metres). */
-export function revisionDrift(base: DriftBase, next: readonly PartBox[], declared: SizeM): RevisionDrift {
+/**
+ * OC-27 `sc-4b` (review of step 2): a part list with each part's pieces (`pieceGroups`; a revision round has no table) as one
+ * part: the pieces' boxes together, the first material named. A list without pieces is returned as it is.
+ */
+export function unitedPartBoxes(parts: readonly PartBox[]): { parts: PartBox[]; groups: PieceGroup[] } {
+  const groups = pieceGroups(parts.map((part) => ({ name: part.name, bboxMin: part.min, bboxMax: part.max })));
+  if (groups.length === 0) return { parts: [...parts], groups };
+  const pieceOf = new Map(groups.flatMap((group) => group.pieces.map((piece) => [piece, group] as const)));
+  const out: PartBox[] = [];
+  for (const part of parts) {
+    const group = pieceOf.get(part.name);
+    if (!group) {
+      out.push(part);
+      continue;
+    }
+    if (group.pieces[0] !== part.name) continue;
+    const pieces = group.pieces.map((piece) => parts.find((entry) => entry.name === piece)!);
+    const min = [0, 1, 2].map((axis) => Math.min(...pieces.map((piece) => piece.min[axis]!))) as Vec3;
+    const max = [0, 1, 2].map((axis) => Math.max(...pieces.map((piece) => piece.max[axis]!))) as Vec3;
+    out.push({ name: group.part, material: pieces.find((piece) => piece.material !== null)?.material ?? null, min, max });
+  }
+  return { parts: out, groups };
+}
+
+/**
+ * Part A5: what a build changed against the base version (pure). `declared` is the size the round holds the model to (metres).
+ * OC-27 `sc-4b` (`pieces`, review of step 2): base and build are compared as their pieces make up their parts (an edge
+ * re-swept as roll_1..5 where the base had roll_1..2 is one part that may have changed, never five), and the bound stays the
+ * base's raw part count; without `pieces` the result is as before, field for field.
+ */
+export function revisionDrift(base: DriftBase, next: readonly PartBox[], declared: SizeM, pieces = false): RevisionDrift {
   const limit = driftLimit(base.count);
-  if (!base.parts) return { changed: [], added: [], removed: [], differing: Math.abs(next.length - base.count), limit, countOnly: 'BASE_UNRECORDED', scaled: false };
+  const built = pieces ? unitedPartBoxes(next) : null;
+  const after = built ? built.parts : next;
+  const marked = built ? { pieces: built.groups } : {};
+  if (!base.parts) return { changed: [], added: [], removed: [], differing: Math.abs(after.length - base.count), limit, countOnly: 'BASE_UNRECORDED', scaled: false, ...marked };
+  const baseParts = pieces ? unitedPartBoxes(base.parts).parts : base.parts;
   const sides = [declared.width, declared.depth, declared.height].map((side) => Math.max(AGENT_DRIFT_TOLERANCE_MM, AGENT_DRIFT_TOLERANCE_RATIO * side * 1000));
-  const before = new Map(base.parts.map((part) => [part.name, part]));
-  const after = new Map(next.map((part) => [part.name, part]));
+  const before = new Map(baseParts.map((part) => [part.name, part]));
+  const afterNames = new Map(after.map((part) => [part.name, part]));
   const changed: string[] = [];
-  for (const part of next) {
+  for (const part of after) {
     const old = before.get(part.name);
     if (!old) continue;
     const moved = ([0, 1, 2] as const).some((axis) => Math.abs(part.min[axis] - old.min[axis]) > sides[axis]! || Math.abs(part.max[axis] - old.max[axis]) > sides[axis]!);
     if (moved || (part.material ?? null) !== (old.material ?? null)) changed.push(part.name);
   }
-  const added = next.filter((part) => !before.has(part.name)).map((part) => part.name);
-  const removed = base.parts.filter((part) => !after.has(part.name)).map((part) => part.name);
-  return { changed, added, removed, differing: changed.length + added.length + removed.length, limit, countOnly: null, scaled: base.scaled === true };
+  const added = after.filter((part) => !before.has(part.name)).map((part) => part.name);
+  const removed = baseParts.filter((part) => !afterNames.has(part.name)).map((part) => part.name);
+  return { changed, added, removed, differing: changed.length + added.length + removed.length, limit, countOnly: null, scaled: base.scaled === true, ...marked };
+}
+
+/**
+ * The raw part names a drift's changed and new parts stand for: the names themselves and, when the drift was read on pieces,
+ * the pieces of each (the embedding probe and the thickness read the build's parts as built).
+ */
+export function driftChangedParts(drift: RevisionDrift): Set<string> {
+  const names = new Set([...drift.changed, ...drift.added]);
+  for (const group of drift.pieces ?? []) if (names.has(group.part)) for (const piece of group.pieces) names.add(piece);
+  return names;
 }
 
 /** Whether a build is within the revision's bound (a passing build of a revision round must be). */
@@ -531,7 +580,12 @@ export function driftFailures(drift: RevisionDrift, declared: readonly string[] 
   }
   if (declared && !drift.countOnly) {
     const named = new Set(declared);
-    const unnamed = [...drift.changed, ...drift.added, ...drift.removed].filter((name) => !named.has(name));
+    // OC-27 `sc-4b` (review of step 2): read on pieces, a named piece covers its part and a named part covers its pieces.
+    const baseOf = (name: string): string | null => PIECE_NAME.exec(name)?.[1] ?? null;
+    const covered = drift.pieces
+      ? (name: string) => named.has(name) || named.has(baseOf(name) ?? '') || declared.some((entry) => baseOf(entry) === name)
+      : (name: string) => named.has(name);
+    const unnamed = [...drift.changed, ...drift.added, ...drift.removed].filter((name) => !covered(name));
     if (unnamed.length > 0) {
       failures.push(`these parts differ from the current model but are not in "changed": ${unnamed.slice(0, 16).join(', ')}. Put them back as they were, or name them in "changed" if the request needs them changed`);
     }

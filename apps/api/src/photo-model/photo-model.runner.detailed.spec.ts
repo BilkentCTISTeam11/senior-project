@@ -1415,6 +1415,59 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     expect(t.store.versions[1]!.input.buildReport).toMatchObject({ build: 3, revision: { changed: ['top'], drift: { changed: ['top'], differing: 1 } } });
   });
 
+  describe('OC-27 sc-4b (review of step 2): a revision that re-sweeps an edge in more pieces', () => {
+    const at = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => ({ bboxMin: [x0, y0, z0] as [number, number, number], bboxMax: [x1, y1, z1] as [number, number, number] });
+    const LEGS: Box = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy], i) => ({
+      name: `leg_${i + 1}`, material: 'oak', ...at(sx! > 0 ? 360 : -W, sy! > 0 ? 110 : -D, 0, sx! > 0 ? W : -360, sy! > 0 ? D : -110, 250),
+    }));
+    const BODY: Box = [{ name: 'seat', material: 'fabric', ...at(-W, -D, 250, W, D, 300) }, { name: 'back', material: 'fabric', ...at(-W, 100, 300, W, D, 500) }];
+    /** Version 1: 8 parts, the front roll swept in two pieces meeting at x 0. */
+    const PIECED: Box = [...BODY, { name: 'roll_1', material: 'fabric', ...at(-W, -D, 300, 0, -100, 340) }, { name: 'roll_2', material: 'fabric', ...at(0, -D, 300, W, -100, 340) }, ...LEGS];
+    /** The revision: the roll 10 mm higher, re-swept in five pieces; nothing else moves. */
+    const RESWEPT: Box = [...BODY, ...Array.from({ length: 5 }, (_v, k) => ({ name: `roll_${k + 1}`, material: 'fabric', ...at(-W + 160 * k, -D, 300, -240 + 160 * k, -100, 350) })), ...LEGS];
+    const FINISH8 = { swatches: [], evidence: PIECED.map((part) => ({ part: part.name, photos: [0, 1] })), summary: 'A chair.' };
+    /** Version 1 through a first round of `sc-2`; the revision then runs as `promptVersion`. */
+    async function pieced(promptVersion: string, script: ConverseStep[]) {
+      const t = setup([[toolUse('build', { language: 'python', code: SOURCE_1 })], [toolUse('finish', FINISH8)], ...script]);
+      await drive(t, [PIECED]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      t.store.promptVersion = promptVersion;
+      const v1 = t.store.versions[0]!;
+      revise(t, v1.id, 'Ön rulo biraz daha yüksek olsun.');
+      return { t, v1, start: t.ai.converseCalls.length };
+    }
+
+    it('sc-4b: one part changed (the roll), the build passes, finish names "roll" and FINISH keeps the version; sc-4a still counts five pieces', async () => {
+      const { t, v1 } = await pieced('sc-4b', [[toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', { ...FINISH8, changed: ['roll'] })]]);
+      await drive(t, [RESWEPT]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      const v2 = t.store.versions[1]!;
+      expect(v2).toMatchObject({ n: 2, origin: 'CORRECTION', parentVersionId: v1.id, status: 'READY' });
+      expect(v2.input.buildReport).toMatchObject({
+        forced: null, revision: { changed: ['roll'], drift: { changed: ['roll'], added: [], removed: [], differing: 1, limit: 4, countOnly: null } },
+      });
+      expect((v2.input.buildReport.builds as { passed: boolean }[]).map((entry) => entry.passed)).toEqual([true]);
+      // The version still records the pieces as built (the next revision's base).
+      expect((v2.input.buildReport.partBoxes as { name: string }[]).map((part) => part.name)).toEqual(RESWEPT.map((part) => part.name));
+      expect(JSON.stringify(v2.input.buildReport.revision)).not.toContain('pieces');
+
+      // sc-4a (and every earlier version) reads the pieces as parts, as before: five of at most four, never a passing build.
+      const old = await pieced('sc-4a', [[toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', { ...FINISH8, changed: ['roll'] })]]);
+      await drive(old.t, [RESWEPT], () => old.t.ai.converseCalls.length >= old.start + 2);
+      const result = blocks(old.t.ai.converseCalls[old.start + 1]!).find((block) => block.type === 'tool_result').content.at(-1).text as string;
+      expect(result).toContain('Against the current model (5 of at most 4 parts differ): moved, resized or re-coloured: roll_1, roll_2; new: roll_3, roll_4, roll_5.');
+      expect(old.t.work().buildLog.map((entry) => entry.passed)).toEqual([false]);
+    });
+
+    it('sc-4b: a refused request (HTTP 400) after that build ends the round with it (a forced finish), never without it', async () => {
+      const { t } = await pieced('sc-4b', [[toolUse('build', { language: 'python', code: SOURCE_2 })], new AiError('AI_PROVIDER_REQUEST')]);
+      await drive(t, [RESWEPT]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      expect(t.store.versions).toHaveLength(2);
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({ forced: 'AI_PROVIDER_REQUEST', revision: { changed: null, unnamedDrift: false, drift: { changed: ['roll'], differing: 1 } } });
+    });
+  });
+
   it('a finish of a revision without "changed" is told to name the changed parts', async () => {
     const { t, v1 } = await firstVersion([[toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', FINISH)], [finishWith(['top'])]]);
     revise(t, v1.id);

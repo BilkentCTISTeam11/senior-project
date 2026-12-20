@@ -48,7 +48,7 @@ import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature,
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
-  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, colourRegionChecks, detailedCheckRows, driftFailures, driftText, driftWithinLimit, droppedColourRegionsOf, finishColourRegionsOf,
+  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, colourRegionChecks, detailedCheckRows, driftChangedParts, driftFailures, driftText, driftWithinLimit, droppedColourRegionsOf, finishColourRegionsOf,
   finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize, scaleParts, sizeOfParts, type ColourRegionDropCode, type DriftBase,
   type DroppedColourRegion, type FinishColourRegion, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
@@ -1215,7 +1215,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // OC-27 `sc-4b`: the evidence, the table, the mirrored and tapered parts are matched on the parts as their pieces make them up.
           const view = 'missing' in build ? null : checkView(run, build.report, build.glb, gates.table);
           const failures = 'missing' in build || !view ? ['the last build is gone; build again']
-            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, view.report, sizes), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
+            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, view.report, sizes), ...this.revisionFailures(run, work, build.report, parsed.finish.changed)];
           // OC-27 decision (review of step 1, `sc-4a`): a colour region that does not read, names no material of the build or
           // lies outside its photo is left out (FINISH gets the others) and recorded; its material is told once (`regionMayRefuse`),
           // never near the round's end. Under `f2` the guard run below adds the regions its measurement refused.
@@ -1271,8 +1271,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // OC-27 `sc-4b`: a rigid part inside a soft one (a revision: the parts it changed), within the gates' bounds.
             if (sc4b(run)) {
               const probe = embeddingProbe(build.glb, partMaterialClasses(build.report, glbMaterialColours(build.glb)));
-              const drift = work.revision ? this.driftOf(work, build.report) : null;
-              const changed = drift ? new Set([...drift.changed, ...drift.added]) : null;
+              const drift = work.revision ? this.driftOf(run, work, build.report) : null;
+              const changed = drift ? driftChangedParts(drift) : null;
               const held = probe?.checked ? probe.embedded.filter((found) => !changed || changed.has(found.part)) : [];
               if (held.length > 0 && refuse('embedding')) lines.push(SC4B_TEXT.embedded(held.map(embeddedLine)));
             }
@@ -1517,7 +1517,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         const { report, geometry, glb } = read;
         built = report.status === 'BUILT';
         // Part A5: in a revision round a passing build is also within the drift bound (a forced finish falls back to it).
-        const drift = built ? this.driftOf(work, report) : null;
+        const drift = built ? this.driftOf(run, work, report) : null;
         passed = built && geometry.ok && (drift === null || driftWithinLimit(drift));
         entry = { ...entry, status: report.status, parts: report.parts.length, tris: report.tris, union: report.union, ms: report.ms, passed, deltas: geometry.deltas };
         if (sc3(run)) {
@@ -1530,7 +1530,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (rows.length > 0) extra.push(GATE_TEXT.measureRows(rows));
             // OC-21 A3: each part's material thickness, measured through the model, against the table and the ranges. A4: a stretch of the table.
             // A revision is held only on the parts it changed (the others keep the base as the vendor accepted it).
-            const changedNow = drift ? new Set([...drift.changed, ...drift.added]) : null;
+            const changedNow = drift ? driftChangedParts(drift) : null;
             const skipped: string[] = [];
             // OC-27 `sc-4b`: a piece of a part is not a part of its own (its thickness says nothing of the part's; no row binds to it).
             const measured = partThicknesses(glb, (name) => skipped.push(name))?.filter((part) => (!changedNow || changedNow.has(part.part)) && !view.pieces.has(part.part)) ?? null;
@@ -1720,7 +1720,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         glb = read.glb;
       }
       if (work.revision) {
-        const drift = report ? this.driftOf(work, report) : null;
+        const drift = report ? this.driftOf(run, work, report) : null;
         onPurpose = drift ? [...drift.changed, ...drift.added, ...drift.removed] : [];
       }
     }
@@ -1942,7 +1942,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const view = checkView(run, report, read.glb, work.gates?.table);
     if (!chosen.forced && finishInputFailures(chosen, view.report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
     // Part A5: the drift check once more on the chosen build: its bound always, and with the agent's own finish its "changed" list.
-    const drift = this.driftOf(work, report);
+    const drift = this.driftOf(run, work, report);
     if (drift && driftFailures(drift, chosen.forced ? null : chosen.changed ?? []).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
 
     const scriptBytes = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, chosen.build, 'script.forma'));
@@ -2051,9 +2051,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   // ------------------------------------------------------------------------------------------------ revision drift
 
-  /** Part A5: what a built report changed against the revision's base; null outside a revision round. */
-  private driftOf(work: DetailedWork, report: PhotoModelSculptReport): RevisionDrift | null {
-    return work.revision ? revisionDrift(work.revision.drift, partBoxesOf(report), work.size) : null;
+  /**
+   * Part A5: what a built report changed against the revision's base; null outside a revision round. OC-27 `sc-4b` (review of
+   * step 2): base and build read as their pieces make up their parts, so the passed check, the finish call and FINISH's re-check
+   * never count a re-swept edge's pieces as parts.
+   */
+  private driftOf(run: Pick<ClaimedRun, 'promptVersion'>, work: DetailedWork, report: PhotoModelSculptReport): RevisionDrift | null {
+    return work.revision ? revisionDrift(work.revision.drift, partBoxesOf(report), work.size, sc4b(run)) : null;
   }
 
   /**
@@ -2105,8 +2109,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /** Part A5: what `finish` of a revision round is refused for: no `changed` list, or a drift the list does not cover or the bound refuses. */
-  private revisionFailures(work: DetailedWork, report: PhotoModelSculptReport, changed: readonly string[] | undefined): string[] {
-    const drift = this.driftOf(work, report);
+  private revisionFailures(run: ClaimedRun, work: DetailedWork, report: PhotoModelSculptReport, changed: readonly string[] | undefined): string[] {
+    const drift = this.driftOf(run, work, report);
     if (!drift) return [];
     if (changed === undefined) return ['finish of a revision needs "changed": the parts you changed, added or removed for the request'];
     return driftFailures(drift, changed);

@@ -1,6 +1,7 @@
 import { photoModelSculptReportSchema, type PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { describe, expect, it } from 'vitest';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
+import { driftChangedParts, driftFailures, driftWithinLimit, partBoxesOf, revisionDrift, type PartBox } from './agent-checks';
 import { finishInputFailures } from './agent-checks';
 import { evidenceZoomGaps, measureDeltas, type MeasureTable } from './agent-gates';
 import { pieceGroups, renameGlbNodes, separateFamilies, unitePieces } from './agent-pieces';
@@ -151,5 +152,44 @@ describe('OC-27 step 2 (sc-4b): a part built from pieces', () => {
     ]);
     expect(results[0]!.build[0]).toBeCloseTo(30, 0);
     expect(results[0]!.build[1]).toBeCloseTo(40, 0);
+  });
+
+  it('review of step 2: the revision drift reads base and build as their pieces make up their parts (base of 8 parts, roll_1..2 re-swept as roll_1..5)', () => {
+    const box = (name: string, material: string, min: [number, number, number], max: [number, number, number]): PartBox => ({ name, material, min, max });
+    const legs = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy], i) => box(`leg_${i + 1}`, 'oak', [sx! > 0 ? 360 : -400, sy! > 0 ? 110 : -150, 0], [sx! > 0 ? 400 : -360, sy! > 0 ? 150 : -110, 250]));
+    const seat = box('seat', 'fabric', [-400, -150, 250], [400, 150, 300]);
+    const back = box('back', 'fabric', [-400, 100, 300], [400, 150, 500]);
+    // The base: 8 parts, its front roll swept in two pieces that meet at x 0.
+    const baseParts = [seat, back, box('roll_1', 'fabric', [-400, -150, 300], [0, -100, 340]), box('roll_2', 'fabric', [0, -150, 300], [400, -100, 340]), ...legs];
+    // The revision re-sweeps the roll in five pieces and makes it 10 mm higher; nothing else moves.
+    const resweep = Array.from({ length: 5 }, (_v, k) => box(`roll_${k + 1}`, 'fabric', [-400 + 160 * k, -150, 300], [-240 + 160 * k, -100, 350]));
+    const next = [seat, back, ...resweep, ...legs];
+    const size = { width: 0.8, depth: 0.3, height: 0.5 };
+    const base = { parts: baseParts, count: baseParts.length, countOnly: null };
+    // As before (and as sc-3/sc-4a keep it): two pieces moved and three new, five of at most four: never a passing build.
+    const raw = revisionDrift(base, next, size);
+    expect(raw).toEqual({ changed: ['roll_1', 'roll_2'], added: ['roll_3', 'roll_4', 'roll_5'], removed: [], differing: 5, limit: 4, countOnly: null, scaled: false });
+    expect(driftWithinLimit(raw)).toBe(false);
+    // Read on pieces: one part changed, within the bound (still the base's raw 8 parts' bound: 4).
+    const united = revisionDrift(base, next, size, true);
+    expect(united).toMatchObject({ changed: ['roll'], added: [], removed: [], differing: 1, limit: 4, countOnly: null });
+    expect(united.pieces).toEqual([{ part: 'roll', pieces: ['roll_1', 'roll_2', 'roll_3', 'roll_4', 'roll_5'] }]);
+    expect(driftWithinLimit(united)).toBe(true);
+    // "changed" may name the part or one of its pieces; leaving it out is still refused, with the part's name.
+    expect(driftFailures(united, ['roll'])).toEqual([]);
+    expect(driftFailures(united, ['roll_3'])).toEqual([]);
+    expect(driftFailures(united, ['seat'])).toEqual(['these parts differ from the current model but are not in "changed": roll. Put them back as they were, or name them in "changed" if the request needs them changed']);
+    // A side whose pieces are not one chain keeps their names; a named part covers them.
+    const apart = revisionDrift(base, [seat, back, box('roll_1', 'fabric', [-400, -150, 300], [-200, -100, 350]), box('roll_2', 'fabric', [200, -150, 300], [400, -100, 350]), ...legs], size, true);
+    expect(apart).toMatchObject({ changed: [], added: ['roll_1', 'roll_2'], removed: ['roll'], differing: 3 });
+    expect(driftFailures(apart, ['roll'])).toEqual([]);
+    // The raw names the drift stands for (the embedding probe and the thickness read the build as built).
+    expect([...driftChangedParts(united)].sort()).toEqual(['roll', 'roll_1', 'roll_2', 'roll_3', 'roll_4', 'roll_5']);
+    expect(driftChangedParts(raw)).toEqual(new Set(['roll_1', 'roll_2', 'roll_3', 'roll_4', 'roll_5']));
+    // A base that recorded only its count (7 parts, made before part A5 and so before pieces): the build counted as its pieces make up its parts.
+    expect(revisionDrift({ parts: null, count: 7, countOnly: 'BASE_UNRECORDED' }, next, size, true)).toMatchObject({ differing: 0, countOnly: 'BASE_UNRECORDED' });
+    expect(revisionDrift({ parts: null, count: 7, countOnly: 'BASE_UNRECORDED' }, next, size)).toEqual({ changed: [], added: [], removed: [], differing: 4, limit: 4, countOnly: 'BASE_UNRECORDED', scaled: false });
+    // partBoxesOf keeps the pieces as built (the version records them so).
+    expect(partBoxesOf(reportOf(ROLL)).map((part) => part.name)).toEqual(['roll_1', 'roll_2', 'roll_3']);
   });
 });
