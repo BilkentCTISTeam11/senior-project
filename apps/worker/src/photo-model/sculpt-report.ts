@@ -247,6 +247,32 @@ export function overlapNote(group: UnionGroup): string {
   return cutText(`parts ${names.length > room ? `${names.slice(0, Math.max(0, room - 4))} ...` : names}${tail}`, PHOTO_MODEL_SCULPT_REPORT_MAX_NOTE);
 }
 
+/**
+ * OC-27 step 2 part 1 (`mode: 'plan'`, spec §5.0/§5.3): the light clay tones of the preview-only epilogue, one per material
+ * in the order of the materials' names (a part without a material takes the first). Light enough that forma's edge lines
+ * stay visible (spike §6), different enough to tell the materials apart.
+ */
+export const CLAY_TONES: readonly (readonly [number, number, number])[] = [
+  [0.8, 0.77, 0.72], [0.62, 0.7, 0.78], [0.78, 0.66, 0.56], [0.66, 0.75, 0.62], [0.8, 0.72, 0.78], [0.7, 0.7, 0.7], [0.84, 0.8, 0.58], [0.58, 0.74, 0.72],
+];
+
+/**
+ * The lines appended to the script for the three previews only: every part with an identifier name becomes its material's
+ * clay tone (`<part> = <part> | mat("clay_<k>", color=(r,g,b), roughness=0.9)`). A part whose name is not an identifier
+ * cannot be written into a script and keeps its own colour. Empty when no part can be recoloured.
+ */
+export function clayEpilogue(parts: readonly string[], materialOf: ReadonlyMap<string, string | null>): string {
+  const named = parts.filter((name) => FORMA_IDENTIFIER.test(name));
+  const materials = [...new Set(named.map((name) => materialOf.get(name) ?? null).filter((material): material is string => material !== null))].sort();
+  const lines = named.map((name) => {
+    const material = materialOf.get(name) ?? null;
+    const k = material === null ? 0 : materials.indexOf(material) % CLAY_TONES.length;
+    const [r, g, b] = CLAY_TONES[k]!;
+    return `${name} = ${name} | mat("clay_${k}", color=(${r},${g},${b}), roughness=0.9)`;
+  });
+  return lines.length > 0 ? `${lines.join('\n')}\n` : '';
+}
+
 /** Whether the joined build is what the plan says: every kept part is there with its material, every joined one is gone. */
 export function unionHeld(groups: readonly UnionGroup[], after: FormaObservation, materials: GlbMaterials): boolean {
   const names = new Set(after.parts.map((part) => part.name));

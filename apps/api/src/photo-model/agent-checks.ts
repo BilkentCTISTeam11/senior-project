@@ -13,6 +13,7 @@
  */
 import type { CheckRow } from '@keyif/photo-model';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
+import { PIECE_NAME, pieceGroups, type PieceGroup } from './agent-pieces';
 import { mm } from './agent-prompts';
 import { PHOTO_MODEL_GLB_MAX_BYTES } from './storage-keys';
 
@@ -494,25 +495,106 @@ export interface RevisionDrift {
   limit: number;
   countOnly: DriftBase['countOnly'];
   scaled: boolean;
+  /**
+   * OC-27 `sc-4b` (review of step 2): the drift was read on the parts as their pieces make them up (`unitedPartBoxes`), and
+   * the build's parts made of pieces. Absent before `sc-4b` (never stored: the version records the fields above by name).
+   */
+  pieces?: PieceGroup[];
 }
 
-/** Part A5: what a build changed against the base version (pure). `declared` is the size the round holds the model to (metres). */
-export function revisionDrift(base: DriftBase, next: readonly PartBox[], declared: SizeM): RevisionDrift {
+/** A part list's box of these parts together, as one part named `name` (the first material named). */
+function unitedBox(name: string, parts: readonly PartBox[]): PartBox {
+  const min = [0, 1, 2].map((axis) => Math.min(...parts.map((part) => part.min[axis]!))) as Vec3;
+  const max = [0, 1, 2].map((axis) => Math.max(...parts.map((part) => part.max[axis]!))) as Vec3;
+  return { name, material: parts.find((part) => part.material !== null)?.material ?? null, min, max };
+}
+/** The parts of a list named `<family>_<k>`, when no part of the list is named `<family>` itself (`pieceGroups`'s pieces). */
+const familyMembers = (parts: readonly PartBox[], family: string): PartBox[] =>
+  (parts.some((part) => part.name === family) ? [] : parts.filter((part) => PIECE_NAME.exec(part.name)?.[1] === family));
+/** A part list with the members of each of `families` as one part named after the family, at the first member's place. */
+function unitedFamilies(parts: readonly PartBox[], families: ReadonlySet<string>): PartBox[] {
+  const out: PartBox[] = [];
+  for (const part of parts) {
+    const family = PIECE_NAME.exec(part.name)?.[1];
+    const members = family !== undefined && families.has(family) ? familyMembers(parts, family) : [];
+    if (members.length === 0) out.push(part);
+    else if (members[0] === part) out.push(unitedBox(family!, members));
+  }
+  return out;
+}
+const piecesOf = (parts: readonly PartBox[]) => pieceGroups(parts.map((part) => ({ name: part.name, bboxMin: part.min, bboxMax: part.max })));
+
+/**
+ * OC-27 `sc-4b` (review of step 2): a part list with each part's pieces (`pieceGroups`; a revision round has no table) as one
+ * part: the pieces' boxes together, the first material named. A list without pieces is returned as it is.
+ */
+export function unitedPartBoxes(parts: readonly PartBox[]): { parts: PartBox[]; groups: PieceGroup[] } {
+  const groups = piecesOf(parts);
+  return { parts: groups.length === 0 ? [...parts] : unitedFamilies(parts, new Set(groups.map((group) => group.part))), groups };
+}
+
+/**
+ * OC-27 `sc-4b` (review of step 2): base and build with the same families united on both sides. A family is united when one
+ * side builds it in pieces (one chain, `pieceGroups`) and on the other side it is pieces too, one part named `<family>_<k>`,
+ * a part named `<family>`, or absent; else (its `_<k>` parts do not make one chain on a side) it is compared part by part on
+ * both sides, as before, so uniting never makes a drift larger than reading the parts as built. `pieces`: the build's raw
+ * names of each united family.
+ */
+function unitedSides(base: readonly PartBox[], next: readonly PartBox[]): { base: PartBox[]; next: PartBox[]; pieces: PieceGroup[] } {
+  const sides = [base, next].map((parts) => ({ parts, grouped: new Set(piecesOf(parts).map((group) => group.part)) }));
+  const families = new Set([...sides[0]!.grouped, ...sides[1]!.grouped].filter((family) => sides.every((side) => {
+    const members = familyMembers(side.parts, family);
+    const plain = side.parts.some((part) => part.name === family);
+    const loose = side.parts.some((part) => PIECE_NAME.exec(part.name)?.[1] === family);
+    // A side with a part named <family> and parts named <family>_<k> holds separate parts: never united.
+    if (plain) return !loose;
+    return members.length <= 1 || side.grouped.has(family);
+  })));
+  const order = (name: string) => Number(PIECE_NAME.exec(name)?.[2] ?? 0);
+  const pieces = [...families].sort().flatMap((family) => {
+    const members = familyMembers(next, family).map((part) => part.name).sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1));
+    return members.length > 0 ? [{ part: family, pieces: members }] : [];
+  });
+  return { base: unitedFamilies(base, families), next: unitedFamilies(next, families), pieces };
+}
+
+/**
+ * Part A5: what a build changed against the base version (pure). `declared` is the size the round holds the model to (metres).
+ * OC-27 `sc-4b` (`pieces`, review of step 2): base and build are compared as their pieces make up their parts (an edge
+ * re-swept as roll_1..5 where the base had roll_1..2 is one part that may have changed, never five; `unitedSides`), and the
+ * bound stays the base's raw part count; without `pieces` the result is as before, field for field.
+ */
+export function revisionDrift(base: DriftBase, next: readonly PartBox[], declared: SizeM, pieces = false): RevisionDrift {
   const limit = driftLimit(base.count);
-  if (!base.parts) return { changed: [], added: [], removed: [], differing: Math.abs(next.length - base.count), limit, countOnly: 'BASE_UNRECORDED', scaled: false };
-  const sides = [declared.width, declared.depth, declared.height].map((side) => Math.max(AGENT_DRIFT_TOLERANCE_MM, AGENT_DRIFT_TOLERANCE_RATIO * side * 1000));
-  const before = new Map(base.parts.map((part) => [part.name, part]));
-  const after = new Map(next.map((part) => [part.name, part]));
+  if (!base.parts) {
+    const built = pieces ? unitedPartBoxes(next) : null;
+    return { changed: [], added: [], removed: [], differing: Math.abs((built ? built.parts : next).length - base.count), limit, countOnly: 'BASE_UNRECORDED', scaled: false, ...(built ? { pieces: built.groups } : {}) };
+  }
+  const sides = pieces ? unitedSides(base.parts, next) : { base: base.parts, next, pieces: null };
+  const after = sides.next;
+  const tolerance = [declared.width, declared.depth, declared.height].map((side) => Math.max(AGENT_DRIFT_TOLERANCE_MM, AGENT_DRIFT_TOLERANCE_RATIO * side * 1000));
+  const before = new Map(sides.base.map((part) => [part.name, part]));
+  const afterNames = new Map(after.map((part) => [part.name, part]));
   const changed: string[] = [];
-  for (const part of next) {
+  for (const part of after) {
     const old = before.get(part.name);
     if (!old) continue;
-    const moved = ([0, 1, 2] as const).some((axis) => Math.abs(part.min[axis] - old.min[axis]) > sides[axis]! || Math.abs(part.max[axis] - old.max[axis]) > sides[axis]!);
+    const moved = ([0, 1, 2] as const).some((axis) => Math.abs(part.min[axis] - old.min[axis]) > tolerance[axis]! || Math.abs(part.max[axis] - old.max[axis]) > tolerance[axis]!);
     if (moved || (part.material ?? null) !== (old.material ?? null)) changed.push(part.name);
   }
-  const added = next.filter((part) => !before.has(part.name)).map((part) => part.name);
-  const removed = base.parts.filter((part) => !after.has(part.name)).map((part) => part.name);
-  return { changed, added, removed, differing: changed.length + added.length + removed.length, limit, countOnly: null, scaled: base.scaled === true };
+  const added = after.filter((part) => !before.has(part.name)).map((part) => part.name);
+  const removed = sides.base.filter((part) => !afterNames.has(part.name)).map((part) => part.name);
+  return { changed, added, removed, differing: changed.length + added.length + removed.length, limit, countOnly: null, scaled: base.scaled === true, ...(sides.pieces ? { pieces: sides.pieces } : {}) };
+}
+
+/**
+ * The raw part names a drift's changed and new parts stand for: the names themselves and, when the drift was read on pieces,
+ * the pieces of each (the embedding probe and the thickness read the build's parts as built).
+ */
+export function driftChangedParts(drift: RevisionDrift): Set<string> {
+  const names = new Set([...drift.changed, ...drift.added]);
+  for (const group of drift.pieces ?? []) if (names.has(group.part)) for (const piece of group.pieces) names.add(piece);
+  return names;
 }
 
 /** Whether a build is within the revision's bound (a passing build of a revision round must be). */
@@ -531,7 +613,12 @@ export function driftFailures(drift: RevisionDrift, declared: readonly string[] 
   }
   if (declared && !drift.countOnly) {
     const named = new Set(declared);
-    const unnamed = [...drift.changed, ...drift.added, ...drift.removed].filter((name) => !named.has(name));
+    // OC-27 `sc-4b` (review of step 2): read on pieces, a named piece covers its part and a named part covers its pieces.
+    const baseOf = (name: string): string | null => PIECE_NAME.exec(name)?.[1] ?? null;
+    const covered = drift.pieces
+      ? (name: string) => named.has(name) || named.has(baseOf(name) ?? '') || declared.some((entry) => baseOf(entry) === name)
+      : (name: string) => named.has(name);
+    const unnamed = [...drift.changed, ...drift.added, ...drift.removed].filter((name) => !covered(name));
     if (unnamed.length > 0) {
       failures.push(`these parts differ from the current model but are not in "changed": ${unnamed.slice(0, 16).join(', ')}. Put them back as they were, or name them in "changed" if the request needs them changed`);
     }

@@ -357,6 +357,255 @@ implementation). The worst-case call costs +0.08 USD (decision 3).
 
 ## 5. Step 2: sc-4 (after a no-AI spike)
 
+### 5.0 Spike results (20 Dec) and binding changes
+
+The spike ran (`OC-27-step2-spike.md`). A hand-written forma build of the target construction passes the strict checks at
+771.8 × 699.8 × 780.0 mm (18,204 triangles). Its probes separate it from b1–b5 on contact (b1–b5 embed the post 58–65 mm
+inside the fabric block) and on `continues_into` (revised form, needs a blind test); `flush_with` front does not separate,
+`covers` fails the real chair. Clay previews cost 0.9–1.7 s per build. The spike doc's §7 is **binding** for 5.4–5.6
+and §8 G2a, and wins over the text below where they differ. In short:
+
+- **A1 / forma text:** document `loft` resampling to `segs` (pass `segs=128`, evenly spaced sections) and `sweep`'s
+  section roll on a rising path (sweep a rising roll in separate pieces); `subsurf` only on swept/lofted primitives, level
+  1, never on booleaned shells, no `crease=true`; rounding must not move a joint face by more than the joint tolerance.
+- **Part identity:** plan parts are exempt from the worker's same-material union *and* from its "join them with add()"
+  note (`sculpt-job.ts`, `agent-loop.ts`), not only from the prompt text.
+- **A2:** `mounted_on` = contact at a's centre along the face normal, |gap| ≤ 5 mm, embedding fails; `covers` optional
+  (arm caps only); a corner post = contact + `flush_with` on two faces. `flush_with` reads b on a parallel line 10–15 mm
+  beside a, probes low (z ≤ 300 on this chair). `continues_into`: the seam is a curve (`rim_top` less the roll
+  thickness), steps read on the union along the wall normal, window from 40 mm below the seam to 40 mm below the top,
+  ≥ 5 probes incl. the curved corners, section width against the plan's roll width; a missing plan part is
+  `JOINT_UNMET`. Tolerance 5 mm.
+- **A3 / G2a:** no fixed 4 % gate. In-run A3 requires `front_silhouette` and `side_silhouette` profiles for curved
+  products; the independent check uses matched cameras (`frame-camera.ts`) and independently annotated silhouettes,
+  tolerance calibrated on the test set (§10).
+- **§2.1 correction:** the post's "bends ~60 mm" and "bottom:top 0.82" were uncorrected pixel readings; corrected
+  0.89–0.93, legs splay out ~15–28 mm.
+- **Owner decision (open, not blocking):** a patched forma with a sweep up-vector would be a re-pinned GPL server binary;
+  until decided, the pieces rule applies.
+
+Implementation order for step 2 (each part reviewed and committed separately):
+1. `sc-4b` text and part identity: forma text (loft/sweep/subsurf rules), plan parts exempt from union, A5 clay
+   previews and the reviewer's clay wording.
+2. A1: construction plan inside `measure` (profiles with `kind`/`part`, parts with `make`, `joints`), stored points.
+3. A2 joint probes on the pre-union GLB (worker stores it or runs the probes), A3 in-run piecewise widths.
+4. A4 reviewer joint/profile questions with structured regions; B3 narrow swatch regions.
+`sc-4b` = `sc-4a` + these; selectable, not default; production requires `f2` as for `sc-4a`.
+
+**Architect review of step 2 (20 Dec), binding; replaces the 4-part order above:**
+
+- **Part 1 (ship first, then one paid run):**
+  - forma text: loft `segs=128`, sweep pieces, subsurf rules, sink the roll into the wall, never two parts sharing a face
+    plane (0.5 mm setback);
+  - pieces named `<part>_<k>`, and checks run on the union of a part's pieces;
+  - sc-4b drops "join them with add()" and "parts must touch or overlap" (`agent-loop.ts:1519,1525`);
+  - worker contract: one optional enum in the sculpt payload (`mode: 'plan'` = same-material union off + clay
+    previews), sent only on sc-4b runs, so sc-3/sc-4a payloads stay byte-identical. The worker deploys first. No new
+    report enum values;
+  - clay previews replace the three previews under the same file names (one clay tone per material); the reviewer text
+    describes clay;
+  - a plan-free embedding probe: a fabric surface in front of a wood part's face, inside the wood part's own box, means
+    the part is embedded. Reported as a line on every build, refusing only at finish within `gateRefuses` and never near
+    the end. `JOINT_UNMET`/embedding goes to the API build log (admin-only), not the worker's report.json;
+  - the reviewer gets plain-text joint questions;
+  - prompt ceiling: pruning replaces superseded build sources with a stub (they are stored under `b<k>/`); **withdrawn in
+    §5.0e** (it edited earlier assistant turns);
+  - sc-4b forbids `measure` and a build in one turn.
+- **Part 2, only if the paid run misses:**
+  - A1 plan in `measure` (profiles `kind`/`part`, `joints`; drop `make`). A bad plan field is dropped with a line, not
+    a refusal;
+  - persist the plan with the version so revisions can use it;
+  - cap the stored points.
+- **Part 3:** A2 contact/flush/continues_into on the shipped out.glb (with the union off it is the probed GLB; no pre-union
+  GLB). `continues_into` reports only until validated blind. The reviewer's code list makes room for joints.
+- **Part 4:** A4 structured reviewer regions; B3.
+- sc-4b becomes enrolable only when its texts are final for the part being verified (each part bumps the version letter).
+- **Budget:** the armchair run spent 2.17 of COMPLEX's 3.00 USD, and joint refusals cost rebuilds, so §5.5's "no AI
+  cost" is wrong. The sc-4b COMPLEX budget is the owner's decision.
+- **Gates:** G2a has no fixed tolerance (§5.0). Step 2 pass = the owner's judgment + the embedding probe and G2b on blind
+  builds from a new run. The 4 % mentions in §8/§10 are superseded.
+
+### 5.0b Owner review of the step-1b renders (20 Dec) and research3 findings
+
+Owner: colour "more correct but does not look like the photo"; seat curves, leg-end joints, leg curve and outer back do
+not match. Research (`scratchpad/research3/`, photo-00 camera fitted, others by eye):
+
+- **Fabric specular veil (not covered before; finish/render).** The fabric material has only base colour + roughness
+  0.9, so Blender uses F0 ≈ 4 %; on a dark tile (Y ≈ 0.026) the neutral reflection adds about as much as the diffuse
+  colour (render +5–15 L*, −2–8 C*, ~6° redder). `temper_sheen` runs only in the FAST branch (`render.py:296`).
+  Specular 0 brings the render back to the tile (shell back 27.3/10.9 → 20.1/15.9). D2 (−0.5 EV) darkens but loses
+  chroma: wrong fix. **Addition (f2):** fabric-class materials get `KHR_materials_specular` (factor ≈ 0–0.25) in FINISH so the
+  in-app viewer matches too; verify Blender's importer honours it, else temper in `render.py`'s detailed branch.
+- **Lighting direction (owner sign-off).** The photo's upward faces are 7 L* lighter than the inner back; the render's are
+  1.6 darker. One top light in `DETAILED_LIGHTS` restores the order but changes the approved sehpa look.
+- **Texture scale.** Micro-contrast is fine; `repeatMm` 80 comes from the agent's unverified `widthMm: 100`. No change
+  until a scale reference exists.
+- **Seat (not covered).** Photo: crowned cushion, bullnose front rolling into a rail band with piping, post to post, arched
+  rear edge. b5: flat pit floor between arm blocks; spike: flat slab. **Addition (part 2 / A1):** profile kind
+  `seat_section` and cushion parameters (crown, front radius, rail).
+- **Front post / leg end (covered):** §5.0, §5.5; the post-top cap is a reviewer question.
+- **Back legs (partly):** raked at the shell's bottom edge; add ±z faces to `mounted_on` and a rake reading (`leg_edge`).
+- **Outer back (shape not covered):** photo widths 1/.93/.86/.74/.66 at 0–90 % height vs b5 1/.96/.91/.84/.78 — the real
+  back tucks in more, low down. **Addition (A1):** `back_silhouette` profile or `plan_outline` at ≥ 2 heights.
+- **Matched clay views (addition, part 2):** clay previews rendered from the fitted photo cameras (`frame-camera.ts`) show
+  these defects; the fixed 6°/16° views hide them.
+- **G1b** is measured on the render, not the tile.
+
+
+### 5.0c General cause: curvature has no place in the pipeline (owner, 20 Dec; research4)
+
+The owner asked for a general fix, for every product: soft, curved forms (cushion crown, rounded edges, C-shaped legs,
+distinct seat edge depths) were not even perceived. Research (`scratchpad/research4/`):
+
+- **Representation (root).** A `measure` part row holds top/bottom width, height, z0, taper and one thickness
+  (`agent-prompts.ts:63-82`); profiles are one planar edge, stored as a count (`agent-gates.ts:65,326`). The prompt lists
+  seat and cushion under "every flat part" (`agent-prompts.ts:340`). In run 4a58, 38 of 102 table numbers describe two
+  curves (both built verbatim); none describes a section, crown, edge radius or leg axis. The sehpa's scallop worked
+  because it is exactly the one curve type the table holds.
+- **Gates reward prisms.** `bandWidths` returns null for curved parts (`agent-taper.ts:143-170`); the reviewer gets boxes
+  and widths. Flat-area share: b5 seat 0.79, posts 0.88; even the spike's seat 0.76 — the step-2 target fixes joints,
+  not softness.
+- **Feedback hides curvature.** Fixed orthographic previews; no DETAILED preview matches a photo camera.
+- **Vocabulary.** sweep/bezier/nurbs are topic names only; the armchair's five builds used no curved operation.
+- **Perception and budget** contribute (no zoom on the seat edge or leg before building; 2.17 of 3.00 USD spent).
+
+**Mechanism (binding, replaces Part 2's "only if the paid run misses" and the `kind` list):**
+
+- **A. Generic shape fields in `measure`, every part:** `axis` (3–8 centreline points, two views), `section` (rect,
+  round, superellipse, traced), `crown_mm`, `edge_radius_mm` (read as ratios to the part's own thickness in one zoom; no
+  camera). "straight / flat / sharp" are valid answers. Points stored; a partial-update form avoids resending the table.
+- **B. Python helper prelude** (our code, prepended to the agent's program; no forma patch): `soft_block(w,d,h,edge_r,
+  crown)`, `bar(axis, section, taper)`, `roll(path, section)`, encoding the spike's strict-safe recipes. Zero radius
+  and crown give today's prism, so boxes and the sehpa are unchanged. A no-AI spike proves every helper passes strict
+  across its parameter range first.
+- **C. Per-part form checks from the GLB**, only for parts declared curved or soft: slice-centre deviation from the axis
+  at ≥ 5 heights, flat-area share and edge radius against the row. Lines first, refusals later (shared gate caps, never
+  near the end). Replaces in-run A3. The reviewer's questions become generic (axis, faces crowned, edges rounded).
+- **D. Second: matched-camera overlay.** Cameras from the existing landmark bundle adjustment (`frame-landmarks.ts`) with
+  marks the agent gives; the build's outline projected over each photo for the agent and reviewer. No Blender.
+- **Later:** pixel traces to mm (after cameras); segmented-silhouette gate on the test set.
+
+**New order for step 2:** Part 1 (done, product-neutral) → fabric specular (§5.0b, f2) → A + B (prelude spike first) + C
+→ one paid run (owner-approved 5.8 USD: armchair ×2, sehpa ×1 as control) → D → Part 3 joint probes → Part 4.
+Budget: more rows mean more output tokens; the COMPLEX budget (3.00 USD) is the owner's call after the paid run.
+
+**Architect review of 5.0b/5.0c (20 Dec), binding; wins over 5.0c where they differ:**
+
+1. A ships as a new version **`sc-4c`** (sc-3/4a/4b byte-identical). sc-4c rewords "every flat part" (`agent-prompts.ts:340`)
+   so seat and cushion are not called flat.
+2. Shape fields survive reload: extend `MeasureRow`/`rowOf`/`tableOf` (`agent-gates.ts:133-144`); axis ≤ 8 points; stored
+   profile points ≤ 64 per profile (resampled); profiles gain optional `part` and `z_mm` (back tuck = `plan_outline` at
+   heights, no new kind).
+3. A bad shape field is **dropped with a line, never refused** (no `return no(...)`).
+4. Partial update: optional `update: true`; rows merged by `part`, profiles by `edge`; the four lists not required when
+   updating; row validation re-run on the merged table.
+5. Fields: `axis` (3–8 points), `section` (rect | round | superellipse; `traced` later), `crown_mm` with `crown_face`
+   (default top), `edges: {front, back, sides, top}` radii in mm (each optional, one default). Budget: sc-4b tools 8,422
+   bytes; A estimated +0.9–1.1 KB within 12,288.
+6. Prelude **worker-side**: optional payload field `prelude: 'p1'` beside `mode`, absent for sc-3/4a/4b; text is an
+   immutable constant per id in `@keyif/jobs` with a sha test; id stored in report and version; never in `source.py`;
+   run as prelude + `exec(compile(src,'program','exec'))`; stdlib `math` only, deterministic, golden tests; zero
+   parameters reproduce today's primitive (sehpa GLB identical); pieces named `<part>_<k>`; prompt carries signatures
+   only (≤ 600 bytes). The worker deploys first. Paid-run minimum: `soft_block` and `bar`; `roll` after the spike.
+7. C needs a new `sliceAlong(mesh, point, normal)` returning per-loop centres (z-slices merge a C-leg's arms).
+   Unreadable cases report "not read". Lines only in the paid run (start tolerances: axis max(5 mm, 10 % of section),
+   edge radius and crown ±max(3 mm, 30 %)); flat-area share is a log line. Later refusals take ≤ 1 of the shared 8.
+   Declared-curved rows naming a piece are checked per piece.
+8. Fabric specular: `KHR_materials_specular` under f2 only for the soft class **excluding leather/suede**, roughness ≥ 0.7,
+   no clearcoat; factor 0.25 (owner to confirm). Blender 5.2 importer maps it (Specular IOR Level = 0.5 × factor);
+   three.js (web and the mobile WebView) honours it. f1 bytes asserted.
+9. D is not fully deferred: the owner's pass criterion includes matched-camera clay views of the result from the harness
+   (photo-00 camera fitted in research3), because C only checks the build against the agent's own reading.
+10. Sehpa control: no shape field forced ("flat / sharp" accepted), zero-parameter geometry identical, output-token delta
+    reported.
+
+### 5.0d Helper prelude p1 in the DETAILED pipeline (20 Dec, implemented)
+
+B (items 3, 6, 7, 9 of the review above) is wired in; no AI call was made. Spike evidence: `scratchpad/prelude-spike/`.
+
+- **Text.** `packages/jobs/src/photo-model-prelude.ts`: p1 is the spike's `prelude.py` (the commented file, 39,544 bytes; the
+  stripped copy saves 8 KB and nothing else, and no tool regenerates it) plus the notes, the runner and the rebind hint below,
+  as a `String.raw` constant pinned by sha256 (`44cd4aaa…`, a test hashes it; a change is a new id). Every helper call of the
+  spike's grids and fuzz (16,984) returns the same text as the spike's prelude; the 16 golden calls give `golden.json`'s bytes in
+  the sandbox image (python 3.12), the production sidecar image's Debian python3 (3.11.2) and the host (3.14), and in the worker's
+  unit test (`sculpt-prelude.test.ts`, host Python).
+- **Payload, worker, report.** Optional `prelude: 'p1'` beside `mode`, sent only on `sc-4c` Python builds (sc-3/4a/4b and forma
+  payloads byte-identical). The worker runs `photoModelPreludeProgram(id, source)` = the prelude + `_keyif_run('<source.py in
+  base64>')`, which runs `exec(compile(src, 'program', 'exec'))` in the module's globals (tracebacks name `File "program", line N`).
+  Base64 bounds the program: 64 KiB of source (its cap) is 87,384 bytes, so prelude + source stays under half of the step's
+  256 KiB input cap whatever the characters; the cap still counts only the program, a defensive check reports `PYTHON_FAILED`
+  instead of the adapters' `RangeError`, and the script cap (and the clay epilogue's check) applies to the printed script as
+  before. The stored `source.py` is the agent's own (the API writes it; the worker never stores the prelude). `report.json` gets an
+  additive optional `prelude` (python builds only; the strict v1 schema of the same package accepts it); the version's
+  `buildReport.prelude` copies the chosen build's. **Deploy the worker before the API** (both schemas are strict).
+- **Notes (item 3).** When soft_block's silent limits change a value the shape check reads, named() writes
+  `# p1 soft_block <name> crown.<face>=<used>/<asked> edge.front=.. edge.back=.. edge.sides=.. edge.top=..` above the part (world
+  terms as C reads them; on the spike's as-built grid the note's crown equals the effective crown in 1550/1550 cases, the front edge
+  in 541/541). The API reads exact lines from the build's `script.forma` (`helperNotes`, capped, by part name; sc-4c with declared
+  forms only): a limited value is checked against what the helper used and the agent gets `formLimited` ("built as 5 mm, not your
+  12 mm"), also when neither value can be read; a reading that contradicts the note falls back to the table. A part built without
+  named() has no note (checked against the table, as before).
+- **Shadowing.** A guard, not a prompt line alone: a program that fails after rebinding `soft_block`, `bar`, `roll` or `named`
+  gets one stderr line naming them; build's text also says "never reuse their names".
+- **Prompt.** sc-4c's `build` description (first rounds and revisions: a revision's base source may use the helpers) carries the
+  spike's signature text (566 bytes) and one line: use the helpers for soft or upholstered blocks, curved, leaning or splayed legs
+  and rails, and rolled edges; zero radius and crown give a plain block; pass each through named(). Tools JSON 10,133 → 10,953
+  bytes (limit 12,288). The sc-4c reviewer asks per part: axis straight or curved, faces flat or crowned, edges sharp or rounded
+  against its row, and is told piece joint lines in clay are not defects. sc-4c re-pinned (tools, reviewer task, text; not
+  enrolled before); sc-3/4a/4b pins unchanged.
+- **End to end (real worker job, docker sandbox, `mode: 'plan'`, `prelude: 'p1'`).** The demo chair (`demo/chair.py`, the agent's
+  program as written) gives the spike's `out.glb` byte for byte (sha256 `00bbf90c…`, 26,740 triangles, 15 parts; python 0.27 s);
+  the script differs only by two note lines (both arms: crown asked 12, built 5). The sehpa's final `source.py` gives identical
+  `out.glb` (`4dd6278b…`), `script.forma` and previews with and without the prelude.
+- **Matched-camera clay views (item 9), dev harness.** `apps/worker/scripts/oc27-matched-clay.py` (Blender; not production):
+  `blender -b --python apps/worker/scripts/oc27-matched-clay.py -- <out.glb> <photo.jpg> <sheet.png> [--cam az:pitch:H:D:fpx]`
+  renders the GLB in the plan-mode clay tones from research3's photo-00 camera of the armchair pack (default
+  `0:36:1.725:2.0:1200`) and writes [photo | clay | photo with the silhouette outlined] at 768 × 1024 per panel (about 3 s). It
+  reproduces research3's b5 framing; the camera is a hand fit (b5's legs end ~10 px above the photo's feet), so the sheet is for
+  shape and proportion, not pixels. Keep sheets outside git (vendor photo).
+
+### 5.0e Review of step 2: fixes (20 Dec, implemented, no AI call)
+
+Gated to `sc-4b`/`sc-4c` (unreleased; their system pins and sc-4c's tools pin re-taken); sc-3/sc-4a pins and behaviour
+unchanged. Owner's condition: nothing new may stop a vendor getting a result.
+
+- **Revision drift on pieces.** Under sc-4b+ `revisionDrift` unites the pieces of base and build (an edge re-swept as
+  `roll_1..5` where the base had `roll_1..2` is one part, not two moved and three new); a family is united only when one side
+  builds it in pieces and the other has pieces too, one `<x>_<k>` part, a part `<x>`, or none (otherwise both sides are read
+  part by part, so uniting never enlarges a drift); the bound stays the base's raw part count; a part's or one of its pieces'
+  name in `changed` covers it; the embedding and thickness filters expand a changed part to its raw pieces. This covers the
+  passed check, the finish call and FINISH's re-check (DRAFT_UNUSABLE before). Revision rounds have no table, so the
+  separate-rows rule below does not reach them (the base's `buildReport.measurements.parts` could carry it if wanted).
+- **Measure with build.** The refusal is a gate of its own (`measureBuild`, one refusal, inside the total of eight), let
+  through near the round's end and past half the round's calls while no build has passed; a build let through runs with the
+  turn's table, as on sc-4a.
+- **Separate parts named `<x>_<k>`.** A family the accepted measure table lists as separate rows (two or more member rows,
+  none for `<x>`; names compared with case and separators folded) is never united as pieces; every check site and FINISH
+  use the same table. Overlap is not required (roll
+  pieces meet on a shared ring). The parts rule says separate repeated parts never take the `_<k>` ending.
+- **Source stubs withdrawn.** Claude API docs (preserved thinking, history-editing check; applies to claude-opus-5-5 and
+  claude-sonnet-5-5, which run adaptive thinking when `thinking` is omitted, as `converse` does): "Editing, reordering, or
+  removing an earlier turn while keeping later ones - including deleting old tool results" invalidates every later thinking
+  block, and "Where the check is enforced, a request that replays an invalidated block is rejected with a 400
+  invalid_request_error, decided before any output"; "the token-counting endpoint runs the same check". Enforced by default
+  for accounts created on or after 2026-08-31 (older accounts only when a request sets `block_binding`). The stub call is
+  removed; image pruning is exactly as before. **Open (owner):** image pruning edits earlier tool results too, so on an
+  enforced account any pruned round (all prompt versions) can get the 400. A 400 maps to `AI_PROVIDER_REQUEST` →
+  `FINISH_OR_FAIL`: a round with a passing build finishes with it (forced), one without fails; the pruned transcript is
+  already stored. Remedies to decide: check the account's creation date, or send `drop_block` (beta
+  `thinking-binding-controls-2026-08-01`), or server-side context editing. Source sizes with the prelude: demo `chair.py`
+  1,690 bytes against the hand-written `spike2/build/spike.py` 18,998.
+- **Probe.** The sc-4b rule now sinks a swept edge into the soft part beneath it, never into a rigid part; the probe reads
+  past a soft piece of a part (`<part>_<k>`) that a rigid part is inside by at most 20 mm (`EMBED_PIECE_SINK_MM`); it runs
+  in try/catch (an error reads as not measured).
+- **Update form (sc-4c).** Scales merge by photo and known side; a part's thickness rows are replaced together.
+- **Deploy order.** Worker first (it must accept `mode: 'plan'` and `prelude: 'p1'`; both schemas are strict), then the API;
+  set `PHOTO_MODEL_DETAILED_PROMPT_VERSION` to `sc-4b`/`sc-4c` only after the worker is deployed. **API rollback caveat:** an
+  API that knows sc-4a but not sc-4b/sc-4c reads a stored `sc-4b`/`sc-4c` run as `sc-4a` (the version order puts them after
+  it): its in-flight
+  rounds continue on sc-4a's texts and checks without plan mode, and the changed system prompt also invalidates the round's
+  earlier thinking blocks (the 400 above on an enforced account).
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on

@@ -48,19 +48,23 @@ import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature,
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
-  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, colourRegionChecks, detailedCheckRows, driftFailures, driftText, driftWithinLimit, droppedColourRegionsOf, finishColourRegionsOf,
+  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, colourRegionChecks, detailedCheckRows, driftChangedParts, driftFailures, driftText, driftWithinLimit, droppedColourRegionsOf, finishColourRegionsOf,
   finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize, scaleParts, sizeOfParts, type ColourRegionDropCode, type DriftBase,
   type DroppedColourRegion, type FinishColourRegion, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
   closeUpPhotos, reviewCount, reviewerAnswerGaps, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
-  type FormaErrorClass, type GateState,
+  type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
+import { unitePieces } from './agent-pieces';
+import { embeddingProbe, partMaterialClasses, type EmbeddedPart, type EmbeddingProbe } from './agent-embedding';
+import { formChecks, formLines, helperNotes, type HelperNote, type PartForm } from './agent-form';
+import { declaresForm } from './agent-shape';
 import { partWidths, taperDeltas } from './agent-taper';
 import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
-import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
+import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
@@ -69,7 +73,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
@@ -83,7 +87,9 @@ import type { PhotoModelProduct } from './photo-model.service';
 import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
-import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_TICK_MS, promptVersionAtLeast } from './runner-rules';
+import {
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+} from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
   PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_MAX_CHECK, PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_MAX_BUILD,
@@ -149,6 +155,18 @@ interface BuildEntry {
   errorClass?: FormaErrorClass;
   /** OC-20 C8 (`sc-3`): how many of the reviewer's points the build said it applied or rejected (counts only). */
   responses?: { apply: number; reject: number };
+  /**
+   * OC-27 `sc-4b`: the embedding probe on this build (admin-only: the version's `buildReport.builds`, never the worker's
+   * report): whether it could measure (a rigid and a soft part by their materials) and the rigid parts inside soft ones.
+   */
+  embedded?: { checked: boolean; parts: EmbeddedPart[] };
+  /** OC-27 `sc-4b`: the `build` tool use this build ran, so a pruned conversation can stub its source (`pruneBuildSources`). */
+  toolUseId?: string;
+  /**
+   * OC-27 `sc-4c`: each row declared curved or soft as read on this build (`agent-form.ts`: axis, crown, edge radii, the
+   * flat-area share; admin-only, like `embedded`). Lines only: never part of `passed`.
+   */
+  forms?: PartForm[];
 }
 interface CheckState {
   j: number;
@@ -516,6 +534,31 @@ const sc2 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAt
 const sc3 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3);
 /** OC-27 §4.2a correction 5: `sc-4a` and later: `finish` takes colour regions (`agentTools`), read and kept through FINISH. */
 const sc4a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A);
+/**
+ * OC-27 step 2 part 1: `sc-4b` and later: the construction texts, the worker's `plan` mode (no union, clay previews), checks
+ * on a part's pieces as one (`unitePieces`), the embedding probe, and no measure with a build in one turn (a bounded gate).
+ * The build-source stubs of a pruned conversation were taken out in the review of step 2 (they edited earlier turns).
+ */
+const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B);
+/**
+ * OC-27 §5.0c: `sc-4c` and later: each part's shape in `measure` (and its update form), the shape texts, and the per-part
+ * form lines on every build of a first round (`agent-form.ts`; lines only, never a refusal).
+ */
+const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C);
+/** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
+const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
+/**
+ * OC-27 `sc-4b`: the build as the checks that match parts by name read it: a part's pieces (`<part>_<k>`) as one part
+ * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the stability check and the stored
+ * files always see the pieces as built (the drift check unites base and build itself: `revisionDrift`). `table`: the round's
+ * accepted measure table, whose separate rows of a `<part>_<k>` family keep those parts apart; every site passes the same
+ * one (the round's `gates.table`), so FINISH reads the build as the loop accepted it.
+ */
+function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null, table: MeasureTable | null | undefined): { report: R; glb: Uint8Array | null; pieces: Set<string> } {
+  if (!sc4b(run)) return { report, glb, pieces: new Set() };
+  const united = unitePieces(report, glb, table?.parts.map((row) => row.part) ?? []);
+  return { report: united.report, glb: united.glb, pieces: new Set(united.groups.flatMap((group) => group.pieces)) };
+}
 /** OC-20 (architect review): the share of the call cap after which a round with no build gets no more gate refusals. */
 const AGENT_GATE_NO_BUILD_SHARE = 0.5;
 /** OC-20 C5: a forma script's unit line. */
@@ -1016,6 +1059,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const tokensOver = work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
     const imagesOver = imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
     let messages = transcript.messages;
+    // OC-27 `sc-4b` review of step 2: superseded build sources are no longer replaced by stubs (`pruneBuildSources`, not called).
+    // An edit of an earlier assistant turn invalidates every later thinking block, which the provider refuses (HTTP 400) on an
+    // account it holds to its history check; with the helper prelude a build's source is short (the demo chair: 1.7 KB).
     if (Math.max(tokensOver, imagesOver) > 0) {
       const result = pruneImages(messages, Math.max(tokensOver, imagesOver));
       if (result.removed > 0) {
@@ -1059,7 +1105,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      result = await this.converse(run, 'capture-build', tier, agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : []), agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run)), resolved.messages);
+      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run));
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run)), resolved.messages);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -1099,14 +1146,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // Architect review: a round that has used half its calls without a build is near its end for the gates too.
     const gateNearEnd = nearEnd || (work.builds === 0 && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE);
     let gates: GateState = work.gates ?? emptyGates();
-    const refuse = (gate: AgentGateName): boolean => {
-      const decided = gateRefuses(gates, gate, gateNearEnd);
+    const refuseLate = (gate: AgentGateName, late: boolean): boolean => {
+      const decided = gateRefuses(gates, gate, gateNearEnd || late);
       gates = decided.state;
       return decided.refuse;
     };
+    const refuse = (gate: AgentGateName): boolean => refuseLate(gate, false);
     const measureUse = gated && firstRound ? uses.find((use) => use.name === 'measure') : undefined;
     if (measureUse) {
-      const table = parseMeasureInput(measureUse.input, this.measureContext(claim, work)).table;
+      const table = parseMeasureInput(measureUse.input, this.measureContext(run, claim, work)).table;
       // A rejected table counts against the measure gate's bound (its answer is the refusal).
       if (table) gates = { ...gates, table };
       else refuse('measure');
@@ -1115,7 +1163,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const language = major.input.language;
       const code = major.input.code;
       let refusal: string | null = null;
-      if (!isLanguage(language) || typeof code !== 'string' || code.trim() === '') answered.set(major.id, errorResult(major.id, 'build needs language ("python" or "forma") and code (a string).'));
+      // OC-27 `sc-4b`: a build never comes with measure: the table is read (answered below), the build is not run. Review of step 2:
+      // counted under its own bounded gate (`measureBuild`), and let through (the build runs with the table, as before `sc-4b`)
+      // near the round's end, or past half the round's calls without a passing build.
+      const lateNoPass = !work.lastPassing && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE;
+      if (measureUse && sc4b(run) && refuseLate('measureBuild', lateNoPass)) answered.set(major.id, errorResult(major.id, SC4B_TEXT.measureWithBuild));
+      else if (!isLanguage(language) || typeof code !== 'string' || code.trim() === '') answered.set(major.id, errorResult(major.id, 'build needs language ("python" or "forma") and code (a string).'));
       else if (Buffer.byteLength(code, 'utf8') > BUILD_CODE_MAX_BYTES[language]) answered.set(major.id, errorResult(major.id, `The ${language} code is longer than ${BUILD_CODE_MAX_BYTES[language] / 1024} KiB; make it shorter.`));
       else if (work.builds >= PHOTO_MODEL_SCULPT_MAX_BUILD) answered.set(major.id, errorResult(major.id, TEXT.noBuildsLeft));
       else {
@@ -1153,8 +1206,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const build = await this.readBuild(run, work.lastBuilt, size);
           if ('outcome' in build) return build.outcome;
           const sizes = this.photoSizes(claim, work);
-          const failures = 'missing' in build ? ['the last build is gone; build again']
-            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, build.report, sizes), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
+          // OC-27 `sc-4b`: the evidence, the table, the mirrored and tapered parts are matched on the parts as their pieces make them up.
+          const view = 'missing' in build ? null : checkView(run, build.report, build.glb, gates.table);
+          const failures = 'missing' in build || !view ? ['the last build is gone; build again']
+            : [...build.geometry.failures, ...finishInputFailures(parsed.finish, view.report, sizes), ...this.revisionFailures(run, work, build.report, parsed.finish.changed)];
           // OC-27 decision (review of step 1, `sc-4a`): a colour region that does not read, names no material of the build or
           // lies outside its photo is left out (FINISH gets the others) and recorded; its material is told once (`regionMayRefuse`),
           // never near the round's end. Under `f2` the guard run below adds the regions its measurement refused.
@@ -1179,21 +1234,21 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           let refused: { text: string[]; keys: string[]; sized?: boolean; regionText?: string[] } = { text: [], keys: [] };
           // OC-20 (`sc-3`): C7 a check on the last (or second-last) passing build while checks are left; C11 the model stands;
           // C2 evidence photos that were zoomed for their part; C9 a patterned material with no swatch (unless plain).
-          if (failures.length === 0 && gated && !('missing' in build)) {
+          if (failures.length === 0 && gated && !('missing' in build) && view) {
             const lines: string[] = [];
             if (firstRound && this.needsCheck(work, tier) && refuse('checkFirst')) lines.push(GATE_TEXT.checkFirst);
             // C11: skipped in a revision that left what stands on the floor as the base had it.
             const baseParts = work.revision?.drift.parts ?? null;
             const unstable = baseParts && sameFloorParts(baseParts, build.report) ? null : stabilityCheck(build.report);
             if (unstable && refuse('stability')) lines.push(unstable);
-            const thin = firstRound ? evidenceZoomGaps(parsed.finish.evidence, build.report, gates.zooms.parts) : [];
+            const thin = firstRound ? evidenceZoomGaps(parsed.finish.evidence, view.report, gates.zooms.parts) : [];
             if (thin.length > 0 && refuse('evidence')) lines.push(GATE_TEXT.evidence(thin));
             // A material whose swatches the guards already refused was told it may keep its flat colour: it counts as plain.
             const warnedPlain = (work.swatchWarned ?? []).map((key) => key.replace(/^frame:/, ''));
             const bare = firstRound ? patternedWithoutSwatch(build.report.materials, parsed.finish.swatches, [...plainOf(major.input), ...warnedPlain]) : [];
             if (bare.length > 0 && refuse('noSwatch')) lines.push(GATE_TEXT.noSwatch(bare));
             // OC-21 A4: the build is the table's heights times one factor. OC-21 B: the vendor's exact colours.
-            const k = firstRound && gates.table ? stretchAgainstTable(gates.table.parts, build.report) : null;
+            const k = firstRound && gates.table ? stretchAgainstTable(gates.table.parts, view.report) : null;
             if (k !== null && refuse('stretch')) lines.push(GATE_TEXT.stretchTable(k));
             const changes = this.colourChanges(work);
             const wrong = (work.colours && work.colours.length > 0) || changes.length > 0
@@ -1202,11 +1257,19 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // OC-22: the parts built from one mirrored half (the table's symmetric profiles; a revision's named and inherited ones).
             const declared = firstRound ? [] : symmetricOf(major.input);
             if (declared.length > 0) gates = { ...gates, symmetric: declared };
-            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), build.glb, build.report);
+            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), view.glb, view.report);
             if (mirrored && mirrored.lines.length > 0 && refuse('symmetry')) lines.push(GATE_TEXT.symmetry(mirrored.lines));
             // OC-23: the parts whose build lacks, reverses or misses the taper the table declares (first rounds: the table's).
-            const tapered = firstRound && gates.table ? taperDeltas(gates.table.parts, build.glb, build.report) : null;
+            const tapered = firstRound && gates.table ? taperDeltas(gates.table.parts, view.glb, view.report) : null;
             if (tapered && tapered.lines.length > 0 && refuse('taper')) lines.push(GATE_TEXT.taper(tapered.lines));
+            // OC-27 `sc-4b`: a rigid part inside a soft one (a revision: the parts it changed), within the gates' bounds.
+            if (sc4b(run)) {
+              const probe = this.embeddingOf(run, work.lastBuilt.build, build.glb, build.report, view.pieces);
+              const drift = work.revision ? this.driftOf(run, work, build.report) : null;
+              const changed = drift ? driftChangedParts(drift) : null;
+              const held = probe?.checked ? probe.embedded.filter((found) => !changed || changed.has(found.part)) : [];
+              if (held.length > 0 && refuse('embedding')) lines.push(SC4B_TEXT.embedded(held.map(embeddedLine)));
+            }
             failures.push(...lines);
           }
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
@@ -1250,10 +1313,17 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return work.buildLog.filter((entry) => entry.passed && entry.build > checked).length > 1;
   }
 
-  /** OC-20 C3: what `measure` is checked against: the photos' sizes and the declared size in millimetres. */
-  private measureContext(claim: C, work: DetailedWork): Parameters<typeof parseMeasureInput>[1] {
+  /**
+   * OC-20 C3: what `measure` is checked against: the photos' sizes and the declared size in millimetres. OC-27 `sc-4c`: the
+   * shape fields, and the accepted table an update merges into (the merge replaces by key, so the answer read when the turn
+   * is committed after a check, with the merged table already in `work`, is the same).
+   */
+  private measureContext(run: ClaimedRun, claim: C, work: DetailedWork): Parameters<typeof parseMeasureInput>[1] {
     // OC-21: the labelled zooms of earlier turns (the turn's own are added only when it is committed, so both reads agree).
-    return { photos: this.photoSizes(claim, work), size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, zoomed: work.gates?.zooms.parts ?? [] };
+    return {
+      photos: this.photoSizes(claim, work), size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, zoomed: work.gates?.zooms.parts ?? [],
+      ...(sc4c(run) ? { shape: true, previous: work.gates?.table ?? null } : {}),
+    };
   }
 
   /**
@@ -1273,7 +1343,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         if (measured) results.push(errorResult(use.id, TEXT.oneMeasurePerTurn));
         else {
           measured = true;
-          const read = parseMeasureInput(use.input, this.measureContext(claim, work));
+          const read = parseMeasureInput(use.input, this.measureContext(run, claim, work));
           results.push(read.table ? textResult(use.id, read.text) : errorResult(use.id, read.text));
         }
       } else if (use.name === 'zoom') {
@@ -1387,11 +1457,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return 'waiting-worker';
   }
 
+  /**
+   * OC-27 `sc-4b`: the job carries `mode: 'plan'` (no union, clay previews); every earlier version's payload is as it was.
+   * OC-27 `sc-4c` (§5.0c B): a Python build also carries `prelude: 'p1'` (the worker runs its source after the helper prelude).
+   */
   private async enqueueSculpt(run: ClaimedRun, build: number, wait: string, tries: number, language: PhotoModelSculptLanguage): Promise<void> {
     const waitMs = waitMsOf(wait);
     try {
       if (waitMs === null) throw new Error('wait');
-      await this.host.sculptJobs.enqueue({ type: PHOTO_MODEL_SCULPT_JOB, runId: run.id, roundId: run.round.id, build, wait, waitMs, tries, language });
+      await this.host.sculptJobs.enqueue({ type: PHOTO_MODEL_SCULPT_JOB, runId: run.id, roundId: run.round.id, build, wait, waitMs, tries, language, ...(sc4b(run) ? { mode: 'plan' as const } : {}),
+        ...(sc4c(run) && language === 'python' ? { prelude: AGENT_PRELUDE } : {}) });
     } catch (error) {
       // As a render job: a refused enqueue counts as the try; the row's deadline passes and the job is sent once more.
       this.host.log.warn(`Photo model: a sculpt job could not be enqueued (${(error as Error)?.name ?? 'error'}); its deadline will count the try.`);
@@ -1410,7 +1485,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const attempt = { build: last.build, wait: waitNonce(last.waitMs), tries: last.tries, language: pending.language };
     let gates: GateState = work.gates ?? emptyGates();
     let block: StoredUserBlock;
-    let entry: BuildEntry = { build: last.build, tries: last.tries, language: pending.language, status: 'NO_RESULT', parts: 0, tris: 0, union: 'NONE', ms: 0, passed: false, deltas: null };
+    let entry: BuildEntry = {
+      build: last.build, tries: last.tries, language: pending.language, status: 'NO_RESULT', parts: 0, tris: 0, union: 'NONE', ms: 0, passed: false, deltas: null,
+      ...(sc4b(run) ? { toolUseId: pending.toolUseId } : {}),
+    };
     let built = false;
     let passed = false;
 
@@ -1433,36 +1511,55 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         const { report, geometry, glb } = read;
         built = report.status === 'BUILT';
         // Part A5: in a revision round a passing build is also within the drift bound (a forced finish falls back to it).
-        const drift = built ? this.driftOf(work, report) : null;
+        const drift = built ? this.driftOf(run, work, report) : null;
         passed = built && geometry.ok && (drift === null || driftWithinLimit(drift));
         entry = { ...entry, status: report.status, parts: report.parts.length, tris: report.tris, union: report.union, ms: report.ms, passed, deltas: geometry.deltas };
         if (sc3(run)) {
           // OC-20 C3/C11: the table's rows the build does not follow, and whether it stands (lines only: never part of `passed`).
           const extra: string[] = [];
           if (built) {
-            const rows = gates.table ? measureDeltas(gates.table, report) : [];
+            // OC-27 `sc-4b`: the table's rows, the mirrored and tapered parts are matched on the parts as their pieces make them up.
+            const view = checkView(run, report, glb, gates.table);
+            const rows = gates.table ? measureDeltas(gates.table, view.report) : [];
             if (rows.length > 0) extra.push(GATE_TEXT.measureRows(rows));
             // OC-21 A3: each part's material thickness, measured through the model, against the table and the ranges. A4: a stretch of the table.
             // A revision is held only on the parts it changed (the others keep the base as the vendor accepted it).
-            const changedNow = drift ? new Set([...drift.changed, ...drift.added]) : null;
+            const changedNow = drift ? driftChangedParts(drift) : null;
             const skipped: string[] = [];
-            const measured = partThicknesses(glb, (name) => skipped.push(name))?.filter((part) => !changedNow || changedNow.has(part.part)) ?? null;
+            // OC-27 `sc-4b`: a piece of a part is not a part of its own (its thickness says nothing of the part's; no row binds to it).
+            const measured = partThicknesses(glb, (name) => skipped.push(name))?.filter((part) => (!changedNow || changedNow.has(part.part)) && !view.pieces.has(part.part)) ?? null;
             if (skipped.length > 0) this.host.log.warn(`Photo model: run ${run.id} build ${last.build}: thickness not measured on ${skipped.length} part(s) with a node transform.`);
-            const thick = measured ? thicknessDeltas(gates.table?.thickness ?? [], measured, report) : null;
+            const thick = measured ? thicknessDeltas(gates.table?.thickness ?? [], measured, view.report) : null;
             if (thick && thick.lines.length > 0) extra.push(GATE_TEXT.thicknessRows(thick.lines));
-            const k = gates.table && !work.revision ? stretchAgainstTable(gates.table.parts, report) : null;
+            const k = gates.table && !work.revision ? stretchAgainstTable(gates.table.parts, view.report) : null;
             if (k !== null) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.stretchTable(k)}`);
             // OC-22: the parts built from one mirrored half, checked for mirror symmetry.
-            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), glb, report);
+            const mirrored = symmetryDeltas(this.symmetricNames(work, gates), view.glb, view.report);
             if (mirrored && mirrored.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.symmetry(mirrored.lines)}`);
             // OC-23: each tapered part's top and bottom width, measured through the model, against the table.
-            const tapered = gates.table && !work.revision ? taperDeltas(gates.table.parts, glb, report) : null;
+            const tapered = gates.table && !work.revision ? taperDeltas(gates.table.parts, view.glb, view.report) : null;
             if (tapered && tapered.lines.length > 0) extra.push(`Must be fixed before finish:\n- ${GATE_TEXT.taper(tapered.lines)}`);
+            // OC-27 `sc-4b`: a rigid part inside a soft one, on every build (a revision: on the parts it changed); refused at finish.
+            if (sc4b(run)) {
+              const probe = this.embeddingOf(run, last.build, glb, report, view.pieces);
+              const held = probe?.checked ? probe.embedded.filter((found) => !changedNow || changedNow.has(found.part)) : [];
+              entry = { ...entry, embedded: { checked: probe?.checked === true, parts: held } };
+              extra.push(!probe?.checked ? SC4B_TEXT.embeddedUnchecked : held.length > 0 ? `Must be fixed before finish:\n- ${SC4B_TEXT.embedded(held.map(embeddedLine))}` : SC4B_TEXT.embeddedNone);
+              if (held.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: ${held.length} rigid part(s) inside soft ones, deepest ${held[0]!.depthMm} mm.`);
+            }
+            // OC-27 `sc-4c`: each part the table declares curved or soft, read on the build: lines only, never a refusal.
+            if (sc4c(run) && gates.table && !work.revision) {
+              // §5.0c B: a build run with the prelude may hold the helper's notes of the values its limits changed (its script).
+              const notes = report.prelude === 'p1' && gates.table.parts.some(declaresForm) ? await this.helperNotesOf(run, attempt) : new Map<string, HelperNote>();
+              const read = this.formsOf(run, last.build, gates.table, glb, view, notes);
+              if (read.forms.length > 0) entry = { ...entry, forms: read.forms };
+              if (read.lines.length > 0) extra.push(SC4C_TEXT.form(read.lines));
+            }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
           }
           if (!built) entry = { ...entry, errorClass: formaErrorClass(report.message) };
-          block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
+          block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra, sc4b(run)) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
         } else {
           block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
         }
@@ -1502,27 +1599,81 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, change, 'AGENT', tier);
   }
 
-  /** A built model as the agent reads it: the three previews, the report, the size against the declared one, the union. */
+  /**
+   * OC-27 `sc-4c` (§5.0c C, architect item 7): the table's rows declared curved or soft read on a build (`formChecks`): a row
+   * naming a piece on that piece (`glb`, as built), any other on its part as its pieces make it up (`view`). Lines only; a
+   * GLB that cannot be read, or a fault, is one "not read" line (a log warning for the fault), never a failed run.
+   */
+  /**
+   * OC-27 §5.0c B: the helper notes of a build's `script.forma` (`helperNotes`). A script that cannot be read gives none: the
+   * shape is then checked against the table, as for a part built without named() (lines only, so never a reason to fail).
+   */
+  private async helperNotesOf(run: ClaimedRun, attempt: PhotoModelSculptAttempt): Promise<Map<string, HelperNote>> {
+    const file = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, { build: attempt.build, wait: attempt.wait, tries: attempt.tries }, 'script.forma'));
+    if (file === 'UNAVAILABLE' || file === 'MISSING') {
+      this.host.log.warn(`Photo model: run ${run.id} build ${attempt.build}: its script could not be read for the helper notes (${file}).`);
+      return new Map();
+    }
+    return helperNotes(file.toString('utf8'));
+  }
+
+  /**
+   * OC-27 `sc-4b`: the embedding probe on a build (`embeddingProbe`; `pieces`, the build's parts that are pieces of a part). Review
+   * of step 2: as the shape read (`formsOf`), an error inside it is logged and read as a probe that could not be made (null).
+   */
+  private embeddingOf(run: ClaimedRun, build: number, glb: Uint8Array | null, report: PhotoModelSculptReport, pieces: ReadonlySet<string>): EmbeddingProbe | null {
+    try {
+      return embeddingProbe(glb, partMaterialClasses(report, glbMaterialColours(glb)), pieces);
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: the embedding probe could not be made (${error instanceof Error ? error.name : 'error'}).`);
+      return null;
+    }
+  }
+
+  private formsOf(run: ClaimedRun, build: number, table: MeasureTable, glb: Uint8Array | null, view: { report: Pick<PhotoModelSculptReport, 'merged'>; glb: Uint8Array | null },
+    notes: ReadonlyMap<string, HelperNote> = new Map()): { forms: PartForm[]; lines: string[] } {
+    if (!table.parts.some(declaresForm)) return { forms: [], lines: [] };
+    try {
+      const raw = glb ? glbPartMeshes(glb) : null;
+      const united = view.glb ? glbPartMeshes(view.glb) : null;
+      if (!raw || !united) return { forms: [], lines: [SC4C_TEXT.formUnreadable] };
+      const kept = new Map(view.report.merged.flatMap((group) => group.members.map((member) => [member, group.keep] as const)));
+      const forms = formChecks(table.parts, raw, united, kept, sameLoosely, notes);
+      const checks = forms.flatMap((form) => form.checks);
+      this.host.log.log(`Photo model: run ${run.id} build ${build}: shape ${checks.length} read, ${checks.filter((check) => check.ok === false).length} differ, `
+        + `${checks.filter((check) => check.ok === null).length} not read, ${checks.filter((check) => check.helperMm !== undefined).length} against a helper note (${notes.size} notes); flat-area share ${forms.map((form) => `${form.part} ${form.flatShare ?? '-'}`).join(', ') || 'none'}.`);
+      return { forms, lines: formLines(forms) };
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: the shape could not be read (${error instanceof Error ? error.name : 'error'}).`);
+      return { forms: [], lines: [SC4C_TEXT.formUnreadable] };
+    }
+  }
+
+  /**
+   * A built model as the agent reads it: the three previews, the report, the size against the declared one, the union.
+   * OC-27 `sc-4b` (`plan`): the previews are clay, the parts are never joined, and the contact line has no "must touch or overlap".
+   */
   private builtResult(
     id: string, attempt: PhotoModelSculptAttempt, report: PhotoModelSculptReport, geometry: GeometryCheck, size: { width: number; depth: number; height: number }, drift: RevisionDrift | null = null,
-    extra: readonly string[] = [],
+    extra: readonly string[] = [], plan = false,
   ): StoredUserBlock {
     const content: StoredResultPart[] = report.previews.map((preview) => ({ type: 'image', ref: { kind: 'preview', build: attempt.build, wait: attempt.wait, tries: attempt.tries, view: preview.view } }));
     const box = (part: PhotoModelSculptReport['parts'][number]): string =>
       `x ${mm(part.bboxMin[0])}..${mm(part.bboxMax[0])}, y ${mm(part.bboxMin[1])}..${mm(part.bboxMax[1])}, z ${mm(part.bboxMin[2])}..${mm(part.bboxMax[2])}`;
     const lines = [
-      `forma OK. Renders: ${report.previews.map((preview) => preview.view).join(', ') || 'none'} (front looks at the front, the -Y side).`,
+      plan ? SC4B_TEXT.rendered(report.previews.map((preview) => preview.view)) : `forma OK. Renders: ${report.previews.map((preview) => preview.view).join(', ') || 'none'} (front looks at the front, the -Y side).`,
       `Parts (${report.parts.length}), mm:`,
       ...report.parts.map((part) => `- ${part.name} [${part.material ?? 'no material'}]: ${part.tris} tris, WT=${part.watertight ? 'ok' : 'NO'}, NM=${part.nonManifoldEdges}, ${box(part)}`),
       `Triangles: ${report.tris}.`,
-      report.union === 'MERGED' ? `Joined same-material overlapping parts: ${report.merged.map((group) => `${group.keep} <- ${group.members.filter((member) => member !== group.keep).join(', ')}`).join('; ')}.`
-        : report.union === 'KEPT_SEPARATE' ? 'Overlapping parts of one material were NOT joined; join them with add() in your script.' : 'No overlapping same-material parts.',
+      plan ? SC4B_TEXT.parts
+        : report.union === 'MERGED' ? `Joined same-material overlapping parts: ${report.merged.map((group) => `${group.keep} <- ${group.members.filter((member) => member !== group.keep).join(', ')}`).join('; ')}.`
+          : report.union === 'KEPT_SEPARATE' ? 'Overlapping parts of one material were NOT joined; join them with add() in your script.' : 'No overlapping same-material parts.',
       ...(report.findings.length > 0 ? [`Findings: ${report.findings.map((finding) => `${finding.code}${finding.part ? ` ${finding.part}` : ''} (${finding.severity})`).join('; ')}`] : []),
       ...(report.notes.length > 0 ? [`Notes: ${report.notes.join(' | ')}`] : []),
       geometry.deltas ? `Model size minus declared size: W ${mm(geometry.deltas.widthMm)} mm, D ${mm(geometry.deltas.depthMm)} mm, H ${mm(geometry.deltas.heightMm)} mm.` : 'The model file could not be measured.',
       ...(geometry.failures.length > 0 ? [`Must be fixed before finish:\n- ${geometry.failures.join('\n- ')}`] : []),
       ...(drift ? [driftText(drift), ...(driftWithinLimit(drift) ? [] : [`Must be fixed before finish:\n- ${driftFailures(drift, null).join('\n- ')}`])] : []),
-      `Declared size W ${mm(size.width * 1000)} D ${mm(size.depth * 1000)} H ${mm(size.height * 1000)} mm. Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.`,
+      `Declared size W ${mm(size.width * 1000)} D ${mm(size.depth * 1000)} H ${mm(size.height * 1000)} mm. ${plan ? SC4B_TEXT.contact : 'Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.'}`,
       ...extra,
     ];
     content.push({ type: 'text', text: cut(lines.join('\n'), RESULT_TEXT_MAX) });
@@ -1576,18 +1727,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         glb = read.glb;
       }
       if (work.revision) {
-        const drift = report ? this.driftOf(work, report) : null;
+        const drift = report ? this.driftOf(run, work, report) : null;
         onPurpose = drift ? [...drift.changed, ...drift.added, ...drift.removed] : [];
       }
     }
     const gates = work.gates ?? emptyGates();
-    const parts = gated && report ? report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
-    const thick = measured && report ? thicknessDeltas(gates.table?.thickness ?? [], measured, report).differences : [];
-    const tapers = gated && report && gates.table && !work.revision ? taperDeltas(gates.table.parts, glb, report)?.differences ?? [] : [];
+    // OC-27 `sc-4b`: the reviewer judges parts, so a part's pieces are one part in its list, widths and code differences.
+    const view = report ? checkView(run, report, glb, gates.table) : null;
+    const parts = gated && view ? view.report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
+    const thick = measured && view ? thicknessDeltas(gates.table?.thickness ?? [], measured.filter((part) => !view.pieces.has(part.part)), view.report).differences : [];
+    const tapers = gated && view && gates.table && !work.revision ? taperDeltas(gates.table.parts, view.glb, view.report)?.differences ?? [] : [];
     // Taper differences first (at most four), then thickness: eight in all, as `CheckState.code` keeps them.
     const code = [...tapers.slice(0, 4), ...thick].filter((entry) => !onPurpose || onPurpose.includes(entry.part)).slice(0, 8);
-    const widths = gated && report ? partWidths(glb, report) ?? undefined : undefined;
-    const thickness = measured ? measured.filter((part) => part.plate).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis })) : undefined;
+    const widths = gated && view ? partWidths(view.glb, view.report) ?? undefined : undefined;
+    const thickness = measured ? measured.filter((part) => part.plate && !view?.pieces.has(part.part)).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis })) : undefined;
     const content: StoredUserBlock[] = [];
     for (const [position, index] of work.photoPlan.photos.entries()) {
       content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === work.photoPlan.photos.length - 1 ? { fixed: true as const } : {}) });
@@ -1597,7 +1750,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
       parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
-    } : null) });
+    } : null, sc4b(run), sc4c(run)) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);
     if ('outcome' in written) return written.outcome;
@@ -1792,9 +1945,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if ('outcome' in read) return read.outcome;
     if ('missing' in read || !read.glb || !read.facts || !read.geometry.ok || !read.geometry.deltas) return this.host.fail(run, 'DRAFT_UNUSABLE');
     const { report, facts, geometry } = read;
-    if (!chosen.forced && finishInputFailures(chosen, report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
+    // OC-27 `sc-4b`: held as the loop held it (a part's pieces as one part).
+    const view = checkView(run, report, read.glb, work.gates?.table);
+    if (!chosen.forced && finishInputFailures(chosen, view.report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
     // Part A5: the drift check once more on the chosen build: its bound always, and with the agent's own finish its "changed" list.
-    const drift = this.driftOf(work, report);
+    const drift = this.driftOf(run, work, report);
     if (drift && driftFailures(drift, chosen.forced ? null : chosen.changed ?? []).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
 
     const scriptBytes = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, chosen.build, 'script.forma'));
@@ -1846,6 +2001,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // Part A5: `wait` and `partBoxes` let a later revision find this build's previews and hold its parts (closed shapes).
         ok: true, engine: 'DETAILED', tier: work.tier, forced: chosen.forced, build: chosen.build.build, wait: chosen.build.wait, tries: chosen.build.tries, language,
         files: { script: 'script.forma', source: language === 'python' && sourceBytes !== 'MISSING' ? 'source.py' : null },
+        // OC-27 `sc-4c` (§5.0c B): the helper prelude the chosen build's program ran with (its report's); absent: none.
+        ...(report.prelude ? { prelude: report.prelude } : {}),
         triangles: facts.triangles, parts: facts.parts.length, bytes: glb.byteLength, sizeDeltasMm: geometry.deltas,
         calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
         classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,
@@ -1871,10 +2028,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // OC-22: the parts held to the mirror check (a later revision holds them too), as measured on the chosen build, and
           // a precision revision's model (the tier stays the classified one: a later revision reads `draft.tier`).
           symmetric: mirroredParts,
-          symmetry: (symmetryDeltas(mirroredParts, read.glb, report)?.results ?? [])
+          symmetry: (symmetryDeltas(mirroredParts, view.glb, view.report)?.results ?? [])
             .map((result) => ({ part: result.part, axis: result.axis, worstMm: result.worstMm, toleranceMm: result.toleranceMm, ok: result.ok })),
           // OC-23: the table's tapered parts as measured on the chosen build (a first round's table only).
-          tapers: work.gates?.table && !work.revision ? (taperDeltas(work.gates.table.parts, read.glb, report)?.results ?? [])
+          tapers: work.gates?.table && !work.revision ? (taperDeltas(work.gates.table.parts, view.glb, view.report)?.results ?? [])
             .map((result) => ({ part: result.part, built: result.built, view: result.view, table: [...result.table], build: [...result.build], toleranceMm: result.toleranceMm, ok: result.ok })) : [],
           tierOverride: isPrecisionRevision(work.revision)
             ? { reason: 'GEOMETRY_PRECISION', model: AGENT_ESCALATED_TIER.model, effort: AGENT_ESCALATED_TIER.effort, words: [...(work.revision?.precision ?? [])] } : null,
@@ -1901,9 +2058,13 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
   // ------------------------------------------------------------------------------------------------ revision drift
 
-  /** Part A5: what a built report changed against the revision's base; null outside a revision round. */
-  private driftOf(work: DetailedWork, report: PhotoModelSculptReport): RevisionDrift | null {
-    return work.revision ? revisionDrift(work.revision.drift, partBoxesOf(report), work.size) : null;
+  /**
+   * Part A5: what a built report changed against the revision's base; null outside a revision round. OC-27 `sc-4b` (review of
+   * step 2): base and build read as their pieces make up their parts, so the passed check, the finish call and FINISH's re-check
+   * never count a re-swept edge's pieces as parts.
+   */
+  private driftOf(run: Pick<ClaimedRun, 'promptVersion'>, work: DetailedWork, report: PhotoModelSculptReport): RevisionDrift | null {
+    return work.revision ? revisionDrift(work.revision.drift, partBoxesOf(report), work.size, sc4b(run)) : null;
   }
 
   /**
@@ -1955,8 +2116,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /** Part A5: what `finish` of a revision round is refused for: no `changed` list, or a drift the list does not cover or the bound refuses. */
-  private revisionFailures(work: DetailedWork, report: PhotoModelSculptReport, changed: readonly string[] | undefined): string[] {
-    const drift = this.driftOf(work, report);
+  private revisionFailures(run: ClaimedRun, work: DetailedWork, report: PhotoModelSculptReport, changed: readonly string[] | undefined): string[] {
+    const drift = this.driftOf(run, work, report);
     if (!drift) return [];
     if (changed === undefined) return ['finish of a revision needs "changed": the parts you changed, added or removed for the request'];
     return driftFailures(drift, changed);

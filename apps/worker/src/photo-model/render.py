@@ -38,6 +38,13 @@ DETAILED_LOOK = 'look=detailed'
 detailed = mode == 'views' and DETAILED_LOOK in argv[6:]
 if detailed:
     argv = argv[:6] + [value for value in argv[6:] if value != DETAILED_LOOK]
+# OC-27 §5.0b: `light=top` (a DETAILED version only, sent with `look=detailed` when the worker's
+# PHOTO_MODEL_DETAILED_TOP_LIGHT is on) adds `DETAILED_TOP_LIGHT` to the three lights. Without it the DETAILED look is
+# exactly as before. The token is read only together with `look=detailed`; the worker never sends it otherwise.
+DETAILED_TOP = 'light=top'
+detailed_top = detailed and DETAILED_TOP in argv[6:]
+if detailed_top:
+    argv = argv[:6] + [value for value in argv[6:] if value != DETAILED_TOP]
 size, samples = int(argv[1]), int(argv[2])
 width, depth, height = (float(value) for value in argv[3:6])
 if mode not in ('views', 'masks'):
@@ -154,6 +161,13 @@ DETAILED_LIGHTS = (
     ('fill', (-2.0, -0.8, 1.4), 2.5, 45),
     ('rim', (0, 2.2, 2.0), 3.0, 60),
 )
+# OC-27 §5.0b (owner sign-off on the harness): one large light above, a little in front, for `light=top`. Without it
+# the photo's upward faces (an armchair's seat) are lighter than its vertical ones and the render's are darker. Harness of
+# 20 Dec (step2 armchair, approved sehpa): at 40 W the armchair's seat top minus shell back goes from -2.5 to -0.3 L*
+# (photo +5.3; every fabric region also lightens 1-3 L*), the sehpa's apron lightens about 1 L* and the floor near the
+# product from about sRGB 227 to 246; 80 W reaches +1.8 but lightens the sehpa 2.5 L* and nearly clips the floor.
+# Same form as `DETAILED_LIGHTS`.
+DETAILED_TOP_LIGHT = ('top', (0, -0.3, 3.0), 3.0, 40)
 
 
 def key_light(key_power):
@@ -172,7 +186,7 @@ def detailed_lights():
     table of radius `DETAILED_RADIUS` from these places (metres from the floor centre) at these powers (W)."""
     scale = radius / DETAILED_RADIUS
     aim = Vector((0, 0, 0.3 * scale))
-    for name, place, extent, power in DETAILED_LIGHTS:
+    for name, place, extent, power in DETAILED_LIGHTS + ((DETAILED_TOP_LIGHT,) if detailed_top else ()):
         data = bpy.data.lights.new(name, 'AREA')
         data.size = extent * scale
         data.energy = power * scale * scale

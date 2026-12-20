@@ -4,6 +4,17 @@
  *   read the build's source -> python (a Python build) -> eval -> same-material union -> three previews
  *     -> the files and `report.json` under `b<build>/w<wait>-<try>/` -> the row's write-back
  *
+ * OC-27 step 2 part 1: a payload with `mode: 'plan'` (sent only on `sc-4b` runs) skips the union (the parts are the agent's
+ * construction parts, so neither the join nor its "join them with add()" note) and renders the three previews in clay
+ * (`clayEpilogue`: one light tone per material, the edge lines kept) under the same file names. The stored script,
+ * `out.glb` and the report's shape are as without the mode.
+ *
+ * OC-27 §5.0c B (architect review item 6): a Python build whose payload names a prelude (`prelude: 'p1'`, sent only on `sc-4c`
+ * runs) runs `photoModelPreludeProgram(prelude, source)` (the pinned helper prelude, then the source from base64, run as
+ * `exec(compile(src, 'program', 'exec'))`) instead of the source; the stored source stays the agent's own (the API wrote it),
+ * and the report names the prelude. The input cap of the step applies to that program, which every source within its own cap
+ * (`source.py`, 64 KiB) fits; the script cap applies to what the program printed, as before.
+ *
  * Its rules:
  *  - The payload carries ids and numbers. The source is read from the one key they name; nothing else of a run is read,
  *    and no vendor photo ever reaches the worker.
@@ -23,11 +34,11 @@
  */
 import {
   PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_JOB_BUDGET_MS, PHOTO_MODEL_SCULPT_REPORT_VERSION,
-  photoModelPreviewFile, photoModelSculptJobSchema, photoModelSculptOutputKey, photoModelSculptReportSchema, photoModelSculptSourceKey,
-  type PhotoModelPreviewView, type PhotoModelSculptJob, type PhotoModelSculptOutputFile, type PhotoModelSculptReport, type PhotoModelSculptStatus,
+  photoModelPreludeProgram, photoModelPreviewFile, photoModelSculptJobSchema, photoModelSculptOutputKey, photoModelSculptReportSchema, photoModelSculptSourceKey,
+  type PhotoModelPreviewView, type PhotoModelSculptJob, type PhotoModelSculptOutputFile, type PhotoModelSculptPrelude, type PhotoModelSculptReport, type PhotoModelSculptStatus,
 } from '@keyif/jobs/photo-model';
 import {
-  describeBuilt, glbMaterials, isPreviewPng, overlapNote, parseObservation, planUnion, reportMessage, reportNotes, unionEpilogue, unionHeld,
+  clayEpilogue, describeBuilt, glbMaterials, isPreviewPng, overlapNote, parseObservation, planUnion, reportMessage, reportNotes, unionEpilogue, unionHeld,
   type BuiltModel, type UnionGroup,
 } from './sculpt-report.js';
 import { bakeNodeTransforms } from './sculpt-glb.js';
@@ -199,7 +210,7 @@ async function sculptJob(job: PhotoModelSculptJob, log: SculptLog, deps: SculptJ
     }
 
     const report = finishReport(job, built, Date.now() - started);
-    log.info({ runId: job.runId, build: job.build, tries: job.tries, status: report.status, steps: report.steps, parts: report.parts.length, tris: report.tris,
+    log.info({ runId: job.runId, build: job.build, tries: job.tries, mode: job.mode, prelude: report.prelude, status: report.status, steps: report.steps, parts: report.parts.length, tris: report.tris,
       union: report.union, merged: report.merged.length, previews: report.previews.length, glbBytes: report.glbBytes }, 'sculpt build');
     const files: [PhotoModelSculptOutputFile, Buffer][] = [];
     if (built.script) files.push(['script.forma', built.script]);
@@ -246,6 +257,8 @@ export interface Built {
   merged: UnionGroup[];
   notes: string[];
   previews: { view: PhotoModelPreviewView; png: Buffer }[];
+  /** OC-27 §5.0c B: the prelude the program ran with (a Python build of a payload that named one). */
+  prelude?: PhotoModelSculptPrelude;
 }
 
 const TOO_SLOW_MESSAGE = 'build took too long; simplify';
@@ -273,7 +286,15 @@ async function build(job: PhotoModelSculptJob, deps: SculptJobDeps, run: (step: 
 
   let script = sourceText;
   if (job.language === 'python') {
-    const python = await run({ kind: 'python', code: sourceText }, SCULPT_LIMITS.python.wallMs);
+    // OC-27 §5.0c B: the payload's prelude, then the source. Every source within its cap fits the step's input cap with it; the
+    // check keeps a future larger prelude from ever reaching the adapters' own cap (which throws instead of reporting).
+    const code = job.prelude ? photoModelPreludeProgram(job.prelude, sourceText) : sourceText;
+    if (Buffer.byteLength(code, 'utf8') > SCULPT_INPUT_MAX_BYTES) {
+      built.steps.python = { exit: null, killed: null, ms: 0 };
+      return failed('PYTHON_FAILED', 'the source.py of this build is too large; make it shorter');
+    }
+    if (job.prelude) built.prelude = job.prelude;
+    const python = await run({ kind: 'python', code }, SCULPT_LIMITS.python.wallMs);
     built.steps.python = python.step;
     if (!python.result) return failed('TOO_SLOW', `the Python program ran out of time (${SCULPT_LIMITS.python.wallMs / 1000} s); ${TOO_SLOW_MESSAGE}`);
     if (python.result.killed) return failed('PYTHON_FAILED', `${killedMessage('the Python program', python.result)}\n${python.result.stderrTail}`);
@@ -295,7 +316,8 @@ async function build(job: PhotoModelSculptJob, deps: SculptJobDeps, run: (step: 
   if ('status' in first) return failed(first.status, first.message);
 
   let { glb, model } = first;
-  const { groups, dropped } = planUnion(model.observation.parts, model.observation.contacts, model.materials.byPart);
+  // OC-27 `plan`: no union and no overlap note (the parts stay the agent's parts; pieces of one part are checked as one by the API).
+  const { groups, dropped } = job.mode === 'plan' ? { groups: [], dropped: [] } : planUnion(model.observation.parts, model.observation.contacts, model.materials.byPart);
   const separate = (): void => { built.union = 'KEPT_SEPARATE'; built.notes.push(...groups.map(overlapNote)); };
   if (groups.length > 0) {
     const joined = `${script.endsWith('\n') ? script : `${script}\n`}${unionEpilogue(groups)}`;
@@ -326,8 +348,18 @@ async function build(job: PhotoModelSculptJob, deps: SculptJobDeps, run: (step: 
   built.glb = glb;
   built.model = model;
 
+  // OC-27 `plan`: the previews are clay renders of the same script (an epilogue for the render steps only). A script that the
+  // epilogue would take over the input cap keeps its own colours, and the report says so.
+  let previewScript = script;
+  if (job.mode === 'plan') {
+    const clay = clayEpilogue(model.observation.parts.map((part) => part.name), model.materials.byPart);
+    const clayed = `${script.endsWith('\n') ? script : `${script}\n`}${clay}`;
+    if (clay === '') built.notes.push('previews in the model\'s own colours (no part name to recolour)');
+    else if (Buffer.byteLength(clayed, 'utf8') > Math.min(SCULPT_INPUT_MAX_BYTES, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['script.forma'])) built.notes.push('previews in the model\'s own colours (the script is too long for the clay lines)');
+    else previewScript = clayed;
+  }
   for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
-    const preview = left() < MIN_STEP_MS ? null : await run({ kind: 'render', script, view }, SCULPT_LIMITS.render.wallMs);
+    const preview = left() < MIN_STEP_MS ? null : await run({ kind: 'render', script: previewScript, view }, SCULPT_LIMITS.render.wallMs);
     const png = preview?.result?.files.png;
     if (png && preview.result?.exit === 0 && png.length <= PHOTO_MODEL_SCULPT_FILE_MAX_BYTES[photoModelPreviewFile(view)] && isPreviewPng(png, SCULPT_PREVIEW_SIZE)) built.previews.push({ view, png });
     else built.notes.push(`preview ${view} left out${preview && preview.result ? '' : ' (no time left)'}`);
@@ -369,7 +401,7 @@ async function readEval(result: SculptResult): Promise<{ glb: Buffer; model: Bui
 /** The report of this build, wait and try: checked by the shared schema; one that does not pass becomes a failed build. */
 export function finishReport(job: PhotoModelSculptJob, built: Built, ms: number): PhotoModelSculptReport {
   const base = { v: PHOTO_MODEL_SCULPT_REPORT_VERSION, build: job.build, wait: job.wait, tries: job.tries, language: job.language, steps: built.steps,
-    scriptBytes: built.script ? built.script.length : null, ms: Math.max(0, Math.round(ms)) } as const;
+    scriptBytes: built.script ? built.script.length : null, ms: Math.max(0, Math.round(ms)), ...(built.prelude ? { prelude: built.prelude } : {}) } as const;
   const empty: Pick<PhotoModelSculptReport, 'parts' | 'materials' | 'tris' | 'bounds' | 'union' | 'merged' | 'findings' | 'previews' | 'glbBytes'> =
     { parts: [], materials: [], tris: 0, bounds: null, union: 'NONE', merged: [], findings: [], previews: [], glbBytes: null };
   const failure = (status: PhotoModelSculptStatus, message: string | null, notes: string[]): PhotoModelSculptReport =>

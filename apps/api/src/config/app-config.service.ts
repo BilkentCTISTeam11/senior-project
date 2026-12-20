@@ -25,6 +25,9 @@ export type MailAudience = 'web' | 'partner' | 'admin';
 /** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
 export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
 
+/** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`); anything else is `sc-3` (the schema refuses other values). */
+const detailedPromptVersionOf = (value: unknown): 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' => (value === 'sc-4a' || value === 'sc-4b' || value === 'sc-4c' ? value : 'sc-3');
+
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
 export class AppConfigService {
@@ -108,11 +111,11 @@ export class AppConfigService {
     /** OC-27 D1 (`PHOTO_MODEL_COMPLEX_LONG_CALLS`): a COMPLEX round's calls may write 20 000 tokens in 300 s. Absent: off. */
     complexLongCalls?: boolean;
     /** OC-27 §4.2a (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the prompt version a new DETAILED run is enrolled with. Absent: `sc-3`. */
-    detailedPromptVersion?: 'sc-3' | 'sc-4a';
+    detailedPromptVersion?: 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c';
   } {
     return {
       finishVersion: this.get('PHOTO_MODEL_FINISH_VERSION') === 'f2' ? 'f2' : 'f1',
-      detailedPromptVersion: this.get('PHOTO_MODEL_DETAILED_PROMPT_VERSION') === 'sc-4a' ? 'sc-4a' : 'sc-3',
+      detailedPromptVersion: detailedPromptVersionOf(this.get('PHOTO_MODEL_DETAILED_PROMPT_VERSION')),
       complexLongCalls: this.get('PHOTO_MODEL_COMPLEX_LONG_CALLS') === true,
       testStackReasons: this.get('PHOTO_MODEL_TEST_STACK_REASONS') === true,
       formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
