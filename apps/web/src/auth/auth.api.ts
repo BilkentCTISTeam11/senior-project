@@ -267,6 +267,13 @@ export function useSwitchPlan() {
   });
 }
 
+/** FR-ACC-01: asks for a new verification link for the signed-in account (204; the API ignores it once verified, 3/min). */
+export function useResendVerification() {
+  return useMutation({
+    mutationFn: () => api<void>('/auth/resend-verification', { method: 'POST' }),
+  });
+}
+
 export function useVerifyEmail() {
   const qc = useQueryClient();
   return useMutation({

@@ -497,6 +497,10 @@
     "notifications": "Bildirimler",
     "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
+    "resendVerification": "Doğrulama e-postasını tekrar gönder",
+    "resendIn": "{{seconds}} sn sonra tekrar gönder",
+    "verificationResent": "Doğrulama e-postası gönderildi. Gelen kutunu (ve gereksiz klasörünü) kontrol et.",
+    "verificationThrottled": "Çok fazla doğrulama e-postası istendi. Tekrar denemeden önce bir dakika bekle.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
     "credits": "Lisanslar ve katkılar"
