@@ -25,7 +25,8 @@
  *
  * Helper notes (§5.0c B, item 3): a build run with the prelude (`prelude: 'p1'`) writes `# p1 soft_block <name> crown.<face>=<used>/
  * <asked> edge.<k>=<used>/<asked> ...` above a part whose crown or edge radius the helper's silent limits changed (`helperNotes`
- * reads them from the build's `script.forma`). Such a value is checked against what the helper used: when the build matches it, the
+ * reads them from the build's `script.forma`). A note lists every value; one the helper changed (used ≠ asked) is checked against
+ * what the helper used (an unchanged one is checked against the table, like any other): when the build matches it, the
  * check passes with `helperMm` and a line tells the agent the helper limited its value (`SC4C_TEXT.formLimited`); when neither the
  * helper's nor the table's value can be read there, the same line replaces "not read"; when the build reads but does not match the
  * note (the part was changed after the helper), the note is not trusted and the table's value is checked as before. The notes are the
@@ -468,18 +469,21 @@ export function formChecks(rows: readonly FormRow[], raw: readonly PartMesh[], u
       ?? united.find((entry) => entry.name === kept.get(row.part)) ?? united.find((entry) => loose(entry.name, row.part));
     if (!mesh) { out.push({ part: row.part, mesh: null, flatShare: null, checks: [] }); continue; }
     const checks: FormCheck[] = [];
-    // The helper's note of this part (by the name it was built under, else the row's), when the build ran with the prelude.
+    // The helper's note of this part (by the name it was built under, else the row's), when the build ran with the prelude. A note
+    // lists every value once any one was limited: only a value the helper changed (used differs from asked) replaces the table's.
     const note = notes.get(mesh.name) ?? notes.get(row.part);
+    const changed = (entry: { usedMm: number; askedMm: number } | undefined): number | undefined =>
+      (entry && Math.abs(entry.usedMm - entry.askedMm) > 0.05 ? entry.usedMm : undefined);
     if (row.axis) checks.push(axisCheck(mesh, row.axis));
     if (row.crownMm !== undefined) {
       const face = row.crownFace ?? 'top';
-      const used = note?.crown?.face === face ? note.crown.usedMm : undefined;
-      const usedEdges = row.edges && note ? Object.fromEntries(Object.entries(row.edges).map(([key, value]) => [key, note.edges[key as EdgeKey]?.usedMm ?? value])) : row.edges;
+      const used = note?.crown?.face === face ? changed(note.crown) : undefined;
+      const usedEdges = row.edges && note ? Object.fromEntries(Object.entries(row.edges).map(([key, value]) => [key, changed(note.edges[key as EdgeKey]) ?? value])) : row.edges;
       checks.push(withHelper(() => crownCheck(mesh, row.crownMm!, face, row.edges), row.crownMm, used, (value) => crownCheck(mesh, value, face, usedEdges)));
     }
     for (const edge of EDGE_KEYS) {
       const declared = row.edges?.[edge];
-      if (declared !== undefined) checks.push(withHelper(() => edgeCheck(mesh, edge, declared), declared, note?.edges[edge]?.usedMm, (value) => edgeCheck(mesh, edge, value)));
+      if (declared !== undefined) checks.push(withHelper(() => edgeCheck(mesh, edge, declared), declared, changed(note?.edges[edge]), (value) => edgeCheck(mesh, edge, value)));
     }
     out.push({ part: row.part, mesh: mesh.name, flatShare: flatAreaShare(mesh), checks });
   }

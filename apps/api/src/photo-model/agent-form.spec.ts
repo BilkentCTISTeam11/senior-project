@@ -260,6 +260,21 @@ describe('OC-27 §5.0c B: the helper prelude\'s notes', () => {
     expect(close[0]!.checks[0]).toMatchObject({ declaredMm: 40, helperMm: 38, ok: true });
     expect(formLines(close)).toEqual([SC4C_TEXT.formOk(1)]);
   });
+
+  it('a value the note lists but the helper did not change is checked against the table: a real difference stays a difference', () => {
+    // The helper built the asked 55 mm (55/55; the note exists because another value was limited); the table says 40.
+    const seat = prismX('seat', roundedSection(-250, 250, 0, 150, 55), -300, 300);
+    const rows = [{ part: 'seat', edges: { front: 40 } }];
+    const noted = formChecks(rows, [seat], [seat], new Map(), () => false, helperNotes('# p1 soft_block seat crown.top=5/12 edge.front=55/55 edge.back=0/0'));
+    expect(noted[0]!.checks[0]).toEqual(formChecks(rows, [seat], [seat])[0]!.checks[0]);
+    expect(noted[0]!.checks[0]).not.toHaveProperty('helperMm');
+    expect(noted[0]!.checks[0]).toMatchObject({ declaredMm: 40, ok: false });
+    expect(formLines(noted)).toEqual([SC4C_TEXT.formEdge('seat', 'front', noted[0]!.checks[0]!.measuredMm!, 40)]);
+    // Unreadable either way and unchanged by the helper: "not read", never "limited".
+    const thin = prismX('pad', roundedSection(-200, 200, 0, 20, 10), -200, 200);
+    expect(formLines(formChecks([{ part: 'pad', edges: { front: 30 } }], [thin], [thin], new Map(), () => false, helperNotes('# p1 soft_block pad crown.top=0/4 edge.front=10/10'))))
+      .toEqual([SC4C_TEXT.formNotRead('pad', 'front edge radius')]);
+  });
 });
 
 describe('OC-27 sc-4c C: the agent\'s lines', () => {
