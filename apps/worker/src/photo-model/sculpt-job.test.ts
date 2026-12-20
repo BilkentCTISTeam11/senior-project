@@ -159,6 +159,52 @@ describe('a build', () => {
   });
 });
 
+describe('OC-27 step 2: mode plan (sc-4b runs)', () => {
+  const CLAY_OAK = 'mat("clay_1", color=(0.62,0.7,0.78), roughness=0.9)';
+  const CLAY_FABRIC = 'mat("clay_0", color=(0.8,0.77,0.72), roughness=0.9)';
+
+  it('overlapping parts of one material stay apart: no union step, no "join them with add()" note; the previews are clay, the stored script is the script', async () => {
+    const w = world();
+    w.onStep((step) => (step.kind === 'render' ? rendered() : evalOk({ shell: 'fabric', roll_1: 'fabric', roll_2: 'fabric', post: 'oak' }, [['shell', 'roll_1'], ['roll_1', 'roll_2']])));
+    expect(await handleSculptJob({ ...w.job, mode: 'plan' }, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    expect(w.steps.map((step) => step.kind)).toEqual(['eval', 'render', 'render', 'render']);
+    const report = w.report()!;
+    expect(report).toMatchObject({ union: 'NONE', merged: [], previews: [{ view: 'front' }, { view: 'left' }, { view: 'iso' }] });
+    expect(report.steps.union).toBeUndefined();
+    expect(report.parts.map((part) => part.name)).toEqual(['shell', 'roll_1', 'roll_2', 'post']);
+    expect(JSON.stringify(report.notes)).not.toContain('add()');
+    const clay = ['shell', 'roll_1', 'roll_2'].map((name) => `${name} = ${name} | ${CLAY_FABRIC}`).concat([`post = post | ${CLAY_OAK}`]).join('\n');
+    for (const step of w.steps.slice(1)) expect((step as { script: string }).script).toBe(`top = box(1,1,1)\n${clay}\n`);
+    expect(w.steps.slice(1).map((step) => (step as { view: string }).view)).toEqual(['front', 'left', 'iso']);
+    expect(w.objects.get(`${w.prefix}script.forma`)!.toString()).toBe('top = box(1,1,1)\n');
+    expect(w.written()).toEqual(['front.png', 'iso.png', 'left.png', 'out.glb', 'report.json', 'script.forma']);
+  });
+
+  it('the same build without the mode is joined as before (the payload decides, nothing else)', async () => {
+    const w = world();
+    w.onStep((step, _signal, index) => (step.kind === 'render' ? rendered() : index === 0 ? evalOk({ apron: 'oak', top: 'oak' }, [['apron', 'top']]) : evalOk({ apron: 'oak' })));
+    expect(await handleSculptJob(w.job, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    expect(w.steps.map((step) => step.kind)).toEqual(['eval', 'eval', 'render', 'render', 'render']);
+    expect(w.report()).toMatchObject({ union: 'MERGED' });
+    for (const step of w.steps.slice(2)) expect((step as { script: string }).script).not.toContain('clay');
+  });
+
+  it('a script the clay lines would take over the input cap keeps its colours in the previews, and the report says so', async () => {
+    const big = `top = box(1,1,1)\n#${'x'.repeat(256 * 1024 - 40)}\n`;
+    const w = world({ source: big });
+    w.onStep((step) => (step.kind === 'render' ? rendered() : evalOk({ top: 'oak' })));
+    expect(await handleSculptJob({ ...w.job, mode: 'plan' }, log, w.deps)).toMatchObject({ status: 'WRITTEN', build: 'BUILT' });
+    for (const step of w.steps.slice(1)) expect((step as { script: string }).script).toBe(big);
+    expect(w.report()!.notes).toContain('previews in the model\'s own colours (the script is too long for the clay lines)');
+  });
+
+  it('a plan payload with a mode the worker does not know is refused without a read', async () => {
+    const w = world();
+    expect(await handleSculptJob({ ...w.job, mode: 'clay' }, log, w.deps)).toMatchObject({ status: 'STALE', reason: 'PAYLOAD_INVALID' });
+    expect(w.reads).toEqual([]);
+  });
+});
+
 describe('OC-26: forma\'s instanced parts', () => {
   it('the stored out.glb has every node in place: no transform, no shared mesh, names kept (the real forma 0.4.6 file)', async () => {
     const fixtures = fileURLToPath(new URL('../../../api/src/photo-model/__fixtures__/oc26/', import.meta.url));

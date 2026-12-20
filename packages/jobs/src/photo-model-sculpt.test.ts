@@ -5,7 +5,7 @@ import {
   PHOTO_MODEL_SCULPT_JOB_BUDGET_MS, PHOTO_MODEL_SCULPT_MAX_BUILD, PHOTO_MODEL_SCULPT_QUEUE, PHOTO_MODEL_TRANSCRIPT_MAX_SEQ, PHOTO_MODEL_VIEWS, PHOTO_MODEL_WAIT_NONCE, PHOTO_MODEL_WORKER_MAX_TRIES,
   isPhotoModelJobType, isPhotoModelSculptJobType, isSculptOutputKeyOf, parsePhotoModelAgentKey, parsePhotoModelKey, parsePhotoModelSculptReport, photoModelBuildKey, photoModelCheckTranscriptKey,
   photoModelGlbKey, photoModelJobId, photoModelJobSchema, photoModelPreviewFile, photoModelRenderKey, photoModelRoundPrefix, photoModelRunPrefix, photoModelSculptBuildPrefix, photoModelSculptOutputKey, photoModelSculptOutputPrefix, photoModelSculptSourceKey,
-  photoModelSculptJobId, photoModelSculptJobSchema, photoModelSculptReportSchema, photoModelTranscriptKey, photoModelVersionScriptKey,
+  photoModelSculptJobId, photoModelSculptJobSchema, photoModelSculptReportSchema, photoModelTranscriptKey, photoModelVersionScriptKey, PHOTO_MODEL_SCULPT_MODES,
   type PhotoModelSculptJob, type PhotoModelSculptReport,
 } from './photo-model.js';
 import * as root from './index.js';
@@ -51,8 +51,21 @@ describe('the photo-model-sculpt job (OC-17 part S0)', () => {
     ['a wait that is not this waitMs (the previous build\'s nonce)', { ...JOB, wait: (WAIT_MS - 181_000).toString(36) }],
     ['a scan job', { type: 'photo-model-scan', runId: RUN, wait: WAIT, tries: 1 }],
     ['another type with the same fields', { ...JOB, type: 'photo-model-render' }],
+    ['an unknown mode', { ...JOB, mode: 'clay' }],
+    ['a mode in upper case', { ...JOB, mode: 'PLAN' }],
+    ['a null mode', { ...JOB, mode: null }],
   ])('refuses %s', (_name, payload) => {
     expect(photoModelSculptJobSchema.safeParse(payload).success).toBe(false);
+  });
+
+  it('OC-27 step 2: takes one optional mode, plan; a payload without it parses to exactly itself (no key added)', () => {
+    expect(PHOTO_MODEL_SCULPT_MODES).toEqual(['plan']);
+    const parsed = photoModelSculptJobSchema.parse(JOB);
+    expect(Object.keys(parsed)).not.toContain('mode');
+    expect(JSON.stringify(parsed)).toBe(JSON.stringify(JOB));
+    expect(photoModelSculptJobSchema.parse({ ...JOB, mode: 'plan' })).toEqual({ ...JOB, mode: 'plan' });
+    // The mode does not name another job: one wait and try is one job, whatever the mode.
+    expect(photoModelSculptJobId({ ...JOB, mode: 'plan' })).toBe(photoModelSculptJobId(JOB));
   });
 
   it('gives each wait and try its own colon-free id, the same every time', () => {

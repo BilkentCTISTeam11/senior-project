@@ -1,7 +1,7 @@
 /**
  * OC-17 part S0: the shared contracts of the DETAILED engine's build job, part of the entry `@keyif/jobs/photo-model`.
  *
- *   photo-model-sculpt { runId, roundId, build, wait, waitMs, tries, language }
+ *   photo-model-sculpt { runId, roundId, build, wait, waitMs, tries, language[, mode] }
  *
  * The API writes the agent's source of build `build` under the round's `b<build>/` (`photo-model-keys.ts`), waits at
  * AGENT_BUILD and enqueues this job; the worker runs it in the sandbox and writes the build's files and `report.json`
@@ -26,6 +26,16 @@ export const PHOTO_MODEL_SCULPT_JOB = 'photo-model-sculpt';
 export const PHOTO_MODEL_SCULPT_LANGUAGES = ['python', 'forma'] as const;
 export type PhotoModelSculptLanguage = (typeof PHOTO_MODEL_SCULPT_LANGUAGES)[number];
 
+/**
+ * OC-27 step 2 part 1 (spec §5.0, architect review): how the worker treats a built model. Absent (every run before `sc-4b`,
+ * byte-identical payloads): the same-material union and the three previews as before. `plan`: the parts are the agent's
+ * construction parts, so the union is not tried (and its "join them with add()" note is not written), and the three previews
+ * are clay renders (one light tone per material, the edge lines kept) under the same file names. The report is unchanged.
+ * A worker that does not know the key refuses the payload (`strictObject`): the worker deploys before the API that sends it.
+ */
+export const PHOTO_MODEL_SCULPT_MODES = ['plan'] as const;
+export type PhotoModelSculptMode = (typeof PHOTO_MODEL_SCULPT_MODES)[number];
+
 const id = z.string().regex(PHOTO_MODEL_RUN_ID);
 /** The same shape as `PHOTO_MODEL_WAIT_NONCE` and the try bound of `photo-model.ts` (which imports this file). */
 const wait = z.string().regex(/^[0-9a-z]{1,16}$/);
@@ -43,6 +53,7 @@ export const photoModelSculptJobSchema = z
     waitMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     tries,
     language: z.enum(PHOTO_MODEL_SCULPT_LANGUAGES),
+    mode: z.enum(PHOTO_MODEL_SCULPT_MODES).optional(),
   })
   // One wait, said twice: the nonce is the deadline in base 36 (`waitNonce` of the API's run store).
   .refine((job) => job.wait === job.waitMs.toString(36), { path: ['wait'], message: 'wait must be waitMs in base 36' });
