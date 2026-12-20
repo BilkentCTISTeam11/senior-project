@@ -533,13 +533,13 @@ const sc4a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * stubs of a pruned conversation.
  */
 const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B);
+/** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
+const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
 /**
  * OC-27 `sc-4b`: the build as the checks that match parts by name read it: a part's pieces (`<part>_<k>`) as one part
  * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the drift check, the stability check
  * and the stored files always see the pieces as built.
  */
-/** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
-const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
 function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null): { report: R; glb: Uint8Array | null } {
   return sc4b(run) ? unitePieces(report, glb) : { report, glb };
 }
