@@ -260,6 +260,7 @@
     "limitUsage": "Kullanım: {{used}} / {{limit}}",
     "chooseTitle": "Sana uygun planı seç",
     "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
+    "yourPlan": "Planın",
     "free": "0 TL",
     "perMonth": " / ay",
     "perYear": " / yıl",
@@ -2337,6 +2338,7 @@
           "capture": "Planın oda taramasını içermiyor; kalan odalar telefonda bekliyor."
         },
         "upgrade": "Planını yükselt",
+        "seeLimits": "Plan limitlerini gör",
         "consentContinue": "İzin ver ve devam et",
         "details": "Ayrıntılar",
         "retrying": "Bağlantı bekleniyor; odalar bağlantı gelince gönderilecek.",
