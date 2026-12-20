@@ -15,7 +15,7 @@ let mockGuidedShown = false;
 jest.mock('../objectCapture/depthCapture', () => ({
   ...jest.requireActual('../objectCapture/depthCapture'),
   guidedEntryShown: (status: string | undefined) => mockGuidedShown && status === 'APPROVED',
-  guidedCaptureBuild: () => (mockGuidedShown ? 'vendor' : null),
+  guidedCaptureBuild: () => (mockGuidedShown || mockLibraryShown ? 'vendor' : null),
 }));
 // OC-28 §11: the library-only path's own gate (an iPhone without LiDAR); its rules are tested in objectCaptureLibraryPhotos.
 let mockLibraryShown = false;
@@ -186,7 +186,8 @@ it('OC-28 §11.7: a library-only phone reads the library entry\'s title and hint
     // Held (the shipped state): the vendor build's approved title and hint.
     mockGuidedShown = false;
     let screen = await render(wrap());
-    expect(screen.getByTestId('guided-capture-entry-hint').props.children).toBe(i18n.t('objectCapture.guided.entryHint'));
+    expect(screen.getByTestId('guided-capture-entry-hint').props.children).toBe(i18n.t('objectCapture.guided.vendorEntryHint'));
+    expect(screen.getByText(i18n.t('objectCapture.guided.vendorTitle'))).toBeTruthy();
     await screen.unmount();
     // Released: the library entry's own sentences, and the button still opens the guided screen.
     mockLibraryWording = true;

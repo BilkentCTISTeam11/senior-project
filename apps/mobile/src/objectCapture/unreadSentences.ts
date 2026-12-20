@@ -101,6 +101,7 @@ export const PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED = false;
 /**
  * OC-28 §11.7, the entry's title and hint on a phone with only the library path: `objectCapture.libraryEntry.title` and
  * `.hint`. Not yet read by the owner. While this is false such a phone shows the approved vendor title and hint (which
- * speak of shooting); the test build shows the new ones.
+ * speak of shooting). They show only where "Fotoğraf çek" is not shown (`libraryEntryWording`); the test build always
+ * shows that button, so no build shows these sentences today (spec §11.7, a decision for the owner).
  */
 export const PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false;

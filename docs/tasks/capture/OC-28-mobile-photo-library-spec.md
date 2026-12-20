@@ -130,7 +130,7 @@ The server strips all metadata in any case.
 
 ## 4. Consent
 
-Unchanged. The button is inside the grid, which renders only while the `productPhotos` consent holds
+Unchanged in this slice. The owner later chose a consent line for library photos, applied as draft text v3 (§10.5). The button is inside the grid, which renders only while the `productPhotos` consent holds
 (`review && photoConsent`). The server checks the PRODUCT_PHOTOS grant (text v2 or later) on the POST as before.
 The v2 text (`packages/legal/documents/object_capture/*/v2.md`) already speaks of "the product photos you upload for
 'Build my model'" and says file metadata is removed, so library photos are covered without a text change. Its "make
@@ -163,7 +163,7 @@ open question 3.
 
 ## 6. Out of scope
 
-- A library-only photo set without a guided capture (open question 2).
+- A library-only photo set without a guided capture (open question 2). Done later in §8.
 - Android.
 - Deleting the picker's cached original, and the manipulator's JPEGs from refused or oversized attempts, which stay in
   `Caches/ImageManipulator` (needs `expo-file-system`; iOS may purge the cache).
@@ -172,7 +172,7 @@ open question 3.
 - Transparent PNGs: iOS `jpegData` has no white matte option in the manipulator, so the transparent ground may come out
   black, where the web paints white. Device check, open question 4.
 - Auto-guessing a library photo's view.
-- Any server, web or consent-text change.
+- Any server, web or consent-text change. The consent text v3 (§10.5) came later.
 
 ## 7. Open questions for the owner
 
@@ -181,7 +181,7 @@ open question 3.
    code in the line), the uploaded photo upright and under 2 MiB. If `METADATA` shows, the allow-list needs the tag iOS writes.
 2. **Answered (owner, 2026-12-20): yes, see §8.** Should vendors be able to build a model from library photos **without** a guided capture (as on the web)? That is a
    larger change: a capture-less binding, pending row and resume.
-3. **Answered (owner, 2026-12-20): add a line; see §10 for the impact (not yet applied).** Consent text: add a line for
+3. **Answered (owner, 2026-12-20): add a line, way B; applied as draft v3 (§10.5).** Consent text: add a line for
    library photos (for example "photos you choose from your library may show other things too")?
 4. Transparent PNG product cut-outs: is a black ground acceptable, or should a white matte be added (a native change)?
 5. **Answered (owner, 2026-12-20): approved as proposed.** Approve the seven strings in §1.
@@ -497,7 +497,13 @@ stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera
   `libraryOnlyScreen`), **and "Fotoğraf çek" (§13) is not shown**. With "Fotoğraf çek" the phone can shoot again, so the approved
   shooting title and hint are accurate again and stay. Function: `libraryEntryWording` (`libraryPhotos.ts`).
 - Hold: `PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false`. While held, such a phone shows the approved vendor
-  title and hint as before. The test build shows the camera button, so in practice it keeps its usual title and hint.
+  title and hint as before.
+- **Overlap with §13 (decision for the owner).** The text is reachable only while "Fotoğraf çek" is not shown:
+  - The test build always shows "Fotoğraf çek", so no build shows these sentences for a preview today.
+  - Once the §13 sentences are released, every library-only iPhone also has "Fotoğraf çek". The approved shooting title and
+    hint are then accurate, and this wording never shows.
+  - It matters only if the library entry's sentences are released before (or without) the camera's. If the camera
+    sentences go first, these two keys can be dropped.
 
 | Key, `objectCapture.libraryEntry` | tr | en |
 | --- | --- | --- |
