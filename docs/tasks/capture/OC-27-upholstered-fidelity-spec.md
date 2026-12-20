@@ -499,6 +499,51 @@ Budget: more rows mean more output tokens; the COMPLEX budget (3.00 USD) is the 
 10. Sehpa control: no shape field forced ("flat / sharp" accepted), zero-parameter geometry identical, output-token delta
     reported.
 
+### 5.0d Helper prelude p1 in the DETAILED pipeline (20 Dec, implemented)
+
+B (items 3, 6, 7, 9 of the review above) is wired in; no AI call was made. Spike evidence: `scratchpad/prelude-spike/`.
+
+- **Text.** `packages/jobs/src/photo-model-prelude.ts`: p1 is the spike's `prelude.py` (the commented file, 39,544 bytes; the
+  stripped copy saves 8 KB and nothing else, and no tool regenerates it) plus the notes, the runner and the rebind hint below,
+  as a `String.raw` constant pinned by sha256 (`44cd4aaa…`, a test hashes it; a change is a new id). Every helper call of the
+  spike's grids and fuzz (16,984) returns the same text as the spike's prelude; the 16 golden calls give `golden.json`'s bytes in
+  the sandbox image (python 3.12), the production sidecar image's Debian python3 (3.11.2) and the host (3.14), and in the worker's
+  unit test (`sculpt-prelude.test.ts`, host Python).
+- **Payload, worker, report.** Optional `prelude: 'p1'` beside `mode`, sent only on `sc-4c` Python builds (sc-3/4a/4b and forma
+  payloads byte-identical). The worker runs `photoModelPreludeProgram(id, source)` = the prelude + `_keyif_run('<source.py in
+  base64>')`, which runs `exec(compile(src, 'program', 'exec'))` in the module's globals (tracebacks name `File "program", line N`).
+  Base64 bounds the program: 64 KiB of source (its cap) is 87,384 bytes, so prelude + source stays under half of the step's
+  256 KiB input cap whatever the characters; the cap still counts only the program, a defensive check reports `PYTHON_FAILED`
+  instead of the adapters' `RangeError`, and the script cap (and the clay epilogue's check) applies to the printed script as
+  before. The stored `source.py` is the agent's own (the API writes it; the worker never stores the prelude). `report.json` gets an
+  additive optional `prelude` (python builds only; the strict v1 schema of the same package accepts it); the version's
+  `buildReport.prelude` copies the chosen build's. **Deploy the worker before the API** (both schemas are strict).
+- **Notes (item 3).** When soft_block's silent limits change a value the shape check reads, named() writes
+  `# p1 soft_block <name> crown.<face>=<used>/<asked> edge.front=.. edge.back=.. edge.sides=.. edge.top=..` above the part (world
+  terms as C reads them; on the spike's as-built grid the note's crown equals the effective crown in 1550/1550 cases, the front edge
+  in 541/541). The API reads exact lines from the build's `script.forma` (`helperNotes`, capped, by part name; sc-4c with declared
+  forms only): a limited value is checked against what the helper used and the agent gets `formLimited` ("built as 5 mm, not your
+  12 mm"), also when neither value can be read; a reading that contradicts the note falls back to the table. A part built without
+  named() has no note (checked against the table, as before).
+- **Shadowing.** A guard, not a prompt line alone: a program that fails after rebinding `soft_block`, `bar`, `roll` or `named`
+  gets one stderr line naming them; build's text also says "never reuse their names".
+- **Prompt.** sc-4c's `build` description (first rounds and revisions: a revision's base source may use the helpers) carries the
+  spike's signature text (566 bytes) and one line: use the helpers for soft or upholstered blocks, curved, leaning or splayed legs
+  and rails, and rolled edges; zero radius and crown give a plain block; pass each through named(). Tools JSON 10,133 → 10,953
+  bytes (limit 12,288). The sc-4c reviewer asks per part: axis straight or curved, faces flat or crowned, edges sharp or rounded
+  against its row, and is told piece joint lines in clay are not defects. sc-4c re-pinned (tools, reviewer task, text; not
+  enrolled before); sc-3/4a/4b pins unchanged.
+- **End to end (real worker job, docker sandbox, `mode: 'plan'`, `prelude: 'p1'`).** The demo chair (`demo/chair.py`, the agent's
+  program as written) gives the spike's `out.glb` byte for byte (sha256 `00bbf90c…`, 26,740 triangles, 15 parts; python 0.27 s);
+  the script differs only by two note lines (both arms: crown asked 12, built 5). The sehpa's final `source.py` gives identical
+  `out.glb` (`4dd6278b…`), `script.forma` and previews with and without the prelude.
+- **Matched-camera clay views (item 9), dev harness.** `apps/worker/scripts/oc27-matched-clay.py` (Blender; not production):
+  `blender -b --python apps/worker/scripts/oc27-matched-clay.py -- <out.glb> <photo.jpg> <sheet.png> [--cam az:pitch:H:D:fpx]`
+  renders the GLB in the plan-mode clay tones from research3's photo-00 camera of the armchair pack (default
+  `0:36:1.725:2.0:1200`) and writes [photo | clay | photo with the silhouette outlined] at 768 × 1024 per panel (about 3 s). It
+  reproduces research3's b5 framing; the camera is a hand fit (b5's legs end ~10 px above the photo's feet), so the sheet is for
+  shape and proportion, not pixels. Keep sheets outside git (vendor photo).
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
