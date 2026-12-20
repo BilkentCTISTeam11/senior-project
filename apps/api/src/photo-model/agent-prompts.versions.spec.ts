@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
-import { agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, SC4B_TEXT, TEXT, zoomText } from './agent-prompts';
+import { agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT, zoomText } from './agent-prompts';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -289,6 +289,8 @@ describe('OC-27 step 2: the sc-4b texts', () => {
 const AT_SC4C: Record<string, string> = {
   system: '9367d96ce25ca9ef8fc0356e1cb0d97a65dd41864a596e19d271b9279df6a2b3',
   tools: '0f0a0f1d510ddaf66e22ec1df0ab3f68d26d19ca1657f9de19f9c32b330c6ee1',
+  // The form lines of a build (§5.0c C), added with them before any sc-4c run.
+  text: '501ba7ee899a9782adb314117f658eafecd2c4d5a708abdabfc6ccf840c267e0',
 };
 
 describe('OC-27 §5.0c: the sc-4c texts', () => {
@@ -304,6 +306,17 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(sha(tools(true, true, false))).toBe(AT_SC4B.tools);
     expect(sha(system(true, true))).toBe(AT_SC4C.system);
     expect(sha(tools(true, true, true))).toBe(AT_SC4C.tools);
+  });
+
+  it('the form lines are pinned; the older line sets are untouched', () => {
+    expect(sha({
+      form: SC4C_TEXT.form(['a', 'b']), formAxis: SC4C_TEXT.formAxis('leg_front_left', 41.26, 200.04, 5), formCrown: SC4C_TEXT.formCrown('seat', 'top', 0, 30),
+      formEdge: SC4C_TEXT.formEdge('seat', 'front', 0, 40), formNotRead: SC4C_TEXT.formNotRead('back', 'top edge radius'), formOk: [SC4C_TEXT.formOk(1), SC4C_TEXT.formOk(3)], formUnreadable: SC4C_TEXT.formUnreadable,
+    })).toBe(AT_SC4C.text);
+    expect(Object.keys(SC4C_TEXT).sort()).toEqual(['form', 'formAxis', 'formCrown', 'formEdge', 'formNotRead', 'formOk', 'formUnreadable']);
+    expect(SC4C_TEXT.form(['x'])).toContain('reported, never refused');
+    expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
+    expect(Object.keys(SC4B_TEXT).sort()).toEqual(['contact', 'embedded', 'embeddedNone', 'embeddedPart', 'embeddedUnchecked', 'measureWithBuild', 'parts', 'rendered', 'sourceStub']);
   });
 
   it('measure takes each part\'s shape, the profiles\' part and height and update; no list is required; every other tool is sc-4b\'s', () => {

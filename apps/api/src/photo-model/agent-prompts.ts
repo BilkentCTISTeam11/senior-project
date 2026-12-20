@@ -715,6 +715,21 @@ export const SC4B_TEXT = {
   sourceStub: (build: number): string => `[the source of build ${build} is stored as b${build}; removed here to save space: a later build replaced it]`,
 } as const;
 
+/**
+ * OC-27 `sc-4c` (§5.0c C, architect item 7): the loop's own lines of the version (pinned in `AT_SC4C`): the shape read on a
+ * build against the table (`agent-form.ts`), reported, never refused. `TEXT`, `GATE_TEXT` and `SC4B_TEXT` stay as they are.
+ */
+export const SC4C_TEXT = {
+  form: (lines: readonly string[]): string => `Shape against your table (measured through the model; reported, never refused):\n  - ${lines.slice(0, 12).join('\n  - ')}`,
+  formAxis: (part: string, offMm: number, z: number, toleranceMm: number): string =>
+    `${part}: the build's centreline is ${mm(offMm)} mm from your axis at z ${mm(z)} (more than ${mm(toleranceMm)} mm)`,
+  formCrown: (part: string, face: string, measuredMm: number, declaredMm: number): string => `${part}: its ${face} face rises ${mm(measuredMm)} mm at its middle; your crown_mm is ${mm(declaredMm)}`,
+  formEdge: (part: string, edge: string, measuredMm: number, declaredMm: number): string => `${part}: its ${edge} edge radius is ${mm(measuredMm)} mm; yours is ${mm(declaredMm)}`,
+  formNotRead: (part: string, what: string): string => `${part}: ${what} not read (the build could not be measured there)`,
+  formOk: (count: number): string => `${count} shape value${count === 1 ? '' : 's'} as in your table`,
+  formUnreadable: 'The build could not be read for its shape: nothing was measured.',
+} as const;
+
 /** Part A3: after an escalation that adds a check (the tool's own text never changes mid-round). */
 export const checksNowText = (checks: number): string => `You may now call check up to ${checks} times in all this round.`;
 

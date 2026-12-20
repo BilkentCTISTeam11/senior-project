@@ -19,7 +19,7 @@ import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf, swatchLightnessRefus
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { checksNowText, GATE_TEXT, SC4B_TEXT, TEXT } from './agent-prompts';
+import { checksNowText, GATE_TEXT, SC4B_TEXT, SC4C_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
@@ -2926,6 +2926,46 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(bad.work()).toMatchObject({ builds: 1 });
       expect(bad.work().gates!.refusals.measure ?? 0).toBe(0);
       expect(resultText(bad.ai.converseCalls[2]!)).toContain('- top: section not read: rect, round or superellipse');
+    });
+
+    it('C: each part declared curved or soft is read on the build and reported as lines, never refused; the build log keeps it; undeclared rows say nothing', async () => {
+      const glb = boxesGlb([
+        { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+        { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+      ]);
+      // A sharp, flat top built where the table says a 20 mm front edge and a flat top.
+      const table = { ...TABLE, parts: [{ ...TABLE.parts[0]!, crown_mm: 0, edges: { front: 20, back: 0 } }, TABLE.parts[1]!] };
+      const built = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', table)], [built], [toolUse('check')]], SC4C);
+      await driveGlb(t, glb, () => t.ai.converseCalls.length >= 4);
+      const text = resultText(t.ai.converseCalls[3]!, built.id);
+      expect(text).toContain(SC4C_TEXT.form([SC4C_TEXT.formEdge('top', 'front', 0, 20), SC4C_TEXT.formOk(2)]));
+      expect(text).not.toContain('legs:');
+      expect(t.work()).toMatchObject({ builds: 1, buildLog: [{ passed: true }] });
+      expect(t.work().gates!.refusals).toEqual({});
+      const entry = t.work().buildLog[0] as { forms?: unknown[] };
+      expect(entry.forms).toEqual([{ part: 'top', mesh: 'top', flatShare: 1, checks: [
+        { check: 'crown', face: 'top', declaredMm: 0, measuredMm: 0, toleranceMm: 3, ok: true },
+        { check: 'edge', edge: 'front', declaredMm: 20, measuredMm: 0, toleranceMm: 6, ok: false },
+        { check: 'edge', edge: 'back', declaredMm: 0, measuredMm: 0, toleranceMm: 3, ok: true },
+      ] }]);
+      // The same build and a table that declares no form (the box-product control): no shape line at all.
+      const plain = BUILD();
+      const control = setup([[...tenZooms()], [toolUse('measure', { ...TABLE, parts: [{ ...TABLE.parts[0]!, section: 'rect', crown_mm: 0, edges: { front: 0 } }, TABLE.parts[1]!] })], [plain], [toolUse('check')]], SC4C);
+      await driveGlb(control, glb, () => control.ai.converseCalls.length >= 4);
+      expect(resultText(control.ai.converseCalls[3]!, plain.id)).not.toContain('Shape against your table');
+      expect((control.work().buildLog[0] as { forms?: unknown[] }).forms).toBeUndefined();
+    });
+
+    it('C: a build file that cannot be read is one "not read" line; the round goes on to READY', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4C);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[3]!)).toContain(SC4C_TEXT.form([SC4C_TEXT.formUnreadable]));
+      // sc-4b never reads it.
+      const old = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [BUILD()]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.ai.converseCalls.length >= 4);
+      expect(resultText(old.ai.converseCalls[3]!)).not.toContain('Shape against your table');
     });
   });
 });

@@ -55,14 +55,16 @@ import {
 import {
   agentReviewCopy, coverageGap, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
   closeUpPhotos, reviewCount, reviewerAnswerGaps, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
-  type FormaErrorClass, type GateState,
+  type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
 import { unitePieces } from './agent-pieces';
 import { embeddingProbe, partMaterialClasses, type EmbeddedPart } from './agent-embedding';
+import { formChecks, formLines, type PartForm } from './agent-form';
+import { declaresForm } from './agent-shape';
 import { partWidths, taperDeltas } from './agent-taper';
 import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
-import { partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
+import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, thicknessDeltas, type PartThickness, type ThicknessDifference } from './agent-thickness';
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
@@ -71,7 +73,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, TEXT,
+  AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
@@ -160,6 +162,11 @@ interface BuildEntry {
   embedded?: { checked: boolean; parts: EmbeddedPart[] };
   /** OC-27 `sc-4b`: the `build` tool use this build ran, so a pruned conversation can stub its source (`pruneBuildSources`). */
   toolUseId?: string;
+  /**
+   * OC-27 `sc-4c`: each row declared curved or soft as read on this build (`agent-form.ts`: axis, crown, edge radii, the
+   * flat-area share; admin-only, like `embedded`). Lines only: never part of `passed`.
+   */
+  forms?: PartForm[];
 }
 interface CheckState {
   j: number;
@@ -1540,6 +1547,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
               extra.push(!probe?.checked ? SC4B_TEXT.embeddedUnchecked : held.length > 0 ? `Must be fixed before finish:\n- ${SC4B_TEXT.embedded(held.map(embeddedLine))}` : SC4B_TEXT.embeddedNone);
               if (held.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: ${held.length} rigid part(s) inside soft ones, deepest ${held[0]!.depthMm} mm.`);
             }
+            // OC-27 `sc-4c`: each part the table declares curved or soft, read on the build: lines only, never a refusal.
+            if (sc4c(run) && gates.table && !work.revision) {
+              const read = this.formsOf(run, last.build, gates.table, glb, view);
+              if (read.forms.length > 0) entry = { ...entry, forms: read.forms };
+              if (read.lines.length > 0) extra.push(SC4C_TEXT.form(read.lines));
+            }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
           }
@@ -1582,6 +1595,29 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       buildLog: [...work.buildLog, entry].slice(-64), ...(built ? { lastBuilt: attempt } : {}), ...(passed ? { lastPassing: attempt } : {}), ...(sc3(run) ? { gates } : {}),
     };
     return this.commitTurn(run, claim, work, loaded.transcript, results, uses[0]!.id, change, 'AGENT', tier);
+  }
+
+  /**
+   * OC-27 `sc-4c` (§5.0c C, architect item 7): the table's rows declared curved or soft read on a build (`formChecks`): a row
+   * naming a piece on that piece (`glb`, as built), any other on its part as its pieces make it up (`view`). Lines only; a
+   * GLB that cannot be read, or a fault, is one "not read" line (a log warning for the fault), never a failed run.
+   */
+  private formsOf(run: ClaimedRun, build: number, table: MeasureTable, glb: Uint8Array | null, view: { report: Pick<PhotoModelSculptReport, 'merged'>; glb: Uint8Array | null }): { forms: PartForm[]; lines: string[] } {
+    if (!table.parts.some(declaresForm)) return { forms: [], lines: [] };
+    try {
+      const raw = glb ? glbPartMeshes(glb) : null;
+      const united = view.glb ? glbPartMeshes(view.glb) : null;
+      if (!raw || !united) return { forms: [], lines: [SC4C_TEXT.formUnreadable] };
+      const kept = new Map(view.report.merged.flatMap((group) => group.members.map((member) => [member, group.keep] as const)));
+      const forms = formChecks(table.parts, raw, united, kept, sameLoosely);
+      const checks = forms.flatMap((form) => form.checks);
+      this.host.log.log(`Photo model: run ${run.id} build ${build}: shape ${checks.length} read, ${checks.filter((check) => check.ok === false).length} differ, `
+        + `${checks.filter((check) => check.ok === null).length} not read; flat-area share ${forms.map((form) => `${form.part} ${form.flatShare ?? '-'}`).join(', ') || 'none'}.`);
+      return { forms, lines: formLines(forms) };
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: the shape could not be read (${error instanceof Error ? error.name : 'error'}).`);
+      return { forms: [], lines: [SC4C_TEXT.formUnreadable] };
+    }
   }
 
   /**
