@@ -130,7 +130,7 @@ The server strips all metadata in any case.
 
 ## 4. Consent
 
-Unchanged. The button is inside the grid, which renders only while the `productPhotos` consent holds
+Unchanged in this slice. The owner later chose a consent line for library photos, applied as draft text v3 (§10.5). The button is inside the grid, which renders only while the `productPhotos` consent holds
 (`review && photoConsent`). The server checks the PRODUCT_PHOTOS grant (text v2 or later) on the POST as before.
 The v2 text (`packages/legal/documents/object_capture/*/v2.md`) already speaks of "the product photos you upload for
 'Build my model'" and says file metadata is removed, so library photos are covered without a text change. Its "make
@@ -163,7 +163,7 @@ open question 3.
 
 ## 6. Out of scope
 
-- A library-only photo set without a guided capture (open question 2).
+- A library-only photo set without a guided capture (open question 2). Done later in §8.
 - Android.
 - Deleting the picker's cached original, and the manipulator's JPEGs from refused or oversized attempts, which stay in
   `Caches/ImageManipulator` (needs `expo-file-system`; iOS may purge the cache).
@@ -172,7 +172,7 @@ open question 3.
 - Transparent PNGs: iOS `jpegData` has no white matte option in the manipulator, so the transparent ground may come out
   black, where the web paints white. Device check, open question 4.
 - Auto-guessing a library photo's view.
-- Any server, web or consent-text change.
+- Any server, web or consent-text change. The consent text v3 (§10.5) came later.
 
 ## 7. Open questions for the owner
 
@@ -181,7 +181,7 @@ open question 3.
    code in the line), the uploaded photo upright and under 2 MiB. If `METADATA` shows, the allow-list needs the tag iOS writes.
 2. **Answered (owner, 2026-12-20): yes, see §8.** Should vendors be able to build a model from library photos **without** a guided capture (as on the web)? That is a
    larger change: a capture-less binding, pending row and resume.
-3. **Answered (owner, 2026-12-20): add a line; see §10 for the impact (not yet applied).** Consent text: add a line for
+3. **Answered (owner, 2026-12-20): add a line, way B; applied as draft v3 (§10.5).** Consent text: add a line for
    library photos (for example "photos you choose from your library may show other things too")?
 4. Transparent PNG product cut-outs: is a black ground acceptable, or should a white matte be added (a native change)?
 5. **Answered (owner, 2026-12-20): approved as proposed.** Approve the seven strings in §1.
@@ -297,16 +297,18 @@ The phone asks before "Yükle" replaces a photo set that no run uses, as the web
   - An append, or a product without a set, never asks.
 - **UI:** a card under the grid with the sentence. "Devam et" uploads; "Vazgeç" closes the card and sends nothing.
   Both buttons are the approved `objectCapture.flow.continue` and `common.cancel`, as the start's replace warning uses.
-- **Hold:** `PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = false`. While held, the upload replaces without the question,
-  as before. The test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`) asks.
+- **Released:** the owner approved the sentence as proposed on 2026-12-20 ("bütün hepsini onaylıyorum").
+  `PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = true`, and `objectCapture.replaceAsk` is in `VENDOR_KEY_PREFIXES`; the
+  vendor-build key list snapshot gained exactly that one key (229 → 230). While the flag was false the upload replaced
+  without the question and only the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`) asked.
 
-### Proposed string (PENDING OWNER APPROVAL), `objectCapture.replaceAsk`
+### String (approved by the owner 2026-12-20), `objectCapture.replaceAsk`
 
 | Key | tr | en |
 | --- | --- | --- |
 | `warn` | Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun? | The current photos are deleted and the new ones take their place. Do you want to continue? |
 
-This is the web's `slots.replaceWarn` in the mobile "-sin" register. On release, add `objectCapture.replaceAsk` to `VENDOR_KEY_PREFIXES`.
+This is the web's `slots.replaceWarn` in the mobile "-sin" register. Added to `VENDOR_KEY_PREFIXES` on its release.
 
 Tests (`objectCapturePhotoFlow.test.tsx`, "OC-28 §9"):
 - library replace asks; "Vazgeç" sends nothing; "Devam et" uploads;
@@ -314,7 +316,7 @@ Tests (`objectCapturePhotoFlow.test.tsx`, "OC-28 §9"):
 - a capture grid over a set asks, then uploads;
 - a capture grid over a set that a live run uses does not ask again.
 
-## 10. A consent line for library photos (owner asked 2026-12-20; NOT applied, pending decision and approval)
+## 10. A consent line for library photos (owner decided 2026-12-20: way B, applied as a draft v3; lawyer pending)
 
 ### 10.1 How the OBJECT_CAPTURE text is versioned today
 
@@ -374,6 +376,38 @@ To go under "Fotoğrafa başka şeyler girebilir" / "Other things may be in the 
 
 The last sentence holds for the library path because the phone refuses a photo that still carries personal metadata
 (§2), but that check is not yet verified on a device (§7 question 1). Until then the safer wording is the existing "is removed".
+
+### 10.5 Applied: way B, v3 (owner approval 2026-12-20, "bütün hepsini onaylıyorum")
+
+- **Text:** `packages/legal/documents/object_capture/{tr,en}/v3.md` = v2 plus the §10.4 line as a new bullet under
+  "Fotoğrafa başka şeyler girebilir" / "Other things may be in the photos". The last sentence uses the safer wording
+  ("gönderilmeden önce silinir" / "is removed before it is sent"), not "on your phone": the phone's metadata check is not
+  yet verified on a device (§7 question 1). Both `TODO(owner, lawyer)` lines are kept.
+- **Draft:** `index.json` has v3 tr/en with `draft: true`, `effectiveAt: null`, as v2. `generate.mjs` wrote the hashes
+  (tr `83e0a551…`, en `e992348c…`); v2's hashes and bytes are unchanged. In production a draft cannot be granted, so
+  production grants wait for the lawyer, as before.
+- **Policy:** `CONSENT_POLICY.latest.OBJECT_CAPTURE = 3`. `required.OBJECT_CAPTURE` stays 1 and the PRODUCT_PHOTOS floor stays 2
+  (non-material).
+- **Verified (tests):**
+  - API `consents.service.spec.ts`: a v2 grant (tr, en) stays CURRENT for scan frames and product photos; v3 is CURRENT; v1
+    still covers scan frames only; a grant is now made at v3 only (v2 → CONSENT_OUTDATED on the grant route, while existing v2 rows still count).
+  - API `capture-evidence.service.spec.ts`: a v2 holder passes `assertObjectCaptureConsent` for both purposes.
+  - API `photo-model.controller.spec.ts` (the real check): a set with `consent_version` 2 whose uploader holds v2 starts (201),
+    also for a caller who holds v3. There is no PHOTO_SET_CONSENT_OUTDATED.
+  - API `consent.spec.ts`: v2's hashes are pinned to their pre-v3 values; the grantable range for product photos is v2..v3.
+  - Clients: web `PhotoConsentStep.test.tsx` and mobile `objectCaptureConsentPhotos.test.tsx`. A v2 grant with `/me`
+    latest 3 reads as granted, on mobile also on an older bundle without the v3 text. Both clients decide from the server's
+    `productPhotos` / `scanFrames` standing and never compare a grant with `latest`.
+- **Side effects:**
+  - Someone who declined at v2 without granting is asked once more, because a decline is remembered per text version.
+  - On a phone whose JS bundle predates v3 (no v3 text), a person without a grant sees the step as `off` until the bundle
+    updates. A person with a grant is unaffected.
+- **Release check (fixed after review I1):** `isObjectCapturePurposeReleased` used to check only the purpose's floor
+  text (v2 for product photos), so releasing only v3 would have kept product photos dark in production (503
+  PHOTO_MODEL_CONSENT_TEXT_UNRELEASED) while v3 could be granted. It now opens when any text from the floor to `latest`
+  can be granted (`grantableConsentTexts(...).length > 0`, as `leaveCheckGrantableTexts`), and stays closed while every
+  text is a draft. In production no v2 grant exists today (drafts cannot be granted there), so a v2-only grant becoming
+  OUTDATED after a v3-only release affects only test stacks.
 
 ## 11. Reach: iPhones without LiDAR and Android (owner, 2026-12-20)
 
@@ -442,7 +476,7 @@ Android phones should get both the library path and the guided camera capture.
 
 | Part | What | Native build | Estimate | Risks |
 | --- | --- | --- | --- | --- |
-| Camera stills through the slots, any iPhone | "Fotoğraf çek" next to "Galeriden ekle": `launchCameraAsync` per photo, the same encode/check/tiles/upload as library photos; no AR guidance | No (modules present; `NSCameraUsageDescription` exists) | 1–1.5 days + 0.5 day device check | new sentence(s) to approve; camera photos then also go through the metadata check (same device-check risk) |
+| Camera stills through the slots, any iPhone | **Done (§13, owner-approved 2026-12-20; sentences held).** "Fotoğraf çek" next to "Galeriden ekle": `launchCameraAsync` per photo, the same encode/check/tiles/upload as library photos; no AR guidance | No (modules present; `NSCameraUsageDescription` exists) | 0.5 day device check left | the sentences to approve (§13.3); camera photos go through the metadata check (same device-check risk) |
 | ARKit guided capture without LiDAR | relax `isProductDepthCaptureSupported` to world tracking; `sceneDepth` only where supported; stills without depth; measure/turn paths that assume depth made optional or off in the vendor build | **Yes** (Swift) | 3–5 days + 1–2 days on a non-LiDAR iPhone | turn detection and guidance quality without depth; hidden depth assumptions in `ProductCaptureMeasure`/`Turn`; the manifest already accepts `depth: null` |
 | Android: library + camera stills | lift the iOS-only gates for this path (`photoModulesPresent`, the screen's native calls stay iOS-only); verify the manipulator output (orientation, baseline, metadata check) on Android; permissions; Android entry | Yes (Android dev build) | 2–4 days + 1–2 days device testing | EXIF orientation and metadata on Android unverified; no EAS profile (local builds); WebView/panel differences |
 | Android: AR guided capture (ARCore) | a new native capture host | Yes | 2–4 weeks | not recommended before the camera-stills path proves enough |
@@ -452,10 +486,33 @@ stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera
 
 ### 11.6 Open questions added
 
-10. The guided entry's approved title and hint speak of shooting; on a phone with only the library path, should they read
+10. **Proposed (§11.7), sentences pending:** the guided entry's approved title and hint speak of shooting; on a phone with only the library path, should they read
     differently? (New sentences.)
-11. Which consent way (§10.2 A/B/C) and the line's wording (§10.4), with the lawyer.
-12. Proceed with camera stills through the slots (§11.5 row 1) next?
+11. **Answered (owner, 2026-12-20): way B, the safer wording; applied as draft v3 (§10.5).** The lawyer still approves the text and its materiality.
+12. **Answered (owner, 2026-12-20): yes; done in §13, its sentences pending.** Proceed with camera stills through the slots (§11.5 row 1) next?
+
+### 11.7 Wording on a phone with only the library path (open question 10; PENDING OWNER APPROVAL)
+
+- Where: the VendorOverview entry (`guided-capture-entry`, its hint above) and the guided screen's title and first line.
+- When: the camera capture is not offered (no LiDAR, or no bridge), the library path is (`libraryOnlyEntry` /
+  `libraryOnlyScreen`), **and "Fotoğraf çek" (§13) is not shown**. With "Fotoğraf çek" the phone can shoot again, so the approved
+  shooting title and hint are accurate again and stay. Function: `libraryEntryWording` (`libraryPhotos.ts`).
+- Hold: `PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false`. While held, such a phone shows the approved vendor
+  title and hint as before.
+- **Overlap with §13 (decision for the owner).** The text is reachable only while "Fotoğraf çek" is not shown:
+  - The test build always shows "Fotoğraf çek", so no build shows these sentences for a preview today.
+  - Once the §13 sentences are released, every library-only iPhone also has "Fotoğraf çek". The approved shooting title and
+    hint are then accurate, and this wording never shows.
+  - It matters only if the library entry's sentences are released before (or without) the camera's. If the camera
+    sentences go first, these two keys can be dropped.
+
+| Key, `objectCapture.libraryEntry` | tr | en |
+| --- | --- | --- |
+| `title` | Fotoğraflarından 3B model oluştur | Build a 3D model from your photos |
+| `hint` | Ürününün fotoğraflarını galeriden seç; fotoğraflardan 3B modelini hazırlayalım. | Choose photos of your product from your library; we build its 3D model from the photos. |
+
+On release, add `objectCapture.libraryEntry` to `VENDOR_KEY_PREFIXES`. Tests: `vendorOverview.test.tsx` "OC-28 §11.7",
+`objectCapturePhotoFlow.test.tsx` "OC-28 §11.7", `objectCaptureLibraryPhotos.test.ts` (the gate with each flag).
 
 ## 12. Review fixes (independent review, 2026-12-20)
 
@@ -474,3 +531,81 @@ stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera
 3. **A full set** (12 photos) offers no append.
 4. **Cold deep link** without the camera capture (no-LiDAR iPhone, test build): the screen shows the spinner while the vendor
    is read, then decides, instead of redirecting at once.
+
+## 13. Plain camera photos on every iPhone (owner-approved 2026-12-20; sentences PENDING)
+
+The owner approved §11.5 row 1 on 2026-12-20. "Fotoğraf çek" takes plain camera stills (no AR, no LiDAR) through the same
+slots, grid and upload as library photos.
+
+### 13.1 Behaviour
+
+- **Where:** in the form card next to "Galeriden ekle" (`guided-camera-start`: the same start checks as the library entry,
+  then the camera at once), and in the grid under "Galeriden ekle" (`photo-review-camera`, one still per press). It is not
+  on a capture grid that has the native append ("Bir fotoğraf daha çek"), which is its own camera.
+- **Capture:** `takeCameraPhoto` (`libraryPhotos.ts`) first calls `requestCameraPermissionsAsync`, because the native
+  `launchCameraAsync` refuses without the permission. It then calls `launchCameraAsync({ mediaTypes: ['images'],
+  allowsEditing: false, exif: false, quality: 1 })`.
+- **Encoding:** the still goes through `encodeLibraryPhoto`, exactly like a library photo: re-encoded by the manipulator
+  to an upright baseline JPEG of at most 2048 px and 2 MiB − 48 KiB, with the metadata and end-of-file checks, and the URI
+  pinned for `uploadPhotoSet`. The camera's own file is never shown or uploaded.
+- **Tiles:** index ≥ `LIBRARY_INDEX_BASE`, target `camera`, their own caption, no view at the start. They mix with library
+  tiles, and both kinds share the 12 added photos. They are kept with a library session's tiles for a reopened grid.
+- **Failures:** each outcome has its own line: permission denied, camera unavailable, and an encode refusal (with its code,
+  as the library's). Cancel adds nothing. A replace warning from this start reopens the camera, not the picker.
+- **Reach:** any iPhone whose build has the picker and manipulator modules (`photoModulesPresent`, since 55b3c8c03),
+  LiDAR or not. Android is out of scope (`photoModulesPresent` is iOS-only).
+
+### 13.2 Permission and native build
+
+- `app.config.ts` sets `ios.infoPlist.NSCameraUsageDescription` (from `locales/{en,tr}.json`). `expo-image-picker`'s
+  iOS module asks only for the camera for images (`ImagePickerOptions.swift`: `.images` needs no microphone), so
+  `NSMicrophoneUsageDescription` is not needed.
+- **Verdict: no native build is needed.** It is JS on top of modules already in the dev build.
+- The usage text speaks of measuring rooms and taking product photos to create 3D models, which covers this use.
+
+### 13.3 Strings (PENDING OWNER APPROVAL), namespace `objectCapture.cameraStills`
+
+Hold: `PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED = false`. While held, the buttons render only in the test build
+(`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`). On release, add `objectCapture.cameraStills` to `VENDOR_KEY_PREFIXES`.
+
+| Key | tr | en |
+| --- | --- | --- |
+| `take` | Fotoğraf çek | Take a photo |
+| `note` | Çektiğin her fotoğrafın görünümünü işaretle. | Mark the view of every photo you take. |
+| `tile` | Kamerayla çekildi | Taken with the camera |
+| `full` | Kamerayla ve galeriden toplam en çok 12 fotoğraf ekleyebilirsin. | You can add at most 12 photos in all with the camera and from your library. |
+| `failed` | Fotoğraf eklenemedi ({{code}}); yeniden çek. | The photo could not be added ({{code}}); take it again. |
+| `denied` | Kamera kullanılamıyor. İzin kapalıysa Ayarlar’dan Renoda’ya kamera izni ver. | The camera cannot be used. If access is off, allow Renoda to use the camera in Settings. |
+| `unavailable` | Kamera açılamadı. Tekrar dene. | The camera could not be opened. Try again. |
+
+Review M3: `denied` also covers iOS `.restricted` (Screen Time or MDM), which Settings cannot change for the user, so it
+says the camera cannot be used and only then points at Settings.
+
+Review M4: the buttons need a real device. On the iOS Simulator `launchCameraAsync` sets the camera source without
+checking and throws a native exception. `expo-device` is not a dependency (it needs a native build), so
+`cameraDevicePresent` uses the existing `KeyifCapabilities.isARSupported()`: false on the Simulator, true on every
+iPhone that runs iOS 17.
+
+### 13.4 Tests
+
+- `objectCaptureLibraryPhotos.test.ts` "OC-28 §13":
+  - permission first, then the camera call;
+  - the still is re-encoded, checked and pinned, and the camera's file is not pinned;
+  - no depth module is needed;
+  - METADATA, NOT_BASELINE and NOT_JPEG are refused;
+  - denied, cancelled and unavailable (no modules, Android) are mapped;
+  - the button gate holds in the vendor build and opens in the test build.
+- `objectCapturePhotoFlow.test.tsx` "OC-28 §13":
+  - held in the vendor build;
+  - on a no-LiDAR iPhone: entry → camera → tiles with the caption → views → an upload of exactly the encoded files, with no native call;
+  - camera and library tiles mixed, with the shared limit of 12;
+  - the failure lines;
+  - the replace warning reopens the camera;
+  - the capture grid with the append shows no button;
+  - Android shows no button.
+
+### 13.5 Open
+
+- The device check, as for library photos (§7 question 1): what iOS writes for a camera still after the manipulator. A
+  camera still is HEIC or JPEG with full EXIF/GPS before the re-encode. Only the re-encoded bytes are checked and sent.
+- The camera's original file stays in the app cache (no `expo-file-system`), as with library photos.

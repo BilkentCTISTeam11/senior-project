@@ -11,6 +11,7 @@ import { Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import i18n from '../i18n';
 import { client } from '../api/client';
+import { queryClient } from '../api/queryClient';
 import { captureProductKey, getCaptureProduct, listCaptureProducts, markCaptureSetUploaded, setCaptureProduct } from '../objectCapture/captureProduct';
 import { parseProductCaptureManifest, resetPreparedUploads, type ProductCaptureStill } from '../objectCapture/depthCapture';
 import { GuidedCaptureScreen, materialHintOf, mergedChoices, reviewStills, sizeChanged } from '../objectCapture/GuidedCaptureScreen';
@@ -19,7 +20,7 @@ import {
 } from '../objectCapture/photoModel.api';
 import { PhotoModelResult, photoModelReasonLine, photoModelRunLines } from '../objectCapture/PhotoModelResult';
 import { thumbRotation } from '../objectCapture/PhotoReviewSection';
-import { pickLibraryPhotos, type LibraryPhoto } from '../objectCapture/libraryPhotos';
+import { pickLibraryPhotos, takeCameraPhoto, type LibraryPhoto } from '../objectCapture/libraryPhotos';
 import { fakeXhr } from '../test-utils/fakeXhr';
 
 /**
@@ -52,11 +53,12 @@ jest.mock('expo-image', () => {
 jest.mock('../auth/session', () => ({ useSession: { getState: () => ({ getValidAccessToken: async () => 'test-token' }) } }));
 jest.mock('../api/client', () => ({ client: { GET: jest.fn(), POST: jest.fn(), PATCH: jest.fn() }, useMe: jest.fn() }));
 jest.mock('../api/queryClient', () => ({ queryClient: { invalidateQueries: jest.fn(async () => undefined) } }));
-let mockConsent: { state: string; userId: string; text: null; grantable?: boolean } = { state: 'granted', userId: 'vendor-user-1', text: null };
+let mockConsent: { state: string; userId: string; text: unknown; grantable?: boolean } = { state: 'granted', userId: 'vendor-user-1', text: null };
+const mockGive = jest.fn(async () => undefined);
 const mockUndecline = jest.fn(async () => undefined);
 const mockPurposes: unknown[] = [];
 jest.mock('../objectCapture/consent', () => ({
-  useObjectCaptureConsent: (options: { purpose?: string } = {}) => (mockPurposes.push(options.purpose), { ...mockConsent, grant: 'unknown', request: null, give: jest.fn(), decline: jest.fn(), undecline: mockUndecline, blocked: false }),
+  useObjectCaptureConsent: (options: { purpose?: string } = {}) => (mockPurposes.push(options.purpose), { ...mockConsent, grant: 'unknown', request: null, give: mockGive, decline: jest.fn(), undecline: mockUndecline, blocked: false }),
 }));
 jest.mock('../vendor/vendor.api', () => ({ useVendorMe: () => ({ data: { id: 'vendor-1', status: 'APPROVED' }, isLoading: false }) }));
 jest.mock('../objectCapture/unreadSentences', () => ({
@@ -67,14 +69,18 @@ jest.mock('../objectCapture/unreadSentences', () => ({
   get PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED() { return mockLibraryOnlyReleased; },
   get PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED() { return mockReplaceAskReleased; },
   BUILD_FAILURE_SENTENCE_RELEASED: false, CONFIGURATION_REASON_SENTENCE_RELEASED: false,
+  get PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED() { return mockCameraReleased; },
+  get PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED() { return mockLibraryEntryReleased; },
 }));
+let mockCameraReleased = false;
+let mockLibraryEntryReleased = false;
 let mockReplaceAskReleased = false;
 let mockDetailedReleased = true;
 let mockLibraryReleased = false;
 let mockLibraryOnlyReleased = false;
 jest.mock('../objectCapture/libraryPhotos', () => ({
   ...jest.requireActual<object>('../objectCapture/libraryPhotos'),
-  pickLibraryPhotos: jest.fn(),
+  pickLibraryPhotos: jest.fn(), takeCameraPhoto: jest.fn(),
 }));
 const PRODUCT = { id: '7d1c9a52-1111-4a2b-8c3d-0e1f2a3b4c5d', name: 'Koltuk', kind: 'OBJECT', thumbnailUrl: null, asset: null, width: 0.8, depth: 0.7, height: 0.9 };
 const LOADED = { data: { pages: [{ items: [PRODUCT], page: 1, pageSize: 30, total: 1 }] }, isPending: false, isError: false, hasNextPage: false };
@@ -106,6 +112,8 @@ const uploadUri = (index: number) => `file:///docs/ProductDepthCaptures/o/${CAPT
 
 const nativeModule = (extra: Record<string, unknown> = {}) => ({
   isProductDepthCaptureSupported: jest.fn(() => true), listProductDepthCaptures: jest.fn(async () => [] as unknown[]),
+  // Review M4: a real iPhone (false on the Simulator), the camera button's device check.
+  isARSupported: jest.fn(() => true),
   readProductDepthCaptureManifest: jest.fn(async () => { throw Object.assign(new Error('NOT_FOUND'), { code: 'NOT_FOUND' }); }),
   readProductDepthCaptureDraft: jest.fn(), deleteProductDepthCapture: jest.fn(async () => undefined),
   startProductDepthCapture: jest.fn(async (..._args: unknown[]) => ({ status: 'finished', captureId: CAPTURE_ID, frameCount: 4, endReason: 'done' })),
@@ -144,10 +152,14 @@ beforeEach(async () => {
   mockLibraryReleased = false;
   mockLibraryOnlyReleased = false;
   mockReplaceAskReleased = false;
+  mockCameraReleased = false;
+  mockLibraryEntryReleased = false;
+  jest.mocked(takeCameraPhoto).mockReset().mockResolvedValue({ kind: 'cancelled' });
   jest.mocked(appendPhotoSet).mockReset().mockResolvedValue({ kind: 'uploaded', set: { id: 'set-1', createdAt: null, photoCount: 5, missing: [] } });
   jest.mocked(pickLibraryPhotos).mockReset().mockResolvedValue({ kind: 'cancelled' });
   mockConsent = { state: 'granted', userId: OWNER, text: null };
   mockUndecline.mockClear();
+  mockGive.mockReset().mockResolvedValue(undefined);
   mockPurposes.length = 0;
   mockFocusCleanups.clear();
   resetPreparedUploads();
@@ -512,19 +524,19 @@ describe('C7 §6 upload, start, poll, result', () => {
     expect(photoModelRunLines(null, t)).toEqual([]);
   });
 
-  it('OC-27: the proposed sentences stay held (flags false); released, COULD_NOT_BUILD no longer names the photos and CONFIGURATION shows only when the API marks it', () => {
+  it('OC-27: the sentences are released (owner, 2026-12-20); COULD_NOT_BUILD no longer names the photos and CONFIGURATION shows only when the API marks it', () => {
     const t = i18n.t.bind(i18n) as never;
-    // The real flags (this file mocks the module): both held until the owner reads the sentences.
+    // The real flags (this file mocks the module): both released by the owner on 2026-12-20.
     const actual = jest.requireActual<typeof UnreadSentences>('../objectCapture/unreadSentences');
-    expect(actual.BUILD_FAILURE_SENTENCE_RELEASED).toBe(false);
-    expect(actual.CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(false);
+    expect(actual.BUILD_FAILURE_SENTENCE_RELEASED).toBe(true);
+    expect(actual.CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(true);
     const failed = run({ status: 'FAILED', reason: 'COULD_NOT_BUILD' });
     const config = run({ status: 'FAILED', reason: 'SERVICE_UNAVAILABLE', failureClass: 'CONFIGURATION' });
-    // Held: exactly the old lines.
+    // Held (this file's mocked flags are false): exactly the old lines.
     expect(photoModelReasonLine(failed, t)).toBe('Bu fotoğraflardan model kurulamadı. Daha net fotoğraflarla yeniden dene.');
     expect(photoModelReasonLine(config, t)).toBe('Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden dene.');
-    // Released.
-    const both = { buildFailure: true, configuration: true };
+    // Released (the real flags' values).
+    const both = { buildFailure: actual.BUILD_FAILURE_SENTENCE_RELEASED, configuration: actual.CONFIGURATION_REASON_SENTENCE_RELEASED };
     expect(photoModelReasonLine(failed, t, both)).toBe('Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.');
     expect(photoModelReasonLine(config, t, both)).toBe('Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir.');
     // Never inferred from the reason alone.
@@ -844,9 +856,9 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     expect(uploadPhotoSet).not.toHaveBeenCalled();
   });
 
-  it('10: COULD_NOT_BUILD opens the grid (no start); PRODUCT_LIMIT has no retry button', async () => {
+  it('10: PHOTOS_UNREADABLE opens the grid (no start); PRODUCT_LIMIT has no retry button', async () => {
     await bind();
-    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD' })));
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'PHOTOS_UNREADABLE' })));
     const { screen } = await show();
     await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
     await fireEvent.press(screen.getByTestId(retryId));
@@ -860,6 +872,33 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     expect(again.getByText(tr('objectCapture.photoModel.run.reason.PRODUCT_LIMIT'))).toBeTruthy();
     expect(again.queryByTestId(retryId)).toBeNull();
     expect(again.getByTestId(`guided-finished-delete-${CAPTURE_ID}`)).toBeTruthy();
+  });
+
+  it('10b (OC-27, owner 2026-12-20): COULD_NOT_BUILD\'s "Tekrar dene" starts again on the same photos: no grid, no upload', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD' })));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'started', state: state(run({ id: NEW_RUN })) });
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    jest.mocked(getPhotoModelRun).mockReset().mockResolvedValueOnce(ok(failedState({ reason: 'COULD_NOT_BUILD' }))).mockResolvedValue(ok(state(run({ id: NEW_RUN }))));
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    await waitFor(async () => expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(NEW_RUN));
+    expect(screen.queryByTestId('photo-review')).toBeNull();
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('10c (OC-27): COULD_NOT_BUILD with our set gone (replaced elsewhere): the retry opens the grid, as any "again" does', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD' })));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok({ ...OUR_SET, id: 'set-other' }));
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    expect(startPhotoModel).not.toHaveBeenCalled();
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
   });
 
   it.each<[string, Record<string, unknown>, unknown]>([
@@ -908,6 +947,19 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     expect(again.queryByTestId('photo-model-retry')).toBeNull();
   });
 
+  it('12b (OC-27): same session, the poll ends FAILED with COULD_NOT_BUILD: the result\'s "Tekrar dene" starts again on the same set', async () => {
+    pollWith([state(run()), failedState({ reason: 'COULD_NOT_BUILD', createdAt: '2026-12-13T12:00:00.000Z' })]);
+    const { screen } = await toGrid();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-model-retry')).toBeTruthy());
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD', createdAt: '2026-12-13T12:00:00.000Z' })));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    await fireEvent.press(screen.getByTestId('photo-model-retry'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledTimes(2));
+    expect(uploadPhotoSet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('photo-review')).toBeNull();
+  });
+
   it('13: a read begun before the retry and answered after it is dropped', async () => {
     await bind();
     jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
@@ -952,7 +1004,7 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
 
   it('15 (§4.6): a "photos" retry uploads, the start is refused: a pending row, whose "Aç" starts on the new set', async () => {
     await bind();
-    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD', createdAt: '2020-01-01T00:00:00.000Z' })));
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'PHOTOS_UNREADABLE', createdAt: '2020-01-01T00:00:00.000Z' })));
     jest.mocked(uploadPhotoSet).mockResolvedValue({ kind: 'uploaded', set: { id: 'set-2', createdAt: null, photoCount: 4, missing: [] } });
     jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'dayLimit' } as StartResult);
     const { screen } = await show();
@@ -1741,9 +1793,13 @@ describe('OC-28 §8 the library-only path', () => {
 
 /**
  * OC-28 §9: "Yükle" that would replace a photo set no run uses asks first (the owner, 2026-12-20, as the web does); the
- * sentence is held (`PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED`), so these tests release it unless they say otherwise.
+ * sentence (`PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED`) was approved on 2026-12-20. This file mocks the flag module, so
+ * these tests release it unless they say otherwise.
  */
 describe('OC-28 §9 the question before a replace', () => {
+  it('the real flag is released (owner-approved 2026-12-20)', () => {
+    expect(jest.requireActual<typeof UnreadSentences>('../objectCapture/unreadSentences').PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED).toBe(true);
+  });
   const libraryPhoto = (n: number): LibraryPhoto => ({ uri: `file:///cache/ImageManipulator/R${n}.jpg`, width: 2048, height: 1536, bytes: 900_000, assetId: `r-${n}` });
   const SET = { id: 'set-9', createdAt: null, photoCount: 4, missing: [] };
   beforeEach(() => { mockLibraryReleased = true; mockReplaceAskReleased = true; });
@@ -1862,5 +1918,193 @@ describe('OC-28 §11 an iPhone without LiDAR', () => {
     const screen = await wrap();
     expect(screen.queryByTestId('guided-capture')).toBeNull();
     expect(Redirect).toHaveBeenCalled();
+  });
+});
+
+/**
+ * OC-28 §13 (owner, 2026-12-20): "Fotoğraf çek", plain camera stills through the same slots, grid and upload as library
+ * photos, on any iPhone (no LiDAR, no AR). Its sentences are held: the button shows in the test build or once released.
+ */
+describe('OC-28 §13 plain camera photos', () => {
+  const noDepth = () => nativeModule({ isProductDepthCaptureSupported: jest.fn(() => false) });
+  const cameraPhoto = (n: number): LibraryPhoto => ({ uri: `file:///cache/ImageManipulator/C${n}.jpg`, width: 2048, height: 1536, bytes: 800_000, assetId: null });
+  const shots = (...photos: LibraryPhoto[]) => {
+    for (const photo of photos) jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'taken', photo });
+  };
+  const noLidarScreen = async () => {
+    mockLibraryReleased = true;
+    const mod = noDepth();
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(mod as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    return { screen, mod };
+  };
+
+  it('held in the vendor build: no "Fotoğraf çek" at the entry or in the grid', async () => {
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [cameraPhoto(1)], failed: [] });
+    const { screen } = await noLidarScreen();
+    expect(screen.queryByTestId('guided-camera-start')).toBeNull();
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    expect(screen.queryByTestId('photo-review-camera')).toBeNull();
+    expect(takeCameraPhoto).not.toHaveBeenCalled();
+  });
+
+  it('released, an iPhone without LiDAR: the entry opens the camera; the stills become tiles with their caption, take views and upload as library files', async () => {
+    mockCameraReleased = true;
+    shots(cameraPhoto(1), cameraPhoto(2), cameraPhoto(3));
+    const { screen, mod } = await noLidarScreen();
+    await fireEvent.press(screen.getByTestId('guided-camera-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
+    expect(pickLibraryPhotos).not.toHaveBeenCalled();
+    expect(screen.getByTestId('photo-camera-tile-1000').props.children).toBe(tr('objectCapture.cameraStills.tile'));
+    expect(screen.queryByTestId('photo-library-tile-1000')).toBeNull();
+    // One still per press; the grid's own button takes the next ones.
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1001')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    expect(takeCameraPhoto).toHaveBeenCalledTimes(3);
+    // Each starts without a view, like a library photo: nothing is selected, so "Yükle" waits.
+    expect(screen.getByTestId('photo-review-count').props.children).toBe(tr('objectCapture.review.count', { count: 0 }));
+    for (const [index, slot] of [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']] as const) await fireEvent.press(screen.getByTestId(`photo-slot-${index}-${slot}`));
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].photos).toEqual([
+      { uri: cameraPhoto(1).uri, slot: 'FRONT' }, { uri: cameraPhoto(2).uri, slot: 'DIAGONAL_LEFT' }, { uri: cameraPhoto(3).uri, slot: 'SIDE' },
+    ]);
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    expect(mod.startProductDepthCapture).not.toHaveBeenCalled();
+    expect(mod.prepareProductDepthUploadStills).not.toHaveBeenCalled();
+  });
+
+  it('camera and library tiles mix in one grid; the 12 added photos are shared and the camera says so when full', async () => {
+    mockCameraReleased = true;
+    const library = Array.from({ length: 11 }, (_, n) => ({ ...cameraPhoto(100 + n), assetId: `l-${n}` }));
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: library, failed: [] });
+    shots(cameraPhoto(1));
+    const { screen } = await noLidarScreen();
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1010')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(screen.getByTestId('photo-camera-tile-1011')).toBeTruthy());
+    expect(screen.getByTestId('photo-library-tile-1000')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.full')));
+    expect(takeCameraPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it('denied, unavailable and a refused still: their lines, nothing added; cancel: nothing', async () => {
+    mockCameraReleased = true;
+    const { screen } = await noLidarScreen();
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'denied' });
+    await fireEvent.press(screen.getByTestId('guided-camera-start'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.denied')));
+    expect(screen.getByTestId('photo-review')).toBeTruthy();
+    expect(screen.queryByTestId('photo-tile-1000')).toBeNull();
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'unavailable' });
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.unavailable')));
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'failed', reason: 'METADATA' });
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.cameraStills.failed', { code: 'METADATA' })));
+    jest.mocked(takeCameraPhoto).mockResolvedValueOnce({ kind: 'cancelled' });
+    await fireEvent.press(screen.getByTestId('photo-review-camera'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('photo-tile-1000')).toBeNull();
+  });
+
+  it('the start\'s replace warning from "Fotoğraf çek": "Devam et" opens the camera again, not the picker', async () => {
+    mockCameraReleased = true;
+    jest.mocked(getPhotoModelRun).mockResolvedValue({ kind: 'ok', value: state(run()) });
+    shots(cameraPhoto(1));
+    const { screen } = await noLidarScreen();
+    await fireEvent.press(screen.getByTestId('guided-camera-start'));
+    await waitFor(() => expect(screen.getByTestId('guided-replace-warn')).toBeTruthy());
+    expect(takeCameraPhoto).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('guided-replace-go'));
+    await waitFor(() => expect(takeCameraPhoto).toHaveBeenCalledTimes(1));
+    expect(pickLibraryPhotos).not.toHaveBeenCalled();
+  });
+
+  it('the test build: a LiDAR capture\'s grid with the append keeps "Bir fotoğraf daha çek" alone (its own camera); without the append it offers "Fotoğraf çek"', async () => {
+    setFlags(true, false);
+    const { screen } = await toGrid(nativeModule({ prepareProductDepthAppend: jest.fn(async () => undefined) }));
+    expect(screen.getByTestId('photo-review-more')).toBeTruthy();
+    expect(screen.queryByTestId('photo-review-camera')).toBeNull();
+    // The entry still offers it next to "Galeriden ekle" (a library session).
+    expect(screen.getByTestId('guided-camera-start')).toBeTruthy();
+    await screen.unmount();
+    shots(cameraPhoto(9));
+    const plain = (await toGrid()).screen;
+    expect(plain.queryByTestId('photo-review-more')).toBeNull();
+    await fireEvent.press(plain.getByTestId('photo-review-camera'));
+    await waitFor(() => expect(plain.getByTestId('photo-camera-tile-1000')).toBeTruthy());
+  });
+
+  it('review M4: the iOS Simulator (no AR) shows no button, so the camera is never launched there', async () => {
+    mockCameraReleased = true;
+    mockLibraryReleased = true;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule({ isProductDepthCaptureSupported: jest.fn(() => false), isARSupported: jest.fn(() => false) }) as never);
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    expect(screen.getByTestId('guided-library-start')).toBeTruthy();
+    expect(screen.queryByTestId('guided-camera-start')).toBeNull();
+  });
+
+  it('Android: no button (the picker modules are iOS-only)', async () => {
+    mockCameraReleased = true;
+    mockLibraryReleased = true;
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(noDepth() as never);
+    const screen = await wrap();
+    expect(screen.queryByTestId('guided-camera-start')).toBeNull();
+    expect(screen.queryByTestId('photo-review-camera')).toBeNull();
+  });
+});
+
+/** OC-28 §11.7: the library-only screen's title and hint (held). */
+describe('OC-28 §11.7 the library-only wording', () => {
+  const noDepth = () => nativeModule({ isProductDepthCaptureSupported: jest.fn(() => false) });
+  it('held: the approved vendor hint; released: the library entry\'s; with "Fotoğraf çek" released: the approved one again', async () => {
+    mockLibraryReleased = true;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(noDepth() as never);
+    let screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.guided.vendorEntryHint'));
+    await screen.unmount();
+    mockLibraryEntryReleased = true;
+    screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.libraryEntry.hint'));
+    expect(screen.getByText(tr('objectCapture.libraryEntry.title'))).toBeTruthy();
+    await screen.unmount();
+    mockCameraReleased = true;
+    screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.guided.vendorEntryHint'));
+    await screen.unmount();
+  });
+  it('a LiDAR phone (the camera capture) never reads it', async () => {
+    mockLibraryReleased = true;
+    mockLibraryEntryReleased = true;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    expect(screen.getByTestId('guided-entry-hint').props.children).toBe(tr('objectCapture.guided.vendorEntryHint'));
+  });
+});
+
+/** Review M1: a refused consent grant (CONSENT_OUTDATED with a stale /me) shows the approved line and reads /me again. */
+describe('review M1 a refused consent grant', () => {
+  it('shows objectCapture.consent.grantFailed and invalidates the account; a later grant clears the line', async () => {
+    mockConsent = { state: 'ask', userId: OWNER, text: { type: 'OBJECT_CAPTURE', version: 2, locale: 'tr', sha256: 'a'.repeat(64), markdown: '# Metin', draft: true } };
+    mockGive.mockRejectedValueOnce(Object.assign(new Error('CONSENT_OUTDATED'), { code: 'CONSENT_OUTDATED' }));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    jest.mocked(queryClient.invalidateQueries).mockClear();
+    const screen = await wrap();
+    await fireEvent.press(screen.getByTestId('guided-capture-consent-checkbox'));
+    await fireEvent.press(screen.getByTestId('guided-capture-consent-grant'));
+    await waitFor(() => expect(screen.getByTestId('guided-capture-consent-error').props.children).toBe(tr('objectCapture.consent.grantFailed')));
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
+    await fireEvent.press(screen.getByTestId('guided-capture-consent-grant'));
+    await waitFor(() => expect(mockGive).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('guided-capture-consent-error').props.children || null).toBeNull());
   });
 });

@@ -22,7 +22,7 @@ export async function grantConsents(t: TestApp, token: string, types: DetectorCo
 export const OBJECT_CAPTURE_GRANT = '/api/v1/vendor/consents/object-capture/grant';
 export const OBJECT_CAPTURE_WITHDRAW = '/api/v1/vendor/consents/object-capture/withdraw';
 
-/** The OBJECT_CAPTURE text a client shows and grants: the policy's latest (version 2 since OC-10a part 2c). */
+/** The OBJECT_CAPTURE text a client shows and grants: the policy's latest (version 2 since OC-10a part 2c, 3 since OC-28 §10). */
 export const OBJECT_CAPTURE_LATEST = DEFAULT_CONSENT_POLICY.latest.OBJECT_CAPTURE;
 
 /** OC-08 part 4: the grant body for the shipped (draft) OBJECT_CAPTURE text, as the phone sends it. */

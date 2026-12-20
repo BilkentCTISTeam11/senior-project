@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 229,
+  "count": 231,
   "keys": [
     {
       "en": "Cancel",
@@ -33,6 +33,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "Allow and continue",
       "key": "objectCapture.consent.grant",
       "tr": "İzin ver ve devam et",
+    },
+    {
+      "en": "The consent could not be saved. Try again or continue without allowing.",
+      "key": "objectCapture.consent.grantFailed",
+      "tr": "İzin kaydedilemedi. Tekrar dene veya izin vermeden devam et.",
     },
     {
       "en": "Without consent for the photos no 3D model can be built.",
@@ -1048,6 +1053,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "The detailed model is being made. It will appear here when ready.",
       "key": "objectCapture.photoModel.working.detailed",
       "tr": "Detaylı model hazırlanıyor. Bitince burada görünecek.",
+    },
+    {
+      "en": "The current photos are deleted and the new ones take their place. Do you want to continue?",
+      "key": "objectCapture.replaceAsk.warn",
+      "tr": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?",
     },
     {
       "en": "You can close the app; the work goes on.",

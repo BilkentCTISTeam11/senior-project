@@ -57,10 +57,24 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
  * the moving current one.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
-/** OC-27 0.2: a DETAILED prompt version's number (`sc-<n>`), or null for any other value (a FAST `pm-*`, an unknown string). */
+/**
+ * OC-27 §4.2a correction 5: `sc-4a`, the first part of `sc-4`: `sc-3`'s texts with `finish`'s colour regions (its tool text
+ * and schema, and the revision opening's finish input), built and verified before the rest of `sc-4`. Selectable by
+ * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`; `sc-3` stays the default (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`).
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A = 'sc-4a';
+/** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
+export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A] as const;
+export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
+/**
+ * OC-27 0.2: a DETAILED prompt version's order (`sc-<n>`: n), or null for any other value (a FAST `pm-*`, an unknown string).
+ * OC-27 §4.2a: a part of a version (`sc-<n><letter>`, one lowercase letter) comes after `sc-<n-1>` and before `sc-<n>`, in
+ * letter order (`sc-4a` is 3.01): it keeps every gate of the versions before it, and `sc-4` keeps all of its parts.
+ */
 export function detailedPromptOrder(version: string): number | null {
-  const match = /^sc-([1-9]\d{0,3})$/.exec(version);
-  return match ? Number(match[1]) : null;
+  const match = /^sc-([1-9]\d{0,3})([a-z])?$/.exec(version);
+  if (!match) return null;
+  return match[2] ? Number(match[1]) - 1 + (match[2].charCodeAt(0) - 96) / 100 : Number(match[1]);
 }
 /**
  * OC-27 0.2: whether `version` is the DETAILED version `min` or a later one (`sc-4` keeps every gate of `sc-2` and `sc-3`).

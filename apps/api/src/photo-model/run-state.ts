@@ -560,10 +560,12 @@ export function roundFailureTarget(hasReadyVersion: boolean): 'READY' | 'FAILED'
 export const PHOTO_MODEL_ROUND_RESERVE_MICRO_USD = 660_000n;
 /**
  * OC-17 (spec §4, §5.2): what must still fit under the product cap when a DETAILED round starts: one `converse` call at
- * its worst case, 100 000 prompt tokens written to the cache and 16 000 output tokens on Opus (0.50 + 0.32 USD). An
- * `ai.client.converse.spec.ts` test ties this number to the client's own limits and prices.
+ * its worst case, 100 000 prompt tokens written to the cache and 20 000 output tokens on Opus (0.50 + 0.40 USD; OC-27 D1,
+ * 0.82 with the 16 000 before). An `ai.client.converse.spec.ts` test ties this number to the client's own limits and prices.
+ * It is only the floor of the start and revision reserves below, whose tier budgets (3.20 and 1.60 USD) are larger: raising
+ * it moves neither.
  */
-export const PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD = 820_000n;
+export const PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD = 900_000n;
 /**
  * OC-17 part A3: what must still fit under the product cap when a DETAILED round STARTS: the largest round budget of the
  * tier table (the escalated MODERATE, 3.20 USD), so that no round starts that would surely stop at PRODUCT_CAPPED midway.

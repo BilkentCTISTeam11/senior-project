@@ -3045,6 +3045,19 @@
     "replaceAsk": {
       "warn": "The current photos are deleted and the new ones take their place. Do you want to continue?"
     },
+    "cameraStills": {
+      "take": "Take a photo",
+      "note": "Mark the view of every photo you take.",
+      "tile": "Taken with the camera",
+      "full": "You can add at most 12 photos in all with the camera and from your library.",
+      "failed": "The photo could not be added ({{code}}); take it again.",
+      "denied": "The camera cannot be used. If access is off, allow Renoda to use the camera in Settings.",
+      "unavailable": "The camera could not be opened. Try again."
+    },
+    "libraryEntry": {
+      "title": "Build a 3D model from your photos",
+      "hint": "Choose photos of your product from your library; we build its 3D model from the photos."
+    },
     "libraryOnly": {
       "hasSet_one": "{{count}} photo is uploaded for this product.",
       "hasSet_other": "{{count}} photos are uploaded for this product.",

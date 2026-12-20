@@ -372,6 +372,8 @@ const VENDOR_KEY_PREFIXES = [
   ...['vendorTitle', 'vendorEntryHint', 'pickProduct', 'sizeFromProduct', 'vendorFormNote', 'changeProduct'],
 ].map((key) => `objectCapture.guided.${key}`).concat([
   'consent.checkbox', 'consent.grant', 'consent.decline', 'consent.draft', 'consent.needed', 'consent.rowGive',
+  // review M1: the guided screen's refused grant shows the scan flow's approved line
+  'consent.grantFailed',
   // OC-15 P2 §9 R6-R18, R20 and the copied web sentences
   'review', 'result.open', 'result.keepGoing', 'result.refresh', 'pendingRow', 'pendingRowNoName', 'pendingOpen', 'errors.upload', 'errors.retryAt', 'errors.dayLimit', 'errors.sizeSave',
   'photoModel',
@@ -382,6 +384,8 @@ const VENDOR_KEY_PREFIXES = [
   'library',
   // OC-28 §8.6: the library-only path (owner-approved 2026-12-20)
   'libraryOnly',
+  // OC-28 §9: the question before a replace (owner-approved 2026-12-20)
+  'replaceAsk',
 ].map((key) => `objectCapture.${key}`)).concat(['common.cancel', 'common.retry', 'panel.tools.newProduct']);
 const flatten = (node: unknown, prefix = ''): [string, string][] => typeof node === 'object' && node !== null
   ? Object.entries(node).flatMap(([key, value]) => flatten(value, prefix ? `${prefix}.${key}` : key))

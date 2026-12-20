@@ -524,7 +524,8 @@ describe('OC-16b runIsOurs and failedRunAction', () => {
 
   it.each<[string | null, string]>([
     ['SERVICE_UNAVAILABLE', 'again'], ['INTERNAL', 'again'], [null, 'again'], ['COULD_NOT_RENDER', 'again'], ['SOMETHING_NEW', 'again'],
-    ['COULD_NOT_BUILD', 'photos'], ['PHOTOS_UNREADABLE', 'photos'], ['PRODUCT_LIMIT', 'none'],
+    // OC-27 (owner, 2026-12-20): a build failure starts again on the same photos; only unreadable photos open the grid.
+    ['COULD_NOT_BUILD', 'again'], ['PHOTOS_UNREADABLE', 'photos'], ['PRODUCT_LIMIT', 'none'],
   ])('our FAILED run with reason %s: %s', (reason, action) => {
     expect(failedRunAction(started, failed({ reason }))).toBe(action);
     expect(failedRunAction({ ...started, runId: 'r-1' }, failed({ reason }))).toBe(action);

@@ -5,7 +5,10 @@ import { Platform } from 'react-native';
 import {
   base64ByteLength, encodeLibraryPhoto, isLibraryUploadUri, jpegHasPersonalMetadata, jpegKind, LIBRARY_PHOTO_EDGE, LIBRARY_PHOTO_MAX_BYTES,
   base64ToBytes, jpegEndsAtFirstEoi, LibraryEncodeError, libraryEntryShown, librarySetMode, newLibraryId, pickLibraryPhotos, planLibrarySize, resetLibraryPhotos, type Manipulate,
+  cameraDevicePresent, cameraStillsShown, libraryEntryWording, libraryOnlyEntry, takeCameraPhoto,
 } from '../objectCapture/libraryPhotos';
+import type * as LibraryPhotos from '../objectCapture/libraryPhotos';
+import * as UnreadSentences from '../objectCapture/unreadSentences';
 import { appendUploadRules, photoUploadState, SET_UPLOAD_RULES } from '../objectCapture/photoSlots';
 
 /**
@@ -333,5 +336,153 @@ describe('OC-28 §8 the library-only set', () => {
     expect(photoUploadState(choices(['CLOSEUP', 'CLOSEUP', 'CLOSEUP']), appendUploadRules(10)).canUpload).toBe(false);
     expect(photoUploadState(choices(['CLOSEUP', 'CLOSEUP', 'CLOSEUP']), SET_UPLOAD_RULES).canUpload).toBe(false);
     expect(photoUploadState(choices(['FRONT', 'DIAGONAL_LEFT', 'SIDE'])).canUpload).toBe(true);
+  });
+});
+
+describe('OC-28 §13 plain camera photos (any iPhone, no AR)', () => {
+  const shot = (extra: Partial<ImagePicker.ImagePickerAsset> = {}): ImagePicker.ImagePickerAsset =>
+    ({ uri: 'file:///cache/ImagePicker/camera-1.jpg', width: 4032, height: 3024, assetId: null, type: 'image', ...extra });
+  const granted = (ok: boolean) => jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValue({ granted: ok } as never);
+  const saving = (head: Uint8Array = BASELINE) => jest.mocked(ImageManipulator.manipulateAsync)
+    .mockResolvedValue({ uri: 'file:///cache/ImageManipulator/camera-1.jpg', width: 2048, height: 1536, base64: jpegBase64(head, 900_000) });
+  beforeEach(() => {
+    jest.mocked(ImagePicker.launchCameraAsync).mockReset();
+    jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockReset();
+    // A real iPhone: KeyifCapabilities.isARSupported() is true (review M4).
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
+  });
+
+  it('asks for the camera, takes one still and keeps it exactly as a library photo (re-encoded, checked, pinned)', async () => {
+    granted(true);
+    jest.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({ canceled: false, assets: [shot()] });
+    saving();
+    const result = await takeCameraPhoto();
+    expect(ImagePicker.requestCameraPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(ImagePicker.launchCameraAsync).toHaveBeenCalledWith({ mediaTypes: ['images'], allowsEditing: false, exif: false, quality: 1 });
+    expect(ImageManipulator.manipulateAsync).toHaveBeenCalledWith('file:///cache/ImagePicker/camera-1.jpg', [{ resize: { width: 2048 } }], { compress: 0.9, format: 'jpeg', base64: true });
+    expect(result).toEqual({ kind: 'taken', photo: { uri: 'file:///cache/ImageManipulator/camera-1.jpg', width: 2048, height: 1536, bytes: 900_000, assetId: null } });
+    // Only the encoded copy may be uploaded; the camera's own file never.
+    expect(isLibraryUploadUri('file:///cache/ImageManipulator/camera-1.jpg')).toBe(true);
+    expect(isLibraryUploadUri('file:///cache/ImagePicker/camera-1.jpg')).toBe(false);
+    // The library permission is never asked.
+    expect(ImagePicker.requestMediaLibraryPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it('works without LiDAR: no depth-capture module is asked for, only the picker and the manipulator', async () => {
+    jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'ExponentImagePicker' || name === 'ExpoImageManipulator' ? {}
+      : name === 'KeyifCapabilities' ? { isARSupported: () => true } : null)) as never);
+    granted(true);
+    jest.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({ canceled: false, assets: [shot()] });
+    saving();
+    expect((await takeCameraPhoto()).kind).toBe('taken');
+  });
+
+  it('a still with personal metadata, progressive or not a JPEG is refused with its reason (nothing pinned)', async () => {
+    granted(true);
+    jest.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({ canceled: false, assets: [shot()] });
+    for (const [head, reason] of [[jpeg(JFIF, GPS_EXIF, SOF0), 'METADATA'], [jpeg(JFIF, SOF2), 'NOT_BASELINE'], [new Uint8Array([1, 2, 3, 4]), 'NOT_JPEG']] as const) {
+      saving(head);
+      expect(await takeCameraPhoto()).toEqual({ kind: 'failed', reason });
+    }
+    expect(isLibraryUploadUri('file:///cache/ImageManipulator/camera-1.jpg')).toBe(false);
+  });
+
+  it('denied permission: no camera; cancel: nothing; a rejecting camera, no modules or Android: unavailable', async () => {
+    granted(false);
+    expect(await takeCameraPhoto()).toEqual({ kind: 'denied' });
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+    granted(true);
+    jest.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({ canceled: true, assets: null });
+    expect(await takeCameraPhoto()).toEqual({ kind: 'cancelled' });
+    expect(ImageManipulator.manipulateAsync).not.toHaveBeenCalled();
+    jest.mocked(ImagePicker.launchCameraAsync).mockRejectedValue(new Error('camera'));
+    expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
+    jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockRejectedValue(new Error('permissions module'));
+    expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(null);
+    expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockReset();
+    expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('OC-28 §13 / §11.7 the camera button and the library entry wording (held sentences)', () => {
+  const env = { photo: process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE, depth: process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE };
+  afterEach(() => {
+    if (env.photo === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = env.photo;
+    if (env.depth === undefined) delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE; else process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = env.depth;
+  });
+  /** The module with the given flags (the real ones are held). */
+  const withFlags = (flags: { camera: boolean; entry: boolean }) => {
+    let mod!: typeof LibraryPhotos;
+    jest.isolateModules(() => {
+      jest.doMock('../objectCapture/unreadSentences', () => ({
+        ...jest.requireActual<object>('../objectCapture/unreadSentences'),
+        PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED: flags.camera, PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED: flags.entry,
+      }));
+      mod = jest.requireActual<typeof LibraryPhotos>('../objectCapture/libraryPhotos');
+    });
+    return mod;
+  };
+
+  it('both flags are held until the owner reads the sentences', () => {
+    expect(UnreadSentences.PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED).toBe(false);
+    expect(UnreadSentences.PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED).toBe(false);
+  });
+
+  it('review M4: the iOS Simulator (isARSupported false, or no capabilities module): no button and the camera is never launched', async () => {
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    jest.mocked(ImagePicker.launchCameraAsync).mockReset();
+    jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockReset();
+    for (const capabilities of [{ isARSupported: () => false }, {}, { isARSupported: () => { throw new Error('x'); } }]) {
+      jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'KeyifCapabilities' ? capabilities : {})) as never);
+      expect(cameraDevicePresent()).toBe(false);
+      expect(cameraStillsShown()).toBe(false);
+      expect(await takeCameraPhoto()).toEqual({ kind: 'unavailable' });
+    }
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+    jest.mocked(requireOptionalNativeModule).mockImplementation(((name: string) => (name === 'KeyifCapabilities' ? { isARSupported: () => true } : {})) as never);
+    expect(cameraDevicePresent()).toBe(true);
+    expect(cameraStillsShown()).toBe(true);
+  });
+
+  it('"Fotoğraf çek": hidden in the vendor build while held, shown in the test build or once released; never without the modules or on Android', () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
+    delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+    process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = '1';
+    expect(cameraStillsShown()).toBe(false);
+    expect(withFlags({ camera: true, entry: false }).cameraStillsShown()).toBe(true);
+    process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE = '1';
+    expect(cameraStillsShown()).toBe(true);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(null);
+    expect(cameraStillsShown()).toBe(false);
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
+    jest.replaceProperty(Platform, 'OS', 'android');
+    expect(cameraStillsShown()).toBe(false);
+  });
+
+  it('the library entry wording: only on a library-only phone without "Fotoğraf çek", once released', () => {
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({ isARSupported: () => true } as never);
+    delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+    process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = '1';
+    // Held (shipped): never.
+    expect(libraryEntryWording(true)).toBe(false);
+    // Released, camera held: a library-only phone reads it; a phone with the guided capture does not.
+    const released = withFlags({ camera: false, entry: true });
+    expect(released.libraryEntryWording(true)).toBe(true);
+    expect(released.libraryEntryWording(false)).toBe(false);
+    // With "Fotoğraf çek" the phone can shoot again: the approved shooting title and hint stand.
+    expect(withFlags({ camera: true, entry: true }).libraryEntryWording(true)).toBe(false);
+  });
+
+  it('libraryOnlyEntry: the library gate without the guided capture (an iPhone without LiDAR)', () => {
+    delete process.env.EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE;
+    process.env.EXPO_PUBLIC_PRODUCT_PHOTO_CAPTURE = '1';
+    expect(libraryOnlyEntry('APPROVED')).toBe(true);
+    expect(libraryOnlyEntry('PENDING')).toBe(false);
   });
 });

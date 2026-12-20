@@ -8,7 +8,10 @@ import {
 import { PHOTO_MODEL_WORKER_DEADLINE_SECONDS } from '@keyif/jobs/photo-model';
 import { assembleCheckTable } from '@keyif/photo-model';
 import { parseQuestions } from './correction';
-import { aiKeyShapeOf, aiKeyStartLine, ANTHROPIC_DEFAULT_BASE_URL, CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from './runner-rules';
+import {
+  aiKeyShapeOf, aiKeyStartLine, ANTHROPIC_DEFAULT_BASE_URL, CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, promptVersionAtLeast,
+} from './runner-rules';
 
 describe('OC-27 0.5 (2): the AI key\'s shape at start', () => {
   it('missing, malformed or well formed; never more than the word', () => {
@@ -38,7 +41,22 @@ describe('OC-27 0.5 (2): the AI key\'s shape at start', () => {
 describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
   it('sc-<n> reads as its number; any other value has no order', () => {
     expect(['sc-1', 'sc-2', 'sc-3', 'sc-4', 'sc-12'].map(detailedPromptOrder)).toEqual([1, 2, 3, 4, 12]);
-    expect(['pm-4', 'pm-8', '', 'sc-', 'sc-0', 'sc-03', 'SC-3', 'sc-3 ', 'sc-3a', 'xsc-3'].map(detailedPromptOrder)).toEqual(Array(10).fill(null));
+    expect(['pm-4', 'pm-8', '', 'sc-', 'sc-0', 'sc-03', 'SC-3', 'sc-3 ', 'sc-3A', 'sc-3ab', 'sc-a', 'xsc-3', 'sc-0a'].map(detailedPromptOrder)).toEqual(Array(13).fill(null));
+  });
+
+  it('OC-27 §4.2a: a part of a version (sc-4a) sits after the version before it and before the whole version, in letter order', () => {
+    expect(detailedPromptOrder('sc-4a')).toBeCloseTo(3.01, 9);
+    expect(detailedPromptOrder('sc-4b')).toBeCloseTo(3.02, 9);
+    expect(detailedPromptOrder(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A)).toBeCloseTo(3.01, 9);
+    expect(promptVersionAtLeast('sc-4a', 'sc-3')).toBe(true);
+    expect(promptVersionAtLeast('sc-4a', 'sc-2')).toBe(true);
+    expect(promptVersionAtLeast('sc-4a', 'sc-4a')).toBe(true);
+    expect(promptVersionAtLeast('sc-3', 'sc-4a')).toBe(false);
+    expect(promptVersionAtLeast('sc-4a', 'sc-4')).toBe(false);
+    expect(promptVersionAtLeast('sc-4', 'sc-4a')).toBe(true);
+    expect(promptVersionAtLeast('sc-4b', 'sc-4a')).toBe(true);
+    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-3', 'sc-4a']);
+    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe('sc-3');
   });
 
   it('sc-1, sc-2 and sc-3 get exactly the gates they had; a later sc-4 gets every one; a FAST version none', () => {
@@ -47,6 +65,7 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     expect(gates('sc-2')).toEqual({ sc2: true, sc3: false });
     expect(gates('sc-3')).toEqual({ sc2: true, sc3: true });
     expect(gates('sc-4')).toEqual({ sc2: true, sc3: true });
+    expect(gates('sc-4a')).toEqual({ sc2: true, sc3: true });
     for (const other of ['pm-4', 'pm-8', 'unknown']) expect(gates(other)).toEqual({ sc2: false, sc3: false });
     expect(promptVersionAtLeast('sc-3', 'pm-4')).toBe(false);
   });

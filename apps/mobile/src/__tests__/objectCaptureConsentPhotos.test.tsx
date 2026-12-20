@@ -140,3 +140,36 @@ describe('useObjectCaptureConsent({ purpose })', () => {
     expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me'] });
   });
 });
+
+describe('OC-28 §10: OBJECT_CAPTURE text v3 (way B, a non-material change)', () => {
+  it('this build holds v3 in tr and en, a draft with its own hash, and the library line in the safer wording', () => {
+    for (const language of ['tr', 'en']) {
+      const v2 = legalText('OBJECT_CAPTURE', 2, language)!;
+      const v3 = legalText('OBJECT_CAPTURE', 3, language)!;
+      expect(v3).toMatchObject({ version: 3, locale: language, draft: true });
+      expect(v3.sha256).not.toBe(v2.sha256);
+    }
+    expect(legalText('OBJECT_CAPTURE', 3, 'tr')!.markdown).toContain('**Galeriden seçtiğin fotoğraflar:**');
+    expect(legalText('OBJECT_CAPTURE', 3, 'tr')!.markdown).toContain('gönderilmeden önce silinir.');
+    expect(legalText('OBJECT_CAPTURE', 3, 'en')!.markdown).toContain('is removed before it is sent.');
+    expect(legalText('OBJECT_CAPTURE', 3, 'en')!.markdown).not.toContain('on your phone before');
+  });
+
+  it('a v2 grant reads as granted when /me reports latest 3 (the server says CURRENT): nobody is asked again', () => {
+    const account = me([row(2)], { latest: 3, scanFrames: 'CURRENT', productPhotos: 'CURRENT' });
+    expect(currentPhotoGrant(account as never)).toEqual({ textVersion: 2, grantedAt });
+    expect(currentObjectCaptureGrant(account as never)).toEqual({ textVersion: 2, grantedAt });
+    for (const purpose of ['scanFrames', 'productPhotos'] as const) {
+      expect(objectCaptureConsentState(account as never, null, true, purpose)).toBe('granted');
+      // Also on an older bundle that does not hold the v3 text.
+      expect(objectCaptureConsentState(account as never, null, false, purpose)).toBe('granted');
+    }
+    // From a server without the standing fields: version 2 still counts (the version floor stays 2).
+    expect(currentPhotoGrant(me([row(2)], { latest: 3 }) as never)).toEqual({ textVersion: 2, grantedAt });
+  });
+
+  it('without a grant, the step asks for the latest text (v3)', () => {
+    const account = me([], { latest: 3, scanFrames: 'NONE', productPhotos: 'NONE' });
+    expect(objectCaptureConsentState(account as never, null, true, 'productPhotos')).toBe('ask');
+  });
+});

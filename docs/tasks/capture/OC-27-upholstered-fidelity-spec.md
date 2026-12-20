@@ -182,6 +182,25 @@ Expected. The tab shows `product.images[0]` only, and the run's photos are a pri
 Unchanged code must give `31cd83ae…` (`final/build.glb`) and then `4863b907…` (the version's GLB) before any B1/B2 result counts.
 The harness verifies B1 and B2 only; B3, A5 and D1 need new calls or offline preview renders.
 
+### 3.1 Vendor wording (decision 5): released 2026-12-20
+
+The owner decided decision 5 on 2026-12-20: the DRAFT_UNUSABLE text stops blaming the photos, and test stacks may show a
+configuration reason. The proposed sentences (web formal, mobile informal "-sin") shipped held in df9f72640. **The owner
+approved them as proposed on 2026-12-20** ("bütün hepsini onaylıyorum"), so both flags are now true in
+`apps/web/src/lib/unreadSentences.ts` and `apps/mobile/src/objectCapture/unreadSentences.ts`:
+
+| Flag | Key (web `vendorPhotoModel.` / mobile `objectCapture.photoModel.`) | Shown when |
+|---|---|---|
+| `BUILD_FAILURE_SENTENCE_RELEASED` | `run.buildFailure.couldNotBuild` | the run's reason is COULD_NOT_BUILD |
+| `CONFIGURATION_REASON_SENTENCE_RELEASED` | `run.buildFailure.configuration` | the API marks the run `failureClass: "CONFIGURATION"`, which it does only with `PHOTO_MODEL_TEST_STACK_REASONS` on (a test stack, refused under `NODE_ENV=production`). Never inferred from the reason |
+
+- The mobile vendor-build key list already held both keys (under the approved `objectCapture.photoModel` prefix), so its
+  snapshot does not change. The web has no such key list.
+- Same approval: on the phone, "Tekrar dene" for a COULD_NOT_BUILD run now starts again on the same photos
+  (`failedReasonAction` → `again`, which goes through `pendingRowAction`: our set still live → start, otherwise the grid).
+  It no longer opens the photo grid, because the new sentence no longer blames the photos. PHOTOS_UNREADABLE still opens
+  the grid. The web has no reason-based action; after a failed run its start card starts again on the same set.
+
 ## 4. Step 1: B1, B2 and D1
 
 No sc-1..sc-3 prompt bytes change. B1 and B2 still change behaviour for enrolled sc-1..3 runs: the swatch guards also run in the
@@ -216,6 +235,83 @@ a recorded finish version.
 | Risks | Dark or shadowed regions (L* ≈ 23) are noisy, so use trimmed means and several photos once the reference is measured. One declared colour cannot describe a multi-colour fabric (handled above). The sehpa: normalising to its declared colour darkens it by ~19 L*. That is direct evidence that the declared colour is not always what the owner approved |
 
 Linux demo (analyst, indicative only): fabric ΔE00 24.9 → 8.1, wood 22.9 → 7.7. Work: 1–1.5 days.
+
+### 4.2a B1 revision after the owner's review (20 Dec)
+
+The owner rejected the first `f2` renders: both products too dark, the armchair grey-black instead of brown. Measured
+offline (texture means; photo regions hand-picked on overview photos, sRGB → CIELAB D65):
+
+| Material | `f2` tile L* / C* | Declared L* / C* | Overview photo L* / C* / h | Cause |
+|---|---|---|---|---|
+| Armchair fabric | 22.7 / 6.1 (render 25.4 / 4.5) | 22.8 / 15.9 | 19–20 / 13–16 / 42–48° | Luminance hit; chroma lost |
+| Armchair wood | 17.7 / 8.4 | 17.7 / 18.3 | 31–50 / 18–21 / 67–71° (posts, legs) | Declared colour 15–30 L* too dark |
+| Sehpa walnut | 12.4 / 9.8 | 12.3 / — | 21 / 19 / 61° (apron, photo 02) | Declared colour ~9 L* too dark |
+
+Two separate defects:
+
+1. **Luminance only is wrong.** A scalar gain in linear light keeps the tile's chromaticity. The fabric close-up is
+   auto-exposed to mid-grey and washed out (R:B ≈ 1.3 against 2.3 in the overview), so darkening it gives a dark grey.
+   Lab chroma falls with the gain (9.8 → 6.1). The assumption in §4.2 ("the close-up's hue is usually better") is false
+   for this close-up.
+2. **The declared colour is not a reliable reference.** It was right for the fabric and 10–30 L* too dark for both
+   woods. B1 hit its target exactly; the target was wrong.
+
+The f1 Blender look is not the cause: the f1 render matches its tile (L* 45.5 against 45.9). D2 stays out.
+
+**Revised rule (replaces "Reference" and "What changes" above):**
+
+| Aspect | Rule |
+|---|---|
+| What changes | The tile's mean colour, not only Y. Per channel in linear light, gain_c = ref_c ÷ mean_c (a diagonal transform), so the texture keeps its relative variation and the mean equals the reference in L*, a* and b*. Clipping rule as before (1 %, capped and logged). Refuse to normalise (keep f1 colour, log `GAIN_OUT_OF_RANGE`) when any gain is outside 0.1–8 or max/min gain exceeds 4 |
+| Reference, in order | (1) a vendor pin (exact colour). (2) A **measured overview colour**: the swatch gains an optional `colourRegion {photo, x0, y0, x1, y1}` on an overview photo (never the swatch's own close-up), on a lit, camera-facing, single-material surface of that material; the code takes the mean of the pixels between the 20th and 80th luminance percentiles. (3) Nothing: without a pin or a region the swatch is **not** normalised (f1 colour; B2 still applies). The declared colour is never the target |
+| Cross-check | Declared vs measured ΔE00 (kL = 1) is recorded; above 15 it is logged as `DECLARED_FAR` (the agent misread the colour; the measured value wins) |
+| Region guards | The region is at least 48 × 48 px and at most 15 % of the photo; a bimodal region (§4.2 test) or one with > 2 % clipped pixels is refused (`REGION_MIXED`, `REGION_GLARE`) and the swatch is not normalised |
+| Who gives the region | The agent, in sc-4 (finish tool text and schema; §5). sc-3 runs give no region, so under `f2` their colour is f1's. The harness takes `--colour-region <material>=<photo>:<x0>,<y0>,<x1>,<y1>` to inject what the agent would give |
+| Record | Per swatch: reference source (`pinned`, `measured`, none), region, measured colour, declared ΔE00, gains, clipped share |
+
+Prototype (scratch, per-channel gain on the `f2` textures; regions picked by hand):
+
+| Material | Measured reference (sRGB) | Tile after L* / C* / h |
+|---|---|---|
+| Armchair fabric | 66, 41, 32 (seat and back, photo 00) | 19.4 / 14.9 / 46° |
+| Armchair wood | 117, 90, 65 (posts and legs, photo 00) | 40.4 / 20.1 / 68° |
+| Sehpa walnut | 71, 46, 27 (apron, photo 02) | 21.4 / 19.2 / 61° |
+
+The owner judges the renders of this rule before `f2` is enabled (owner, 20 Dec).
+
+**Architect review of 4.2a (20 Dec) — binding corrections; where they differ from the tables above, these win:**
+
+1. **Guards follow the outcome.** The loose f2 guards (Y 0.2–5×, kL = 4) apply only when the tile *will* be normalised.
+   The gains, region guards and `GAIN_OUT_OF_RANGE` are computed in the verdict (before a candidate is accepted), not in
+   `textureOf`. When nothing is normalised (no reference, region refused, gain out of range) the f1 guards apply
+   unchanged. The build-loop guard (`agent-loop.ts`, runs with no pins) uses the same reference rule.
+2. **Gain bounds.** Darkening is harmless: no lower bound per channel beyond 0.02. Brightening is bounded at 3× linear per
+   channel, and max/min gain ≤ 6. One guard set per reference type (pinned, declared-this-round, measured), stated as
+   constants with tests at the edges (fabric vs measured: Y ratio ≈ 4.97, blue gain ≈ 0.13).
+3. **Region measurement.** Minimum *area* (≥ 600 px at a 1536 short side, scaled), no minimum side, so a 20 px post fits.
+   Erode the region by 15 % of its short side (at least 2 px). Refuse a second luminance cluster ≥ 8 % (`REGION_MIXED`).
+   Median of pixels between the 30th and 70th luminance percentiles, in linear light. Per material, 1–3 regions on ≥ 1
+   overview photo; with ≥ 2 regions a spread guard (ΔE00 ≤ 8 between region means, else the median region, logged).
+   Restated wood evidence: tight boxes on the legs of photo 00 read L* 23–27; the declared 17.7 is 6–10 L* too dark (not
+   15–30), and the prototype's 40.4 was 13–17 L* too light because its boxes caught floor and highlights.
+4. **Reference order (OC-25 revisions).** pin > a colour released or changed by a revision in this round (the declared
+   colour, explicitly chosen) > measured > none. `finishSwatchesOf` must carry the region.
+5. **Colour region field.** Name `colour_region`, per material (`colour_regions: [{material, photo, x0, y0, x1, y1}]`, at
+   most 3 per material), in ORIGINAL pixels, covered by `overviewFrameSuspect`. The frame warning refuses `finish` only
+   beside a region problem (out of bounds, or a measurement refusal); an in-bounds region that measures cleanly is never
+   refused for it. A region problem refuses `finish` at most once per material, never near the round's end and within the
+   swatch guard's two refusals; after that the region is left out and recorded. It cannot enter sc-3 (tools hash pinned):
+   it is the first part of sc-4 (`sc-4a` = sc-3 + colour regions + `maxToolsJsonBytes` 12,288), built and verified before
+   the A track. The internal type and the harness (`--colour-region`) carry it now.
+6. **One domain.** Region means, tile means, gains and G1 are all in linear light. The tile pipeline stays float from
+   `flattenLighting` to one final quantisation; the clipping cap scales all three gains by one factor.
+7. **Verification moves.** Colour cannot be judged on sc-3 paid runs (no region ⇒ f1 colour). Offline: the owner judges
+   *harness* output (not the scratch prototype). Paid (owner approved 5.8 USD on 20 Dec): run on `sc-4a` with `f2` and
+   D1 on, armchair ×2 + sehpa ×1, after the owner signs off the harness renders.
+8. **G1.** Replace Δh with ΔH* (or a C* floor of 8 below which hue is ignored). Annotated regions are drawn by someone
+   other than the code under test, on photos other than those the agent used where possible.
+9. **Render check.** The harness review adds a hand-masked render-vs-photo reading (L*, C*) per material, and records
+   each overview photo's grey-world cast (the per-channel gain imports a room's cast, e.g. the sehpa's cool room).
 
 ### 4.3 B2: sign-aware box UVs and grain alignment
 
@@ -377,7 +473,7 @@ Order inside step 2: spike → B3 and A5 → A1, A3, A2, A4.
 
 | Gate | Rule | This run | When |
 |---|---|---|---|
-| G1 | ΔE00 between a room-shot region mean and the final tile mean ≤ 8 (threshold to calibrate). Under `f2` with the declared colour as reference it passes by construction, so in step 1 it is measured offline against hand-picked room-shot regions; in sc-4 against the measured region | 18.7, and Y ratio 3.8× | Logs only until calibrated |
+| G1 | Final tile mean against an **independent** room-shot mean (hand-annotated regions for the test set, never the region the agent gave): ΔL* ≤ 6 and ΔC* ≤ 5 and Δh ≤ 15° (start values). ΔE00 alone is not used: the rejected `f2` armchair passed ΔE00 with kL = 4 (6.0) at ΔC* 10.5 | 18.7, and Y ratio 3.8×; rejected `f2`: ΔC* 10.5 | Logs only until calibrated on the armchair and the sehpa |
 | G1b | ΔE00 between the room-shot mean and the rendered material mean on camera-facing pixels ≤ 10 | 21–30 (analyst) | Step 3 (needs the material-ID pass) |
 | G2a | Piecewise front and side widths at ≥5 heights, against annotated silhouettes, within 4 % | Not derived (§5.6) | Step 2, test set |
 | G2b | Every plan joint satisfied (A2) | Not derived (§5.5) | Step 2 |
@@ -391,7 +487,7 @@ sehpa and this armchair before it blocks anything.
 | Step | Contents | AI cost | Verification |
 |---|---|---|---|
 | 0 | 0.1–0.7 | None | Unit and jest tests. The harness reproduces `31cd83ae…` → `4863b907…`. The worker startup shows the Blender check |
-| 1 | B1, B2 (`f2`, off by default), D1 | None to build | Harness re-finish of the armchair and the sehpa, and the owner signs off the renders. Then paid runs with the owner's go (about 5.8 USD): this armchair twice on COMPLEX for variance, plus one sehpa regression run. Pass: the owner judges colour and pattern as matching, there is no herringbone, the sehpa does not regress, and cut-offs are counted |
+| 1 | B1 (as revised in §4.2a), B2 (`f2`, off by default), D1, and `sc-4a` (colour regions) | None to build | Harness re-finish (with `--colour-region`) of the armchair and the sehpa, and the owner signs off the renders. Then paid runs (approved 20 Dec, about 5.8 USD) on `sc-4a` with `f2` and D1 on: this armchair twice on COMPLEX for variance, plus one sehpa regression run. Pass: the owner judges colour and pattern as matching, there is no herringbone, the sehpa does not regress, and cut-offs are counted |
 | 2 | Spike, then sc-4: B3, A5, A1, A3, A2, A4 | A1 +0.15–0.35, A4 +0.12–0.35 per run | The spike separates good from bad. Then paid runs per the owner. Pass: the owner judges joints, back and posts as matching, and G2a/G2b pass |
 | 3 | C1 + material-ID pass | +0.15–0.35 per run | G1b ≤ 10 |
 
@@ -512,7 +608,7 @@ Until a category is ready, vendors use "Model talebi" or the FAST engine for it.
 4. **Presentation poll.** Did the app stay open on that screen after 14:04, and how did the phone reach the Mac (VPN, Wi-Fi)?
    Also send the Mac `api.log` request lines for 13:54–14:20. Step 0.6 then fixes the real cause.
 5. **Vendor wording.** Should the DRAFT_UNUSABLE text stop blaming the photos when the cause is ours? Should test stacks (not
-   production) show a "configuration" reason on the phone?
+   production) show a "configuration" reason on the phone? **Decided and the sentences approved, 2026-12-20; see §3.1.**
 6. **The sehpa look.** The G1 threshold and the D2 exposure change both affect the approved sehpa.
 7. **A1 scope.** The planning step for SIMPLE products too, or only for MODERATE/COMPLEX upholstery?
 8. **Test set effort.** Who annotates silhouettes, part ratios and joints? Is a ~60-product untuned held-out set (for a ~5 % bound)

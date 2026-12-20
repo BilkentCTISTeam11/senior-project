@@ -177,6 +177,10 @@ the run's reason (`failedReasonAction(reason)`, also used to decide whether the 
 | `COULD_NOT_BUILD`, `PHOTOS_UNREADABLE` | `photos` | the grid (`openReview`), so other or clearer stills are chosen; "Yükle" (`replace=true`; no live run, so nothing is cancelled) then starts |
 | `PRODUCT_LIMIT` | `none` | no button: the reason line says to ask the team |
 
+**Changed by OC-27 (owner, 2026-12-20; `OC-27-upholstered-fidelity-spec.md` §3.1):** `COULD_NOT_BUILD` is now `again`
+(same photos, through `pendingRowAction`), because its released sentence no longer blames the photos. Only
+`PHOTOS_UNREADABLE` stays `photos`.
+
 ### 4.2 Reading the runs (`readFailedRuns`, not inside `refresh`)
 
 `refresh` runs after every storage write, so the run reads are kept out of it (architect, optional point taken):
