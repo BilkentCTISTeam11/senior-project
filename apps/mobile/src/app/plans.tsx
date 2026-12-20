@@ -2,13 +2,19 @@ import { quotaUsage, isPlanCatalogue, groupPlans, planCreditCost, planJobs, plan
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Platform, Text, View } from 'react-native';
 import { usePlanCatalogue, switchPlan } from '../account/account.api';
 import { planName, planFeatureLines } from '../account/model';
 import { useMe } from '../api/client';
 import { useSession } from '../auth/session';
 import { colors, spacing, typography } from '../theme';
 import { AppBar, Button, Card, Screen, toast } from '../ui';
+
+/**
+ * TF-10 (App Review 2.1 / 3.1.1): the iOS build sells nothing yet, so it shows no prices, no paid tiers and no "coming soon";
+ * only the free plan and the account's current plan with their limits. Web and Android keep the full catalogue.
+ */
+const storeSafe = () => Platform.OS === 'ios';
 
 export default function Plans() {
   const { t, i18n } = useTranslation();
@@ -21,8 +27,12 @@ export default function Plans() {
   const [period, setPeriod] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
   const [busy, setBusy] = useState(false);
   const catalogue = isPlanCatalogue(plans.data) ? plans.data : undefined;
-  const cards = groupPlans(catalogue?.plans ?? []);
   const currentCode = me.data?.entitlements.plan.code;
+  const appStore = storeSafe();
+  const allCards = groupPlans(catalogue?.plans ?? []);
+  const cards = appStore
+    ? allCards.filter(({ periods }) => Object.values(periods).some((row) => row.code === currentCode || (row.code === 'user_free' && row.isDefault && row.price === 0 && !row.priceUsdCents)))
+    : allCards;
   const money = (amount: number, currency: string) => amount.toLocaleString(i18n.language, { style: 'currency', currency });
 
   async function downgrade(code: string) {
@@ -39,13 +49,13 @@ export default function Plans() {
 
   return (
     <Screen scroll padded={false}>
-      <AppBar title={reason === 'quota' ? t('plans.limitTitle') : t('plans.title')} back safeArea={false} />
+      <AppBar title={reason === 'quota' ? t('plans.limitTitle') : appStore ? t('plans.yourPlan') : t('plans.title')} back safeArea={false} />
       <View style={{ paddingHorizontal: spacing.gutter, paddingBottom: spacing[8], gap: spacing[4] }}>
         {usage && <Text>{t('plans.limitUsage', usage)}</Text>}
-        <Text style={{ color: colors.ink[700] }}>{t('plans.noPayment')}</Text>
+        {!appStore && <Text style={{ color: colors.ink[700] }}>{t('plans.noPayment')}</Text>}
         {plans.isPending && <Text>{t('common.loading')}</Text>}
         {(plans.isError || (!plans.isPending && !catalogue)) && <Button variant="secondary" onPress={() => { void plans.refetch(); }}>{t('common.retry')}</Button>}
-        {cards.length > 0 && (
+        {!appStore && cards.length > 0 && (
           <View style={{ flexDirection: 'row', gap: spacing[2] }} accessibilityLabel={t('plans.billingPeriod')}>
             {(['MONTHLY', 'ANNUAL'] as const).map((value) => (
               <Button key={value} variant={period === value ? 'primary' : 'secondary'} accessibilityState={{ selected: period === value }}
@@ -64,7 +74,7 @@ export default function Plans() {
               <Text accessibilityRole="header" style={{ color: colors.ink[950], fontSize: typography.sizes[18], fontWeight: typography.weights.semibold }}>
                 {tier ? t(`plans.tiers.${tier}`) : planName(plan, t)}
               </Text>
-              {Object.values(periods).map((row) => (
+              {!appStore && Object.values(periods).map((row) => (
                 <Text key={row.code} style={{ color: colors.ink[950], fontWeight: typography.weights.semibold }}>
                   {money(row.price, row.currency)}
                   {row.priceUsdCents != null && ` · ${money(row.priceUsdCents / 100, 'USD')}`}
@@ -78,7 +88,7 @@ export default function Plans() {
               {planFeatureLines(plan, t, i18n.language).filter((line) => line.ok).map((line) => (
                 <Text key={line.text} style={{ color: colors.ink[700] }}>{line.text}</Text>
               ))}
-              {!isFree ? <Text style={{ color: colors.ink[700] }}>{t('common.comingSoon')}</Text> : status === 'guest' ? (
+              {!isFree ? (appStore ? null : <Text style={{ color: colors.ink[700] }}>{t('common.comingSoon')}</Text>) : status === 'guest' ? (
                 <Button block onPress={() => router.push({ pathname: '/auth/login', params: { returnTo: '/plans' } })}>{t('plans.stayFree')}</Button>
               ) : canDowngrade ? (
                 <Button block variant="secondary" loading={busy} onPress={() => Alert.alert(t('plans.confirmDowngrade'), undefined, [
