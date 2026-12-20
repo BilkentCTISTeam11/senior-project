@@ -48,7 +48,7 @@ import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature,
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
 import {
-  AGENT_MAX_COLOUR_REGIONS, AGENT_MAX_PARTS, AGENT_MAX_SWATCH_MATERIALS, AGENT_MAX_SWATCHES, detailedCheckRows, driftFailures, driftText, driftWithinLimit, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize,
+  AGENT_MAX_PARTS, AGENT_MAX_SWATCHES, detailedCheckRows, driftFailures, driftText, driftWithinLimit, finishColourRegionsOf, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, partBoxesOf, revisionDrift, sameDeclaredSize, sameSize,
   scaleParts, sizeOfParts, type DriftBase, type FinishColourRegion, type FinishEvidence, type FinishSwatch, type GeometryCheck, type GlbFacts, type RevisionDrift,
 } from './agent-checks';
 import {
@@ -576,21 +576,6 @@ function finishSwatchesOf(value: unknown): FinishSwatch[] {
   return value.flatMap((raw) => (isRecord(raw) && typeof raw.material === 'string' && [raw.photo, raw.x0, raw.y0, raw.x1, raw.y1].every((side) => int(side, 0, 100_000))
     && typeof raw.widthMm === 'number' && Number.isFinite(raw.widthMm)
     ? [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number, widthMm: raw.widthMm }] : [])).slice(0, AGENT_MAX_SWATCHES);
-}
-/**
- * OC-27 §4.2a correction 4: stored colour regions (a draft's, a work's) read back into closed shapes, at most
- * `AGENT_MAX_COLOUR_REGIONS` per material and `AGENT_MAX_SWATCH_MATERIALS` materials (as `parseFinishInput` takes them).
- */
-export function finishColourRegionsOf(value: unknown): FinishColourRegion[] {
-  if (!Array.isArray(value)) return [];
-  const count = new Map<string, number>();
-  return value.flatMap((raw): FinishColourRegion[] => {
-    if (!isRecord(raw) || typeof raw.material !== 'string' || raw.material.length < 1 || raw.material.length > 64 || ![raw.photo, raw.x0, raw.y0, raw.x1, raw.y1].every((side) => int(side, 0, 100_000))) return [];
-    const n = (count.get(raw.material) ?? 0) + 1;
-    if (n > AGENT_MAX_COLOUR_REGIONS || (n === 1 && count.size >= AGENT_MAX_SWATCH_MATERIALS)) return [];
-    count.set(raw.material, n);
-    return [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number }];
-  });
 }
 /**
  * Whether a swatch's colour refusal was its lightness, and which way (the build loop's line to the agent): by the L* bound

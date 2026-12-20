@@ -5,7 +5,7 @@ import { BOX_SIZE, testGlb, testReport } from './__fixtures__/agent-fixtures';
 import { acceptRequirements, missingForAccept } from './accept-rules';
 import { adminChecksOf } from './admin-projection';
 import {
-  detailedCheckRows, driftFailures, driftLimit, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, revisionDrift, sameDeclaredSize, sameSize,
+  detailedCheckRows, driftFailures, driftLimit, finishColourRegionsOf, finishInputFailures, geometryCheck, glbFacts, parseFinishInput, partBoxesFrom, revisionDrift, sameDeclaredSize, sameSize,
   scaleParts, type PartBox,
 } from './agent-checks';
 import { agentSystemPrompt, agentTools, quoted, REVIEWER_TOOLS, reviewerTaskText, revisionOpeningTexts } from './agent-prompts';
@@ -364,6 +364,15 @@ describe('OC-17 part A2: the loop\'s checks (agent-checks)', () => {
     expect(with_({ material: 'walnut', photo: 3, x0: 0, y0: 0, x1: 10, y1: 10 })).toEqual(['colour region of walnut: there is no photo 3']);
     expect(with_({ material: 'walnut', photo: 0, x0: 0, y0: 0, x1: 2049, y1: 10 })).toEqual(['colour region of walnut: the region is not inside photo 0 (2048x1536)']);
     expect(with_({ material: 'walnut', photo: 0, x0: 10, y0: 0, x1: 10, y1: 10 })).toHaveLength(1);
+  });
+
+  it('OC-27 §4.2a: stored colour regions read back into closed shapes, within the same caps (3 per material, 4 materials)', () => {
+    const region = (material: string, extra: Record<string, unknown> = {}) => ({ material, photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085, score: 1, ...extra });
+    expect(finishColourRegionsOf(undefined)).toEqual([]);
+    expect(finishColourRegionsOf('x')).toEqual([]);
+    expect(finishColourRegionsOf([region('walnut')])).toEqual([{ material: 'walnut', photo: 1, x0: 400, y0: 1045, x1: 1120, y1: 1085 }]);
+    expect(finishColourRegionsOf([region('walnut', { photo: 1.5 }), region('walnut', { x0: -1 }), region(''), null, region('oak')]).map((r) => r.material)).toEqual(['oak']);
+    expect(finishColourRegionsOf(['a', 'a', 'a', 'a', 'b', 'c', 'd', 'e'].map((m) => region(m))).map((r) => r.material)).toEqual(['a', 'a', 'a', 'b', 'c', 'd']);
   });
 
   it('evidence: two different photos of the set for every part, every evidence part exists; a joined part counts its members\' photos', () => {

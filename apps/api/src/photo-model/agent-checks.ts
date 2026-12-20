@@ -210,6 +210,21 @@ function colourRegionsOf(value: unknown): { list: FinishColourRegion[] } | { err
   return { list };
 }
 
+/**
+ * OC-27 §4.2a correction 4: stored colour regions (a draft's, a work's) read back into closed shapes, at most
+ * `AGENT_MAX_COLOUR_REGIONS` per material and `AGENT_MAX_SWATCH_MATERIALS` materials (as `parseFinishInput` takes them).
+ */
+export function finishColourRegionsOf(value: unknown): FinishColourRegion[] {
+  if (!Array.isArray(value)) return [];
+  const count = new Map<string, number>();
+  return value.flatMap((raw): FinishColourRegion[] => {
+    if (!isRecord(raw) || typeof raw.material !== 'string' || raw.material.length < 1 || raw.material.length > 64 || ![raw.photo, raw.x0, raw.y0, raw.x1, raw.y1].every((side) => Number.isInteger(side) && (side as number) >= 0 && (side as number) <= 100_000)) return [];
+    const n = (count.get(raw.material) ?? 0) + 1;
+    if (n > AGENT_MAX_COLOUR_REGIONS || (n === 1 && count.size >= AGENT_MAX_SWATCH_MATERIALS)) return [];
+    count.set(raw.material, n);
+    return [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number }];
+  });
+}
 // ------------------------------------------------------------------------------------------------------------- checks
 
 export interface SizeDeltas {
