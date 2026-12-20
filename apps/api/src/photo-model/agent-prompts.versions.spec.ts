@@ -184,15 +184,15 @@ describe('OC-27 §4.2a: the sc-4a texts', () => {
 
 /**
  * OC-27 step 2 part 1: `sc-4b` is `sc-4a` with the construction texts (spec §5.0, architect review of step 2). Its own texts
- * are pinned here (hashes taken at the commit that adds this block); a later change to them is a new prompt version (the
- * next part bumps the letter). `sc-3`'s and `sc-4a`'s pins above hold with the new trailing arguments at their defaults and
+ * are pinned here (hashes taken when they were made product-neutral, before any sc-4b run was enrolled); a later change to
+ * them is a new prompt version (the next part bumps the letter). `sc-3`'s and `sc-4a`'s pins above hold with the new trailing arguments at their defaults and
  * named false.
  */
 const AT_SC4B: Record<string, string> = {
-  system: '597d0f9e55f3efd9abe1cca24ce825073d016e83c1a3da6ee5882ad24cc96c4e',
+  system: '6bdbbc8f80e8bfe3d6d35d89b2ff2243e730018da2a1b3f7c673bc202116b968',
   tools: 'd8c76e9973509991cd7434f293ca00bd8d64ef4da124d28ef97c5f30a799d438',
-  'reviewer task': '543a256bb9bfc433d94c6c49b5b2a70d6951ca5714e0922b7665caa561bea8e4',
-  text: '70e739a0daa4441af78b395ded6c5c16b6a66a68a7ac151e08319fbc8df2ab2d',
+  'reviewer task': 'd795630c4627f65b855a116baba7dd89255f248923a9011f2389e8dd07b90a5f',
+  text: '1242ddb9de788a5d5192e47b481b762cc47cbc64947cebdd50ebd8533277a30c',
 };
 
 describe('OC-27 step 2: the sc-4b texts', () => {
@@ -221,15 +221,17 @@ describe('OC-27 step 2: the sc-4b texts', () => {
     for (const revision of [false, true]) {
       const sc4b = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], true);
       const sc3 = agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, [], false);
-      expect(sc4b).toContain('pass segs=128 and write each section as 128 evenly spaced points');
+      expect(sc4b).toContain('pass segs=128 and write each section as 128\n  evenly spaced points');
       expect(sc4b).toContain('sweep(section, path, scale_end=1.0, twist=0.0, closed=false)');
-      expect(sc4b).toContain('Sweep a rising\n  roll in separate pieces');
+      expect(sc4b).toContain('Sweep such a path\n  in separate pieces (rising straight runs, turns, level runs), named <part>_<k>.');
       expect(sc4b).toContain('names them <part>_1, <part>_2, ...');
       expect(sc4b).toContain('set one 0.5 mm back');
       expect(sc4b).toContain('subsurf only on a swept or lofted primitive, at level 1');
       expect(sc4b).toContain('never crease=true');
-      expect(sc4b).toContain('Sink a roll about 15 mm into the wall');
-      expect(sc4b).toContain('A post is mounted on the front of the arm it carries');
+      expect(sc4b).toContain('A swept edge that sits on another part goes about 15 mm into that part');
+      expect(sc4b).toContain('a rigid part is never sunk inside a soft block');
+      // Product-neutral (owner): no one product's parts in the rules.
+      for (const word of ['armchair', ' arm ', 'arm\'s', 'post on', 'the back']) expect(sc4b.slice(sc4b.indexOf('Modelling rules'))).not.toContain(word);
       expect(sc4b).not.toContain('joined with add() into one solid');
       expect(sc4b).not.toContain('Parts touch or overlap where they join');
       expect(sc3).toContain('joined with add() into one solid');
@@ -271,9 +273,10 @@ describe('OC-27 step 2: the sc-4b texts', () => {
     expect(text).not.toContain('colour, and anything');
     expect(text).toContain('part count and position, and anything the model has');
     expect(text).toContain('Judge the JOINTS the product has');
-    expect(text).toContain('a front post on the front of the arm');
-    expect(text).toContain('Does a roll run into the arm and the back with no step, ledge or slit');
-    expect(text).toContain('Do the legs meet the body where the photos show');
+    expect(text).toContain('is each rigid part (a wooden or metal frame member, post, rail or leg) a separate piece mounted against the face of the soft part it meets');
+    expect(text).toContain('Does each rolled or rounded edge run into the part next to it with no step, ledge or slit');
+    expect(text).toContain('Does each leg meet the body where the photos show, along the axis the photos show');
+    for (const word of ['armchair', ' arm ', 'arm\'s', 'the back']) expect(text.slice(text.indexOf('Judge the JOINTS'))).not.toContain(word);
     expect(reviewerTaskText(product, undefined, true, reviewerParts, false)).toContain('colour, and anything');
   });
 });

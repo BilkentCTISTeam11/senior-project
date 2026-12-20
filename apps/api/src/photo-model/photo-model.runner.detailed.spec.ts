@@ -2687,7 +2687,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       const first = t.ai.converseCalls[0]!;
-      expect(first.systemPrefix).toContain('pass segs=128 and write each section as 128 evenly spaced points');
+      expect(first.systemPrefix).toContain('pass segs=128 and write each section as 128\n  evenly spaced points');
       expect(first.systemPrefix).not.toContain('joined with add() into one solid');
       expect(first.tools.find((tool) => tool.name === 'build')!.description).toContain('clay renders');
       expect(first.tools.find((tool) => tool.name === 'finish')!.input_schema.properties).toHaveProperty('colour_regions');

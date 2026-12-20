@@ -250,29 +250,30 @@ export const mm = (value: number): string => String(Math.round(value * 10) / 10)
 /**
  * OC-27 `sc-4b` (spec §5.0 and the step-2 spike §7, binding): the construction rules. They replace the "touch or overlap,
  * join with add()" rule and add how forma 0.4.6's `loft` and `sweep` actually behave (the appended `forma spec` text has
- * neither `loft`'s `segs` nor `sweep`): written here in our own words, never copied from forma's GPL text.
+ * neither `loft`'s `segs` nor `sweep`): written here in our own words, never copied from forma's GPL text. Product-neutral
+ * (owner, 20 Dec): they name kinds of parts and materials (rigid, soft, swept edges, legs), never one product's parts.
  */
 const PARTS_RULE_SC3 = `- Name every visible part; _name for helpers. Parts touch or overlap where they join; nothing floats. Pieces of one part
   that overlap (e.g. rails meeting at a corner) are joined with add() into one solid, never left as overlapping solids.`;
 const PARTS_RULE_SC4B = `- Name every visible part; _name for helpers. Nothing floats: every part rests on or against the part that carries it.
-  A part made of several pieces (a roll swept in pieces, rails meeting at a corner) names them <part>_1, <part>_2, ...:
+  A part made of several pieces (an edge swept in pieces, rails meeting at a corner) names them <part>_1, <part>_2, ...:
   they overlap where they meet and are checked as one part. Do not join pieces with add() (on swept pieces it fails the
   strict check). Never let two parts share a face plane (it renders as a black slot): set one 0.5 mm back.
-- Upholstered and curved parts (rolls, shells, cushions) are swept or lofted along your traced curves, never carved from a
-  box. forma's loft resamples every section to segs points spaced evenly along its outline (default 24, at most 128), so a
-  corner survives only where a point lands: pass segs=128 and write each section as 128 evenly spaced points.
-  sweep(section, path, scale_end=1.0, twist=0.0, closed=false) sweeps a 2D section along a list of 3D points (such as
-  bezier(points, segs=24) or nurbs(points, degree=3, segs=32) returns). sweep has no up direction: on a path that rises
-  while it turns, the section rolls over (about 14 degrees on an armchair's back corner) and opens a wedge. Sweep a rising
-  roll in separate pieces (the rising straight arm, the corner, the level back), named <part>_<k>.
-- Sink a roll about 15 mm into the wall it sits on, so no slit opens at the curved corners, and start its end 0.5 mm behind
-  the wall's front face.
-- Round upholstery with subsurf only on a swept or lofted primitive, at level 1: never on a shell made with cut or add (it
+- Soft and curved parts (upholstered blocks, rolled edges, cushions, rounded rails) are swept or lofted along your traced
+  curves, never carved from a box. forma's loft resamples every section to segs points spaced evenly along its outline
+  (default 24, at most 128), so a corner survives only where a point lands: pass segs=128 and write each section as 128
+  evenly spaced points. sweep(section, path, scale_end=1.0, twist=0.0, closed=false) sweeps a 2D section along a list of
+  3D points (such as bezier(points, segs=24) or nurbs(points, degree=3, segs=32) returns). sweep has no up direction: on a
+  path that rises while it turns, the section rolls over and opens a wedge against the part beside it. Sweep such a path
+  in separate pieces (rising straight runs, turns, level runs), named <part>_<k>.
+- A swept edge that sits on another part goes about 15 mm into that part, so no slit opens where the two curve
+  differently, and its end starts 0.5 mm behind that part's end face.
+- Round soft parts with subsurf only on a swept or lofted primitive, at level 1: never on a solid made with cut or add (it
   fails the strict check), never crease=true, and never where rounding would move a face that meets another part by more
   than 5 mm.
-- Wooden posts and legs are separate boards. A post is mounted on the front of the arm it carries (in a notch of the arm
-  where it sits at the corner), its front and outer faces flush with the arm's; it is never sunk inside a fabric block.
-  Every build is measured for wood inside fabric.`;
+- Rigid parts (wood, metal, stone, glass: frame members, posts, rails, legs, caps) are separate solids mounted against the
+  face of the soft part they meet (in a notch of that part where they sit at its corner), flush with it where the photos
+  show that; a rigid part is never sunk inside a soft block. Every build is measured for rigid parts inside soft ones.`;
 
 /**
  * The agent's system prompt: F0 v3's, with the stored photos' sizes and the forma reference. `sizes` are the stored set
@@ -501,15 +502,16 @@ export interface ReviewerParts {
 
 /**
  * OC-27 `sc-4b` (spec §5.0, §5.3, §5.7): the reviewer sees clay renders (the worker's `plan` previews), so colour is not
- * judged from them, and it answers plain-text joint questions (a post on the arm front, the roll into the arm, the legs).
+ * judged from them, and it answers plain-text joint questions, product-neutral: any rigid part against a soft block, any
+ * rolled edge into the part beside it, any leg by axis and contact.
  */
 const REVIEWER_RENDERS_SC4B = 'Photos of a real product, then clay renders of a 3D model of it: every part in a light clay tone, one tone per material, '
   + 'with its edges drawn (they show shape, parts and joints; colour, gloss and texture are not shown, so never judge them from the renders). The overall size ';
-const REVIEWER_JOINTS_SC4B = '\nJudge the JOINTS the product has, each in a photo that shows it: is each wooden post or leg a separate board mounted where the photos '
-  + 'show it (a front post on the front of the arm, its front and outer faces flush with the arm, the arm\'s fabric beside it as in the photos), or sunk into '
-  + 'a fabric block that juts out beside or in front of it? Does a roll run into the arm and the back with no step, ledge or slit on the inside or at the '
-  + 'curved corners? Do the legs meet the body where the photos show, and lean or splay the way the photos show? Report every joint that differs in '
-  + 'differences, with its part and photo.';
+const REVIEWER_JOINTS_SC4B = '\nJudge the JOINTS the product has, each in a photo that shows it: is each rigid part (a wooden or metal frame member, post, rail '
+  + 'or leg) a separate piece mounted against the face of the soft part it meets, where and flush as the photos show it, or sunk into a soft block that juts '
+  + 'out beside or in front of it? Does each rolled or rounded edge run into the part next to it with no step, ledge or slit, also at curved corners? Does '
+  + 'each leg meet the body where the photos show, along the axis the photos show (upright, leaning or splayed as they are)? Report every joint that differs '
+  + 'in differences, with its part and photo.';
 
 export function reviewerTaskText(product: Pick<AgentProduct, 'width' | 'depth' | 'height'>, onPurpose?: readonly string[], sc2 = true, sc3: ReviewerParts | null = null, sc4b = false): string {
   const revision = onPurpose === undefined ? ''
@@ -632,13 +634,14 @@ export const SC4B_TEXT = {
     + 'would share a plane may stay).',
   /** A build in the same turn as measure: not run (the table is read). */
   measureWithBuild: 'Not built: measure and build never go in one turn. Your table was read (its answer is in this turn\'s results); build in your next turn, from the accepted table.',
-  /** The embedding probe's line on every build (`agent-embedding.ts`). */
-  embeddedNone: 'Wood inside fabric (measured through the model): none.',
-  embeddedUnchecked: 'Wood inside fabric: not measured (no material is named as wood, or none as fabric).',
-  embedded: (lines: readonly string[]): string => `wood inside fabric (measured through the model):\n  - ${lines.slice(0, 8).join('\n  - ')}`,
-  embeddedPart: (part: string, fabric: string, depthMm: number, axis: 'x' | 'y', z: number): string =>
-    `${part} is ${mm(depthMm)} mm inside ${fabric} (along ${axis}, at z ${mm(z)}): mount it on the face of the part it belongs to (in a notch where it sits at `
-    + 'a corner), never inside a fabric block',
+  /** The embedding probe's line on every build (`agent-embedding.ts`: a rigid-material part inside a soft-material part). */
+  embeddedNone: 'Rigid parts inside soft ones (measured through the model): none.',
+  embeddedUnchecked: 'Rigid parts inside soft ones: not measured (no material is named as a rigid one: wood, metal, stone, glass; or none as a soft one: fabric, '
+    + 'leather, upholstery).',
+  embedded: (lines: readonly string[]): string => `rigid parts inside soft ones (measured through the model):\n  - ${lines.slice(0, 8).join('\n  - ')}`,
+  embeddedPart: (part: string, soft: string, depthMm: number, axis: 'x' | 'y', z: number): string =>
+    `${part} is ${mm(depthMm)} mm inside ${soft} (along ${axis}, at z ${mm(z)}): mount it against ${soft}'s face (in a notch where it sits at its corner), `
+    + 'never inside it',
   /** A pruned conversation's superseded build source (the source is kept under the round's `b<k>/`). */
   sourceStub: (build: number): string => `[the source of build ${build} is stored as b${build}; removed here to save space: a later build replaced it]`,
 } as const;
