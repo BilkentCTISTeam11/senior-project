@@ -86,7 +86,8 @@ describe('legal documents', () => {
       expect(doc?.markdown.startsWith('# '), locale).toBe(true);
       expect(sha(doc?.markdown ?? ''), locale).toBe(entry?.sha256);
       // Version 1 still has the provider placeholder open; version 2 states Anthropic's retention from its terms.
-      if (version === 1) expect(doc?.markdown, locale).toMatch(/^- TODO\(owner, lawyer\): /m);
+      // Versions 1 and 2 keep their granted bytes (TODO lines included); version 3 states Anthropic's retention.
+      if (version < 3) expect(doc?.markdown, locale).toMatch(/^- TODO\(owner, lawyer\): /m);
       else expect(doc?.markdown, locale).not.toMatch(/TODO\(/);
       expect(doc?.markdown, locale).toContain('Claude');
       expect(doc?.markdown, locale).toContain('30');
@@ -96,16 +97,17 @@ describe('legal documents', () => {
     // Version 2 says what version 1 does not: models built from product photos, and pieces of photos in a published model.
     for (const locale of ['tr', 'en'] as const) {
       const v2 = getLegalDocument('OBJECT_CAPTURE', 2, locale)?.markdown ?? '';
-      expect(v2, locale).toMatch(/Anthropic/);
-      expect(v2, locale).toMatch(/30/);
+      expect(v2.match(/^- TODO\(owner, lawyer\): /gm), locale).toHaveLength(2);
       expect(getLegalDocument('OBJECT_CAPTURE', 1, locale)?.markdown, locale).not.toBe(v2);
-      // Version 3 is version 2 plus exactly the library line, in the safer wording; no TODO line is left.
+      // Version 3 is version 2 plus the library line, with the Anthropic TODO filled and the owner's note removed.
       const v3 = getLegalDocument('OBJECT_CAPTURE', 3, locale)?.markdown ?? '';
       expect(v3, locale).not.toMatch(/TODO\(/);
-      const added = v3.split('\n').filter((line) => !v2.split('\n').includes(line));
-      expect(added, locale).toHaveLength(1);
-      expect(v3.split('\n').filter((line) => line !== added[0]).join('\n'), locale).toBe(v2);
+      const v2Kept = v2.split('\n').filter((line) => !line.startsWith('- TODO('));
+      const added = v3.split('\n').filter((line) => !v2Kept.includes(line));
+      expect(added, locale).toHaveLength(2);
       expect(added[0], locale).toMatch(locale === 'tr' ? /^- \*\*Galeriden seçtiğin fotoğraflar:\*\* .*gönderilmeden önce silinir\.$/ : /^- \*\*Photos you choose from your library:\*\* .*is removed before it is sent\.$/);
+      expect(added[1], locale).toMatch(/Anthropic/);
+      expect(v3.split('\n').filter((line) => !added.includes(line)).join('\n'), locale).toBe(v2Kept.join('\n'));
     }
   });
 
