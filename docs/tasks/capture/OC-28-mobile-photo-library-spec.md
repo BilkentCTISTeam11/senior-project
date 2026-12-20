@@ -475,7 +475,7 @@ Android phones should get both the library path and the guided camera capture.
 
 | Part | What | Native build | Estimate | Risks |
 | --- | --- | --- | --- | --- |
-| Camera stills through the slots, any iPhone | "Fotoğraf çek" next to "Galeriden ekle": `launchCameraAsync` per photo, the same encode/check/tiles/upload as library photos; no AR guidance | No (modules present; `NSCameraUsageDescription` exists) | 1–1.5 days + 0.5 day device check | new sentence(s) to approve; camera photos then also go through the metadata check (same device-check risk) |
+| Camera stills through the slots, any iPhone | **Done (§13, owner-approved 2026-12-20; sentences held).** "Fotoğraf çek" next to "Galeriden ekle": `launchCameraAsync` per photo, the same encode/check/tiles/upload as library photos; no AR guidance | No (modules present; `NSCameraUsageDescription` exists) | 0.5 day device check left | the sentences to approve (§13.3); camera photos go through the metadata check (same device-check risk) |
 | ARKit guided capture without LiDAR | relax `isProductDepthCaptureSupported` to world tracking; `sceneDepth` only where supported; stills without depth; measure/turn paths that assume depth made optional or off in the vendor build | **Yes** (Swift) | 3–5 days + 1–2 days on a non-LiDAR iPhone | turn detection and guidance quality without depth; hidden depth assumptions in `ProductCaptureMeasure`/`Turn`; the manifest already accepts `depth: null` |
 | Android: library + camera stills | lift the iOS-only gates for this path (`photoModulesPresent`, the screen's native calls stay iOS-only); verify the manipulator output (orientation, baseline, metadata check) on Android; permissions; Android entry | Yes (Android dev build) | 2–4 days + 1–2 days device testing | EXIF orientation and metadata on Android unverified; no EAS profile (local builds); WebView/panel differences |
 | Android: AR guided capture (ARCore) | a new native capture host | Yes | 2–4 weeks | not recommended before the camera-stills path proves enough |
@@ -485,10 +485,27 @@ stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera
 
 ### 11.6 Open questions added
 
-10. The guided entry's approved title and hint speak of shooting; on a phone with only the library path, should they read
+10. **Proposed (§11.7), sentences pending:** the guided entry's approved title and hint speak of shooting; on a phone with only the library path, should they read
     differently? (New sentences.)
 11. **Answered (owner, 2026-12-20): way B, the safer wording; applied as draft v3 (§10.5).** The lawyer still approves the text and its materiality.
-12. Proceed with camera stills through the slots (§11.5 row 1) next?
+12. **Answered (owner, 2026-12-20): yes; done in §13, its sentences pending.** Proceed with camera stills through the slots (§11.5 row 1) next?
+
+### 11.7 Wording on a phone with only the library path (open question 10; PENDING OWNER APPROVAL)
+
+- Where: the VendorOverview entry (`guided-capture-entry`, its hint above) and the guided screen's title and first line.
+- When: the camera capture is not offered (no LiDAR, or no bridge), the library path is (`libraryOnlyEntry` /
+  `libraryOnlyScreen`), **and "Fotoğraf çek" (§13) is not shown**. With "Fotoğraf çek" the phone can shoot again, so the approved
+  shooting title and hint are accurate again and stay. Function: `libraryEntryWording` (`libraryPhotos.ts`).
+- Hold: `PRODUCT_PHOTO_LIBRARY_ENTRY_SENTENCES_RELEASED = false`. While held, such a phone shows the approved vendor
+  title and hint as before. The test build shows the camera button, so in practice it keeps its usual title and hint.
+
+| Key, `objectCapture.libraryEntry` | tr | en |
+| --- | --- | --- |
+| `title` | Fotoğraflarından 3B model oluştur | Build a 3D model from your photos |
+| `hint` | Ürününün fotoğraflarını galeriden seç; fotoğraflardan 3B modelini hazırlayalım. | Choose photos of your product from your library; we build its 3D model from the photos. |
+
+On release, add `objectCapture.libraryEntry` to `VENDOR_KEY_PREFIXES`. Tests: `vendorOverview.test.tsx` "OC-28 §11.7",
+`objectCapturePhotoFlow.test.tsx` "OC-28 §11.7", `objectCaptureLibraryPhotos.test.ts` (the gate with each flag).
 
 ## 12. Review fixes (independent review, 2026-12-20)
 
@@ -507,3 +524,73 @@ stills with one device. Do the ARKit-without-LiDAR work only if the plain-camera
 3. **A full set** (12 photos) offers no append.
 4. **Cold deep link** without the camera capture (no-LiDAR iPhone, test build): the screen shows the spinner while the vendor
    is read, then decides, instead of redirecting at once.
+
+## 13. Plain camera photos on every iPhone (owner-approved 2026-12-20; sentences PENDING)
+
+The owner approved §11.5 row 1 on 2026-12-20. "Fotoğraf çek" takes plain camera stills (no AR, no LiDAR) through the same
+slots, grid and upload as library photos.
+
+### 13.1 Behaviour
+
+- **Where:** in the form card next to "Galeriden ekle" (`guided-camera-start`: the same start checks as the library entry,
+  then the camera at once), and in the grid under "Galeriden ekle" (`photo-review-camera`, one still per press). It is not
+  on a capture grid that has the native append ("Bir fotoğraf daha çek"), which is its own camera.
+- **Capture:** `takeCameraPhoto` (`libraryPhotos.ts`) first calls `requestCameraPermissionsAsync`, because the native
+  `launchCameraAsync` refuses without the permission. It then calls `launchCameraAsync({ mediaTypes: ['images'],
+  allowsEditing: false, exif: false, quality: 1 })`.
+- **Encoding:** the still goes through `encodeLibraryPhoto`, exactly like a library photo: re-encoded by the manipulator
+  to an upright baseline JPEG of at most 2048 px and 2 MiB − 48 KiB, with the metadata and end-of-file checks, and the URI
+  pinned for `uploadPhotoSet`. The camera's own file is never shown or uploaded.
+- **Tiles:** index ≥ `LIBRARY_INDEX_BASE`, target `camera`, their own caption, no view at the start. They mix with library
+  tiles, and both kinds share the 12 added photos. They are kept with a library session's tiles for a reopened grid.
+- **Failures:** each outcome has its own line: permission denied, camera unavailable, and an encode refusal (with its code,
+  as the library's). Cancel adds nothing. A replace warning from this start reopens the camera, not the picker.
+- **Reach:** any iPhone whose build has the picker and manipulator modules (`photoModulesPresent`, since 55b3c8c03),
+  LiDAR or not. Android is out of scope (`photoModulesPresent` is iOS-only).
+
+### 13.2 Permission and native build
+
+- `app.config.ts` sets `ios.infoPlist.NSCameraUsageDescription` (from `locales/{en,tr}.json`). `expo-image-picker`'s
+  iOS module asks only for the camera for images (`ImagePickerOptions.swift`: `.images` needs no microphone), so
+  `NSMicrophoneUsageDescription` is not needed.
+- **Verdict: no native build is needed.** It is JS on top of modules already in the dev build.
+- The usage text speaks of measuring rooms and taking product photos to create 3D models, which covers this use.
+
+### 13.3 Strings (PENDING OWNER APPROVAL), namespace `objectCapture.cameraStills`
+
+Hold: `PRODUCT_PHOTO_CAMERA_SENTENCES_RELEASED = false`. While held, the buttons render only in the test build
+(`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`). On release, add `objectCapture.cameraStills` to `VENDOR_KEY_PREFIXES`.
+
+| Key | tr | en |
+| --- | --- | --- |
+| `take` | Fotoğraf çek | Take a photo |
+| `note` | Çektiğin her fotoğrafın görünümünü işaretle. | Mark the view of every photo you take. |
+| `tile` | Kamerayla çekildi | Taken with the camera |
+| `full` | Kamerayla ve galeriden toplam en çok 12 fotoğraf ekleyebilirsin. | You can add at most 12 photos in all with the camera and from your library. |
+| `failed` | Fotoğraf eklenemedi ({{code}}); yeniden çek. | The photo could not be added ({{code}}); take it again. |
+| `denied` | Kamera izni kapalı. Ayarlar’dan Renoda’ya kamera izni ver. | Camera access is off. Allow Renoda to use the camera in Settings. |
+| `unavailable` | Kamera açılamadı. Tekrar dene. | The camera could not be opened. Try again. |
+
+### 13.4 Tests
+
+- `objectCaptureLibraryPhotos.test.ts` "OC-28 §13":
+  - permission first, then the camera call;
+  - the still is re-encoded, checked and pinned, and the camera's file is not pinned;
+  - no depth module is needed;
+  - METADATA, NOT_BASELINE and NOT_JPEG are refused;
+  - denied, cancelled and unavailable (no modules, Android) are mapped;
+  - the button gate holds in the vendor build and opens in the test build.
+- `objectCapturePhotoFlow.test.tsx` "OC-28 §13":
+  - held in the vendor build;
+  - on a no-LiDAR iPhone: entry → camera → tiles with the caption → views → an upload of exactly the encoded files, with no native call;
+  - camera and library tiles mixed, with the shared limit of 12;
+  - the failure lines;
+  - the replace warning reopens the camera;
+  - the capture grid with the append shows no button;
+  - Android shows no button.
+
+### 13.5 Open
+
+- The device check, as for library photos (§7 question 1): what iOS writes for a camera still after the manipulator. A
+  camera still is HEIC or JPEG with full EXIF/GPS before the re-encode. Only the re-encoded bytes are checked and sent.
+- The camera's original file stays in the app cache (no `expo-file-system`), as with library photos.
