@@ -612,7 +612,7 @@ unchanged. Owner's condition: nothing new may stop a vendor getting a result.
 precheck), 7 builds of which 3 failed in Python on helpers (a roll of 17 points; named()'s list joined as a string; a roll bent
 to 44 mm where its section allows 53 mm). The only finish call came at round call 22, right after "Budget nearly used" (75 % of
 3.00 USD). Sehpa control b608402b: 1.89 USD and 34 calls, against 0.76 USD and 18 calls for sc-3 (682e2dad). It escalated to
-Opus after three failed builds (13 Opus and 11 Sonnet agent calls); 4 of its 7 builds failed.
+Opus after its second failed build (13 Opus and 11 Sonnet agent calls); 4 of its 7 builds failed.
 
 **Findings and what changed.** Gated to `sc-4c` (unreleased, re-pinned: system, tools, text) and `f2`. The sc-3, sc-4a and sc-4b
 pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and its stored report.
@@ -638,21 +638,29 @@ pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and
      | Photo inner back (the agent's colour region, in shade) | 11.2 | 12.9 | 35° |
      | Paid render, flat colour (owner (h): about a tone too light) | 27.6 | 14.9 | 54° |
      | Harness render, textured | 17.8 | 11.3 | 31° |
+     | Harness render, region on the lit seat instead (`--colour-region fabric=0:600,1030,950,1130`) | 29.5 | 16.8 | 47° |
 
      The textured render is about a tone darker than the photo and redder, because the region sat on the shaded inside of the
-     back. sc-4c's finish text now asks for the face of the material the light falls on most.
+     back. A region on the lit seat matches the photo's hue and chroma but renders about 7 L* light: the render relights a
+     colour that already holds the photo's light. So no rule on which face to box was added (a "most lit face" sentence was
+     tried and dropped on this evidence). Matching render lightness needs the reference de-lit or the render judged against
+     the photo (step 3, C1); open.
 2. **Wood repeat 15.2 mm** = the agent's `width_mm` 38 for a 640 px region of a post close-up (about half the post's width),
    × 0.5 (a window) × 0.8 (the cross-fade band).
-   - Fix (`f2`): `SWATCH_MIN_REPEAT_MM`, wood 40 and fabric 20 on the shorter side, both sides scaled together. It is recorded as
-     `repeatRaised {askedMm, minMm}`. Repeats seen before are untouched (wood 49.6, walnut 160–200, fabric 56–80).
+   - Fix (`f2`, every f2 run, sc-4a+f2 included): `SWATCH_MIN_REPEAT_MM`, wood 40 and fabric 20 on the shorter side, both sides
+     scaled together. It is recorded as `repeatRaised {askedMm, minMm}`. Repeats seen before are untouched (wood 49.6, walnut
+     160–200, fabric 56–80). Harness: the wood becomes 40 mm.
    - Never a refusal. The agent learns the rule from sc-4c's finish text. When a finish call is refused for another reason, a
      note rides along. An accepted finish has no answer to carry it.
 3. **Helper limits.**
    - sc-4c's build text now states them: roll 2–16 points; bend radius ≥ 0.6 × the larger side for bar and about 0.7 × for
      roll; bar never turns back; named() returns a list (`lines += named(...)`).
-   - Sizes: signature 720 bytes (the cap is raised from 600 to 720); tools JSON 11,649 of 12,288 bytes.
-   - New prelude **p2**: p1 with refusals that say how to fix the call, and a runner note when a helper's list is put where a
-     string goes. All 16,984 grid and fuzz calls give the same output as p1, and the note line keeps its `# p1` form.
+   - Sizes: signature 720 bytes (the cap is raised from 600 to 720); tools JSON 11,556 of 12,288 bytes.
+   - New prelude **p2**: p1 with refusals that say how to fix the call, and a runner note for the two TypeErrors of a helper's
+     list used as a string (`expected str instance, list found`, `can only concatenate str (not "list")`); other TypeErrors get
+     no note. All 16,984 grid and fuzz calls give the same output as p1, and the note line keeps its `# p1` form.
+   - Recorded, not changed (p2 keeps p1's geometry): bar's straight tapered rectangle is a 4-corner loft at forma's default
+     segs, which cuts a non-square rectangle's corners.
    - sc-4c sends `prelude: 'p2'`. **Deploy the worker first.** The API reads helper notes from any prelude.
    - Under sc-4c, the split-solids line no longer follows two Python failures (the paid run got it after a TypeError).
 4. **Declared curvature not built.** The seat declared a 10 mm crown and built 0; its sides declared 10 mm and built 21.9;
@@ -660,8 +668,10 @@ pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and
    - Fix (sc-4c, first rounds): a declared crown ≥ 5 mm or edge radius ≥ 8 mm that the form check reads outside tolerance is
      listed under "Must be fixed before finish" on every build. It also refuses finish once (gate `form`, max 1, within the
      shared 8, never near the end). Never for a value not read, or one a helper limited.
-   - The text names the part and suggests soft_block or bar, or correcting the row with measure.
-   - The build text now says a part with a declared crown, rounded edges or a bent axis is built with the helpers.
+   - The text names the part and suggests soft_block or bar, or a loft whose sections carry the values where no helper fits
+     the outline (soft_block is rectangular; this seat is D-shaped), or correcting the row with measure.
+   - The build text now says a part with a declared crown, rounded edges or a bent axis is built to them with the helpers, or
+     with such a loft, never as a plain box.
 5. **Sehpa regression** (checked on forma 0.4.6).
    - Builds 1–3 failed in the cut of a lofted apron ring by scallop cutters. The cut fails with plain 4-corner sections too, so
      the 128-point text did not cause it. Build 4's four extruded panels passed.
@@ -676,9 +686,9 @@ pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and
 **Owner review (a)–(i):**
 
 - (a) Colour and leg better: noted.
-- (b) Thicker sehpa top: 25 mm (z 605–630) against sc-3's 12 mm. The agent called the top's edge hidden and took a "typical"
-  25. Review 1 asked for about 20 mm; build 5 tried a lofted top and failed (5 above), so 25 stayed. Item 5's rules remove that
-  failure; nothing else changed.
+- (b) Thicker sehpa top: 25 mm (z 605–630) against sc-3's 12 mm (compared with the sc-3 build and review 1, not measured on the
+  photos). The agent called the top's edge hidden and took a "typical" 25. Review 1 asked for about 20 mm; build 5 tried a
+  lofted top and failed (5 above), so 25 stayed. Item 5's rules remove that failure; nothing else changed.
 - (c) Angular scallops: the curve sampling is fine (3 mm and 2.5 mm steps, a monotone cubic). The traced half-profile itself is
   a steep straight flank (rise 29 mm over 19 mm) under a flat top, while sc-3's points traced a round arch. This is a reading
   issue, not a text cause; not fixed.
@@ -697,7 +707,8 @@ pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and
 - (h) One tone darker: see 1. The flat render was a tone light; the textured one is a tone dark because of the shaded region.
 - (i) Line along the top: the roll is 72 mm wide on a 65 mm wall, with its centre 8 mm above the wall top, so it leaves a step.
   sc-4c's rule now sinks a roll by half its height and makes it as wide as the wall, so its sides run on from the wall's faces.
-  This is text only; it is not render-verified.
+  Checked offline: the paid source with only the roll changed to the rule (65 mm wide, centred on the wall top) passes forma
+  strict through p2, and its f2 render shows no line where the paid build's does (same lights and camera).
 
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
