@@ -3,7 +3,7 @@
     "type": "PRIVACY",
     "version": 1,
     "locale": "tr",
-    "sha256": "b47390e540c90aa939b83d267cbef47c8792554cc78b473121e8b1babef81a49",
+    "sha256": "2124d865824d7e9202cda178aaac556f5df99d09117906b0baf5165c8087ef4e",
     "effectiveAt": null,
     "draft": true
   },
@@ -75,7 +75,7 @@
     "type": "TERMS",
     "version": 1,
     "locale": "tr",
-    "sha256": "9f2504024bdb343a82e5931b13958db856912a73ab46bd4836eeab1be9899c7c",
+    "sha256": "62deed50435d60b2fa3d9de882dfa7c733edd22d50917c91cfad9835c8a7cddb",
     "effectiveAt": null,
     "draft": true
   }

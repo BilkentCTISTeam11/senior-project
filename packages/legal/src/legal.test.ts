@@ -53,16 +53,15 @@ describe('legal documents', () => {
     expect(getCurrentLegalDocument('PRIVACY', 'xx')).toBeNull();
   });
 
-  it('current is the newest version; v1 is a draft with placeholders and no personal data', () => {
+  it('current is the newest version; v1 is a draft naming its controller', () => {
     expect(getCurrentLegalDocument('PRIVACY', 'tr')?.version).toBe(
       listLegalVersions('PRIVACY', 'tr')[0]?.version,
     );
     const doc = getLegalDocument('PRIVACY', 1, 'tr');
     expect(doc?.draft).toBe(true);
     expect(doc?.effectiveAt).toBeNull();
-    expect(doc?.markdown).toContain('[VERİ SORUMLUSU AD SOYAD]');
-    expect(doc?.markdown).toContain('[ADRES]');
-    expect(doc?.markdown).toContain('[E-POSTA]');
+    expect(doc?.markdown).toContain('Ulaş Çete');
+    expect(doc?.markdown).toContain('info@renoda.app');
   });
 
   it('holds a draft Turkish text for each of the four detector consents (M9-3b), hashed like the privacy notice', () => {
@@ -102,21 +101,21 @@ describe('legal documents', () => {
     }
   });
 
-  it('holds the Turkish terms of use (App Store 1.2): zero tolerance, report and block, the owner fields still open', () => {
+  it('holds the Turkish terms of use (App Store 1.2): zero tolerance, report and block, an age limit', () => {
     const doc = getLegalDocument('TERMS', 1, 'tr');
     expect(doc?.draft).toBe(true);
     expect(doc?.markdown.startsWith('# Kullanım Koşulları')).toBe(true);
     expect(doc?.markdown).toContain('sıfır tolerans');
     expect(doc?.markdown).toContain('Şikayet');
-    expect(doc?.markdown).toContain('[E-POSTA]');
+    expect(doc?.markdown).toContain('18 yaşını');
     expect(sha(doc?.markdown ?? '')).toBe(doc?.sha256);
   });
 
-  it('the privacy notice names every outside service the code uses and leaves only the owner fields open', () => {
+  it('the privacy notice names every outside service the code uses and has no placeholder left', () => {
     const md = getLegalDocument('PRIVACY', 1, 'tr')?.markdown ?? '';
     for (const name of ['Anthropic', 'Resend', 'MapTiler', 'iyzico', 'Cloudflare', 'fal.ai']) expect(md, name).toContain(name);
-    const open = [...md.matchAll(/\[[^\]]*\](?!\()/g)].map((m) => m[0]);
-    expect(new Set(open)).toEqual(new Set(['[VERİ SORUMLUSU AD SOYAD]', '[ADRES]', '[E-POSTA]', '[AKTARIM DAYANAĞI]']));
+    expect(md).not.toMatch(/\[[^\]]*\](?!\()/);
+    expect(md).toContain('standart sözleşme');
   });
 
   // A placeholder left for the owner or the lawyer must never reach a released text: flipping `draft` alone is not enough.
