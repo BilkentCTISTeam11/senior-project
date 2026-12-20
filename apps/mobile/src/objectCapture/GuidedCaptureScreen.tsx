@@ -418,6 +418,8 @@ function GuidedCaptureFlow() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [consentBusy, setConsentBusy] = useState(false);
+  /** Review M1: the consent card's line after a refused grant (`answerConsent`). */
+  const [consentError, setConsentError] = useState<string | null>(null);
   const [skeleton, setSkeleton] = useState<SkeletonResult | null>(null);
   const [skeletonError, setSkeletonError] = useState<string | null>(null);
   const [requestFailed, setRequestFailed] = useState(false);
@@ -1473,7 +1475,6 @@ function GuidedCaptureFlow() {
    * Review M1: a refused grant (for example CONSENT_OUTDATED after a newer text, with a stale `/me`) shows the approved
    * `consent.grantFailed` on the card and reads the account again, so the card can show the newest text.
    */
-  const [consentError, setConsentError] = useState<string | null>(null);
   const answerConsent = async (grant: boolean) => {
     setConsentBusy(true); setConsentError(null);
     try { await (grant ? consent.give() : consent.decline()); }
