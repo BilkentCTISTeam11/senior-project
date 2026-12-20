@@ -328,7 +328,8 @@ const PARTS_RULE_SC3 = `- Name every visible part; _name for helpers. Parts touc
 const PARTS_RULE_SC4B = `- Name every visible part; _name for helpers. Nothing floats: every part rests on or against the part that carries it.
   A part made of several pieces (an edge swept in pieces, rails meeting at a corner) names them <part>_1, <part>_2, ...:
   they overlap where they meet and are checked as one part. Do not join pieces with add() (on swept pieces it fails the
-  strict check). Never let two parts share a face plane (it renders as a black slot): set one 0.5 mm back.
+  strict check). Never let two parts share a face plane (it renders as a black slot): set one 0.5 mm back. Separate
+  parts that repeat never take the _<k> ending of pieces: name each by its place (drawer_top, drawer_mid, left_..., right_...).
 - Soft and curved parts (upholstered blocks, rolled edges, cushions, rounded rails) are swept or lofted along your traced
   curves, never carved from a box. forma's loft resamples every section to segs points spaced evenly along its outline
   (default 24, at most 128), so a corner survives only where a point lands: pass segs=128 and write each section as 128

@@ -12,7 +12,10 @@
  *
  * Pieces are parts named `<part>_<k>` (k a number of 1 to 3 digits) when no part is named `<part>` itself, there are at
  * least two of them, and their boxes touch in one chain (overlapping within 1 mm). Four legs `leg_1`…`leg_4` stand apart,
- * so they stay four parts and every leg keeps its own checks. Pure: no I/O.
+ * so they stay four parts and every leg keeps its own checks. Review of step 2: touching is not enough on its own, because
+ * the prompt's own 0.5 mm setback lets separate parts (three drawers stacked 0.5 mm apart) touch within 1 mm; so names the
+ * accepted measure table lists as separate rows (two or more rows of the `<part>_<k>` family, none for `<part>`) are never
+ * pieces. Overlap is not required: a roll's pieces may meet on one shared ring. Pure: no I/O.
  */
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 
@@ -34,9 +37,27 @@ export interface PieceGroup {
 const touches = (a: Pick<Part, 'bboxMin' | 'bboxMax'>, b: Pick<Part, 'bboxMin' | 'bboxMax'>): boolean =>
   [0, 1, 2].every((axis) => a.bboxMin[axis]! <= b.bboxMax[axis]! + TOUCH_MM && b.bboxMin[axis]! <= a.bboxMax[axis]! + TOUCH_MM);
 
-/** The build's parts made of pieces (see the module's note), by the part's name. */
-export function pieceGroups(parts: readonly Pick<Part, 'name' | 'bboxMin' | 'bboxMax'>[]): PieceGroup[] {
+/**
+ * The names the accepted measure table lists as separate parts of a `<part>_<k>` family: the family's base name when two or
+ * more rows name its members and none names the base itself (compared without case). Empty without a table.
+ */
+export function separateFamilies(rows: readonly string[]): Set<string> {
+  const named = new Set(rows.map((row) => row.toLowerCase()));
+  const members = new Map<string, number>();
+  for (const row of named) {
+    const match = PIECE_NAME.exec(row);
+    if (match) members.set(match[1]!, (members.get(match[1]!) ?? 0) + 1);
+  }
+  return new Set([...members].filter(([base, count]) => count >= 2 && !named.has(base)).map(([base]) => base));
+}
+
+/**
+ * The build's parts made of pieces (see the module's note), by the part's name. `rows`: the accepted measure table's row
+ * names (none in a revision round, which has no table): a family it lists as separate rows is left as separate parts.
+ */
+export function pieceGroups(parts: readonly Pick<Part, 'name' | 'bboxMin' | 'bboxMax'>[], rows: readonly string[] = []): PieceGroup[] {
   const names = new Set(parts.map((part) => part.name));
+  const separate = separateFamilies(rows);
   const byPart = new Map<string, { part: Pick<Part, 'name' | 'bboxMin' | 'bboxMax'>; k: number }[]>();
   for (const part of parts) {
     const match = PIECE_NAME.exec(part.name);
@@ -45,7 +66,7 @@ export function pieceGroups(parts: readonly Pick<Part, 'name' | 'bboxMin' | 'bbo
   }
   const groups: PieceGroup[] = [];
   for (const [name, entries] of byPart) {
-    if (entries.length < 2) continue;
+    if (entries.length < 2 || separate.has(name.toLowerCase())) continue;
     // One chain: every piece reached from the first through boxes that touch.
     const reached = new Set([0]);
     for (let grew = true; grew;) {
@@ -113,10 +134,11 @@ export function renameGlbNodes(glb: Uint8Array, rename: ReadonlyMap<string, stri
 
 /**
  * The build as the name-matching checks read it under `sc-4b` (see the module's note). Without pieces, the same report and
- * GLB objects. A GLB this cannot rewrite stays as it is (its checks then read the pieces as before).
+ * GLB objects. A GLB this cannot rewrite stays as it is (its checks then read the pieces as before). `rows`: the accepted
+ * measure table's row names (`pieceGroups`).
  */
-export function unitePieces<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(report: R, glb: Uint8Array | null): { report: R; glb: Uint8Array | null; groups: PieceGroup[] } {
-  const groups = pieceGroups(report.parts);
+export function unitePieces<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(report: R, glb: Uint8Array | null, rows: readonly string[] = []): { report: R; glb: Uint8Array | null; groups: PieceGroup[] } {
+  const groups = pieceGroups(report.parts, rows);
   if (groups.length === 0) return { report, glb, groups };
   const pieceOf = new Map(groups.flatMap((group) => group.pieces.map((piece) => [piece, group] as const)));
   const parts: Part[] = [];

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { finishInputFailures } from './agent-checks';
 import { evidenceZoomGaps, measureDeltas, type MeasureTable } from './agent-gates';
-import { pieceGroups, renameGlbNodes, unitePieces } from './agent-pieces';
+import { pieceGroups, renameGlbNodes, separateFamilies, unitePieces } from './agent-pieces';
 import { taperDeltas } from './agent-taper';
 import { glbPartMeshes } from './agent-thickness';
 
@@ -48,6 +48,29 @@ describe('OC-27 step 2 (sc-4b): a part built from pieces', () => {
     expect(pieceGroups(reportOf([ROLL[0]!, ROLL[2]!]).parts)).toEqual([]);
     // Names that are not pieces: no number, a number of four digits, an underscore alone.
     expect(pieceGroups(reportOf(['roll_a', 'roll_1234', '_1'].map((name) => ({ ...ROLL[0]!, name }))).parts)).toEqual([]);
+  });
+
+  it('review of step 2: a family the accepted table lists as separate rows stays separate parts (drawers 0.5 mm apart); roll pieces still unite', () => {
+    // Three drawers stacked with the prompt's 0.5 mm setback: their boxes touch within 1 mm, so without the table they read as one part.
+    const drawers: GlbPart[] = [0, 1, 2].map((i) => ({ name: `drawer_${i + 1}`, material: 'oak', boxes: [{ min: [-300, -250, 100 + i * 150.5], max: [300, -230, 250 + i * 150.5] }] }));
+    const parts = reportOf([...drawers, ...ROLL, SHELL]).parts;
+    expect(pieceGroups(parts).map((group) => group.part)).toEqual(['drawer', 'roll']);
+    // The table lists the drawers as rows of their own (and the roll as one part): the drawers stay three parts, the roll unites.
+    const rows = ['drawer_1', 'drawer_2', 'drawer_3', 'roll', 'shell'];
+    expect(pieceGroups(parts, rows)).toEqual([{ part: 'roll', pieces: ['roll_1', 'roll_2', 'roll_3'] }]);
+    const united = unitePieces(reportOf([...drawers, ...ROLL, SHELL]), null, rows);
+    expect(united.report.parts.map((part) => part.name)).toEqual(['drawer_1', 'drawer_2', 'drawer_3', 'roll', 'shell']);
+    // Two rows of the family are enough, in any case; one row naming one piece (no row for the part) still unites, as does a
+    // row naming the part itself; overlap is not required (pieces that meet on one shared face still unite).
+    expect(separateFamilies(['Drawer_1', 'drawer_3'])).toEqual(new Set(['drawer']));
+    expect(separateFamilies(['roll_2', 'shell'])).toEqual(new Set());
+    expect(separateFamilies(['roll', 'roll_1', 'roll_2'])).toEqual(new Set());
+    expect(pieceGroups(parts, ['roll_2'])).toHaveLength(2);
+    const ring: GlbPart[] = [
+      { name: 'rim_1', material: 'fabric', boxes: [{ min: [0, 0, 0], max: [100, 40, 40] }] },
+      { name: 'rim_2', material: 'fabric', boxes: [{ min: [100, 0, 0], max: [200, 40, 40] }] },
+    ];
+    expect(pieceGroups(reportOf(ring).parts, ['rim', 'shell'])).toEqual([{ part: 'rim', pieces: ['rim_1', 'rim_2'] }]);
   });
 
   it('unitePieces: one part in the report (boxes, counts, volume together; one solid), a joined group naming the pieces, the GLB\'s nodes renamed', () => {

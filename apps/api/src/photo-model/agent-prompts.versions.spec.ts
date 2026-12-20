@@ -189,7 +189,8 @@ describe('OC-27 §4.2a: the sc-4a texts', () => {
  * named false.
  */
 const AT_SC4B: Record<string, string> = {
-  system: '6bdbbc8f80e8bfe3d6d35d89b2ff2243e730018da2a1b3f7c673bc202116b968',
+  // Re-pinned (review of step 2): separate repeated parts never take the _<k> ending of pieces; sc-4b was never enrolled.
+  system: 'd5a1f1cdb51088e4ec03d40994ece5ca59d5979559f522413ac574a59942a3c3',
   tools: 'd8c76e9973509991cd7434f293ca00bd8d64ef4da124d28ef97c5f30a799d438',
   'reviewer task': 'd795630c4627f65b855a116baba7dd89255f248923a9011f2389e8dd07b90a5f',
   text: '1242ddb9de788a5d5192e47b481b762cc47cbc64947cebdd50ebd8533277a30c',
@@ -226,6 +227,9 @@ describe('OC-27 step 2: the sc-4b texts', () => {
       expect(sc4b).toContain('Sweep such a path\n  in separate pieces (rising straight runs, turns, level runs), named <part>_<k>.');
       expect(sc4b).toContain('names them <part>_1, <part>_2, ...');
       expect(sc4b).toContain('set one 0.5 mm back');
+      // Review of step 2: separate repeated parts are named by place, never <part>_<k> (which would read as pieces of one part).
+      expect(sc4b).toContain('Separate\n  parts that repeat never take the _<k> ending of pieces: name each by its place (drawer_top, drawer_mid, left_..., right_...).');
+      expect(sc3).not.toContain('never take the _<k> ending');
       expect(sc4b).toContain('subsurf only on a swept or lofted primitive, at level 1');
       expect(sc4b).toContain('never crease=true');
       expect(sc4b).toContain('A swept edge that sits on another part goes about 15 mm into that part');
@@ -287,7 +291,8 @@ describe('OC-27 step 2: the sc-4b texts', () => {
  * sc-4c run was enrolled); a later change to them is a new prompt version. Every pin above holds with `sc4c` false.
  */
 const AT_SC4C: Record<string, string> = {
-  system: '9367d96ce25ca9ef8fc0356e1cb0d97a65dd41864a596e19d271b9279df6a2b3',
+  // Re-pinned with sc-4b's parts rule (review of step 2; sc-4c was never enrolled).
+  system: '8418eeee8e85cda87a9bce4a5afda2b5fe2932929672a338a2777da3f81a25cd',
   // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before).
   tools: '4cd88fea9c937587265a75813d85aa673d051ed6d95dd5d4b21e2b3bef3df713',
   // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run.

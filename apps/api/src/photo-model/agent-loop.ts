@@ -549,12 +549,14 @@ const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
 const embeddedLine = (found: EmbeddedPart): string => SC4B_TEXT.embeddedPart(found.part, found.soft, found.depthMm, found.axis, found.z);
 /**
  * OC-27 `sc-4b`: the build as the checks that match parts by name read it: a part's pieces (`<part>_<k>`) as one part
- * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the drift check, the stability check
- * and the stored files always see the pieces as built.
+ * (`unitePieces`). Earlier versions read the build as it is. The agent's build result, the stability check and the stored
+ * files always see the pieces as built (the drift check unites base and build itself: `revisionDrift`). `table`: the round's
+ * accepted measure table, whose separate rows of a `<part>_<k>` family keep those parts apart; every site passes the same
+ * one (the round's `gates.table`), so FINISH reads the build as the loop accepted it.
  */
-function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null): { report: R; glb: Uint8Array | null; pieces: Set<string> } {
+function checkView<R extends Pick<PhotoModelSculptReport, 'parts' | 'merged'>>(run: Pick<ClaimedRun, 'promptVersion'>, report: R, glb: Uint8Array | null, table: MeasureTable | null | undefined): { report: R; glb: Uint8Array | null; pieces: Set<string> } {
   if (!sc4b(run)) return { report, glb, pieces: new Set() };
-  const united = unitePieces(report, glb);
+  const united = unitePieces(report, glb, table?.parts.map((row) => row.part) ?? []);
   return { report: united.report, glb: united.glb, pieces: new Set(united.groups.flatMap((group) => group.pieces)) };
 }
 /** OC-20 (architect review): the share of the call cap after which a round with no build gets no more gate refusals. */
@@ -1211,7 +1213,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           if ('outcome' in build) return build.outcome;
           const sizes = this.photoSizes(claim, work);
           // OC-27 `sc-4b`: the evidence, the table, the mirrored and tapered parts are matched on the parts as their pieces make them up.
-          const view = 'missing' in build ? null : checkView(run, build.report, build.glb);
+          const view = 'missing' in build ? null : checkView(run, build.report, build.glb, gates.table);
           const failures = 'missing' in build || !view ? ['the last build is gone; build again']
             : [...build.geometry.failures, ...finishInputFailures(parsed.finish, view.report, sizes), ...this.revisionFailures(work, build.report, parsed.finish.changed)];
           // OC-27 decision (review of step 1, `sc-4a`): a colour region that does not read, names no material of the build or
@@ -1523,7 +1525,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const extra: string[] = [];
           if (built) {
             // OC-27 `sc-4b`: the table's rows, the mirrored and tapered parts are matched on the parts as their pieces make them up.
-            const view = checkView(run, report, glb);
+            const view = checkView(run, report, glb, gates.table);
             const rows = gates.table ? measureDeltas(gates.table, view.report) : [];
             if (rows.length > 0) extra.push(GATE_TEXT.measureRows(rows));
             // OC-21 A3: each part's material thickness, measured through the model, against the table and the ranges. A4: a stretch of the table.
@@ -1724,7 +1726,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     const gates = work.gates ?? emptyGates();
     // OC-27 `sc-4b`: the reviewer judges parts, so a part's pieces are one part in its list, widths and code differences.
-    const view = report ? checkView(run, report, glb) : null;
+    const view = report ? checkView(run, report, glb, gates.table) : null;
     const parts = gated && view ? view.report.parts.map((part) => ({ name: part.name, material: part.material, min: part.bboxMin, max: part.bboxMax })) : null;
     const thick = measured && view ? thicknessDeltas(gates.table?.thickness ?? [], measured.filter((part) => !view.pieces.has(part.part)), view.report).differences : [];
     const tapers = gated && view && gates.table && !work.revision ? taperDeltas(gates.table.parts, view.glb, view.report)?.differences ?? [] : [];
@@ -1937,7 +1939,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if ('missing' in read || !read.glb || !read.facts || !read.geometry.ok || !read.geometry.deltas) return this.host.fail(run, 'DRAFT_UNUSABLE');
     const { report, facts, geometry } = read;
     // OC-27 `sc-4b`: held as the loop held it (a part's pieces as one part).
-    const view = checkView(run, report, read.glb);
+    const view = checkView(run, report, read.glb, work.gates?.table);
     if (!chosen.forced && finishInputFailures(chosen, view.report, this.photoSizes(claim, work)).length > 0) return this.host.fail(run, 'DRAFT_UNUSABLE');
     // Part A5: the drift check once more on the chosen build: its bound always, and with the agent's own finish its "changed" list.
     const drift = this.driftOf(work, report);
