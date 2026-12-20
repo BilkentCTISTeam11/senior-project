@@ -2924,7 +2924,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       }
     });
 
-    it('a build in the same turn as measure is not run: the table is read and answered, no gate counts it, the next turn\'s build runs', async () => {
+    it('a build in the same turn as measure is not run: the table is read and answered, its own gate counts it once, the next turn\'s build runs', async () => {
       const together = BUILD();
       const t = setup([[...tenZooms()], [toolUse('measure', TABLE), together], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);
       await drive(t, [], () => t.store.step === 'AGENT_BUILD');
@@ -2933,7 +2933,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(resultText(answer)).toContain('Measurements accepted: 2 parts');
       expect(t.work()).toMatchObject({ builds: 1 });
       expect(t.work().gates!.table!.parts.map((row) => row.part)).toEqual(['top', 'legs']);
-      expect(t.work().gates!.refusals).toEqual({});
+      // Review of step 2: a bounded gate of its own (once), so it never takes the measure gate's refusals.
+      expect(t.work().gates!.refusals).toEqual({ measureBuild: 1 });
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       // sc-4a keeps the old rule: the build in the measure's turn runs.
@@ -2941,6 +2942,29 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(old, [], () => old.store.step === 'AGENT_BUILD');
       expect(old.work()).toMatchObject({ builds: 1 });
       expect(old.ai.converseCalls).toHaveLength(2);
+    });
+    it('review of step 2: the refusal is bounded: a second build sent with measure runs with the table, recorded as bypassed', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE), BUILD()], [toolUse('measure', TABLE), BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const report = t.store.versions[0]!.input.buildReport;
+      expect(report.gates).toMatchObject({ refusals: { measureBuild: 1 }, bypassed: { measureBuild: 1 } });
+      expect(report.builds as unknown[]).toHaveLength(1);
+      expect(resultText(t.ai.converseCalls[2]!)).toContain('Measurements accepted: 2 parts');
+    });
+
+    it('review of step 2: past half the round\'s calls with no passing build, a build sent with measure runs at once', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('measure', TABLE), BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);
+      await drive(t, [], () => t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done);
+      expect(await t.build({ failed: 'EVAL_FAILED', message: 'line 1: no' })).toBe(true);
+      // Half the MODERATE round's calls are used; its one build failed.
+      t.store.roundCalls = AGENT_TIERS.MODERATE.callCap / 2;
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const report = t.store.versions[0]!.input.buildReport;
+      expect((report.gates as { refusals: object }).refusals).not.toHaveProperty('measureBuild');
+      expect(report.gates).toMatchObject({ bypassed: { measureBuild: 1 } });
+      expect((report.builds as { passed: boolean }[]).map((entry) => entry.passed)).toEqual([false, true]);
     });
   });
 

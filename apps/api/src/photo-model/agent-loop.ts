@@ -1156,11 +1156,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // Architect review: a round that has used half its calls without a build is near its end for the gates too.
     const gateNearEnd = nearEnd || (work.builds === 0 && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE);
     let gates: GateState = work.gates ?? emptyGates();
-    const refuse = (gate: AgentGateName): boolean => {
-      const decided = gateRefuses(gates, gate, gateNearEnd);
+    const refuseLate = (gate: AgentGateName, late: boolean): boolean => {
+      const decided = gateRefuses(gates, gate, gateNearEnd || late);
       gates = decided.state;
       return decided.refuse;
     };
+    const refuse = (gate: AgentGateName): boolean => refuseLate(gate, false);
     const measureUse = gated && firstRound ? uses.find((use) => use.name === 'measure') : undefined;
     if (measureUse) {
       const table = parseMeasureInput(measureUse.input, this.measureContext(run, claim, work)).table;
@@ -1172,8 +1173,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const language = major.input.language;
       const code = major.input.code;
       let refusal: string | null = null;
-      // OC-27 `sc-4b`: a build never comes with measure: the table is read (answered below), the build is not run (no gate counts it).
-      if (measureUse && sc4b(run)) answered.set(major.id, errorResult(major.id, SC4B_TEXT.measureWithBuild));
+      // OC-27 `sc-4b`: a build never comes with measure: the table is read (answered below), the build is not run. Review of step 2:
+      // counted under its own bounded gate (`measureBuild`), and let through (the build runs with the table, as before `sc-4b`)
+      // near the round's end, or past half the round's calls without a passing build.
+      const lateNoPass = !work.lastPassing && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE;
+      if (measureUse && sc4b(run) && refuseLate('measureBuild', lateNoPass)) answered.set(major.id, errorResult(major.id, SC4B_TEXT.measureWithBuild));
       else if (!isLanguage(language) || typeof code !== 'string' || code.trim() === '') answered.set(major.id, errorResult(major.id, 'build needs language ("python" or "forma") and code (a string).'));
       else if (Buffer.byteLength(code, 'utf8') > BUILD_CODE_MAX_BYTES[language]) answered.set(major.id, errorResult(major.id, `The ${language} code is longer than ${BUILD_CODE_MAX_BYTES[language] / 1024} KiB; make it shorter.`));
       else if (work.builds >= PHOTO_MODEL_SCULPT_MAX_BUILD) answered.set(major.id, errorResult(major.id, TEXT.noBuildsLeft));
