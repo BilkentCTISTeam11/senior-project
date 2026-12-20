@@ -10,11 +10,13 @@
  *    10 % of the loop's size). Fewer than five cuts read: not read.
  *  - Crown: the face's height at its middle against its height at four points just inside its edges (3 mm past the
  *    declared radius, at least 2 % of the face: where a photo shows the top line before it rolls over), read on lines
- *    through the material. Tolerance max(3 mm, 30 %).
+ *    through the material; a rim point on a slope steeper than the crown's own (an edge rounded more than the table says)
+ *    is not read. Tolerance max(3 mm, 30 %).
  *  - Edge radius: in the cut through the part's middle (along x for front, back and top, along y for sides), the two faces'
  *    tangent lines (read just past the declared radius) meet at a virtual corner; the distance δ from it to the surface along
  *    their bisector gives the radius of a round edge, r = δ / (1/sin(θ/2) − 1) (θ the angle between the faces). Read again
- *    one step further in; a reading that moves with where it is read (faces that are not straight there) is not read.
+ *    one step further in and with the faces read further out; a reading that moves with where it is read (faces that are
+ *    not straight there) is not read, and neither is a section of more than one loop (a hollow part, overlapping pieces).
  *    Tolerance max(3 mm, 30 %).
  *  - Flat-area share (research4 `flat.py`): the share of the part's area on planes (normals binned at 1/40, offsets at
  *    1/200 of its size) that each hold at least 4 % of it. A log line only.
@@ -90,7 +92,8 @@ export function sliceAlong(mesh: PartMesh, point: Vec3, normal: Vec3): SliceLoop
   for (let i = 0; i < t.length; i += 9) {
     const ends: Vec3[] = [];
     for (const [p, q] of [[0, 3], [3, 6], [6, 0]] as const) if (side(i + p) * side(i + q) < 0) ends.push(cut(i + p, i + q));
-    if (ends.length === 2) segments.push([ends[0]!, ends[1]!]);
+    // A cut through a triangle's corner can leave a segment of no length: it joins nothing.
+    if (ends.length === 2 && keyOf(ends[0]!) !== keyOf(ends[1]!)) segments.push([ends[0]!, ends[1]!]);
   }
   if (segments.length === 0) return [];
   const byKey = new Map<string, number[]>();
@@ -118,6 +121,7 @@ export function sliceAlong(mesh: PartMesh, point: Vec3, normal: Vec3): SliceLoop
       current = keyOf(far);
     }
     if (closed) points.pop();
+    if (points.length < 3) closed = false;
     // The loop in the plane's own coordinates: its area, centroid and extent.
     const flat = points.map((p): Vec2 => [dot(p, u), dot(p, v)]);
     let area = 0, cu = 0, cv = 0;
@@ -252,9 +256,22 @@ export function crownCheck(mesh: PartMesh, declared: number, face: CrownFace, ed
     };
     const ca = (mesh.min[a] + mesh.max[a]) / 2, cb = (mesh.min[b] + mesh.max[b]) / 2;
     const middle = surface(ca, cb);
-    const rim = [surface(mesh.min[a] + insetA, cb), surface(mesh.max[a] - insetA, cb), surface(ca, mesh.min[b] + insetB), surface(ca, mesh.max[b] - insetB)];
-    if (middle === null || rim.some((value) => value === null)) return notRead;
-    rises.push(sign * (middle - (rim as number[]).reduce((sum, value) => sum + value, 0) / rim.length));
+    // Each rim point, and one 5 mm further in: a rim point on a slope steeper than the declared crown's own there is on an
+    // edge that rolls over (a radius the table does not give), not on the face.
+    const rimPoints: [number, number, number, number, number, number][] = [
+      [mesh.min[a] + insetA, cb, mesh.min[a] + insetA + 5, cb, extentA, insetA], [mesh.max[a] - insetA, cb, mesh.max[a] - insetA - 5, cb, extentA, insetA],
+      [ca, mesh.min[b] + insetB, ca, mesh.min[b] + insetB + 5, extentB, insetB], [ca, mesh.max[b] - insetB, ca, mesh.max[b] - insetB - 5, extentB, insetB],
+    ];
+    const rim: number[] = [];
+    for (const [pa, pb, qa, qb, extent, inset] of rimPoints) {
+      const at = surface(pa, pb), inner = surface(qa, qb);
+      if (at === null || inner === null) return notRead;
+      const expected = (4 * declared * Math.max(0, 1 - (2 * inset) / extent)) / extent;
+      if (Math.abs(inner - at) / 5 > Math.max(0.4, 2 * expected)) return notRead;
+      rim.push(at);
+    }
+    if (middle === null) return notRead;
+    rises.push(sign * (middle - rim.reduce((sum, value) => sum + value, 0) / rim.length));
   }
   const measured = tenth(rises.reduce((sum, value) => sum + value, 0) / rises.length);
   return { ...notRead, measuredMm: measured, ok: Math.abs(measured - declared) <= notRead.toleranceMm! };
@@ -365,7 +382,15 @@ export function edgeCheck(mesh: PartMesh, edge: EdgeKey, declared: number): Form
   const normal: Vec3 = reading.normal === 0 ? [1, 0, 0] : [0, 1, 0];
   const h = reading.normal === 0 ? 1 : 0;
   const polygons = sliceAlong(mesh, centre, normal).filter((loop) => loop.closed && loop.area > 0).map((loop) => loop.points.map((p): Vec2 => [p[h]!, p[2]]));
-  const radii = reading.sides.map((side) => cornerRadius(polygons, side, declared)).filter((value): value is number => value !== null);
+  // Read only a section that is one solid (a hollow or U-shaped part, or overlapping pieces, can put another wall in the way),
+  // and only a radius that does not move when its faces are read further from the corner (as for a larger declared radius).
+  const further = declared + Math.max(5, 0.5 * declared);
+  const radiusAt = (side: -1 | 1): number | null => {
+    const near = cornerRadius(polygons, side, declared);
+    const far = near === null ? null : cornerRadius(polygons, side, further);
+    return near !== null && far !== null && Math.abs(far - near) > Math.max(2, 0.1 * Math.max(near, declared)) ? null : near;
+  };
+  const radii = polygons.length === 1 ? reading.sides.map(radiusAt).filter((value): value is number => value !== null) : [];
   const tolerance = shapeTolerance(declared);
   if (radii.length === 0) return { check: 'edge', edge, declaredMm: declared, measuredMm: null, toleranceMm: tolerance, ok: null };
   const measured = tenth(radii.reduce((sum, value) => sum + value, 0) / radii.length);

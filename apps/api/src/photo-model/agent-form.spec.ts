@@ -142,6 +142,19 @@ describe('OC-27 sc-4c C: the checks', () => {
     expect(Math.abs(edgeCheck(back, 'top', 15).measuredMm! - 15)).toBeLessThanOrEqual(3);
     // A radius past the section (a round section): not read.
     expect(edgeCheck(back, 'top', 60)).toMatchObject({ ok: null, measuredMm: null });
+    // A section of two loops (a U-shaped or hollow part: another wall may be in the way): not read.
+    const u = prismX('shell', roundedSection(-250, -150, 0, 600, 20), -300, 300);
+    const twoWalls: PartMesh = { ...u, tri: Float64Array.from([...u.tri, ...prismX('x', roundedSection(150, 250, 0, 600, 20), -300, 300).tri]), max: [300, 250, 600] };
+    expect(edgeCheck(twoWalls, 'front', 20)).toMatchObject({ ok: null, measuredMm: null });
+    expect(Math.abs(edgeCheck(u, 'front', 20).measuredMm! - 20)).toBeLessThanOrEqual(3);
+  });
+
+  it('crown: a flat top whose edges roll over more than the table says is not read (never a false match)', () => {
+    const rolled = prismX('seat', roundedSection(-250, 250, 0, 150, 30, 30), -300, 300);
+    expect(crownCheck(rolled, 4, 'top', {})).toMatchObject({ ok: null, measuredMm: null });
+    // With the radius given, the rim is read past it: flat (0 against 4 differs; against 2 it matches).
+    expect(crownCheck(rolled, 4, 'top', { front: 30, back: 30 })).toMatchObject({ ok: false, measuredMm: 0 });
+    expect(crownCheck(rolled, 2, 'top', { front: 30, back: 30 })).toMatchObject({ ok: true, measuredMm: 0 });
   });
 
   it('cornerRadius reads either top corner of a section, in any position, and gives up on a section too small for the radius', () => {
