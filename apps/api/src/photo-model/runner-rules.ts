@@ -52,8 +52,25 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
  * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
-/** OC-20's version as a literal: the loop gates its steps on exactly this version, never on the moving current one. */
+/**
+ * OC-20's version as a literal: the loop gates its steps on this version or a later one (`promptVersionAtLeast`), never on
+ * the moving current one.
+ */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
+/** OC-27 0.2: a DETAILED prompt version's number (`sc-<n>`), or null for any other value (a FAST `pm-*`, an unknown string). */
+export function detailedPromptOrder(version: string): number | null {
+  const match = /^sc-([1-9]\d{0,3})$/.exec(version);
+  return match ? Number(match[1]) : null;
+}
+/**
+ * OC-27 0.2: whether `version` is the DETAILED version `min` or a later one (`sc-4` keeps every gate of `sc-2` and `sc-3`).
+ * False when either is not an `sc-<n>` version.
+ */
+export function promptVersionAtLeast(version: string, min: string): boolean {
+  const have = detailedPromptOrder(version);
+  const need = detailedPromptOrder(min);
+  return have !== null && need !== null && have >= need;
+}
 /**
  * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
  * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch

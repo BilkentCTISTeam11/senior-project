@@ -2358,4 +2358,19 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(now.work().builds).toBe(0);
     expect(resultText(now.ai.converseCalls[1]!)).toContain('Measure before the first build');
   });
+
+  it('OC-27 0.2: a later prompt version (sc-4) keeps every sc-3 gate: the measure tool, the first-build refusal, the part-by-part reviewer', async () => {
+    const script = (): ConverseStep[] => [[BUILD()], [toolUse('check')], [say('{"differences":[]}')], [toolUse('finish', FINISH)]];
+    const later = setup(script(), { promptVersion: 'sc-4' });
+    await drive(later, [], () => later.ai.converseCalls.length >= 2);
+    expect(later.ai.converseCalls[0]!.tools.map((tool) => tool.name)).toContain('measure');
+    expect(later.work().builds).toBe(0);
+    expect(resultText(later.ai.converseCalls[1]!)).toContain('Measure before the first build');
+    // The whole gated round runs on sc-4 as on sc-3.
+    const gated = setup(gatedRound(), { promptVersion: 'sc-4' });
+    await drive(gated);
+    expect(gated.store).toMatchObject({ status: 'READY' });
+    expect(blocks(gated.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).toContain('PART BY PART');
+    expect(gated.store.versions[0]!.input.buildReport).toHaveProperty('gates');
+  });
 });

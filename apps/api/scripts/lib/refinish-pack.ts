@@ -23,6 +23,7 @@ import { PHOTO_MODEL_GLB_MAX_BYTES } from '@keyif/jobs/photo-model';
 import sharp from 'sharp';
 import { finishAgentGlb, type AgentFinishInput, type AgentFinishReport } from '../../src/photo-model/agent-finish';
 import { swatchMinimums } from '../../src/photo-model/agent-gates';
+import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from '../../src/photo-model/runner-rules';
 
 /** The env var the harness and its pack-backed tests read the pack's path from. */
 export const REFINISH_PACK_ENV = 'OC27_REFINISH_PACK';
@@ -99,7 +100,7 @@ export async function refinishInput(pack: RefinishPack): Promise<AgentFinishInpu
     sizes.set(index, meta.width && meta.height ? { width: meta.width, height: meta.height } : undefined);
   }
   // `minEdgeSizes` is passed for sc-3 only (`agent-loop.ts` FINISH); an older run had none.
-  const sc3 = /^sc-(\d+)$/.exec(pack.promptVersion) !== null && Number(/^sc-(\d+)$/.exec(pack.promptVersion)![1]) >= 3;
+  const sc3 = promptVersionAtLeast(pack.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3);
   return {
     glb, maxBytes: PHOTO_MODEL_GLB_MAX_BYTES,
     swatches: pack.swatches.map((swatch) => {

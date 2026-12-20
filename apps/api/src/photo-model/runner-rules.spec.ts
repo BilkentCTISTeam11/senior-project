@@ -8,7 +8,24 @@ import {
 import { PHOTO_MODEL_WORKER_DEADLINE_SECONDS } from '@keyif/jobs/photo-model';
 import { assembleCheckTable } from '@keyif/photo-model';
 import { parseQuestions } from './correction';
-import { CHECK_ROW_QUESTIONS } from './runner-rules';
+import { CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from './runner-rules';
+
+describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
+  it('sc-<n> reads as its number; any other value has no order', () => {
+    expect(['sc-1', 'sc-2', 'sc-3', 'sc-4', 'sc-12'].map(detailedPromptOrder)).toEqual([1, 2, 3, 4, 12]);
+    expect(['pm-4', 'pm-8', '', 'sc-', 'sc-0', 'sc-03', 'SC-3', 'sc-3 ', 'sc-3a', 'xsc-3'].map(detailedPromptOrder)).toEqual(Array(10).fill(null));
+  });
+
+  it('sc-1, sc-2 and sc-3 get exactly the gates they had; a later sc-4 gets every one; a FAST version none', () => {
+    const gates = (version: string) => ({ sc2: promptVersionAtLeast(version, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2), sc3: promptVersionAtLeast(version, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3) });
+    expect(gates('sc-1')).toEqual({ sc2: false, sc3: false });
+    expect(gates('sc-2')).toEqual({ sc2: true, sc3: false });
+    expect(gates('sc-3')).toEqual({ sc2: true, sc3: true });
+    expect(gates('sc-4')).toEqual({ sc2: true, sc3: true });
+    for (const other of ['pm-4', 'pm-8', 'unknown']) expect(gates(other)).toEqual({ sc2: false, sc3: false });
+    expect(promptVersionAtLeast('sc-3', 'pm-4')).toBe(false);
+  });
+});
 
 const on: PhotoModelGateInput = {
   enabled: true, aiKey: true, captureBudgetMicroUsd: 200_000_000n, vendorBudgetMicroUsd: 20_000_000n, buildBudgetMicroUsd: 160_000_000n, reviewStorage: true, evidenceStorage: true,
