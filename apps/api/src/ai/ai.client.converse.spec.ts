@@ -512,6 +512,28 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       expect(atStream).toBe(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD);
     });
 
+    it('OC-29 A1: a call may give its own prompt limit up to the ceiling (200 000): counted against it, reserved at the counted prompt; above the ceiling the request is refused', async () => {
+      const own = AI_CONVERSE_LIMITS.maxPromptTokensCeiling;
+      mock.count.mockResolvedValue({ input_tokens: own + 1 });
+      await expect(client.converse(converse({ maxPromptTokens: own }))).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
+      expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled(); expect(reserves()).toBe(0n);
+      // Over the default 100 000 but within the call's own limit: sent, and reserved at the counted prompt.
+      mock.count.mockResolvedValue({ input_tokens: own });
+      let atStream = -1n;
+      mock.final.mockImplementation(async () => { atStream = reserves(); return toolAnswer(); });
+      await expect(client.converse(converse({ maxPromptTokens: own, maxTokens: AI_CONVERSE_LIMITS.maxTokens }))).resolves.toBeDefined();
+      const worst = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: AI_CONVERSE_LIMITS.maxTokens, cacheReadTokens: 0, cacheWriteTokens: own });
+      expect(worst).toBe(1_400_000n);
+      expect(atStream).toBe(worst);
+      // Without its own limit the same prompt is refused, as before.
+      await expect(client.converse(converse())).rejects.toMatchObject({ code: 'AI_INPUT_TOO_LARGE' });
+      for (const bad of [own + 1, 0, 1.5]) {
+        const error = await client.converse(converse({ maxPromptTokens: bad })).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(AiRequestInvalidError);
+        expect((error as AiRequestInvalidError).reason).toMatch(/^maxPromptTokens:/);
+      }
+    });
+
     it('0.90 USD (OC-27 D1; 0.82 before): the worst case of one converse call on Opus, from the client\'s own limits and the price table', () => {
       const worst = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: AI_CONVERSE_LIMITS.maxTokens, cacheReadTokens: 0, cacheWriteTokens: AI_CONVERSE_LIMITS.maxPromptTokens });
       expect(worst).toBe(900_000n);

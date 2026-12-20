@@ -8,18 +8,18 @@ import sharp from 'sharp';
 import { Logger } from '@nestjs/common';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
-import type { AiConverseMessage, AiConverseRequest, AiProviderBlock } from '../ai/ai.types';
+import { AI_CONVERSE_LIMITS, type AiConverseMessage, type AiConverseRequest, type AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
+import { AGENT_ESCALATED_TIER, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { checksNowText, GATE_TEXT, SC4B_TEXT, SC4C_TEXT, TEXT } from './agent-prompts';
+import { checksNowText, GATE_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
@@ -2859,7 +2859,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     });
 
     it('the prompt ceiling (review of step 2): a pruned conversation never edits an earlier assistant turn; every build keeps its source, as on sc-4a', async () => {
-      for (const promptVersion of ['sc-4b', 'sc-4c', 'sc-4a']) {
+      // OC-29 A1: sc-4c no longer prunes at all (its own test below).
+      for (const promptVersion of ['sc-4b', 'sc-4a']) {
         const first = toolUse('build', { language: 'python', code: `${PYTHON}\n# first build ${'x'.repeat(4000)}` });
         const second = toolUse('build', { language: 'python', code: `${PYTHON}\n# second build` });
         // The call that answers with the second build reports 95 000 input tokens: the next call prunes (images only).
@@ -3172,6 +3173,75 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         expect(await lines('sc-4c', python)).not.toContain(GATE_TEXT.splitSolids);
         expect(await lines('sc-4c', strict)).toContain(GATE_TEXT.splitSolids);
       });
+    });
+  });
+
+  describe('OC-29 (sc-4c): the cost rules', () => {
+    const SC4C = { promptVersion: 'sc-4c' };
+    const COMPLEX = [{ tier: 'COMPLEX', features: ['upholstery', 'curved_profile'], reason: 'an armchair' }];
+
+    it('A1: a large prompt is never pruned under sc-4c; the agent\'s calls name the 200 000 limit and are looked ahead at it; the reviewer and sc-4b keep 100 000', async () => {
+      const first = toolUse('build', { language: 'python', code: `${PYTHON}\n# first build` });
+      const t: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], [first], duringConverse(() => { t.ai.converseInputTokens = 120_000; }, [toolUse('check')]),
+        [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], duringConverse(() => { t.ai.converseInputTokens = 1000; }, [toolUse('finish', FINISH3)])], SC4C);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const agent = t.ai.converseCalls.filter((call) => call.feature === 'capture-build');
+      const review = t.ai.converseCalls.filter((call) => call.feature === 'capture-review');
+      expect(agent.every((call) => call.maxPromptTokens === AGENT_SC4C_MAX_PROMPT_TOKENS)).toBe(true);
+      expect(review.every((call) => call.maxPromptTokens === undefined)).toBe(true);
+      // Every request repeats the one before it and appends (append-only), nothing removed; only the moving cache marks differ.
+      const unmarked = (messages: readonly AiConverseMessage[]) => JSON.parse(JSON.stringify(messages, (key, value: unknown) => (key === 'cache' ? undefined : value)));
+      for (let i = 1; i < agent.length; i++) expect(unmarked(agent[i]!.messages.slice(0, agent[i - 1]!.messages.length))).toEqual(unmarked(agent[i - 1]!.messages));
+      expect(JSON.stringify(agent.at(-1)!.messages)).not.toContain('removed to save space');
+      expect(transcriptKeys(t).some((key) => key.includes('-rprune-'))).toBe(false);
+      const looks = t.ai.ceilingCalls.filter((call) => call.call);
+      expect(looks.filter((call) => call.feature === 'capture-build').every((call) => call.call!.promptTokens === AGENT_SC4C_MAX_PROMPT_TOKENS)).toBe(true);
+      expect(looks.filter((call) => call.feature === 'capture-review').every((call) => call.call!.promptTokens === AI_CONVERSE_LIMITS.maxPromptTokens)).toBe(true);
+      // sc-4b at the same size prunes, and its requests carry no limit of their own.
+      const old: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], duringConverse(() => { old.ai.converseInputTokens = 120_000; }, [BUILD()]),
+        duringConverse(() => { old.ai.converseInputTokens = 1000; }, [toolUse('check')])], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.ai.converseCalls.length >= 5);
+      expect(JSON.stringify(old.ai.converseCalls[4]!.messages)).toContain('removed to save space');
+      expect(old.ai.converseCalls.every((call) => !('maxPromptTokens' in call))).toBe(true);
+      expect(old.ai.ceilingCalls.filter((call) => call.call).every((call) => call.call!.promptTokens === AI_CONVERSE_LIMITS.maxPromptTokens)).toBe(true);
+    });
+
+    it('A1: at 150 000 prompt tokens the agent is told once that the conversation is nearly full; it counts as the round\'s end for the gates', async () => {
+      const t: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], duringConverse(() => { t.ai.converseInputTokens = AGENT_SC4C_FULL_TOKENS; }, [BUILD()]),
+        [zoomOf(0)], [zoomOf(1)], [toolUse('finish', FINISH3)]], { ...SC4C, classifier: COMPLEX });
+      await drive(t, [], () => t.ai.converseCalls.length >= 5);
+      expect(t.work()).toMatchObject({ contextWarned: true });
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const said = t.ai.converseCalls.map((call) => blocks(call).filter((block: Block) => block.type === 'text' && block.text === SC4C_COST_TEXT.contextNearlyFull).length);
+      expect(said).toEqual([0, 0, 0, 1, 0, 0]);
+      // Near the end: the finish without a check is let through (checkFirst is bypassed, not refused).
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ checksUsed: 0, forced: null });
+      // sc-4b never says it.
+      const old: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], duringConverse(() => { old.ai.converseInputTokens = 80_000; }, [BUILD()]), [zoomOf(0)]],
+        { promptVersion: 'sc-4b', classifier: COMPLEX });
+      await drive(old, [], () => old.ai.converseCalls.length >= 4);
+      expect(JSON.stringify(old.ai.converseCalls[3]!.messages)).not.toContain('Conversation nearly full');
+    });
+
+    it('A1: too large an input is never pruned away under sc-4c: the round finishes with its last passing build', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], new AiError('AI_INPUT_TOO_LARGE')], { ...SC4C, classifier: COMPLEX });
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ forced: 'AI_INPUT_TOO_LARGE' });
+    });
+
+    it('A1: the decision itself: before sc-4c it prunes over 90 000 tokens or 56 images; under sc-4c it never does', () => {
+      expect(agentContextAction(false, 90_001, 10)).toBe('prune');
+      expect(agentContextAction(false, 1000, AI_CONVERSE_LIMITS.maxImages - 7)).toBe('prune');
+      expect(agentContextAction(false, 90_000, 10)).toBe('send');
+      for (const [tokens, images] of [[90_001, 10], [149_999, 47], [1000, AI_CONVERSE_LIMITS.maxImages - 7]] as const) expect(agentContextAction(true, tokens, images)).not.toBe('prune');
+      expect(agentContextAction(true, 149_999, 47)).toBe('send');
+      expect(agentContextAction(true, AGENT_SC4C_FULL_TOKENS, 10)).toBe('nearlyFull');
+      expect(agentContextAction(true, 1000, AGENT_SC4C_FULL_IMAGES)).toBe('nearlyFull');
+      expect(agentContextAction(true, AGENT_SC4C_MAX_PROMPT_TOKENS + 1, 10)).toBe('finish');
+      expect(agentContextAction(true, 1000, AI_CONVERSE_LIMITS.maxImages + 1)).toBe('finish');
     });
   });
 });

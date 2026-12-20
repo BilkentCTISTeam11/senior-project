@@ -73,7 +73,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_PRELUDE, AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_TEXT, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
@@ -122,6 +122,16 @@ export const AGENT_PRUNE_TO_IMAGES = AI_CONVERSE_LIMITS.maxImages - 20;
 export const AGENT_PRUNE_ABOVE_IMAGE_CHARS = AI_CAPTURE_IMAGE_DATA_CHARS - 1_048_576;
 /** What one pruned image is taken to free (a 768 px preview is about 800 tokens, a zoom up to about 1 600). */
 const PRUNED_IMAGE_TOKENS = 1_000;
+/**
+ * OC-29 A1 (`sc-4c`): the agent never prunes (an edit of an earlier turn invalidates every later thinking block and re-writes
+ * the cache from there; paid run 5e548f91 paid 0.28 USD for one). Its calls may count up to the client's ceiling (the models'
+ * context is 1M; the bound is the look-ahead's, `AI_CONVERSE_LIMITS.maxPromptTokensCeiling`). Once a round, a prompt this large
+ * or a conversation with this many images (a turn adds at most 12 zooms and 3 previews) gets the "conversation nearly full"
+ * line; a request over a limit is never sent and the round finishes with its last passing build.
+ */
+export const AGENT_SC4C_MAX_PROMPT_TOKENS = AI_CONVERSE_LIMITS.maxPromptTokensCeiling;
+export const AGENT_SC4C_FULL_TOKENS = 150_000;
+export const AGENT_SC4C_FULL_IMAGES = AI_CONVERSE_LIMITS.maxImages - 16;
 const BUILD_CODE_MAX_BYTES: Record<PhotoModelSculptLanguage, number> = { python: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['source.py'], forma: PHOTO_MODEL_SCULPT_FILE_MAX_BYTES['script.forma'] };
 const RESULT_TEXT_MAX = 20_000;
 const REVIEW_TEXT_MAX = 8_000;
@@ -247,6 +257,8 @@ export interface DetailedWork {
   escalation?: AgentEscalation;
   /** The "budget nearly used" line was given (once per round). */
   budgetWarned?: boolean;
+  /** OC-29 A1 (`sc-4c`): the "conversation nearly full" line was given (once per round). */
+  contextWarned?: true;
   seq: number;
   transcriptSha: string;
   after: PhotoModelTranscriptAfter;
@@ -384,6 +396,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   if (classification) work.classification = classification;
   if (escalation) work.escalation = escalation;
   if (value.budgetWarned === true) work.budgetWarned = true;
+  if (value.contextWarned === true) work.contextWarned = true;
   // OC-20: a `gates` that does not read starts over (the gates are bounded; an empty state only lets them refuse again within their bounds).
   if (value.gates !== undefined && value.gates !== null) work.gates = gateStateOf(value.gates);
   if (Array.isArray(value.colours)) {
@@ -504,7 +517,7 @@ const NO_WORKER = { tries: 0, done: false, failureCode: null, deadlinePassed: fa
  */
 /** Whether an earlier user message told the agent to finish now (E4 or the budget line): the cap is never raised after it. */
 const toldToFinish = (transcript: Transcript): boolean => transcript.messages.some((message) => message.role === 'user'
-  && message.content.some((block) => block.type === 'text' && (block.text === TEXT.finishNow || block.text === TEXT.budgetNearlyUsed)));
+  && message.content.some((block) => block.type === 'text' && (block.text === TEXT.finishNow || block.text === TEXT.budgetNearlyUsed || block.text === SC4C_COST_TEXT.contextNearlyFull)));
 const toolChecks = (work: Pick<DetailedWork, 'tier' | 'revision'>): number => effectiveTier({ tier: work.tier ?? AGENT_DEFAULT_TIER, revision: work.revision })!.checks;
 const guardOf = (work: Pick<DetailedWork, 'seq' | 'transcriptSha' | 'check'>): WorkGuard =>
   ({ seq: work.seq, transcriptSha: work.transcriptSha, check: work.check ? { seq: work.check.seq, transcriptSha: work.check.transcriptSha } : null });
@@ -703,7 +716,9 @@ const textResult = (id: string, text: string): StoredUserBlock => ({ type: 'tool
 
 /** P0 merge review B1: what a look-ahead before a converse call prices: the tier's model and converse's largest prompt. */
 export interface ConverseLookAhead { model: string; promptTokens: number }
-export const converseLookAhead = (tier: Pick<AgentTier, 'model'>): ConverseLookAhead => ({ model: tier.model, promptTokens: AI_CONVERSE_LIMITS.maxPromptTokens });
+export const converseLookAhead = (tier: Pick<AgentTier, 'model'>, promptTokens: number = AI_CONVERSE_LIMITS.maxPromptTokens): ConverseLookAhead => ({ model: tier.model, promptTokens });
+/** OC-29 A1: the agent's prompt limit (`sc-4c`: the client's ceiling, priced so by its look-ahead); every other call keeps the default. */
+const agentPromptLimit = (run: Pick<ClaimedRun, 'promptVersion'>): number => (sc4c(run) ? AGENT_SC4C_MAX_PROMPT_TOKENS : AI_CONVERSE_LIMITS.maxPromptTokens);
 
 /**
  * Whether a resolved conversation is one `AiClient.converse` takes (its own limits, `AI_CONVERSE_LIMITS`). Asked before a
@@ -714,6 +729,16 @@ export function withinConverseLimits(messages: readonly AiConverseMessage[], ima
   if (messages.length > AI_CONVERSE_LIMITS.maxMessages || images > AI_CONVERSE_LIMITS.maxImages) return false;
   return messages.every((message) => message.content.length >= 1 && message.content.length <= AI_CONVERSE_LIMITS.maxBlocks
     && (message.role !== 'user' || message.content.every((block) => block.type !== 'tool_result' || (block.content.length >= 1 && block.content.length <= AI_CONVERSE_LIMITS.maxToolResultBlocks))));
+}
+/**
+ * OC-29 A1: what the agent's next request does about its size, from the previous call's prompt (`work.promptTokens`) and the
+ * conversation's images. Before `sc-4c` (`appendOnly` false) it prunes over the spec §5.2 limits; under `sc-4c` it never
+ * prunes: it says "nearly full" once near the limits, and a request that would cross one is not sent (the round finishes).
+ */
+export function agentContextAction(appendOnly: boolean, promptTokens: number, images: number): 'send' | 'prune' | 'nearlyFull' | 'finish' {
+  if (!appendOnly) return promptTokens > AGENT_PRUNE_ABOVE_TOKENS || images > AGENT_PRUNE_ABOVE_IMAGES ? 'prune' : 'send';
+  if (promptTokens > AGENT_SC4C_MAX_PROMPT_TOKENS || images > AI_CONVERSE_LIMITS.maxImages) return 'finish';
+  return promptTokens >= AGENT_SC4C_FULL_TOKENS || images >= AGENT_SC4C_FULL_IMAGES ? 'nearlyFull' : 'send';
 }
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut]` : text);
 const isMajor = (name: string): name is 'build' | 'check' | 'finish' => name === 'build' || name === 'check' || name === 'finish';
@@ -1052,14 +1077,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const spec = this.host.formaSpec();
     if (!spec) return this.host.fail(run, 'SCULPT_UNAVAILABLE');
     // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`); every use below is this row.
-    const fitted = await this.fitCall(run, 'capture-build', rowTier);
+    const fitted = await this.fitCall(run, 'capture-build', rowTier, agentPromptLimit(run));
     if ('outcome' in fitted) return fitted.outcome;
     const tier = fitted.tier;
 
     // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
+    // OC-29 A1 (`sc-4c`): never; the conversation is append-only (`agentContextAction`).
     let pruned = false;
-    const tokensOver = work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
-    const imagesOver = imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
+    const appendOnly = sc4c(run);
+    const tokensOver = !appendOnly && work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
+    const imagesOver = !appendOnly && imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
     let messages = transcript.messages;
     // OC-27 `sc-4b` review of step 2: superseded build sources are no longer replaced by stubs (`pruneBuildSources`, not called).
     // An edit of an earlier assistant turn invalidates every later thinking block, which the provider refuses (HTTP 400) on an
@@ -1079,6 +1106,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if ('outcome' in attempt) return attempt.outcome;
       resolved = attempt;
       if (attempt.imageDataChars <= AGENT_PRUNE_ABOVE_IMAGE_CHARS) break;
+      // OC-29 A1 (`sc-4c`): too much image data is never pruned away; the round finishes with its last passing build.
+      if (appendOnly) return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
       const result = pruneImages(messages, 8);
       // Nothing left to take out and still too large: the round ends as for too large an input.
       if (result.removed === 0) return this.finishOrFail(run, work, 'AI_INPUT_TOO_LARGE', 'AI_INPUT_TOO_LARGE');
@@ -1108,7 +1137,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let result: AiConverseResult;
     try {
       const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run)), resolved.messages);
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run)), resolved.messages,
+        appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined);
     } catch (error) {
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
     }
@@ -1144,7 +1174,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // refuse within their bounds and never near the round's end (as the finish-time swatch refusals, spec §17 item 94).
     const gated = sc3(run);
     const firstRound = !work.revision;
-    const nearEnd = toldToFinish(transcript) || work.budgetWarned === true || tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS;
+    const nearEnd = toldToFinish(transcript) || work.budgetWarned === true || work.contextWarned === true || tier.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS;
     // Architect review: a round that has used half its calls without a build is near its end for the gates too.
     const gateNearEnd = nearEnd || (work.builds === 0 && run.roundCalls >= tier.callCap * AGENT_GATE_NO_BUILD_SHARE);
     let gates: GateState = work.gates ?? emptyGates();
@@ -1436,6 +1466,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         extra.push({ type: 'text', text: TEXT.budgetNearlyUsed });
         turn.budgetWarned = true;
       }
+    }
+    // OC-29 A1 (`sc-4c`): the conversation is never pruned, so once a round, near the request's limits, the agent is told to finish.
+    if (sc4c(run) && !merged.contextWarned && agentContextAction(true, merged.promptTokens, imageCount(transcript.messages) + imageCount([{ role: 'user', content: results }])) === 'nearlyFull') {
+      extra.push({ type: 'text', text: SC4C_COST_TEXT.contextNearlyFull });
+      turn.contextWarned = true;
     }
     // E4 (spec §5.5): with three calls left the agent is told to finish with what it has.
     const finishNow = current.callCap - run.roundCalls <= AGENT_FINISH_NOW_CALLS && !results.some((block) => block.type === 'text' && block.text === TEXT.finishNow)
@@ -2178,15 +2213,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * today's limits (`shortCallOf`) under today's look-ahead, so D1 never makes a run wait where it would have called before.
    * Any other row: the plain look-ahead, as before.
    */
-  private async fitCall(run: ClaimedRun, feature: AiCaptureFeature, tier: AgentTier): Promise<{ tier: AgentTier } | { outcome: PhotoModelRowOutcome }> {
+  private async fitCall(run: ClaimedRun, feature: AiCaptureFeature, tier: AgentTier, promptTokens: number = AI_CONVERSE_LIMITS.maxPromptTokens): Promise<{ tier: AgentTier } | { outcome: PhotoModelRowOutcome }> {
     const short = shortCallOf(tier);
     if (short) {
-      const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens, converseLookAhead(tier)).catch(() => null);
+      const crossed = await this.host.ai.captureCeilings(feature, run.vendorId!, tier.maxTokens, converseLookAhead(tier, promptTokens)).catch(() => null);
       if (crossed && !budgetCodeOf(crossed)) return { tier };
-      const waiting = await this.lookAhead(run, feature, short.maxTokens, converseLookAhead(short));
+      const waiting = await this.lookAhead(run, feature, short.maxTokens, converseLookAhead(short, promptTokens));
       return waiting ? { outcome: waiting } : { tier: short };
     }
-    const waiting = await this.lookAhead(run, feature, tier.maxTokens, converseLookAhead(tier));
+    const waiting = await this.lookAhead(run, feature, tier.maxTokens, converseLookAhead(tier, promptTokens));
     return waiting ? { outcome: waiting } : { tier };
   }
 
@@ -2217,10 +2252,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return { run: current };
   }
 
-  private converse(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[]): Promise<AiConverseResult> {
+  private converse(run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[], maxPromptTokens?: number): Promise<AiConverseResult> {
     return this.host.ai.converse({
       feature, vendorId: run.vendorId!, leaseScope: 'build', operationId: run.operationId, systemPrefix, tools, messages,
       effort: tier.effort, maxTokens: tier.maxTokens, timeoutMs: tier.timeoutMs, signal: this.host.signal, model: tier.model,
+      // OC-29 A1: only an `sc-4c` agent call names its own limit; every other request is as before.
+      ...(maxPromptTokens === undefined ? {} : { maxPromptTokens }),
     });
   }
 
@@ -2240,7 +2277,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // OC-27 D1: priced at today's call (`shortCallOf`), so a refused 20k call never waits a month where a 16k call fits
         // (the next call's own look-ahead, `fitCall`, then makes it at 16k).
         const waitTier = shortCallOf(tier) ?? tier;
-        return this.waitForBudget(run, 'capture-build', waitTier.maxTokens, converseLookAhead(waitTier));
+        return this.waitForBudget(run, 'capture-build', waitTier.maxTokens, converseLookAhead(waitTier, agentPromptLimit(run)));
       }
       case 'RELEASE': {
         let current = run;

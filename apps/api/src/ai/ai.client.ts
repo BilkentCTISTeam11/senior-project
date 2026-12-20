@@ -928,7 +928,8 @@ export class AiClient {
       const count = await this.bounded(signal, Math.min(endAt, Date.now() + CAPTURE_COUNT_MS), CAPTURE_COUNT_MS,
         (options) => sdk.messages.countTokens({ model, system, tools, messages, output_config }, options));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
-      if (count.input_tokens > AI_CONVERSE_LIMITS.maxPromptTokens) throw new AiError('AI_INPUT_TOO_LARGE');
+      // OC-29 A1: the call's own limit when it gives one (at most the ceiling, checked with the request's shape).
+      if (count.input_tokens > (input.maxPromptTokens ?? AI_CONVERSE_LIMITS.maxPromptTokens)) throw new AiError('AI_INPUT_TOO_LARGE');
       countedInputTokens = count.input_tokens;
       await afterCount(countedInputTokens);
     } catch (error) {
@@ -1081,6 +1082,7 @@ const converseEnvelopeSchema = z.object({
   leaseScope: z.literal('build'),
   model: z.enum(AI_CONVERSE_MODELS).optional(),
   cacheTtl: z.enum(AI_CONVERSE_CACHE_TTLS).optional(),
+  maxPromptTokens: z.number().int().positive().max(AI_CONVERSE_LIMITS.maxPromptTokensCeiling).optional(),
 });
 
 type ConverseInput = Omit<z.infer<typeof converseEnvelopeSchema>, 'cacheTtl'> & {

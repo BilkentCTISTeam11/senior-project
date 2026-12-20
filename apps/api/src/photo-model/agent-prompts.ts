@@ -822,6 +822,28 @@ export const SC4C_TEXT = {
     `Note: the swatch of ${material} would repeat every ${mm(repeatMm)} mm; it is shown at ${mm(minMm)} mm, the least for its kind. If that is wrong, give the real width the region covers.`,
 } as const;
 
+/**
+ * OC-29 (`sc-4c`, spec OC-29 §3): the loop's lines of the cost rules (pinned in `AT_SC4C`), product-neutral. `SC4C_TEXT` and
+ * every older line set stay as they are.
+ */
+export const SC4C_COST_TEXT = {
+  /** A1: the conversation is never pruned; once a round, near the request's limits. */
+  contextNearlyFull: 'Conversation nearly full: finish with your best build now.',
+  /** C: one review a round, on a build that passed the loop's checks. */
+  checkPassing: 'Not checked: check reviews a passing build, and your last build does not pass the checks listed in its result. Fix them, build again, then check.',
+  /** C: told to the reviewer with the results before its last call (`AGENT_REVIEW_MAX_CALLS_SC4C`). */
+  reviewerLastTurn: 'Your next answer is your last turn: give the final JSON now.',
+  /** B2: after an accepted measure, while the first build is to come and it lacks zooms (`coverageGap`'s numbers). */
+  zoomStatus: (zooms: number, photos: readonly number[], minZooms: number, needPhotos: number): string => {
+    const more = Math.max(0, minZooms - zooms);
+    const fewPhotos = photos.length < needPhotos;
+    return `Zooms so far: ${zooms}, in ${photos.length === 0 ? 'no photo' : `photo${photos.length === 1 ? '' : 's'} ${[...photos].sort((a, b) => a - b).join(', ')}`}. `
+      + `The first build needs at least ${minZooms} zooms in at least ${needPhotos} different photos, asked for in earlier turns: zoom `
+      + `${more > 0 ? `${more} more` : ''}${more > 0 && fewPhotos ? ', ' : ''}${fewPhotos ? `in ${needPhotos - photos.length} more photo${needPhotos - photos.length === 1 ? '' : 's'}` : ''} `
+      + '(give each zoom its part) before you build.';
+  },
+} as const;
+
 /** Part A3: after an escalation that adds a check (the tool's own text never changes mid-round). */
 export const checksNowText = (checks: number): string => `You may now call check up to ${checks} times in all this round.`;
 

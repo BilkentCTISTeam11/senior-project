@@ -304,6 +304,12 @@ export const AI_CONVERSE_LIMITS = {
   maxTokens: 20_000,
   /** The counted prompt above which a call is refused (AI_INPUT_TOO_LARGE); the runner prunes old images well before. */
   maxPromptTokens: 100_000,
+  /**
+   * OC-29 A1: the largest `AiConverseRequest.maxPromptTokens` a call may ask for instead (the DETAILED `sc-4c` agent, which
+   * never prunes its history). The models' context is 1M tokens; this bound is the look-ahead's: a call reserves its prompt
+   * as a cache write, 200 000 on Opus with 20 000 output is 1.40 USD, under the DETAILED start and revision reserves.
+   */
+  maxPromptTokensCeiling: 200_000,
   maxMessages: 120,
   /** Blocks of one message, and the text or image blocks inside one tool result. */
   maxBlocks: 96,
@@ -390,6 +396,12 @@ export interface AiConverseRequest {
   model?: AiConverseModel;
   /** The TTL of every breakpoint of the call; left out, `5m`. See `AI_CONVERSE_CACHE_TTLS`: `1h` is refused until it is priced. */
   cacheTtl?: AiConverseCacheTtl;
+  /**
+   * OC-29 A1: the counted prompt above which this call is refused (AI_INPUT_TOO_LARGE), at most
+   * `AI_CONVERSE_LIMITS.maxPromptTokensCeiling`; left out, `AI_CONVERSE_LIMITS.maxPromptTokens`. A caller's look-ahead
+   * prices the same number (`captureCeilings`'s `promptTokens`).
+   */
+  maxPromptTokens?: number;
 }
 
 export interface AiConverseResult {
