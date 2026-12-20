@@ -551,14 +551,18 @@ Gated to `sc-4b`/`sc-4c` (unreleased; their system pins and sc-4c's tools pin re
 unchanged. Owner's condition: nothing new may stop a vendor getting a result.
 
 - **Revision drift on pieces.** Under sc-4b+ `revisionDrift` unites the pieces of base and build (an edge re-swept as
-  `roll_1..5` where the base had `roll_1..2` is one part, not two moved and three new); the bound stays the base's raw part
-  count; a part's or one of its pieces' name in `changed` covers it; the embedding and thickness filters expand a changed
-  part to its raw pieces. This covers the passed check, the finish call and FINISH's re-check (DRAFT_UNUSABLE before).
+  `roll_1..5` where the base had `roll_1..2` is one part, not two moved and three new); a family is united only when one side
+  builds it in pieces and the other has pieces too, one `<x>_<k>` part, a part `<x>`, or none (otherwise both sides are read
+  part by part, so uniting never enlarges a drift); the bound stays the base's raw part count; a part's or one of its pieces'
+  name in `changed` covers it; the embedding and thickness filters expand a changed part to its raw pieces. This covers the
+  passed check, the finish call and FINISH's re-check (DRAFT_UNUSABLE before). Revision rounds have no table, so the
+  separate-rows rule below does not reach them (the base's `buildReport.measurements.parts` could carry it if wanted).
 - **Measure with build.** The refusal is a gate of its own (`measureBuild`, one refusal, inside the total of eight), let
   through near the round's end and past half the round's calls while no build has passed; a build let through runs with the
   turn's table, as on sc-4a.
 - **Separate parts named `<x>_<k>`.** A family the accepted measure table lists as separate rows (two or more member rows,
-  none for `<x>`) is never united as pieces; every check site and FINISH use the same table. Overlap is not required (roll
+  none for `<x>`; names compared with case and separators folded) is never united as pieces; every check site and FINISH
+  use the same table. Overlap is not required (roll
   pieces meet on a shared ring). The parts rule says separate repeated parts never take the `_<k>` ending.
 - **Source stubs withdrawn.** Claude API docs (preserved thinking, history-editing check; applies to claude-opus-5-5 and
   claude-sonnet-5-5, which run adaptive thinking when `thinking` is omitted, as `converse` does): "Editing, reordering, or
