@@ -475,3 +475,15 @@ it('shows the customer list refresh control only for manual refresh, never polli
   await act(() => settle());
   expect(screen.getByTestId('customer-inquiry-list').props.refreshing).toBe(false);
 });
+it('TF-11: a blocked thread shows the notice instead of the composer, with the report/block button in the header', async () => {
+  mockDetail = { ...mockDetail!, thread: { ...mockDetail!.thread, blockedByUser: true } };
+  const screen = await render(wrap(<ThreadScreen />));
+  expect(screen.getByTestId('thread-blocked')).toBeTruthy();
+  expect(screen.getByText(i18n.t('messages.block.notice'))).toBeTruthy();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+  expect(screen.getByTestId('thread-safety')).toBeTruthy();
+  useSession.setState({ status: 'authenticated', principal: { id: 'staff', email: 'staff@test.local', role: 'VENDOR_USER' } });
+  await screen.rerender(wrap(<ThreadScreen />));
+  expect(screen.getByText(i18n.t('messages.block.vendorNotice'))).toBeTruthy();
+  expect(screen.queryByTestId('message-body')).toBeNull();
+});
