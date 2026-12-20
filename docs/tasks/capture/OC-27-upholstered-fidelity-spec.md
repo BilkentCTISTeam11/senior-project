@@ -405,6 +405,70 @@ Implementation order for step 2 (each part reviewed and committed separately):
 - **Gates:** G2a has no fixed tolerance (§5.0). Step 2 pass = the owner's judgment + the embedding probe and G2b on blind
   builds from a new run. The 4 % mentions in §8/§10 are superseded.
 
+### 5.0b Owner review of the step-1b renders (20 Dec) and research3 findings
+
+Owner: colour "more correct but does not look like the photo"; seat curves, leg-end joints, leg curve and outer back do
+not match. Research (`scratchpad/research3/`, photo-00 camera fitted, others by eye):
+
+- **Fabric specular veil (not covered before; finish/render).** The fabric material has only base colour + roughness
+  0.9, so Blender uses F0 ≈ 4 %; on a dark tile (Y ≈ 0.026) the neutral reflection adds about as much as the diffuse
+  colour (render +5–15 L*, −2–8 C*, ~6° redder). `temper_sheen` runs only in the FAST branch (`render.py:296`).
+  Specular 0 brings the render back to the tile (shell back 27.3/10.9 → 20.1/15.9). D2 (−0.5 EV) darkens but loses
+  chroma: wrong fix. **Addition (f2):** fabric-class materials get `KHR_materials_specular` (factor ≈ 0–0.25) in FINISH so the
+  in-app viewer matches too; verify Blender's importer honours it, else temper in `render.py`'s detailed branch.
+- **Lighting direction (owner sign-off).** The photo's upward faces are 7 L* lighter than the inner back; the render's are
+  1.6 darker. One top light in `DETAILED_LIGHTS` restores the order but changes the approved sehpa look.
+- **Texture scale.** Micro-contrast is fine; `repeatMm` 80 comes from the agent's unverified `widthMm: 100`. No change
+  until a scale reference exists.
+- **Seat (not covered).** Photo: crowned cushion, bullnose front rolling into a rail band with piping, post to post, arched
+  rear edge. b5: flat pit floor between arm blocks; spike: flat slab. **Addition (part 2 / A1):** profile kind
+  `seat_section` and cushion parameters (crown, front radius, rail).
+- **Front post / leg end (covered):** §5.0, §5.5; the post-top cap is a reviewer question.
+- **Back legs (partly):** raked at the shell's bottom edge; add ±z faces to `mounted_on` and a rake reading (`leg_edge`).
+- **Outer back (shape not covered):** photo widths 1/.93/.86/.74/.66 at 0–90 % height vs b5 1/.96/.91/.84/.78 — the real
+  back tucks in more, low down. **Addition (A1):** `back_silhouette` profile or `plan_outline` at ≥ 2 heights.
+- **Matched clay views (addition, part 2):** clay previews rendered from the fitted photo cameras (`frame-camera.ts`) show
+  these defects; the fixed 6°/16° views hide them.
+- **G1b** is measured on the render, not the tile.
+
+
+### 5.0c General cause: curvature has no place in the pipeline (owner, 20 Dec; research4)
+
+The owner asked for a general fix, for every product: soft, curved forms (cushion crown, rounded edges, C-shaped legs,
+distinct seat edge depths) were not even perceived. Research (`scratchpad/research4/`):
+
+- **Representation (root).** A `measure` part row holds top/bottom width, height, z0, taper and one thickness
+  (`agent-prompts.ts:63-82`); profiles are one planar edge, stored as a count (`agent-gates.ts:65,326`). The prompt lists
+  seat and cushion under "every flat part" (`agent-prompts.ts:340`). In run 4a58, 38 of 102 table numbers describe two
+  curves (both built verbatim); none describes a section, crown, edge radius or leg axis. The sehpa's scallop worked
+  because it is exactly the one curve type the table holds.
+- **Gates reward prisms.** `bandWidths` returns null for curved parts (`agent-taper.ts:143-170`); the reviewer gets boxes
+  and widths. Flat-area share: b5 seat 0.79, posts 0.88; even the spike's seat 0.76 — the step-2 target fixes joints,
+  not softness.
+- **Feedback hides curvature.** Fixed orthographic previews; no DETAILED preview matches a photo camera.
+- **Vocabulary.** sweep/bezier/nurbs are topic names only; the armchair's five builds used no curved operation.
+- **Perception and budget** contribute (no zoom on the seat edge or leg before building; 2.17 of 3.00 USD spent).
+
+**Mechanism (binding, replaces Part 2's "only if the paid run misses" and the `kind` list):**
+
+- **A. Generic shape fields in `measure`, every part:** `axis` (3–8 centreline points, two views), `section` (rect,
+  round, superellipse, traced), `crown_mm`, `edge_radius_mm` (read as ratios to the part's own thickness in one zoom; no
+  camera). "straight / flat / sharp" are valid answers. Points stored; a partial-update form avoids resending the table.
+- **B. Python helper prelude** (our code, prepended to the agent's program; no forma patch): `soft_block(w,d,h,edge_r,
+  crown)`, `bar(axis, section, taper)`, `roll(path, section)`, encoding the spike's strict-safe recipes. Zero radius
+  and crown give today's prism, so boxes and the sehpa are unchanged. A no-AI spike proves every helper passes strict
+  across its parameter range first.
+- **C. Per-part form checks from the GLB**, only for parts declared curved or soft: slice-centre deviation from the axis
+  at ≥ 5 heights, flat-area share and edge radius against the row. Lines first, refusals later (shared gate caps, never
+  near the end). Replaces in-run A3. The reviewer's questions become generic (axis, faces crowned, edges rounded).
+- **D. Second: matched-camera overlay.** Cameras from the existing landmark bundle adjustment (`frame-landmarks.ts`) with
+  marks the agent gives; the build's outline projected over each photo for the agent and reviewer. No Blender.
+- **Later:** pixel traces to mm (after cameras); segmented-silhouette gate on the test set.
+
+**New order for step 2:** Part 1 (done, product-neutral) → fabric specular (§5.0b, f2) → A + B (prelude spike first) + C
+→ one paid run (owner-approved 5.8 USD: armchair ×2, sehpa ×1 as control) → D → Part 3 joint probes → Part 4.
+Budget: more rows mean more output tokens; the COMPLEX budget (3.00 USD) is the owner's call after the paid run.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
