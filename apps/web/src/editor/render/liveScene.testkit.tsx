@@ -22,6 +22,7 @@ import { useEditorStore } from '../editor.store';
 import { fixtureProps } from '../three/fixtureLights';
 import { CapturedObjectsMesh } from '../three/CapturedObjectsMesh';
 import { FixtureHalos } from '../three/FixtureHalos';
+import { HumanReference } from '../three/HumanReference';
 import { RoomMeasurements, SpacingLines } from '../three/MeasurementOverlay';
 import { PlacedItemMesh } from '../three/PlacedItemMesh';
 import { RoomShell } from '../three/RoomShell';
@@ -178,6 +179,7 @@ function LiveTree({ selectedId }: { selectedId: string | null }) {
         );
       })}
       <FixtureHalos room={room} scene={scene} products={products} />
+      <HumanReference mode="ORBIT" />
     </>
   );
 }
@@ -196,7 +198,7 @@ export async function mountLiveScene(options: LiveSceneOptions = {}): Promise<Li
     activeOpeningId: 'door-1',
     ...(options.draftOpeningId ? { draftOpeningId: options.draftOpeningId } : {}),
     hoveredItemId: 'sofa-1',
-    measurements: { room: true, dimensions: true, spacing: true },
+    measurements: { room: true, dimensions: true, spacing: true, person: true },
     validation: { clearances: [{ itemId: 'sofa-1', nearestWall: { wallIndex: 1, distance: 0.5 }, neighbours: [] }] },
   ...options.store,
   } as never);

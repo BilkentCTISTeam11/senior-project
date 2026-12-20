@@ -111,7 +111,7 @@ function Items() {
 
 async function mount(products: EditorProduct[], items = [hostItem(), guestItem('s1', 'sink', 'host', { x: 3, y: 0.7, z: 3 })]) {
   loadScene(sceneOf(items), products);
-  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false } });
+  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false, person: false } });
   root = createRoot(canvas);
   await root.configure({
     gl: stubRenderer(canvas) as never,

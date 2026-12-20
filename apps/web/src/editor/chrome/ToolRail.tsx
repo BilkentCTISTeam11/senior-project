@@ -38,11 +38,12 @@ const MEASUREMENT_OPTIONS: { kind: MeasurementKind; labelKey: string }[] = [
   { kind: 'room', labelKey: 'editor.measurementsRoom' },
   { kind: 'dimensions', labelKey: 'editor.measurementsDimensions' },
   { kind: 'spacing', labelKey: 'editor.measurementsSpacing' },
+  { kind: 'person', labelKey: 'editor.measurementsPerson' },
 ];
 
 /**
- * "Ölçüleri göster": opens a group of three independent choices right below it (room, product
- * dimensions, product spacing). Choosing one keeps the menu open so several can be switched in a row;
+ * "Ölçüleri göster": opens a group of independent choices right below it (room, product
+ * dimensions, product spacing, and the HUMAN-01 165 cm human figure). Choosing one keeps the menu open so several can be switched in a row;
  * the group's open state resets with the menu.
  */
 function MeasurementsMenu() {
