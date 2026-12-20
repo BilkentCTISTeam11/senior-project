@@ -2801,6 +2801,29 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(JSON.stringify(stored)).not.toContain('embedded');
     });
 
+    it('the prompt ceiling: when the conversation is pruned, a superseded build\'s source becomes a stub naming b<k>; the last build keeps its own; sc-4a keeps every source', async () => {
+      for (const promptVersion of ['sc-4b', 'sc-4a']) {
+        const first = toolUse('build', { language: 'python', code: `${PYTHON}\n# first build ${'x'.repeat(4000)}` });
+        const second = toolUse('build', { language: 'python', code: `${PYTHON}\n# second build` });
+        // The call that answers with the second build reports 95 000 input tokens: the next call prunes.
+        const t: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], [first], duringConverse(() => { t.ai.converseInputTokens = 95_000; }, [second]),
+          duringConverse(() => { t.ai.converseInputTokens = 1000; }, [toolUse('check')])], { promptVersion });
+        await drive(t, [], () => t.ai.converseCalls.length >= 5);
+        const after = t.ai.converseCalls[4]!;
+        const codeOf = (id: string) => after.messages.flatMap((message) => (message.role === 'assistant' ? message.content : []))
+          .find((block) => block.type === 'tool_use' && block.id === id)!.input as { code: string; language: string };
+        if (promptVersion === 'sc-4b') {
+          expect(codeOf(first.id as string)).toEqual({ language: 'python', code: SC4B_TEXT.sourceStub(1) });
+          expect(SC4B_TEXT.sourceStub(1)).toBe('[the source of build 1 is stored as b1; removed here to save space: a later build replaced it]');
+        } else {
+          expect(codeOf(first.id as string).code).toContain('# first build');
+        }
+        expect(codeOf(second.id as string).code).toContain('# second build');
+        // The source itself stays stored under b1/.
+        expect([...t.storage.agentObjects.keys()].some((key) => key.endsWith('/b1/source.py'))).toBe(true);
+      }
+    });
+
     it('a build in the same turn as measure is not run: the table is read and answered, no gate counts it, the next turn\'s build runs', async () => {
       const together = BUILD();
       const t = setup([[...tenZooms()], [toolUse('measure', TABLE), together], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);

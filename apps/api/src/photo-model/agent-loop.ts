@@ -77,7 +77,7 @@ import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
 import { AGENT_OVERVIEW_EDGE, overviewFrameSuspect, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
 import {
-  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
+  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneBuildSources, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
   withUserNote, type ImageRef, type ResolvedImage, type StoredMessage, type StoredResultPart, type StoredUserBlock, type ToolUse, type Transcript,
 } from './agent-transcript';
 import type { PhotoModelRowOutcome } from './photo-model.runner';
@@ -158,6 +158,8 @@ interface BuildEntry {
    * report): whether it could measure (a rigid and a soft part by their materials) and the rigid parts inside soft ones.
    */
   embedded?: { checked: boolean; parts: EmbeddedPart[] };
+  /** OC-27 `sc-4b`: the `build` tool use this build ran, so a pruned conversation can stub its source (`pruneBuildSources`). */
+  toolUseId?: string;
 }
 interface CheckState {
   j: number;
@@ -1038,9 +1040,22 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
     // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
     let pruned = false;
-    const tokensOver = work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
+    let tokensOver = work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
     const imagesOver = imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
     let messages = transcript.messages;
+    // OC-27 `sc-4b` (the prompt ceiling): when the conversation is pruned anyway, the sources of superseded builds go first, each
+    // as a stub naming its stored b<k>; the last built and the last passing build keep theirs. What they held is counted off
+    // the images to take (about four characters a token).
+    if (sc4b(run) && Math.max(tokensOver, imagesOver) > 0) {
+      const keep = new Set([work.lastBuilt?.build, work.lastPassing?.build]);
+      const stubs = new Map(work.buildLog.flatMap((entry) => (entry.toolUseId && !keep.has(entry.build) ? [[entry.toolUseId, SC4B_TEXT.sourceStub(entry.build)] as const] : [])));
+      const sources = pruneBuildSources(messages, stubs);
+      if (sources.removed > 0) {
+        messages = sources.messages;
+        pruned = true;
+        if (tokensOver > 0) tokensOver = Math.max(0, Math.ceil((work.promptTokens - sources.chars / 4 - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS));
+      }
+    }
     if (Math.max(tokensOver, imagesOver) > 0) {
       const result = pruneImages(messages, Math.max(tokensOver, imagesOver));
       if (result.removed > 0) {
@@ -1449,7 +1464,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const attempt = { build: last.build, wait: waitNonce(last.waitMs), tries: last.tries, language: pending.language };
     let gates: GateState = work.gates ?? emptyGates();
     let block: StoredUserBlock;
-    let entry: BuildEntry = { build: last.build, tries: last.tries, language: pending.language, status: 'NO_RESULT', parts: 0, tris: 0, union: 'NONE', ms: 0, passed: false, deltas: null };
+    let entry: BuildEntry = {
+      build: last.build, tries: last.tries, language: pending.language, status: 'NO_RESULT', parts: 0, tris: 0, union: 'NONE', ms: 0, passed: false, deltas: null,
+      ...(sc4b(run) ? { toolUseId: pending.toolUseId } : {}),
+    };
     let built = false;
     let passed = false;
 

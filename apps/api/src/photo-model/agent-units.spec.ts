@@ -12,7 +12,7 @@ import { agentSystemPrompt, agentTools, quoted, REVIEWER_TOOLS, reviewerTaskText
 import { reviewDifferences } from './agent-tier';
 import { overviewFrameSuspect, overviewPhoto, parseZoomInput, zoomGrid, zoomImage, zoomScale } from './agent-tools';
 import {
-  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, toolResultsComplete, withUserNote,
+  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneBuildSources, pruneImages, resolveMessages, toolResultsComplete, withUserNote,
   type StoredMessage, type Transcript,
 } from './agent-transcript';
 import { detailedWorkOf, overviewFrameText, withinConverseLimits } from './agent-loop';
@@ -219,6 +219,30 @@ describe('OC-17 part A2: the transcript (agent-transcript)', () => {
     expect(pruned.messages[4]).toBe(later.messages[4]);
     expect(toolResultsComplete(pruned.messages)).toBe(true);
     expect(pruneImages(later.messages, 0).removed).toBe(0);
+  });
+
+  it('OC-27 sc-4b: superseded build sources become their stubs; the language, the responses, other blocks and the newest message stay', () => {
+    const build = (id: string, code: string) => ({ type: 'tool_use' as const, id, name: 'build', input: { language: 'python', code, responses: [{ difference: 'd', action: 'apply' }] } });
+    const result = (id: string): StoredMessage => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: 'forma OK.' }] }] });
+    const t1 = nextTranscript(results, { role: 'assistant', content: [{ type: 'thinking', thinking: 't', signature: 's' }, build('toolu_b1', 'print("one")' + 'x'.repeat(100))] });
+    const t2 = nextTranscript(nextTranscript(t1, result('toolu_b1')), { role: 'assistant', content: [build('toolu_b2', 'print("two")')] });
+    const t3 = nextTranscript(nextTranscript(t2, result('toolu_b2')), { role: 'assistant', content: [build('toolu_b3', 'print("three")')] });
+    const stubs = new Map([['toolu_b1', '[stub 1]'], ['toolu_b2', '[stub 2]'], ['toolu_b3', '[stub 3]']]);
+    const pruned = pruneBuildSources(t3.messages, stubs);
+    // The newest message (build 3's call) is never touched; builds 1 and 2 are.
+    expect(pruned.removed).toBe(2);
+    expect(pruned.chars).toBe('print("one")'.length + 100 - '[stub 1]'.length + 'print("two")'.length - '[stub 2]'.length);
+    const blocks = (at: number) => pruned.messages[at]!.content as { type: string; input?: Record<string, unknown>; thinking?: string }[];
+    expect(blocks(3)[0]).toEqual({ type: 'thinking', thinking: 't', signature: 's' });
+    expect(blocks(3)[1]!.input).toEqual({ language: 'python', code: '[stub 1]', responses: [{ difference: 'd', action: 'apply' }] });
+    expect(blocks(5)[0]!.input).toMatchObject({ code: '[stub 2]' });
+    expect(pruned.messages.at(-1)).toBe(t3.messages.at(-1));
+    for (const at of [0, 1, 2, 4]) expect(pruned.messages[at]).toBe(t3.messages[at]);
+    expect(toolResultsComplete(pruned.messages)).toBe(true);
+    // The stored transcript is unchanged; an id without a stub, or a source already stubbed, is left alone.
+    expect((t3.messages[3]!.content[1] as unknown as { input: { code: string } }).input.code).toContain('print("one")');
+    expect(pruneBuildSources(pruned.messages, stubs).removed).toBe(0);
+    expect(pruneBuildSources(t3.messages, new Map()).messages).toEqual(t3.messages);
   });
 
   it('the invariant: every tool use answered exactly once, results first', () => {
