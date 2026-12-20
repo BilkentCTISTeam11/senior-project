@@ -179,12 +179,12 @@ open question 3.
 1. **Device check first: the metadata gate may reject every photo until checked.** The EXIF allow-list is based on
    reading the source, not on a device. Pick one HEIC with GPS and one PNG. The photo should be added (no `METADATA`
    code in the line), the uploaded photo upright and under 2 MiB. If `METADATA` shows, the allow-list needs the tag iOS writes.
-2. Should vendors be able to build a model from library photos **without** a guided capture (as on the web)? That is a
+2. **Answered (owner, 2026-12-20): yes, see §8.** Should vendors be able to build a model from library photos **without** a guided capture (as on the web)? That is a
    larger change: a capture-less binding, pending row and resume.
 3. Consent text: add a line for library photos (for example "photos you choose from your library may show other
    things too")?
 4. Transparent PNG product cut-outs: is a black ground acceptable, or should a white matte be added (a native change)?
-5. Approve the seven strings in §1.
+5. **Answered (owner, 2026-12-20): approved as proposed.** Approve the seven strings in §1.
 
 ## 8. Library-only path (owner-approved 2026-12-20, open question 2)
 
@@ -223,7 +223,7 @@ A vendor builds a model from library photos alone, without a guided capture, as 
   cannot be resumed: the pins are in memory and the files sit in the cache (no `expo-file-system`).
 - **Known limit, fixed for this path:** the library tiles (with their views and asset ids) are kept per library id for
   the session. So a start refused with `reupload`, the failed row's "photos" retry or a pending row that needs a new
-  upload reopen the grid with the tiles already picked. They are still lost on an app restart.
+  upload reopen the grid with the tiles already picked. Kept tiles were already sent, so such a grid opens on **replace**, never on append: the set would refuse them with 409 `PHOTO_DUPLICATE`. They are still lost on an app restart. After a restart, a new library start for a product reuses its stored library binding id, so no second binding or stale row appears.
 
 ### 8.3 Grid and upload
 
@@ -236,7 +236,7 @@ A vendor builds a model from library photos alone, without a guided capture, as 
   (`VendorPhotoModelPage`): append is offered only when no run uses the set (no run, or `canCancel` false). A run that
   works, is in review, or is idle (`READY` / `WAITING_ANSWER`, the web's "round") blocks it, because the phone does not
   read the run's limits (`canCorrect`, rounds left). The phone says so and offers replace (the web panel still
-  takes a round). Only the set's uploader may append. Another member's append is refused by the server
+  takes a round). Only the set's uploader may append (403 `PHOTO_SET_NOT_UPLOADER`, `assertAppendable`). The GET does not say who uploaded, and the web offers append to any member too (its `appendHidden` only hides append during a live DETAILED run). Another member's append is refused by the server
   and shown with the existing upload line and its code.
 - With a set, the grid shows "N photos are uploaded" and two buttons, **append** (default, as on the web) and **replace**.
   While the flag is held there is no switch, and the upload is a replace, as the guided upload always was.
@@ -284,3 +284,4 @@ The web's append sentences are formal ("-iniz") and approved for the web only, s
 7. Device check: does the panel's photo page in the app's WebView already open the photo library? If it does, part of
    §8 duplicates it.
 8. Append onto an idle run (a new round) on the phone: needs the run's limits from the API. Today the phone offers only replace there.
+9. Replacing a set that no run uses happens without a question on the phone, as the guided upload always did. The web asks first (`slots.replaceWarn`, formal wording). Should the phone ask too? That needs a new sentence.

@@ -185,8 +185,8 @@ describe('uploadPhotoSet', () => {
     expect(request!.body!.parts.map(([key]) => key)).toEqual(['slots', 'photos']);
     expect(request!.body!.parts[0]![1]).toBe('CLOSEUP');
     // Another member's set: the server's refusal keeps its code.
-    FakeXHR.answers = [{ status: 403, body: { code: 'PHOTO_SET_NOT_YOURS', message: 'm' } }];
-    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }], 3)).toMatchObject({ kind: 'failed', status: 403, code: 'PHOTO_SET_NOT_YOURS' });
+    FakeXHR.answers = [{ status: 403, body: { code: 'PHOTO_SET_NOT_UPLOADER', message: 'm' } }];
+    expect(await append([{ uri: libraryUri, slot: 'CLOSEUP' }], 3)).toMatchObject({ kind: 'failed', status: 403, code: 'PHOTO_SET_NOT_UPLOADER' });
   });
 
   it('refuses fewer than 3 or more than 12 photos and unknown slots before sending', async () => {

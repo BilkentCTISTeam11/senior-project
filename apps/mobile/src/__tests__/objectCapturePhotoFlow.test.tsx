@@ -1549,13 +1549,13 @@ describe('OC-28 §8 the library-only path', () => {
   it('another member\'s set: the append refusal shows the upload line with its code', async () => {
     mockLibraryOnlyReleased = true;
     jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
-    jest.mocked(appendPhotoSet).mockResolvedValue({ kind: 'failed', status: 403, code: 'PHOTO_SET_NOT_YOURS' });
+    jest.mocked(appendPhotoSet).mockResolvedValue({ kind: 'failed', status: 403, code: 'PHOTO_SET_NOT_UPLOADER' });
     jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: [] });
     const { screen } = await toLibraryGrid();
     await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
     await choose(screen, [[1000, 'CLOSEUP']]);
     await fireEvent.press(screen.getByTestId('photo-review-upload'));
-    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.errors.upload', { code: 'PHOTO_SET_NOT_YOURS' })));
+    await waitFor(() => expect(lineOf(screen)).toBe(tr('objectCapture.errors.upload', { code: 'PHOTO_SET_NOT_UPLOADER' })));
     expect(startPhotoModel).not.toHaveBeenCalled();
   });
 
@@ -1607,6 +1607,40 @@ describe('OC-28 §8 the library-only path', () => {
     await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
     expect(screen.getByTestId('photo-slot-1001-DIAGONAL_LEFT').props.accessibilityState).toMatchObject({ selected: true });
     expect(pickLibraryPhotos).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a restart, a new library start for a product with a stored library binding reuses its id (no second binding)', async () => {
+    const id = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0f';
+    await setCaptureProduct(OWNER, id, { productId: PRODUCT.id, productName: 'Koltuk', source: 'library' });
+    await markCaptureSetUploaded(OWNER, id, 'set-old');
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1), libraryPhoto(2), libraryPhoto(3)], failed: [] });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(nativeModule() as never);
+    const screen = await wrap();
+    await waitFor(() => expect(screen.getByTestId(`guided-library-row-${id}`)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(`guided-product-${PRODUCT.id}`));
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1002')).toBeTruthy());
+    await choose(screen, [[1000, 'FRONT'], [1001, 'DIAGONAL_LEFT'], [1002, 'SIDE']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(uploadPhotoSet).toHaveBeenCalled());
+    expect(jest.mocked(uploadPhotoSet).mock.calls[0]![0].captureId).toBe(id);
+    await waitFor(async () => expect(Object.keys(await listCaptureProducts(OWNER))).toEqual([id]));
+  });
+
+  it('kept tiles (already sent) reopen on replace, never append (the set would refuse them as duplicates)', async () => {
+    mockLibraryOnlyReleased = true;
+    jest.mocked(getPhotoSet).mockResolvedValue({ kind: 'ok', value: SET });
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'reupload' });
+    jest.mocked(pickLibraryPhotos).mockResolvedValue({ kind: 'picked', photos: [libraryPhoto(1)], failed: [] });
+    const { screen } = await toLibraryGrid();
+    await waitFor(() => expect(screen.getByTestId('photo-tile-1000')).toBeTruthy());
+    expect(screen.getByTestId('photo-set-append').props.accessibilityState).toMatchObject({ selected: true });
+    await choose(screen, [[1000, 'CLOSEUP']]);
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(appendPhotoSet).toHaveBeenCalledTimes(1));
+    await fireEvent.press(screen.getByTestId('guided-library-start'));
+    await waitFor(() => expect(screen.getByTestId('photo-set-replace').props.accessibilityState).toMatchObject({ selected: true }));
+    expect(screen.getByTestId('photo-tile-1000')).toBeTruthy();
   });
 
   it('"Sil" on a library row drops only the binding (no capture delete)', async () => {

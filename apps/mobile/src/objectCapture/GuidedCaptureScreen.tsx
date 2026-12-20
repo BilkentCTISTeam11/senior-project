@@ -1130,7 +1130,8 @@ function GuidedCaptureFlow() {
     const set = librarySetMode(setRead.value, runRead.value.run);
     const kept = libraryTiles.current.get(captureId);
     const opened = { captureId, product: bound, stills: kept?.stills ?? [], choices: kept?.choices ?? [], ...(kept?.assetIds ? { assetIds: kept.assetIds } : {}),
-      library: { set, append: libraryOnlyReleased && set.kind === 'existing' && set.canAppend } };
+      // Kept tiles were sent before (the set holds them; an append of them is refused as PHOTO_DUPLICATE): they reopen on replace.
+      library: { set, append: libraryOnlyReleased && set.kind === 'existing' && set.canAppend && !kept?.stills.length } };
     setReview(opened);
     return opened;
   };
@@ -1157,7 +1158,10 @@ function GuidedCaptureFlow() {
         if (mounted.current) setProduct({ ...chosen, listed: cmSize(form.declared) });
       }
       if (!mounted.current) return;
-      const known = [...libraryTiles.current.entries()].find(([, tiles]) => tiles.productId === chosen.id)?.[0];
+      // This product's session: its tiles in this run of the app, else its stored library binding (after a restart), so
+      // a product never gets a second library binding next to an old pending row.
+      const known = [...libraryTiles.current.entries()].find(([, tiles]) => tiles.productId === chosen.id)?.[0]
+        ?? libraryRowsRef.current.find((row) => row.binding.productId === chosen.id)?.captureId;
       const id = known ?? newLibraryId();
       libraryIds.current.add(id);
       const hint = materialHintOf(form.materialHints);
