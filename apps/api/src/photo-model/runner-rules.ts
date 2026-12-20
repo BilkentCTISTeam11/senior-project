@@ -63,8 +63,16 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
  * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`; `sc-3` stays the default (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`).
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A = 'sc-4a';
+/**
+ * OC-27 step 2 part 1 (spec §5.0, architect review): `sc-4b` is `sc-4a` with the construction texts (forma's loft and sweep
+ * as they behave, the pieces and setback rules, posts mounted on the arm fronts, no `measure` with a build in one turn, the
+ * reviewer's clay and joint wording), the worker's `plan` mode (no same-material union, clay previews), checks on a part's
+ * pieces as one, the plan-free embedding probe and the build-source stubs of a pruned conversation. Selectable by
+ * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`, not the default; production requires `f2` as for `sc-4a`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
-export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A] as const;
+export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**
  * OC-27 0.2: a DETAILED prompt version's order (`sc-<n>`: n), or null for any other value (a FAST `pm-*`, an unknown string).
