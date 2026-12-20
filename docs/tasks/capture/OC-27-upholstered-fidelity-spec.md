@@ -217,6 +217,49 @@ a recorded finish version.
 
 Linux demo (analyst, indicative only): fabric ΔE00 24.9 → 8.1, wood 22.9 → 7.7. Work: 1–1.5 days.
 
+### 4.2a B1 revision after the owner's review (20 Dec)
+
+The owner rejected the first `f2` renders: both products too dark, the armchair grey-black instead of brown. Measured
+offline (texture means; photo regions hand-picked on overview photos, sRGB → CIELAB D65):
+
+| Material | `f2` tile L* / C* | Declared L* / C* | Overview photo L* / C* / h | Cause |
+|---|---|---|---|---|
+| Armchair fabric | 22.7 / 6.1 (render 25.4 / 4.5) | 22.8 / 15.9 | 19–20 / 13–16 / 42–48° | Luminance hit; chroma lost |
+| Armchair wood | 17.7 / 8.4 | 17.7 / 18.3 | 31–50 / 18–21 / 67–71° (posts, legs) | Declared colour 15–30 L* too dark |
+| Sehpa walnut | 12.4 / 9.8 | 12.3 / — | 21 / 19 / 61° (apron, photo 02) | Declared colour ~9 L* too dark |
+
+Two separate defects:
+
+1. **Luminance only is wrong.** A scalar gain in linear light keeps the tile's chromaticity. The fabric close-up is
+   auto-exposed to mid-grey and washed out (R:B ≈ 1.3 against 2.3 in the overview), so darkening it gives a dark grey.
+   Lab chroma falls with the gain (9.8 → 6.1). The assumption in §4.2 ("the close-up's hue is usually better") is false
+   for this close-up.
+2. **The declared colour is not a reliable reference.** It was right for the fabric and 10–30 L* too dark for both
+   woods. B1 hit its target exactly; the target was wrong.
+
+The f1 Blender look is not the cause: the f1 render matches its tile (L* 45.5 against 45.9). D2 stays out.
+
+**Revised rule (replaces "Reference" and "What changes" above):**
+
+| Aspect | Rule |
+|---|---|
+| What changes | The tile's mean colour, not only Y. Per channel in linear light, gain_c = ref_c ÷ mean_c (a diagonal transform), so the texture keeps its relative variation and the mean equals the reference in L*, a* and b*. Clipping rule as before (1 %, capped and logged). Refuse to normalise (keep f1 colour, log `GAIN_OUT_OF_RANGE`) when any gain is outside 0.1–8 or max/min gain exceeds 4 |
+| Reference, in order | (1) a vendor pin (exact colour). (2) A **measured overview colour**: the swatch gains an optional `colourRegion {photo, x0, y0, x1, y1}` on an overview photo (never the swatch's own close-up), on a lit, camera-facing, single-material surface of that material; the code takes the mean of the pixels between the 20th and 80th luminance percentiles. (3) Nothing: without a pin or a region the swatch is **not** normalised (f1 colour; B2 still applies). The declared colour is never the target |
+| Cross-check | Declared vs measured ΔE00 (kL = 1) is recorded; above 15 it is logged as `DECLARED_FAR` (the agent misread the colour; the measured value wins) |
+| Region guards | The region is at least 48 × 48 px and at most 15 % of the photo; a bimodal region (§4.2 test) or one with > 2 % clipped pixels is refused (`REGION_MIXED`, `REGION_GLARE`) and the swatch is not normalised |
+| Who gives the region | The agent, in sc-4 (finish tool text and schema; §5). sc-3 runs give no region, so under `f2` their colour is f1's. The harness takes `--colour-region <material>=<photo>:<x0>,<y0>,<x1>,<y1>` to inject what the agent would give |
+| Record | Per swatch: reference source (`pinned`, `measured`, none), region, measured colour, declared ΔE00, gains, clipped share |
+
+Prototype (scratch, per-channel gain on the `f2` textures; regions picked by hand):
+
+| Material | Measured reference (sRGB) | Tile after L* / C* / h |
+|---|---|---|
+| Armchair fabric | 66, 41, 32 (seat and back, photo 00) | 19.4 / 14.9 / 46° |
+| Armchair wood | 117, 90, 65 (posts and legs, photo 00) | 40.4 / 20.1 / 68° |
+| Sehpa walnut | 71, 46, 27 (apron, photo 02) | 21.4 / 19.2 / 61° |
+
+The owner judges the renders of this rule before `f2` is enabled (owner, 20 Dec).
+
 ### 4.3 B2: sign-aware box UVs and grain alignment
 
 - **Sign.** `dominantAxis` also returns the sign. `boxUv` flips u on the +x, −z and −y faces so the tile reads the same from
@@ -377,7 +420,7 @@ Order inside step 2: spike → B3 and A5 → A1, A3, A2, A4.
 
 | Gate | Rule | This run | When |
 |---|---|---|---|
-| G1 | ΔE00 between a room-shot region mean and the final tile mean ≤ 8 (threshold to calibrate). Under `f2` with the declared colour as reference it passes by construction, so in step 1 it is measured offline against hand-picked room-shot regions; in sc-4 against the measured region | 18.7, and Y ratio 3.8× | Logs only until calibrated |
+| G1 | Final tile mean against an **independent** room-shot mean (hand-annotated regions for the test set, never the region the agent gave): ΔL* ≤ 6 and ΔC* ≤ 5 and Δh ≤ 15° (start values). ΔE00 alone is not used: the rejected `f2` armchair passed ΔE00 with kL = 4 (6.0) at ΔC* 10.5 | 18.7, and Y ratio 3.8×; rejected `f2`: ΔC* 10.5 | Logs only until calibrated on the armchair and the sehpa |
 | G1b | ΔE00 between the room-shot mean and the rendered material mean on camera-facing pixels ≤ 10 | 21–30 (analyst) | Step 3 (needs the material-ID pass) |
 | G2a | Piecewise front and side widths at ≥5 heights, against annotated silhouettes, within 4 % | Not derived (§5.6) | Step 2, test set |
 | G2b | Every plan joint satisfied (A2) | Not derived (§5.5) | Step 2 |
@@ -391,7 +434,7 @@ sehpa and this armchair before it blocks anything.
 | Step | Contents | AI cost | Verification |
 |---|---|---|---|
 | 0 | 0.1–0.7 | None | Unit and jest tests. The harness reproduces `31cd83ae…` → `4863b907…`. The worker startup shows the Blender check |
-| 1 | B1, B2 (`f2`, off by default), D1 | None to build | Harness re-finish of the armchair and the sehpa, and the owner signs off the renders. Then paid runs with the owner's go (about 5.8 USD): this armchair twice on COMPLEX for variance, plus one sehpa regression run. Pass: the owner judges colour and pattern as matching, there is no herringbone, the sehpa does not regress, and cut-offs are counted |
+| 1 | B1 (as revised in §4.2a), B2 (`f2`, off by default), D1 | None to build | Harness re-finish (with `--colour-region`) of the armchair and the sehpa, and the owner signs off the renders. Then paid runs with the owner's go (about 5.8 USD): this armchair twice on COMPLEX for variance, plus one sehpa regression run. Pass: the owner judges colour and pattern as matching, there is no herringbone, the sehpa does not regress, and cut-offs are counted |
 | 2 | Spike, then sc-4: B3, A5, A1, A3, A2, A4 | A1 +0.15–0.35, A4 +0.12–0.35 per run | The spike separates good from bad. Then paid runs per the owner. Pass: the owner judges joints, back and posts as matching, and G2a/G2b pass |
 | 3 | C1 + material-ID pass | +0.15–0.35 per run | G1b ≤ 10 |
 
