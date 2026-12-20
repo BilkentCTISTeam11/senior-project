@@ -1,6 +1,6 @@
 # HUMAN-01: 165 cm human scale reference in the 3D room editor
 
-Status: implemented on `claude/project-thread-bh0a2m`, awaiting review. Open decisions below are Ulaş's.
+Status: implemented on `claude/project-thread-bh0a2m`, awaiting review. Decisions D1 and D2 signed off.
 
 ## Goal
 
@@ -56,8 +56,7 @@ head or how big it really is in the room. Add a toggleable, scale-accurate human
 - Dragging the figure; choosing another height.
 - Scene schema, API, server validation.
 
-## Decisions for Ulaş (not signed off)
+## Decisions (signed off by Ulaş, 2026-12-20)
 
-- D1: Height fixed at 165 cm (the customer's number) vs. a selectable height (e.g. 165 / 175 / custom). Implemented: fixed.
-- D2: Visible in presentation mode and in screenshots? Implemented: hidden in presentation mode; shown in a normal editor
-  screenshot when the toggle is on.
+- D1: Height fixed at 165 cm (no selectable height).
+- D2: Hidden in presentation mode; shown in a normal editor screenshot when the toggle is on.
