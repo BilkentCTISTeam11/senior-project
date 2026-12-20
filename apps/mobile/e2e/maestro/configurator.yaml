@@ -1,6 +1,6 @@
 # Fresh signed-in account: quick configurator with a window → editor → My Rooms.
 # Run with: maestro --device <simulator-udid> test -e EMAIL=rooms-<unique>@test.local apps/mobile/e2e/maestro/configurator.yaml
-appId: com.keyif.app
+appId: com.renoda.app
 env:
   PASSWORD: password123
   METRO_URL: "${typeof METRO_URL === 'undefined' ? 'http://localhost:8081' : METRO_URL}"

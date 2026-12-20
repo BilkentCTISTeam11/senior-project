@@ -22,4 +22,4 @@ Edits inside generated `ios/` are lost on regeneration.
    build log and confirm that the intended local API receives the app's requests.
    A successful build alone cannot verify the embedded configuration.
 
-See [mobile setup](../../docs/ops/mobile.md) for prerequisites.
+See [mobile setup](../../docs/ops/mobile.md) for prerequisites and [TestFlight build](../../docs/ops/mobile-testflight.md) for release builds.

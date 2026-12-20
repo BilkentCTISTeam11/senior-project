@@ -9,6 +9,7 @@
     "android": "expo run:android",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
+    "eas-build-post-install": "cd ../.. && corepack pnpm --workspace-concurrency=1 --filter '@keyif/mobile^...' build",
     "test": "jest",
     "test:e2e:web": "playwright test --config e2e/web/playwright.config.ts"
   },
