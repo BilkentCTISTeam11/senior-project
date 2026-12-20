@@ -17,7 +17,8 @@ import { PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, type PhotoModelPreviewVi
 
 export const TRANSCRIPT_VERSION = 1;
 /** The word a transcript object takes in place of a tool-use id when it follows none (spec §3: "A2 chooses it"). */
-export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune' } as const;
+/** OC-29 E (lean): `handoff` names the build phase's first transcript, and the Opus conversation written again when it is undone. */
+export const TRANSCRIPT_WORDS = { start: 'start', continue: 'continue', cutOff: 'cutoff', prune: 'prune', handoff: 'handoff' } as const;
 
 export type ImageRef =
   | { kind: 'photo'; i: number }
@@ -135,7 +136,8 @@ export function withUserNote(transcript: Transcript, text: string): Transcript {
   const messages = [...transcript.messages];
   const last = messages.at(-1)!;
   if (last.role !== 'user') throw new Error('agent transcript: a note is added to a user message');
-  messages[messages.length - 1] = { role: 'user', content: [...last.content, { type: 'text', text }] };
+  // OC-29 D: a stored effort stays on the message (`...last`); without one the message is as it always was.
+  messages[messages.length - 1] = { ...last, content: [...last.content, { type: 'text', text }] };
   return { v: TRANSCRIPT_VERSION, seq: transcript.seq + 1, messages };
 }
 
@@ -179,8 +181,8 @@ export function pruneImages(messages: readonly StoredMessage[], remove: number):
       });
       return { ...block, content: parts };
     });
-    // A message nothing was taken from is the stored object itself.
-    return removed === before ? message : { role: 'user', content };
+    // A message nothing was taken from is the stored object itself (OC-29 D: one with an effort keeps it).
+    return removed === before ? message : { ...message, content };
   });
   return { messages: out, removed };
 }

@@ -328,6 +328,8 @@ export function runnerWith(parts: {
   finishVersion?: 'f1' | 'f2' | (() => 'f1' | 'f2');
   /** OC-27 D1: `PHOTO_MODEL_COMPLEX_LONG_CALLS` (absent: off); a function is read at every use. */
   complexLongCalls?: boolean | (() => boolean);
+  /** OC-29 D and E: `PHOTO_MODEL_COST_MODE` (absent: standard); a function is read at every use. */
+  costMode?: 'standard' | 'lean' | (() => 'standard' | 'lean');
   /** OC-17: the sculpt queue (absent: one that records and is never asked by a FAST run) and the forma reference the agent's prompt ends with. */
   sculptJobs?: PhotoModelSculptJobs;
   formaSpec?: string | null;
@@ -360,10 +362,12 @@ export function runnerWith(parts: {
   const flag = parts.frameFromPhotos;
   const finishFlag = parts.finishVersion;
   const longFlag = parts.complexLongCalls;
+  const costFlag = parts.costMode;
   const photoModel = {
     enabled: true, get frameFromPhotos() { return typeof flag === 'function' ? flag() : flag === true; },
     get finishVersion() { return typeof finishFlag === 'function' ? finishFlag() : finishFlag ?? 'f1'; },
     get complexLongCalls() { return typeof longFlag === 'function' ? longFlag() : longFlag === true; },
+    get costMode() { return (typeof costFlag === 'function' ? costFlag() : costFlag) ?? 'standard'; },
   };
   const config = { isTest: true, photoModel } as unknown as AppConfigService;
   const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);

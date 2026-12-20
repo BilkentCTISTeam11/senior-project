@@ -295,7 +295,7 @@ describe('OC-10a part 5: the photo model settings', () => {
     const values: Record<string, unknown> = { PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
     // OC-17: DETAILED is off and open to nobody unless both of its settings say otherwise.
     expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel)
-      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null, testStackReasons: false, finishVersion: 'f1', complexLongCalls: false, detailedPromptVersion: 'sc-3' });
+      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null, testStackReasons: false, finishVersion: 'f1', complexLongCalls: false, costMode: 'standard', detailedPromptVersion: 'sc-3' });
     const id = '0198a7c2-1111-7222-8333-444455556666';
     const detailed = { ...values, PHOTO_MODEL_DETAILED_ENABLED: true, PHOTO_MODEL_DETAILED_VENDOR_IDS: ` ${id.toUpperCase()} , ${id}` };
     expect(new AppConfigService({ get: (name: string) => (detailed as Record<string, unknown>)[name] } as never).photoModel).toMatchObject({ detailedEnabled: true, detailedVendorIds: [id] });
@@ -316,7 +316,12 @@ describe('OC-10a part 5: the photo model settings', () => {
     expect(envSchema.parse({ ...base }).PHOTO_MODEL_COMPLEX_LONG_CALLS).toBe(false);
     expect(envSchema.parse({ ...base, PHOTO_MODEL_COMPLEX_LONG_CALLS: 'true' }).PHOTO_MODEL_COMPLEX_LONG_CALLS).toBe(true);
     const on: Record<string, unknown> = { PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6, PHOTO_MODEL_FINISH_VERSION: 'f2', PHOTO_MODEL_COMPLEX_LONG_CALLS: true };
-    expect(new AppConfigService({ get: (name: string) => on[name] } as never).photoModel).toMatchObject({ finishVersion: 'f2', complexLongCalls: true });
+    expect(new AppConfigService({ get: (name: string) => on[name] } as never).photoModel).toMatchObject({ finishVersion: 'f2', complexLongCalls: true, costMode: 'standard' });
+    // OC-29 D and E: the cost mode is `standard` unless set to `lean`; any other value refuses the start.
+    expect(envSchema.parse({ ...base }).PHOTO_MODEL_COST_MODE).toBe('standard');
+    expect(envSchema.parse({ ...base, PHOTO_MODEL_COST_MODE: 'lean' }).PHOTO_MODEL_COST_MODE).toBe('lean');
+    expect(envSchema.safeParse({ ...base, PHOTO_MODEL_COST_MODE: 'cheap' }).success).toBe(false);
+    expect(new AppConfigService({ get: (name: string) => ({ ...on, PHOTO_MODEL_COST_MODE: 'lean' })[name] } as never).photoModel).toMatchObject({ costMode: 'lean' });
   });
   it('OC-27 §4.2a: new DETAILED runs enrol with sc-3 unless sc-4a is set; any other version refuses the start', () => {
     expect(envSchema.parse({ ...base }).PHOTO_MODEL_DETAILED_PROMPT_VERSION).toBe('sc-3');

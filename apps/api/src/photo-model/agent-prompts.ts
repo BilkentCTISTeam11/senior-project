@@ -863,6 +863,20 @@ export const SC4C_COST_TEXT = {
   },
 } as const;
 
+/**
+ * OC-29 D and E (`PHOTO_MODEL_COST_MODE=lean`, `sc-4c`): the lean rules' texts. `turnInput` ends a turn's message that
+ * carries an effort change and holds only tool results (such a message is not new input, so the change would wait). `seed`
+ * and `seedZoom` are the build phase's first message (`buildPhaseSeed`).
+ */
+export const LEAN_TEXT = {
+  turnInput: 'Results above.',
+  seedZoom: (part: string | null): string => (part === null ? 'Zoom:' : `Zoom for ${part}:`),
+  seed: (zooms: number, facts: string, table: string): string => 'This conversation is the build stage of this round. An earlier stage studied the photos above, zoomed '
+    + `into them and measured the product; ${zooms === 0 ? 'none' : zooms} of its zooms ${zooms === 1 ? 'is' : 'are'} above with ${zooms === 1 ? 'its part' : 'their parts'}, and its measurement table, accepted by the checks, `
+    + 'is below. Build from them with the build tool (its description lists the helpers); zoom again wherever you need to see more, then check '
+    + `and finish as the system prompt says.\n${facts}\nAccepted measurements (build every part to them):\n${table}\nBegin with the first build.`,
+} as const;
+
 /** Part A3: after an escalation that adds a check (the tool's own text never changes mid-round). */
 export const checksNowText = (checks: number): string => `You may now call check up to ${checks} times in all this round.`;
 

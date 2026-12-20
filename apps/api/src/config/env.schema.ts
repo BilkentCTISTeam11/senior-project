@@ -530,6 +530,13 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_COMPLEX_LONG_CALLS: bool.default(false),
   /**
+   * OC-29 D and E (spec §7): `lean` runs a DETAILED `sc-4c` round under the lean cost rules: per-message effort changes in the
+   * agent's conversation (lower after the first build), the reviewer at medium effort, a COMPLEX round's builds on Sonnet once
+   * Opus's table is accepted, and a review escalating only at four differences. `standard` (the default) changes nothing.
+   * Recorded per round at PREPARE; rounds of older prompt versions are never lean.
+   */
+  PHOTO_MODEL_COST_MODE: z.enum(['standard', 'lean']).default('standard'),
+  /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.

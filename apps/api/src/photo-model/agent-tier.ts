@@ -134,7 +134,10 @@ export const AGENT_REVISE_ESCALATED_CAPS: Readonly<Pick<AgentTier, 'callCap' | '
  */
 export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown; longCalls?: boolean }, rules: { oneReview?: boolean } = {}): AgentTier | null {
   if (!work.tier) return null;
-  const row = work.escalation || isPrecisionRevision(work.revision) ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
+  // OC-29 E (lean): a COMPLEX round's Sonnet build phase that escalates goes back to Opus on COMPLEX's own row (its caps,
+  // budget and long calls), not the escalated MODERATE row. No other round escalates from COMPLEX.
+  const escalated = work.escalation ? work.escalation.from !== 'COMPLEX' : false;
+  const row = escalated || isPrecisionRevision(work.revision) ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
   const long = work.longCalls === true && row === AGENT_TIERS.COMPLEX ? AGENT_COMPLEX_LONG_CALL : null;
   const tier = !work.revision ? (long ? { ...row, ...long } : row)
     : { ...row, ...(work.escalation || isPrecisionRevision(work.revision) ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS), ...(long ?? {}) };
@@ -143,6 +146,14 @@ export function effectiveTier(work: { tier: AgentTierName | null; escalation?: A
 }
 /** OC-29 C (`sc-4c`): the checks of a round under the cost rules. */
 export const AGENT_ONE_REVIEW = 1;
+
+/**
+ * OC-29 E (`PHOTO_MODEL_COST_MODE=lean`, `sc-4c` first rounds): the model of a COMPLEX round's build phase. Opus looks,
+ * zooms and measures; once the table is accepted and the zooms suffice, a new conversation on Sonnet builds (its caps,
+ * budget and reviewer stay COMPLEX's: the reviewer is Opus). An escalation sends it back to Opus (`effectiveTier`).
+ */
+export const AGENT_BUILD_PHASE_MODEL: AiConverseModel = 'claude-sonnet-5-5';
+export const buildPhaseTier = (tier: AgentTier): AgentTier => ({ ...tier, model: AGENT_BUILD_PHASE_MODEL });
 
 // ------------------------------------------------------------------------------------------------- geometric precision
 
@@ -310,6 +321,40 @@ export function escalationOf(value: unknown): AgentEscalation | null {
 }
 
 export const AGENT_ESCALATE_DIFFERENCES = 3;
+/**
+ * OC-29 (lean): with one review a round, a review escalates only at 3 or more differences of which at least one is structural
+ * (shape or joint, not colour or texture) when the reviewer's answer says which are (`reviewStructural`); otherwise at 4 or
+ * more. Since `sc-4b` the reviewer judges clay renders and is told not to judge colour, gloss or texture, and its answer
+ * names no kind per difference, so today it is the 4 (paid run b608402b's one review listed 3 and escalated).
+ */
+export const AGENT_ESCALATE_DIFFERENCES_LEAN = 4;
+const STRUCTURAL_ASPECTS: readonly string[] = ['shape', 'joint'];
+const REVIEW_ASPECTS: readonly string[] = [...STRUCTURAL_ASPECTS, 'colour', 'color', 'texture'];
+/**
+ * OC-29 (lean): how many of a review's differences are structural, from an `aspect` on each entry of `differences`, or null when
+ * no entry carries a known aspect (the answer does not distinguish them; the reviewer is not asked for one today). Missing and
+ * invented parts are structural.
+ */
+export function reviewStructural(answer: string): number | null {
+  const start = answer.indexOf('{');
+  const end = answer.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const value: unknown = JSON.parse(answer.slice(start, end + 1));
+    if (typeof value !== 'object' || value === null) return null;
+    const { differences, missing, invented } = value as { differences?: unknown; missing?: unknown; invented?: unknown };
+    const aspects = (Array.isArray(differences) ? differences : []).map((item) => (typeof item === 'object' && item !== null && typeof (item as { aspect?: unknown }).aspect === 'string'
+      ? (item as { aspect: string }).aspect.trim().toLowerCase() : null)).filter((aspect): aspect is string => aspect !== null && REVIEW_ASPECTS.includes(aspect));
+    if (aspects.length === 0) return null;
+    const parts = (list: unknown) => (Array.isArray(list) ? list.length : 0);
+    return aspects.filter((aspect) => STRUCTURAL_ASPECTS.includes(aspect)).length + parts(missing) + parts(invented);
+  } catch {
+    return null;
+  }
+}
+/** OC-29 (lean): whether one review's differences escalate (see `AGENT_ESCALATE_DIFFERENCES_LEAN`). */
+export const leanReviewEscalates = (differences: number, structural: number | null): boolean =>
+  (structural === null ? differences >= AGENT_ESCALATE_DIFFERENCES_LEAN : differences >= AGENT_ESCALATE_DIFFERENCES && structural >= 1);
 /** At the tier's last check, this many differences still escalate. */
 export const AGENT_ESCALATE_LAST_CHECK_DIFFERENCES = 2;
 export const AGENT_ESCALATE_BUILD_FAILURES = 2;
@@ -348,8 +393,11 @@ export interface EscalationInput {
   /** Statuses of the round's builds, oldest first. */
   builds: readonly string[];
   hasPassingBuild: boolean;
-  /** The check this turn answers: its number and its differences (null: no check this turn, or an unreadable answer). */
-  check: { j: number; differences: number | null } | null;
+  /**
+   * The check this turn answers: its number and its differences (null: no check this turn, or an unreadable answer). OC-29
+   * (lean): `structural`, how many are structural, null when the answer does not say (`reviewStructural`).
+   */
+  check: { j: number; differences: number | null; structural?: number | null } | null;
   roundCalls: number;
   /** The round's ledger spend; null when it could not be read (the budget trigger is then not looked at). */
   spentMicroUsd: bigint | null;
@@ -362,6 +410,12 @@ export interface EscalationInput {
    */
   kinds?: readonly (string | null)[];
   sc4c?: boolean;
+  /**
+   * OC-29 (`PHOTO_MODEL_COST_MODE=lean`, with `sc4c`): one review escalates by `leanReviewEscalates`. `buildPhase`: a COMPLEX
+   * round's Sonnet build phase, which escalates (back to Opus) as a MODERATE round does.
+   */
+  lean?: boolean;
+  buildPhase?: boolean;
 }
 
 /**
@@ -372,10 +426,11 @@ export const buildFailureKind = (entry: { status: string; errorClass?: string })
 
 /** The escalation this turn calls for, or null. At most once per round: an escalated round never escalates again. */
 export function escalationTrigger(input: EscalationInput): AgentEscalationTrigger | null {
-  if (input.escalated || input.toldToFinish || !mayEscalate(input.tier)) return null;
+  if (input.escalated || input.toldToFinish || !(mayEscalate(input.tier) || input.buildPhase === true)) return null;
   const { check } = input;
   const lastCheck = !input.sc4c && check !== null && check.j >= input.current.checks;
-  if (check && check.differences !== null && (check.differences >= AGENT_ESCALATE_DIFFERENCES || (check.differences >= AGENT_ESCALATE_LAST_CHECK_DIFFERENCES && lastCheck))) return 'REVIEW_DIFFERENCES';
+  if (check && check.differences !== null && (input.lean === true ? leanReviewEscalates(check.differences, check.structural ?? null)
+    : check.differences >= AGENT_ESCALATE_DIFFERENCES || (check.differences >= AGENT_ESCALATE_LAST_CHECK_DIFFERENCES && lastCheck))) return 'REVIEW_DIFFERENCES';
   const recent = input.builds.slice(-AGENT_ESCALATE_BUILD_FAILURES);
   // OC-29 A2 (`sc-4c`): failures of one kind in a row are a tool limit Opus does not fix (paid run b608402b: the same
   // non-manifold cut on Sonnet and then on Opus); they get the split-solids line instead. Different kinds escalate.
