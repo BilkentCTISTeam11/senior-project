@@ -54,7 +54,7 @@ export const DETAILED_ENGINE_SENTENCES_RELEASED = true;
 
 /**
  * OC-28 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md §1), the review grid's "add from library" sentences: every
- * key under `objectCapture.library`. Not yet read by the owner. While this is false the button renders only in the test
- * build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`); a vendor build shows the grid as before.
+ * key under `objectCapture.library`. Read and approved by the owner on 2026-12-20 (the seven keys as proposed). While this
+ * was false the button rendered only in the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`).
  */
-export const PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = false;
+export const PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = true;

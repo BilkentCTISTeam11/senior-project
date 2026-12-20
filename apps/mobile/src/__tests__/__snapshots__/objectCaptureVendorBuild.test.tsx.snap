@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 212,
+  "count": 219,
   "keys": [
     {
       "en": "Cancel",
@@ -723,6 +723,41 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "Width",
       "key": "objectCapture.guided.width",
       "tr": "Genişlik",
+    },
+    {
+      "en": "Add from library",
+      "key": "objectCapture.library.add",
+      "tr": "Galeriden ekle",
+    },
+    {
+      "en": "{{count}} photo could not be added ({{code}}); choose another one.",
+      "key": "objectCapture.library.failed_one",
+      "tr": "{{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç.",
+    },
+    {
+      "en": "{{count}} photos could not be added ({{code}}); choose other ones.",
+      "key": "objectCapture.library.failed_other",
+      "tr": "{{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç.",
+    },
+    {
+      "en": "You can add at most 12 photos from your library.",
+      "key": "objectCapture.library.full",
+      "tr": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
+    },
+    {
+      "en": "Mark the view of every photo you add from your library.",
+      "key": "objectCapture.library.note",
+      "tr": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
+    },
+    {
+      "en": "From library",
+      "key": "objectCapture.library.tile",
+      "tr": "Galeriden",
+    },
+    {
+      "en": "The photo library could not be opened. Try again.",
+      "key": "objectCapture.library.unavailable",
+      "tr": "Galeri açılamadı. Tekrar dene.",
     },
     {
       "en": "Open",

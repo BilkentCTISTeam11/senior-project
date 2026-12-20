@@ -1,7 +1,9 @@
 # OC-28: product photos from the phone's photo library (mobile)
 
-Status: implemented on `feature/mobile-photo-library-pick` (from `origin/main` 98ad9878f). Not pushed. The new
-sentences are **pending owner approval** and held behind `PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = false`.
+Status: implemented on `feature/mobile-photo-library-pick` (from `origin/main` 98ad9878f). Not pushed.
+**Approval:** the owner (Ulaş) approved the seven `objectCapture.library` strings exactly as proposed on 2026-12-20;
+`PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED` is true and the keys are in the vendor-build key list. The same day he approved
+open question 2 (a library-only path), specified in §8.
 
 Owner request (2026-12-20): a vendor adds product photos for the photo model on the phone from the photo library
 as well, not only from the camera. The web panel already takes files (`PhotoSlotsCard.tsx`, `photoEncode.ts`).
@@ -41,7 +43,7 @@ this slice. It needs a capture-less binding, pending row and resume. That is ope
   row's "photos" retry or a pending row's grid.
 - Camera behaviour (`takePhonePhoto`, the guided capture, the append) is unchanged.
 
-### Proposed strings (PENDING OWNER APPROVAL), namespace `objectCapture.library`
+### Strings (approved by the owner 2026-12-20), namespace `objectCapture.library`
 
 | Key | tr | en |
 | --- | --- | --- |
