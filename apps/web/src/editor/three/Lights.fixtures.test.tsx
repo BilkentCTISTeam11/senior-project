@@ -125,7 +125,7 @@ function LiveRig() {
 
 async function mount() {
   loadScene(sceneOf(ITEMS), PRODUCTS, room);
-  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false } });
+  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false, person: false } });
   root = createRoot(canvas);
   const camera = new PerspectiveCamera(60, 1, 0.05, 100);
   camera.position.set(5, 1.6, 5);

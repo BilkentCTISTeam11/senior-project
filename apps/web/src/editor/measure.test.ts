@@ -45,12 +45,12 @@ describe('spacingLines', () => {
 
 describe('parseMeasurementPrefs', () => {
   it('starts with every overlay off', () => {
-    expect(parseMeasurementPrefs(null)).toEqual({ room: false, dimensions: false, spacing: false });
-    expect(parseMeasurementPrefs('false')).toEqual({ room: false, dimensions: false, spacing: false });
+    expect(parseMeasurementPrefs(null)).toEqual({ room: false, dimensions: false, spacing: false, person: false });
+    expect(parseMeasurementPrefs('false')).toEqual({ room: false, dimensions: false, spacing: false, person: false });
   });
 
   it('keeps a remembered single "on" flag meaning all three overlays', () => {
-    expect(parseMeasurementPrefs('true')).toEqual({ room: true, dimensions: true, spacing: true });
+    expect(parseMeasurementPrefs('true')).toEqual({ room: true, dimensions: true, spacing: true, person: false });
   });
 
   it('reads each overlay separately and ignores anything that is not exactly true', () => {
@@ -58,18 +58,29 @@ describe('parseMeasurementPrefs', () => {
       room: true,
       dimensions: false,
       spacing: true,
+      person: false,
     });
-    expect(parseMeasurementPrefs('{"room":"yes","spacing":1}')).toEqual({
+    expect(parseMeasurementPrefs('{"room":"yes","spacing":1,"person":"on"}')).toEqual({
       room: false,
       dimensions: false,
       spacing: false,
+      person: false,
+    });
+  });
+
+  it('HUMAN-01: reads the human figure choice', () => {
+    expect(parseMeasurementPrefs('{"room":false,"dimensions":false,"spacing":false,"person":true}')).toEqual({
+      room: false,
+      dimensions: false,
+      spacing: false,
+      person: true,
     });
   });
 
   it('falls back to off for unreadable values', () => {
-    expect(parseMeasurementPrefs('not json')).toEqual({ room: false, dimensions: false, spacing: false });
-    expect(parseMeasurementPrefs('42')).toEqual({ room: false, dimensions: false, spacing: false });
-    expect(parseMeasurementPrefs('null')).toEqual({ room: false, dimensions: false, spacing: false });
+    expect(parseMeasurementPrefs('not json')).toEqual({ room: false, dimensions: false, spacing: false, person: false });
+    expect(parseMeasurementPrefs('42')).toEqual({ room: false, dimensions: false, spacing: false, person: false });
+    expect(parseMeasurementPrefs('null')).toEqual({ room: false, dimensions: false, spacing: false, person: false });
   });
 });
 
