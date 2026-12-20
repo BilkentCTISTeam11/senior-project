@@ -18,8 +18,8 @@ import {
 import { AiBudgetReservations, RESERVE_TTL_MARGIN_MS, type AiBudgetReservation, type AiBudgetScope } from './ai-budget-reservations';
 // OC-17: what `converse` (the last method of the class) and its helpers at the end of this file use.
 import {
-  AI_CONVERSE_CACHE_TTLS, AI_CONVERSE_FEATURES, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS,
-  type AiConverseCacheTtl, type AiConverseFeature, type AiConverseMessage, type AiConverseRequest, type AiConverseResult, type AiProviderBlock,
+  AI_CONVERSE_CACHE_TTLS, AI_CONVERSE_EFFORT_BETA, AI_CONVERSE_EFFORTS, AI_CONVERSE_FEATURES, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS,
+  type AiConverseCacheTtl, type AiConverseEffort, type AiConverseFeature, type AiConverseMessage, type AiConverseRequest, type AiConverseResult, type AiProviderBlock,
 } from './ai.types';
 import { AiLeaseService, type AiLease } from './ai-lease.service';
 import { AiUsageService } from './ai-usage.service';
@@ -923,10 +923,15 @@ export class AiClient {
     const tools = input.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.input_schema as Anthropic.Tool.InputSchema }));
     const messages = converseWireMessages(input.messages, cache_control) as Anthropic.MessageParam[];
     const output_config = { effort: input.effort };
+    // OC-29 D: a request with a per-message effort change goes to the beta endpoint with its beta, on the count and on the
+    // message; every other request is sent exactly as before.
+    const marked = input.messages.some((message) => message.role === 'user' && message.effort !== undefined);
+    const betas = [AI_CONVERSE_EFFORT_BETA];
     let countedInputTokens: number;
     try {
-      const count = await this.bounded(signal, Math.min(endAt, Date.now() + CAPTURE_COUNT_MS), CAPTURE_COUNT_MS,
-        (options) => sdk.messages.countTokens({ model, system, tools, messages, output_config }, options));
+      const count = await this.bounded(signal, Math.min(endAt, Date.now() + CAPTURE_COUNT_MS), CAPTURE_COUNT_MS, (options) => (marked
+        ? sdk.beta.messages.countTokens({ model, system, tools, messages: messages as unknown as Anthropic.Beta.BetaMessageParam[], output_config, betas }, options)
+        : sdk.messages.countTokens({ model, system, tools, messages, output_config }, options)));
       if (!Number.isSafeInteger(count.input_tokens) || count.input_tokens < 0) throw new AiError('AI_PROVIDER_ERROR');
       // OC-29 A1: the call's own limit when it gives one (at most the ceiling, checked with the request's shape).
       if (count.input_tokens > (input.maxPromptTokens ?? AI_CONVERSE_LIMITS.maxPromptTokens)) throw new AiError('AI_INPUT_TOO_LARGE');
@@ -945,9 +950,13 @@ export class AiClient {
     let response: Anthropic.Message;
     try {
       // `.finalMessage()` in the same expression as `.stream()`, and `bounded` owning the deadline: see `dispatch`.
-      response = await this.bounded(signal, endAt, Number.POSITIVE_INFINITY, (options) => sdk.messages.stream({
-        model, system, tools, messages, max_tokens: input.maxTokens, output_config,
-      }, options).finalMessage());
+      response = await this.bounded(signal, endAt, Number.POSITIVE_INFINITY, (options) => (marked
+        ? sdk.beta.messages.stream({
+          model, system, tools, messages: messages as unknown as Anthropic.Beta.BetaMessageParam[], max_tokens: input.maxTokens, output_config, betas,
+        }, options).finalMessage() as unknown as Promise<Anthropic.Message>
+        : sdk.messages.stream({
+          model, system, tools, messages, max_tokens: input.maxTokens, output_config,
+        }, options).finalMessage()));
     } catch (error) {
       const mapped = this.mapError(error, signal, true);
       try {
@@ -1115,7 +1124,9 @@ function parseConverseRequest(request: AiConverseRequest | null | undefined): { 
   let images = 0;
   let breakpoints = 0;
   for (const [index, message] of (messages as unknown[]).entries()) {
-    if (!isPlainObject(message) || Object.keys(message).some((name) => name !== 'role' && name !== 'content')) return { reason: `messages.${index}:shape` };
+    // OC-29 D: a user message may carry `effort` (a per-message effort change after it); no other key, and no other role, may.
+    if (!isPlainObject(message) || Object.keys(message).some((name) => name !== 'role' && name !== 'content' && !(name === 'effort' && message.role === 'user'))) return { reason: `messages.${index}:shape` };
+    if (message.effort !== undefined && !(AI_CONVERSE_EFFORTS as readonly unknown[]).includes(message.effort)) return { reason: `messages.${index}.effort:invalid` };
     if (message.role === 'assistant') {
       const blocks = message.content;
       if (!Array.isArray(blocks) || blocks.length < 1 || blocks.length > AI_CONVERSE_LIMITS.maxBlocks) return { reason: `messages.${index}.content:count` };
@@ -1170,12 +1181,16 @@ function converseCacheControl(ttl: AiConverseCacheTtl): ConverseCacheControl {
 /**
  * A `converse` conversation in the SDK's shape. User blocks are rebuilt (an image's `mediaType` and `data` become its
  * `source`, a `cache` mark becomes `cache_control`); an assistant message's blocks are the caller's own objects, untouched.
+ * OC-29 D: a user message with `effort` is followed by its per-message effort change, a `role: "system"` message with no
+ * content and `output_config.effort` (an effort-only message is accepted anywhere; placed directly after a user turn with new
+ * input it sets the level of the reply to that turn, claude-api skill, model-migration.md "Per-message effort").
  */
-function converseWireMessages(messages: readonly AiConverseMessage[], cache_control: ConverseCacheControl): { role: 'user' | 'assistant'; content: unknown[] }[] {
+type ConverseWireMessage = { role: 'user' | 'assistant' | 'system'; content: unknown[]; output_config?: { effort: AiConverseEffort } };
+function converseWireMessages(messages: readonly AiConverseMessage[], cache_control: ConverseCacheControl): ConverseWireMessage[] {
   const image = (block: { mediaType: 'image/jpeg' | 'image/png'; data: string }) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: block.mediaType, data: block.data } });
-  return messages.map((message) => {
-    if (message.role === 'assistant') return { role: 'assistant' as const, content: [...message.content] };
-    return {
+  return messages.flatMap((message): ConverseWireMessage[] => {
+    if (message.role === 'assistant') return [{ role: 'assistant' as const, content: [...message.content] }];
+    const user = {
       role: 'user' as const,
       content: message.content.map((block) => {
         const mark = block.cache ? { cache_control } : {};
@@ -1188,5 +1203,6 @@ function converseWireMessages(messages: readonly AiConverseMessage[], cache_cont
         };
       }),
     };
+    return message.effort === undefined ? [user] : [user, { role: 'system' as const, content: [], output_config: { effort: message.effort } }];
   });
 }

@@ -12,7 +12,7 @@
  * Pure: no storage, no clock, no model call.
  */
 import { createHash } from 'node:crypto';
-import type { AiConverseMessage, AiConverseUserBlock, AiProviderBlock } from '../ai/ai.types';
+import { AI_CONVERSE_EFFORTS, type AiConverseEffort, type AiConverseMessage, type AiConverseUserBlock, type AiProviderBlock } from '../ai/ai.types';
 import { PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, type PhotoModelPreviewView } from './storage-keys';
 
 export const TRANSCRIPT_VERSION = 1;
@@ -31,7 +31,12 @@ export type StoredUserBlock =
   /** `fixed`: the conversation's one fixed cache breakpoint (the last overview photo). */
   | { type: 'image'; ref: ImageRef; fixed?: true }
   | { type: 'tool_result'; tool_use_id: string; content: StoredResultPart[]; is_error?: true };
-export type StoredMessage = { role: 'user'; content: StoredUserBlock[] } | { role: 'assistant'; content: AiProviderBlock[] };
+/**
+ * `effort` (OC-29 D, the lean cost mode): the effort of the replies from this user message on, sent after it as a per-message
+ * effort change (`AiConverseMessage.effort`). Written with the message and never changed, moved or removed afterwards (the
+ * conversation stays append-only); `resolveMessages` leaves it out when the round has turned the changes off.
+ */
+export type StoredMessage = { role: 'user'; content: StoredUserBlock[]; effort?: AiConverseEffort } | { role: 'assistant'; content: AiProviderBlock[] };
 
 export interface Transcript {
   v: typeof TRANSCRIPT_VERSION;
@@ -99,6 +104,8 @@ export function decodeTranscript(bytes: Uint8Array, expected: { seq: number; sha
     if (!isRecord(message) || !Array.isArray(message.content) || message.content.length < 1) return null;
     const role = index % 2 === 0 ? 'user' : 'assistant';
     if (message.role !== role) return null;
+    // OC-29 D: only a user message may carry an effort, and only one of the client's levels.
+    if (message.effort !== undefined && (role !== 'user' || !(AI_CONVERSE_EFFORTS as readonly unknown[]).includes(message.effort))) return null;
     if (!message.content.every(role === 'user' ? isStoredUserBlock : isAssistantBlock)) return null;
   }
   return value as unknown as Transcript;
@@ -218,9 +225,10 @@ export type ImageResolver = (ref: ImageRef) => Promise<ResolvedImage | null>;
 /**
  * The conversation as `AiClient.converse` takes it: every reference resolved to bytes, and the cache breakpoints set as
  * F0 set them: the fixed one on the last overview photo, and a moving one on the last block of the newest user message
- * once the conversation has more than its first message. Assistant messages are the stored objects themselves.
+ * once the conversation has more than its first message. Assistant messages are the stored objects themselves. OC-29 D: a
+ * user message's stored `effort` is passed on only with `efforts: true`.
  */
-export async function resolveMessages(messages: readonly StoredMessage[], resolve: ImageResolver): Promise<{ messages: AiConverseMessage[]; images: number; imageDataChars: number }> {
+export async function resolveMessages(messages: readonly StoredMessage[], resolve: ImageResolver, options: { efforts?: boolean } = {}): Promise<{ messages: AiConverseMessage[]; images: number; imageDataChars: number }> {
   let images = 0;
   let imageDataChars = 0;
   const out: AiConverseMessage[] = [];
@@ -264,7 +272,8 @@ export async function resolveMessages(messages: readonly StoredMessage[], resolv
       const last = content[content.length - 1]!;
       content[content.length - 1] = { ...last, cache: true };
     }
-    out.push({ role: 'user', content });
+    // OC-29 D: a stored effort is sent only while the round's per-message effort changes are on (`options.efforts`).
+    out.push({ role: 'user', content, ...(message.effort !== undefined && options.efforts === true ? { effort: message.effort } : {}) });
   }
   return { messages: out, images, imageDataChars };
 }

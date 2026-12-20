@@ -11,7 +11,7 @@ import { AiClient, converseRequestSize } from './ai.client';
 import { AiError, AiNotSentError, AiRequestInvalidError } from './ai.errors';
 import { aiCostMicroUsd } from './ai-pricing';
 import {
-  AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
+  AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_EFFORT_BETA, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
   type AiConverseMessage, type AiConverseRequest, type AiConverseUserBlock, type AiImageBlock, type AiProviderBlock, type AiToolDefinition, type AiToolResultBlock,
 } from './ai.types';
 import type { AiLeaseService } from './ai-lease.service';
@@ -35,16 +35,21 @@ const mock = vi.hoisted(() => {
   class APIConnectionError extends APIError {}
   class APIConnectionTimeoutError extends APIConnectionError {}
   class APIUserAbortError extends APIError {}
-  return { create: vi.fn(), count: vi.fn(), stream: vi.fn(), final: vi.fn(), constructor: vi.fn(), errors: { AnthropicError, APIError, RateLimitError,
+  return { create: vi.fn(), count: vi.fn(), stream: vi.fn(), final: vi.fn(), constructor: vi.fn(), endpoints: [] as string[], errors: { AnthropicError, APIError, RateLimitError,
     AuthenticationError, PermissionDeniedError, BadRequestError, APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } };
 });
 vi.mock('@anthropic-ai/sdk', () => {
   class SDK {
     constructor(options: unknown) { mock.constructor(options); }
     messages = {
-      create: mock.create, countTokens: mock.count,
-      stream: (body: unknown, options: unknown) => { mock.stream(body, options); return { finalMessage: () => mock.final(body, options) }; },
+      create: mock.create, countTokens: (body: unknown, options: unknown) => { mock.endpoints.push('count'); return mock.count(body, options); },
+      stream: (body: unknown, options: unknown) => { mock.endpoints.push('stream'); mock.stream(body, options); return { finalMessage: () => mock.final(body, options) }; },
     };
+    // OC-29 D: the beta endpoint, taken only by a request with a per-message effort change.
+    beta = { messages: {
+      countTokens: (body: unknown, options: unknown) => { mock.endpoints.push('beta.count'); return mock.count(body, options); },
+      stream: (body: unknown, options: unknown) => { mock.endpoints.push('beta.stream'); mock.stream(body, options); return { finalMessage: () => mock.final(body, options) }; },
+    } };
   }
   Object.assign(SDK, mock.errors);
   return { default: SDK };
@@ -114,6 +119,7 @@ describe('AiClient.converse (OC-17 part A1)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mock.endpoints.length = 0;
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     mock.count.mockResolvedValue({ input_tokens: 100 });
@@ -166,6 +172,43 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       ]);
       // Three breakpoints in all: the system's, the fixed image's and the moving one.
       expect(JSON.stringify(sent()).match(/cache_control/g)).toHaveLength(3);
+    });
+
+    it('OC-29 D: a user message with effort is followed by its per-message effort change, on the beta endpoint with the beta, count and message alike', async () => {
+      const [first, assistant, results] = conversation();
+      await client.converse(converse({ messages: [first!, assistant!, { ...(results as Extract<AiConverseMessage, { role: 'user' }>), effort: 'medium' }] }));
+      expect(mock.endpoints).toEqual(['beta.count', 'beta.stream']);
+      const body = sent() as ReturnType<typeof sent> & { betas: string[] };
+      expect(body.betas).toEqual([AI_CONVERSE_EFFORT_BETA]);
+      expect(body.output_config).toEqual({ effort: 'high' });
+      expect(body.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user', 'system']);
+      expect(body.messages[3]).toEqual({ role: 'system', content: [], output_config: { effort: 'medium' } });
+      // The user message itself is sent as it always was (no `effort` key on the wire), its cache mark included.
+      expect(body.messages[2]).not.toHaveProperty('effort');
+      expect(JSON.stringify(body.messages[2])).toContain('cache_control');
+      expect(mock.count.mock.calls[0]![0]).toEqual({ model: body.model, system: body.system, tools: body.tools, messages: body.messages, output_config: body.output_config, betas: body.betas });
+      // Without effort the plain endpoint, with no beta and no system message (every request before OC-29 D).
+      vi.clearAllMocks();
+      mock.endpoints.length = 0;
+      mock.count.mockResolvedValue({ input_tokens: 100 });
+      mock.final.mockResolvedValue(toolAnswer());
+      await client.converse(converse());
+      expect(mock.endpoints).toEqual(['count', 'stream']);
+      expect(sent()).not.toHaveProperty('betas');
+      expect(sent().messages.map((message) => message.role)).toEqual(['user', 'assistant', 'user']);
+    });
+
+    it('OC-29 D: effort is read strictly: a level outside low, medium and high, or effort on an assistant message, is refused before anything is sent', async () => {
+      const [first, assistant, results] = conversation();
+      for (const messages of [
+        [first!, assistant!, { ...results!, effort: 'max' }],
+        [first!, { ...assistant!, effort: 'low' }, results!],
+      ] as unknown as AiConverseMessage[][]) {
+        const error = await client.converse(converse({ messages })).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(AiRequestInvalidError);
+        expect((error as AiRequestInvalidError).reason).toMatch(/^messages\.[12](\.effort:invalid|:shape)$/);
+      }
+      nothingSent();
     });
 
     it('assistant blocks go back as the very objects the caller holds: byte-equal, thinking signatures and unknown fields included', async () => {
