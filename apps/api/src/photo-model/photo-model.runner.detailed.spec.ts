@@ -2453,6 +2453,141 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(blocks(gated.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).toContain('PART BY PART');
     expect(gated.store.versions[0]!.input.buildReport).toHaveProperty('gates');
   });
+
+  describe('OC-27 §4.2a (sc-4a): colour regions through the loop', () => {
+    const SC4A = { promptVersion: 'sc-4a' };
+    // The swatch on photo 0 (cream, as the test GLB's light walnut); one region on photo 1 (#b0a090), one on a close-up.
+    const swatch = { material: 'walnut', photo: 0, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const regions = [{ material: 'walnut', photo: 1, x0: 20, y0: 20, x1: 44, y1: 44 }, { material: 'walnut', photo: 3, x0: 1100, y0: 100, x1: 1400, y1: 400 }];
+    const finishWith = (extra: Record<string, unknown> = {}) => toolUse('finish', { ...FINISH, swatches: [swatch], colour_regions: regions, ...extra });
+    /** A fourth photo of the CLOSEUP slot, 2048 x 1536. */
+    const withCloseUp = async (t: ReturnType<typeof setup>) => {
+      t.world.frames = [...t.world.frames, await sharp({ create: { width: 2048, height: 1536, channels: 3, background: '#e9e4da' } }).jpeg().toBuffer()];
+      t.world.slots = [...t.world.slots, 'CLOSEUP'];
+      t.world.sizes = [{ width: 64, height: 64 }, { width: 64, height: 64 }, { width: 64, height: 64 }, { width: 2048, height: 1536 }];
+    };
+    const recordFinishes = (t: ReturnType<typeof setup>): AgentFinishInput[] => {
+      const inputs: AgentFinishInput[] = [];
+      const finish = t.builder.finish.bind(t.builder);
+      t.builder.finish = (input, signal) => { inputs.push(structuredClone(input)); return finish(input, signal); };
+      return inputs;
+    };
+
+    it('f2: the agent\'s finish takes colour regions; both finish calls get them (stored photo, index, close-up flag); the report records the measured colour; the draft keeps them', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()]], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      const inputs = recordFinishes(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const finishTool = t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'finish')!;
+      expect(finishTool.input_schema.properties).toHaveProperty('colour_regions');
+      // The build loop's guards and FINISH: the same regions, f2.
+      expect(inputs).toHaveLength(2);
+      for (const input of inputs) {
+        expect(input.finish).toBe('f2');
+        expect(input.colourRegions!.map(({ photo, ...rest }) => ({ ...rest, bytes: photo?.length }))).toEqual([
+          { material: 'walnut', index: 1, region: { x0: 20, y0: 20, x1: 44, y1: 44 }, bytes: t.world.frames[1]!.length },
+          { material: 'walnut', index: 3, region: { x0: 1100, y0: 100, x1: 1400, y1: 400 }, closeUp: true, bytes: t.world.frames[3]!.length },
+        ]);
+        expect(input).not.toHaveProperty('revised');
+      }
+      const report = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
+      expect(report.swatches[0]).toMatchObject({
+        material: 'walnut', code: 'APPLIED', normalise: { reference: 'measured', outcome: 'NORMALISE' },
+        measured: { regions: [{ photo: 1, code: 'MEASURED' }, { photo: 3, code: 'REGION_CLOSE_UP', colour: null }], colour: [176, 160, 144], code: null },
+      });
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: regions });
+    });
+
+    it('f1: the tool and the draft carry the regions, but no finish input names them (f1\'s input is as it was)', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()]], SC4A);
+      await withCloseUp(t);
+      const inputs = recordFinishes(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(inputs).toHaveLength(2);
+      for (const input of inputs) for (const key of ['finish', 'colourRegions', 'revised']) expect(input).not.toHaveProperty(key);
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).not.toHaveProperty('normalise');
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: regions });
+    });
+
+    it('sc-3, even at f2: colour_regions is not its tool\'s; a finish that sends it anyway is read without it (inputs, work, draft)', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()]], { ...SC3, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      const inputs = recordFinishes(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'finish')!.input_schema.properties).not.toHaveProperty('colour_regions');
+      for (const input of inputs) expect(input).not.toHaveProperty('colourRegions');
+      expect(t.store.versions[0]!.input.draft).not.toHaveProperty('colourRegions');
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ normalise: { reference: null, outcome: 'NO_REFERENCE' } });
+    });
+
+    it('a material whose colour regions all lie inside an overview\'s own size is told once, with the factor (region:<material>); its swatch is still tried', async () => {
+      const framed = [{ material: 'walnut', photo: 3, x0: 100, y0: 100, x1: 400, y1: 300 }];
+      const first = finishWith({ colour_regions: framed });
+      const t = setup([...gatedRound().slice(0, 5), [first], [finishWith({ colour_regions: framed })]], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const answer = resultText(t.ai.converseCalls[6]!, first.id);
+      expect(answer).toContain('colour region of walnut: the region x 100..400, y 100..300 lies wholly inside');
+      expect(answer).toContain('multiply them by 2');
+      expect(answer).not.toContain('swatch of walnut');
+      // Told once: the second finish with the same regions goes to FINISH (five calls to the review's answer, two finishes).
+      expect(t.ai.converseCalls).toHaveLength(7);
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: framed });
+    });
+
+    it('a revision of an sc-4a version gives its colour regions again (the opening) and a forced finish keeps them with the base\'s swatches', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()], [BUILD()]], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const inputs = recordFinishes(t);
+      const at = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      const opening = (t.ai.converseCalls[at]!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
+      expect(opening).toContain('colour_regions [{"material":"walnut","photo":1,"x0":20,"y0":20,"x1":44,"y1":44},{"material":"walnut","photo":3,"x0":1100,"y0":100,"x1":1400,"y1":400}].');
+      expect(t.work().revision).toMatchObject({ colourRegions: regions });
+      expect(await t.build()).toBe(true);
+      t.store.roundSpentMicroUsd = 50_000_000n;
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET' });
+      expect(inputs.at(-1)!.colourRegions!.map((region) => region.index)).toEqual([1, 3]);
+      expect(t.store.versions[1]!.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 0 }], colourRegions: regions });
+      expect((t.store.versions[1]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ normalise: { reference: 'measured' } });
+    });
+
+    it('reference order in the loop: a pinned colour is the target; a revision that changes it makes the agent\'s new colour the target (revised), ahead of the regions', async () => {
+      // The hint pins the top's walnut at #B0A090 (the real GLB's own walnut); its swatch is photo 1 (#b0a090).
+      const onWalnut = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+      const own = [{ material: 'walnut', photo: 0, x0: 20, y0: 20, x1: 44, y1: 44 }];
+      const finishOwn = (extra: Record<string, unknown> = {}) => toolUse('finish', { ...FINISH, swatches: [onWalnut], colour_regions: own, ...extra });
+      const t = setup([...gatedRound().slice(0, 5), [finishOwn()], [BUILD()], [finishOwn({ changed: [] })]], { ...SC4A, finishVersion: () => 'f2' });
+      t.store.materialHint = 'Tabla #B0A090';
+      const inputs = recordFinishes(t);
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(inputs.at(-1)!.pins!.map((pin) => pin.material)).toEqual(['walnut']);
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'pinned', outcome: 'NORMALISE' } });
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).not.toHaveProperty('measured');
+      const firstRound = inputs.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tablanın rengi biraz daha koyu olsun.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, await realTableGlb([0x80, 0x70, 0x60]));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      // Both finish calls of the revision: the top's colour released, so no pin; walnut is this round's revised colour.
+      const revision = inputs.slice(firstRound);
+      expect(revision).toHaveLength(2);
+      for (const input of revision) {
+        expect(input.revised).toEqual(['walnut']);
+        expect((input.pins ?? []).map((pin) => pin.material)).not.toContain('walnut');
+      }
+      expect((t.store.versions[1]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'revised', outcome: 'NORMALISE' } });
+    });
+  });
 });
 
 describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
