@@ -296,8 +296,12 @@ export type AiConverseModel = (typeof AI_CONVERSE_MODELS)[number];
 
 /** The limits of one `converse` request (spec §5.2). `generate` keeps its own, smaller ones. */
 export const AI_CONVERSE_LIMITS = {
-  /** Largest `maxTokens`. With `maxPromptTokens` this is the worst case a call reserves: 0.82 USD on Opus. */
-  maxTokens: 16_000,
+  /**
+   * Largest `maxTokens`. With `maxPromptTokens` this is the worst case a call may reserve: 0.90 USD on Opus. A call reserves
+   * for its own `maxTokens`: 16 000 (0.82 USD) for every tier row, 20 000 only for a COMPLEX round with OC-27 D1 on
+   * (`AGENT_COMPLEX_LONG_CALL`). Was 16 000 before D1.
+   */
+  maxTokens: 20_000,
   /** The counted prompt above which a call is refused (AI_INPUT_TOO_LARGE); the runner prunes old images well before. */
   maxPromptTokens: 100_000,
   maxMessages: 120,
@@ -310,8 +314,11 @@ export const AI_CONVERSE_LIMITS = {
   maxMessageBreakpoints: 2,
   /** OC-21b: five since `sc-3` (zoom, build, check, finish and, in a first round, measure). */
   maxTools: 5,
-  /** The tool definitions as JSON, in bytes. */
-  maxToolsJsonBytes: 8192,
+  /**
+   * The tool definitions as JSON, in bytes. OC-27 §4.2a correction 5: 12 288 since `sc-4a`, whose first-round tools (finish
+   * with its colour regions) are 8 224 bytes; `sc-3`'s are 7 503. Was 8 192.
+   */
+  maxToolsJsonBytes: 12_288,
   /** The request as JSON with every image's `data` emptied, in bytes: scripts travel inside `tool_use` inputs. */
   maxRequestJsonBytes: 2 * 1_048_576,
 } as const;
