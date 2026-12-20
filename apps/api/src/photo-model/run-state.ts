@@ -431,6 +431,25 @@ export const PHOTO_MODEL_AI_FAILURES = {
 } as const satisfies Record<AiErrorCode, AiRow>;
 
 /**
+ * OC-27 0.5: for a run that failed with a configuration fault of the deployment, the setting an operator checks (never its
+ * value). The vendor reads every `AI_*` code as SERVICE_UNAVAILABLE (`vendorReasonOf`); this is what the operator's log line
+ * (and, on a test stack, the run view's `failureClass`) names instead. Only the deployment's own faults: AI_REQUEST_INVALID
+ * and AI_PROVIDER_REQUEST share the table's CONFIGURATION row, but a DETAILED round treats them as that round's own
+ * (`detailedAiFailureEffect`: no pause), so they are not named as configuration here.
+ */
+const CONFIGURATION_SETTINGS: Readonly<Partial<Record<AiErrorCode, string>>> = {
+  AI_PROVIDER_AUTH: 'the AI provider key (ANTHROPIC_API_KEY): the provider refused it',
+  AI_NOT_CONFIGURED: 'the AI settings (ANTHROPIC_API_KEY is empty)',
+  AI_MODEL_UNPRICED: 'the AI price table (the model has no price)',
+  AI_SLOT_INVALID: 'the AI slot settings',
+};
+
+/** The setting to check for a configuration fault of the deployment, or null for any other code. */
+export function configurationSettingOf(code: string): string | null {
+  return Object.hasOwn(CONFIGURATION_SETTINGS, code) ? CONFIGURATION_SETTINGS[code as AiErrorCode]! : null;
+}
+
+/**
  * Whether a failed call keeps its entry in `round_tasks`. A call that was never billed (the client refused it before it
  * was sent: a budget, a busy lease, configuration; or the provider refused it with a rate limit) gives its start back
  * (`PhotoModelRunStore.unnoteCall`), so that waiting for a budget or a busy lease can never use up a task's two starts.

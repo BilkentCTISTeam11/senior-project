@@ -295,7 +295,7 @@ describe('OC-10a part 5: the photo model settings', () => {
     const values: Record<string, unknown> = { PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
     // OC-17: DETAILED is off and open to nobody unless both of its settings say otherwise.
     expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel)
-      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null });
+      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null, testStackReasons: false });
     const id = '0198a7c2-1111-7222-8333-444455556666';
     const detailed = { ...values, PHOTO_MODEL_DETAILED_ENABLED: true, PHOTO_MODEL_DETAILED_VENDOR_IDS: ` ${id.toUpperCase()} , ${id}` };
     expect(new AppConfigService({ get: (name: string) => (detailed as Record<string, unknown>)[name] } as never).photoModel).toMatchObject({ detailedEnabled: true, detailedVendorIds: [id] });
@@ -360,6 +360,16 @@ describe('M9-4 P1d calibration flags', () => {
     expect(env.ROOM_MATCH_CALIBRATION_ENABLED).toBe(true);
     expect(env.ROOM_MATCH_CALIBRATION_ADMIN_IDS).toBe('a');
     expect(env.ROOM_MATCH_CALIBRATION_USER_IDS).toBeUndefined();
+  });
+});
+
+describe('OC-27 PHOTO_MODEL_TEST_STACK_REASONS (owner 2026-12-20: test stacks only)', () => {
+  const prod = { ...base, NODE_ENV: 'production', CONSENT_EVIDENCE_HMAC_KEY: 'c'.repeat(32) };
+  it('is off by default; the API refuses to start with it on in production; outside production it may be on', () => {
+    expect(validateEnv(base).PHOTO_MODEL_TEST_STACK_REASONS).toBe(false);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_TEST_STACK_REASONS: 'true' })).toThrow(/PHOTO_MODEL_TEST_STACK_REASONS/);
+    expect(validateEnv({ ...prod, PHOTO_MODEL_TEST_STACK_REASONS: 'false' }).PHOTO_MODEL_TEST_STACK_REASONS).toBe(false);
+    expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_TEST_STACK_REASONS: 'true' }).PHOTO_MODEL_TEST_STACK_REASONS).toBe(true);
   });
 });
 

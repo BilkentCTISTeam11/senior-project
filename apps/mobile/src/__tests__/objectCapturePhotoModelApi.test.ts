@@ -540,3 +540,11 @@ describe('OC-16b runIsOurs and failedRunAction', () => {
     expect(failedRunAction({ ...started, runId: 'r-0' }, failed())).toBeNull();
   });
 });
+
+describe('OC-27 failureClass', () => {
+  it('only CONFIGURATION is read, as the API marks it (test stacks); otherwise the run has no such field', () => {
+    const view = (extra: Record<string, unknown>) => photoModelStateOf({ run: { id: 'r', status: 'FAILED', reason: 'SERVICE_UNAVAILABLE', ...extra }, engines: ['FAST'] }).run!;
+    expect(view({ failureClass: 'CONFIGURATION' }).failureClass).toBe('CONFIGURATION');
+    for (const other of [{}, { failureClass: 'configuration' }, { failureClass: 'OTHER' }, { failureClass: null }]) expect(view(other)).not.toHaveProperty('failureClass');
+  });
+});

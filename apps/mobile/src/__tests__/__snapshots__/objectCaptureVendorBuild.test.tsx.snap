@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 227,
+  "count": 229,
   "keys": [
     {
       "en": "Cancel",
@@ -873,6 +873,16 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "The model run is waiting right now. It goes on by itself.",
       "key": "objectCapture.photoModel.run.WAITING_BUDGET",
       "tr": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
+    },
+    {
+      "en": "The model could not be built because of a configuration problem on our side (test system). Your photos are not the cause. Tell our team.",
+      "key": "objectCapture.photoModel.run.buildFailure.configuration",
+      "tr": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir.",
+    },
+    {
+      "en": "The model could not be built this time. Try again; if it happens again, ask our team.",
+      "key": "objectCapture.photoModel.run.buildFailure.couldNotBuild",
+      "tr": "Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
     },
     {
       "en": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",

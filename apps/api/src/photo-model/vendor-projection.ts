@@ -12,7 +12,7 @@ import { BUILDER_ISSUE_LEVEL, vendorBand, type VendorBand } from '@keyif/photo-m
 import { CORRECTION_COUNT_KEYS, parseRect, type CorrectionCountKey, type MarkRect, type QuestionAnswer } from './correction';
 import type { CorrectionRow, QuestionRow } from './round-store';
 import { CHECK_ROW_QUESTIONS } from './runner-rules';
-import { PHOTO_MODEL_END_CODES, type PhotoModelEngine, type PhotoModelRunStatus, type PhotoModelStep, type RoundStart } from './run-state';
+import { configurationSettingOf, PHOTO_MODEL_END_CODES, type PhotoModelEngine, type PhotoModelRunStatus, type PhotoModelStep, type RoundStart } from './run-state';
 import type { PhotoModelRunRow, PhotoModelVersionRow } from './run-store';
 import { parsePhotoModelKey, parseRenders, type PhotoModelView } from './storage-keys';
 import type { TurnedDownCause } from './turned-down';
@@ -265,6 +265,11 @@ export interface VendorRunView {
   step: VendorRunStep | null;
   /** Why the run ended, or why its last round failed while earlier versions stand; null otherwise. */
   reason: VendorRunReason | null;
+  /**
+   * OC-27, test stacks only (`PHOTO_MODEL_TEST_STACK_REASONS`): set when `reason` comes from a configuration code (a bad or
+   * missing provider key, an unpriced model; `configurationSettingOf`). Never present otherwise, so the live view is unchanged.
+   */
+  failureClass?: 'CONFIGURATION';
   /** WAITING_BUDGET: when the run goes on by itself. A date, never an amount. */
   resumeAt: string | null;
   createdAt: string;
@@ -558,6 +563,8 @@ export function vendorRunOf(
     acceptedModelStatus?: string | null;
     /** Rule 23 (a): who turned that asset down (`turnedDownCauseOf`); null or left out: not known. */
     acceptedModelTurnedDownBy?: TurnedDownCause | null;
+    /** OC-27: `PHOTO_MODEL_TEST_STACK_REASONS` (test stacks only): name a configuration failure in `failureClass`. */
+    testStackReasons?: boolean;
   } = { corrections: [], answered: [] },
 ): VendorRunView {
   const live = LIVE.includes(run.status);
@@ -581,6 +588,7 @@ export function vendorRunOf(
     // A working run's code is the reason of its last wait (a busy lease, a transient fault): not the vendor's concern. A
     // stored code (a later round's failure, the run's end) comes before the turned-down model's.
     reason: working ? null : vendorReasonOf(run.failureCode) ?? modelDown,
+    ...(history.testStackReasons === true && !working && run.failureCode !== null && configurationSettingOf(run.failureCode) !== null ? { failureClass: 'CONFIGURATION' as const } : {}),
     resumeAt: run.status === 'WAITING_BUDGET' && run.resumeAt ? run.resumeAt.toISOString() : null,
     createdAt: run.createdAt.toISOString(),
     finishedAt: run.finishedAt?.toISOString() ?? null,

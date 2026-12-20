@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { agentSystemPrompt, agentTools, GATE_TEXT, reviewerTaskText, reviewerTools, revisionOpeningTexts, TEXT } from './agent-prompts';
+import { agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts, TEXT, zoomText } from './agent-prompts';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -64,5 +64,79 @@ describe('OC-21c (sc-3): the close-up photos and the swatch size rule in the tex
       + '(ORIGINAL pixels), too small to show the grain: take a region at least 640 x 640 px, from the close-up photo 9 if it shows the material');
     expect(GATE_TEXT.swatchSmall('walnut', region, { region: 600, advised: 640 }, [])).toMatch(/at least 640 x 640 px$/);
     expect(GATE_TEXT.swatchCoarse('oak', [8, 9])).toBe('swatch of oak: the texture made from it is too small to show the grain: take a larger flat region of the material, from the close-up photos 8, 9 if one shows the material');
+  });
+});
+
+/**
+ * OC-27 step 0.1: the `sc-3` texts are pinned as they are at 98ad9878f (the hashes were taken from that commit's
+ * `agent-prompts.ts` with the inputs below). `sc-3` was edited in place before (OC-21..OC-23, the file's header); from here
+ * on a change to any of these texts is a new prompt version, never an edit of `sc-3`.
+ * Covered: the system prompt (first round and revision, with and without photo slots), the tools (1-3 checks, first round
+ * and revision), the reviewer's tools and its part-by-part task, the revision opening (with the sc-3 hint, colours and
+ * precision lines), the opening text with its extras, every `TEXT` line, every `GATE_TEXT` line at fixed arguments, and the
+ * per-turn lines (`checksNowText`, `reviewResultText`, `zoomText`). Not covered here: texts built in other files (the
+ * measurement table, the colour demands, the classifier's system prompt).
+ */
+const AT_98AD9878F_SC3: Record<string, string> = {
+  system: 'eb71abbf68d1279d181ef6e5591e70c7e22baef4a0a4929c2e33b56860bdeea3',
+  tools: 'ea07d7f4c11a6630092ab2e4f950e706be9705ca4f1fa7d2c53379d265a00af0',
+  // The reviewer's tools take no sc-3 argument: they are sc-2's (AT_7BE932578['sc-2 reviewer tools']).
+  'reviewer tools': '654c71a19011c7c6ecf20e941a01d332d9c15a16cbb262abefbee5941a07d991',
+  'reviewer task': 'e4763be033872171976bc0c0c218336b654040bfa8b6104f6c48b53076f4bf95',
+  revision: '398d1515ff6d650d8fb85990415bc8beecdf144d8697714d1064b33921290f97',
+  opening: '030b76080583af02c13ae88501857e3730de7c441d877a6b0810d156d07b1f60',
+  text: '8aabb3d607cb0d22d4860d189f1f2faec9d7d525dacecf411ea3f0b4b89857c6',
+  gates: '9ed642a2cfe0122c9d15cbc1a773f0a7a20b5dcea618aff3bbd7e6ce4eda3742',
+  turn: '97239132a1a0201bccc0cfafee347f7992ac3d6a00a5c510ebf2512a11ee7f0e',
+};
+
+const reviewerParts = {
+  parts: [{ name: 'top', material: 'walnut', min: [-320, -320, 600], max: [320, 320, 630] }, { name: 'leg_fl', material: null, min: [-300, -300, 0], max: [-260, -260, 600] }],
+  table: 'top: 640 x 640 x 30 (photos 0, 2)',
+  thickness: [{ part: 'top', mm: 30, axis: 'z' }],
+  code: ['top: 30 mm thick, table 22 mm'],
+  widths: [{ part: 'leg_fl', x: [40, 28] as const, y: [40, 28] as const }],
+};
+const region = { photo: 2, x0: 100, y0: 200, x1: 900, y1: 1000 };
+
+describe('OC-27 0.1: the sc-3 texts are unchanged', () => {
+  it('system prompt, tools, reviewer tools and task, revision and opening texts', () => {
+    expect(sha([false, true].flatMap((revision) => [[], ['FRONT', 'SIDE', 'CLOSEUP'], ['FRONT', null, 'CLOSEUP']].map((slots) => agentSystemPrompt('FORMA SPEC', sizes, 1024, true, true, revision, slots)))))
+      .toBe(AT_98AD9878F_SC3.system);
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true))))).toBe(AT_98AD9878F_SC3.tools);
+    expect(sha(reviewerTools(true))).toBe(AT_98AD9878F_SC3['reviewer tools']);
+    expect(sha([undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }].map((parts) => reviewerTaskText(product, onPurpose, true, parts)))))
+      .toBe(AT_98AD9878F_SC3['reviewer task']);
+    const base = { product, baseN: 1, previousSize: null, previews: true, language: 'python' as const, source: 'print(1)', parts: null, summary: 's', swatches: [], evidence: [], request: 'r', sc2: true };
+    expect(sha([
+      revisionOpeningTexts(base),
+      revisionOpeningTexts({ ...base, precision: true, hint: 'koyu ceviz', colours: 'Exact colours the vendor gave: - legs: #222222', previousSize: { width: 0.6, depth: 0.6, height: 0.6 },
+        parts: reviewerParts.parts, language: 'forma' }),
+    ])).toBe(AT_98AD9878F_SC3.revision);
+    expect(sha([agentOpeningText(product), agentOpeningText(product, { hint: 'koyu ceviz', colours: 'Exact colours the vendor gave: - legs: #222222' }), agentOpeningText(product, { hint: 'mat' })]))
+      .toBe(AT_98AD9878F_SC3.opening);
+  });
+
+  it('every tool result line, gate line and per-turn line', () => {
+    expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
+    const lines = ['a: 1 mm', 'b: 2 mm'];
+    expect(sha({
+      measureFirst: GATE_TEXT.measureFirst, unitsMm: GATE_TEXT.unitsMm, checkFirst: GATE_TEXT.checkFirst, splitSolids: GATE_TEXT.splitSolids,
+      verifyFirst: [GATE_TEXT.verifyFirst(1, 1), GATE_TEXT.verifyFirst(2, 3)],
+      evidence: GATE_TEXT.evidence(['top', 'leg_fl']),
+      noSwatch: [GATE_TEXT.noSwatch(['walnut']), GATE_TEXT.noSwatch(['walnut', 'fabric'])],
+      measureRows: GATE_TEXT.measureRows(lines), thicknessRows: GATE_TEXT.thicknessRows(lines),
+      stretch: GATE_TEXT.stretch('scale(1.05)'), stretchTable: GATE_TEXT.stretchTable(1.05),
+      swatchSmall: [GATE_TEXT.swatchSmall('walnut', region, { region: 600, advised: 640 }, []), GATE_TEXT.swatchSmall('walnut', region, { region: 600, advised: 640 }, [9]),
+        GATE_TEXT.swatchSmall('walnut', region, { region: 600, advised: 640 }, [8, 9])],
+      swatchCoarse: [GATE_TEXT.swatchCoarse('oak', []), GATE_TEXT.swatchCoarse('oak', [9]), GATE_TEXT.swatchCoarse('oak', [8, 9])],
+      symmetry: GATE_TEXT.symmetry(lines), taper: GATE_TEXT.taper(lines), colour: GATE_TEXT.colour(lines),
+    })).toBe(AT_98AD9878F_SC3.gates);
+    expect(sha([checksNowText(2), reviewResultText(1, '{"parts":[]}'), zoomText(region, { width: 1536, height: 2048 }, { x: 100, y: 200 })])).toBe(AT_98AD9878F_SC3.turn);
+  });
+
+  it('every GATE_TEXT key is in the pin above (a new gate line is added to it)', () => {
+    expect(Object.keys(GATE_TEXT).sort()).toEqual(['checkFirst', 'colour', 'evidence', 'measureFirst', 'measureRows', 'noSwatch', 'splitSolids', 'stretch', 'stretchTable',
+      'swatchCoarse', 'swatchSmall', 'symmetry', 'taper', 'thicknessRows', 'unitsMm', 'verifyFirst']);
   });
 });

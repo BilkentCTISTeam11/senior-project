@@ -101,8 +101,11 @@ export class AppConfigService {
     detailedEnabled?: boolean; detailedVendorIds?: readonly string[];
     /** OC-17 part A2: where the forma language reference lies (`PHOTO_MODEL_FORMA_SPEC_PATH`); absent: DETAILED is offered to nobody. */
     formaSpecPath?: string | null;
+    /** OC-27: test stacks only (`PHOTO_MODEL_TEST_STACK_REASONS`): the vendor's run view names a configuration failure. Absent: off. */
+    testStackReasons?: boolean;
   } {
     return {
+      testStackReasons: this.get('PHOTO_MODEL_TEST_STACK_REASONS') === true,
       formaSpecPath: this.get('PHOTO_MODEL_FORMA_SPEC_PATH') ?? null,
       // OC-17 (spec §4): DETAILED is off by default and open to nobody until both are set.
       detailedEnabled: this.get('PHOTO_MODEL_DETAILED_ENABLED') === true,

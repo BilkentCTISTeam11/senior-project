@@ -1,0 +1,542 @@
+# OC-27: DETAILED fidelity for upholstered, curved products (armchair run 4a58fb15)
+
+Status: draft spec rev 2, 2026-12-20 (rev 1: 2026-12-17). An independent architect reviewed rev 1. Its verdict was "approve with
+changes" for a smaller step 1 and "rework" for the A track, the order and the test set. Rev 2 applies all review items; the
+appendix maps each item to where it is handled. Nothing is implemented. No paid run was made for this analysis.
+
+## 1. Evidence
+
+### 1.1 The armchair run
+
+Local Mac test, main 25617b27c (OC-26 included). Run 4a58fb15-76d6-4b6b-83e4-2ccc51455cfe: READY, COMPLEX, claude-opus-5-5 high,
+24 calls, 2.17 USD, 5 builds, finish accepted, Blender 6 views. It took 15 min 34 s from start to written render (14:54:18 →
+15:09:52, TR time). Product: brown chenille tub armchair, 770×700×780 mm, 11 photos (09 is a fabric close-up, 10 a front-post
+close-up). Evidence pack: `ai-server:~/renoda-photo-model-previews/runs-4a58fb15-….tgz`; it expires in the app on 2027-01-16.
+Comparison page (photo | render | colour+UV demo): https://claude.ai/artifact/XGSrwQoRmv7ceyg9Qfy93h
+
+Ruled out:
+- Mac vs Linux. The same code reproduced both GLB textures byte for byte on Linux. A Linux Blender 5.2.2 render of the GLB matches
+  the Mac views (mean |Δ| ≤ 0.003/255).
+- Harness vs app. The good earlier comparisons came from the F0/OC-18 harness and from the in-app sehpa. The harness used a different
+  (cream, winged) armchair, and its Opus runs never reached the swatch step; the sehpa has a flat walnut top. Neither exercised a
+  fabric swatch on a dark, curved, upholstered product.
+
+Owner's verdict (2026-12-17): the agent understood the product's curves from the photos, but turning that understanding into Sculta
+parts fails. The model does not show the parts' structure, where and how they join, or their depth. The leg rising into the arm and
+the back running backwards look very different from the product. The colour/UV demo does not fix this.
+
+### 1.2 Presentation diagnosis (17 Dec, local Mac stack)
+
+The owner reported three symptoms (2026-12-20):
+- he waited about 15 minutes in the product and the model never arrived;
+- he saw errors suggesting the Blender stage did not work;
+- the product did not match the photos at certain curves and at the legs, and the colour did not match.
+
+Source: Mac evidence pack `ai-server:~/renoda-photo-model-previews/sunum/` (DB rows, per-run logs, worker log, phone notes). Live
+had no photo-model runs; its PHOTO_MODEL flags are off. All three runs were the armchair on DETAILED (sc-3).
+
+| Run | Start | Started from | End | Duration | Cost | What the vendor saw |
+|---|---|---|---|---|---|---|
+| 0b6a2cec | 13:45:21 | phone | FAILED, AI_PROVIDER_AUTH | 8 s | 0 | "The model could not be built. The model building service cannot be reached right now. Try again later." (screenshot) |
+| 0b4be2a5 | 13:54:04 | phone | FAILED, DRAFT_UNUSABLE | 17 min 57 s | 3.09 USD, 29 calls | The waiting line. The API saw no phone request after 14:04 (the pack's phone note; the request lines are not in the pack). The run ended at 14:12, so the failure never reached the phone |
+| 4a58fb15 | 14:54:18 | web | READY; render 24 s | 15 min 34 s | 2.17 USD | §1.1 |
+
+What happened:
+- **Run 1, configuration.** The `.env` value was not a valid key. Every `AI_*` code reads as SERVICE_UNAVAILABLE for the vendor
+  (`vendor-projection.ts:87-90`), although the runner classifies this one as CONFIGURATION (`run-state.ts:425`). The run-tagged log
+  lines are a classifier WARN ("DEFAULT AI_PROVIDER_AUTH") and the refund. The runner's pause line (`photo-model.runner.ts:1384-1388`)
+  names the code but not the run or the setting to check. No web admin page shows a failed run without an asset. So the operator
+  saw an outage message and nothing actionable. This message is most likely what read as an "infrastructure/Blender error".
+- **Run 2, the OC-26 measurement bug (fixed).** The API saw no phone request after about 10 minutes, and the cause is not
+  confirmed. What the code rules out:
+  - Not the 15-minute limit. The start POST carried `{"engine":"DETAILED"}` (content-length 21 in the API log). The run view carries
+    `engine` (`vendor-projection.ts:579`) and the phone parses it (`photoModel.api.ts:83`), so `photoModelPollLimitMs` gave 30 minutes
+    (`photoModel.api.ts:354-355`). Also, 14:04 is before even the 15-minute mark (14:09). This rules out the review's lead.
+  - Not the app lock. `AppLockGate` draws a cover over the screen; it does not unmount the screen or its poll.
+
+  Remaining candidates:
+  - (a) The screen lost focus. `useFocusEffect` cancels the poll on blur (`GuidedCaptureScreen.tsx:553-566`), for example through
+    the panel button's `router.push` (line 1351). It reads again only on refocus.
+  - (b) The app went to the background (phone auto-lock). iOS suspends JS timers; the loop goes on when the app returns.
+  - (c) A 401 whose token refresh failed. That ends the poll as `failed` (`packages/api-client/src/index.ts:94-118`; access TTL
+    15 min). It would have shown the "cannot be reached" line and probably signed the user out, so it is less likely.
+  - (d) The phone lost its connection to the Mac. It reached the API at a private 100.x address (100.117.71.126 →
+    100.102.233.13:3000), which looks like a VPN path. The poll silently skips failed reads (status 0, 408, 429, 5xx;
+    `photoModel.api.ts:384`), so the phone would keep showing the waiting line with no error until the 30-minute limit. This fits
+    the owner's report (he waited and nothing arrived) better than (a) or (b), which need the screen left or the phone locked.
+
+  The phone's next read was at 16:16, when 4a58fb15 was already READY. That fits (a), (b) and (d). The Mac `api.log` request lines
+  (every non-health request is logged, `app.module.ts:68`) for `GET …/photo-model` from the phone, 13:54–14:20, with status codes,
+  settle only (c). The rest depends on whether the app stayed open on that screen and on the phone's connection (owner decision 4).
+  Had the failure arrived, its text would have been "A model could not be built from these photos. Try again with clearer photos.",
+  which is misleading when the cause is ours.
+- **Run 3** was started from the web and needed nothing from the phone.
+- **Blender.** The worker log has no Blender or render error (0 matches). Runs 1–2 never reached the render. From 12:51 to 14:28 the
+  worker ran from `pnpm --filter @keyif/worker dev` without `~/bin` on PATH. That process's PATH was not recorded, but `blender` was
+  probably not resolvable, so a render then would have failed as BLENDER_UNAVAILABLE (ENOENT is a spawn fault, `convert.ts:52`;
+  `photo-model-render.ts:87-94`). The worker was restarted at 14:29 and again at 14:35:50 with `~/bin`
+  first (startup line: Blender 5.2.2 LTS), and run 3 rendered on it. The worker's "worker ready … blender: local" line
+  (`main.ts:104`) states the mode only. A sculpt boot check exists (`main.ts:123-126`); a Blender boot check does not.
+
+Conclusion: the "Blender errors" were run 1's configuration failure shown as an outage. The 15-minute wait was run 2, whose failure
+never reached the phone. The quality complaints (curves, legs, colour) are run 3, covered in §2. The fixes are in step 0 (§3).
+
+## 2. Findings
+
+### 2.1 Structure and joints (owner's main complaint)
+
+| Joint | Real armchair | Model (`final/source.py`) |
+|---|---|---|
+| Front post ↔ leg ↔ arm | One wooden piece from arm top to floor, fixed to the arm's FRONT face and flush with it. The fabric arm ends behind it with a welt line. It bends inward ~60 mm between arm top and seat bottom, then runs straight | A separate stick lofted from 3 rectangles at the outer corner of a fabric block. The block juts out beside and in front of it. It leans the wrong way (13 mm in at the top, 22 mm at the bottom). A "metal cap" box sits on top |
+| Back roll ↔ arm roll | One continuous thick roll (~100 mm) wrapping back and arms, rising smoothly from arm front to back | A circular tube (r 66) swept along the traced rim curve, added into a carved shell. The top of the back is a thin hard edge. The arm is a flat-topped rectangular block (arm cutter) |
+| Inner back ↔ arms | One continuous curved inner wall | A ledge where the roll meets the cavity cut |
+| Outer shell / back | Smooth half-cylinder narrowing downwards. The bottom edge rises towards the back and overhangs the back legs | Faceted loft with a straight sloped top line, a hard back corner and a back-bottom chamfer |
+| Seat ↔ inner wall, seat front | The cushion meets the wall with a soft crease. The rounded front edge is flush with the posts | A box between two flat walls, with a flat vertical front set back from the posts |
+| Front silhouette | Tapered and curved. The analyst's estimate is bottom:top 0.82: a thresholded pixel-run ratio on photo 00 (`a4/mine/rows.py`), without perspective correction | Straight taper. The agent read 770→724 (photo 0) and 770→715 (photo 4). Per the review the build matches them; the taper table has no shell row to show it (§5.6). Which reading is right stays open until the silhouette is annotated (§5.6, §10.2) |
+
+Cause, corrected:
+- The agent did trace and follow curves. `measure` takes profiles of 8–200 points in mm (`agent-prompts.ts:65-66,99-108`). This run
+  traced `rim_top` and `plan_outline` (9 points each). `final/source.py:21` uses `rim_top` verbatim, and the roll is
+  `tube(path, r=66)` (`source.py:55`): a circular sweep along that curve. The code keeps only each profile's point count
+  (`agent-gates.ts:65`), so nothing checks that a build follows a traced curve.
+- What went wrong: the roll's cross-section (a 66 mm circle, not a soft roll merging into the back), the carved arm and cavity
+  (giving the flat arm top and the ledge), and some readings (the post's lean, the metal cap).
+- forma 0.4.6 has `sweep(profile2d, path3d, scale_end, twist, closed)` (`sculta-0.4.6/crates/forma-lang/src/lib.rs:104`), but the
+  agent's language text names it only as an inspect topic (`infra/vendor/forma/spec-0.4.6.txt:13`). No signature reaches the agent.
+  `bevel`, `smooth` and `subsurf` are in that text; none was used.
+- Contacts are checked: PART_INTERSECTION, NEAR_GAP and DISJOINT are reported, and the agent is told to fix gaps
+  (`agent-loop.ts:1391`). What is missing is the *meaning* of a placement: which face a post sits on, and which parts must read as
+  one surface.
+
+Review and decisions in the run:
+- The reviewer (4 calls, Opus high, 0.35 USD) answers per part ("exists, size ok") and has no joint or silhouette questions. It missed
+  the flat arm fronts, the flat seat front and the ledge.
+- The reviewer correctly claimed an inward bend in the post. The agent rejected it after a verification zoom that started right of
+  the bend. It applied the doubtful metal-cap claim (responses: apply 2, reject 1).
+- Build 5, which added the caps, was never reviewed: only 1 of the 2 checks was used.
+
+### 2.2 Fabric colour (code + agent choice)
+
+- The agent's declared colour was right: ΔE00 1.5 from the seat in photo 00, L* 22.8.
+- The swatch came from close-up photo 09. There, auto-exposure lifted the fabric to L* 44.4. That is 3.8× in relative luminance Y, both
+  from the L* values and from the tile's and the declared colour's sRGB means. Rev 1's 4.1× could not be re-derived and is withdrawn. The texture replaces the declared colour:
+  baseColorFactor is set to white (`agent-finish.ts:263`).
+- `flattenLighting` keeps the patch's own mean and rescales in encoded sRGB (`swatch-tile.ts:226-238`).
+- The guards are too loose for dark colours: ΔE (kL=2) ≤ 12 and |ΔL| ≤ 22 (`swatch-tile.ts:48-55`). They compare the region against
+  the material's colour after pins (`agent-finish.ts:131,156`). This run measured ΔL 21.62 and ΔE 9.66 (fabric), and ΔL 22.00 and
+  ΔE 8.71 (wood).
+- The render rig adds another +3 to +11 L*.
+
+### 2.3 Cross-hatch (code)
+
+- `boxUv`/`dominantAxis` ignore the face sign (`agent-finish.ts:282-298`). Seen from outside, the +x, −z and −y faces are mirrored;
+  the 44°/142° pair in the render is that mirror. The vertex-split key is `v*3+axis` (`agent-finish.ts:334`) and has no sign either.
+- The swatch's streaks run at 51°; on the product they run vertically (98–100°).
+- Together these make a herringbone pattern with seams, repeating every 80 mm.
+
+### 2.4 Wood (agent + rule)
+
+- The post is 465–565 px wide in photo 10. The rule's floor is `SWATCH_MIN_REGION_PX = 600` (`agent-gates.ts:561`), scaled by
+  short side ÷ 1536; these photos are 1536×2048, so it stays 600. The agent chose exactly 640×640 (x 390–1030, y 250–890), the size
+  the sc-3 text advises.
+- So the region took in background, fabric piping and a varnish highlight. The 49.6 mm repeat shows that grey band along every post.
+- The 600 px floor and "640 x 640" are sc-3 prompt text (`agent-prompts.ts:127`; the finish tool's description is asserted at
+  `agent-prompts.versions.spec.ts:55,58`; `GATE_TEXT.swatchSmall`). Changing them needs sc-4 (B3, §5.2).
+
+### 2.5 What the previews show
+
+- The build previews are forma renders in the declared colours, with smooth shading on the roll and edge lines (b5 `front.png`,
+  `iso.png`). The problem is dark brown on dark brown: joints and steps are hard to read in orthographic views.
+- `agent-loop.ts:1371-1380` only attaches the previews. The reviewer is told they are "flat-shaded … ignore lighting, gloss, texture"
+  (`agent-prompts.ts:441`).
+- Swatches are applied, and Blender renders, only after finish. No step sees colour or pattern on the model.
+
+### 2.6 Vendor preview tab empty
+
+Expected. The tab shows `product.images[0]` only, and the run's photos are a private evidence set. An optional UX item is in §7 (F9).
+
+## 3. Step 0: groundwork and the presentation fixes (no AI cost)
+
+| # | Item | Change | Done when |
+|---|---|---|---|
+| 0.1 | Pin sc-3 | Add sc-3 hashes at HEAD to `agent-prompts.versions.spec.ts`. It pins sc-1 and sc-2 only (lines 14-26), and sc-3 was edited in place four times (`agent-prompts.ts:2-6`). From here on, any text change is a new version | Hash test green |
+| 0.2 | Ordered prompt versions | `sc2()`/`sc3()` are equality checks (`agent-loop.ts:488-489`), so an sc-4 run would silently lose every sc-3 gate. Replace them with an ordered predicate (`atLeast(run, 'sc-3')`) | A test that every sc-3 gate stays on for an sc-4 run |
+| 0.3 | Offline re-finish harness | See below. Re-finishes a stored build without AI calls; fixtures stay outside git | It reproduces both hashes with unchanged code |
+| 0.4 | Blender boot check | At worker start, per `BLENDER_MODE`: `local` runs `blender --version` (20 s timeout); `docker` inspects `BLENDER_DOCKER_IMAGE` and runs `blender --version` in it; `runner`: `blender-runner/` has no health or version call today, so either add one or log "not checked"; `off` logs that. Log `blender boot check passed {mode, version}` or `blender boot check failed {mode, err}` (a missing binary makes a render job fail as BLENDER_UNAVAILABLE, `photo-model-render.ts:87-94`), like the sculpt check (`main.ts:123-126`). It never stops the process or changes job behaviour | Worker test for each mode; the Mac startup line shows it |
+| 0.5 | Operator-visible CONFIGURATION reason | (1) When a run fails with a CONFIGURATION code (`run-state.ts:425-430`), log one ERROR line with the run id, the code and the setting to check (AI_PROVIDER_AUTH → the provider key; AI_NOT_CONFIGURED → the AI settings; AI_MODEL_UNPRICED → the price table), never a value. (2) At API start, log whether the AI key is present and well-formed (no provider call). The vendor text stays as it is (owner decision 5) | Unit tests; a bad key on the dev stack gives both lines |
+| 0.6 | Mobile poll | Whatever the cause: after repeated failed reads (start: 4 in a row, about 10 s) show a "cannot reach the server, still trying" line, and show "last checked hh:mm" so a stale screen is visible. After the cause is confirmed (§1.2, owner decision 4): for (a), a notice when a run ends while the screen is not open; for (c), handle the refresh failure | Jest: repeated transient failures, blur then refocus, refresh failure |
+| 0.7 | Keep fixtures | Copy run 4a58fb15's evidence (expires 2027-01-16) and a sehpa run's evidence into a private fixture folder before they are purged | Needs the owner's OK (decision 2) |
+
+**Re-finish harness (0.3).** There is no in-app path that re-finishes a READY run.
+1. `runAgentFinish` (`photo-model-builder.ts:90`) → `finishAgentGlb` (`agent-finish.ts:122`) with:
+   - glb = `builds/b5/wmxriqxpc-1/out.glb`. Not `final/build.glb`: its factors are already white, so the guards would compare
+     against white.
+   - swatches = `draft.swatches` with the bytes of photos 09 and 10.
+   - minEdge = `swatchMinimums({1536, 2048}).edge` = 512 (`agent-gates.ts:571-574`).
+   - maxBytes = `PHOTO_MODEL_GLB_MAX_BYTES` (6 MiB, `packages/jobs/src/photo-model-keys.ts:25`).
+   - pins = [], metals = [].
+2. Worker: `readGlb` → `normalizeGlb` → `writeGlb` (`apps/worker/src/glb.ts:49,652,54`, as `photo-model-jobs.ts:410-414`).
+3. Render with `renderPhotoModelViews(glb, {0.77, 0.70, 0.78}, signal, 'DETAILED')` (`photo-model-render.ts:59`), or `render.py views
+   768 48 0.77 0.7 0.78 look=detailed`. Not the CLI `photo-model render`: its `RenderOptions` has no look (`render.ts:14-23`).
+
+Unchanged code must give `31cd83ae…` (`final/build.glb`) and then `4863b907…` (the version's GLB) before any B1/B2 result counts.
+The harness verifies B1 and B2 only; B3, A5 and D1 need new calls or offline preview renders.
+
+## 4. Step 1: B1, B2 and D1
+
+No sc-1..sc-3 prompt bytes change. B1 and B2 still change behaviour for enrolled sc-1..3 runs: the swatch guards also run in the
+build loop (`agent-loop.ts:1987`), and revisions re-finish with their base's swatches (`agent-loop.ts:1632,1670`). So both sit behind
+a recorded finish version.
+
+### 4.1 Finish version
+
+- `buildReport.finish.version`: `f1` is today's finish, `f2` is B1+B2. The setting defaults to `f1`.
+- `f2` applies to new runs only. A revision keeps its base version's mode, so revising an approved `f1` version keeps its colour and
+  grain.
+- `f2` is enabled only after the owner signs off re-finished armchair and sehpa renders from the harness (decision 1). For production
+  it is tied to sc-4.
+- Under `f2`, the sc-2/sc-3 revision sentence "A swatch is the photo's colour on the model, not the material's"
+  (`agent-prompts.ts:399`) becomes inaccurate. This is harmless: it still leads the agent to a swatch near the new colour. sc-4
+  corrects it. OC-25's "revision colour wins over the hint": the reference is the material's colour after pins (vendor colours become
+  pins, `agent-loop.ts:1666`), so `f2` should agree with it. Whether the OC-25 revision colour reaches finish as a pin or only as
+  the agent's declared colour is to confirm in implementation; the review flagged this interaction.
+
+### 4.2 B1: normalise the swatch's luminance
+
+| Aspect | Rule |
+|---|---|
+| Reference | Step 1: the material's colour after pins. That is what the guard already compares against (`agent-finish.ts:131,156`), so vendor pins come free and no prompt changes. sc-4: a code-measured overview region. Take a trimmed mean (20–80 % luminance percentiles) over ≥2 overview photos on a lit, camera-facing surface, never the close-up. Keep the declared colour as a cross-check: when the two disagree by more than ~ΔE00 10, limit the gain and log it |
+| What changes | Luminance only. Scale the tile so its mean relative luminance Y equals the reference's Y, and keep the tile's own hue and chroma; the close-up's hue is usually better than the agent's typed RGB, while auto-exposure breaks luminance. A tile whose hue or chroma is far off is refused by the guard below, as today |
+| Where | Inside `textureOf` (`swatch-tile.ts:427`), after `flattenLighting` and before the JPEG encode. Work in linear light: `flattenLighting` rescales in encoded sRGB (`swatch-tile.ts:229-236`), so decode, scale, re-encode. The analyst's `fixglb.mjs` worked on a decoded JPEG; the real code must not copy that |
+| Clipping | When brightening, if more than 1 % of pixels would clip in any channel, cap the gain at that point and log it |
+| Multi-colour fabric | Match the mean only, which keeps pattern contrast. A bimodal region (two luminance clusters, each ≥20 % of pixels; e.g. stripes, tweed, or a patch half on the floor) is not normalised, and the `f1` guards apply to it. This also keeps catching OC-21's cream-chair patch that lay half on the floor (ΔL 30.2) |
+| Guards (`f2`, unimodal) | Before normalising: a wrong-patch guard on the luminance ratio region Y ÷ reference Y, start 0.2–5×, plus a hue/chroma guard (ΔE00 with kL=4, start ≤ 12). After normalising, the absolute ΔL guard would pass trivially and is dropped. A guard of 0.6–1.6× applied *before* normalising would refuse this run's fabric (3.8×) and the sehpa (+19.3 L*) and leave flat colour, so it is not used |
+| Calibration | Before enabling: the armchair fabric and wood, the sehpa walnut, and the OC-21 refusal fixtures (the good walnut at +15.1 L*; the wrong patches at ΔL 30.2–58.7, `swatch-tile.ts:51-55`) |
+| Record | Per swatch in `buildReport.finish`: reference source (declared, pinned or measured), Y ratio, gain, clipped share, bimodal flag, guard values |
+| Risks | Dark or shadowed regions (L* ≈ 23) are noisy, so use trimmed means and several photos once the reference is measured. One declared colour cannot describe a multi-colour fabric (handled above). The sehpa: normalising to its declared colour darkens it by ~19 L*. That is direct evidence that the declared colour is not always what the owner approved |
+
+Linux demo (analyst, indicative only): fabric ΔE00 24.9 → 8.1, wood 22.9 → 7.7. Work: 1–1.5 days.
+
+### 4.3 B2: sign-aware box UVs and grain alignment
+
+- **Sign.** `dominantAxis` also returns the sign. `boxUv` flips u on the +x, −z and −y faces so the tile reads the same from
+  outside. The vertex-split key includes the sign (`v*6+axis*2+sign` instead of `v*3+axis`, `agent-finish.ts:334`). This applies to
+  every material, grain or not.
+- **Measuring the angle.**
+  - Measure on the raw patch after `flattenLighting` and before the cross-fade: the 20 % band and the tile seams add 0°/90° energy.
+  - Apply a Hann window and a band-pass (difference of Gaussians) to remove lighting and the 8×8 JPEG grid.
+  - Compute the structure tensor on a 3×3 grid of sub-windows and take the circular median of 2θ.
+  - Accept the angle only if coherence ≥ ~0.25 (calibrate) and the sub-window spread ≤ 15°. Detect twin orthogonal peaks (a weave).
+  - The analyst's `orient.mjs` used one unwindowed tensor over the whole patch; that is not the method.
+- **Target direction** comes from rules, not from an overview region, because perspective and curvature distort an overview reading.
+  - Wood runs along the part's long axis (mesh principal axis or box).
+  - Fabric streaks run vertical on vertical faces and front-to-back on horizontal ones.
+  - An optional sc-4 grain field per material may override the rule.
+- **Rotation.** The close-up's camera roll is unknown, so the measured angle (51° here) only tells how far to rotate the tile
+  towards the rule. Rotate in millimetres before dividing by `repeatMm`, because repeats need not be square.
+- **Isotropic textures** (low coherence or twin peaks: bouclé, velvet, leather, plain weave) get no rotation and record `grain:
+  none`; the sign fix still applies.
+- **Left for later.** Seams remain where the dominant axis switches on a curved shell (visible in the demo's back_left zoom). A
+  cylindrical projection about the part's axis could fix that; it is not in step 1.
+
+Demo: 44°/142° → 85–90°. Work: 1–1.5 days.
+
+### 4.4 D1: room for a COMPLEX call
+
+One call in this run hit 16,000 output tokens (0.3549 USD, 176.7 s) and was lost. Its scope:
+
+| Piece | Today | Step 1 |
+|---|---|---|
+| Client cap `AI_CONVERSE_LIMITS.maxTokens` (`ai.types.ts:300`, enforced `ai.client.ts:1079`) | 16,000; a larger request is AI_REQUEST_INVALID and ends the round | 20,000 |
+| COMPLEX `maxTokens` (`agent-tier.ts:70`) | 16,000 | 20,000 |
+| Round reserve (`run-state.ts:547`), tied to the client limits by `ai.client.converse.spec.ts` | 820,000 µUSD = 100k prompt written to cache (0.50) + 16k output on Opus (0.32) | 900,000 µUSD (20k output = 0.40 at 20 USD/MTok) |
+| COMPLEX `timeoutMs` (`agent-tier.ts:70`) | 240,000. 16k took 176.7 s, so 20k ≈ 221 s | 300,000. Check that the build and row leases still outlast the longest call deadline (`photo-model.runner.ts:313`) |
+
+Thinking: per the review, the lost output was all thinking. The stored transcript keeps only the cut-off note (`t-3-rcutoff`).
+claude-opus-5-5 cannot cap thinking: a thinking budget and disabled thinking are both rejected. Its levers are effort, `max_tokens`
+and the advisory task-budget beta (minimum 20,000). So 20k may only buy more thinking. Step 1 changes the limit, reserve and timeout,
+and the verification runs count cut-offs per run. If cut-offs remain, the next lever is: after a cut-off, run the round's next call
+at effort medium. A top-level effort change invalidates the message cache; the per-message effort beta avoids that (decide in
+implementation). The worst-case call costs +0.08 USD (decision 3).
+
+## 5. Step 2: sc-4 (after a no-AI spike)
+
+### 5.1 Spike first (no AI calls, blocking for the A track)
+
+- Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
+  the arm fronts. Check that it passes the strict non-manifold check, and how much `subsurf` shrinks dimensions against the size gate.
+- Prototype A2's probes and A3's piecewise widths. Run them on b1–b5 and on the spike. They must tell the spike (good) from b5 (bad);
+  if they cannot, the gate design changes before any code.
+- Time clay previews (5.3) inside the sculpt job's budget.
+
+### 5.2 B3: narrow swatch regions (moved from step 1)
+
+- The floor and the advised size are sc-3 text (§2.4), so this needs sc-4 text, the finish tool's description and `GATE_TEXT`.
+- Allow a short side down to 300 px (scaled by short side ÷ 1536) when the part is narrower. That needs each part's pixel width in
+  the swatch's photo, through a swatch→part mapping.
+- Refuse regions that mix materials (bimodal hue or luminance) or contain a specular stripe. Refusing alone, without the narrow
+  allowance, would leave flat colour.
+- Work: 1 day.
+
+### 5.3 A5: clay previews (reworked)
+
+- Add a preview-only forma epilogue that recolours every part light clay and keeps the edge lines. The sculpt job already appends
+  epilogues (`unionEpilogue`, `sculpt-job.ts:301`).
+- It must fit the job's 150 s wall budget (`sculpt-job.ts:12`; previews at `sculpt-job.ts:329-334`).
+- Blender per build is not proposed. It is a separate runner, and six 48-sample views took 146 s on the production runner's two
+  threads (`photo-model-render.ts:18-20`).
+- The sc-4 reviewer text describes clay renders instead of "flat-shaded … ignore texture".
+- Work: 0.5–1 day. No AI cost.
+
+### 5.4 A1: construction plan inside `measure`
+
+- **No sixth tool.** The sc-3 first round already uses 5 of 5 tools (`ai.types.ts:312`) and 7,503 of 8,192 tool-JSON bytes
+  (`ai.types.ts:314`; measured by serialising `agentTools`). The plan goes into `measure`, and `maxToolsJsonBytes` rises (start
+  12,288) with its client test.
+- **Profiles** gain `kind` (`rim_top`, `plan_outline`, `front_silhouette`, `side_silhouette`, `post_edge`, `other`) and `part`. The
+  code stores their points; today it keeps only the count (`agent-gates.ts:65`).
+- **Parts** gain `make`: sweep, loft, board, cushion or turned.
+- **`joints`:** `[{a, b, relation, face | seam, probes, photos (≥2)}]` with the relations of 5.5.
+- **forma text.** Append the curves topic (the `sweep`, `bezier` and `nurbs` signatures, `lib.rs:102-104`) to the sc-4 language
+  text. Test that a sweep output passes the strict non-manifold check.
+- **Upholstery rules (sc-4 text):**
+  - rolls and shells are swept or lofted along traced curves, never carved from a box;
+  - upholstery edges are rounded (bevel or subsurf radius from the zooms);
+  - posts are separate boards mounted where the plan says.
+- **Part identity.** The worker merges overlapping parts of one material (`sculpt-job.ts:297-321`), and the agent is told to join
+  them with `add()` (`agent-loop.ts:1384-1385`). Either way, roll↔arm, inner back↔arms and seat↔wall can no longer be checked. So:
+  - plan parts stay separate named parts in the script, and sc-4 drops the `add()` instruction for them;
+  - joint checks run on the build before the worker's union (§5.5 says how that GLB is kept);
+  - names in `report.merged` are the fallback.
+- Cost: +0.15–0.35 USD per run (per the review, this run's measure calls produced 8.1k and 8.9k output tokens, and truncation risk
+  grows). Work: 2–3 days.
+
+### 5.5 A2: joint check, machine-checkable
+
+Probes run on the build's GLB before the worker's union, with `glbPartMeshes` (`agent-thickness.ts:130`), `hitsAlong`
+(`agent-thickness.ts:235`) and `sliceExtent` (`agent-taper.ts:125`). That GLB is not stored today: when the union is MERGED, the
+stored `out.glb` is the joined one (`sculpt-job.ts:312`). So the worker either stores the pre-union GLB beside `out.glb` (within
+the file caps) or runs the probes itself. Never the normalised GLB: it has node translations and deduplicated mesh names.
+
+| Relation | Fields | Check | Start tolerance |
+|---|---|---|---|
+| `mounted_on` | a, b, face (±x, ±y), probes (≥3 heights), covers (bool) | At each probe height, a ray along the face normal finds a's outer face within tolerance of b's face. With `covers`, a's extent across the face spans b's section end | 5 mm |
+| `flush_with` | a, b, face, probes (≥3) | a's and b's faces along the normal agree at each probe | 5 mm |
+| `continues_into` | a, b, seam (axis + position), probes (≥5 along the seam) | Across the seam plane, the surface step between a and b is within tolerance at every probe, and the section widths on each side agree | 5 mm; widths max(5 mm, 3 %) |
+
+- **Dropped relations.** `wraps` is met by any single solid. `sits_between` is ternary, the schema is binary, and it has no check;
+  write it as two `mounted_on`/`flush_with` joints. The inner-back ledge is a `continues_into` joint.
+- **Known weakness.** b5's post passes `flush_with` at the front: its front is at y −350 at z 598, the same as the shell front, and
+  −345 against −350 at z 250. So `covers` and the post's lean must separate b5 from the real chair. But `covers` may fail on the real
+  chair (welt line). The spike calibrates both.
+- **Refusals.** The joint gate shares `AGENT_GATE_TOTAL_REFUSALS = 8` (`agent-gates.ts:42`) and takes at most 2 of them. After that,
+  a failing joint is recorded as `JOINT_UNMET` in the build report and passed to the reviewer. It never fails the run, and the forced
+  finish path is unchanged.
+- Work: 2 days. No AI cost.
+
+### 5.6 A3: silhouette, independent of the agent
+
+- **In-run (sc-4).** Extend `taperDeltas` to piecewise profiles at ≥5 heights. `bandWidths` fits one straight line and gives nothing
+  for a curved part (`agent-taper.ts:143-170`); that is why this run had no shell row. Compare the build with the agent's stored
+  silhouette points. This catches drift between build and trace, not a misreading: in this run the build matched the agent's
+  readings.
+- **Independent.** Compare against human-annotated silhouettes, scale-free, for the test set (§10). Later, compare against segmented
+  photos with a matched camera (`frame-camera.ts`, `render.py` masks mode). Photo segmentation is 3–5 days, a separate task.
+- No "this run" verdict is claimed. It comes from the spike on b1–b5 and the annotation of photo 00/04.
+- Work: 1.5 days. No AI cost.
+
+### 5.7 A4: the reviewer asks about joints and silhouettes
+
+- The reviewer gets the plan and answers per joint ("is the post's front face flush with the arm front in photos 0/1/7?") and per
+  profile. Per-part widths already reach it (`agent-prompts.ts:432-434`).
+- The sc-4 reviewer schema gives evidence as structured small regions: photo, x0, y0, x1, y1, at most 15 % of the photo's area.
+  Today's free text ("photo 0, region x150-1250 y850-1500") makes any coverage rule meaningless.
+- To reject a claim, the agent needs a zoom that overlaps ≥70 % of the claim's region.
+- A part added after the last check forces a check while checks remain.
+- No code check for "a straight-on view of a metal part": code cannot check it. It becomes a reviewer question.
+- Cost: +0.12–0.35 USD when it triggers. Work: 1–1.5 days.
+
+Order inside step 2: spike → B3 and A5 → A1, A3, A2, A4.
+
+## 6. Step 3: C1, textured review before the version
+
+- Render 2 textured views at low samples, run gate G1b, and make one reviewer call on the textured renders against the photos: per
+  material colour, grain direction and scale; per joint. Allow one revise round.
+- G1b needs a material-ID render pass, which does not exist: `render.py` has only views and masks modes (`render.py:43`). It is part
+  of C1's scope.
+- Cost: +0.15–0.35 USD per run. Work: 3–4 days.
+
+## 7. Small items
+
+| Item | Change | Note |
+|---|---|---|
+| D2 | DETAILED render exposure about −0.5 EV | Needs the owner's sign-off: it darkens the approved sehpa look (decision 6) |
+| F9 | The vendor preview shows the newest READY version's render, or an "awaiting acceptance" state | UX only |
+
+## 8. Quality gates
+
+| Gate | Rule | This run | When |
+|---|---|---|---|
+| G1 | ΔE00 between a room-shot region mean and the final tile mean ≤ 8 (threshold to calibrate). Under `f2` with the declared colour as reference it passes by construction, so in step 1 it is measured offline against hand-picked room-shot regions; in sc-4 against the measured region | 18.7, and Y ratio 3.8× | Logs only until calibrated |
+| G1b | ΔE00 between the room-shot mean and the rendered material mean on camera-facing pixels ≤ 10 | 21–30 (analyst) | Step 3 (needs the material-ID pass) |
+| G2a | Piecewise front and side widths at ≥5 heights, against annotated silhouettes, within 4 % | Not derived (§5.6) | Step 2, test set |
+| G2b | Every plan joint satisfied (A2) | Not derived (§5.5) | Step 2 |
+| G3 | Textured reviewer pass | Not run | Step 3 |
+
+G1 calibration: the owner-approved in-app sehpa walnut was +19.3 L* and would fail G1. The threshold is set with the owner on the
+sehpa and this armchair before it blocks anything.
+
+## 9. Order and verification
+
+| Step | Contents | AI cost | Verification |
+|---|---|---|---|
+| 0 | 0.1–0.7 | None | Unit and jest tests. The harness reproduces `31cd83ae…` → `4863b907…`. The worker startup shows the Blender check |
+| 1 | B1, B2 (`f2`, off by default), D1 | None to build | Harness re-finish of the armchair and the sehpa, and the owner signs off the renders. Then paid runs with the owner's go (about 5.8 USD): this armchair twice on COMPLEX for variance, plus one sehpa regression run. Pass: the owner judges colour and pattern as matching, there is no herringbone, the sehpa does not regress, and cut-offs are counted |
+| 2 | Spike, then sc-4: B3, A5, A1, A3, A2, A4 | A1 +0.15–0.35, A4 +0.12–0.35 per run | The spike separates good from bad. Then paid runs per the owner. Pass: the owner judges joints, back and posts as matching, and G2a/G2b pass |
+| 3 | C1 + material-ID pass | +0.15–0.35 per run | G1b ≤ 10 |
+
+## 10. Towards "production ready": the test set
+
+One good product does not generalise, as the sehpa and this armchair show. Quality is measured on a product set, not on single
+products.
+
+### 10.1 Source and permission
+
+- 40–60 products, chosen from renoda-veri video frames (owner, 2026-12-20). M32 and M60 were contaminated by F0 and go to the
+  development set only.
+- AGENTS.md forbids viewing the frames under `~/renoda-veri`. The owner lifted this on 2026-12-13, read-only, for building product
+  models from labelled frames: the owner unlocks the container; Claude never unlocks, writes or deletes there, and asks before copying
+  frames out.
+- On 2026-12-20 the owner decided that the 2026-12-13 permission covers sending the chosen frames to the AI provider and storing them
+  in the test stack's evidence bucket. Frames never go into git.
+
+### 10.2 Preparing a product (before any paid run, no AI-run cost)
+
+1. **Slots.** A start needs FRONT, a diagonal and SIDE (`captureAdvice.ts:147-148`). This is enforced at upload
+   (`product-photo-set.service.ts:181-183`), at start (`photo-model.service.ts:333-334`) and in PREPARE
+   (`photo-model.runner.ts:490,522`). Label the frames by hand or with the pre-check. A product without those views drops out; record
+   drop-outs per category, since they bias the set.
+2. **Size research.** Claude does this with web search, before any paid run, at no AI-run cost.
+   - Identify the product (brand or model from labels, logos or a distinctive design in the frames) and find the manufacturer's or a
+     retailer's page.
+   - Otherwise find a similar product; otherwise use typical dimensions for the model or category.
+   - Record W, D and H in mm; the source (URL or category reference); the match (exact, similar or typical); a per-axis uncertainty
+     band; and the date. Keep the table beside the test set, outside git.
+3. **Annotation (human).**
+   - Scale-free overall ratios (W:H, D:H) from the most straight-on frames.
+   - Front and side silhouette widths at ≥5 heights, as fractions of the overall width.
+   - Key part ratios (seat height, arm height, leg length as fractions of H).
+   - The product's joints, for A2.
+
+   The frames are oblique, and camera fits exist only for the slots (`frame-camera.ts:9`), so each annotation records its frame.
+4. **Size check.** Compare the researched size's W:H and D:H with the annotated ratios (the ratio-agreement row in 10.3).
+5. **Upload** to the test stack under a test vendor, with that user's object-capture consent (checked at start).
+
+### 10.3 Size uncertainty and the gates
+
+The build is held to the declared size (10 mm / 2 %, `agent-checks.ts:20-21`), and the reviewer is told that size is correct
+(`agent-prompts.ts:442-445`). For these products the declared size is approximate. Consequences:
+- The build's overall W:D:H is set by the declared size, so it is **not a build gate**. Comparing it would test the size research,
+  not the model.
+- A uniform scale error (all axes off by the same factor) does not affect scale-free gates. A per-axis error distorts proportions,
+  and the silhouette gate is 4 %.
+- The build gates are therefore scale-free and normalised per axis: silhouette widths as fractions of W, and part heights as
+  fractions of H, against the annotation, within 4 %.
+
+Proposed thresholds:
+
+| Check | Threshold | Effect |
+|---|---|---|
+| Absolute band, per axis | ≤ ±10 % to enter the set at all | Over ±10 % (usually a "typical" match): excluded |
+| Absolute band, held-out set | ≤ ±5 %, exact or similar match | Wider bands go to the development set only |
+| Ratio agreement (researched W:H and D:H vs annotation) | ≤ ±3 %, tighter than the 4 % gate | Larger disagreement means the match or the size is wrong: re-research, downgrade the match, or exclude |
+
+Typical bands: an exact manufacturer page ±1–2 %; a similar product ±3–8 %; a category reference ±10–20 %. Requiring a band of
+±10 % or less favours identifiable products; record that bias with the drop-outs.
+
+### 10.4 What the frames cannot test
+
+- **Materials.** There are no close-ups: `closeUpPhotos` returns nothing (`agent-gates.ts:590`). The swatch minimums scale by short
+  side ÷ 1536 (`agent-gates.ts:564-574`): a 422 px region and a 360 px edge at 1080p, 281 and 240 at 720p. Most product patches in
+  room footage are smaller. Expect size refusals (two per material, `agent-loop.ts:518`), low-resolution textures and flat colours,
+  plus compression and blur. The set never reproduces §2.2's close-up exposure failure.
+- So materials are judged only on a **material tier**: the armchair, the sehpa and some vendor-shot products with close-ups.
+
+### 10.5 Set design, statistics and capacity
+
+- About 60 products in categories of 4–6: box (console, chest, TV unit); table and coffee table (flat, scalloped, pedestal); chair
+  (wood, metal-leg, upholstered); upholstered armchair (tub, wing, bergère); sofa and corner set; bed and headboard; lighting;
+  shelving; glossy and dark surfaces.
+- Split development and held-out by video or home, not by frame. The held-out set is never tuned on.
+- Statistics:
+  - With 20 held-out products, zero failures bounds the failure rate at about 15 % (rule of three, 95 %).
+  - A 90 % pass (2 of 20 failing) has a one-sided 95 % upper bound of about 28 %.
+  - A bound near 5 % needs about 60 products nobody tuned on.
+- Daily caps: 3 runs per product and 10 per vendor per UTC day (`run-state.ts:581-582`). A 40-product round therefore takes at least
+  four days per test vendor, or several test vendors.
+
+### 10.6 Pass rule
+
+- Code gates first: scale-free silhouette and part ratios within 4 % of the annotation (G2a); all plan joints satisfied (G2b, once A2
+  exists); colour under the G1b threshold, on the material tier only.
+- Then the owner scores each product 1–5; 4 means "showable to a vendor".
+- Target: at least 90 % of the held-out set scores 4 or more on the first run, and the rest are fixed by one revision. With 20
+  held-out products this shows a failure rate below about 28 %, not 10 %.
+
+### 10.7 Cost (estimate)
+
+| Item | USD | Time |
+|---|---|---|
+| Size research and annotation | No AI-run cost (Claude session time; annotation by a person) | Before round 1 |
+| One development round (40 products) | 60–100; 100–150 with repeats on hard categories | ≥4 days per test vendor (caps) |
+| 4–6 rounds | 400–800 | 4–6 weeks |
+| Held-out exam (20 products, once) | About 40 | |
+
+Every paid run needs the owner's go.
+
+### 10.8 Rollout by category
+
+1. Box, table/sehpa and chair.
+2. Upholstered armchair, after this spec (OC-27).
+3. Sofa, bed and lighting.
+
+Until a category is ready, vendors use "Model talebi" or the FAST engine for it.
+
+## 11. Decisions needed from the owner
+
+1. **`f2` finish (B1+B2).** Enable it after viewing the harness re-finish of the armchair and the sehpa? Under `f2` the sehpa gets
+   ~19 L* darker (normalised to its declared colour). Accept that, or say which colour is the target.
+2. **Fixtures.** Keep run 4a58fb15's evidence (expires 2027-01-16) and a sehpa run's evidence as private, offline fixtures.
+3. **D1.** COMPLEX calls up to 20k output tokens, a round reserve of 0.90 USD, and a timeout of 300 s (+0.08 USD worst case per
+   call).
+4. **Presentation poll.** Did the app stay open on that screen after 14:04, and how did the phone reach the Mac (VPN, Wi-Fi)?
+   Also send the Mac `api.log` request lines for 13:54–14:20. Step 0.6 then fixes the real cause.
+5. **Vendor wording.** Should the DRAFT_UNUSABLE text stop blaming the photos when the cause is ours? Should test stacks (not
+   production) show a "configuration" reason on the phone?
+6. **The sehpa look.** The G1 threshold and the D2 exposure change both affect the approved sehpa.
+7. **A1 scope.** The planning step for SIMPLE products too, or only for MODERATE/COMPLEX upholstery?
+8. **Test set effort.** Who annotates silhouettes, part ratios and joints? Is a ~60-product untuned held-out set (for a ~5 % bound)
+   the goal, or 20 products (~15–28 %)?
+9. **Paid verification.** About 5.8 USD after step 1 (armchair ×2, sehpa ×1).
+
+## Appendix: review items
+
+| Review item | Where |
+|---|---|
+| 1 §2.1 corrections (profiles traced and followed, tube sweep, contacts checked, sweep missing from the text) | §2.1 |
+| 2 "This run" claims for A3/G2a and G2b withdrawn | §2.1, §5.5, §5.6, §8 |
+| 3 Step 0 (sc-3 pin, ordered versions, harness, presentation diagnosis) | §1.2, §3 |
+| 4 Step 1 narrowed to B1, B2, D1; B3 and A5 moved to sc-4 | §4, §5.2, §5.3 |
+| 5 Finish version: new runs only, revisions keep their base's mode, owner sign-off | §4.1 |
+| 6 B1 fully specified | §4.2 |
+| 7 D1 real scope | §4.4 |
+| 8 A1 inside `measure`, sweep text, union and part identity | §5.4 |
+| 9 A2 relations machine-checkable, refusal and bypass policy | §5.5 |
+| 10 A3 independent of the agent, piecewise `taperDeltas` | §5.6 |
+| 11 §7 reworked for renoda-veri | §10 |
+| 12 No-AI spike before the A track | §5.1 |
+| 13 A5 as clay previews, forma first | §5.3 |
+| 14 Structured reviewer regions; no metal-view code check | §5.7 |
+| 15 A1 cost raised | §5.4 |
+| 16 3.8× vs 4.1×, 15 min 34 s, bottom:top | §1.1, §2.1, §2.2 |
+| 17 Material-ID pass in C1 | §6 |

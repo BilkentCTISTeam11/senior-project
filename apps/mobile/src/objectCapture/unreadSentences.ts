@@ -73,3 +73,19 @@ export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = true;
  * While this is false the upload replaces without the question, as before (the test build asks).
  */
 export const PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = false;
+
+/**
+ * OC-27 (owner decision 2026-12-20: the DRAFT_UNUSABLE text stops blaming the photos), the phone's proposed sentence
+ * `objectCapture.photoModel.run.buildFailure.couldNotBuild`, shown for the reason COULD_NOT_BUILD in place of
+ * `run.reason.COULD_NOT_BUILD`; the same sentence as the web's `BUILD_FAILURE_SENTENCE_RELEASED`. Not yet read by the owner;
+ * while false the old sentence is shown.
+ */
+export const BUILD_FAILURE_SENTENCE_RELEASED = false;
+
+/**
+ * OC-27 (owner decision 2026-12-20: test stacks may show a configuration reason), the phone's proposed sentence
+ * `objectCapture.photoModel.run.buildFailure.configuration`. Shown only when the API marks the run
+ * `failureClass: "CONFIGURATION"` (only with `PHOTO_MODEL_TEST_STACK_REASONS` on, a test stack); never inferred here. Not
+ * yet read by the owner; while false the run's own reason sentence is shown.
+ */
+export const CONFIGURATION_REASON_SENTENCE_RELEASED = false;

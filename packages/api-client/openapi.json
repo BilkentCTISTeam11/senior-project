@@ -18521,6 +18521,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "failureClass": {
+            "description": "OC-27, test stacks only (PHOTO_MODEL_TEST_STACK_REASONS): the reason comes from a configuration fault of the deployment (a bad or missing AI key, an unpriced model). Never sent on the live stack",
+            "enum": [
+              "CONFIGURATION"
+            ],
+            "type": "string"
+          },
           "filesPurged": {
             "type": "boolean"
           },

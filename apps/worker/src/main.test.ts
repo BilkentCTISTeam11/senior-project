@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   error: vi.fn(),
   warn: vi.fn(),
   sculptRunner: vi.fn(),
+  blenderBootCheck: vi.fn(),
   sculptMode: undefined as undefined | 'off' | 'local' | 'runner',
   workers: [] as { name: string; processor: (job: { id?: string; data: unknown }) => Promise<unknown>; concurrency: number | undefined }[],
 }));
@@ -29,11 +30,14 @@ vi.mock('./config.js', () => ({
     PHOTO_MODEL_WORKER_CONCURRENCY: 1,
     REPAIR_TASK_TIMEOUT_MS: 900_000,
     BLENDER_MODE: 'local',
+    BLENDER_DOCKER_IMAGE: 'renoda/blender:test',
     PHOTO_MODEL_SCULPT_CONCURRENCY: 2,
     get SCULPT_MODE() { return state.sculptMode; },
   },
 }));
 vi.mock('./convert.js', () => ({ BLENDER_LINE_WAIT_MS: 660_000 }));
+// OC-27 0.4: the Blender boot check has its own tests (blender-boot-check.test.ts); here only that startup starts it.
+vi.mock('./blender-boot-check.js', () => ({ startBlenderBootCheck: state.blenderBootCheck }));
 vi.mock('./db.js', () => ({
   pendingRepairJobs: state.pendingRepairJobs,
   pool: {
@@ -227,6 +231,16 @@ it('warns once at startup when Blender is on but the private review bucket is mi
   expect(state.warn).toHaveBeenCalledWith(expect.stringContaining('S3_REVIEW_BUCKET is not set'));
   await stop();
   vi.unstubAllEnvs();
+});
+
+it('OC-27 0.4: startup starts the Blender boot check for its mode without waiting for it', async () => {
+  // A check that never settles (a hung `blender --version`) still lets startup finish.
+  state.blenderBootCheck.mockReturnValue(new Promise(() => {}));
+  const stop = await startMain();
+  expect(state.blenderBootCheck).toHaveBeenCalledTimes(1);
+  expect(state.blenderBootCheck.mock.calls[0]![0]).toMatchObject({ mode: 'local', dockerImage: 'renoda/blender:test' });
+  expect(state.workers.map(({ name }) => name)).toEqual(['asset-pipeline', 'photo-model', 'room-capture']);
+  await stop();
 });
 
 it('does not warn when the private review bucket is configured', async () => {

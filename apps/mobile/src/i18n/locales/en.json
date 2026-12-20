@@ -3068,6 +3068,10 @@
         "WAITING_ANSWER": "A question has to be answered before the run can go on.",
         "WAITING_BUDGET": "The model run is waiting right now. It goes on by itself.",
         "inReview": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",
+        "buildFailure": {
+          "couldNotBuild": "The model could not be built this time. Try again; if it happens again, ask our team.",
+          "configuration": "The model could not be built because of a configuration problem on our side (test system). Your photos are not the cause. Tell our team."
+        },
         "reason": {
           "CANCELLED_BY_VENDOR": "The run was cancelled by your store.",
           "PHOTOS_REPLACED": "The run ended because the photos were replaced.",

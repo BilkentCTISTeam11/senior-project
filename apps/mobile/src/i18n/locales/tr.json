@@ -3063,6 +3063,10 @@
         "WAITING_ANSWER": "Devam etmek için bir sorunun cevaplanması gerekiyor.",
         "WAITING_BUDGET": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
         "inReview": "Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.",
+        "buildFailure": {
+          "couldNotBuild": "Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
+          "configuration": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir."
+        },
         "reason": {
           "CANCELLED_BY_VENDOR": "Çalışma mağazan tarafından iptal edildi.",
           "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",
