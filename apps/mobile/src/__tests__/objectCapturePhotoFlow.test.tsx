@@ -844,9 +844,9 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     expect(uploadPhotoSet).not.toHaveBeenCalled();
   });
 
-  it('10: COULD_NOT_BUILD opens the grid (no start); PRODUCT_LIMIT has no retry button', async () => {
+  it('10: PHOTOS_UNREADABLE opens the grid (no start); PRODUCT_LIMIT has no retry button', async () => {
     await bind();
-    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD' })));
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'PHOTOS_UNREADABLE' })));
     const { screen } = await show();
     await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
     await fireEvent.press(screen.getByTestId(retryId));
@@ -860,6 +860,33 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     expect(again.getByText(tr('objectCapture.photoModel.run.reason.PRODUCT_LIMIT'))).toBeTruthy();
     expect(again.queryByTestId(retryId)).toBeNull();
     expect(again.getByTestId(`guided-finished-delete-${CAPTURE_ID}`)).toBeTruthy();
+  });
+
+  it('10b (OC-27, owner 2026-12-20): COULD_NOT_BUILD\'s "Tekrar dene" starts again on the same photos: no grid, no upload', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD' })));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'started', state: state(run({ id: NEW_RUN })) });
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    jest.mocked(getPhotoModelRun).mockReset().mockResolvedValueOnce(ok(failedState({ reason: 'COULD_NOT_BUILD' }))).mockResolvedValue(ok(state(run({ id: NEW_RUN }))));
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledWith(PRODUCT.id));
+    await waitFor(async () => expect((await getCaptureProduct(OWNER, CAPTURE_ID))?.runId).toBe(NEW_RUN));
+    expect(screen.queryByTestId('photo-review')).toBeNull();
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
+  });
+
+  it('10c (OC-27): COULD_NOT_BUILD with our set gone (replaced elsewhere): the retry opens the grid, as any "again" does', async () => {
+    await bind();
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD' })));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok({ ...OUR_SET, id: 'set-other' }));
+    const { screen } = await show();
+    await waitFor(() => expect(screen.getByTestId(retryId)).toBeTruthy());
+    await fireEvent.press(screen.getByTestId(retryId));
+    await waitFor(() => expect(screen.getByTestId('photo-review')).toBeTruthy());
+    expect(startPhotoModel).not.toHaveBeenCalled();
+    expect(uploadPhotoSet).not.toHaveBeenCalled();
   });
 
   it.each<[string, Record<string, unknown>, unknown]>([
@@ -908,6 +935,19 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
     expect(again.queryByTestId('photo-model-retry')).toBeNull();
   });
 
+  it('12b (OC-27): same session, the poll ends FAILED with COULD_NOT_BUILD: the result\'s "Tekrar dene" starts again on the same set', async () => {
+    pollWith([state(run()), failedState({ reason: 'COULD_NOT_BUILD', createdAt: '2026-12-13T12:00:00.000Z' })]);
+    const { screen } = await toGrid();
+    await fireEvent.press(screen.getByTestId('photo-review-upload'));
+    await waitFor(() => expect(screen.getByTestId('photo-model-retry')).toBeTruthy());
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD', createdAt: '2026-12-13T12:00:00.000Z' })));
+    jest.mocked(getPhotoSet).mockResolvedValue(ok(OUR_SET));
+    await fireEvent.press(screen.getByTestId('photo-model-retry'));
+    await waitFor(() => expect(startPhotoModel).toHaveBeenCalledTimes(2));
+    expect(uploadPhotoSet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('photo-review')).toBeNull();
+  });
+
   it('13: a read begun before the retry and answered after it is dropped', async () => {
     await bind();
     jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState()));
@@ -952,7 +992,7 @@ describe('OC-16b §4 a failed run gets a row and "Tekrar dene"', () => {
 
   it('15 (§4.6): a "photos" retry uploads, the start is refused: a pending row, whose "Aç" starts on the new set', async () => {
     await bind();
-    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'COULD_NOT_BUILD', createdAt: '2020-01-01T00:00:00.000Z' })));
+    jest.mocked(getPhotoModelRun).mockResolvedValue(ok(failedState({ reason: 'PHOTOS_UNREADABLE', createdAt: '2020-01-01T00:00:00.000Z' })));
     jest.mocked(uploadPhotoSet).mockResolvedValue({ kind: 'uploaded', set: { id: 'set-2', createdAt: null, photoCount: 4, missing: [] } });
     jest.mocked(startPhotoModel).mockResolvedValue({ kind: 'dayLimit' } as StartResult);
     const { screen } = await show();

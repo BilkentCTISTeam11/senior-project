@@ -521,11 +521,13 @@ export function pendingRowAction(binding: OursBinding & Pick<CaptureProductBindi
 export type FailedAction = 'again' | 'photos' | 'none';
 
 /**
- * From the run's vendor reason (`vendor-projection.ts` VENDOR_RUN_REASONS): photos the model could not build from or read →
- * the grid (other stills); the product's spend cap → nothing (the reason line says to ask the team); anything else → again.
+ * From the run's vendor reason (`vendor-projection.ts` VENDOR_RUN_REASONS): photos the server could not read → the grid
+ * (other stills); the product's spend cap → nothing (the reason line says to ask the team); anything else → again.
+ * OC-27 (owner, 2026-12-20): COULD_NOT_BUILD is `again` (the same photos start again), because its approved sentence no
+ * longer blames the photos ("Model bu sefer kurulamadı. Yeniden dene; …").
  */
 export function failedReasonAction(reason: string | null): FailedAction {
-  if (reason === 'COULD_NOT_BUILD' || reason === 'PHOTOS_UNREADABLE') return 'photos';
+  if (reason === 'PHOTOS_UNREADABLE') return 'photos';
   if (reason === 'PRODUCT_LIMIT') return 'none';
   return 'again';
 }
