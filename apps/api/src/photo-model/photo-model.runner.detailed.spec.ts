@@ -976,6 +976,13 @@ describe('OC-17 part A4: FINISH finishes the GLB (clearcoat, swatches) through t
     await u.tick();
     expect(u.store.versions[0]!.input.buildReport.finish).toMatchObject({ error: 'FAILED' });
     expect(t.jobs.jobs).toHaveLength(1);
+    // OC-27: an f2 round whose finish fails still records f2, so a revision of that version keeps it.
+    const w = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', FINISH)]], { finishVersion: () => 'f2' });
+    w.builder.finish = async () => { throw Object.assign(new Error('slow'), { code: 'TIMEOUT' }); };
+    await w.tick();
+    await w.build();
+    await w.tick();
+    expect(w.store.versions[0]!.input.buildReport.finish).toEqual({ clearcoat: [], swatches: [], textureEdge: null, changed: false, error: 'TIMEOUT', version: 'f2' });
   });
 });
 

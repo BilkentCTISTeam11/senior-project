@@ -2096,7 +2096,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (raw === 'ABORTED' || this.host.stopped()) return { outcome: await this.host.shutdown(run) };
       const code = finishErrorOf(raw);
       this.host.log.warn(`Photo model: the finish of run ${run.id} failed (${code}); its version keeps the build's own GLB.`);
-      return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code } };
+      // OC-27: an f2 round's report says f2 even when its finish failed, so a revision of this version keeps f2.
+      return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code, ...(finish === 'f2' ? { version: 'f2' as const } : {}) } };
     }
   }
 
