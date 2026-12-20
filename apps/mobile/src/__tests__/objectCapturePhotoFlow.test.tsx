@@ -1,5 +1,6 @@
 import type * as ReactNativeModule from 'react-native';
 import type * as ReactModule from 'react';
+import type * as UnreadSentences from '../objectCapture/unreadSentences';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { requireOptionalNativeModule } from 'expo';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
@@ -16,7 +17,7 @@ import { GuidedCaptureScreen, materialHintOf, mergedChoices, reviewStills, sizeC
 import {
   getPhotoModelRun, getPhotoSet, pollPhotoModel, startPhotoModel, uploadPhotoSet, type PhotoModelEngine, type PhotoModelRun, type PhotoModelState, type StartResult, type UploadResult,
 } from '../objectCapture/photoModel.api';
-import { PhotoModelResult, photoModelRunLines } from '../objectCapture/PhotoModelResult';
+import { PhotoModelResult, photoModelReasonLine, photoModelRunLines } from '../objectCapture/PhotoModelResult';
 import { thumbRotation } from '../objectCapture/PhotoReviewSection';
 import { fakeXhr } from '../test-utils/fakeXhr';
 
@@ -61,6 +62,7 @@ jest.mock('../objectCapture/unreadSentences', () => ({
   CAPTURE_HOLD_SENTENCES_RELEASED: true, CAPTURE_REFINE_SENTENCES_RELEASED: true,
   PRODUCT_DEPTH_CAPTURE_SENTENCES_RELEASED: false, SKELETON_RESULT_SENTENCES_RELEASED: false, PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED: true,
   get DETAILED_ENGINE_SENTENCES_RELEASED() { return mockDetailedReleased; },
+  BUILD_FAILURE_SENTENCE_RELEASED: false, CONFIGURATION_REASON_SENTENCE_RELEASED: false,
 }));
 let mockDetailedReleased = true;
 const PRODUCT = { id: '7d1c9a52-1111-4a2b-8c3d-0e1f2a3b4c5d', name: 'Koltuk', kind: 'OBJECT', thumbnailUrl: null, asset: null, width: 0.8, depth: 0.7, height: 0.9 };
@@ -492,6 +494,25 @@ describe('C7 §6 upload, start, poll, result', () => {
     expect(photoModelRunLines(run({ status: 'EXPIRED', reason: 'SOMETHING_NEW' }), t)).toEqual(['Model çalışmasının süresi doldu.', 'Çalışma tamamlanamadı. Yeniden dene; sorun sürerse ekibimize başvur.']);
     expect(photoModelRunLines(run({ status: 'READY', inReview: true }), t)).toEqual([tr('objectCapture.photoModel.run.inReview')]);
     expect(photoModelRunLines(null, t)).toEqual([]);
+  });
+
+  it('OC-27: the proposed sentences stay held (flags false); released, COULD_NOT_BUILD no longer names the photos and CONFIGURATION shows only when the API marks it', () => {
+    const t = i18n.t.bind(i18n) as never;
+    // The real flags (this file mocks the module): both held until the owner reads the sentences.
+    const actual = jest.requireActual<typeof UnreadSentences>('../objectCapture/unreadSentences');
+    expect(actual.BUILD_FAILURE_SENTENCE_RELEASED).toBe(false);
+    expect(actual.CONFIGURATION_REASON_SENTENCE_RELEASED).toBe(false);
+    const failed = run({ status: 'FAILED', reason: 'COULD_NOT_BUILD' });
+    const config = run({ status: 'FAILED', reason: 'SERVICE_UNAVAILABLE', failureClass: 'CONFIGURATION' });
+    // Held: exactly the old lines.
+    expect(photoModelReasonLine(failed, t)).toBe('Bu fotoğraflardan model kurulamadı. Daha net fotoğraflarla yeniden dene.');
+    expect(photoModelReasonLine(config, t)).toBe('Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden dene.');
+    // Released.
+    const both = { buildFailure: true, configuration: true };
+    expect(photoModelReasonLine(failed, t, both)).toBe('Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.');
+    expect(photoModelReasonLine(config, t, both)).toBe('Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir.');
+    // Never inferred from the reason alone.
+    expect(photoModelReasonLine(run({ status: 'FAILED', reason: 'SERVICE_UNAVAILABLE' }), t, both)).toBe('Model hazırlama hizmetine şu anda ulaşılamıyor. Daha sonra yeniden dene.');
   });
 });
 

@@ -37,6 +37,11 @@ export type PhotoModelRun = {
   step: PhotoModelStep | null;
   /** A word of the API's closed list (`vendor-projection.ts` VENDOR_RUN_REASONS), or null. */
   reason: string | null;
+  /**
+   * OC-27: CONFIGURATION when the API marks the reason as a configuration fault of the deployment; the API sends it only on
+   * a test stack (`PHOTO_MODEL_TEST_STACK_REASONS`). Absent otherwise, and never inferred here.
+   */
+  failureClass?: 'CONFIGURATION';
   resumeAt: string | null;
   createdAt: string | null;
   canCancel: boolean;
@@ -77,7 +82,8 @@ export function photoModelRunOf(value: unknown): PhotoModelRun | null {
   const status = member(PHOTO_MODEL_STATUSES, run?.status);
   if (!run || !id || !status) return null;
   return {
-    id, status, step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason), resumeAt: date(run.resumeAt),
+    id, status, step: member(PHOTO_MODEL_STEPS, run.step), reason: word(run.reason),
+    ...(run.failureClass === 'CONFIGURATION' ? { failureClass: 'CONFIGURATION' as const } : {}), resumeAt: date(run.resumeAt),
     createdAt: date(run.createdAt), canCancel: run.canCancel === true, inReview: run.inReview === true,
     versions: (Array.isArray(run.versions) ? run.versions : []).flatMap((version) => versionOf(version) ?? []),
     engine: member(PHOTO_MODEL_ENGINES, run.engine) ?? 'FAST',

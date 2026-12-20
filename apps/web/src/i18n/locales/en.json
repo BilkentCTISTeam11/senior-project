@@ -10755,6 +10755,10 @@
         "gone": "This product's photos are no longer valid; this run ends shortly. For a new model, upload the photos again."
       },
       "cancelInReview": "The run cannot be cancelled while the review lasts.",
+      "buildFailure": {
+        "couldNotBuild": "The model could not be built this time. Try again; if it happens again, ask our team.",
+        "configuration": "The model could not be built because of a configuration problem on our side (test system). Your photos are not the cause. Tell our team."
+      },
       "reason": {
         "CANCELLED_BY_VENDOR": "The run was cancelled by your store.",
         "PHOTOS_REPLACED": "The run ended because the photos were replaced.",

@@ -82,7 +82,7 @@ import type { PhotoModelProduct } from './photo-model.service';
 import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
-import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_TICK_MS } from './runner-rules';
+import { PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_TICK_MS, promptVersionAtLeast } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
   PHOTO_MODEL_GLB_MAX_BYTES, PHOTO_MODEL_MAX_CHECK, PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_FILE_MAX_BYTES, PHOTO_MODEL_SCULPT_MAX_BUILD,
@@ -485,8 +485,9 @@ function evidenceOf(value: unknown): FinishEvidence[] {
  * Prompt version `sc-2` (spec §17 items 93–100): rulers, frame hints, the finish-time swatch check; an `sc-1` run keeps `sc-1`.
  * `sc-3` (OC-20) keeps all of `sc-2` and adds the mandatory steps (`sc3`); an `sc-2` run keeps `sc-2`.
  */
-const sc2 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 || run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3;
-const sc3 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => run.promptVersion === PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3;
+const sc2 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2);
+/** OC-27 0.2: ordered, so a later version (`sc-4`) keeps every `sc-2` and `sc-3` gate. */
+const sc3 = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3);
 /** OC-20 (architect review): the share of the call cap after which a round with no build gets no more gate refusals. */
 const AGENT_GATE_NO_BUILD_SHARE = 0.5;
 /** OC-20 C5: a forma script's unit line. */

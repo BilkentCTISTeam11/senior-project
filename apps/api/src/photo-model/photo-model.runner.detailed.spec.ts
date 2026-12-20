@@ -657,6 +657,29 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
     expect(t.pause.claimsPausedUntil).toBeGreaterThan(Date.now());
   });
 
+  it('OC-27 0.5: a configuration failure logs one ERROR line with the run, the code and the setting to check (no key, no message); others do not', async () => {
+    const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const t = setup([Object.assign(new AiError('AI_PROVIDER_AUTH'), { message: 'invalid x-api-key sk-ant-secret' })]);
+      expect(await t.tick()).toEqual(['failed']);
+      const lines = errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION');
+      expect(lines).toHaveLength(1);
+      expect(lines[0]![0]).toEqual({ runId: t.store.id, failureCode: 'AI_PROVIDER_AUTH', failureClass: 'CONFIGURATION', check: expect.stringContaining('ANTHROPIC_API_KEY') });
+      expect(lines[0]![1]).toBe(`Photo model: run ${t.store.id} failed with AI_PROVIDER_AUTH (configuration); check ${(lines[0]![0] as { check: string }).check}.`);
+      expect(JSON.stringify(errors.mock.calls)).not.toContain('sk-ant-secret');
+
+      // Not for a refusal, nor for a refused request (the round's own fault, not the deployment's).
+      for (const code of ['AI_REFUSAL', 'AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST'] as const) {
+        errors.mockClear();
+        const refused = setup([new AiError(code)]);
+        expect(await refused.tick()).toEqual(['failed']);
+        expect([code, errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION')]).toEqual([code, []]);
+      }
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it.each(['AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST'] as const)('a refused request (%s) is the conversation\'s: no pause; the round fails without a passing build and finishes with one', async (code) => {
     const none = setup([new AiError(code)]);
     expect(await none.tick()).toEqual(['failed']);
@@ -2357,5 +2380,20 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     await drive(now, [], () => now.ai.converseCalls.length >= 2);
     expect(now.work().builds).toBe(0);
     expect(resultText(now.ai.converseCalls[1]!)).toContain('Measure before the first build');
+  });
+
+  it('OC-27 0.2: a later prompt version (sc-4) keeps every sc-3 gate: the measure tool, the first-build refusal, the part-by-part reviewer', async () => {
+    const script = (): ConverseStep[] => [[BUILD()], [toolUse('check')], [say('{"differences":[]}')], [toolUse('finish', FINISH)]];
+    const later = setup(script(), { promptVersion: 'sc-4' });
+    await drive(later, [], () => later.ai.converseCalls.length >= 2);
+    expect(later.ai.converseCalls[0]!.tools.map((tool) => tool.name)).toContain('measure');
+    expect(later.work().builds).toBe(0);
+    expect(resultText(later.ai.converseCalls[1]!)).toContain('Measure before the first build');
+    // The whole gated round runs on sc-4 as on sc-3.
+    const gated = setup(gatedRound(), { promptVersion: 'sc-4' });
+    await drive(gated);
+    expect(gated.store).toMatchObject({ status: 'READY' });
+    expect(blocks(gated.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).toContain('PART BY PART');
+    expect(gated.store.versions[0]!.input.buildReport).toHaveProperty('gates');
   });
 });
