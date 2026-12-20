@@ -51,3 +51,41 @@ export const PRODUCT_PHOTO_CAPTURE_SENTENCES_RELEASED = true;
  * default) and a DETAILED run reads with the existing step lines.
  */
 export const DETAILED_ENGINE_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 (docs/tasks/capture/OC-28-mobile-photo-library-spec.md §1), the review grid's "add from library" sentences: every
+ * key under `objectCapture.library`. Read and approved by the owner on 2026-12-20 (the seven keys as proposed). While this
+ * was false the button rendered only in the test build (`EXPO_PUBLIC_PRODUCT_DEPTH_CAPTURE=1`).
+ */
+export const PRODUCT_PHOTO_LIBRARY_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 §8.6, the library-only path's own sentences: every key under `objectCapture.libraryOnly` (the set line, append /
+ * replace, the append limits and the library pending row). Read and approved by the owner on 2026-12-20 (as proposed). While this
+ * was false a library-only upload was a create or replace (approved sentences only), append was not offered, and a library row
+ * showed its product name and "Aç" without a sentence.
+ */
+export const PRODUCT_PHOTO_LIBRARY_ONLY_SENTENCES_RELEASED = true;
+
+/**
+ * OC-28 §9, the question before "Yükle" replaces a photo set that no run uses (the owner asked for it on 2026-12-20, as on
+ * the web): `objectCapture.replaceAsk.warn` (its buttons are the approved "Devam et" and "Vazgeç"). Not yet read by the owner.
+ * While this is false the upload replaces without the question, as before (the test build asks).
+ */
+export const PRODUCT_PHOTO_REPLACE_ASK_SENTENCES_RELEASED = false;
+
+/**
+ * OC-27 (owner decision 2026-12-20: the DRAFT_UNUSABLE text stops blaming the photos), the phone's proposed sentence
+ * `objectCapture.photoModel.run.buildFailure.couldNotBuild`, shown for the reason COULD_NOT_BUILD in place of
+ * `run.reason.COULD_NOT_BUILD`; the same sentence as the web's `BUILD_FAILURE_SENTENCE_RELEASED`. Not yet read by the owner;
+ * while false the old sentence is shown.
+ */
+export const BUILD_FAILURE_SENTENCE_RELEASED = false;
+
+/**
+ * OC-27 (owner decision 2026-12-20: test stacks may show a configuration reason), the phone's proposed sentence
+ * `objectCapture.photoModel.run.buildFailure.configuration`. Shown only when the API marks the run
+ * `failureClass: "CONFIGURATION"` (only with `PHOTO_MODEL_TEST_STACK_REASONS` on, a test stack); never inferred here. Not
+ * yet read by the owner; while false the run's own reason sentence is shown.
+ */
+export const CONFIGURATION_REASON_SENTENCE_RELEASED = false;

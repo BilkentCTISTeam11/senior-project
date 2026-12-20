@@ -112,6 +112,8 @@ class PhotoModelRunResponse implements VendorRunView {
   @ApiProperty({ type: 'string', enum: [...VENDOR_RUN_STEPS], nullable: true, description: 'Where a working or waiting run is' }) step!: VendorRunView['step'];
   @ApiProperty({ type: 'string', enum: [...VENDOR_RUN_REASONS], nullable: true, description: 'Why the run ended, or why its last round failed while earlier versions stand' })
   reason!: VendorRunView['reason'];
+  @ApiPropertyOptional({ enum: ['CONFIGURATION'], description: 'OC-27, test stacks only (PHOTO_MODEL_TEST_STACK_REASONS): the reason comes from a configuration fault of the deployment (a bad or missing AI key, an unpriced model). Never sent on the live stack' })
+  failureClass?: VendorRunView['failureClass'];
   @ApiProperty({ type: 'string', format: 'date-time', nullable: true, description: 'WAITING_BUDGET: when the run goes on by itself' }) resumeAt!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) finishedAt!: string | null;

@@ -52,8 +52,25 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
  * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
-/** OC-20's version as a literal: the loop gates its steps on exactly this version, never on the moving current one. */
+/**
+ * OC-20's version as a literal: the loop gates its steps on this version or a later one (`promptVersionAtLeast`), never on
+ * the moving current one.
+ */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
+/** OC-27 0.2: a DETAILED prompt version's number (`sc-<n>`), or null for any other value (a FAST `pm-*`, an unknown string). */
+export function detailedPromptOrder(version: string): number | null {
+  const match = /^sc-([1-9]\d{0,3})$/.exec(version);
+  return match ? Number(match[1]) : null;
+}
+/**
+ * OC-27 0.2: whether `version` is the DETAILED version `min` or a later one (`sc-4` keeps every gate of `sc-2` and `sc-3`).
+ * False when either is not an `sc-<n>` version.
+ */
+export function promptVersionAtLeast(version: string, min: string): boolean {
+  const have = detailedPromptOrder(version);
+  const need = detailedPromptOrder(min);
+  return have !== null && need !== null && have >= need;
+}
 /**
  * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
  * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch
@@ -120,6 +137,35 @@ export function photoModelStartWarnings(input: {
   }
   if (input.allowedVendors === 0) warnings.push('PHOTO_MODEL_VENDOR_IDS is empty: the photo-model routes are open for nobody.');
   return warnings;
+}
+
+/**
+ * OC-27 0.5 (2): the shape of the provider key at API start, logged as one of three words (never any part of the value). No
+ * provider call is made: a well-formed key can still be refused (AI_PROVIDER_AUTH at the first call). Well formed: no
+ * surrounding whitespace and Anthropic's `sk-ant-` prefix followed by at least 20 key characters.
+ */
+export type AiKeyShape = 'MISSING' | 'MALFORMED' | 'WELL_FORMED';
+export function aiKeyShapeOf(key: string | null | undefined): AiKeyShape {
+  if (!key || !key.trim()) return 'MISSING';
+  return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key) ? 'WELL_FORMED' : 'MALFORMED';
+}
+
+/** The provider's own endpoint (the config's default for an empty AI_BASE_URL): only its keys have the `sk-ant-` shape. */
+export const ANTHROPIC_DEFAULT_BASE_URL = 'https://api.anthropic.com';
+
+/**
+ * OC-27 0.5 (2): the API-start line about the provider key. A missing key is an ERROR (every call fails as
+ * AI_NOT_CONFIGURED). The shape is judged only against Anthropic's own endpoint: behind another AI_BASE_URL (a proxy, a
+ * gateway) a key of another shape may be right, so it is reported at info as set and not checked.
+ */
+export function aiKeyStartLine(key: string | null | undefined, baseUrl: string | null | undefined): { level: 'log' | 'error'; aiKey: AiKeyShape | 'NOT_CHECKED'; message: string } {
+  const shape = aiKeyShapeOf(key);
+  if (shape === 'MISSING') return { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is missing; every call will fail as AI_NOT_CONFIGURED.' };
+  const anthropic = !baseUrl || baseUrl.replace(/\/+$/, '') === ANTHROPIC_DEFAULT_BASE_URL;
+  if (!anthropic) return { level: 'log', aiKey: 'NOT_CHECKED', message: 'Photo model: the AI provider key is set; its shape is not checked (AI_BASE_URL is not Anthropic\'s endpoint).' };
+  return shape === 'WELL_FORMED'
+    ? { level: 'log', aiKey: shape, message: 'Photo model: the AI provider key is set and well formed (not verified with the provider).' }
+    : { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is malformed; calls will likely fail as AI_PROVIDER_AUTH.' };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

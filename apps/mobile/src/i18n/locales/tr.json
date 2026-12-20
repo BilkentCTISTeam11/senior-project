@@ -2995,6 +2995,28 @@
   "objectCapture": {
     "pendingOpen": "Aç",
     "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
+    "replaceAsk": {
+      "warn": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?"
+    },
+    "libraryOnly": {
+      "hasSet_one": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "hasSet_other": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "append": "Yüklü fotoğraflara ekle",
+      "replace": "Fotoğrafları değiştir",
+      "appendBlocked": "Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin.",
+      "appendMax_one": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "appendMax_other": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "pendingRow": "{{product}}: fotoğraflar yüklendi, model başlatılmadı"
+    },
+    "library": {
+      "add": "Galeriden ekle",
+      "note": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
+      "tile": "Galeriden",
+      "full": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
+      "failed_one": "{{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç.",
+      "failed_other": "{{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç.",
+      "unavailable": "Galeri açılamadı. Tekrar dene."
+    },
     "review": {
       "prepareFailed": "Fotoğraflar hazırlanamadı ({{code}}); hiçbir şey gönderilmedi.",
       "count": "{{count}} / 12 fotoğraf seçildi",
@@ -3041,6 +3063,10 @@
         "WAITING_ANSWER": "Devam etmek için bir sorunun cevaplanması gerekiyor.",
         "WAITING_BUDGET": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
         "inReview": "Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.",
+        "buildFailure": {
+          "couldNotBuild": "Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
+          "configuration": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir."
+        },
         "reason": {
           "CANCELLED_BY_VENDOR": "Çalışma mağazan tarafından iptal edildi.",
           "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",

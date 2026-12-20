@@ -33,6 +33,12 @@ export type PhotoChoice = { index: number; slot: CapturePhotoSlot | null };
 
 export const PHOTO_UPLOAD_MIN = 3;
 export const PHOTO_UPLOAD_MAX = 12;
+/**
+ * OC-28: the first index of a photo picked from the library. Native still indices stay below 40
+ * (`PRODUCT_CAPTURE_MAX_FRAMES`), so a library tile never collides with a still and is sent after the stills.
+ */
+export const LIBRARY_INDEX_BASE = 1000;
+export const isLibraryIndex = (index: number): boolean => index >= LIBRARY_INDEX_BASE;
 
 const KNOWN_FACES = ['front', 'left', 'right', 'back', 'top'] as const;
 const CLOSEUP_TARGETS: readonly string[] = ['closeup_joint', 'closeup_foot', 'closeup_detail'];
@@ -100,12 +106,19 @@ export function selectedPhotos(choices: readonly PhotoChoice[]): { index: number
 
 export type PhotoUploadState = { count: number; missing: CapturePhotoSlot[][]; canUpload: boolean };
 
+/** What one upload needs: `min`..`max` selected photos and, with `views`, every required group. */
+export type PhotoUploadRules = { min: number; max: number; views: boolean };
+/** A new or replacing set (the photo-set POST): 3–12 photos with every required view. */
+export const SET_UPLOAD_RULES: PhotoUploadRules = { min: PHOTO_UPLOAD_MIN, max: PHOTO_UPLOAD_MAX, views: true };
+/** OC-28 §8.3: an append to a set of `stored` photos (`…/photos`): 1 to 12 − stored, the set already has the views. */
+export const appendUploadRules = (stored: number): PhotoUploadRules => ({ min: 1, max: Math.max(0, PHOTO_UPLOAD_MAX - stored), views: false });
+
 /** "Yükle" is enabled with 3–12 selected photos (each has a slot by construction) and no required group missing. */
-export function photoUploadState(choices: readonly PhotoChoice[]): PhotoUploadState {
+export function photoUploadState(choices: readonly PhotoChoice[], rules: PhotoUploadRules = SET_UPLOAD_RULES): PhotoUploadState {
   const selected = selectedPhotos(choices);
-  const missing = missingPhotoSlots(selected.map((photo) => photo.slot));
+  const missing = rules.views ? missingPhotoSlots(selected.map((photo) => photo.slot)) : [];
   const count = selected.length;
-  return { count, missing, canUpload: count >= PHOTO_UPLOAD_MIN && count <= PHOTO_UPLOAD_MAX && missing.length === 0 };
+  return { count, missing, canUpload: count >= rules.min && count <= rules.max && missing.length === 0 };
 }
 
 export const canUploadPhotos = (choices: readonly PhotoChoice[]): boolean => photoUploadState(choices).canUpload;

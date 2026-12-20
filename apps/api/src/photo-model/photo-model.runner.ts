@@ -36,12 +36,12 @@ import { countsUncheckedRow, roundInputParts, type RoundInputParts } from './rou
 import { PHOTO_MODEL_SCULPT_JOBS, PhotoModelAgentLoop, type AgentClaimState, type PhotoModelSculptJobs } from './agent-loop';
 import { PhotoModelRoundStore, type CorrectionRow, type QuestionRow } from './round-store';
 import {
-  aiFailureEffect, callStartCounts, hasScoreKey, mayCall, mayRetryUnderCap, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE,
+  aiFailureEffect, callStartCounts, configurationSettingOf, hasScoreKey, mayCall, mayRetryUnderCap, PHOTO_MODEL_MAX_ATTEMPTS, PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_TASK_MAX_STARTS, PHOTO_MODEL_VENDOR_BUDGET_CODE,
   workerDeadlineEffect, workerFailureEffect, type PhotoModelRoundKind, type PhotoModelStep,
 } from './run-state';
 import { PhotoModelRunStore, type ClaimedRun, type PhotoModelVersionFull, type PhotoModelVersionRow } from './run-store';
 import {
-  draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
+  aiKeyStartLine, draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
   storableDraft, versionQuestions, type PhotoModelGate,
 } from './runner-rules';
 import { roundChangeRows, withCheckRows } from './round-checks';
@@ -309,6 +309,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       productBudgetMicroUsd: this.config.photoModel.productBudgetMicroUsd, allowedVendors: this.config.photoModel.allowedVendorIds.length,
     });
     for (const warning of warnings) this.log.warn(warning);
+    // OC-27 0.5 (2): whether the provider key is there and well formed (its shape only; no provider call, no part of it logged).
+    const keyLine = aiKeyStartLine(this.config.ai?.key, this.config.ai?.baseUrl);
+    this.log[keyLine.level]({ aiKey: keyLine.aiKey }, keyLine.message);
     if (gate === 'LEASE_TOO_SHORT') {
       this.log.error('Photo model runner not started: the build lease or the row lease would end before the longest call deadline.');
       return;
@@ -1376,6 +1379,10 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
 
   /** The round is over without a version (`roundFailureTarget` says where the run goes). */
   private async fail(run: ClaimedRun, code: string, pauseMs?: number): Promise<PhotoModelRowOutcome> {
+    // OC-27 0.5: the vendor sees "service unavailable" for every AI_* code; the operator gets the real cause, the run and the
+    // setting to check in one line (the code and the setting's name only: never a key, a message or a response).
+    const setting = configurationSettingOf(code);
+    if (setting) this.log.error({ runId: run.id, failureCode: code, failureClass: 'CONFIGURATION', check: setting }, `Photo model: run ${run.id} failed with ${code} (configuration); check ${setting}.`);
     if (pauseMs) this.pauseFor(code, pauseMs);
     return (await this.store.failRound(run, code)) ? 'failed' : 'lost';
   }

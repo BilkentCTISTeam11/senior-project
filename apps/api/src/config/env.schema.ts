@@ -500,6 +500,13 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_FRAME_FROM_PHOTOS: bool.default(false),
   /**
+   * OC-27 (owner decision 2026-12-20): TEST STACKS ONLY, never on the live stack. True adds `failureClass: "CONFIGURATION"`
+   * to a vendor's run view when the run failed with a configuration code (a bad or missing provider key, an unpriced model),
+   * so the tester's phone and web can say "configuration" instead of "service unavailable" (once that sentence is released
+   * in the clients). False (the default): the field is never sent and the view is exactly what it was.
+   */
+  PHOTO_MODEL_TEST_STACK_REASONS: bool.default(false),
+  /**
    * OC-08 08b-2 (owner decision 2): the limits of the three-step band a vendor sees beside the advice, as
    * `reshootBelow,goodFrom` (e.g. `45,70`). Empty (the default): no band, the vendor sees the advice only; the owner sets it
    * from the first real scans. It never shows the score and never decides anything. A malformed value refuses the start.
@@ -598,6 +605,9 @@ export const envSchema = z.object({
   }
   if (env.NODE_ENV === 'production' && env.PRODUCT_CAPTURE_AI_TEST_ENABLED) {
     ctx.addIssue({ code: 'custom', path: ['PRODUCT_CAPTURE_AI_TEST_ENABLED'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (CLO NO-GO for real vendors)' });
+  }
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_TEST_STACK_REASONS) {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_TEST_STACK_REASONS'], message: 'is a test-stack switch and cannot be on when NODE_ENV=production (the live vendor view must stay unchanged)' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });
