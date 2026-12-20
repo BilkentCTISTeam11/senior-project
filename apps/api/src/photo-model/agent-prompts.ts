@@ -200,12 +200,11 @@ const COLOUR_REGION_RULE = ' In colour_regions, for each material you give a swa
 
 /**
  * OC-27 §5.0f (`sc-4c`, with `f2`): a swatch's width and the least repeat FINISH shows a texture at (`SWATCH_MIN_REPEAT_MM`,
- * `agent-finish.ts`; a test holds the numbers equal), and colour regions on the face the light falls on most (paid run 5e548f91
- * boxed the shaded inside of the back, L* 11 against the lit seat's 23, so the textured render came out a tone too dark).
+ * `agent-finish.ts`; a test holds the numbers equal). No rule on which face a colour region takes: on paid run 5e548f91 the
+ * shaded inside of the back rendered the seat at L* 17.8 and the lit seat at 29.5, against the photo's 22.7 (§5.0f).
  */
 const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region covers on the product: read it against the part it lies on. A texture is never '
-  + 'repeated finer than every 40 mm for wood or 20 mm for fabric: a smaller width is raised to that. Box each colour region on the face of its material that '
-  + 'the light falls on most: a face in shade (the inside of a hollow, a face turned away) makes the model too dark.';
+  + 'repeated finer than every 40 mm for wood or 20 mm for fabric: a smaller width is raised to that.';
 
 /**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
@@ -302,8 +301,8 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
 
 /**
  * OC-27 `sc-4c` (§5.0c B, architect review item 6): the prelude every `sc-4c` Python build runs with (the job's `prelude`) and
- * its helpers' signatures as `build` gives them (the spike's `signature.txt`, 566 bytes, at most 600), with when to use them.
- * A new prelude id is a new prompt version.
+ * its helpers' signatures as `build` gives them (the spike's `signature.txt` was 566 bytes, at most 600; §5.0f: with the limits,
+ * `PRELUDE_SIGNATURE_MAX_BYTES`), with when to use them. A new prelude id is a new prompt version.
  */
 export const AGENT_PRELUDE: PhotoModelSculptPrelude = 'p2';
 /**
@@ -323,8 +322,9 @@ const PRELUDE_SIGNATURE_P2 = 'Helpers (Python; return forma text, mm):\n'
   + 'larger side; returns pieces\n'
   + 'named(name,shape,*ops): a list of forma lines (lines += named(...)); pieces become name_1..';
 const BUILD_HELPERS_SC4C = ` A Python program has these helpers predefined:\n${PRELUDE_SIGNATURE_P2}\nA part your table gives a crown, rounded edges or a bent `
-  + 'or leaning axis is built with them, never as a plain box or loft: soft_block for soft or upholstered blocks, bar for curved, leaning or splayed legs '
-  + 'and rails, roll for rolled edges; zero radius and crown give a plain block. Pass each through named(), and never reuse their names.';
+  + 'or leaning axis is built to them, never as a plain box: soft_block for soft or upholstered blocks, bar for curved, leaning or splayed legs and rails, '
+  + 'roll for rolled edges, or where no helper fits its outline a loft whose sections carry the crown and radii; zero radius and crown give a plain block. '
+  + 'Pass each through named(), and never reuse their names.';
 
 /** OC-27 `sc-4b`: what `build` returns (the worker's `plan` previews) and its turn rule. */
 const BUILD_RETURNS_SC4B = 'front/left/iso clay renders (every part in a light clay tone, one tone per material, edges drawn: shape and joints, not colour). '
@@ -814,8 +814,8 @@ export const SC4C_TEXT = {
    * finish" on each build and in finish's refusal (once, within the gates' bounds, never near the round's end).
    */
   formHeld: (lines: readonly string[]): string => `declared crowns and rounded edges not built (measured through the model):\n  - ${lines.slice(0, 8).join('\n  - ')}\n`
-    + '  Build each with soft_block (crown, rounded edges) or bar (a rounded section), or correct its row with measure (update: true) if a zoom shows it '
-    + 'flat or sharp.',
+    + '  Build each with soft_block (crown, rounded edges) or bar (a rounded section), or a loft whose sections carry them where no helper fits its '
+    + 'outline; or correct its row with measure (update: true) if a zoom shows it flat or sharp.',
   formHeldPart: (part: string, what: string, measuredMm: number, declaredMm: number): string => `${part}: ${what} ${mm(measuredMm)} mm, yours ${mm(declaredMm)} mm`,
   /** OC-27 §5.0f (with `f2`): a swatch whose texture would repeat finer than its material's least is shown at the least. */
   swatchRepeat: (material: string, repeatMm: number, minMm: number): string =>

@@ -302,12 +302,12 @@ const AT_SC4C: Record<string, string> = {
   // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before), and with the
   // update form's scale key, photo and known side (review of step 2). Re-pinned with the helpers' limits, the build rule for
   // declared shapes and finish's repeat rule (§5.0f).
-  tools: '7452fc833c8e16e31d38b047e5882cb080cb209bf520e81bd0ff3a55bd9d0287',
+  tools: 'fcc345cf1de4add4a1a4195794ded23495352fc7843ba42600822dfd4ff6e5f1',
   // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run.
   'reviewer task': 'c68106b3e870fc5230f708d5196c5156f4c3bddcb567a9345525f9db7fb52566',
   // The form lines of a build (§5.0c C), added with them before any sc-4c run; re-pinned with formLimited (§5.0c B, item 3),
   // and with the held differences and the repeat note (§5.0f: form no longer says "never refused").
-  text: '60723a8e5b0b754e1b1cc73f0fbda7b1d79273e1a782370aed0b15eaf0b2581b',
+  text: 'e4b97970dc04b3a5e6330810d62a77abaa64c54ae2c579ae729f742fb8f0ac16',
 };
 
 describe('OC-27 §5.0c: the sc-4c texts', () => {
@@ -340,7 +340,8 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     expect(Object.keys(SC4C_TEXT).sort()).toEqual(['form', 'formAxis', 'formCrown', 'formEdge', 'formHeld', 'formHeldPart', 'formLimited', 'formNotRead', 'formOk', 'formUnreadable', 'swatchRepeat']);
     // OC-27 §5.0f: a clear difference in a declared crown or rounded edge is refused once at finish, so form no longer says it never is.
     expect(SC4C_TEXT.form(['x'])).not.toContain('never refused');
-    expect(SC4C_TEXT.formHeld(['seat: crown (top) 0 mm, yours 10 mm'])).toContain('Build each with soft_block (crown, rounded edges) or bar (a rounded section)');
+    expect(SC4C_TEXT.formHeld(['seat: crown (top) 0 mm, yours 10 mm'])).toContain('Build each with soft_block (crown, rounded edges) or bar (a rounded section), or a loft '
+      + 'whose sections carry them where no helper fits its outline');
     expect(sha(TEXT)).toBe(AT_98AD9878F_SC3.text);
     expect(Object.keys(SC4B_TEXT).sort()).toEqual(['contact', 'embedded', 'embeddedNone', 'embeddedPart', 'embeddedUnchecked', 'measureWithBuild', 'parts', 'rendered', 'sourceStub']);
   });
@@ -354,8 +355,7 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     const finishBefore = before.find((tool) => tool.name === 'finish')!;
     expect(finishNow.input_schema).toEqual(finishBefore.input_schema);
     expect(finishNow.description).toBe(`${finishBefore.description} width_mm is the real width the swatch region covers on the product: read it against the part it lies on. `
-      + `A texture is never repeated finer than every ${SWATCH_MIN_REPEAT_MM.WOOD_LONG_AXIS} mm for wood or ${SWATCH_MIN_REPEAT_MM.FABRIC_VERTICAL} mm for fabric: a smaller width is raised to that. `
-      + 'Box each colour region on the face of its material that the light falls on most: a face in shade (the inside of a hollow, a face turned away) makes the model too dark.');
+      + `A texture is never repeated finer than every ${SWATCH_MIN_REPEAT_MM.WOOD_LONG_AXIS} mm for wood or ${SWATCH_MIN_REPEAT_MM.FABRIC_VERTICAL} mm for fabric: a smaller width is raised to that.`);
     // build: sc-4b's description and schema, then the helpers' signatures (the prelude's, at most 600 bytes) and when to use them.
     const build = now.find((tool) => tool.name === 'build')!;
     const buildBefore = before.find((tool) => tool.name === 'build')!;
@@ -370,8 +370,9 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     for (const name of ['soft_block(', 'bar(axis,section,taper=1)', 'roll(path,section)', 'named(name,shape,*ops)']) expect(signature).toContain(name);
     for (const limit of ['along 2-16 points', 'a list of forma lines (lines += named(...))', 'bend radius >= ~0.7 x its larger side', 'never turning back along its main axis',
       'bend radius >= 0.6 x its larger side']) expect(signature, limit).toContain(limit);
-    expect(helpers).toContain('A part your table gives a crown, rounded edges or a bent or leaning axis is built with them, never as a plain box or loft: soft_block for soft or '
-      + 'upholstered blocks, bar for curved, leaning or splayed legs and rails, roll for rolled edges; zero radius and crown give a plain block.');
+    expect(helpers).toContain('A part your table gives a crown, rounded edges or a bent or leaning axis is built to them, never as a plain box: soft_block for soft or '
+      + 'upholstered blocks, bar for curved, leaning or splayed legs and rails, roll for rolled edges, or where no helper fits its outline a loft whose sections carry '
+      + 'the crown and radii; zero radius and crown give a plain block.');
     expect(helpers).toContain('never reuse their names');
     // A revision round's build names them too (its program may be the base's, built with them).
     expect(agentTools(3, true, true, true, true, true, true).find((tool) => tool.name === 'build')!.description).toContain(signature);
@@ -421,8 +422,8 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
     }
     // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133; with the helpers in build (§5.0c B) 10,953; with the
     // update form's scale key (photo and known side, review of step 2) 10,968; with the helpers' limits, the declared-shape rule
-    // and finish's repeat and lit-face rules (§5.0f) 11,649.
-    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(11_649);
+    // and finish's repeat rule (§5.0f) 11,556.
+    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(11_556);
   });
 
   it('the system prompt: seats and cushions are not called flat; a first round asks every part\'s shape and the zooms of soft edges and legs; product-neutral', () => {

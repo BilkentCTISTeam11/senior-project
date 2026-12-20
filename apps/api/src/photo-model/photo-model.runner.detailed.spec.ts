@@ -3132,6 +3132,28 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         expect((late.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ material: 'walnut', code: 'SWATCH_COLOUR' });
       });
 
+      it('f2: a texture repeat raised to its material\'s least rides along with a refusal of the same finish call (never a refusal of its own)', async () => {
+        // Light walnut on the top (#b0a090), dark oak on the legs (#404040); the walnut swatch is dark (refused), the oak one fits but says 4 mm.
+        const glb = boxesGlb([
+          { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+          { name: 'legs', material: 'oak', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+        ], [{ name: 'walnut', color: [0.434, 0.352, 0.279] }, { name: 'oak', color: [0.0513, 0.0513, 0.0513] }]);
+        const swatches = [{ material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 }, { material: 'oak', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 4 }];
+        const first = toolUse('finish', { ...FINISH, swatches });
+        const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [first], [toolUse('finish', { ...FINISH, swatches: [], plain: ['walnut', 'oak'] })]],
+          { ...SC4C, finishVersion: () => 'f2' });
+        for (let i = 0; i < 80 && !['READY', 'FAILED'].includes(t.store.status); i++) {
+          if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) { expect(await t.build({ glb, box: { parts: [{ name: 'top', material: 'walnut' }, { name: 'legs', material: 'oak' }] } })).toBe(true); continue; }
+          if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) { expect(t.store.renderResult('READY')).toBe(true); continue; }
+          await t.tick();
+        }
+        expect(t.store).toMatchObject({ status: 'READY' });
+        const answer = resultText(t.ai.converseCalls[7]!, first.id);
+        expect(answer).toContain('These swatches do not fit:\n- swatch of walnut: the patch is much darker');
+        expect(answer).not.toContain('swatch of oak:');
+        expect(answer.split('\n').at(-1)).toMatch(/^Note: the swatch of oak would repeat every [\d.]+ mm; it is shown at 40 mm, the least for its kind\./);
+      });
+
       it('§5.0f: two Python failures in a row get no split-solids line under sc-4c (a program error, not geometry); sc-4b keeps it; a geometry failure keeps it under sc-4c', async () => {
         const lines = async (version: string, failed: { failed: 'PYTHON_FAILED' | 'STRICT_FAILED'; message: string }) => {
           const second = BUILD();
