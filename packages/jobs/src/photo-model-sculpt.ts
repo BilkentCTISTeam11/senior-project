@@ -1,7 +1,7 @@
 /**
  * OC-17 part S0: the shared contracts of the DETAILED engine's build job, part of the entry `@keyif/jobs/photo-model`.
  *
- *   photo-model-sculpt { runId, roundId, build, wait, waitMs, tries, language[, mode] }
+ *   photo-model-sculpt { runId, roundId, build, wait, waitMs, tries, language[, mode][, prelude] }
  *
  * The API writes the agent's source of build `build` under the round's `b<build>/` (`photo-model-keys.ts`), waits at
  * AGENT_BUILD and enqueues this job; the worker runs it in the sandbox and writes the build's files and `report.json`
@@ -17,6 +17,7 @@
  */
 import { z } from 'zod';
 import { PHOTO_MODEL_PREVIEW_VIEWS, PHOTO_MODEL_RUN_ID, PHOTO_MODEL_SCULPT_MAX_BUILD } from './photo-model-keys.js';
+import { PHOTO_MODEL_SCULPT_PRELUDES } from './photo-model-prelude.js';
 
 /** The queue of the build job: its own Worker and no `QueueGate`, so a build never waits behind Blender. No colon. */
 export const PHOTO_MODEL_SCULPT_QUEUE = 'photo-model-sculpt';
@@ -54,6 +55,12 @@ export const photoModelSculptJobSchema = z
     tries,
     language: z.enum(PHOTO_MODEL_SCULPT_LANGUAGES),
     mode: z.enum(PHOTO_MODEL_SCULPT_MODES).optional(),
+    /**
+     * OC-27 §5.0c B (architect review item 6): the helper prelude the worker runs a Python build's source with
+     * (`photo-model-prelude.ts`). Sent only on `sc-4c` Python builds, so every earlier payload is byte-identical; a forma build
+     * ignores it. A worker that does not know the key refuses the payload (`strictObject`): the worker deploys before the API.
+     */
+    prelude: z.enum(PHOTO_MODEL_SCULPT_PRELUDES).optional(),
   })
   // One wait, said twice: the nonce is the deadline in base 36 (`waitNonce` of the API's run store).
   .refine((job) => job.wait === job.waitMs.toString(36), { path: ['wait'], message: 'wait must be waitMs in base 36' });
@@ -174,6 +181,11 @@ export const photoModelSculptReportSchema = z
     scriptBytes: z.number().int().min(1).nullable(),
     glbBytes: z.number().int().min(1).nullable(),
     ms: count,
+    /**
+     * OC-27 §5.0c B: the prelude the program ran with (a Python build of a payload that named one). Absent otherwise, so a
+     * report of a payload without one is as before (an older API never sends a prelude, so never reads this key).
+     */
+    prelude: z.enum(PHOTO_MODEL_SCULPT_PRELUDES).optional(),
   })
   .superRefine((report, ctx) => {
     const built = report.status === 'BUILT';
@@ -185,6 +197,7 @@ export const photoModelSculptReportSchema = z
     if (report.merged.reduce((sum, group) => sum + group.members.length, 0) > PHOTO_MODEL_SCULPT_REPORT_MAX_PARTS) ctx.addIssue({ code: 'custom', path: ['merged'], message: 'more merged members than parts' });
     if ((report.union === 'MERGED') !== report.merged.length > 0) ctx.addIssue({ code: 'custom', path: ['merged'], message: 'merged parts exactly when the union is MERGED' });
     if ((report.language === 'python') !== (report.steps.python !== undefined)) ctx.addIssue({ code: 'custom', path: ['steps', 'python'], message: 'a python step exactly on a python build' });
+    if (report.prelude !== undefined && report.language !== 'python') ctx.addIssue({ code: 'custom', path: ['prelude'], message: 'a prelude only on a python build' });
     const order = report.previews.map((preview) => PHOTO_MODEL_PREVIEW_VIEWS.indexOf(preview.view));
     if (order.some((index, at) => at > 0 && index <= order[at - 1]!)) ctx.addIssue({ code: 'custom', path: ['previews'], message: 'previews in view order, each once' });
   });
