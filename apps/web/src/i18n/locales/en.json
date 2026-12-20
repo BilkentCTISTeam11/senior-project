@@ -498,6 +498,10 @@
     "notifications": "Notifications",
     "roomsUsed": "{{used}} / {{limit}} rooms used",
     "verifyPending": "Your e-mail is not verified yet. Click the link in your inbox.",
+    "resendVerification": "Resend verification e-mail",
+    "resendIn": "Resend in {{seconds}} s",
+    "verificationResent": "Verification e-mail sent. Check your inbox (and spam folder).",
+    "verificationThrottled": "Too many verification e-mails requested. Wait a minute before trying again.",
     "planShort": "Plan",
     "privacyShort": "Privacy",
     "credits": "Licences and credits"
