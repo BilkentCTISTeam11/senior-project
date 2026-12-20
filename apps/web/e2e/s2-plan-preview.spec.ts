@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { expect, test } from '@playwright/test';
+import type * as EditorStoreModule from '../src/editor/editor.store';
+import type * as AiStoreModule from '../src/editor/ai/ai.store';
 
 // S2.3 browser gate. Real: login, editor, catalogue, design saves, `ai/propose` (the plan path makes NO provider call) and `ai/accept`.
 // Scripted: only the chat message SSE (one provider turn that emits the plan card). Every other provider POST is blocked.
@@ -95,8 +97,8 @@ test('S2.3 plan card: per-action preview, partial approval, apply, undo, reject,
     return page.evaluate(async () => {
       const editorModule = '/src/editor/editor.store.ts';
       const aiModule = '/src/editor/ai/ai.store.ts';
-      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof import('../src/editor/editor.store');
-      const { useAiStore } = await import(/* @vite-ignore */ aiModule) as typeof import('../src/editor/ai/ai.store');
+      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof EditorStoreModule;
+      const { useAiStore } = await import(/* @vite-ignore */ aiModule) as typeof AiStoreModule;
       return { editor: useEditorStore.getState().scene, preview: useAiStore.getState().previewScene };
     });
   }
@@ -218,7 +220,7 @@ test('S2.3 plan card: per-action preview, partial approval, apply, undo, reject,
     const stalePlan = planOf('stale', staleVersion);
     await page.evaluate(async (id) => {
       const editorModule = '/src/editor/editor.store.ts';
-      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof import('../src/editor/editor.store');
+      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof EditorStoreModule;
       useEditorStore.getState().select(id);
       (document.activeElement as HTMLElement | null)?.blur();
     }, TABLE);

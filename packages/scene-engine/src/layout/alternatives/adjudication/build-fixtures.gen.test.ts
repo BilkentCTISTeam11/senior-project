@@ -20,16 +20,22 @@ const ENGINE: Record<OracleCheck, string> = { circulation: 'circulation', carrie
 function mulberry32(seed: number): () => number { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function hashSeed(s: string): number { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
+type ExtractProduct = { categorySlug: string; width: number; depth: number; height: number; anchor: unknown };
+type ExtractItemMeta = { id: string; y: number; anchor: unknown; parentItemId?: string | null; slot?: { hostItemId?: string } | null };
+type ExtractPool = Pick<PoolFixture, 'openings' | 'seatIds' | 'deskIds'> & { floorPolygon: PoolFixture['polygon']; zones: { id: string; polygon: PoolFixture['zones'][number]['polygon'] }[]; products: Record<string, ExtractProduct>; itemMeta: ExtractItemMeta[] };
+type ExtractFixture = { id: string; requiredCirculationWidth: number; [k: string]: unknown };
+type ExtractPair = { pool: string; fixture: string; kind: string; id: string; isBaseline: boolean; verified: boolean; oracleEligible: boolean; labels: Record<string, boolean>; checks: Record<string, string>; evidence: { circulationKeys?: string[] }; poses: PoolFixture['baselinePoses'] };
+
 describe.skipIf(!ENABLED)('S4.5 fixture build (opt-in)', () => {
   it('writes fixtures.json', () => {
-    const x = JSON.parse(readFileSync(process.env.RENODA_S4_5_EXTRACT_OUT ?? '/tmp/renoda-s4-5/adj-extract.json', 'utf8')) as { pools: Record<string, any>; fixtures: any[]; pairs: any[] };
+    const x = JSON.parse(readFileSync(process.env.RENODA_S4_5_EXTRACT_OUT ?? '/tmp/renoda-s4-5/adj-extract.json', 'utf8')) as { pools: Record<string, ExtractPool>; fixtures: ExtractFixture[]; pairs: ExtractPair[] };
     const round2 = JSON.parse(readFileSync(`${dir}s44-original/s44-phaseC-round2.json`, 'utf8')), final = JSON.parse(readFileSync(`${dir}s44-original/s44-final-phaseC.json`, 'utf8'));
     const fx = new Map(x.fixtures.map((f) => [f.id as string, f]));
-    const pairKey = (p: any): string => `${p.fixture}|${p.id}`;
+    const pairKey = (p: ExtractPair): string => `${p.fixture}|${p.id}`;
     const byKey = new Map(x.pairs.map((p) => [pairKey(p), p]));
-    const engineOk = (p: any, c: OracleCheck): boolean => p.checks[ENGINE[c]] === 'pass';
+    const engineOk = (p: ExtractPair, c: OracleCheck): boolean => p.checks[ENGINE[c]] === 'pass';
     const disputes = new Map<string, Map<OracleCheck, Set<string>>>();
-    const add = (p: any, check: OracleCheck, cat: string): void => { const k = pairKey(p); const m = disputes.get(k) ?? new Map(); const s = m.get(check) ?? new Set(); s.add(cat); m.set(check, s); disputes.set(k, m); };
+    const add = (p: ExtractPair, check: OracleCheck, cat: string): void => { const k = pairKey(p); const m = disputes.get(k) ?? new Map(); const s = m.get(check) ?? new Set(); s.add(cat); m.set(check, s); disputes.set(k, m); };
     // ---- i
     const unsafe = round2.unsafe as { pool: string; fixture: string; id: string; oracleFailed: string[] }[];
     let iDisputes = 0;
@@ -46,9 +52,9 @@ describe.skipIf(!ENABLED)('S4.5 fixture build (opt-in)', () => {
     // ---- iii: stratified deterministic sample
     const c705 = x.pairs.filter((p) => p.labels.circulation && !engineOk(p, 'circulation'));
     expect(c705.length).toBe(705);
-    const width = (p: any): number => fx.get(p.fixture)!.requiredCirculationWidth;
-    const family = (p: any): string => (p.evidence.circulationKeys ?? []).some((k: string) => k.startsWith('opening:approach')) ? 'approach' : 'route';
-    const strata = new Map<string, any[]>();
+    const width = (p: ExtractPair): number => fx.get(p.fixture)!.requiredCirculationWidth;
+    const family = (p: ExtractPair): string => (p.evidence.circulationKeys ?? []).some((k: string) => k.startsWith('opening:approach')) ? 'approach' : 'route';
+    const strata = new Map<string, ExtractPair[]>();
     for (const p of [...c705].sort((a, b) => (pairKey(a) < pairKey(b) ? -1 : 1))) { const k = `${p.pool}|${width(p)}|${family(p)}`; strata.set(k, [...(strata.get(k) ?? []), p]); }
     const keys = [...strata.keys()].sort(), rnd = mulberry32(hashSeed(SEED));
     const quota = new Map(keys.map((k) => [k, 1]));
@@ -67,9 +73,9 @@ describe.skipIf(!ENABLED)('S4.5 fixture build (opt-in)', () => {
     const pools: Record<string, PoolFixture> = {};
     for (const [id, p] of Object.entries(x.pools)) {
       const base = x.pairs.find((q) => q.pool === id && q.isBaseline)!;
-      pools[id] = { polygon: p.floorPolygon, openings: p.openings, seatIds: p.seatIds, deskIds: p.deskIds, zones: p.zones.map((z: any) => ({ id: z.id, polygon: z.polygon })),
-        products: Object.fromEntries(Object.entries(p.products as Record<string, any>).map(([k, v]) => [k, { slug: v.categorySlug, width: v.width, depth: v.depth, height: v.height, anchor: v.anchor }])),
-        itemMeta: p.itemMeta.map((m: any) => ({ id: m.id, y: m.y, anchor: m.anchor, parentItemId: m.parentItemId, slotHostId: m.slot?.hostItemId ?? null })), baselinePoses: base.poses };
+      pools[id] = { polygon: p.floorPolygon, openings: p.openings, seatIds: p.seatIds, deskIds: p.deskIds, zones: p.zones.map((z: { id: string; polygon: PoolFixture['zones'][number]['polygon'] }) => ({ id: z.id, polygon: z.polygon })),
+        products: Object.fromEntries(Object.entries(p.products as Record<string, ExtractProduct>).map(([k, v]) => [k, { slug: v.categorySlug, width: v.width, depth: v.depth, height: v.height, anchor: v.anchor }])),
+        itemMeta: p.itemMeta.map((m: ExtractItemMeta) => ({ id: m.id, y: m.y, anchor: m.anchor, parentItemId: m.parentItemId, slotHostId: m.slot?.hostItemId ?? null })), baselinePoses: base.poses };
     }
     const cases: PairCase[] = [...disputes.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, m]): PairCase => {
       const p = byKey.get(k)!, f = fx.get(p.fixture)!;

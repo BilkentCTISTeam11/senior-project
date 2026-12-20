@@ -10,7 +10,7 @@ import type { Placement } from '../../src/ai/chat/chat.events';
 import { s32Cases } from './renoda-s32-cases';
 import { withS32Ledger } from './s32-ledger';
 import { S34_CAPS, S34_CASES, heldOut, s34Plan, type S34Item } from './renoda-s34-cases';
-import { byCategory, classOf, matched, scoreOutcome, summarizeArm, type Arm, type S34Record } from './renoda-s34-score';
+import { byCategory, matched, scoreOutcome, summarizeArm, type Arm, type S34Record } from './renoda-s34-score';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -37,14 +37,14 @@ import { AiProposeService } from '../../src/ai/propose/propose.service';
 import type { ProposalResponse } from '../../src/ai/propose/propose.types';
 import type { ProposeDto } from '../../src/ai/propose/propose.dto';
 import {
-  BASE_VERSION, BETWEEN_LATERAL, DESIGN_ID, MIN_PROGRESS, NEAR_MAX_GAP, TOL, effectContribution, posesOf, productDimsOf, productIdOf, roomDocumentOf, sceneIssues, sceneOf, sizesOf,
+  BETWEEN_LATERAL, DESIGN_ID, MIN_PROGRESS, NEAR_MAX_GAP, TOL, effectContribution, posesOf, productDimsOf, productIdOf, roomDocumentOf, sceneIssues, sceneOf, sizesOf,
   type PlanCase,
 } from '../placement-bench/renoda-bench/plan-cases';
 import { betweenProjection, footprintGap, movementAlong, samePoseExactly, viewDirection } from '../placement-bench/renoda-bench/geometry';
 import { MemoryLeaseStore, RecordingUsage } from './live-support';
 import {
   CASES, CATEGORY, HARD_CAP_USD, MAX_PAID_REQUESTS, NAMES, TOTAL_MAX_CALLS, TOTAL_MAX_USD, planOf,
-  type ExpAction, type ExpClause, type Geo, type IdealReply, type Lang, type Observed, type PlanEvalCase, type PlanItem, type PlanMode,
+  type ExpClause, type Geo, type IdealReply, type Lang, type Observed, type PlanEvalCase, type PlanItem, type PlanMode,
 } from './renoda-plan-cases';
 
 /*
@@ -993,7 +993,6 @@ async function execS32(item: PlanItem, card: Rearrange | undefined, parent?: Rea
 const S34_OUT = process.env.RENODA_EVAL_OUT ?? '/tmp/renoda-s3-4/live';
 const S34_RECORDED = join(__dirname, '../placement-bench/renoda-bench/s33-recorded-first-attempts.json');
 const S34_CASES_FILE = join(__dirname, 'renoda-s34-cases.ts');
-const S34_MODEL = SONNET;
 const sha256File = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 async function withS34Flags<T>(on: boolean, verify: boolean, fn: () => Promise<T>): Promise<T> {
@@ -1403,7 +1402,7 @@ export function s34Gate(env: Record<string, string | undefined>, sha: string): {
     const abProvider = liveS34Provider(join(S34_OUT, 'provider-ledger-ab.json'), abCaps, perCase);
     const cProvider = (gate.arms as string) === 'ABC' ? liveS34Provider(join(S34_OUT, 'provider-ledger-c.json'), cCaps, perCase) : undefined;
     process.env.AI_LIVE_MAX_USD ??= String(abCaps.usd + (cProvider ? S34_CAPS.cUsd : 0));
-    let safetyEvents = 0, stopped: string | undefined, capLimited = false;
+    let safetyEvents = 0, stopped: string | undefined, capLimited: boolean;
     const append = (r: S34Record) => appendFileSync(file, `${JSON.stringify(r)}\n`);
     const has = (key: string, arm: Arm) => done().some(r => r.key === key && r.arm === arm && !r.error);
     const guarded = async (key: string, arm: Arm, fn: () => Promise<ArmOut>): Promise<ArmOut | undefined> => {

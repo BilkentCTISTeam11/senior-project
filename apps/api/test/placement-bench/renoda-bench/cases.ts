@@ -1,5 +1,5 @@
 import {
-  betweenProjection, centreDistance, displacementAlong, footprintGap, movementAlong, rectZoneCentre, roomDiagonal, r3, viewDirection, worldDirection,
+  betweenProjection, centreDistance, displacementAlong, movementAlong, rectZoneCentre, roomDiagonal, r3, viewDirection, worldDirection,
   type Pose, type Size, type Vec2,
 } from './geometry';
 

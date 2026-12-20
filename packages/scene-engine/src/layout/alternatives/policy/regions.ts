@@ -64,7 +64,10 @@ export function protectedRegionVerdict(
       const finding = { regionId: region.id, itemId: piece.id, penetrationM: penetration, areaM2: area };
       const fixed = protectedIds.has(piece.id) && !moved.has(piece.id);
       if (pen.uncertain) uncertain.push(finding);
-      else if (area > S45.sliverAreaM2) (fixed ? contradictions.push({ ...finding, kind: 'protected_object_in_protected_region' }) : intrusions.push(finding));
+      else if (area > S45.sliverAreaM2) {
+        if (fixed) contradictions.push({ ...finding, kind: 'protected_object_in_protected_region' });
+        else intrusions.push(finding);
+      }
       else uncertain.push(finding);
     }
   }

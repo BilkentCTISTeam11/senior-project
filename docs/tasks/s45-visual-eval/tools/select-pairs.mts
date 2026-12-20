@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- one-off script over untyped JSON fixtures and test-only kit objects, run through tsx and never typechecked */
 // S4.5 Phase D pair selector. Rules: docs/tasks/s45-visual-eval/preregistration.md. Run from packages/scene-engine:
 //   npx tsx ../../docs/tasks/s45-visual-eval/tools/select-pairs.mts
 // Console output is limited to ids and counts. Quality values (excess, preferences) are written to answer-key.json only.
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const L = '../../../../packages/scene-engine/src/layout';
 const { BENCHMARK_V2_CONSTRAINTS, BENCHMARK_V2_PROFILES } = await import(`${L}/visual-composition/benchmark-v2/corpus.ts`);
-const { nearDuplicate, preference, eligible } = await import(`${L}/visual-composition/benchmark-v2/oracle.testkit.ts`);
+const { nearDuplicate, preference } = await import(`${L}/visual-composition/benchmark-v2/oracle.testkit.ts`);
 const { allPoolRuns, alternativeExpectation, engineProducts, gatePassing } = await import(`${L}/visual-composition/evaluation-v2/pools.testkit.ts`);
 const { allPoolRunsPrime } = await import(`${L}/visual-composition/evaluation-v2/pools-prime.testkit.ts`);
 const { mapProfile, mapConstraints, VERIFY_MODE } = await import(`${L}/visual-composition/evaluation-v2/mappings.ts`);

@@ -80,7 +80,6 @@ function receiptStore() {
     consume: vi.fn(async (userId: string, ctx: { requestKey: string; inputHash: string }, snapshot: unknown) => { const row = { id: `receipt-${++n}`, userId, requestKey: ctx.requestKey, inputHash: ctx.inputHash, proposalJson: snapshot }; rows.set(`${userId}|${ctx.requestKey}`, row); return row; }),
   };
 }
-type World = ReturnType<typeof apiWorld>;
 function apiWorld(c: Pick<PlanCase, 'items' | 'room'>, opts: { version?: number; chat?: FakeChatRow[]; designScene?: unknown; prisma?: Record<string, unknown> } = {}) {
   const scene = sceneOf(c);
   const design = { id: DESIGN_ID, roomId: scene.roomId, version: opts.version ?? BASE_VERSION, scene: (opts.designScene ?? scene) as typeof scene };

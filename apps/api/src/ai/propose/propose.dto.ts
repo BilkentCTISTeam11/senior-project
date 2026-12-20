@@ -10,7 +10,7 @@ import { SEATING_INTENTS, type SeatingIntent } from './seating-group';
 import { CANONICAL_DESTINATION_MAX, EXTRA_CONSTRAINTS_MAX, MOVE_ITEM_IDS_MAX, USER_REQUEST_MAX } from './targeted-move';
 import { BRIEF_IMAGE_MAX_BASE64_LENGTH } from './brief-images';
 import { PlanProposalSchema, type PlanProposal } from './plan-proposal';
-import { CanonicalDestinationSchema, destinationInconsistency, COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type CanonicalDestination, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
+import { CanonicalDestinationSchema, destinationInconsistency, COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, type CanonicalDestination, type ComparativeAmount, type DisplacementDirection, type DisplacementFrame } from '@keyif/scene-engine';
 
 export class PriceBandDto {
   @ApiProperty({ description: 'TRY, advisory lower bound' }) @IsNumber({ allowNaN: false, allowInfinity: false }) @Min(0) min!: number;

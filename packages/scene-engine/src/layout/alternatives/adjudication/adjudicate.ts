@@ -3,7 +3,7 @@
 import { itemDims } from '../../../itemDims';
 import type { SyntheticCase } from './synthetic';
 import {
-  aggregateVerdicts, FreeSpace, freeSpaceOf, measureSeatFocal, PROTOCOL, witnessCarried, witnessProtectedPoses, witnessProtectedRegions, witnessReachability,
+  aggregateVerdicts, type FreeSpace, freeSpaceOf, measureSeatFocal, PROTOCOL, witnessCarried, witnessProtectedPoses, witnessProtectedRegions, witnessReachability,
   type V2, type Verdict, type WItem, type WOpening, type WScene,
 } from './witnesses';
 

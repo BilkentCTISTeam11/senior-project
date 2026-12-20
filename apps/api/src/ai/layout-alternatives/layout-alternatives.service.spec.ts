@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- the tamper tests rewrite the stored proposal row (candidatesJson, constraintsJson, baseline scene) and the scene's designZones directly, so those are deliberately untyped */
 import { createHash } from 'node:crypto';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';

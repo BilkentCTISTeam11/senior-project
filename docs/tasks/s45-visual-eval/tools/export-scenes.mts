@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- one-off script over untyped JSON fixtures and test-only kit objects, run through tsx and never typechecked */
 // S4.5 Phase D step 2: scene export. Runs the SAME reproduction gate as select-pairs.mts (copied verbatim), then exports the exact candidate
 // scenes named by the committed pairs.json. It never reads answer-key.json and never changes pairs.json.
 // Run from packages/scene-engine: node <tsx cli> ../../docs/tasks/s45-visual-eval/tools/export-scenes.mts
@@ -8,12 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 const L = '../../../../packages/scene-engine/src/layout';
 const { BENCHMARK_V2_CONSTRAINTS, BENCHMARK_V2_PROFILES } = await import(`${L}/visual-composition/benchmark-v2/corpus.ts`);
-const { nearDuplicate, preference, eligible } = await import(`${L}/visual-composition/benchmark-v2/oracle.testkit.ts`);
-const { allPoolRuns, alternativeExpectation, engineProducts, gatePassing } = await import(`${L}/visual-composition/evaluation-v2/pools.testkit.ts`);
+const { preference } = await import(`${L}/visual-composition/benchmark-v2/oracle.testkit.ts`);
+const { allPoolRuns, alternativeExpectation, engineProducts } = await import(`${L}/visual-composition/evaluation-v2/pools.testkit.ts`);
 const { allPoolRunsPrime } = await import(`${L}/visual-composition/evaluation-v2/pools-prime.testkit.ts`);
 const { mapProfile, mapConstraints, VERIFY_MODE } = await import(`${L}/visual-composition/evaluation-v2/mappings.ts`);
 const { mapFocalDeclarations, mapSymmetryDeclarations } = await import(`${L}/visual-composition/evaluation-v2/mappings2.ts`);
-const { compareCandidatesV2, VisualV2Cache, assessV2Stage1, v2Comparator } = await import(`${L}/visual-composition/v2/index.ts`);
+const { compareCandidatesV2, VisualV2Cache, v2Comparator } = await import(`${L}/visual-composition/v2/index.ts`);
 const { selectAlternatives } = await import(`${L}/alternatives/index.ts`);
 type Run = any; // testkit types are test-only; this script only reads documented fields.
 
@@ -22,8 +23,6 @@ const OUT = resolve(HERE, '..');
 const FROZEN = resolve(HERE, '../../../../packages/scene-engine/src/layout/alternatives/adjudication');
 const SEED = 4545;
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
-const rank = (purpose: string, key: string): string => sha(`${SEED}|${purpose}|${key}`);
-const byRank = <T,>(purpose: string, items: readonly T[], key: (t: T) => string): T[] => [...items].sort((a, b) => { const x = rank(purpose, key(a)), y = rank(purpose, key(b)); return x < y ? -1 : x > y ? 1 : 0; });
 const fail = (msg: string): never => { console.error(`REPRODUCTION GATE FAILED: ${msg}`); process.exit(2); };
 const readJson = (rel: string): any => JSON.parse(readFileSync(join(FROZEN, rel), 'utf8'));
 
@@ -34,8 +33,6 @@ for (const line of readFileSync(join(FROZEN, 's44-original/SHA256SUMS'), 'utf8')
 function sha256File(p: string): string { return createHash('sha256').update(readFileSync(p)).digest('hex'); }
 const ap = readJson('s44-original/s44-final-Aprime-ab-profiles-perf.json');
 const pc = readJson('s44-original/s44-final-phaseC.json');
-const fx = readJson('fixtures.json');
-const adj = readJson('adjudication-results.json');
 
 const runsA: Run[] = allPoolRuns(), runsP: Run[] = allPoolRunsPrime();
 const runA = new Map<string, Run>(runsA.map((r: Run) => [r.spec.id, r])), runP = new Map<string, Run>(runsP.map((r: Run) => [r.spec.id, r]));

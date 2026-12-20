@@ -78,11 +78,11 @@ async function main(): Promise<void> {
   }, { label: 'enrich apply', database: process.env.ENRICH_DB ?? 'keyif_ai_chat' });
 }
 
-async function loadRows(prisma: { product: { findMany: Function } }, ids: string[]): Promise<{ id: string; name: string; description: string; width: number; depth: number; height: number; colours: string[]; materials: string[]; styleTags: string[]; categoryId: string }[]> {
-  return prisma.product.findMany({ where: { ...PUBLIC_PRODUCT_INPUT, id: { in: ids } }, select: { id: true, name: true, description: true, width: true, depth: true, height: true, colours: true, materials: true, styleTags: true, categoryId: true } });
+async function loadRows(prisma: { product: { findMany(args: object): Promise<unknown> } }, ids: string[]): Promise<{ id: string; name: string; description: string; width: number; depth: number; height: number; colours: string[]; materials: string[]; styleTags: string[]; categoryId: string }[]> {
+  return await prisma.product.findMany({ where: { ...PUBLIC_PRODUCT_INPUT, id: { in: ids } }, select: { id: true, name: true, description: true, width: true, depth: true, height: true, colours: true, materials: true, styleTags: true, categoryId: true } }) as Awaited<ReturnType<typeof loadRows>>;
 }
 
-async function revert(prisma: Db & { product: { findMany: Function } }, file: string): Promise<void> {
+async function revert(prisma: Db & { product: { findMany(args: object): Promise<unknown> } }, file: string): Promise<void> {
   if (!existsSync(file)) throw new DryRunError('Applied file not found');
   const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).map(parseAppliedLine);
   let products = 0; const fields = { colours: 0, materials: 0, styleTags: 0 }; let conflicts = 0, missing = 0;

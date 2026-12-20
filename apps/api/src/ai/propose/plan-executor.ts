@@ -10,7 +10,7 @@ import { planBindingOf, sceneDigestOf, type ActionPlanValidation, type PlannedMo
 import type { ArrangeIntent } from './arrange-intent';
 import { verifyAuthoritativeIntentComplete, type MovementMode, type RequirementVerdict } from './authoritative-intent';
 import { alternativeOrders, REPLAN_MAX_PHASES, REPLAN_WIDE_CAP_MAX, REPLAN_WIDEN_FACTOR, replanEligible, strictlyBetter, type ReplanTrace } from './plan-replan';
-import { finalPhysicalSafetyGate, finalSaveGate } from './save-gate';
+import { finalPhysicalSafetyGate } from './save-gate';
 import { movingSetOf, runTargetedExecutor, translate } from './targeted-executor';
 
 /**

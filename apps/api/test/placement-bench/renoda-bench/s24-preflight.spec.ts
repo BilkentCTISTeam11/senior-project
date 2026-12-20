@@ -238,10 +238,11 @@ describe('S2.4 preflight W5: item 2 approval binding (accept / save)', () => {
     expect(create).not.toHaveBeenCalled();
     // The ordinary save input is unchanged (no receipt link): approval is an audit record only, never an authorisation for manual saving.
     const { readFileSync } = await import('node:fs');
-    const src = readFileSync(require('node:path').resolve(__dirname, '../../../src/rooms/designs.service.ts'), 'utf8');
+    const { resolve } = await import('node:path');
+    const src = readFileSync(resolve(__dirname, '../../../src/rooms/designs.service.ts'), 'utf8');
     const saveSig = src.slice(src.indexOf('async save('), src.indexOf('async save(') + 400);
     expect(saveSig).toContain('{ scene: unknown; baseVersion: number; name?: string; autosave?: boolean }');
-    const accept = readFileSync(require('node:path').resolve(__dirname, '../../../src/ai/propose/propose.service.ts'), 'utf8');
+    const accept = readFileSync(resolve(__dirname, '../../../src/ai/propose/propose.service.ts'), 'utf8');
     const body = accept.slice(accept.indexOf('async accept('), accept.indexOf('async accept(') + 4200);
     expect(body).toMatch(/sceneDigestOf\(saved\) !== plan\.sceneDigest/);
     expect(body).toMatch(/savedVersion/);

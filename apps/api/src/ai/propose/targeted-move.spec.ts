@@ -1,4 +1,4 @@
-import { footprintCorners, footprintOf, itemDims, polygonDistance, type PricedProduct } from '@keyif/scene-engine';
+import { type PricedProduct } from '@keyif/scene-engine';
 import { canonicalFromSlots, openingRef, type SlotResolver } from './targeted-move';
 import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { readFileSync } from 'node:fs';

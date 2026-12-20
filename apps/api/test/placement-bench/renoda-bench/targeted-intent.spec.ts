@@ -1,16 +1,13 @@
 import { footprintCorners, footprintOf, itemDims, polygonDistance, type PricedProduct } from '@keyif/scene-engine';
-import { emptyScene, RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
+import { RoomDocumentSchema, SceneDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import * as fs from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { FakeAi, FakeUsage, World, uuid, type Responder, type WorldProduct } from '../../../src/ai/propose/__fixtures__/world';
+import { World, type Responder } from '../../../src/ai/propose/__fixtures__/world';
 import type { SerialisedLayoutInput } from '../../../src/ai/propose/layout-capture-serialise';
-import { inlineLayoutRunner, ProposalPipeline, type LayoutCapture, type PipelineInput } from '../../../src/ai/propose/pipeline';
-import type { ProposalTrace } from '../../../src/ai/propose/proposal-trace';
-import { DEFAULT_OPTIONS } from '../../../src/ai/propose/stage-runner';
-import { CASES, PRODUCTS, SCENES, type A5Helpers, type BenchCase, type Clause, type Geo, type Measure, type Outcome } from './cases';
-import { displacementAlong, footprintGap, poseOfItem, r3, samePoseExactly, type Pose, type Size, type Vec2 } from './geometry';
+import { CASES, SCENES, type BenchCase, type Geo, type Outcome } from './cases';
+import { displacementAlong, footprintGap, poseOfItem, r3, samePoseExactly, type Size, type Vec2 } from './geometry';
 
 /*
  * RenodaBench: targeted commands ("TV'ye yaklaştır", "1.5 m uzağa koy", "10 cm kaydır", "arasına koy", ...).

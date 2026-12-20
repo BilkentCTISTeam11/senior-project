@@ -51,7 +51,6 @@ export function jointZonePlans(args: Omit<SeatingPlanArgs, 'requests'> & {
   };
   const preferredEnd = preferredDiningEnd(args, axis, lo, hi);
 
-  const diningIds = new Set(args.diningRequests.map((r) => r.itemId));
   const livingIds = new Set(args.livingRequests.map((r) => r.itemId));
   const isLiving = (item: PlacedItem) => livingIds.has(item.id) || (!!item.parentItemId && livingIds.has(item.parentItemId));
   // The dining generator plans without the living group (it moves as well); the seating generator then sees the new dining poses as fixed.

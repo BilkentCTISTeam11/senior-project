@@ -5,7 +5,7 @@ import { livingFloorCheck } from '../../src/ai/propose/living-guard';
 import { captureSafe } from '../../src/ai/propose/proposal-trace';
 import {
   BAD_AS_SENT, BAD_CLEAN, BAD_START, GOOD_AS_SENT, GOOD_CLEAN, GOOD_START, GOOD_START_FLOOR, gateOf, metricsOf, movementOf, parseRaw, runCase, shadowEntries, tracedGate, tracedGraph, tracedScore,
-  type FlagState, type Metrics, type Run, type Script,
+  type FlagState, type LayoutTrace, type Metrics, type Run, type Script,
 } from './exact-scenario-7';
 
 /*
@@ -310,7 +310,7 @@ describe.each(graphPairs)('relation graph shadow: $start start, $graph vs $base'
     expect(JSON.stringify(withGraph.r.final)).toBe(JSON.stringify(without.r.final));
     expect(withGraph.r.warnings).toEqual(without.r.warnings);
     expect(withGraph.r.failure).toBe(without.r.failure);
-    const t = tracedGraph(withGraph.r) as Record<string, any> | null;
+    const t = tracedGraph(withGraph.r) as LayoutTrace | null;
     expect(t, 'graph trace on hard-check').not.toBeNull();
     expect(t!.error, JSON.stringify(t)).toBeUndefined();
     expect(t).toMatchObject({ v: 1, mode: 'shadow' });

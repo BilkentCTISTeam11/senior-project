@@ -375,7 +375,7 @@ export function runTargetedExecutor(args: ExecutorArgs): TargetedExecution {
     && sel.winner.objective.key.restrictionBreaches === 0;
   let probes = 0, validated = 0;
   const fastStatus = sel.winner.objective.breakdown.completeness.targetStatus;
-  let adaptiveStatus: AdaptiveSearchTrace['status'] = 'not_found';
+  let adaptiveStatus: AdaptiveSearchTrace['status'];
   if (policy.targeted?.safety?.recovery || policy.targeted?.safety?.prohibitions.some(p => p.kind === 'noMove' && !p.turnOk)) adaptiveStatus = 'held';
   else if (fastStatus === 'infeasible' || fastStatus === 'unsupported') adaptiveStatus = fastStatus;
   else if (complete()) adaptiveStatus = 'fast';

@@ -4,7 +4,7 @@ import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { buildRelationGraph } from '../../graph/graph';
 import type { RelationGraph } from '../../graph/types';
 import {
-  assessVisualComposition, compareCandidatesVisual, type AppearanceInput, type VisualComparisonResult, VisualCompositionCache, type VisualCompositionReport, type VisualObservation,
+  assessVisualComposition, compareCandidatesVisual, type AppearanceInput, type VisualComparisonResult, type VisualCompositionCache, type VisualCompositionReport, type VisualObservation,
   type VisualPreferences, type VisualRuleId,
 } from '../index';
 import type { CompositionProbe, CompositionScenario } from '../benchmark/corpus';

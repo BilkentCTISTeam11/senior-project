@@ -337,13 +337,15 @@ export function tracedGate(run: Run): { mode: string; ok: boolean; floor: string
 }
 /** The seating record's per-decision gate verdicts (`qualityShadow`). */
 export const shadowEntries = (run: Run): unknown[] => ((run.events.find((e) => e.phase === 'seating')?.seating as { qualityShadow?: unknown[] } | undefined)?.qualityShadow ?? []);
+/** The shadow-mode trace objects read by the bench specs; only the fields the specs touch are named. */
+export type LayoutTrace = { error?: unknown; counts: Record<string, number>; groups: { kind: string }[]; diff: unknown; ms: Record<string, number>; candidates: { legacy?: true; baseline?: true }[]; winner: string; changed: boolean; [k: string]: unknown };
 /** AI-33 Phase 2: the relation graph shadow the pipeline traced on 'hard-check' (absent unless AI_RELATION_GRAPH=shadow). */
-export const tracedGraph = (run: Run): Record<string, unknown> | null =>
-  (run.events.find((e) => e.phase === 'hard-check')?.graph as Record<string, unknown> | undefined) ?? null;
+export const tracedGraph = (run: Run): LayoutTrace | null =>
+  (run.events.find((e) => e.phase === 'hard-check')?.graph as LayoutTrace | undefined) ?? null;
 
 /** AI-33 Phase 3: the candidate pool's selection trace on 'hard-check' (absent unless AI_GLOBAL_LAYOUT_SCORE is shadow / experimental). */
-export const tracedScore = (run: Run): Record<string, any> | null =>
-  (run.events.find((e) => e.phase === 'hard-check')?.layoutScore as Record<string, any> | undefined) ?? null;
+export const tracedScore = (run: Run): LayoutTrace | null =>
+  (run.events.find((e) => e.phase === 'hard-check')?.layoutScore as LayoutTrace | undefined) ?? null;
 
 /** Displacement of every start item in the final scene: max metres, max degrees, and the ids that moved more than 5 cm or turned more than 5 deg. */
 export const movementOf = (r: Pick<Run, 'start' | 'final'>) => {

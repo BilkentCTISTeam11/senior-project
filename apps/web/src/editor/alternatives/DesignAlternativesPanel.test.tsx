@@ -349,7 +349,8 @@ describe('S4.5 hard / advisory presentation', () => {
     expect(t).not.toMatch(/satisfied|recommended|better|verified/i); expect(q('alt-blocked-ref')).toBeNull();
   });
   it('every new string exists in English and Turkish and Turkish reads natural (diacritics kept)', () => {
-    const a = en.editor.alternatives as Record<string, any>; const b = tr.editor.alternatives as Record<string, any>;
+    type Copy = { currentShortcomings: string; hard: { blocked: { contradictory: string }; status: { contradictory: string } }; advisory: { tradeoffNote: string }; errors: Record<string, string> };
+    const a = en.editor.alternatives as unknown as Copy; const b = tr.editor.alternatives as unknown as Copy;
     expect(b.currentShortcomings).toBe('Mevcut yerleşim: önceden var olan {{n}} eksik');
     expect(b.hard.blocked.contradictory).toContain('çelişiyor'); expect(b.advisory.tradeoffNote).toContain('kazanç değildir');
     expect(a.hard.status.contradictory).toBe('contradictory instructions');
@@ -363,7 +364,8 @@ describe('error mapping and copy', () => {
     expect(altErrorKey(ApiErr(404, 'ERROR'))).toBe('FLAG_OFF'); expect(altErrorKey(ApiErr(429, 'ERROR'))).toBe('RATE_LIMITED'); expect(altErrorKey(new TypeError('x'))).toBe('NETWORK'); expect(altErrorKey(ApiErr(500, 'ERROR'))).toBe('UNKNOWN');
   });
   it('every error key and every wording key has EN and TR text; Turkish keeps its characters', () => {
-    const a = en.editor.alternatives as Record<string, unknown>; const b = tr.editor.alternatives as Record<string, unknown>;
+    type Copy = { currentShortcomings: string; hard: { blocked: { contradictory: string }; status: { contradictory: string } }; advisory: { tradeoffNote: string }; errors: Record<string, string> };
+    const a = en.editor.alternatives as unknown as Copy; const b = tr.editor.alternatives as unknown as Copy;
     const flat = (o: unknown, p = ''): string[] => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => flat(v, `${p}${k}.`)) : [p]);
     expect(flat(b).sort()).toEqual(flat(a).sort());
     for (const k of [...ALT_ERROR_CODES, 'UNKNOWN']) { expect((a.errors as Record<string, string>)[k], k).toBeTruthy(); expect((b.errors as Record<string, string>)[k], k).toBeTruthy(); }

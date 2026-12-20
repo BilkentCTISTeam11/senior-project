@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { frameDistance, registerCameraFramer, registerKitchenCamera, visibleFramePose, type FrameRequest } from '../kitchenCamera';
 import { registerViewCamera } from '../viewHeading';
-import { MathUtils, type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
+import { type OrthographicCamera, type PerspectiveCamera, Vector3 } from 'three';
 import { type RoomDocument } from '@keyif/scene-schema';
 import { elevationCamera } from '@keyif/scene-engine';
 import { type CameraMode, dimsOf, useEditorStore } from '../editor.store';

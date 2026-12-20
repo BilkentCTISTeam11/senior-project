@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CanonicalDestinationSchema, convexCorners, countedPlacements, designRulesMode, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, wallsOf, withSnappedLayer, type CanonicalDestination, type LayoutContext, type SpatialDestination } from '@keyif/scene-engine';
+import { CanonicalDestinationSchema, convexCorners, countedPlacements, designRulesMode, destinationInconsistency, effectiveRoom, itemDims, layoutUnreachableOpenings, wallsOf, withSnappedLayer, type CanonicalDestination, type LayoutContext } from '@keyif/scene-engine';
 import { SceneDocumentSchema, type SceneDocument } from '@keyif/scene-schema';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DEFAULT_AI_MODE } from '../../billing/catalogue';

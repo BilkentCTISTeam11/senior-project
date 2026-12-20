@@ -30,7 +30,7 @@ for (const arm of ARMS) describe(`S4.4 visual-v2 final ${arm.name}`, () => {
       const r = compareCandidatesV2(inputOf(run));
       const exp = selectionExpectation(run), a = run.byId.get(run.selection.winner.id)!;
       const nearIds = new Set(run.selection.ranked.filter((x) => x.inNearTie).map((x) => x.id));
-      const headSame = (id: string) => ['invalid', 'newHardIssues', 'restrictionBreaches', 'floorSubjects', 'floorCells'].every((f) => (run.byId.get(id)!.candidate as never as { id: string }) && true) && (() => { const k = run.selection.ranked.find((x) => x.id === id)!.objective.key as unknown as Record<string, number>; const ka = run.selection.winner.objective.key as unknown as Record<string, number>; return ['invalid', 'newHardIssues', 'restrictionBreaches', 'floorSubjects', 'floorCells', 'floorExcessQ', 'missingRequired'].every((f) => k[f] === ka[f]); })();
+      const headSame = (id: string) => ['invalid', 'newHardIssues', 'restrictionBreaches', 'floorSubjects', 'floorCells'].every((_f) => (run.byId.get(id)!.candidate as never as { id: string }) && true) && (() => { const k = run.selection.ranked.find((x) => x.id === id)!.objective.key as unknown as Record<string, number>; const ka = run.selection.winner.objective.key as unknown as Record<string, number>; return ['invalid', 'newHardIssues', 'restrictionBreaches', 'floorSubjects', 'floorCells', 'floorExcessQ', 'missingRequired'].every((f) => k[f] === ka[f]); })();
       const j = judge(run, r.selectedId);
       // oracle best inside the near-tie gate-passing band
       const band = exp.nearTieGateIds.map((id) => run.byId.get(id)!);

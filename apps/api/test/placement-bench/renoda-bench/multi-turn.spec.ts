@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { A5Helpers } from './cases';
-import { displacementAlong, movementAlong, poseOfItem, r3, samePoseExactly, viewDirection } from './geometry';
+import { movementAlong, poseOfItem, r3, samePoseExactly, viewDirection } from './geometry';
 import { changedIds, gapBetween, itemOf, moved, WebSim, type MtScene, type TurnResult, type TurnSpec } from './multi-turn-cases';
 
 /*
@@ -246,7 +246,7 @@ describe('RenodaBench multi-turn', () => {
   });
   scenario('7-redo-makes-it-applied-again', 'living', async (sim) => {
     await sim.turn({ say: 'Move the sofa closer to the TV', tool: { moveTargets: [SOFA], moveReference: TV, note: 'Move the sofa closer to the TV' }, a5: closerTv() });
-    sim.undo(); sim.future.length && (sim.editor = sim.future.shift()!); // editor redo
+    sim.undo(); if (sim.future.length) sim.editor = sim.future.shift()!; // editor redo
     // mirror of the web redo: the entry was undone, the editor is back on its `after`
     (sim as unknown as { reconcile(): void }).reconcile();
     const t2 = await sim.turn({ say: 'a little more', tool: { followUp: { mode: 'more' }, note: 'a little more' } });

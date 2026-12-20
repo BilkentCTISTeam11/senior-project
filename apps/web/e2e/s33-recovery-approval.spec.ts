@@ -1,7 +1,9 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- HTTP bodies and psql rows are untyped JSON, and the editor stores are reached through a dynamic import inside the page */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { expect, test } from '@playwright/test';
+import type * as EditorStoreModule from '../src/editor/editor.store';
 
 // S3.3 scripted-provider browser gate: the REAL authenticated recovery-to-approval path; ONLY the model provider is scripted
 // (apps/web/e2e/support/s33-scripted-provider.mjs, a local Anthropic-compatible server). Real: login, editor, chat route, tool loop,
@@ -108,7 +110,7 @@ test('S3.3 recovery -> corrected card -> approval -> accept -> undo -> reject (s
   }
   const clientScene = () => page.evaluate(async () => {
     const editorModule = '/src/editor/editor.store.ts';
-    const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof import('../src/editor/editor.store');
+    const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof EditorStoreModule;
     return useEditorStore.getState().scene;
   });
   const item = (s: SceneDocument, id: string) => s.items.find((i) => i.id === id)!;

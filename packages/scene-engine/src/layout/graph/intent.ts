@@ -8,12 +8,12 @@ import { SNAP_INSET } from '../../snap';
 import { footprintOf } from '../../validation';
 import { DESIGN_STANDARDS } from '../designStandards';
 import { VIEWING_ANGLE_RAD } from '../effective';
-import { BESIDE_DEFAULT_GAP_M, BESIDE_GAPS_M, displacementFrame, type DisplacementFrame, type LayoutRelation, type LayoutRelations, type Prohibition, type CanonicalDestination } from '../relations';
+import { BESIDE_DEFAULT_GAP_M, BESIDE_GAPS_M, displacementFrame, type LayoutRelation, type LayoutRelations, type Prohibition, type CanonicalDestination } from '../relations';
 import { angleError, besidePoint, facingAngle, pointRelationDistance, polygonCentre, wallFit, WALL_ANGLE_RAD, WALL_FLUSH_M, OPENING_ALIGNMENT_M } from '../scoring';
 import type { LayoutInput } from '../types';
 import type { ProductDims } from '../../validation';
 import { blocksDoor, cornersOf, inFrontOfWindow, nearOpening, openingGap, openingGeo, openingSidePoses } from './openingTarget';
-import { cornerOfItem, cornerPoses, cornersByDistance, convexCorners, inCorner, inFrontOfItem, inFrontOfItemPoses, inFrontOfOpening, inFrontOfOpeningPoses, oppositeOf, oppositePoses, type PlacementPose } from './placementKinds';
+import { cornerOfItem, cornerPoses, cornersByDistance, convexCorners, inCorner, inFrontOfItem, inFrontOfItemPoses, inFrontOfOpening, inFrontOfOpeningPoses, oppositeOf, oppositePoses } from './placementKinds';
 import type { IntentMeasure, IntentOutcome, IntentSafety, IntentStatus, ObjectiveContext } from './types';
 
 export const TARGET_PROGRESS_M = 0.005;

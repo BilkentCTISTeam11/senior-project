@@ -47,7 +47,7 @@ async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
   let fd;
   for (;;) {
     try { fd = openSync(lock, 'wx', 0o600); break; } catch (error) {
-      if (error?.code !== 'EEXIST' || Date.now() > deadline) throw new Error('S34 ledger lock unavailable');
+      if (error?.code !== 'EEXIST' || Date.now() > deadline) throw new Error('S34 ledger lock unavailable', { cause: error });
       await sleep(20);
     }
   }

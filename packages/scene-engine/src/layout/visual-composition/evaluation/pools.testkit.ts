@@ -1,6 +1,6 @@
 // Offline candidate pools for the S4.3 matched A/B. Generation is the EXISTING engine only (optimizeLayout, solveLayout);
 // arm A is the existing selector (selectLayout), mirroring the pool path of the API in scene-engine terms. No second generator.
-import { emptyScene, type PlacedItem, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
+import { emptyScene, type RoomDocument, type SceneDocument } from '@keyif/scene-schema';
 import { validateScene, type ProductDims } from '../../../validation';
 import { layoutUnreachableOpenings } from '../../solve';
 import { solveLayout } from '../../coffeeFront';

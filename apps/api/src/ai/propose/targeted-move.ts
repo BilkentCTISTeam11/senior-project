@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, DISPLACEMENT_FRAMES, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type CanonicalDestination, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
+import { COMPARATIVE_AMOUNTS, DISPLACEMENT_DIRECTIONS, destinationInconsistency, frameOfDirection, type ComparativeAmount, type DisplacementDirection, type CanonicalDestination, type DisplacementFrame, type SpatialDestination } from '@keyif/scene-engine';
 import type { PlacedItem, SceneDocument } from '@keyif/scene-schema';
 import { z } from 'zod';
 import { analyseBrief, canonicalProhibitionVeto, fallbackFromBrief, type MoveFallback, type RelationLike } from './intent-safety';

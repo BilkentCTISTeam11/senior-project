@@ -1,6 +1,6 @@
-import type { PlacedItem, RoomDocument } from '@keyif/scene-schema';
+import type { PlacedItem } from '@keyif/scene-schema';
 import { describe, expect, it } from 'vitest';
-import { PRODUCTS, scene } from '../../graph/kit.fixture';
+import { scene } from '../../graph/kit.fixture';
 import { poseHashOf, candidateIdOf, selectLayout } from '../../graph/select';
 import { bedroomScene, candidate, livingIn, type Scenario } from '../../graph/objective.scenes.fixture';
 import type { CandidateInput, RankedCandidate } from '../../graph/types';

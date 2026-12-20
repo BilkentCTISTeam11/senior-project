@@ -3,7 +3,7 @@
 // otherwise the run must reproduce it byte for byte (regression of the frozen results).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { adjudicatePair, adjudicateSynthetic, stableStringify, type CaseResult, type FixturesFile, type Label, type SyntheticResult } from './adjudicate';
+import { adjudicatePair, adjudicateSynthetic, stableStringify, type CaseResult, type FixturesFile, type SyntheticResult } from './adjudicate';
 import { syntheticCases } from './synthetic';
 
 const dir = new URL('.', import.meta.url).pathname;

@@ -60,7 +60,6 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   const flushTimings = () => writeFileSync(`${outDir}/post-timing.json`, JSON.stringify(timings, null, 1));
   let stepLabel = 'setup';
   const create = async (d: string, preset: string, profile?: string, t = token) => { const t0 = Date.now(); const r = await post(`${base(d)}/ai/layout-alternatives`, { preset, ...(profile ? { profile } : {}) }, t); timings.push({ via: 'api', step: stepLabel, ms: Date.now() - t0, status: r.status, alternatives: r.body?.alternatives?.length }); flushTimings(); return r; };
-  const createOld = (d: string, preset: string, profile?: string, t = token) => post(`${base(d)}/ai/layout-alternatives`, { preset, ...(profile ? { profile } : {}) }, t);
   const approve = (d: string, p: string, c: string, t = token) => post(`${base(d)}/ai/layout-alternatives/${p}/approve`, { candidateId: c }, t);
   const storeState = (p: Page = page) => p.evaluate(async () => {
     const ed = await import(/* @vite-ignore */ '/src/editor/editor.store.ts' as string) as any; const al = await import(/* @vite-ignore */ '/src/editor/alternatives/alternatives.store.ts' as string) as any;
@@ -98,7 +97,6 @@ test('S4.5 design alternatives: generate, verify, preview, approve/undo or block
   check('baseline: seed == GET == DB (exact)', same(living.scene, baseline.scene) && same(dbBase.scene, living.scene));
   const st0 = await storeState();
   check('baseline: editor store scene == DB scene (exact)', same(st0.scene, dbBase.scene));
-  const storeEqDb = same(st0.scene, dbBase.scene);
 
   stepLabel = 'step1-ui-free';
   // ---- step 1: real engine alternatives (UI) ----

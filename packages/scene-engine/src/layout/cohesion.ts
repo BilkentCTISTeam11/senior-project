@@ -2,7 +2,7 @@ import type { PlacedItem, SceneDocument, Vec2 } from '@keyif/scene-schema';
 import { itemDims } from '../itemDims';
 import { footprintCorners, placedItemRotationY, polygonDistance } from '../geometry';
 import { polygonArea, signedArea } from '../polygon';
-import { footprintOf, productKind, type ProductDims } from '../validation';
+import { footprintOf, type ProductDims } from '../validation';
 import { diningSeatPair, pairDistance, pairGeometry, PAIR_OFFSETS, preferredFacingAngle, VIEWING_ANGLE_RAD } from './effective';
 import { diningChairFacingRad } from './diningMeasure';
 import { detectGroups } from './groups';

@@ -11,7 +11,7 @@ describe('RD-3 recent picks', () => {
   it('reads a bounded window filtered on the design and FULL_ROOM, newest first (no new index)', async () => {
     const { db, findMany } = reader([]);
     await recentFullRoomProductIds(db, 'u1', 'd1', () => NOW);
-    const args = findMany.mock.calls[0]![0] as unknown as { where: any; orderBy: unknown; take: number; select: unknown };
+    const args = findMany.mock.calls[0]![0] as unknown as { where: { userId: string; createdAt: { gte: Date }; AND: unknown }; orderBy: unknown; take: number; select: unknown };
     expect(args.take).toBe(RECENT_RECEIPTS);
     expect(args.orderBy).toEqual({ createdAt: 'desc' });
     expect(args.where.userId).toBe('u1');

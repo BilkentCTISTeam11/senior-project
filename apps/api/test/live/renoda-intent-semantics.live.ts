@@ -5,16 +5,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { emptyScene, RoomDocumentSchema, type PlacedItem, type SceneDocument } from '@keyif/scene-schema';
 import { AiClient } from '../../src/ai/ai.client';
 import { AiLeaseService } from '../../src/ai/ai-lease.service';
 import type { AiUsageService } from '../../src/ai/ai-usage.service';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
-import type { AiChatRequest } from '../../src/ai/ai.types';
-import { chatSystem } from '../../src/ai/chat/chat.prompt';
-import { ChatCommerceTools } from '../../src/ai/chat/commerce-tools';
-import { ChatDesignTools } from '../../src/ai/chat/design-tools';
-import { ChatTools } from '../../src/ai/chat/tools';
 import { newOperationId } from '../../src/ai/propose/stage-runner';
 import { existingAliases, existingItemRow, openingAliases, roomSummary, serverZones } from '../../src/ai/propose/room-summary';
 import {
@@ -25,9 +19,8 @@ import { targetedBriefNote } from '../../src/ai/propose/targeted-move';
 import { MemoryLeaseStore, RecordingUsage } from './live-support';
 import { chatKit, chatMessages, chatSystemBlocks, EVAL_USER, observeChat, worldOf } from './renoda-intent-world';
 import {
-  badRelation, CASES, CHAT_CASES, clausesFromAnswer, goodRelation, HARD_CAP_USD, HELDOUT_CAP_USD, HELDOUT_CASES, HELDOUT_MAX_REQUESTS, heldoutPlanOf, LANGS, latest, MAX_PAID_REQUESTS, NAMES, planOf, PRODUCTS, RELATIONS_CASES,
-  SCENE_SPECS, scoreChat, scoreRelations, scriptInput, summaryMarkdown, type ChatCase, type ChatObservation, type EvalCase, type Lang, type PlanItem, type RelationsCase, type RunRecord,
-  type SceneKey,
+  badRelation, CASES, CHAT_CASES, clausesFromAnswer, goodRelation, HARD_CAP_USD, HELDOUT_CAP_USD, HELDOUT_CASES, HELDOUT_MAX_REQUESTS, heldoutPlanOf, LANGS, latest, MAX_PAID_REQUESTS, planOf, RELATIONS_CASES,
+  SCENE_SPECS, scoreChat, scoreRelations, scriptInput, summaryMarkdown, type ChatCase, type EvalCase, type Lang, type PlanItem, type RelationsCase, type RunRecord,
 } from './renoda-intent-cases';
 
 /*

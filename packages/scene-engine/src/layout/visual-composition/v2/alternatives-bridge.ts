@@ -14,7 +14,7 @@ import type { AlternativeComparator, SelectedAlternative, VerifiedCandidate } fr
 import { buildSuggestion, type MeasurementInput, type SuggestionResult } from '../../alternatives/suggestion';
 import type { VerifyContext } from '../../alternatives/verify';
 import type { DesignPreferenceProfile } from '../../preferences/profile';
-import { assessV2Stage1, assessV2Stage2, VisualV2Cache, type V2Measure } from './assessment-v2';
+import { assessV2Stage1, assessV2Stage2, type VisualV2Cache, type V2Measure } from './assessment-v2';
 import type { FocalDeclaration, SymmetryDeclaration } from './measures-v2';
 import { profileComparisonOf, type ProfileComparison } from './profile-comparison';
 import { resolveTier1, resolveTier2, tier1DimsOf, tier2Eligible, tier2DimsOf, type CandidateMeasures } from './ranking';

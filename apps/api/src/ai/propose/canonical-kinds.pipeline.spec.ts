@@ -191,7 +191,7 @@ describe('live run 2 regressions', () => {
     expect(tv.position.z).toBeCloseTo(2.5, 1);
   });
   it('C9 "Berjeri televizyona baktır": the armchair ends facing the TV unit', async () => {
-    const { built, run } = await go({ move: ['chair-1'], canonical: [{ kind: 'facing', referenceId: 'tv-1' }], executor: 'on', brief: 'Berjeri televizyona baktır.' });
+    const { run } = await go({ move: ['chair-1'], canonical: [{ kind: 'facing', referenceId: 'tv-1' }], executor: 'on', brief: 'Berjeri televizyona baktır.' });
     expect(outcomeOf(run)).toBe('satisfied');
   });
   it('D1a one lamp near the door is satisfied (the baseline for D1)', async () => {
@@ -200,7 +200,7 @@ describe('live run 2 regressions', () => {
     const lamp = at(finalOf(built, run), 'lamp-1'); expect(lamp.position.x).toBeLessThan(0.6);
   });
   it('D1 "İki lambaderi de kapının yanına": both lamps end near the door, outside its swing', async () => {
-    const { built, run } = await go({ move: ['lamp-1', 'lamp-2'], canonical: [{ kind: 'near', openingId: 'door' }], executor: 'on', brief: 'İki lambaderi de kapının yanına taşı.', prepare: twoLamps });
+    const { run } = await go({ move: ['lamp-1', 'lamp-2'], canonical: [{ kind: 'near', openingId: 'door' }], executor: 'on', brief: 'İki lambaderi de kapının yanına taşı.', prepare: twoLamps });
     expect(outcomeOf(run), JSON.stringify(run.out?.intentOutcome) + JSON.stringify(run.out?.scene?.items.map(i => [i.id, i.position.x, i.position.z]))).toBe('satisfied');
   });
   it('D6 two lamps that start mid-room go into two DIFFERENT corners', async () => {

@@ -1,7 +1,9 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- HTTP bodies and psql rows are untyped JSON, and the editor stores are reached through a dynamic import inside the page */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { expect, test } from '@playwright/test';
+import type * as EditorStoreModule from '../src/editor/editor.store';
 
 // S2.4 LIVE browser evaluation: genuine provider chat turns (NO chat or propose mocking). Opt-in, paid, hard-capped by a local proxy.
 // Requires: E2E_BASE_URL (localhost), S2_LIVE_FIXTURE (fresh disposable seed), S2_LIVE_OUT (evidence dir), DATABASE_URL (read-only SELECTs).
@@ -92,7 +94,7 @@ test('S2.4 live: genuine multi-action chat turns in the editor', async ({ page }
   async function clientScene() {
     return page.evaluate(async () => {
       const editorModule = '/src/editor/editor.store.ts';
-      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof import('../src/editor/editor.store');
+      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof EditorStoreModule;
       return useEditorStore.getState().scene;
     });
   }

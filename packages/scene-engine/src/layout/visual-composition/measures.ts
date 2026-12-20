@@ -149,7 +149,7 @@ export function weightOf(group: readonly Body[], anchor: Body, focal: Body | und
 export interface ProportionRow { readonly id: string; readonly lengthRatio: number; readonly areaRatio: number }
 export function proportionOf(anchor: Body, members: readonly Body[]): ProportionRow[] {
   const long = (b: Body) => Math.max(b.width, b.depth);
-  return members.filter((m) => long(anchor) > 0).slice().sort((a, b) => a.id < b.id ? -1 : 1)
+  return members.filter((_m) => long(anchor) > 0).slice().sort((a, b) => a.id < b.id ? -1 : 1)
     .map((m) => ({ id: m.id, lengthRatio: round6(long(m) / long(anchor)), areaRatio: round6(m.areaM2 / anchor.areaM2) }));
 }
 

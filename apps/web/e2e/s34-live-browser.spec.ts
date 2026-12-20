@@ -1,7 +1,10 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- the S3.4 ledger, proxy log, SSE events, HTTP bodies and psql rows are untyped JSON, and the editor stores are reached through a dynamic import inside the page */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { expect, test, type Page } from '@playwright/test';
+import type * as EditorStoreModule from '../src/editor/editor.store';
+import type * as AiStoreModule from '../src/editor/ai/ai.store';
 
 // S3.4 browser run through the cumulative ledger proxy (apps/web/e2e/support/s34-ledger-proxy.mjs). The isolated API's AI_BASE_URL is that proxy, so every
 // provider request of this run is counted in the SAME ledger file as the paid A+B evaluation. Real: login, editor, chat route, tool loop, card issue,
@@ -141,12 +144,12 @@ test('S3.4 browser run through the ledger proxy: recovery/correction -> card -> 
   const dbScene = (): SceneDocument => JSON.parse(psql(`select scene::text from designs where id='${designId}';`)) as SceneDocument;
   const storeScene = (target: Page) => target.evaluate(async () => {
     const editorModule = '/src/editor/editor.store.ts';
-    const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof import('../src/editor/editor.store');
+    const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof EditorStoreModule;
     return useEditorStore.getState().scene;
   });
   const previewScene = () => page.evaluate(async () => {
     const aiModule = '/src/editor/ai/ai.store.ts';
-    const { useAiStore } = await import(/* @vite-ignore */ aiModule) as typeof import('../src/editor/ai/ai.store');
+    const { useAiStore } = await import(/* @vite-ignore */ aiModule) as typeof AiStoreModule;
     return useAiStore.getState().previewScene;
   });
   const item = (s: SceneDocument, id: string) => s.items.find((i) => i.id === id);
@@ -326,7 +329,7 @@ test('S3.4 browser run through the ledger proxy: recovery/correction -> card -> 
 
   // =================================================================== Step 7: turn 2, a follow-up that refers to the operation just applied (second and last paid turn)
   let turn2Applied = false;
-  let postTurn1: Draft = saved;
+  let postTurn1: Draft;
   if (applied) {
     const l2 = totals(readLedger()); const rows2 = proxyRows().length; const cards2 = await planCards.count(); const streams2 = chatStreams.length;
     const chat2 = await sendTurn(T2_TEXT);

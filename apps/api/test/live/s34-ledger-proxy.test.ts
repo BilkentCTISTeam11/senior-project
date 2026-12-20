@@ -13,7 +13,7 @@ const LEDGER = `${DIR}/ledger.json`;
 const LOG = `${DIR}/proxy.log`;
 const MODEL = 'claude-sonnet-5-5';
 const SECRET = 'sk-ant-SECRET-SENTINEL';
-type Ledger = { http: number; actualMicroUsd: number; unaccountedMicroUsd: number; entries: Array<Record<string, any>> };
+type Ledger = { http: number; actualMicroUsd: number; unaccountedMicroUsd: number; entries: Array<Record<string, unknown>> };
 type Proxy = { port: number; close: () => Promise<void> };
 type Mod = {
   startProxy: (o: Record<string, unknown>) => Promise<Proxy>; costMicroUsd: (m: string, u: Record<string, number>) => number;

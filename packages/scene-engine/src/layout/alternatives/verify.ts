@@ -39,8 +39,7 @@ import { candidateIdOf, poseHashOf } from '../graph/select';
 import type { RelationGraph } from '../graph/types';
 import { appendLayoutVolumeIssues, isUnsafeLayoutIssue } from '../solve';
 import { constraintsHash, validateConstraints, type CandidateConstraints } from './constraints';
-import { advisoryEvidenceOf, diffAdvisory, geometricHosts, geometricHostsDetailed, isFlatCovering, protectedRegionVerdict, requiredCirculation, rigidVerdict, routeDestinationIds, S45,
-  type AdvisoryEvidence, type AdvisoryReport, type RegionFinding, type RequiredCirculationResult, type RouteEvidence } from './policy';
+import { advisoryEvidenceOf, diffAdvisory, geometricHostsDetailed, isFlatCovering, protectedRegionVerdict, requiredCirculation, rigidVerdict, routeDestinationIds, type AdvisoryEvidence, type AdvisoryReport, type RegionFinding, type RequiredCirculationResult, type RouteEvidence } from './policy';
 
 export * from './policy';
 

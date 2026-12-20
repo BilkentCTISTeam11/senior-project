@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { SceneDocument } from '@keyif/scene-schema';
 import { expect, test } from '@playwright/test';
+import type * as EditorStoreModule from '../src/editor/editor.store';
+import type * as AiStoreModule from '../src/editor/ai/ai.store';
 
 // Seed a fresh, disposable design with the S1 authenticated harness (ui-seed.mjs).
 // Mock the chat message SSE, proposal response and accept receipt. Other provider
@@ -117,8 +119,8 @@ test('S1 targeted partial preview, rejection follow-up, approval, undo and stale
     return page.evaluate(async () => {
       const editorModule = '/src/editor/editor.store.ts';
       const aiModule = '/src/editor/ai/ai.store.ts';
-      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof import('../src/editor/editor.store');
-      const { useAiStore } = await import(/* @vite-ignore */ aiModule) as typeof import('../src/editor/ai/ai.store');
+      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof EditorStoreModule;
+      const { useAiStore } = await import(/* @vite-ignore */ aiModule) as typeof AiStoreModule;
       return { editor: useEditorStore.getState().scene, preview: useAiStore.getState().previewScene };
     });
   }
@@ -210,7 +212,7 @@ test('S1 targeted partial preview, rejection follow-up, approval, undo and stale
     // dependency, then perform the edit with the editor's normal keyboard shortcut.
     await page.evaluate(async (id) => {
       const editorModule = '/src/editor/editor.store.ts';
-      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof import('../src/editor/editor.store');
+      const { useEditorStore } = await import(/* @vite-ignore */ editorModule) as typeof EditorStoreModule;
       useEditorStore.getState().select(id);
       (document.activeElement as HTMLElement | null)?.blur();
     }, movedId);
