@@ -338,6 +338,41 @@ implementation). The worst-case call costs +0.08 USD (decision 3).
 
 ## 5. Step 2: sc-4 (after a no-AI spike)
 
+### 5.0 Spike results (20 Dec) and binding changes
+
+The spike ran (`OC-27-step2-spike.md`). A hand-written forma build of the target construction passes the strict checks at
+771.8 × 699.8 × 780.0 mm (18,204 triangles). Its probes separate it from b1–b5 on contact (b1–b5 embed the post 58–65 mm
+inside the fabric block) and on `continues_into` (revised form, needs a blind test); `flush_with` front does not separate,
+`covers` fails the real chair. Clay previews cost 0.9–1.7 s per build. The spike doc's §7 is **binding** for 5.4–5.6
+and §8 G2a, and wins over the text below where they differ. In short:
+
+- **A1 / forma text:** document `loft` resampling to `segs` (pass `segs=128`, evenly spaced sections) and `sweep`'s
+  section roll on a rising path (sweep a rising roll in separate pieces); `subsurf` only on swept/lofted primitives, level
+  1, never on booleaned shells, no `crease=true`; rounding must not move a joint face by more than the joint tolerance.
+- **Part identity:** plan parts are exempt from the worker's same-material union *and* from its "join them with add()"
+  note (`sculpt-job.ts`, `agent-loop.ts`), not only from the prompt text.
+- **A2:** `mounted_on` = contact at a's centre along the face normal, |gap| ≤ 5 mm, embedding fails; `covers` optional
+  (arm caps only); a corner post = contact + `flush_with` on two faces. `flush_with` reads b on a parallel line 10–15 mm
+  beside a, probes low (z ≤ 300 on this chair). `continues_into`: the seam is a curve (`rim_top` less the roll
+  thickness), steps read on the union along the wall normal, window from 40 mm below the seam to 40 mm below the top,
+  ≥ 5 probes incl. the curved corners, section width against the plan's roll width; a missing plan part is
+  `JOINT_UNMET`. Tolerance 5 mm.
+- **A3 / G2a:** no fixed 4 % gate. In-run A3 requires `front_silhouette` and `side_silhouette` profiles for curved
+  products; the independent check uses matched cameras (`frame-camera.ts`) and independently annotated silhouettes,
+  tolerance calibrated on the test set (§10).
+- **§2.1 correction:** the post's "bends ~60 mm" and "bottom:top 0.82" were uncorrected pixel readings; corrected
+  0.89–0.93, legs splay out ~15–28 mm.
+- **Owner decision (open, not blocking):** a patched forma with a sweep up-vector would be a re-pinned GPL server binary;
+  until decided, the pieces rule applies.
+
+Implementation order for step 2 (each part reviewed and committed separately):
+1. `sc-4b` text and part identity: forma text (loft/sweep/subsurf rules), plan parts exempt from union, A5 clay
+   previews and the reviewer's clay wording.
+2. A1: construction plan inside `measure` (profiles with `kind`/`part`, parts with `make`, `joints`), stored points.
+3. A2 joint probes on the pre-union GLB (worker stores it or runs the probes), A3 in-run piecewise widths.
+4. A4 reviewer joint/profile questions with structured regions; B3 narrow swatch regions.
+`sc-4b` = `sc-4a` + these; selectable, not default; production requires `f2` as for `sc-4a`.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
