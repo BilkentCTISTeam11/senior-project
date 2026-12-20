@@ -150,6 +150,24 @@ export function aiKeyShapeOf(key: string | null | undefined): AiKeyShape {
   return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key) ? 'WELL_FORMED' : 'MALFORMED';
 }
 
+/** The provider's own endpoint (the config's default for an empty AI_BASE_URL): only its keys have the `sk-ant-` shape. */
+export const ANTHROPIC_DEFAULT_BASE_URL = 'https://api.anthropic.com';
+
+/**
+ * OC-27 0.5 (2): the API-start line about the provider key. A missing key is an ERROR (every call fails as
+ * AI_NOT_CONFIGURED). The shape is judged only against Anthropic's own endpoint: behind another AI_BASE_URL (a proxy, a
+ * gateway) a key of another shape may be right, so it is reported at info as set and not checked.
+ */
+export function aiKeyStartLine(key: string | null | undefined, baseUrl: string | null | undefined): { level: 'log' | 'error'; aiKey: AiKeyShape | 'NOT_CHECKED'; message: string } {
+  const shape = aiKeyShapeOf(key);
+  if (shape === 'MISSING') return { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is missing; every call will fail as AI_NOT_CONFIGURED.' };
+  const anthropic = !baseUrl || baseUrl.replace(/\/+$/, '') === ANTHROPIC_DEFAULT_BASE_URL;
+  if (!anthropic) return { level: 'log', aiKey: 'NOT_CHECKED', message: 'Photo model: the AI provider key is set; its shape is not checked (AI_BASE_URL is not Anthropic\'s endpoint).' };
+  return shape === 'WELL_FORMED'
+    ? { level: 'log', aiKey: shape, message: 'Photo model: the AI provider key is set and well formed (not verified with the provider).' }
+    : { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is malformed; calls will likely fail as AI_PROVIDER_AUTH.' };
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**

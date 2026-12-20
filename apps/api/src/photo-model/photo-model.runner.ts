@@ -41,7 +41,7 @@ import {
 } from './run-state';
 import { PhotoModelRunStore, type ClaimedRun, type PhotoModelVersionFull, type PhotoModelVersionRow } from './run-store';
 import {
-  aiKeyShapeOf, draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
+  aiKeyStartLine, draftOfRepairAnswer, PHOTO_MODEL_HOLD_RETRY_MS, PHOTO_MODEL_INPUT_RETRY_MS, PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS, PHOTO_MODEL_ROWS_PER_RUN, PHOTO_MODEL_TICK_MS, photoModelStartWarnings,
   storableDraft, versionQuestions, type PhotoModelGate,
 } from './runner-rules';
 import { roundChangeRows, withCheckRows } from './round-checks';
@@ -310,9 +310,8 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     });
     for (const warning of warnings) this.log.warn(warning);
     // OC-27 0.5 (2): whether the provider key is there and well formed (its shape only; no provider call, no part of it logged).
-    const aiKey = aiKeyShapeOf(this.config.ai?.key);
-    if (aiKey === 'WELL_FORMED') this.log.log({ aiKey }, 'Photo model: the AI provider key is set and well formed (not verified with the provider).');
-    else this.log.error({ aiKey }, `Photo model: the AI provider key (ANTHROPIC_API_KEY) is ${aiKey === 'MISSING' ? 'missing; every call will fail as AI_NOT_CONFIGURED' : 'malformed; calls will likely fail as AI_PROVIDER_AUTH'}.`);
+    const keyLine = aiKeyStartLine(this.config.ai?.key, this.config.ai?.baseUrl);
+    this.log[keyLine.level]({ aiKey: keyLine.aiKey }, keyLine.message);
     if (gate === 'LEASE_TOO_SHORT') {
       this.log.error('Photo model runner not started: the build lease or the row lease would end before the longest call deadline.');
       return;

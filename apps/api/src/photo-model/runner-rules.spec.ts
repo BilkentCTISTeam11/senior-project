@@ -8,7 +8,7 @@ import {
 import { PHOTO_MODEL_WORKER_DEADLINE_SECONDS } from '@keyif/jobs/photo-model';
 import { assembleCheckTable } from '@keyif/photo-model';
 import { parseQuestions } from './correction';
-import { aiKeyShapeOf, CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from './runner-rules';
+import { aiKeyShapeOf, aiKeyStartLine, ANTHROPIC_DEFAULT_BASE_URL, CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, promptVersionAtLeast } from './runner-rules';
 
 describe('OC-27 0.5 (2): the AI key\'s shape at start', () => {
   it('missing, malformed or well formed; never more than the word', () => {
@@ -16,6 +16,22 @@ describe('OC-27 0.5 (2): the AI key\'s shape at start', () => {
     expect(['sk-ant-short', ' sk-ant-api03-abcdefghijklmnopqrstuvwxyz', 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz\n', 'not-a-key-abcdefghijklmnopqrstuvwxyz', 'sk-ant-api03-abc def ghi jkl mno pqr'].map(aiKeyShapeOf))
       .toEqual(Array(5).fill('MALFORMED'));
     expect(aiKeyShapeOf('sk-ant-api03-abcdefghijklmnopqrstuvwxyz_0123-AA')).toBe('WELL_FORMED');
+  });
+
+  it('the start line: missing is an error anywhere; the shape is judged only against Anthropic\'s endpoint; the value never appears', () => {
+    const good = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz_0123-AA';
+    const other = 'gw-0123456789abcdefghijklmnop';
+    for (const base of [ANTHROPIC_DEFAULT_BASE_URL, `${ANTHROPIC_DEFAULT_BASE_URL}/`, '', undefined]) {
+      expect(aiKeyStartLine(good, base)).toMatchObject({ level: 'log', aiKey: 'WELL_FORMED' });
+      expect(aiKeyStartLine(other, base)).toMatchObject({ level: 'error', aiKey: 'MALFORMED' });
+    }
+    // Behind a proxy or gateway: another shape may be right, so info and not checked.
+    expect(aiKeyStartLine(other, 'https://llm-gateway.internal')).toMatchObject({ level: 'log', aiKey: 'NOT_CHECKED' });
+    expect(aiKeyStartLine(good, 'https://llm-gateway.internal')).toMatchObject({ level: 'log', aiKey: 'NOT_CHECKED' });
+    expect(aiKeyStartLine('', 'https://llm-gateway.internal')).toMatchObject({ level: 'error', aiKey: 'MISSING' });
+    for (const base of [ANTHROPIC_DEFAULT_BASE_URL, 'https://llm-gateway.internal']) {
+      for (const key of [good, other]) expect(aiKeyStartLine(key, base).message).not.toContain(key.slice(0, 10));
+    }
   });
 });
 
