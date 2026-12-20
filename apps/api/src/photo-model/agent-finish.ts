@@ -14,12 +14,27 @@
  *
  * Pure (no storage, no database), deterministic, and run in its own thread (`finish-thread.ts`, D1). Neither extension is
  * marked required: a viewer without them shows the flat material. A GLB that needs nothing comes back as the same bytes.
+ *
+ * OC-27 step 1: the finish's version (`input.finish`, absent `f1`). `f1` is everything above, byte for byte. `f2` adds B1 (the
+ * swatch's mean colour set per channel to its reference: a pin, a colour this round's revision chose, or the colour measured
+ * on the material's overview regions; with none it keeps f1's colour, `swatch-tile.ts`, spec §4.2a) and B2: box UVs that read
+ * the same from outside every face (`dominantFace`, `faceUv`), and a tile turned so that its streaks follow the material's
+ * rule (`grainRuleOf`, `faceTarget`). The report then says `version: 'f2'` and records both per swatch.
+ * OC-27 §5.0b (architect item 8): `f2` also gives each matte fabric (`takesFabricSpecular`: soft class, not leather or suede,
+ * roughness at least 0.7, no clearcoat, not a metal) `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`, never marked
+ * required, so the render and the in-app viewer show the fabric's colour without a neutral reflection veil over it. The
+ * report lists them (`specular`, absent when none); `f1` writes none.
  */
 import { Accessor, Document, NodeIO, Primitive, TextureInfo, type Material, type mat4 } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, KHRMaterialsClearcoat } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, KHRMaterialsClearcoat, KHRMaterialsSpecular } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import type { ColourPin } from './agent-colour';
-import { linearToSrgb255, swatchTextureOf, SWATCH_MAX_EDGE, type SwatchRegion } from './swatch-tile';
+import type { GrainReading } from './swatch-grain';
+import { FABRIC_NAME, FABRIC_SPECULAR_FACTOR, normaliseMaterialName, takesFabricSpecular, WOOD_NAME } from './material-class';
+import {
+  combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
+  type FinishVersion, type SwatchNormalisation, type SwatchReference, type SwatchRegion,
+} from './swatch-tile';
 
 /** The F0 rule. */
 export const CLEARCOAT_MAX_ROUGHNESS = 0.12;
@@ -58,6 +73,28 @@ export interface AgentFinishInput {
    * like a pinned metal, no swatch (`SWATCH_PINNED_METAL`) and no clearcoat.
    */
   metals?: string[];
+  /** OC-27 step 1: the finish's version; absent is `f1` (the finish as it was). */
+  finish?: FinishVersion;
+  /**
+   * OC-27 §4.2a (`f2` only; `f1` ignores it): overview regions whose measured colour is a material's reference when no pin and
+   * no revised colour sets it (`measureColourRegion`), at most `COLOUR_REGION_MAX` per material, in the agent's order.
+   */
+  colourRegions?: AgentFinishColourRegionInput[];
+  /**
+   * OC-27 §4.2a correction 4 (`f2` only): the materials whose colour a revision released or changed in this round. Their
+   * declared colour (explicitly chosen) is the reference, ahead of a measured one.
+   */
+  revised?: string[];
+}
+/** One colour region (§4.2a): its material, the stored set photo it names (null: unreadable), its index, the region in its pixels. */
+export interface AgentFinishColourRegionInput {
+  material: string;
+  photo: Uint8Array | null;
+  /** The photo's index in the set (the record names it). */
+  index: number;
+  region: SwatchRegion;
+  /** The photo is a close-up (the CLOSEUP slot): never a colour region (`REGION_CLOSE_UP`). */
+  closeUp?: boolean;
 }
 export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL';
 /**
@@ -84,6 +121,32 @@ export interface AgentFinishSwatchReport {
   primitives: number;
   /** OC-21c (`sc-3`): set when the used candidate's tile (before the size cap) is under its `minEdge`: the tile's longer edge and the minimum. */
   lowResolution?: { edge: number; min: number };
+  /**
+   * OC-27 B1, `f2` only (§4.2a "Record"): the reference's source (`pinned`, `revised`, `measured`, or none), which guards held
+   * the region, their values and what the normalisation did. Absent under `f1`.
+   */
+  normalise?: SwatchNormalisation;
+  /** OC-27 §4.2a, `f2` only, a material whose reference fell to its colour regions: what they measured. */
+  measured?: MeasuredReport;
+  /**
+   * OC-27 B2, `f2` only, an applied swatch: the measured streak direction (`angle` null: isotropic, "grain: none"), the rule
+   * the tile was turned to (null: the material's name says neither wood nor fabric), and whether it was turned.
+   */
+  grain?: GrainReading & { rule: GrainRule | null; turned: boolean };
+}
+/**
+ * OC-27 §4.2a "Record": a material's colour regions as measured. Per region its photo and box, `MEASURED` or why it gives no
+ * colour, and its colour (sRGB 0-255, one decimal); the material's colour from them (`combineColourRegions`; null: none), the
+ * largest distance between two of them, `REGION_SPREAD` when they disagree, and the declared colour's CIEDE2000 (kL = 1) from
+ * the measured one with `declaredFar` above `DECLARED_FAR_DELTA_E` (the agent misread the colour; the measured value wins).
+ */
+export interface MeasuredReport {
+  regions: { photo: number; x0: number; y0: number; x1: number; y1: number; code: 'MEASURED' | ColourRegionRefusal | 'REGION_EXTRA'; colour: [number, number, number] | null }[];
+  colour: [number, number, number] | null;
+  spread: number | null;
+  code: 'REGION_SPREAD' | null;
+  declaredDeltaE: number | null;
+  declaredFar: boolean;
 }
 export interface AgentFinishReport {
   clearcoat: string[];
@@ -98,6 +161,10 @@ export interface AgentFinishReport {
   pinned?: string[];
   /** OC-21 B: the copies made where a pinned material was shared with parts the vendor did not name (`<material>_<hex>`). */
   split?: string[];
+  /** OC-27 step 1: the finish's version when it is not `f1` (absent: `f1`, as every report before it). */
+  version?: 'f2';
+  /** OC-27 §5.0b (`f2` only): the matte fabrics given `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`. Absent: none. */
+  specular?: string[];
 }
 /**
  * Why a finish kept the build's own bytes: `GLB_UNREADABLE` (gltf-transform could not read or write it), `GLB_TOO_LARGE`
@@ -116,12 +183,14 @@ const SCALAR = 'SCALAR' as Parameters<Accessor['setType']>[0];
 const io = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const nameOf = (material: Material, index: number): string => material.getName() || `material${index}`;
 
-interface Accepted { material: string; jpeg: Buffer; width: number; height: number; repeatMm: [number, number]; report: AgentFinishSwatchReport }
+interface Accepted { material: string; jpeg: Buffer; width: number; height: number; repeatMm: [number, number]; report: AgentFinishSwatchReport; mapping?: BoxUvMapping }
 
 /** The finish of one build's GLB (see the file's comment). Never throws. */
 export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFinishOutput> {
+  const f2 = input.finish === 'f2';
+  const version = f2 ? { version: 'f2' as const } : {};
   const unchanged = (report: Partial<AgentFinishReport>): AgentFinishOutput => ({
-    glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report },
+    glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report, ...version },
   });
   try {
     const probe = await io().readBinary(input.glb);
@@ -135,6 +204,10 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
     materials.forEach((material, index) => { if (!byName.has(nameOf(material, index))) byName.set(nameOf(material, index), material); });
     const metals = new Set([...pinOutcome.metals, ...(input.metals ?? [])]);
     const glossy = [...byName].filter(([name, material]) => !metals.has(name) && material.getRoughnessFactor() <= CLEARCOAT_MAX_ROUGHNESS).map(([name]) => name);
+    // OC-27 §5.0b (`f2` only): the matte fabrics' low specular, read after the pins (roughness and metallic as they end up).
+    const specular = f2 ? [...byName].filter(([name, material]) => !metals.has(name) && !glossy.includes(name)
+      && takesFabricSpecular(name, material.getMetallicFactor(), material.getRoughnessFactor())).map(([name]) => name) : [];
+    const specularReport = specular.length > 0 ? { specular } : {};
     const pinned = pinOutcome.applied.length > 0 ? { pinned: pinOutcome.applied, ...(pinOutcome.split.length > 0 ? { split: pinOutcome.split } : {}) } : {};
 
     // The swatches, by material in the order of their first swatch: up to three candidates each, the colour held to the
@@ -153,7 +226,12 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       groups.set(swatch.material, group);
     }
     for (const [name, group] of groups) {
-      const texture = await swatchTextureOf(group, linearToSrgb255(byName.get(name)!.getBaseColorFactor()));
+      // The guards compare with the material's colour after pins. OC-27 B1 (`f2`, §4.2a correction 4): the target is a pin,
+      // else a colour this round's revision released or changed, else the colour measured on the material's regions, else none.
+      const factor = byName.get(name)!.getBaseColorFactor();
+      const declared = linearToSrgb255(factor);
+      const resolved = f2 ? await referenceOf(name, [factor[0], factor[1], factor[2]], pinOutcome.own, input) : null;
+      const texture = await swatchTextureOf(group, declared, SWATCH_MAX_EDGE, f2 ? 'f2' : 'f1', resolved?.reference ?? null);
       const report: AgentFinishSwatchReport = {
         ...blank(name, texture.ok ? 'APPLIED' : texture.code), deltaE: texture.deltaE, deltaL: texture.deltaL,
         glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null, candidates: group.length,
@@ -161,10 +239,21 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       };
       const minEdge = texture.ok ? group[texture.candidate]?.minEdge : undefined;
       if (texture.ok && minEdge !== undefined && Math.max(texture.width, texture.height) < minEdge) report.lowResolution = { edge: Math.max(texture.width, texture.height), min: minEdge };
+      let mapping: BoxUvMapping | undefined;
+      if (f2) {
+        if (texture.normalise) report.normalise = texture.normalise;
+        if (resolved?.measured) report.measured = resolved.measured;
+        if (texture.ok) {
+          const rule = grainRuleOf(name);
+          const angle = texture.grain?.angle ?? null;
+          mapping = { angle: rule === null ? null : angle, rule };
+          if (texture.grain) report.grain = { ...texture.grain, rule, turned: rule !== null && angle !== null };
+        }
+      }
       reports.push(report);
-      if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report });
+      if (texture.ok) accepted.push({ material: name, jpeg: texture.jpeg, width: texture.width, height: texture.height, repeatMm: texture.repeatMm, report, ...(mapping ? { mapping } : {}) });
     }
-    if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0) return unchanged({ swatches: reports });
+    if (glossy.length === 0 && accepted.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0) return unchanged({ swatches: reports });
 
     for (const edge of [...TEXTURE_EDGES, null]) {
       const used = edge === null ? [] : accepted;
@@ -174,8 +263,9 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       const doc = await io().readBinary(input.glb);
       applyPins(doc, pins);
       applyClearcoat(doc, new Set(glossy));
+      applySpecular(doc, new Set(specular));
       for (const swatch of textures) {
-        swatch.report.primitives = applySwatch(doc, swatch.material, swatch.jpeg, swatch.repeatMm);
+        swatch.report.primitives = applySwatch(doc, swatch.material, swatch.jpeg, swatch.repeatMm, swatch.mapping);
         swatch.report.edge = swatch.edge;
         swatch.report.repeatMm = swatch.repeatMm;
         swatch.report.textureBytes = swatch.jpeg.byteLength;
@@ -188,8 +278,10 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       }
       if (glb.byteLength <= input.maxBytes || edge === null) {
         if (edge === null) for (const swatch of accepted) Object.assign(swatch.report, { code: 'SWATCH_TOO_LARGE', edge: null, repeatMm: null, textureBytes: null, primitives: 0 });
-        if (edge === null && glossy.length === 0 && pinOutcome.applied.length === 0) return unchanged({ swatches: reports });
-        return { glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null, ...pinned } };
+        if (edge === null && glossy.length === 0 && pinOutcome.applied.length === 0 && specular.length === 0) return unchanged({ swatches: reports });
+        return {
+          glb, report: { clearcoat: glossy, swatches: reports, textureEdge: textures.length > 0 ? Math.max(...textures.map((t) => t.edge)) : null, changed: true, error: null, ...pinned, ...version, ...specularReport },
+        };
       }
     }
     return unchanged({ swatches: reports, error: 'FAILED' });
@@ -199,13 +291,46 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
 }
 
 /**
+ * OC-27 §4.2a correction 4: a material's reference under `f2`, in order: a pin set its own colour (`pinned`); a revision
+ * released or changed its colour in this round (`revised`); its colour regions measure a colour (`measured`, with what they
+ * measured); none. `factor`: the material's colour after pins, linear. A region on a close-up photo is refused unread; past
+ * `COLOUR_REGION_MAX` per material, recorded as `REGION_EXTRA` and not read.
+ */
+async function referenceOf(name: string, factor: [number, number, number], pinnedOwn: readonly string[], input: AgentFinishInput): Promise<{ reference: SwatchReference | null; measured?: MeasuredReport }> {
+  if (pinnedOwn.includes(name)) return { reference: { source: 'pinned', linear: factor } };
+  if ((input.revised ?? []).includes(name)) return { reference: { source: 'revised', linear: factor } };
+  const regions = (input.colourRegions ?? []).filter((entry) => entry.material === name);
+  if (regions.length === 0) return { reference: null };
+  const rows: MeasuredReport['regions'] = [];
+  const colours: [number, number, number][] = [];
+  for (const [i, entry] of regions.entries()) {
+    const box = { photo: entry.index, x0: entry.region.x0, y0: entry.region.y0, x1: entry.region.x1, y1: entry.region.y1 };
+    if (i >= COLOUR_REGION_MAX) { rows.push({ ...box, code: 'REGION_EXTRA', colour: null }); continue; }
+    const reading = entry.closeUp ? { ok: false as const, code: 'REGION_CLOSE_UP' as const }
+      : entry.photo ? await measureColourRegion(entry.photo, entry.region) : { ok: false as const, code: 'REGION_UNREADABLE' as const };
+    if (!reading.ok) { rows.push({ ...box, code: reading.code, colour: null }); continue; }
+    colours.push(reading.linear);
+    rows.push({ ...box, code: 'MEASURED', colour: srgb1(reading.linear) });
+  }
+  const combined = combineColourRegions(colours);
+  const declaredDeltaE = combined.linear ? Math.round(deltaE2000(linearToLab(factor), linearToLab(combined.linear)) * 100) / 100 : null;
+  const measured: MeasuredReport = {
+    regions: rows, colour: combined.linear ? srgb1(combined.linear) : null, spread: combined.spread, code: combined.code, declaredDeltaE,
+    declaredFar: declaredDeltaE !== null && declaredDeltaE > DECLARED_FAR_DELTA_E,
+  };
+  return { reference: combined.linear ? { source: 'measured', linear: combined.linear } : null, measured };
+}
+const srgb1 = (linear: readonly number[]): [number, number, number] => linearToSrgb255(linear).map((v) => Math.round(v * 10) / 10) as [number, number, number];
+
+/**
  * OC-21 B: each pin's colour (linear, alpha kept) and, for a metal, its metallic and roughness. Only the pin's parts take
  * it: when other parts use the material too, the named parts get a copy (`<material>_<hex>`) and only the copy is pinned.
  * Returns the pins applied (by their material), the material names now pinned metallic, and the copies made. Deterministic,
- * so each read of the same GLB gets the same names.
+ * so each read of the same GLB gets the same names. OC-27: `own`, the materials whose own colour a pin set (not a copy), so
+ * that B1 can record that the swatch of one was normalised to the vendor's colour.
  */
-export function applyPins(doc: Document, pins: readonly ColourPin[]): { applied: string[]; metals: string[]; split: string[] } {
-  const out = { applied: [] as string[], metals: [] as string[], split: [] as string[] };
+export function applyPins(doc: Document, pins: readonly ColourPin[]): { applied: string[]; metals: string[]; split: string[]; own: string[] } {
+  const out = { applied: [] as string[], metals: [] as string[], split: [] as string[], own: [] as string[] };
   const root = doc.getRoot();
   for (const pin of pins) {
     const material = root.listMaterials().find((entry, index) => nameOf(entry, index) === pin.material);
@@ -221,6 +346,8 @@ export function applyPins(doc: Document, pins: readonly ColourPin[]): { applied:
       target = material.clone().setName(`${pin.material}_${pin.hex.slice(1)}`);
       for (const user of named) user.primitive.setMaterial(target);
       out.split.push(target.getName());
+    } else if (!out.own.includes(pin.material)) {
+      out.own.push(pin.material);
     }
     target.setBaseColorFactor([pin.linear[0], pin.linear[1], pin.linear[2], material.getBaseColorFactor()[3] ?? 1]);
     if (pin.metallic !== null) target.setMetallicFactor(pin.metallic);
@@ -247,8 +374,25 @@ export function applyClearcoat(doc: Document, names: ReadonlySet<string>): void 
   });
 }
 
-/** The texture on the material, its colour white, and box UVs on every triangle primitive that uses it. Returns how many primitives got UVs. */
-export function applySwatch(doc: Document, name: string, jpeg: Uint8Array, repeatMm: readonly [number, number]): number {
+/** OC-27 §5.0b (`f2`): `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR` on the named materials (the first of a name), not required. */
+export function applySpecular(doc: Document, names: ReadonlySet<string>): void {
+  if (names.size === 0) return;
+  const extension = doc.createExtension(KHRMaterialsSpecular);
+  const seen = new Set<string>();
+  doc.getRoot().listMaterials().forEach((material, index) => {
+    const name = nameOf(material, index);
+    if (seen.has(name)) return;
+    seen.add(name);
+    if (!names.has(name)) return;
+    material.setExtension('KHR_materials_specular', extension.createSpecular().setSpecularFactor(FABRIC_SPECULAR_FACTOR));
+  });
+}
+
+/**
+ * The texture on the material, its colour white, and box UVs on every triangle primitive that uses it. Returns how many
+ * primitives got UVs. OC-27 B2: with `mapping` (`f2`) the UVs are `faceUv`'s; without it (`f1`) `boxUv`'s, as before.
+ */
+export function applySwatch(doc: Document, name: string, jpeg: Uint8Array, repeatMm: readonly [number, number], mapping?: BoxUvMapping): number {
   const root = doc.getRoot();
   const index = root.listMaterials().findIndex((material, i) => nameOf(material, i) === name);
   const material = root.listMaterials()[index];
@@ -272,7 +416,7 @@ export function applySwatch(doc: Document, name: string, jpeg: Uint8Array, repea
   for (const mesh of root.listMeshes()) {
     for (const primitive of mesh.listPrimitives()) {
       if (primitive.getMaterial() !== material) continue;
-      if (boxProjectUvs(doc, primitive, placed.get(mesh) ?? null, repeatMm)) count++;
+      if (boxProjectUvs(doc, primitive, placed.get(mesh) ?? null, repeatMm, mapping)) count++;
     }
   }
   return count;
@@ -297,6 +441,73 @@ export function boxUv(p: readonly number[], axis: 0 | 1 | 2, repeatMm: readonly 
   return [z / repeatMm[0], -y / repeatMm[1]];
 }
 
+// ------------------------------------------------------------------------------------------------- OC-27 B2 (`f2`)
+
+/**
+ * B2's rule for a material (spec §4.3 "Target direction"), by its name: wood runs along its part's long axis; fabric's
+ * streaks run vertical on vertical faces and front to back on horizontal ones. A name that says neither gets no rule: its
+ * tile is not turned (the sign fix still applies).
+ */
+export type GrainRule = 'WOOD_LONG_AXIS' | 'FABRIC_VERTICAL';
+export function grainRuleOf(material: string): GrainRule | null {
+  const name = normaliseMaterialName(material);
+  const wood = WOOD_NAME.test(name), fabric = FABRIC_NAME.test(name);
+  return wood === fabric ? null : wood ? 'WOOD_LONG_AXIS' : 'FABRIC_VERTICAL';
+}
+
+/** B2's input to the box projection (`f2`): the tile's measured streak angle (null: isotropic or no rule) and the rule. */
+export interface BoxUvMapping { angle: number | null; rule: GrainRule | null }
+
+/** The axis a triangle faces most (as `dominantAxis`, the same ties) and the sign of its geometric normal on that axis. */
+export function dominantFace(a: readonly number[], b: readonly number[], c: readonly number[]): { axis: 0 | 1 | 2; sign: 1 | -1 } {
+  const u = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
+  const v = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
+  const n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+  const m = n.map(Math.abs);
+  const axis: 0 | 1 | 2 = m[0]! >= m[1]! && m[0]! >= m[2]! ? 0 : m[1]! >= m[2]! ? 1 : 2;
+  return { axis, sign: n[axis]! >= 0 ? 1 : -1 };
+}
+
+/** The world axes a face's across (s) and down (t) directions lie along: a top or bottom x and z, a front or back x and y, a side z and y. */
+const FACE_AXES: Readonly<Record<0 | 1 | 2, readonly [0 | 1 | 2, 0 | 1 | 2]>> = { 0: [2, 1], 1: [0, 2], 2: [0, 1] };
+
+/**
+ * B2: the streak direction a face should show (degrees in its own across/down frame as seen from outside, from across
+ * towards down). Fabric: 90 on every face (down a vertical face; on a top or bottom, down is front to back). Wood: along the
+ * longer of the part's two extents in the face (`extents` in mm, x y z); on a face across the part's long axis (an end) that
+ * is still the face's longer side, and equal sides take 0 (across).
+ */
+export function faceTarget(rule: GrainRule, axis: 0 | 1 | 2, extents: readonly number[]): number {
+  if (rule === 'FABRIC_VERTICAL') return 90;
+  const [s, t] = FACE_AXES[axis];
+  return extents[t]! > extents[s]! ? 90 : 0;
+}
+
+/**
+ * B2: box UVs for a point in world mm on the face (`axis`, `sign`) that read the same from outside every face. The across
+ * and down coordinates are `boxUv`'s, with across negated on the +x, −z and −y faces (whose `boxUv` image is mirrored from
+ * outside). Then turned by `turnDeg` in millimetres, before dividing by the repeat (repeats need not be square): a streak at
+ * angle φ in the tile shows at φ − turn on the face.
+ */
+export function faceUv(p: readonly number[], axis: 0 | 1 | 2, sign: 1 | -1, repeatMm: readonly [number, number], turnDeg = 0): [number, number] {
+  const [x, y, z] = p as [number, number, number];
+  let s = axis === 0 ? z : x;
+  const t = axis === 1 ? z : -y;
+  if ((axis === 0 && sign > 0) || (axis !== 0 && sign < 0)) s = -s;
+  if (turnDeg === 0) return [s / repeatMm[0], t / repeatMm[1]];
+  const r = (turnDeg * Math.PI) / 180;
+  const cos = Math.cos(r), sin = Math.sin(r);
+  return [(s * cos - t * sin) / repeatMm[0], (s * sin + t * cos) / repeatMm[1]];
+}
+
+/** The turn that takes a tile's streaks at `angle` to the face's target, in (−90, 90] (orientations repeat every 180°). */
+export function turnTo(angle: number, target: number): number {
+  let d = (angle - target) % 180;
+  if (d <= -90) d += 180;
+  if (d > 90) d -= 180;
+  return d;
+}
+
 const apply = (m: mat4 | null, x: number, y: number, z: number): [number, number, number] => (m
   ? [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]]
   : [x, y, z]);
@@ -305,8 +516,10 @@ const apply = (m: mat4 | null, x: number, y: number, z: number): [number, number
  * Writes TEXCOORD_0 by box projection. A vertex whose triangles face different axes is split, one copy per axis (the
  * vertex keyed by itself and its axis), so the vertex count grows only along the box's edges; every other attribute is
  * copied. Only `@gltf-transform/core` accessors. False for a primitive that is not triangles or has morph targets.
+ * OC-27 B2: with `mapping` (`f2`) a vertex is keyed by itself, its axis and its face's sign (`v*6+axis*2+sign`), its UVs are
+ * `faceUv`'s, and an applied rule turns the tile per face towards `faceTarget` (the part's extents: this primitive's world box).
  */
-export function boxProjectUvs(doc: Document, primitive: Primitive, world: mat4 | null, repeatMm: readonly [number, number]): boolean {
+export function boxProjectUvs(doc: Document, primitive: Primitive, world: mat4 | null, repeatMm: readonly [number, number], mapping?: BoxUvMapping): boolean {
   if (primitive.getMode() !== Primitive.Mode.TRIANGLES || primitive.listTargets().length > 0) return false;
   const position = primitive.getAttribute('POSITION');
   if (!position) return false;
@@ -326,20 +539,40 @@ export function boxProjectUvs(doc: Document, primitive: Primitive, world: mat4 |
   const keyed = new Map<number, number>();
   const from: number[] = [];
   const axes: (0 | 1 | 2)[] = [];
+  const signs: (1 | -1)[] = [];
   const next = new Uint32Array(order.length);
-  for (let t = 0; t < order.length; t += 3) {
-    const axis = dominantAxis(at(order[t]!), at(order[t + 1]!), at(order[t + 2]!));
-    for (let k = 0; k < 3; k++) {
-      const v = order[t + k]!;
-      const key = v * 3 + axis;
-      let to = keyed.get(key);
-      if (to === undefined) {
-        to = from.length;
-        keyed.set(key, to);
-        from.push(v);
-        axes.push(axis);
+  if (!mapping) {
+    for (let t = 0; t < order.length; t += 3) {
+      const axis = dominantAxis(at(order[t]!), at(order[t + 1]!), at(order[t + 2]!));
+      for (let k = 0; k < 3; k++) {
+        const v = order[t + k]!;
+        const key = v * 3 + axis;
+        let to = keyed.get(key);
+        if (to === undefined) {
+          to = from.length;
+          keyed.set(key, to);
+          from.push(v);
+          axes.push(axis);
+        }
+        next[t + k] = to;
       }
-      next[t + k] = to;
+    }
+  } else {
+    for (let t = 0; t < order.length; t += 3) {
+      const { axis, sign } = dominantFace(at(order[t]!), at(order[t + 1]!), at(order[t + 2]!));
+      for (let k = 0; k < 3; k++) {
+        const v = order[t + k]!;
+        const key = v * 6 + axis * 2 + (sign > 0 ? 1 : 0);
+        let to = keyed.get(key);
+        if (to === undefined) {
+          to = from.length;
+          keyed.set(key, to);
+          from.push(v);
+          axes.push(axis);
+          signs.push(sign);
+        }
+        next[t + k] = to;
+      }
     }
   }
   const buffer = position.getBuffer() ?? doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
@@ -356,9 +589,22 @@ export function boxProjectUvs(doc: Document, primitive: Primitive, world: mat4 |
     old.add(source);
   }
   const uv = new Float32Array(from.length * 2);
-  for (let i = 0; i < from.length; i++) {
-    const [u, v] = boxUv(at(from[i]!), axes[i]!, repeatMm);
-    uv[i * 2] = u; uv[i * 2 + 1] = v;
+  if (!mapping) {
+    for (let i = 0; i < from.length; i++) {
+      const [u, v] = boxUv(at(from[i]!), axes[i]!, repeatMm);
+      uv[i * 2] = u; uv[i * 2 + 1] = v;
+    }
+  } else {
+    // The part's extents in mm (this primitive's world box), for the wood rule; one turn per axis.
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    for (let v = 0; v < count; v++) for (let c = 0; c < 3; c++) { low[c] = Math.min(low[c]!, mm[v * 3 + c]!); high[c] = Math.max(high[c]!, mm[v * 3 + c]!); }
+    const extents = [0, 1, 2].map((c) => (count > 0 ? high[c]! - low[c]! : 0));
+    const { angle, rule } = mapping;
+    const turns = ([0, 1, 2] as const).map((axis) => (angle !== null && rule !== null ? turnTo(angle, faceTarget(rule, axis, extents)) : 0));
+    for (let i = 0; i < from.length; i++) {
+      const [u, v] = faceUv(at(from[i]!), axes[i]!, signs[i]!, repeatMm, turns[axes[i]!]!);
+      uv[i * 2] = u; uv[i * 2 + 1] = v;
+    }
   }
   const previousUv = primitive.getAttribute('TEXCOORD_0');
   if (previousUv) old.add(previousUv);

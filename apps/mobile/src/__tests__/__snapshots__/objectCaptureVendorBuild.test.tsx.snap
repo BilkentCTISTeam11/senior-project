@@ -2,7 +2,7 @@
 
 exports[`§8.4 the keys reachable in the vendor build generates the list (key, tr, en) 1`] = `
 {
-  "count": 212,
+  "count": 231,
   "keys": [
     {
       "en": "Cancel",
@@ -33,6 +33,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "Allow and continue",
       "key": "objectCapture.consent.grant",
       "tr": "İzin ver ve devam et",
+    },
+    {
+      "en": "The consent could not be saved. Try again or continue without allowing.",
+      "key": "objectCapture.consent.grantFailed",
+      "tr": "İzin kaydedilemedi. Tekrar dene veya izin vermeden devam et.",
     },
     {
       "en": "Without consent for the photos no 3D model can be built.",
@@ -725,6 +730,81 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "tr": "Genişlik",
     },
     {
+      "en": "Add from library",
+      "key": "objectCapture.library.add",
+      "tr": "Galeriden ekle",
+    },
+    {
+      "en": "{{count}} photo could not be added ({{code}}); choose another one.",
+      "key": "objectCapture.library.failed_one",
+      "tr": "{{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç.",
+    },
+    {
+      "en": "{{count}} photos could not be added ({{code}}); choose other ones.",
+      "key": "objectCapture.library.failed_other",
+      "tr": "{{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç.",
+    },
+    {
+      "en": "You can add at most 12 photos from your library.",
+      "key": "objectCapture.library.full",
+      "tr": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
+    },
+    {
+      "en": "Mark the view of every photo you add from your library.",
+      "key": "objectCapture.library.note",
+      "tr": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
+    },
+    {
+      "en": "From library",
+      "key": "objectCapture.library.tile",
+      "tr": "Galeriden",
+    },
+    {
+      "en": "The photo library could not be opened. Try again.",
+      "key": "objectCapture.library.unavailable",
+      "tr": "Galeri açılamadı. Tekrar dene.",
+    },
+    {
+      "en": "Add to the uploaded photos",
+      "key": "objectCapture.libraryOnly.append",
+      "tr": "Yüklü fotoğraflara ekle",
+    },
+    {
+      "en": "Photos cannot be added while a model run is open; you can replace them.",
+      "key": "objectCapture.libraryOnly.appendBlocked",
+      "tr": "Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin.",
+    },
+    {
+      "en": "At most {{count}} more photo can be added to this product.",
+      "key": "objectCapture.libraryOnly.appendMax_one",
+      "tr": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+    },
+    {
+      "en": "At most {{count}} more photos can be added to this product.",
+      "key": "objectCapture.libraryOnly.appendMax_other",
+      "tr": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+    },
+    {
+      "en": "{{count}} photo is uploaded for this product.",
+      "key": "objectCapture.libraryOnly.hasSet_one",
+      "tr": "Bu ürün için {{count}} fotoğraf yüklü.",
+    },
+    {
+      "en": "{{count}} photos are uploaded for this product.",
+      "key": "objectCapture.libraryOnly.hasSet_other",
+      "tr": "Bu ürün için {{count}} fotoğraf yüklü.",
+    },
+    {
+      "en": "{{product}}: photos uploaded, model not started",
+      "key": "objectCapture.libraryOnly.pendingRow",
+      "tr": "{{product}}: fotoğraflar yüklendi, model başlatılmadı",
+    },
+    {
+      "en": "Replace the photos",
+      "key": "objectCapture.libraryOnly.replace",
+      "tr": "Fotoğrafları değiştir",
+    },
+    {
       "en": "Open",
       "key": "objectCapture.pendingOpen",
       "tr": "Aç",
@@ -798,6 +878,16 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "The model run is waiting right now. It goes on by itself.",
       "key": "objectCapture.photoModel.run.WAITING_BUDGET",
       "tr": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
+    },
+    {
+      "en": "The model could not be built because of a configuration problem on our side (test system). Your photos are not the cause. Tell our team.",
+      "key": "objectCapture.photoModel.run.buildFailure.configuration",
+      "tr": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir.",
+    },
+    {
+      "en": "The model could not be built this time. Try again; if it happens again, ask our team.",
+      "key": "objectCapture.photoModel.run.buildFailure.couldNotBuild",
+      "tr": "Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
     },
     {
       "en": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",
@@ -963,6 +1053,11 @@ exports[`§8.4 the keys reachable in the vendor build generates the list (key, t
       "en": "The detailed model is being made. It will appear here when ready.",
       "key": "objectCapture.photoModel.working.detailed",
       "tr": "Detaylı model hazırlanıyor. Bitince burada görünecek.",
+    },
+    {
+      "en": "The current photos are deleted and the new ones take their place. Do you want to continue?",
+      "key": "objectCapture.replaceAsk.warn",
+      "tr": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?",
     },
     {
       "en": "You can close the app; the work goes on.",

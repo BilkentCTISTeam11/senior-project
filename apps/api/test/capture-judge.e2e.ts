@@ -508,7 +508,7 @@ describe('OC-08 capture judge', () => {
     expect(ids).not.toContain(ofSuspended);
     expect(ids).not.toContain(ofDeleted);
     // A requirement above the version the good scan's set was uploaded under leaves it out. That version is the uploader's
-    // granted one, which may be above `required` (OBJECT_CAPTURE: required 1, latest 2), so it is read from the row.
+    // granted one, which may be above `required` (OBJECT_CAPTURE: required 1, latest 3), so it is read from the row.
     const goodSet = await t.prisma.captureEvidence.findFirstOrThrow({ where: { assetId: good }, select: { consentVersion: true } });
     expect(await candidates({ required: goodSet.consentVersion })).toContain(good);
     expect(await candidates({ required: goodSet.consentVersion + 1 })).not.toContain(good);

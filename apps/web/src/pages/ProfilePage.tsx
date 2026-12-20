@@ -4,7 +4,7 @@ import { planName } from '../lib/localNames';
 import { Link, useNavigate } from 'react-router';
 import { useLogout, useMe } from '../auth/auth.api';
 import { usePrincipal } from '../auth/auth.store';
-import { Alert } from '../components/ui/Alert';
+import { ResendVerificationNotice } from '../auth/ResendVerificationNotice';
 import { RenodaLogo } from '../components/brand/RenodaLogo';
 import { Button } from '../components/ui/Button';
 import { ListGroup, ListRow } from '../components/ui/ListRow';
@@ -77,7 +77,7 @@ export function ProfilePage() {
         </div>
       </div>
 
-      {data && !data.emailVerified && <Alert tone="warning">{t('profile.verifyPending')}</Alert>}
+      {data && !data.emailVerified && <ResendVerificationNotice />}
 
       <ListGroup>
         <ListRow

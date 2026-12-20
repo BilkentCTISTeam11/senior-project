@@ -164,7 +164,10 @@
     },
     "privacyPrefix": "",
     "privacyLink": "KVKK aydınlatma metnini",
-    "privacySuffix": " okudum ve kabul ediyorum.",
+    "privacySuffix": " okudum ve kullanıcı sözleşmesini kabul ediyorum.",
+    "termsLink": "Kullanıcı sözleşmesi",
+    "sellerLink": "Satıcı sözleşmesi",
+    "privacySuffixSeller": " okudum, kullanıcı sözleşmesini ve satıcı sözleşmesini kabul ediyorum.",
     "marketing": "Kampanya ve yenilik e-postaları almak istiyorum (isteğe bağlı).",
     "chooseTitle": "Hesap türünü seç",
     "haveAccount": "Zaten hesabın var mı?",
@@ -260,6 +263,7 @@
     "limitUsage": "Kullanım: {{used}} / {{limit}}",
     "chooseTitle": "Sana uygun planı seç",
     "noPayment": "Ücretli planlar yakında. Ödeme henüz açık değil.",
+    "yourPlan": "Planın",
     "free": "0 TL",
     "perMonth": " / ay",
     "perYear": " / yıl",
@@ -1649,6 +1653,40 @@
     }
   },
   "messages": {
+    "safety": {
+      "open": "Raporla veya engelle"
+    },
+    "report": {
+      "open": "Raporla",
+      "title": "Görüşmeyi raporla",
+      "intro": "Rapor Renoda ekibine gider; karşı taraf bilgilendirilmez.",
+      "reason": "Neden",
+      "reasons": {
+        "SPAM": "Spam veya tekrar eden mesaj",
+        "MISLEADING": "Yanıltıcı bilgi",
+        "ABUSIVE": "Taciz veya hakaret",
+        "OFF_PLATFORM": "Platform dışına yönlendirme",
+        "PERSONAL_DATA": "Kişisel veri paylaşımı",
+        "OTHER": "Diğer"
+      },
+      "note": "Açıklama (isteğe bağlı)",
+      "send": "Raporu gönder",
+      "sent": "Raporunuz alındı (#MSG-{{number}}). Ekibimiz inceleyecek.",
+      "alreadyOpen": "Bu görüşme için açık bir raporunuz zaten var; ekibimiz inceliyor."
+    },
+    "block": {
+      "title": "Bu satıcıyı engelle",
+      "body": "Engeli kaldırana kadar ne sen ne satıcı buraya yazabilir. Görüşmeyi okumaya devam edebilirsin.",
+      "block": "Engelle",
+      "unblockTitle": "Bu satıcıyı engelledin",
+      "unblockBody": "Tekrar yazışmak için engeli kaldır.",
+      "unblock": "Engeli kaldır",
+      "done": "Bu görüşmede satıcıyı engelledin.",
+      "undone": "Satıcının engelini kaldırdın.",
+      "notice": "Bu satıcıyı engelledin. Tekrar yazmak için bayrak düğmesinden engeli kaldırabilirsin.",
+      "vendorNotice": "Müşteri bu görüşmeyi engelledi. Okuyabilirsin ama yanıt veremezsin.",
+      "failure": "Bu görüşme engelli olduğu için mesaj gönderilmedi."
+    },
     "vendorPendingEmpty": "Mağazanız onaylandıktan sonra müşteriler size yazabilir",
     "justNow": "Az önce",
     "minutesAgo_one": "{{count}} dakika önce",
@@ -1783,6 +1821,15 @@
     }
   },
   "settings": {
+    "support": {
+      "row": "Yardım ve iletişim",
+      "privacy": "Gizlilik bildirimi",
+      "terms": "Kullanıcı sözleşmesi",
+      "community": "Topluluk kuralları",
+      "ai": "Yapay zekâ bilgilendirmesi",
+      "licenses": "Lisanslar ve atıflar",
+      "imprint": "Künye ve iletişim"
+    },
     "title": "Ayarlar",
     "language": "Dil",
     "languages": {
@@ -2337,6 +2384,7 @@
           "capture": "Planın oda taramasını içermiyor; kalan odalar telefonda bekliyor."
         },
         "upgrade": "Planını yükselt",
+        "seeLimits": "Plan limitlerini gör",
         "consentContinue": "İzin ver ve devam et",
         "details": "Ayrıntılar",
         "retrying": "Bağlantı bekleniyor; odalar bağlantı gelince gönderilecek.",
@@ -2995,6 +3043,41 @@
   "objectCapture": {
     "pendingOpen": "Aç",
     "pendingRowNoName": "Çekim bitti, fotoğraflar yüklenmedi",
+    "replaceAsk": {
+      "warn": "Şimdiki fotoğraflar silinir ve yerlerini yeni fotoğraflar alır. Devam etmek istiyor musun?"
+    },
+    "cameraStills": {
+      "take": "Fotoğraf çek",
+      "note": "Çektiğin her fotoğrafın görünümünü işaretle.",
+      "tile": "Kamerayla çekildi",
+      "full": "Kamerayla ve galeriden toplam en çok 12 fotoğraf ekleyebilirsin.",
+      "failed": "Fotoğraf eklenemedi ({{code}}); yeniden çek.",
+      "denied": "Kamera kullanılamıyor. İzin kapalıysa Ayarlar’dan Renoda’ya kamera izni ver.",
+      "unavailable": "Kamera açılamadı. Tekrar dene."
+    },
+    "libraryEntry": {
+      "title": "Fotoğraflarından 3B model oluştur",
+      "hint": "Ürününün fotoğraflarını galeriden seç; fotoğraflardan 3B modelini hazırlayalım."
+    },
+    "libraryOnly": {
+      "hasSet_one": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "hasSet_other": "Bu ürün için {{count}} fotoğraf yüklü.",
+      "append": "Yüklü fotoğraflara ekle",
+      "replace": "Fotoğrafları değiştir",
+      "appendBlocked": "Model çalışması sürerken fotoğraf eklenemez; fotoğrafları değiştirebilirsin.",
+      "appendMax_one": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "appendMax_other": "Bu ürüne en çok {{count}} fotoğraf daha eklenebilir.",
+      "pendingRow": "{{product}}: fotoğraflar yüklendi, model başlatılmadı"
+    },
+    "library": {
+      "add": "Galeriden ekle",
+      "note": "Galeriden eklediğin her fotoğrafın görünümünü işaretle.",
+      "tile": "Galeriden",
+      "full": "Galeriden en çok 12 fotoğraf ekleyebilirsin.",
+      "failed_one": "{{count}} fotoğraf eklenemedi ({{code}}); başka bir fotoğraf seç.",
+      "failed_other": "{{count}} fotoğraf eklenemedi ({{code}}); başka fotoğraflar seç.",
+      "unavailable": "Galeri açılamadı. Tekrar dene."
+    },
     "review": {
       "prepareFailed": "Fotoğraflar hazırlanamadı ({{code}}); hiçbir şey gönderilmedi.",
       "count": "{{count}} / 12 fotoğraf seçildi",
@@ -3041,6 +3124,10 @@
         "WAITING_ANSWER": "Devam etmek için bir sorunun cevaplanması gerekiyor.",
         "WAITING_BUDGET": "Model hazırlama şu anda beklemede. Kendiliğinden devam edecek.",
         "inReview": "Kabul ettiğin model işleniyor ya da ekibimizin incelemesinde. Bu sürede düzeltme, cevap ve fotoğraf değişikliği gönderilemez. Model onaylanırsa fotoğrafların silinir.",
+        "buildFailure": {
+          "couldNotBuild": "Model bu sefer kurulamadı. Yeniden dene; sorun sürerse ekibimize başvur.",
+          "configuration": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarında değil. Ekibimize bildir."
+        },
         "reason": {
           "CANCELLED_BY_VENDOR": "Çalışma mağazan tarafından iptal edildi.",
           "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",

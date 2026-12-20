@@ -10,14 +10,16 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
 import type { AiConverseMessage, AiConverseRequest, AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
-import { boxesGlb } from './__fixtures__/oc21-glb';
+import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf } from './agent-loop';
-import { AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
-import { checksNowText, GATE_TEXT, TEXT } from './agent-prompts';
+import { AGENT_ESCALATED_TIER, AGENT_TIERS, detailedWorkOf, swatchLightnessRefusal } from './agent-loop';
+import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS } from './agent-tier';
+import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
+import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
+import { checksNowText, GATE_TEXT, SC4B_TEXT, SC4C_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
@@ -39,7 +41,7 @@ const FORMA_SPEC = 'FORMA TEST REFERENCE';
 /** The classifier's answer every round gets unless a test scripts its own (part A3): MODERATE, Sonnet high. */
 const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], reason: 'a low table' };
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string } = {}) {
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2'; complexLongCalls?: () => boolean } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
   store.promptVersion = options.promptVersion ?? 'sc-2';
@@ -53,7 +55,10 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
   const sculpt = fakeSculptJobs();
   const storage = fakeStorage();
   const builder = fakeBuilder();
-  const { runner, pause } = runnerWith({ store: store.asStore, ai, jobs, storage, builder, world, sculptJobs: sculpt, formaSpec: options.formaSpec === undefined ? FORMA_SPEC : options.formaSpec });
+  const { runner, pause } = runnerWith({
+    store: store.asStore, ai, jobs, storage, builder, world, sculptJobs: sculpt, formaSpec: options.formaSpec === undefined ? FORMA_SPEC : options.formaSpec,
+    ...(options.finishVersion ? { finishVersion: options.finishVersion } : {}), ...(options.complexLongCalls ? { complexLongCalls: options.complexLongCalls } : {}),
+  });
   /** One tick; a released run (a yield, a busy lease) is due again at the next. */
   const tick = async () => {
     store.comeDue();
@@ -657,6 +662,29 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
     expect(t.pause.claimsPausedUntil).toBeGreaterThan(Date.now());
   });
 
+  it('OC-27 0.5: a configuration failure logs one ERROR line with the run, the code and the setting to check (no key, no message); others do not', async () => {
+    const errors = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const t = setup([Object.assign(new AiError('AI_PROVIDER_AUTH'), { message: 'invalid x-api-key sk-ant-secret' })]);
+      expect(await t.tick()).toEqual(['failed']);
+      const lines = errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION');
+      expect(lines).toHaveLength(1);
+      expect(lines[0]![0]).toEqual({ runId: t.store.id, failureCode: 'AI_PROVIDER_AUTH', failureClass: 'CONFIGURATION', check: expect.stringContaining('ANTHROPIC_API_KEY') });
+      expect(lines[0]![1]).toBe(`Photo model: run ${t.store.id} failed with AI_PROVIDER_AUTH (configuration); check ${(lines[0]![0] as { check: string }).check}.`);
+      expect(JSON.stringify(errors.mock.calls)).not.toContain('sk-ant-secret');
+
+      // Not for a refusal, nor for a refused request (the round's own fault, not the deployment's).
+      for (const code of ['AI_REFUSAL', 'AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST'] as const) {
+        errors.mockClear();
+        const refused = setup([new AiError(code)]);
+        expect(await refused.tick()).toEqual(['failed']);
+        expect([code, errors.mock.calls.filter((call) => typeof call[0] === 'object' && (call[0] as { failureClass?: string }).failureClass === 'CONFIGURATION')]).toEqual([code, []]);
+      }
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it.each(['AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST'] as const)('a refused request (%s) is the conversation\'s: no pause; the round fails without a passing build and finishes with one', async (code) => {
     const none = setup([new AiError(code)]);
     expect(await none.tick()).toEqual(['failed']);
@@ -949,6 +977,13 @@ describe('OC-17 part A4: FINISH finishes the GLB (clearcoat, swatches) through t
     await u.tick();
     expect(u.store.versions[0]!.input.buildReport.finish).toMatchObject({ error: 'FAILED' });
     expect(t.jobs.jobs).toHaveLength(1);
+    // OC-27: an f2 round whose finish fails still records f2, so a revision of that version keeps it.
+    const w = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', FINISH)]], { finishVersion: () => 'f2' });
+    w.builder.finish = async () => { throw Object.assign(new Error('slow'), { code: 'TIMEOUT' }); };
+    await w.tick();
+    await w.build();
+    await w.tick();
+    expect(w.store.versions[0]!.input.buildReport.finish).toEqual({ clearcoat: [], swatches: [], textureEdge: null, changed: false, error: 'TIMEOUT', version: 'f2' });
   });
 });
 
@@ -1380,6 +1415,59 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     expect(t.store.versions[1]!.input.buildReport).toMatchObject({ build: 3, revision: { changed: ['top'], drift: { changed: ['top'], differing: 1 } } });
   });
 
+  describe('OC-27 sc-4b (review of step 2): a revision that re-sweeps an edge in more pieces', () => {
+    const at = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => ({ bboxMin: [x0, y0, z0] as [number, number, number], bboxMax: [x1, y1, z1] as [number, number, number] });
+    const LEGS: Box = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy], i) => ({
+      name: `leg_${i + 1}`, material: 'oak', ...at(sx! > 0 ? 360 : -W, sy! > 0 ? 110 : -D, 0, sx! > 0 ? W : -360, sy! > 0 ? D : -110, 250),
+    }));
+    const BODY: Box = [{ name: 'seat', material: 'fabric', ...at(-W, -D, 250, W, D, 300) }, { name: 'back', material: 'fabric', ...at(-W, 100, 300, W, D, 500) }];
+    /** Version 1: 8 parts, the front roll swept in two pieces meeting at x 0. */
+    const PIECED: Box = [...BODY, { name: 'roll_1', material: 'fabric', ...at(-W, -D, 300, 0, -100, 340) }, { name: 'roll_2', material: 'fabric', ...at(0, -D, 300, W, -100, 340) }, ...LEGS];
+    /** The revision: the roll 10 mm higher, re-swept in five pieces; nothing else moves. */
+    const RESWEPT: Box = [...BODY, ...Array.from({ length: 5 }, (_v, k) => ({ name: `roll_${k + 1}`, material: 'fabric', ...at(-W + 160 * k, -D, 300, -240 + 160 * k, -100, 350) })), ...LEGS];
+    const FINISH8 = { swatches: [], evidence: PIECED.map((part) => ({ part: part.name, photos: [0, 1] })), summary: 'A chair.' };
+    /** Version 1 through a first round of `sc-2`; the revision then runs as `promptVersion`. */
+    async function pieced(promptVersion: string, script: ConverseStep[]) {
+      const t = setup([[toolUse('build', { language: 'python', code: SOURCE_1 })], [toolUse('finish', FINISH8)], ...script]);
+      await drive(t, [PIECED]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      t.store.promptVersion = promptVersion;
+      const v1 = t.store.versions[0]!;
+      revise(t, v1.id, 'Ön rulo biraz daha yüksek olsun.');
+      return { t, v1, start: t.ai.converseCalls.length };
+    }
+
+    it('sc-4b: one part changed (the roll), the build passes, finish names "roll" and FINISH keeps the version; sc-4a still counts five pieces', async () => {
+      const { t, v1 } = await pieced('sc-4b', [[toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', { ...FINISH8, changed: ['roll'] })]]);
+      await drive(t, [RESWEPT]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      const v2 = t.store.versions[1]!;
+      expect(v2).toMatchObject({ n: 2, origin: 'CORRECTION', parentVersionId: v1.id, status: 'READY' });
+      expect(v2.input.buildReport).toMatchObject({
+        forced: null, revision: { changed: ['roll'], drift: { changed: ['roll'], added: [], removed: [], differing: 1, limit: 4, countOnly: null } },
+      });
+      expect((v2.input.buildReport.builds as { passed: boolean }[]).map((entry) => entry.passed)).toEqual([true]);
+      // The version still records the pieces as built (the next revision's base).
+      expect((v2.input.buildReport.partBoxes as { name: string }[]).map((part) => part.name)).toEqual(RESWEPT.map((part) => part.name));
+      expect(JSON.stringify(v2.input.buildReport.revision)).not.toContain('pieces');
+
+      // sc-4a (and every earlier version) reads the pieces as parts, as before: five of at most four, never a passing build.
+      const old = await pieced('sc-4a', [[toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', { ...FINISH8, changed: ['roll'] })]]);
+      await drive(old.t, [RESWEPT], () => old.t.ai.converseCalls.length >= old.start + 2);
+      const result = blocks(old.t.ai.converseCalls[old.start + 1]!).find((block) => block.type === 'tool_result').content.at(-1).text as string;
+      expect(result).toContain('Against the current model (5 of at most 4 parts differ): moved, resized or re-coloured: roll_1, roll_2; new: roll_3, roll_4, roll_5.');
+      expect(old.t.work().buildLog.map((entry) => entry.passed)).toEqual([false]);
+    });
+
+    it('sc-4b: a refused request (HTTP 400) after that build ends the round with it (a forced finish), never without it', async () => {
+      const { t } = await pieced('sc-4b', [[toolUse('build', { language: 'python', code: SOURCE_2 })], new AiError('AI_PROVIDER_REQUEST')]);
+      await drive(t, [RESWEPT]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      expect(t.store.versions).toHaveLength(2);
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({ forced: 'AI_PROVIDER_REQUEST', revision: { changed: null, unnamedDrift: false, drift: { changed: ['roll'], differing: 1 } } });
+    });
+  });
+
   it('a finish of a revision without "changed" is told to name the changed parts', async () => {
     const { t, v1 } = await firstVersion([[toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', FINISH)], [finishWith(['top'])]]);
     revise(t, v1.id);
@@ -1544,6 +1632,51 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     expect(kept.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 2 }] });
     expect(kept.input.buildReport.finish).toMatchObject({ changed: true, clearcoat: ['steel'], swatches: [{ material: 'walnut', code: 'SWATCH_COLOUR' }] });
     expect((kept.input.buildReport.finish as { swatches: { deltaL: number }[] }).swatches[0]!.deltaL).toBeLessThan(-22);
+  });
+
+  describe('OC-27 step 1: a revision keeps its base version\'s finish version', () => {
+    const swatch = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    /** Version 1 with the setting at `first`, then the setting at `then` and a revision of version 1; every finish input is kept. */
+    const twoRounds = async (first: 'f1' | 'f2', then: 'f1' | 'f2') => {
+      let flag = first;
+      const t = setup([
+        [toolUse('build', { language: 'python', code: SOURCE_1 })], [toolUse('finish', { ...FINISH, swatches: [swatch] })],
+        [toolUse('build', { language: 'python', code: SOURCE_2 })], [toolUse('finish', { ...FINISH, swatches: [swatch], changed: ['top'] })],
+      ], { finishVersion: () => flag });
+      const inputs: AgentFinishInput[][] = [[], []];
+      const finish = t.builder.finish.bind(t.builder);
+      let round = 0;
+      t.builder.finish = (input, signal) => { inputs[round]!.push(structuredClone(input)); return finish(input, signal); };
+      await drive(t, [{ box: { parts: BASE }, glb: await realTableGlb() }]);
+      flag = then;
+      round = 1;
+      revise(t, t.store.versions[0]!.id, 'Tabla daha kalın olmalı.');
+      await drive(t, [{ box: { parts: THICKER }, glb: await realTableGlb() }]);
+      expect(t.store).toMatchObject({ status: 'READY', step: 'READY' });
+      expect(inputs.map((list) => list.length > 0)).toEqual([true, true]);
+      return { t, inputs, v1: t.store.versions[0]!, v2: t.store.versions[1]! };
+    };
+
+    it('an f1 version revised with the setting at f2 stays f1: no input names a version, no report records one or the f2 fields', async () => {
+      const { t, inputs, v1, v2 } = await twoRounds('f1', 'f2');
+      for (const input of inputs.flat()) expect(input).not.toHaveProperty('finish');
+      for (const version of [v1, v2]) {
+        const finish = version.input.buildReport.finish as AgentFinishReport;
+        expect(finish).not.toHaveProperty('version');
+        expect(finish.swatches[0]).not.toHaveProperty('normalise');
+        expect(finish.swatches[0]).not.toHaveProperty('grain');
+      }
+      expect(t.store.versions).toHaveLength(2);
+    });
+
+    it('an f2 version revised with the setting back at f1 stays f2 (the round, every finish call and the report)', async () => {
+      const { t, inputs, v1, v2 } = await twoRounds('f2', 'f1');
+      for (const input of inputs.flat()) expect(input.finish).toBe('f2');
+      for (const version of [v1, v2]) {
+        expect(version.input.buildReport.finish).toMatchObject({ version: 'f2', swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: null, outcome: 'NO_REFERENCE' }, grain: { rule: 'WOOD_LONG_AXIS' } }] });
+      }
+      expect(t.store.versions).toHaveLength(2);
+    });
   });
 });
 
@@ -2357,5 +2490,731 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     await drive(now, [], () => now.ai.converseCalls.length >= 2);
     expect(now.work().builds).toBe(0);
     expect(resultText(now.ai.converseCalls[1]!)).toContain('Measure before the first build');
+  });
+
+  it('OC-27 0.2: a later prompt version (sc-4) keeps every sc-3 gate: the measure tool, the first-build refusal, the part-by-part reviewer', async () => {
+    const script = (): ConverseStep[] => [[BUILD()], [toolUse('check')], [say('{"differences":[]}')], [toolUse('finish', FINISH)]];
+    const later = setup(script(), { promptVersion: 'sc-4' });
+    await drive(later, [], () => later.ai.converseCalls.length >= 2);
+    expect(later.ai.converseCalls[0]!.tools.map((tool) => tool.name)).toContain('measure');
+    expect(later.work().builds).toBe(0);
+    expect(resultText(later.ai.converseCalls[1]!)).toContain('Measure before the first build');
+    // The whole gated round runs on sc-4 as on sc-3 (OC-27 step 2: with sc-4b's turn rule, the build after the table's turn).
+    const gated = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], ...gatedRound().slice(2)], { promptVersion: 'sc-4' });
+    await drive(gated);
+    expect(gated.store).toMatchObject({ status: 'READY' });
+    expect(blocks(gated.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).toContain('PART BY PART');
+    expect(gated.store.versions[0]!.input.buildReport).toHaveProperty('gates');
+  });
+
+  describe('OC-27 §4.2a (sc-4a): colour regions through the loop', () => {
+    const SC4A = { promptVersion: 'sc-4a' };
+    // The swatch on photo 0 (cream, as the test GLB's light walnut); one region on photo 1 (#b0a090), one on a close-up.
+    const swatch = { material: 'walnut', photo: 0, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+    const regions = [{ material: 'walnut', photo: 1, x0: 20, y0: 20, x1: 44, y1: 44 }, { material: 'walnut', photo: 3, x0: 1100, y0: 100, x1: 1400, y1: 400 }];
+    const finishWith = (extra: Record<string, unknown> = {}) => toolUse('finish', { ...FINISH, swatches: [swatch], colour_regions: regions, ...extra });
+    /** A fourth photo of the CLOSEUP slot, 2048 x 1536. */
+    const withCloseUp = async (t: ReturnType<typeof setup>) => {
+      t.world.frames = [...t.world.frames, await sharp({ create: { width: 2048, height: 1536, channels: 3, background: '#e9e4da' } }).jpeg().toBuffer()];
+      t.world.slots = [...t.world.slots, 'CLOSEUP'];
+      t.world.sizes = [{ width: 64, height: 64 }, { width: 64, height: 64 }, { width: 64, height: 64 }, { width: 2048, height: 1536 }];
+    };
+    const recordFinishes = (t: ReturnType<typeof setup>): AgentFinishInput[] => {
+      const inputs: AgentFinishInput[] = [];
+      const finish = t.builder.finish.bind(t.builder);
+      t.builder.finish = (input, signal) => { inputs.push(structuredClone(input)); return finish(input, signal); };
+      return inputs;
+    };
+
+    it('f2: the agent\'s finish takes colour regions; every finish call gets them (stored photo, index, close-up flag); the close-up region is refused once, then left out; the report records the measured colour; the draft keeps the measured one', async () => {
+      const first = finishWith();
+      // Read while the second finish's call is in flight: told once (region:walnut), and one of walnut's two refusals used (walnut).
+      let warned: string[] | undefined;
+      const t: ReturnType<typeof setup> = setup([...gatedRound().slice(0, 5), [first], duringConverse(() => { warned = t.work().swatchWarned; }, [finishWith()])], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      const inputs = recordFinishes(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(warned).toEqual(['region:walnut', 'walnut']);
+      const finishTool = t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'finish')!;
+      expect(finishTool.input_schema.properties).toHaveProperty('colour_regions');
+      // OC-27 decision 1: the guard run's measurement refused the close-up region: told once, naming the material and why.
+      const answer = resultText(t.ai.converseCalls[6]!, first.id);
+      expect(answer).toBe('Not finished.\nThese colour regions cannot be used:\n- colour region of walnut on photo 3 (x 1100..1400, y 100..400): photo 3 is a close-up; a colour region must be on an overview photo\n'
+        + 'For each, give another colour region in ORIGINAL photo pixels: a lit, camera-facing patch of that material alone on an overview photo (never a close-up), with no floor, shadow, seam or '
+        + 'highlight in it, or leave it out, and call finish again. A material\'s colour regions are refused once; after that a region that cannot be used is left out.');
+      // The build loop's guards (both finish calls) and FINISH: the same regions, f2.
+      expect(t.ai.converseCalls).toHaveLength(7);
+      expect(inputs).toHaveLength(3);
+      for (const input of inputs) {
+        expect(input.finish).toBe('f2');
+        expect(input.colourRegions!.map(({ photo, ...rest }) => ({ ...rest, bytes: photo?.length }))).toEqual([
+          { material: 'walnut', index: 1, region: { x0: 20, y0: 20, x1: 44, y1: 44 }, bytes: t.world.frames[1]!.length },
+          { material: 'walnut', index: 3, region: { x0: 1100, y0: 100, x1: 1400, y1: 400 }, closeUp: true, bytes: t.world.frames[3]!.length },
+        ]);
+        expect(input).not.toHaveProperty('revised');
+      }
+      const report = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
+      expect(report.swatches[0]).toMatchObject({
+        material: 'walnut', code: 'APPLIED', normalise: { reference: 'measured', outcome: 'NORMALISE' },
+        measured: { regions: [{ photo: 1, code: 'MEASURED' }, { photo: 3, code: 'REGION_CLOSE_UP', colour: null }], colour: [176, 160, 144], code: null },
+      });
+      // OC-27 decision 1: the draft keeps only the region FINISH measured, so a revision does not give the refused one again.
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: [regions[0]] });
+    });
+
+    it('f1: the tool and the draft carry the regions, but no finish input names them (f1\'s input is as it was)', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()]], SC4A);
+      await withCloseUp(t);
+      const inputs = recordFinishes(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(inputs).toHaveLength(2);
+      for (const input of inputs) for (const key of ['finish', 'colourRegions', 'revised']) expect(input).not.toHaveProperty(key);
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).not.toHaveProperty('normalise');
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ colourRegions: regions });
+    });
+
+    it('sc-3, even at f2: colour_regions is not its tool\'s; a finish that sends it anyway is read without it (inputs, work, draft)', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()]], { ...SC3, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      const inputs = recordFinishes(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'finish')!.input_schema.properties).not.toHaveProperty('colour_regions');
+      for (const input of inputs) expect(input).not.toHaveProperty('colourRegions');
+      expect(t.store.versions[0]!.input.draft).not.toHaveProperty('colourRegions');
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ normalise: { reference: null, outcome: 'NO_REFERENCE' } });
+    });
+
+    it('a region its measurement refuses that also lies inside the overview\'s own size is told once with the frame line and the factor (region:<material>); its swatch is still tried', async () => {
+      const framed = [{ material: 'walnut', photo: 3, x0: 100, y0: 100, x1: 400, y1: 300 }];
+      const first = finishWith({ colour_regions: framed });
+      const t = setup([...gatedRound().slice(0, 5), [first], [finishWith({ colour_regions: framed })]], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const answer = resultText(t.ai.converseCalls[6]!, first.id);
+      expect(answer).toContain('colour region of walnut on photo 3 (x 100..400, y 100..300): photo 3 is a close-up; a colour region must be on an overview photo; the region x 100..400, y 100..300 lies wholly inside');
+      expect(answer).toContain('multiply them by 2');
+      expect(answer).not.toContain('swatch of walnut');
+      // Told once: the second finish with the same regions goes to FINISH (five calls to the review's answer, two finishes).
+      expect(t.ai.converseCalls).toHaveLength(7);
+      expect(t.store.versions[0]!.input.draft).not.toHaveProperty('colourRegions');
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ measured: { regions: [{ photo: 3, code: 'REGION_CLOSE_UP' }], colour: null } });
+    });
+
+    it('OC-27 decision 2: a region inside the overview\'s own size that lies inside its photo and measures cleanly is not refused for the frame', async () => {
+      const t = setup([...gatedRound().slice(0, 5), [finishWith({ colour_regions: [{ material: 'walnut', photo: 3, x0: 100, y0: 100, x1: 400, y1: 300 }] })]], { ...SC4A, finishVersion: () => 'f2' });
+      // Photo 3: a 2048 x 1536 overview (not a close-up) of the walnut's colour, so the region measures cleanly.
+      t.world.frames = [...t.world.frames, await sharp({ create: { width: 2048, height: 1536, channels: 3, background: '#b0a090' } }).jpeg().toBuffer()];
+      t.world.slots = [...t.world.slots, 'DIAGONAL_RIGHT'];
+      t.world.sizes = [{ width: 64, height: 64 }, { width: 64, height: 64 }, { width: 64, height: 64 }, { width: 2048, height: 1536 }];
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      // The finish went straight to FINISH: five calls to the review's answer, one finish, no refusal.
+      expect(t.ai.converseCalls).toHaveLength(6);
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({
+        code: 'APPLIED', normalise: { reference: 'measured' }, measured: { regions: [{ photo: 3, code: 'MEASURED' }], code: null },
+      });
+    });
+
+    it('OC-27 decision 1 (f1): a region that names no photo and an entry that is not a region are told once each, naming the material and why; the same finish again goes to FINISH, the regions left out and recorded', async () => {
+      const bad = [{ material: 'walnut', photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }, null, { material: 'walnut', photo: 1, x0: 20, y0: 20, x1: 44, y1: 44 }];
+      const first = finishWith({ colour_regions: bad });
+      const t = setup([...gatedRound().slice(0, 5), [first], [finishWith({ colour_regions: bad })]], SC4A);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(7);
+      const answer = resultText(t.ai.converseCalls[6]!, first.id);
+      expect(answer).toContain('These colour regions cannot be used:\n- colour_regions: it is not a region: each needs material (a material name of the script), photo (an integer) and x0, y0, x1, y1 (numbers)\n'
+        + '- colour region of walnut on photo 9 (x 0..40, y 0..40): there is no photo 9\nFor each, give another colour region');
+      expect(answer).not.toContain('swatch of');
+      const version = t.store.versions[0]!.input;
+      expect(version.draft).toMatchObject({ colourRegions: [bad[2]] });
+      expect(version.buildReport).toMatchObject({ colourRegionsDropped: [{ material: null, region: null, code: 'REGION_SHAPE' }, { material: 'walnut', region: { photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }, code: 'REGION_NO_PHOTO' }] });
+    });
+
+    it('OC-27 decision 1: a colour region refusal is one of the material\'s two (with the swatch guard\'s); once they are used, a bad region is left out untold', async () => {
+      const dark = { material: 'walnut', photo: 2, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+      const nowhere = [{ material: 'walnut', photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }];
+      const darkFinish = () => finishWith({ swatches: [dark], colour_regions: [] });
+      // 1: the region names no photo (told: one of walnut's two); 2: the dark swatch (its second); 3: the dark swatch again, not refused.
+      const tries = [finishWith({ colour_regions: nowhere }), darkFinish(), darkFinish()];
+      const t = setup([...gatedRound().slice(0, 5), ...tries.map((use) => [use] as ConverseStep)], SC4A);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(8);
+      expect(resultText(t.ai.converseCalls[6]!, tries[0]!.id)).toContain('colour region of walnut on photo 9 (x 0..40, y 0..40): there is no photo 9');
+      expect(resultText(t.ai.converseCalls[7]!, tries[1]!.id)).toContain('swatch of walnut: the patch is much darker');
+      // The third finish: walnut has used its two (one region, one swatch), so its swatch goes to FINISH, which leaves the flat colour.
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ material: 'walnut', code: 'SWATCH_COLOUR' });
+      // The other way round: walnut's two used by its swatch; the bad region is then left out untold, and recorded.
+      const others = [darkFinish(), darkFinish(), finishWith({ colour_regions: nowhere })];
+      const u = setup([...gatedRound().slice(0, 5), ...others.map((use) => [use] as ConverseStep)], SC4A);
+      await drive(u);
+      expect(u.store).toMatchObject({ status: 'READY' });
+      expect(u.ai.converseCalls).toHaveLength(8);
+      expect(u.store.versions[0]!.input.buildReport).toMatchObject({ colourRegionsDropped: [{ material: 'walnut', code: 'REGION_NO_PHOTO' }] });
+      expect(u.store.versions[0]!.input.draft).not.toHaveProperty('colourRegions');
+    });
+
+    it('OC-27 decision 1: near the round\'s end no colour region refuses (f2): the agent\'s own finish is kept, the bad regions left out and recorded', async () => {
+      const bad = [{ material: 'walnut', photo: 3, x0: 1100, y0: 100, x1: 1400, y1: 400 }, { material: 'walnut', photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }];
+      const finish = finishWith({ colour_regions: bad, summary: 'Kept.' });
+      // MODERATE: 32 calls. The classifier, five calls to the review's answer, then 22 zoom turns: the finish is the 29th call, three left.
+      const zooms = Array.from({ length: 22 }, () => [zoomOf(0)] as ConverseStep);
+      const t = setup([...gatedRound().slice(0, 5), ...zooms, [finish]], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(5 + 22 + 1);
+      const version = t.store.versions[0]!.input;
+      // Both left out: photo 9 before FINISH (recorded below), the close-up by FINISH's measurement (recorded in its report).
+      expect(version.draft).toMatchObject({ summary: 'Kept.' });
+      expect(version.draft).not.toHaveProperty('colourRegions');
+      expect(version.buildReport).toMatchObject({ forced: null, colourRegionsDropped: [{ material: 'walnut', region: { photo: 9, x0: 0, y0: 0, x1: 40, y1: 40 }, code: 'REGION_NO_PHOTO' }] });
+      expect((version.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ measured: { regions: [{ photo: 3, code: 'REGION_CLOSE_UP' }], colour: null } });
+    });
+
+    it('a revision of an sc-4a version gives its colour regions again (the opening) and a forced finish keeps them with the base\'s swatches', async () => {
+      // The first finish is refused once for the close-up region (OC-27 decision 1); the second goes to FINISH.
+      const t = setup([...gatedRound().slice(0, 5), [finishWith()], [finishWith()], [BUILD()]], { ...SC4A, finishVersion: () => 'f2' });
+      await withCloseUp(t);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const inputs = recordFinishes(t);
+      const at = t.ai.converseCalls.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      const opening = (t.ai.converseCalls[at]!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
+      // The base's draft dropped the close-up region its FINISH refused (OC-27 decision 1): only the measured one is given again.
+      expect(opening).toContain('colour_regions [{"material":"walnut","photo":1,"x0":20,"y0":20,"x1":44,"y1":44}].');
+      expect(t.work().revision).toMatchObject({ colourRegions: [regions[0]] });
+      expect(await t.build()).toBe(true);
+      t.store.roundSpentMicroUsd = 50_000_000n;
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.store.versions[1]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET' });
+      expect(inputs.at(-1)!.colourRegions!.map((region) => region.index)).toEqual([1]);
+      expect(t.store.versions[1]!.input.draft).toMatchObject({ swatches: [{ material: 'walnut', photo: 0 }], colourRegions: [regions[0]] });
+      expect((t.store.versions[1]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ normalise: { reference: 'measured' } });
+    });
+
+    it('reference order in the loop: a pinned colour is the target; a revision that changes it makes the agent\'s new colour the target (revised), ahead of the regions', async () => {
+      // The hint pins the top's walnut at #B0A090 (the real GLB's own walnut); its swatch is photo 1 (#b0a090).
+      const onWalnut = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+      const own = [{ material: 'walnut', photo: 0, x0: 20, y0: 20, x1: 44, y1: 44 }];
+      const finishOwn = (extra: Record<string, unknown> = {}) => toolUse('finish', { ...FINISH, swatches: [onWalnut], colour_regions: own, ...extra });
+      const t = setup([...gatedRound().slice(0, 5), [finishOwn()], [BUILD()], [finishOwn({ changed: [] })]], { ...SC4A, finishVersion: () => 'f2' });
+      t.store.materialHint = 'Tabla #B0A090';
+      const inputs = recordFinishes(t);
+      await driveGlb(t, await realTableGlb());
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(inputs.at(-1)!.pins!.map((pin) => pin.material)).toEqual(['walnut']);
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'pinned', outcome: 'NORMALISE' } });
+      expect((t.store.versions[0]!.input.buildReport.finish as AgentFinishReport).swatches[0]).not.toHaveProperty('measured');
+      const firstRound = inputs.length;
+      t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tablanın rengi biraz daha koyu olsun.', photo: null, render: null, counts: null }], by: 'author-1' });
+      await driveGlb(t, await realTableGlb([0x80, 0x70, 0x60]));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      // Both finish calls of the revision: the top's colour released, so no pin; walnut is this round's revised colour.
+      const revision = inputs.slice(firstRound);
+      expect(revision).toHaveLength(2);
+      for (const input of revision) {
+        expect(input.revised).toEqual(['walnut']);
+        expect((input.pins ?? []).map((pin) => pin.material)).not.toContain('walnut');
+      }
+      expect((t.store.versions[1]!.input.buildReport.finish as AgentFinishReport).swatches[0]).toMatchObject({ code: 'APPLIED', normalise: { reference: 'revised', outcome: 'NORMALISE' } });
+    });
+  });
+
+  describe('OC-27 step 2 part 1 (sc-4b): the construction texts, the plan mode and the turn rule', () => {
+    const SC4B = { promptVersion: 'sc-4b' };
+    /** sc-4b's first-build steps: the zooms, the table, then the build in a turn of its own. */
+    const measuredSc4b = (): ConverseStep[] => [[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()]];
+    const roundSc4b = (): ConverseStep[] => [...measuredSc4b(), [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]];
+
+    it('sc-4b: the system prompt and tools are sc-4b\'s; every sculpt job carries mode plan; the build result says clay, parts kept, no add() and no "touch or overlap"; the reviewer is told clay and the joints', async () => {
+      const t = setup(roundSc4b(), SC4B);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const first = t.ai.converseCalls[0]!;
+      expect(first.systemPrefix).toContain('pass segs=128 and write each section as 128\n  evenly spaced points');
+      expect(first.systemPrefix).not.toContain('joined with add() into one solid');
+      expect(first.tools.find((tool) => tool.name === 'build')!.description).toContain('clay renders');
+      expect(first.tools.find((tool) => tool.name === 'finish')!.input_schema.properties).toHaveProperty('colour_regions');
+      expect(t.sculpt.jobs.length).toBeGreaterThan(0);
+      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ mode: 'plan' });
+      // OC-27 §5.0c B: the prelude is sc-4c's; an sc-4b payload has no such key, and its version names none.
+      for (const job of t.sculpt.jobs) expect(Object.keys(job)).not.toContain('prelude');
+      expect(t.store.versions[0]!.input.buildReport).not.toHaveProperty('prelude');
+      expect(first.tools.find((tool) => tool.name === 'build')!.description).not.toContain('soft_block');
+      const built = resultText(t.ai.converseCalls[3]!);
+      expect(built).toContain(SC4B_TEXT.rendered(['front', 'left', 'iso']));
+      expect(t.ai.converseCalls[3]!.tools).toEqual(first.tools);
+      expect(built).toContain(SC4B_TEXT.parts);
+      expect(built).toContain(`Declared size W 800 D 300 H 500 mm. ${SC4B_TEXT.contact}`);
+      expect(built).not.toContain('add()');
+      expect(built).not.toContain('must touch or overlap');
+      expect(built).not.toContain('No overlapping same-material parts.');
+      // The embedding probe's line: this test GLB has no triangles to read.
+      expect(built).toContain(SC4B_TEXT.embeddedUnchecked);
+      expect((t.store.versions[0]!.input.buildReport as { builds: unknown[] }).builds[0]).toMatchObject({ embedded: { checked: false, parts: [] } });
+      const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
+      const task = blocks(review, 0).filter((block: Block) => block.type === 'text').map((block: Block) => block.text as string).join('\n');
+      expect(task).toContain('then clay renders of a 3D model of it');
+      expect(task).toContain('Judge the JOINTS the product has');
+    });
+
+    it('sc-4a and sc-3: no mode key in the sculpt payload, and the build result is as it was', async () => {
+      for (const promptVersion of ['sc-3', 'sc-4a']) {
+        const build = BUILD();
+        const t = setup([[...tenZooms()], [toolUse('measure', TABLE), build], ...gatedRound().slice(2)], { promptVersion });
+        await drive(t);
+        expect(t.store).toMatchObject({ status: 'READY' });
+        for (const job of t.sculpt.jobs) {
+          expect(Object.keys(job).sort()).toEqual(['build', 'language', 'roundId', 'runId', 'tries', 'type', 'wait', 'waitMs']);
+        }
+        const built = resultText(t.ai.converseCalls[2]!, build.id);
+        expect(built).toContain('forma OK. Renders: front, left, iso (front looks at the front, the -Y side).');
+        expect(built).toContain('Fix any NEAR_GAP/DISJOINT contact finding: parts must touch or overlap.');
+        expect(built).not.toContain('Rigid parts inside soft ones');
+        expect((t.store.versions[0]!.input.buildReport as { builds: unknown[] }).builds[0]).not.toHaveProperty('embedded');
+        expect(t.ai.converseCalls[0]!.systemPrefix).toContain('joined with add() into one solid');
+      }
+    });
+
+    it('a part built from pieces (top_1, top_2) is the table\'s "top" and the evidence\'s "top" (sc-4b); sc-4a binds the row to one piece and refuses the finish', async () => {
+      // The table's top: z 400..500. The build's top in two pieces that touch: 400..450 and 450..500.
+      const pieces: TestBox = { parts: [
+        { name: 'top_1', material: 'walnut', bboxMin: [-400, -150, 400], bboxMax: [400, 150, 450] },
+        { name: 'top_2', material: 'walnut', bboxMin: [-400, -150, 450], bboxMax: [400, 150, 500] },
+        { name: 'legs', material: 'steel', bboxMin: [-400, -150, 0], bboxMax: [400, 150, 400] },
+      ] };
+      const build = BUILD();
+      const finish = toolUse('finish', FINISH3);
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [build], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [finish]], SC4B);
+      await drive(t, [pieces]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const built = resultText(t.ai.converseCalls[3]!, build.id);
+      expect(built).toContain('- top_1 [walnut]');
+      expect(built).not.toContain('Against your measurements');
+      // The reviewer is given the part, not its pieces.
+      const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
+      const task = blocks(review, 0).at(-1).text as string;
+      expect(task).toContain('- top [walnut]: x -400..400, y -150..150, z 400..500');
+      expect(task).not.toContain('top_1');
+      expect(t.store.versions[0]!.input.draft).toMatchObject({ evidence: [{ part: 'top' }, { part: 'legs' }] });
+
+      // sc-4a: the row binds to the first piece (a false line); its finish would be refused for the evidence (agent-pieces.spec).
+      const oldBuild = BUILD();
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE), oldBuild], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-4a' });
+      await drive(old, [pieces], () => old.ai.converseCalls.length >= 3);
+      expect(resultText(old.ai.converseCalls[2]!, oldBuild.id)).toContain('Against your measurements:\n- top is 50 high, measured 100 mm');
+    });
+
+    it('the embedding probe: a line on every build; at finish a rigid part inside a soft one is refused twice within the gates, then let through; the build log records it', async () => {
+      // An upholstered body (800 x 300 x 500 box) with two oak posts inside its front corners and two oak legs under it.
+      const parts: GlbPart[] = [
+        { name: 'body', material: 'chenille', boxes: [{ min: [-400, -150, 100], max: [400, 150, 500] }] },
+        { name: 'post_fl', material: 'oak', boxes: [{ min: [-360, -146, 0], max: [-300, -100, 450] }] },
+        { name: 'post_fr', material: 'oak', boxes: [{ min: [300, -146, 0], max: [360, -100, 450] }] },
+        { name: 'leg_bl', material: 'oak', boxes: [{ min: [-360, 80, 0], max: [-300, 120, 100] }] },
+        { name: 'leg_br', material: 'oak', boxes: [{ min: [300, 80, 0], max: [360, 120, 100] }] },
+      ];
+      const glb = boxesGlb(parts);
+      const box: TestBox = { parts: parts.map((part) => ({ name: part.name, material: part.material, bboxMin: part.boxes[0]!.min, bboxMax: part.boxes[0]!.max })) };
+      const zooms = [zoomOf(0, 'body'), zoomOf(1, 'body'), zoomOf(2, 'body'), zoomOf(0, 'post_fl'), zoomOf(1, 'post_fl'), zoomOf(1, 'post_fr'), zoomOf(2, 'post_fr'),
+        zoomOf(1, 'leg_bl'), zoomOf(2, 'leg_br'), zoomOf(0, 'top')];
+      const evidence = [{ part: 'body', photos: [0, 1] }, { part: 'post_fl', photos: [0, 1] }, { part: 'post_fr', photos: [1, 2] }, { part: 'leg_bl', photos: [1, 2] }, { part: 'leg_br', photos: [0, 2] }];
+      const finishOf = () => toolUse('finish', { swatches: [], evidence, summary: 'A sofa.', plain: ['chenille', 'oak'] });
+      const review = JSON.stringify({ parts: parts.map((part) => ({ part: part.name, verdict: 'ok' })), missing: [], invented: [], differences: [] });
+      const build = BUILD();
+      const [first, second, third] = [finishOf(), finishOf(), finishOf()];
+      const t = setup([[...zooms], [toolUse('measure', TABLE)], [build], [toolUse('check')], [zoomOf(0), zoomOf(1), zoomOf(2), zoomOf(0), zoomOf(1)], [say(review)], [first], [second], [third]], SC4B);
+      for (let i = 0; i < 80 && !['READY', 'FAILED'].includes(t.store.status); i++) {
+        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) expect(await t.build({ glb, box })).toBe(true);
+        else if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) expect(t.store.renderResult('READY')).toBe(true);
+        else await t.tick();
+      }
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const built = resultText(t.ai.converseCalls[3]!, build.id);
+      expect(built).toContain('Must be fixed before finish:\n- rigid parts inside soft ones (measured through the model):\n  - post_fl is 50 mm inside body (along y, at z ');
+      expect(built).toContain('  - post_fr is 50 mm inside body (along y');
+      expect(built).not.toContain('leg_bl is');
+      const refusals = t.ai.converseCalls.filter((call) => call.feature === 'capture-build').map((call) => resultText(call, first.id) || resultText(call, second.id)).filter((text) => text !== '');
+      expect(refusals).toHaveLength(2);
+      for (const text of refusals) expect(text).toMatch(/^Not finished\. Fix these and call finish again:\n- rigid parts inside soft ones \(measured through the model\):\n {2}- post_fl is 50 mm inside body/);
+      expect(t.store.versions).toHaveLength(1);
+      const report = t.store.versions[0]!.input.buildReport as { gates: { refusals: Record<string, number>; bypassed: Record<string, number> }; builds: { embedded?: unknown }[] };
+      expect(report.gates.refusals).toMatchObject({ embedding: 2 });
+      expect(report.gates.bypassed).toMatchObject({ embedding: 1 });
+      expect(report.builds[0]!.embedded).toEqual({ checked: true, parts: [
+        { part: 'post_fl', soft: 'body', depthMm: 50, axis: 'y', z: expect.any(Number) }, { part: 'post_fr', soft: 'body', depthMm: 50, axis: 'y', z: expect.any(Number) },
+      ] });
+      // The worker's report is untouched: the probe is the API's own record.
+      const stored = JSON.parse(t.storage.agentObjects.get(photoModelSculptOutputKey(t.store.id, t.sculpt.jobs[0]!.roundId, { build: 1, wait: t.sculpt.jobs[0]!.wait, tries: 1 }, 'report.json'))!.toString('utf8'));
+      expect(JSON.stringify(stored)).not.toContain('embedded');
+    });
+
+    it('the prompt ceiling (review of step 2): a pruned conversation never edits an earlier assistant turn; every build keeps its source, as on sc-4a', async () => {
+      for (const promptVersion of ['sc-4b', 'sc-4c', 'sc-4a']) {
+        const first = toolUse('build', { language: 'python', code: `${PYTHON}\n# first build ${'x'.repeat(4000)}` });
+        const second = toolUse('build', { language: 'python', code: `${PYTHON}\n# second build` });
+        // The call that answers with the second build reports 95 000 input tokens: the next call prunes (images only).
+        const t: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], [first], duringConverse(() => { t.ai.converseInputTokens = 95_000; }, [second]),
+          duringConverse(() => { t.ai.converseInputTokens = 1000; }, [toolUse('check')])], { promptVersion });
+        await drive(t, [], () => t.ai.converseCalls.length >= 5);
+        const [before, after] = [t.ai.converseCalls[3]!, t.ai.converseCalls[4]!];
+        const assistants = (request: AiConverseRequest) => request.messages.filter((message) => message.role === 'assistant');
+        expect(JSON.stringify(after.messages)).toContain('removed to save space');
+        // The assistant turns already sent are sent again exactly as the provider gave them (thinking blocks bind them).
+        expect(assistants(after).slice(0, assistants(before).length)).toEqual(assistants(before));
+        const codeOf = (id: string) => (assistants(after).flatMap((message) => message.content).find((block) => block.type === 'tool_use' && block.id === id)!.input as { code: string }).code;
+        expect(codeOf(first.id as string)).toContain('# first build');
+        expect(codeOf(second.id as string)).toContain('# second build');
+        expect(JSON.stringify(after.messages)).not.toContain('removed here to save space');
+      }
+    });
+
+    it('a piece of a part has no thickness of its own: a 10 mm piece top_1 is not held to a top\'s range (sc-4b); sc-4a holds it', async () => {
+      const glbParts: GlbPart[] = [
+        { name: 'top_1', material: 'walnut', boxes: [{ min: [-400, -150, 450], max: [400, 150, 460] }] },
+        { name: 'top_2', material: 'walnut', boxes: [{ min: [-400, -150, 460], max: [400, 150, 500] }] },
+        { name: 'legs', material: 'steel', boxes: [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => ({ min: [sx! * 400 - (sx! > 0 ? 40 : 0), sy! * 150 - (sy! > 0 ? 40 : 0), 0] as [number, number, number],
+          max: [sx! * 400 + (sx! < 0 ? 40 : 0), sy! * 150 + (sy! < 0 ? 40 : 0), 450] as [number, number, number] })) },
+      ];
+      const glb = boxesGlb(glbParts);
+      const box: TestBox = { parts: [
+        { name: 'top_1', material: 'walnut', bboxMin: [-400, -150, 450], bboxMax: [400, 150, 460] }, { name: 'top_2', material: 'walnut', bboxMin: [-400, -150, 460], bboxMax: [400, 150, 500] },
+        { name: 'legs', material: 'steel', bboxMin: [-400, -150, 0], bboxMax: [400, 150, 450] },
+      ] };
+      for (const promptVersion of ['sc-4b', 'sc-4a']) {
+        const build = BUILD();
+        const steps: ConverseStep[] = promptVersion === 'sc-4b' ? [[...tenZooms()], [toolUse('measure', TABLE)], [build], [toolUse('check')]] : [[...tenZooms()], [toolUse('measure', TABLE), build], [toolUse('check')]];
+        const t = setup(steps, { promptVersion });
+        for (let i = 0; i < 40 && !t.ai.converseCalls.some((call) => resultText(call, build.id) !== ''); i++) {
+          if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) expect(await t.build({ glb, box })).toBe(true);
+          else await t.tick();
+        }
+        const built = t.ai.converseCalls.map((call) => resultText(call, build.id)).find((text) => text !== '')!;
+        if (promptVersion === 'sc-4b') expect(built).not.toContain('top_1: 10 mm');
+        else expect(built).toContain('top_1: 10 mm thick');
+      }
+    });
+
+    it('a build in the same turn as measure is not run: the table is read and answered, its own gate counts it once, the next turn\'s build runs', async () => {
+      const together = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE), together], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      const answer = t.ai.converseCalls[2]!;
+      expect(resultText(answer, together.id)).toBe(SC4B_TEXT.measureWithBuild);
+      expect(resultText(answer)).toContain('Measurements accepted: 2 parts');
+      expect(t.work()).toMatchObject({ builds: 1 });
+      expect(t.work().gates!.table!.parts.map((row) => row.part)).toEqual(['top', 'legs']);
+      // Review of step 2: a bounded gate of its own (once), so it never takes the measure gate's refusals.
+      expect(t.work().gates!.refusals).toEqual({ measureBuild: 1 });
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      // sc-4a keeps the old rule: the build in the measure's turn runs.
+      const old = setup(gatedRound(), { promptVersion: 'sc-4a' });
+      await drive(old, [], () => old.store.step === 'AGENT_BUILD');
+      expect(old.work()).toMatchObject({ builds: 1 });
+      expect(old.ai.converseCalls).toHaveLength(2);
+    });
+    it('review of step 2: the refusal is bounded: a second build sent with measure runs with the table, recorded as bypassed', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE), BUILD()], [toolUse('measure', TABLE), BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const report = t.store.versions[0]!.input.buildReport;
+      expect(report.gates).toMatchObject({ refusals: { measureBuild: 1 }, bypassed: { measureBuild: 1 } });
+      expect(report.builds as unknown[]).toHaveLength(1);
+      expect(resultText(t.ai.converseCalls[2]!)).toContain('Measurements accepted: 2 parts');
+    });
+
+    it('review of step 2: past half the round\'s calls with no passing build, a build sent with measure runs at once', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('measure', TABLE), BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4B);
+      await drive(t, [], () => t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done);
+      expect(await t.build({ failed: 'EVAL_FAILED', message: 'line 1: no' })).toBe(true);
+      // Half the MODERATE round's calls are used; its one build failed.
+      t.store.roundCalls = AGENT_TIERS.MODERATE.callCap / 2;
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const report = t.store.versions[0]!.input.buildReport;
+      expect((report.gates as { refusals: object }).refusals).not.toHaveProperty('measureBuild');
+      expect(report.gates).toMatchObject({ bypassed: { measureBuild: 1 } });
+      expect((report.builds as { passed: boolean }[]).map((entry) => entry.passed)).toEqual([false, true]);
+    });
+  });
+
+  describe('OC-27 §5.0c (sc-4c): each part\'s shape in measure and the update form', () => {
+    const SC4C = { promptVersion: 'sc-4c' };
+    const SHAPED = { ...TABLE, parts: [{ ...TABLE.parts[0]!, section: 'superellipse', crown_mm: 12, edges: { front: 30 } }, { ...TABLE.parts[1]!, axis: [[0, 0, 0], [0, 25, 200], [0, 0, 400]], section: 'round' }] };
+    const textsOf = (t: ReturnType<typeof setup>): string[] => t.ai.converseCalls.map((call) => resultText(call));
+
+    it('sc-4c: measure takes the shape; an update in a later turn merges by part; the shape is kept with the version; sc-4b\'s build texts are kept', async () => {
+      const update = { update: true, parts: [{ ...TABLE.parts[1]!, axis: [[0, 0, 0], [0, 30, 200], [0, 0, 400]], section: 'round', edges: { top: 0 } }] };
+      const t = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [BUILD()], [toolUse('measure', update)], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4C);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const first = t.ai.converseCalls[0]!;
+      const measure = first.tools.find((tool) => tool.name === 'measure')!;
+      expect(measure.description).toContain('Each part\'s shape (give it for every part');
+      expect(measure.input_schema.properties).toHaveProperty('update');
+      expect(first.systemPrefix).toContain('- Shape: soft and curved parts are rarely boxes.');
+      expect(first.systemPrefix).not.toContain('every flat part');
+      // The construction rules and plan mode are sc-4b's.
+      expect(first.systemPrefix).toContain('pass segs=128');
+      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ mode: 'plan' });
+      // §5.0c B: every Python build runs with the helper prelude p1, whose signatures build names; the version records it.
+      expect(t.sculpt.jobs.length).toBeGreaterThan(0);
+      for (const job of t.sculpt.jobs) expect(job).toMatchObject({ language: 'python', prelude: 'p1' });
+      expect(first.tools.find((tool) => tool.name === 'build')!.description).toContain('A Python program has these helpers predefined:\nHelpers (Python; return forma text, mm):');
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ language: 'python', prelude: 'p1' });
+      const texts = textsOf(t);
+      expect(texts.some((text) => text.startsWith('Measurements accepted: 2 parts'))).toBe(true);
+      expect(texts.some((text) => text.startsWith('Update merged (legs); the whole table was checked again. Measurements accepted: 2 parts'))).toBe(true);
+      const parts = (t.store.versions[0]!.input.buildReport as { measurements: { parts: Record<string, unknown>[] } }).measurements.parts;
+      expect(parts[0]).toMatchObject({ part: 'top', section: 'superellipse', crownMm: 12, crownFace: 'top', edges: { front: 30 } });
+      expect(parts[1]).toMatchObject({ part: 'legs', section: 'round', axis: [[0, 0, 0], [0, 30, 200], [0, 0, 400]], edges: { top: 0 } });
+    });
+
+    it('the box-product control: a table with no shape field is accepted under sc-4c with sc-4b\'s answer; a bad shape value is a line, never a refusal', async () => {
+      const plain = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()]], SC4C);
+      await drive(plain, [], () => plain.store.step === 'AGENT_BUILD');
+      const old = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.store.step === 'AGENT_BUILD');
+      expect(plain.work().gates!.table).toEqual(old.work().gates!.table);
+      expect(resultText(plain.ai.converseCalls[2]!)).toBe(resultText(old.ai.converseCalls[2]!));
+      const bad = setup([[...tenZooms()], [toolUse('measure', { ...TABLE, parts: [{ ...TABLE.parts[0]!, section: 'oval' }, TABLE.parts[1]!] })], [BUILD()]], SC4C);
+      await drive(bad, [], () => bad.store.step === 'AGENT_BUILD');
+      expect(bad.work()).toMatchObject({ builds: 1 });
+      expect(bad.work().gates!.refusals.measure ?? 0).toBe(0);
+      expect(resultText(bad.ai.converseCalls[2]!)).toContain('- top: section not read: rect, round or superellipse');
+    });
+
+    it('C: each part declared curved or soft is read on the build and reported as lines, never refused; the build log keeps it; undeclared rows say nothing', async () => {
+      const glb = boxesGlb([
+        { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+        { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+      ]);
+      // A sharp, flat top built where the table says a 20 mm front edge and a flat top.
+      const table = { ...TABLE, parts: [{ ...TABLE.parts[0]!, crown_mm: 0, edges: { front: 20, back: 0 } }, TABLE.parts[1]!] };
+      const built = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', table)], [built], [toolUse('check')]], SC4C);
+      await driveGlb(t, glb, () => t.ai.converseCalls.length >= 4);
+      const text = resultText(t.ai.converseCalls[3]!, built.id);
+      expect(text).toContain(SC4C_TEXT.form([SC4C_TEXT.formEdge('top', 'front', 0, 20), SC4C_TEXT.formOk(2)]));
+      expect(text).not.toContain('legs:');
+      expect(t.work()).toMatchObject({ builds: 1, buildLog: [{ passed: true }] });
+      expect(t.work().gates!.refusals).toEqual({});
+      const entry = t.work().buildLog[0] as { forms?: unknown[] };
+      expect(entry.forms).toEqual([{ part: 'top', mesh: 'top', flatShare: 1, checks: [
+        { check: 'crown', face: 'top', declaredMm: 0, measuredMm: 0, toleranceMm: 3, ok: true },
+        { check: 'edge', edge: 'front', declaredMm: 20, measuredMm: 0, toleranceMm: 6, ok: false },
+        { check: 'edge', edge: 'back', declaredMm: 0, measuredMm: 0, toleranceMm: 3, ok: true },
+      ] }]);
+      // The same build and a table that declares no form (the box-product control): no shape line at all.
+      const plain = BUILD();
+      const control = setup([[...tenZooms()], [toolUse('measure', { ...TABLE, parts: [{ ...TABLE.parts[0]!, section: 'rect', crown_mm: 0, edges: { front: 0 } }, TABLE.parts[1]!] })], [plain], [toolUse('check')]], SC4C);
+      await driveGlb(control, glb, () => control.ai.converseCalls.length >= 4);
+      expect(resultText(control.ai.converseCalls[3]!, plain.id)).not.toContain('Shape against your table');
+      expect((control.work().buildLog[0] as { forms?: unknown[] }).forms).toBeUndefined();
+    });
+
+    it('§5.0c B: a forma build of an sc-4c run carries no prelude (its script is evaluated as written)', async () => {
+      const forma = toolUse('build', { language: 'forma', code: 'units("mm")\ntop = box(800,300,100)' });
+      const t = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [forma]], SC4C);
+      await drive(t, [], () => t.store.step === 'AGENT_BUILD');
+      expect(t.sculpt.jobs).toHaveLength(1);
+      expect(t.sculpt.jobs[0]).toMatchObject({ language: 'forma', mode: 'plan' });
+      expect(Object.keys(t.sculpt.jobs[0]!)).not.toContain('prelude');
+    });
+
+    it('§5.0c B, item 3: a crown the helper limited is checked against what it used; the agent hears that its table\'s value was not built', async () => {
+      const glb = boxesGlb([
+        { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+        { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 400] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+      ]);
+      // The table asks a 12 mm crown and sharp back edge on the top; the helper built the crown flat and said so in its note.
+      const table = { ...TABLE, parts: [{ ...TABLE.parts[0]!, crown_mm: 12, edges: { back: 0 } }, TABLE.parts[1]!] };
+      const note = '# p1 soft_block top crown.top=0/12 edge.front=0/0 edge.back=0/0 edge.sides=0/0 edge.top=0/0';
+      const run = async (script: string | undefined, version: string) => {
+        const built = BUILD();
+        const t = setup([[...tenZooms()], [toolUse('measure', table)], [built], [toolUse('check')]], { promptVersion: version });
+        for (let i = 0; i < 80 && t.ai.converseCalls.length < 4; i++) {
+          if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) { expect(await t.build({ glb, ...(script ? { script } : {}) })).toBe(true); continue; }
+          await t.tick();
+        }
+        return { text: resultText(t.ai.converseCalls[3]!, built.id), forms: (t.work().buildLog[0] as { forms?: { checks: Record<string, unknown>[] }[] }).forms };
+      };
+      const noted = await run(`units("mm")\n${note}\ntop = box(800,300,100,at=(0,0,450))\n`, 'sc-4c');
+      expect(noted.text).toContain(SC4C_TEXT.form([SC4C_TEXT.formLimited('top', 'crown (top)', 0, 12), SC4C_TEXT.formOk(1)]));
+      expect(noted.forms![0]!.checks[0]).toEqual({ check: 'crown', face: 'top', declaredMm: 12, helperMm: 0, measuredMm: 0, toleranceMm: 3, ok: true });
+      // The same build without the note (a part built without named()): the table's value, a difference.
+      const plain = await run(undefined, 'sc-4c');
+      expect(plain.text).toContain(SC4C_TEXT.form([SC4C_TEXT.formCrown('top', 'top', 0, 12), SC4C_TEXT.formOk(1)]));
+      expect(plain.forms![0]!.checks[0]).toMatchObject({ declaredMm: 12, measuredMm: 0, ok: false });
+    });
+
+    it('C: a build file that cannot be read is one "not read" line; the round goes on to READY', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], SC4C);
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[3]!)).toContain(SC4C_TEXT.form([SC4C_TEXT.formUnreadable]));
+      // sc-4b never reads it.
+      const old = setup([[...tenZooms()], [toolUse('measure', SHAPED)], [BUILD()]], { promptVersion: 'sc-4b' });
+      await drive(old, [], () => old.ai.converseCalls.length >= 4);
+      expect(resultText(old.ai.converseCalls[3]!)).not.toContain('Shape against your table');
+    });
+  });
+});
+
+describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
+  const swatch = { material: 'walnut', photo: 1, x0: 0, y0: 0, x1: 64, y1: 64, width_mm: 120 };
+  const recordFinishes = (t: ReturnType<typeof setup>): AgentFinishInput[] => {
+    const inputs: AgentFinishInput[] = [];
+    const finish = t.builder.finish.bind(t.builder);
+    t.builder.finish = (input, signal) => { inputs.push(structuredClone(input)); return finish(input, signal); };
+    return inputs;
+  };
+
+  it('f2: fixed at PREPARE and kept through a reload; the build loop\'s swatch guards and FINISH both run at f2; the report records B1 and B2', async () => {
+    let flag: 'f1' | 'f2' = 'f2';
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]], { finishVersion: () => flag });
+    const inputs = recordFinishes(t);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.work()).toMatchObject({ finishVersion: 'f2' });
+    // A change of the setting mid-round changes nothing: the round reads its own record.
+    flag = 'f1';
+    await t.build({ glb: await realTableGlb() });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(inputs).toHaveLength(2);
+    expect(inputs.map((input) => input.finish)).toEqual(['f2', 'f2']);
+    const finish = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
+    expect(finish).toMatchObject({
+      version: 'f2', changed: true,
+      // OC-27 §4.2a: no pin, no revised colour and no colour region (sc-3 gives none): nothing is normalised, f1's colour.
+      swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: null, outcome: 'NO_REFERENCE', yRatio: null, gains: null, tileGains: null, capped: false }, grain: { angle: null, rule: 'WOOD_LONG_AXIS', turned: false } }],
+    });
+  });
+
+  it('f1 (the default): no version in the work, the finish inputs or the report, and no f2 fields', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]]);
+    const inputs = recordFinishes(t);
+    await t.tick();
+    expect(t.work()).not.toHaveProperty('finishVersion');
+    expect(t.work()).not.toHaveProperty('longCalls');
+    await t.build({ glb: await realTableGlb() });
+    await t.tick();
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) expect(input).not.toHaveProperty('finish');
+    const finish = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
+    expect(finish).not.toHaveProperty('version');
+    expect(Object.keys(finish.swatches[0]!).sort()).toEqual(['candidate', 'candidates', 'code', 'deltaE', 'deltaL', 'edge', 'glare', 'material', 'primitives', 'reflection', 'region', 'repeatMm', 'textureBytes', 'window']);
+  });
+
+  it('the build loop\'s line for a colour refusal: by the L* bound where the f1 guards held the patch, by the ratio against its reference\'s set where f2 would normalise it', () => {
+    expect(swatchLightnessRefusal({ deltaL: -30 })).toBe('darker');
+    expect(swatchLightnessRefusal({ deltaL: 25 })).toBe('lighter');
+    expect(swatchLightnessRefusal({ deltaL: 10 })).toBeNull();
+    const f2 = (yRatio: number, outcome: NormaliseOutcome = 'NORMALISE', reference: ReferenceSource | null = 'measured') => (
+      { reference, outcome, bimodal: outcome === 'BIMODAL', yRatio, deltaE4: 3, gains: null, tileGains: null, clipped: null, capped: false });
+    // A patch f2 would normalise, 30 L* darker but at a ratio of 0.3, was not refused for lightness (its hue was): no line.
+    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.3) })).toBeNull();
+    expect(swatchLightnessRefusal({ deltaL: -45, normalise: f2(0.15) })).toBe('darker');
+    // The ratio's upper bound is the reference's: 10x for a measured colour, 5x for a pin.
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6) })).toBeNull();
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(6, 'NORMALISE', 'pinned') })).toBe('lighter');
+    expect(swatchLightnessRefusal({ deltaL: 40, normalise: f2(11) })).toBe('lighter');
+    // Held by the f1 guards (bimodal, gains out of range, no reference): the L* bound.
+    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, 'BIMODAL') })).toBe('darker');
+    expect(swatchLightnessRefusal({ deltaL: -30, normalise: f2(0.4, 'GAIN_OUT_OF_RANGE') })).toBe('darker');
+    expect(swatchLightnessRefusal({ deltaL: -10, normalise: f2(0.4, 'NO_REFERENCE', null) })).toBeNull();
+  });
+
+  const complex = { tier: 'COMPLEX', features: [], reason: 'seen' };
+
+  it('D1 off (the default): a COMPLEX round asks 16 000 tokens in 240 s, priced so', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [complex] });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.ai.converseCalls.length).toBeGreaterThan(0);
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-5', maxTokens: 16_000, timeoutMs: 240_000 });
+    expect(new Set(t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build').map((call) => call.maxTokens))).toEqual(new Set([16_000]));
+  });
+
+  it('D1 on: the round is recorded with it; COMPLEX asks 20 000 tokens in 300 s and the look-ahead prices that; MODERATE is unchanged', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [complex], complexLongCalls: () => true });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.work()).toMatchObject({ tier: 'COMPLEX', longCalls: true });
+    expect(t.ai.converseCalls.length).toBeGreaterThan(0);
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-5', maxTokens: AGENT_COMPLEX_LONG_CALL.maxTokens, timeoutMs: AGENT_COMPLEX_LONG_CALL.timeoutMs });
+    const priced = t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build');
+    expect(priced).toHaveLength(t.ai.converseCalls.length);
+    for (const call of priced) expect(call).toEqual({ feature: 'capture-build', maxTokens: 20_000, call: { model: 'claude-opus-5-5', promptTokens: 100_000 } });
+    const moderate = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { complexLongCalls: () => true });
+    expect(await moderate.tick()).toEqual(['delayed']);
+    expect(moderate.ai.converseCalls[0]).toMatchObject({ model: 'claude-sonnet-5-5', maxTokens: 16_000, timeoutMs: 240_000 });
+  });
+
+  it('D1 on, at a monthly ceiling the 20k worst case crosses but today\'s 16k call fits under: the call is made at 16 000 / 240 s, no wait', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number, call?: { model?: string; promptTokens?: number }) => {
+        t.ai.ceilingCalls.push({ feature, maxTokens, ...(call ? { call: { ...call } } : {}) });
+        return { app: false, capture: false, vendor: maxTokens > 16_000, build: false };
+      },
+    });
+    expect(await t.tick()).toEqual(['delayed']);
+    expect(t.ai.converseCalls.length).toBeGreaterThan(0);
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ maxTokens: 16_000, timeoutMs: 240_000 });
+    // Each call: priced at 20 000 first, then at today's 16 000, which fits.
+    expect(t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build').map((call) => call.maxTokens)).toEqual(t.ai.converseCalls.flatMap(() => [20_000, 16_000]));
+    expect(t.store.status).not.toBe('WAITING_BUDGET');
+  });
+
+  it('D1 on: a 20k call the budget refused is waited for at today\'s 16k call, so the run never waits for the month where a 16k call fits', async () => {
+    const t = setup([new AiError('AI_BUDGET_EXCEEDED')], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number, call?: { model?: string; promptTokens?: number }) => {
+        t.ai.ceilingCalls.push({ feature, maxTokens, ...(call ? { call: { ...call } } : {}) });
+        // Before the call nothing is crossed; once it was refused, the vendor's month is crossed by a 20k worst case only.
+        return { app: false, capture: false, vendor: t.ai.converseCalls.length > 0 && maxTokens > 16_000, build: false };
+      },
+    });
+    expect(await t.tick()).toEqual(['waiting-budget']);
+    expect(t.ai.converseCalls).toHaveLength(1);
+    expect(t.ai.converseCalls[0]).toMatchObject({ feature: 'capture-build', maxTokens: 20_000 });
+    expect(t.ai.ceilingCalls.at(-1)).toEqual({ feature: 'capture-build', maxTokens: 16_000, call: { model: 'claude-opus-5-5', promptTokens: 100_000 } });
+    // A recheck, not the next UTC month (VENDOR_BUDGET).
+    expect(t.store).toMatchObject({ status: 'WAITING_BUDGET', failureCode: 'AI_BUDGET_EXCEEDED' });
+  });
+
+  it('D1 on: the reviewer\'s refused 20k call is waited for at 16k too', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('check')], new AiError('AI_BUDGET_EXCEEDED')], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number, call?: { model?: string; promptTokens?: number }) => {
+        t.ai.ceilingCalls.push({ feature, maxTokens, ...(call ? { call: { ...call } } : {}) });
+        const refused = t.ai.converseCalls.some((request) => request.feature === 'capture-review');
+        return { app: false, capture: false, vendor: refused && maxTokens > 16_000, build: false };
+      },
+    });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    await t.build();
+    expect(await t.tick()).toEqual(['waiting-budget']);
+    expect(t.ai.converseCalls.at(-1)).toMatchObject({ feature: 'capture-review', maxTokens: 20_000 });
+    expect(t.ai.ceilingCalls.at(-1)).toMatchObject({ feature: 'capture-review', maxTokens: 16_000 });
+    expect(t.store).toMatchObject({ status: 'WAITING_BUDGET', failureCode: 'AI_BUDGET_EXCEEDED' });
+  });
+
+  it('D1 on, at a ceiling today\'s call crosses too: the run waits for the budget exactly as it would without D1', async () => {
+    const t = setup([[toolUse('zoom', ZOOM)]], { classifier: [complex], complexLongCalls: () => true });
+    Object.assign(t.ai.client, {
+      captureCeilings: async (feature: string, _vendorId: string, maxTokens: number) => ({ app: false, capture: false, vendor: feature === 'capture-build' && maxTokens >= 16_000, build: false }),
+    });
+    expect(await t.tick()).toEqual(['waiting-budget']);
+    expect(t.store).toMatchObject({ status: 'WAITING_BUDGET', failureCode: 'VENDOR_BUDGET' });
+    expect(t.ai.converseCalls).toEqual([]);
   });
 });

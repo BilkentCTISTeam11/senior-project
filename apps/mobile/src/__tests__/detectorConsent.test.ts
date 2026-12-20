@@ -70,11 +70,12 @@ describe('legal texts from @keyif/legal', () => {
     expect(text.version).toBeGreaterThanOrEqual(1);
     expect(text.markdown.startsWith('# ')).toBe(true);
   });
-  it('renders headings, bullets, levels and bold, and keeps the [30] placeholder', () => {
+  it('renders headings, bullets, levels and bold, and the filled 30-day period (no placeholder)', () => {
     const blocks = parseLegalMarkdown(consentText('OBJECT_PHOTOS')!.markdown);
     expect(blocks[0]).toMatchObject({ kind: 'heading', level: 0 });
     expect(blocks.some((b) => b.kind === 'bullet' && b.level === 1)).toBe(true);
-    expect(blocks.some((b) => b.text.includes('[30]'))).toBe(true);
+    expect(blocks.some((b) => b.text.includes('30 gün'))).toBe(true);
+    expect(blocks.some((b) => b.text.includes('[30]'))).toBe(false);
     expect(blocks.some((b) => b.text.includes('**'))).toBe(true); // bold markers are parsed at render time
   });
 });

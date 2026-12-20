@@ -1,0 +1,2025 @@
+{
+  "kind": "Exploratory fixture, not a live language test, no editor or DB writes. Geometry and outcomes, not aesthetic judgments.",
+  "origin": "apps/api/test/placement-bench/checklist-geometry.ts runPlan with FakeAi, service inputs supplied directly. Full final-scene check via evaluateLayoutQuality and finalPhysicalSafetyGate in addition to the response.",
+  "request": "Masayı camın hizasına getir ve etrafına 4 tane sandalye koy. Kanepe sabit kalsın.",
+  "referenceControl": "Bu masanın etrafına dört sandalye koy.",
+  "input": {
+    "room": "rectRoom(w,h,{wall:2,offset:0.20,width:0.9},{wall:0,offset:1.25,width:1.5})",
+    "table": "P.table130 at (original,2.3), yaw 0, target table except in reference",
+    "sofa": "P.sofa at (1.8, h-0.49), yaw pi, fixed",
+    "pin": "P.chair × 4",
+    "mode": "PLACE_ONLY, allowMoveManual with moveItemIds=[table] except add-only reference. No forced canonical destination. Turkish request also supplied as brief.",
+    "mapping": "opening o2, centeredOn window. All chairs facing table unless deliberately omitted. Extra against wall 0 or zone z-centre only for named variants. omit-centre supplies a bare table relation. narrow uses 4 × 4.8 instead of 5 × 6.5.",
+    "config": "AI_DESIGN_RULES active, AI_SEATING_GROUPS true, AI_TARGETED_MOVE 1, AI_GLOBAL_LAYOUT_SCORE off, AI_RELATION_GRAPH shadow, AI_SEMANTIC_CORRECTION off. No override. Script specifies hierarchy / targeted executor below. This is an offer to the pipeline, not a promise of which internal fast path ran.",
+    "pairs": {
+      "bench": "off/off",
+      "executor": "off/on",
+      "experimental": "experimental/on"
+    },
+    "geometryMeters": "(item id, x m, z m, yaw rad), original is initial table x in metres. errCm = |table x - 2.0| × 100.",
+    "fixtureUnits": [
+      {
+        "kind": "yemek-masasi",
+        "width": 1.300002217292786,
+        "depth": 0.9000473128911449
+      },
+      {
+        "kind": "kanepe",
+        "width": 1.987,
+        "depth": 0.956
+      },
+      {
+        "kind": "sandalye",
+        "width": 0.48,
+        "depth": 0.53
+      }
+    ],
+    "samplePricesTRY": {
+      "unitChair": 11900,
+      "newChairs": 47600,
+      "totalFromCost": 69600
+    }
+  },
+  "countHelperControl": {
+    "name": "dining: 4 chairs balanced across the table (2+2)",
+    "ok": true,
+    "detail": "faces {\"+x\":1,\"-x\":1,\"+z\":1,\"-z\":1} long sides +z/-z"
+  },
+  "repeatedSceneAndIntentConsistentOnOverlappingCells": 12,
+  "rows": [
+    {
+      "mode": "bench",
+      "v": "reference",
+      "w": 5,
+      "h": 6.5,
+      "original": 2,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 2.33 m"
+      },
+      "unreachable": [],
+      "result": "no_target",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          2.3,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scoperefer-p1",
+          2.3,
+          2.935024,
+          -3.1415927
+        ],
+        [
+          "ai-scoperefer-p2",
+          2.3,
+          1.664976,
+          0
+        ],
+        [
+          "ai-scoperefer-p3",
+          1.7,
+          2.935024,
+          -3.1415927
+        ],
+        [
+          "ai-scoperefer-p4",
+          1.7,
+          1.664976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": []
+    },
+    {
+      "mode": "bench",
+      "v": "just-centre",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopejustc-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopejustc-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopejustc-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopejustc-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "bench",
+      "v": "centre-and-wall",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 3,
+      "errCm": 40,
+      "warnings": [
+        "LAYOUT_REQUIRED_MISSING",
+        "LAYOUT_INTENT_PARTIAL",
+        "LAYOUT_INTENT_UNRESOLVED"
+      ],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": false,
+        "detail": "chairs=3 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 0]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": false,
+        "detail": "faces {\"+x\":0,\"-x\":1,\"+z\":2,\"-z\":0} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 4.18 m"
+      },
+      "unreachable": [],
+      "result": "partial",
+      "geometryMeters": [
+        [
+          "table",
+          1.6,
+          0.450524,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p1",
+          1.9,
+          1.085547,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p2",
+          1.3,
+          1.085547,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p3",
+          0.764999,
+          0.450524,
+          1.5707963
+        ]
+      ],
+      "floorPass": false,
+      "observations": [
+        [
+          "dining.chairPullout",
+          "floor",
+          [
+            "ai-scopecentr-p3",
+            "table"
+          ],
+          {
+            "measured": 0.55,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ]
+      ],
+      "missingReasons": [
+        "WALKWAY_BLOCKED"
+      ],
+      "reported": [
+        [
+          "destination",
+          "partial"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "unmet"
+        ]
+      ]
+    },
+    {
+      "mode": "bench",
+      "v": "centre-and-zone",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopecentr-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopecentr-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopecentr-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "bench",
+      "v": "omit-chair-relation",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopeomitc-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopeomitc-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopeomitc-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopeomitc-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "bench",
+      "v": "narrow",
+      "w": 4,
+      "h": 4.8,
+      "original": 2.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": false,
+        "detail": "nearest sandalye 0.53 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          2.4,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          4.31,
+          3.1415927
+        ],
+        [
+          "ai-scopenarro-p1",
+          2.3,
+          3.035024,
+          -3.1415927
+        ],
+        [
+          "ai-scopenarro-p2",
+          2.3,
+          1.764976,
+          0
+        ],
+        [
+          "ai-scopenarro-p3",
+          1.7,
+          3.035024,
+          -3.1415927
+        ],
+        [
+          "ai-scopenarro-p4",
+          1.7,
+          1.764976,
+          0
+        ]
+      ],
+      "floorPass": false,
+      "observations": [
+        [
+          "dining.chairPullout",
+          "floor",
+          [
+            "ai-scopenarro-p1",
+            "table"
+          ],
+          {
+            "measured": 0.55,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ],
+        [
+          "dining.chairPullout",
+          "floor",
+          [
+            "ai-scopenarro-p3",
+            "table"
+          ],
+          {
+            "measured": 0.55,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ],
+        [
+          "zones.separation",
+          "floor",
+          [
+            "sofa",
+            "table",
+            "ai-scopenarro-p1"
+          ],
+          {
+            "measured": 0.5319763435544274,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ]
+      ],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "bench",
+      "v": "omit-centre",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 0,
+      "errCm": 170,
+      "warnings": [
+        "LAYOUT_REQUIRED_MISSING",
+        "LAYOUT_INTENT_RECOVERY_NEEDED"
+      ],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": false,
+        "detail": "chairs=0 "
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": false,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":0,\"-z\":0} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest yemek-masasi 2.79 m"
+      },
+      "unreachable": [],
+      "result": "recovery_needed",
+      "geometryMeters": [
+        [
+          "table",
+          3.7,
+          2.3,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "unsupported"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ]
+      ]
+    },
+    {
+      "mode": "executor",
+      "v": "reference",
+      "w": 5,
+      "h": 6.5,
+      "original": 2,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 2.33 m"
+      },
+      "unreachable": [],
+      "result": "no_target",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          2.3,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scoperefer-p1",
+          2.3,
+          2.935024,
+          -3.1415927
+        ],
+        [
+          "ai-scoperefer-p2",
+          2.3,
+          1.664976,
+          0
+        ],
+        [
+          "ai-scoperefer-p3",
+          1.7,
+          2.935024,
+          -3.1415927
+        ],
+        [
+          "ai-scoperefer-p4",
+          1.7,
+          1.664976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": []
+    },
+    {
+      "mode": "executor",
+      "v": "just-centre",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopejustc-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopejustc-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopejustc-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopejustc-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "executor",
+      "v": "centre-and-wall",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 3,
+      "errCm": 40,
+      "warnings": [
+        "LAYOUT_REQUIRED_MISSING",
+        "LAYOUT_INTENT_PARTIAL",
+        "LAYOUT_INTENT_UNRESOLVED"
+      ],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": false,
+        "detail": "chairs=3 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 0]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": false,
+        "detail": "faces {\"+x\":0,\"-x\":1,\"+z\":2,\"-z\":0} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 4.18 m"
+      },
+      "unreachable": [],
+      "result": "partial",
+      "geometryMeters": [
+        [
+          "table",
+          1.6,
+          0.450524,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p1",
+          1.9,
+          1.085547,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p2",
+          1.3,
+          1.085547,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p3",
+          0.764999,
+          0.450524,
+          1.5707963
+        ]
+      ],
+      "floorPass": false,
+      "observations": [
+        [
+          "dining.chairPullout",
+          "floor",
+          [
+            "ai-scopecentr-p3",
+            "table"
+          ],
+          {
+            "measured": 0.55,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ]
+      ],
+      "missingReasons": [
+        "WALKWAY_BLOCKED"
+      ],
+      "reported": [
+        [
+          "destination",
+          "partial"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "unmet"
+        ]
+      ]
+    },
+    {
+      "mode": "executor",
+      "v": "centre-and-zone",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopecentr-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopecentr-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopecentr-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "executor",
+      "v": "omit-chair-relation",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopeomitc-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopeomitc-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopeomitc-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopeomitc-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "executor",
+      "v": "narrow",
+      "w": 4,
+      "h": 4.8,
+      "original": 2.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": false,
+        "detail": "nearest sandalye 0.53 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          2.4,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          4.31,
+          3.1415927
+        ],
+        [
+          "ai-scopenarro-p1",
+          2.3,
+          3.035024,
+          -3.1415927
+        ],
+        [
+          "ai-scopenarro-p2",
+          2.3,
+          1.764976,
+          0
+        ],
+        [
+          "ai-scopenarro-p3",
+          1.7,
+          3.035024,
+          -3.1415927
+        ],
+        [
+          "ai-scopenarro-p4",
+          1.7,
+          1.764976,
+          0
+        ]
+      ],
+      "floorPass": false,
+      "observations": [
+        [
+          "dining.chairPullout",
+          "floor",
+          [
+            "ai-scopenarro-p1",
+            "table"
+          ],
+          {
+            "measured": 0.55,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ],
+        [
+          "dining.chairPullout",
+          "floor",
+          [
+            "ai-scopenarro-p3",
+            "table"
+          ],
+          {
+            "measured": 0.55,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ],
+        [
+          "zones.separation",
+          "floor",
+          [
+            "sofa",
+            "table",
+            "ai-scopenarro-p1"
+          ],
+          {
+            "measured": 0.5319763435544274,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ]
+      ],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "executor",
+      "v": "omit-centre",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 0,
+      "errCm": 170,
+      "warnings": [
+        "LAYOUT_REQUIRED_MISSING",
+        "LAYOUT_INTENT_RECOVERY_NEEDED"
+      ],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": false,
+        "detail": "chairs=0 "
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": false,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":0,\"-z\":0} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest yemek-masasi 2.79 m"
+      },
+      "unreachable": [],
+      "result": "recovery_needed",
+      "geometryMeters": [
+        [
+          "table",
+          3.7,
+          2.3,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "unsupported"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ]
+      ]
+    },
+    {
+      "mode": "experimental",
+      "v": "reference",
+      "w": 5,
+      "h": 6.5,
+      "original": 2,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 2.33 m"
+      },
+      "unreachable": [],
+      "result": "no_target",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          2.3,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scoperefer-p1",
+          2.3,
+          1.664976,
+          -0.0
+        ],
+        [
+          "ai-scoperefer-p2",
+          1.7,
+          2.935024,
+          3.1415927
+        ],
+        [
+          "ai-scoperefer-p3",
+          1.7,
+          1.664976,
+          -0.0
+        ],
+        [
+          "ai-scoperefer-p4",
+          2.3,
+          2.935024,
+          3.1415927
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": []
+    },
+    {
+      "mode": "experimental",
+      "v": "just-centre",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopejustc-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopejustc-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopejustc-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopejustc-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "experimental",
+      "v": "centre-and-wall",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 40,
+      "warnings": [
+        "LAYOUT_QUALITY_FLOOR",
+        "LAYOUT_INTENT_PARTIAL",
+        "LAYOUT_INTENT_UNRESOLVED"
+      ],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": false,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 0] [gap 2.11 angle 72]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": false,
+        "detail": "faces {\"+x\":0,\"-x\":1,\"+z\":3,\"-z\":0} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 2.04 m"
+      },
+      "unreachable": [],
+      "result": "partial",
+      "geometryMeters": [
+        [
+          "table",
+          1.6,
+          0.450524,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p1",
+          1.9,
+          1.085547,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p2",
+          1.3,
+          1.085547,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p3",
+          0.764999,
+          0.450524,
+          1.5707963
+        ],
+        [
+          "ai-scopecentr-p4",
+          2.5,
+          3.25,
+          -1.5707963
+        ]
+      ],
+      "floorPass": false,
+      "observations": [
+        [
+          "dining.chairPullout",
+          "floor",
+          [
+            "ai-scopecentr-p3",
+            "table"
+          ],
+          {
+            "measured": 0.55,
+            "limit": 0.6,
+            "unit": "m"
+          }
+        ],
+        [
+          "dining.chairFacing",
+          "floor",
+          [
+            "ai-scopecentr-p4",
+            "table"
+          ],
+          {
+            "measured": 72.1779888251568,
+            "limit": 30,
+            "unit": "deg"
+          }
+        ],
+        [
+          "dining.chairTucked",
+          "floor",
+          [
+            "ai-scopecentr-p4",
+            "table"
+          ],
+          {
+            "measured": 2.349452687108855,
+            "limit": 0.3,
+            "unit": "m"
+          }
+        ]
+      ],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "partial"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "experimental",
+      "v": "centre-and-zone",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopecentr-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopecentr-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopecentr-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopecentr-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "experimental",
+      "v": "omit-chair-relation",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest sandalye 1.38 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          3.25,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ],
+        [
+          "ai-scopeomitc-p1",
+          2.3,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopeomitc-p2",
+          2.3,
+          2.614976,
+          0
+        ],
+        [
+          "ai-scopeomitc-p3",
+          1.7,
+          3.885024,
+          -3.1415927
+        ],
+        [
+          "ai-scopeomitc-p4",
+          1.7,
+          2.614976,
+          0
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "experimental",
+      "v": "narrow",
+      "w": 4,
+      "h": 4.8,
+      "original": 2.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 4,
+      "errCm": 0,
+      "warnings": [],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": true,
+        "detail": "chairs=4 [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25] [gap 0 angle 25]"
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": true,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":2,\"-z\":2} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": false,
+        "detail": "nearest yemek-masasi 0.78 m"
+      },
+      "unreachable": [],
+      "result": "satisfied",
+      "geometryMeters": [
+        [
+          "table",
+          2,
+          2.4,
+          -1.5707963
+        ],
+        [
+          "sofa",
+          1.8,
+          4.31,
+          3.1415927
+        ],
+        [
+          "ai-scopenarro-p1",
+          1.364976,
+          2.7,
+          -4.712389
+        ],
+        [
+          "ai-scopenarro-p2",
+          2.635024,
+          2.7,
+          -1.5707963
+        ],
+        [
+          "ai-scopenarro-p3",
+          1.364976,
+          2.1,
+          -4.712389
+        ],
+        [
+          "ai-scopenarro-p4",
+          2.635024,
+          2.1,
+          -1.5707963
+        ]
+      ],
+      "floorPass": true,
+      "observations": [
+        [
+          "zones.separation",
+          "comfort",
+          [
+            "sofa",
+            "table"
+          ],
+          {
+            "measured": 0.7819988913536067,
+            "limit": 0.9,
+            "unit": "m"
+          }
+        ]
+      ],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ],
+        [
+          "placed",
+          "satisfied"
+        ]
+      ]
+    },
+    {
+      "mode": "experimental",
+      "v": "omit-centre",
+      "w": 5,
+      "h": 6.5,
+      "original": 3.7,
+      "physical": true,
+      "sofaUnchanged": true,
+      "count": 0,
+      "errCm": 170,
+      "warnings": [
+        "LAYOUT_REQUIRED_MISSING",
+        "LAYOUT_INTENT_RECOVERY_NEEDED"
+      ],
+      "serves": {
+        "name": "dining: 4 chairs, each within 0.35 m of the table edge and facing it",
+        "ok": false,
+        "detail": "chairs=0 "
+      },
+      "split": {
+        "name": "dining: 4 chairs balanced across the table (2+2)",
+        "ok": false,
+        "detail": "faces {\"+x\":0,\"-x\":0,\"+z\":0,\"-z\":0} long sides +z/-z"
+      },
+      "sofa": {
+        "name": "dining group keeps >= 0.9 m from the sofa",
+        "ok": true,
+        "detail": "nearest yemek-masasi 2.79 m"
+      },
+      "unreachable": [],
+      "result": "recovery_needed",
+      "geometryMeters": [
+        [
+          "table",
+          3.7,
+          2.3,
+          0
+        ],
+        [
+          "sofa",
+          1.8,
+          6.01,
+          3.1415927
+        ]
+      ],
+      "floorPass": true,
+      "observations": [],
+      "missingReasons": [],
+      "reported": [
+        [
+          "destination",
+          "unsupported"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ],
+        [
+          "placed",
+          "unmet"
+        ]
+      ]
+    }
+  ]
+}

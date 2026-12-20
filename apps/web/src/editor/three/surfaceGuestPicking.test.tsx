@@ -178,7 +178,7 @@ beforeEach(async () => {
     surfacePick: null,
     dragging: false,
     hoveredItemId: null,
-    measurements: { room: false, dimensions: false, spacing: false },
+    measurements: { room: false, dimensions: false, spacing: false, person: false },
   });
   root = createRoot(canvas);
   await root.configure({

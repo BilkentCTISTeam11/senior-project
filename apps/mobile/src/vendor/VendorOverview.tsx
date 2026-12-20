@@ -8,7 +8,8 @@ import { AppBar, Button, Card, ListGroup, ListRow, Screen, Spinner } from '../ui
 import { useVendorMe } from './vendor.api';
 import { getObjectCaptureSupport } from '../objectCapture/objectCapture';
 import { canScanVendorProduct } from '../objectCapture/model';
-import { guidedCaptureBuild, guidedEntryShown } from '../objectCapture/depthCapture';
+import { guidedCaptureBuild } from '../objectCapture/depthCapture';
+import { libraryEntryWording, libraryOnlyEntry, photoEntryShown } from '../objectCapture/libraryPhotos';
 
 export function VendorOverview() {
   const { t, i18n } = useTranslation();
@@ -17,6 +18,10 @@ export function VendorOverview() {
   const v = query.data;
   const panel = (path: string) => router.push({ pathname: '/vendor-panel', params: { path } });
   const refresh = () => { void query.refetch(); void unread.refetch(); };
+  // OC-28 §11.7: on a phone with only the library path, the library entry's title and hint (held until the owner reads them).
+  const libraryWording = libraryEntryWording(libraryOnlyEntry(v?.status));
+  const entryTitle = libraryWording ? 'objectCapture.libraryEntry.title' : guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title';
+  const entryHint = libraryWording ? 'objectCapture.libraryEntry.hint' : guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorEntryHint' : 'objectCapture.guided.entryHint';
   return <Screen scroll padded={false} refreshControl={<RefreshControl refreshing={query.isRefetching || unread.isRefetching} onRefresh={refresh} />}>
     <AppBar title={t('roleShell.overview')} safeArea={false} />
     <View style={{ paddingHorizontal: spacing.gutter, gap: spacing[4] }}>
@@ -40,11 +45,12 @@ export function VendorOverview() {
         </Card>}
         {/* OC-12 S4R-5 / OC-15 P2 §8.2: the guided capture's own entry, for an approved vendor in the test build, or in the
             vendor build once its sentences are read (rule 29). */}
-        {guidedEntryShown(v.status) && <Card style={{ gap: spacing[3] }}>
+        {/* OC-28 §11: also on an iPhone without LiDAR, where the screen offers the library-only path. */}
+        {photoEntryShown(v.status) && <Card style={{ gap: spacing[3] }}>
           {/* OC-15 P2 §9: the vendor build's own title and hint (R1, R2). */}
-          <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t(guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorEntryHint' : 'objectCapture.guided.entryHint')}</Text>
-          <Button variant="secondary" testID="guided-capture-entry" accessibilityLabel={t(guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')}
-            onPress={() => router.push('/vendor-scan/guided')}>{t(guidedCaptureBuild() === 'vendor' ? 'objectCapture.guided.vendorTitle' : 'objectCapture.guided.title')}</Button>
+          <Text testID="guided-capture-entry-hint" maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t(entryHint)}</Text>
+          <Button variant="secondary" testID="guided-capture-entry" accessibilityLabel={t(entryTitle)}
+            onPress={() => router.push('/vendor-scan/guided')}>{t(entryTitle)}</Button>
         </Card>}
         <Card style={{ gap: spacing[3] }}>
           <Text maxFontSizeMultiplier={1.6} style={{ color: colors.ink[700] }}>{t('vendorOverview.home.activeListings')}</Text>

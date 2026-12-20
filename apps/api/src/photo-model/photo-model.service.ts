@@ -349,8 +349,8 @@ export class PhotoModelService {
         const enrolled = await this.runs.enrol({
           productId: product.id, vendorId: input.vendorId, evidenceId: set.id, startedById: input.userId, scanAssetId: null,
           // Part 8b: `pm-8` while the frame layer is measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`), else `pm-4`.
-          // OC-17: `sc-1` for a DETAILED run (the script agent's prompt).
-          promptVersion: engine === 'DETAILED' ? PHOTO_MODEL_PROMPT_VERSION_DETAILED : photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true),
+          // OC-17: the script agent's prompt for a DETAILED run: `sc-3`, or `sc-4a`/`sc-4b`/`sc-4c` where the deployment selects it (OC-27 §4.2a, step 2).
+          promptVersion: engine === 'DETAILED' ? (this.config.photoModel.detailedPromptVersion ?? PHOTO_MODEL_PROMPT_VERSION_DETAILED) : photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true),
           caps: this.caps, engine, materialHint: input.hint ?? null,
         }, tx);
         if (enrolled.kind !== 'INSERTED') return enrolled;
@@ -440,6 +440,8 @@ export class PhotoModelService {
     ]);
     const view = vendorRunOf(productId, run, versions, questions, {
       corrections, answered, inReview, acceptedModelStatus: accepted?.status ?? null, acceptedModelTurnedDownBy: accepted?.turnedDownBy ?? null,
+      // OC-27: test stacks only; off, the view has no `failureClass`.
+      testStackReasons: this.config.photoModel.testStackReasons === true,
     });
     // Review of 82ad7418 (P1, P2): the caps' `canCorrect` knows what the run's projection knows: a model in review, or an
     // approved one (the approve ends the run in its transaction; this covers a run still live in the database).

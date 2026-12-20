@@ -1,4 +1,4 @@
-appId: com.keyif.app
+appId: com.renoda.app
 ---
 - launchApp:
     stopApp: true

@@ -4,8 +4,10 @@ import { handleRefineJob } from './refine-jobs.js';
 import { markRefineEnqueued, staleRefineRuns } from './refine-store.js';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 import pino from 'pino';
 import { withTimeout } from './timeout.js';
 import { startChatRetention } from './chat-retention.js';
@@ -19,6 +21,9 @@ import { sculptQueueProcessor } from './photo-model-sculpt-queue.js';
 import { assetQueueProcessor, photoModelQueueProcessor, QueueGate } from './photo-model-queue.js';
 import { BLENDER_LINE_WAIT_MS } from './convert.js';
 import { reviewBucket } from './storage.js';
+import { startBlenderBootCheck } from './blender-boot-check.js';
+
+const execFileAsync = promisify(execFile);
 
 const log = pino({
   level: config.LOG_LEVEL,
@@ -37,6 +42,15 @@ if (config.BLENDER_MODE === 'runner') {
     .then(() => log.info({ socket: config.BLENDER_SOCKET_PATH }, 'Blender runner socket listening'))
     .catch((err: unknown) => log.error({ err: (err as Error).message }, 'Blender runner socket unavailable; Blender jobs will fail and be retried'));
 }
+
+// OC-27 0.4: the Blender boot check per BLENDER_MODE, in the background (never awaited, never stops the process). In runner
+// mode it shares the socket bound above (`startBlenderRunner` binds once) and only waits for the runner's connection.
+void startBlenderBootCheck({
+  mode: config.BLENDER_MODE,
+  dockerImage: config.BLENDER_DOCKER_IMAGE,
+  exec: (file, args, options) => execFileAsync(file, args, { ...options, maxBuffer: 1024 * 1024 }),
+  runnerHost: () => import('./convert.js').then(({ startBlenderRunner }) => startBlenderRunner(message => log.info(message))),
+}, log);
 
 if (config.BLENDER_MODE !== 'off' && !reviewBucket()) {
   log.warn('S3_REVIEW_BUCKET is not set: scan analysis still runs, but before/after review previews are skipped (they never go to the public bucket)');

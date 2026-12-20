@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { AI_CONVERSE_MODELS } from '../ai/ai.types';
 import { isAiModelUsable } from '../ai/ai-pricing';
 import { detailedWorkOf } from './agent-loop';
+import { AI_CONVERSE_LIMITS, AI_LEASE_SCOPES } from '../ai/ai.types';
 import {
-  AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_ESCALATED_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierPhotos,
-  classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, tierFromClassifier, type EscalationInput,
+  AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierPhotos,
+  classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, reviewerTierOf, shortCallOf, tierFromClassifier, type EscalationInput,
 } from './agent-tier';
 import { PHOTO_MODEL_ROUND_CALLS_MAX } from './run-state';
+import { PHOTO_MODEL_ROW_LEASE_SECONDS } from './run-store';
 
 /** OC-17 part A3: the tier table, the classifier's answer and the escalation rules, as pure functions. */
 describe('OC-17 part A3: the tier table (owner, 2026-12-13)', () => {
@@ -42,6 +44,45 @@ describe('OC-17 part A3: the tier table (owner, 2026-12-13)', () => {
     expect(effectiveTier({ tier: null })).toBeNull();
     expect(effectiveTier({ tier: 'SIMPLE' })).toBe(AGENT_TIERS.SIMPLE);
     expect(effectiveTier({ tier: 'MODERATE', escalation: { from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'CALLS', roundCalls: 24 } })).toBe(AGENT_ESCALATED_TIER);
+  });
+});
+
+describe('OC-27 D1: room for a COMPLEX call (spec §4.4, owner 2026-12-20)', () => {
+  it('only a COMPLEX round recorded with long calls asks 20 000 tokens in 300 s; its other limits, a revision\'s caps and every other row stay', () => {
+    expect(effectiveTier({ tier: 'COMPLEX' })).toBe(AGENT_TIERS.COMPLEX);
+    expect(effectiveTier({ tier: 'COMPLEX', longCalls: false })).toBe(AGENT_TIERS.COMPLEX);
+    expect(effectiveTier({ tier: 'COMPLEX', longCalls: true })).toEqual({ ...AGENT_TIERS.COMPLEX, maxTokens: 20_000, timeoutMs: 300_000 });
+    for (const tier of ['SIMPLE', 'MODERATE'] as const) expect(effectiveTier({ tier, longCalls: true })).toBe(AGENT_TIERS[tier]);
+    expect(effectiveTier({ tier: 'MODERATE', longCalls: true, escalation: { from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'CALLS', roundCalls: 24 } })).toBe(AGENT_ESCALATED_TIER);
+    // A COMPLEX revision: the REVISE caps and the long call; a precision revision runs on the escalated row (spec scope: unchanged).
+    expect(effectiveTier({ tier: 'COMPLEX', longCalls: true, revision: {} })).toEqual({ ...AGENT_TIERS.COMPLEX, ...AGENT_REVISE_CAPS, ...AGENT_COMPLEX_LONG_CALL });
+    expect(effectiveTier({ tier: 'COMPLEX', longCalls: true, revision: { precision: ['simetrik'] } })).toMatchObject({ maxTokens: 16_000, timeoutMs: 240_000 });
+    // The reviewer of a long-call round inherits the row (Opus high, 20 000 / 300 s).
+    expect(reviewerTierOf(effectiveTier({ tier: 'COMPLEX', longCalls: true })!)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high', maxTokens: 20_000, timeoutMs: 300_000 });
+  });
+
+  it('the long call\'s budgets are the row\'s: the round budget, the finish reserve and the reviewer\'s costs do not move', () => {
+    const long = effectiveTier({ tier: 'COMPLEX', longCalls: true })!;
+    for (const key of ['callCap', 'checks', 'budgetMicroUsd', 'finishReserveMicroUsd', 'reviewStartMicroUsd', 'reviewCallMicroUsd'] as const) expect(long[key]).toBe(AGENT_TIERS.COMPLEX[key]);
+  });
+
+  it('every deadline fits the leases: under the build lease less its 5 s margin, and the build lease under the row lease; every cap within the client\'s', () => {
+    const buildLeaseMs = AI_LEASE_SCOPES.build.ttlSeconds * 1000;
+    const rows = [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER, effectiveTier({ tier: 'COMPLEX', longCalls: true })!];
+    for (const row of rows) {
+      expect(row.timeoutMs).toBeLessThanOrEqual(buildLeaseMs - 5_000);
+      expect(row.timeoutMs).toBeLessThan(PHOTO_MODEL_ROW_LEASE_SECONDS * 1000);
+      expect(row.maxTokens).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxTokens);
+      expect(reviewerTierOf(row).timeoutMs).toBe(row.timeoutMs);
+    }
+    expect(buildLeaseMs).toBeLessThanOrEqual(PHOTO_MODEL_ROW_LEASE_SECONDS * 1000);
+    // After a 300 s call, 180 s of the row lease (renewed by the call's note) are left for the ledger, the transcript and the work.
+    expect(PHOTO_MODEL_ROW_LEASE_SECONDS * 1000 - AGENT_COMPLEX_LONG_CALL.timeoutMs).toBe(180_000);
+  });
+
+  it('shortCallOf: a long-call row falls back to today\'s 16 000 / 240 s; any other row has no fallback (it is today\'s call)', () => {
+    expect(shortCallOf(effectiveTier({ tier: 'COMPLEX', longCalls: true })!)).toEqual(AGENT_TIERS.COMPLEX);
+    for (const row of [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]) expect(shortCallOf(row)).toBeNull();
   });
 });
 
@@ -150,5 +191,20 @@ describe('OC-17 part A3: escalation', () => {
     expect(detailedWorkOf(work)).toMatchObject({ tier: 'MODERATE', escalation: work.escalation, budgetWarned: true, classification: work.classification });
     expect(detailedWorkOf({ ...work, escalation: { from: 'MODERATE' } })).toBeNull();
     expect(detailedWorkOf({ ...work, tier: 'HARD' })).toBeNull();
+  });
+
+  it('OC-27: the round\'s finish version and long calls survive every step; any other value reads as f1 and off (never guessed up)', () => {
+    const work = {
+      engine: 'DETAILED', photoPlan: { photos: [0], edge: 1024, shas: ['a'.repeat(64)] }, roundStartedAt: new Date(0).toISOString(), size: { width: 1, depth: 1, height: 1 },
+      tier: 'COMPLEX', seq: 0, transcriptSha: 'b'.repeat(64), after: { callId: '00000000-0000-4000-8000-000000000000' },
+    };
+    expect(detailedWorkOf({ ...work, finishVersion: 'f2', longCalls: true })).toMatchObject({ finishVersion: 'f2', longCalls: true });
+    for (const odd of [{}, { finishVersion: 'f1', longCalls: false }, { finishVersion: 'f3', longCalls: 'yes' }, { finishVersion: 2, longCalls: 1 }]) {
+      const read = detailedWorkOf({ ...work, ...odd })!;
+      expect(read).not.toHaveProperty('finishVersion');
+      expect(read).not.toHaveProperty('longCalls');
+      expect(effectiveTier(read)).toBe(AGENT_TIERS.COMPLEX);
+    }
+    expect(effectiveTier(detailedWorkOf({ ...work, longCalls: true })!)).toMatchObject({ maxTokens: 20_000, timeoutMs: 300_000 });
   });
 });

@@ -124,14 +124,14 @@ const mount = (presentationOptions: { outline: boolean; sizeLabel: boolean }, pr
       presenting,
       presentationOptions,
       // The size label must not depend on the persisted preference (P4): "Ürün boyutları" is off here.
-      measurements: { room: true, dimensions: false, spacing: true },
+      measurements: { room: true, dimensions: false, spacing: true, person: false },
     },
   });
 
 describe('S1-02: presentation mode in the live scene', () => {
   it('control: outside the mode the sweep finds the editor overlays (the check is not vacuous)', async () => {
     live = await mount({ outline: true, sizeLabel: true }, false);
-    await act(async () => useEditorStore.setState({ measurements: { room: true, dimensions: true, spacing: true } }));
+    await act(async () => useEditorStore.setState({ measurements: { room: true, dimensions: true, spacing: true, person: false } }));
     await live.advance(2);
     const found = violations(live.scene).join('\n');
     for (const expected of ['sun-handle', 'spacing', 'door-arc', 'handle', 'proxy-box', 'wall-outline-2']) expect(found).toContain(expected);

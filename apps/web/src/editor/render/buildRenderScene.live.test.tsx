@@ -42,6 +42,12 @@ const flat = (root: Object3D) => {
   return out.sort();
 };
 
+const named = (root: Object3D, name: string) => {
+  let found = false;
+  root.traverse((o) => (found ||= o.name === name));
+  return found;
+};
+
 describe('buildRenderScene on the mounted live editor scene', () => {
   it('strict lint is clean, no editor helper survives, every fixture of the inventory has its light', async () => {
     live = await mountLiveScene();
@@ -53,6 +59,10 @@ describe('buildRenderScene on the mounted live editor scene', () => {
     for (const editorOnly of ['shell-shadow-caster', 'touch-hit-box', 'door-arc-door-1']) expect(names).not.toContain(editorOnly);
     expect(names.some((n) => n.startsWith('wall-outline-') || n.startsWith('opening-outline-') || n.startsWith('captured-object-'))).toBe(false);
     expect(Object.keys(result.report.excluded)).toEqual(expect.arrayContaining(['door-arc']));
+    // HUMAN-01: the 165 cm human figure is mounted live and left out of the render.
+    expect(named(live.scene, 'human-reference')).toBe(true);
+    expect(names).not.toContain('human-reference');
+    expect(result.report.excluded.helper).toBeGreaterThan(0);
     expect(result.report.counts.meshes).toBeGreaterThan(10);
     expect(result.report.counts.spotLights + result.report.counts.pointLights + result.report.counts.rectLights).toBe(lighting.lights.length);
     expect(result.camera).toBeInstanceOf(PerspectiveCamera);

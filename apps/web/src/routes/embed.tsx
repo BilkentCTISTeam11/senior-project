@@ -8,6 +8,22 @@ export function privacyRoutes(): RouteObject[] {
   return [
     { path: '/privacy', Component: PrivacyPage },
     { path: '/privacy/v/:version', Component: PrivacyPage },
+    // The user agreement and the other published legal pages: same page, another document.
+    ...(
+      [
+        ['TERMS', '/terms'],
+        ['COMMUNITY', '/community-rules'],
+        ['AI', '/ai-notice'],
+        ['LICENSES', '/licenses'],
+        ['SELLER', '/seller-agreement'],
+        ['IMPRINT', '/imprint'],
+      ] as const
+    ).flatMap(([type, base]) =>
+      [base, `${base}/v/:version`].map((path) => ({
+        path,
+        Component: () => <PrivacyPage type={type} basePath={base} />,
+      })),
+    ),
   ];
 }
 

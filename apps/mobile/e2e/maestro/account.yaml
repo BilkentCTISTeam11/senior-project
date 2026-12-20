@@ -1,7 +1,7 @@
 # Register a fresh end-user account, inspect profile and settings, change language, sign out.
 # Requires the dev client and Metro running with the API reachable from the simulator.
 # Run with: maestro test -e EMAIL=maestro-<unique>@test.local apps/mobile/e2e/maestro/account.yaml
-appId: com.keyif.app
+appId: com.renoda.app
 env:
   PASSWORD: password123
 ---

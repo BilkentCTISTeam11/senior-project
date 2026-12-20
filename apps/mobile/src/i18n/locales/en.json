@@ -164,7 +164,10 @@
     },
     "privacyPrefix": "I have read and accept the",
     "privacyLink": "privacy notice",
-    "privacySuffix": "",
+    "privacySuffix": " and the user agreement",
+    "termsLink": "User agreement",
+    "sellerLink": "Seller agreement",
+    "privacySuffixSeller": ", the user agreement and the seller agreement",
     "marketing": "Send me product news and offers (optional).",
     "chooseTitle": "Choose account type",
     "haveAccount": "Already have an account?",
@@ -260,6 +263,7 @@
     "limitUsage": "Usage: {{used}} / {{limit}}",
     "chooseTitle": "Pick the plan that fits you",
     "noPayment": "Paid plans are coming soon. Payments are currently disabled.",
+    "yourPlan": "Your plan",
     "free": "0 TL",
     "perMonth": " / mo",
     "perYear": " / yr",
@@ -1649,6 +1653,40 @@
     }
   },
   "messages": {
+    "safety": {
+      "open": "Report or block"
+    },
+    "report": {
+      "open": "Report",
+      "title": "Report this conversation",
+      "intro": "The report goes to the Renoda team; the other side is not told.",
+      "reason": "Reason",
+      "reasons": {
+        "SPAM": "Spam or repeated messages",
+        "MISLEADING": "Misleading information",
+        "ABUSIVE": "Harassment or abuse",
+        "OFF_PLATFORM": "Taking it off the platform",
+        "PERSONAL_DATA": "Sharing personal data",
+        "OTHER": "Other"
+      },
+      "note": "Details (optional)",
+      "send": "Send report",
+      "sent": "Your report was received (#MSG-{{number}}). Our team will look at it.",
+      "alreadyOpen": "You already have an open report for this conversation; our team is looking at it."
+    },
+    "block": {
+      "title": "Block this store",
+      "body": "Neither you nor the store can write here until you unblock. You can still read the conversation.",
+      "block": "Block",
+      "unblockTitle": "You blocked this store",
+      "unblockBody": "Unblock to write to each other again.",
+      "unblock": "Unblock",
+      "done": "You blocked this store in this conversation.",
+      "undone": "You unblocked this store.",
+      "notice": "You blocked this store. Unblock it from the flag button to write again.",
+      "vendorNotice": "The customer blocked this conversation. You can read it but not reply.",
+      "failure": "This conversation is blocked, so the message was not sent."
+    },
     "vendorPendingEmpty": "Customers can write to you once your store is approved",
     "justNow": "Just now",
     "minutesAgo_one": "{{count}} minute ago",
@@ -1783,6 +1821,15 @@
     }
   },
   "settings": {
+    "support": {
+      "row": "Help and contact",
+      "privacy": "Privacy notice",
+      "terms": "User agreement",
+      "community": "Community rules",
+      "ai": "AI notice",
+      "licenses": "Licences and attributions",
+      "imprint": "Legal notice"
+    },
     "title": "Settings",
     "language": "Language",
     "languages": {
@@ -2337,6 +2384,7 @@
           "capture": "Your plan does not include room scanning; the remaining rooms wait on this phone."
         },
         "upgrade": "Upgrade your plan",
+        "seeLimits": "See plan limits",
         "consentContinue": "Give consent and continue",
         "details": "Details",
         "retrying": "Waiting for a connection; the rooms will be sent when it is back.",
@@ -3000,6 +3048,41 @@
   "objectCapture": {
     "pendingOpen": "Open",
     "pendingRowNoName": "Capture finished, photos not uploaded",
+    "replaceAsk": {
+      "warn": "The current photos are deleted and the new ones take their place. Do you want to continue?"
+    },
+    "cameraStills": {
+      "take": "Take a photo",
+      "note": "Mark the view of every photo you take.",
+      "tile": "Taken with the camera",
+      "full": "You can add at most 12 photos in all with the camera and from your library.",
+      "failed": "The photo could not be added ({{code}}); take it again.",
+      "denied": "The camera cannot be used. If access is off, allow Renoda to use the camera in Settings.",
+      "unavailable": "The camera could not be opened. Try again."
+    },
+    "libraryEntry": {
+      "title": "Build a 3D model from your photos",
+      "hint": "Choose photos of your product from your library; we build its 3D model from the photos."
+    },
+    "libraryOnly": {
+      "hasSet_one": "{{count}} photo is uploaded for this product.",
+      "hasSet_other": "{{count}} photos are uploaded for this product.",
+      "append": "Add to the uploaded photos",
+      "replace": "Replace the photos",
+      "appendBlocked": "Photos cannot be added while a model run is open; you can replace them.",
+      "appendMax_one": "At most {{count}} more photo can be added to this product.",
+      "appendMax_other": "At most {{count}} more photos can be added to this product.",
+      "pendingRow": "{{product}}: photos uploaded, model not started"
+    },
+    "library": {
+      "add": "Add from library",
+      "note": "Mark the view of every photo you add from your library.",
+      "tile": "From library",
+      "full": "You can add at most 12 photos from your library.",
+      "failed_one": "{{count}} photo could not be added ({{code}}); choose another one.",
+      "failed_other": "{{count}} photos could not be added ({{code}}); choose other ones.",
+      "unavailable": "The photo library could not be opened. Try again."
+    },
     "review": {
       "prepareFailed": "The photos could not be prepared ({{code}}); nothing was sent.",
       "count": "{{count}} / 12 photos chosen",
@@ -3046,6 +3129,10 @@
         "WAITING_ANSWER": "A question has to be answered before the run can go on.",
         "WAITING_BUDGET": "The model run is waiting right now. It goes on by itself.",
         "inReview": "The model you accepted is being processed or is in our team's review. Meanwhile no corrections, answers or photo changes can be sent. If the model is approved, your photos are deleted.",
+        "buildFailure": {
+          "couldNotBuild": "The model could not be built this time. Try again; if it happens again, ask our team.",
+          "configuration": "The model could not be built because of a configuration problem on our side (test system). Your photos are not the cause. Tell our team."
+        },
         "reason": {
           "CANCELLED_BY_VENDOR": "The run was cancelled by your store.",
           "PHOTOS_REPLACED": "The run ended because the photos were replaced.",

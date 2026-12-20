@@ -124,7 +124,7 @@ async function mount(products: EditorProduct[], items: PlacedItem[], lighting?: 
   const scene = sceneOf(items);
   if (lighting) scene.lighting = { ...scene.lighting, ...lighting };
   loadScene(scene, products);
-  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false } });
+  useEditorStore.setState({ selectedId: null, measurements: { room: false, dimensions: false, spacing: false, person: false } });
   root = createRoot(canvas);
   await root.configure({
     gl: stubRenderer(canvas) as never,

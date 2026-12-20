@@ -73,6 +73,23 @@ export const AGENT_TIERS: Readonly<Record<AgentTierName, AgentTier>> = {
 };
 
 /**
+ * OC-27 D1 (spec §4.4, owner 2026-12-20, only while `PHOTO_MODEL_COMPLEX_LONG_CALLS` is on): a COMPLEX round's calls (the
+ * agent's and its reviewer's) may write 20 000 output tokens and run 300 s. One 16k call of the armchair run was cut off at
+ * 176.7 s (all thinking), so 20k is about 221 s. 300 s stays under the `build` lease less its margin (395 s) and the row lease
+ * (480 s); 20 000 is the client's cap (`AI_CONVERSE_LIMITS.maxTokens`). The round is recorded with it at PREPARE (`work.longCalls`).
+ */
+export const AGENT_COMPLEX_LONG_CALL: Readonly<Pick<AgentTier, 'maxTokens' | 'timeoutMs'>> = { maxTokens: 20_000, timeoutMs: 300_000 };
+/**
+ * OC-27 D1: the call a long-call row falls back to when its larger worst case would cross a monthly ceiling that today's
+ * call fits under (`AgentLoop.fitCall`): COMPLEX's own 16 000 tokens and 240 s. Null for a row that is not a long-call one,
+ * so the owner's condition holds: D1 never makes a run wait where it would have called before.
+ */
+export function shortCallOf(tier: AgentTier): AgentTier | null {
+  const short = AGENT_TIERS.COMPLEX;
+  return tier.maxTokens > short.maxTokens || tier.timeoutMs > short.timeoutMs ? { ...tier, maxTokens: short.maxTokens, timeoutMs: short.timeoutMs } : null;
+}
+
+/**
  * A MODERATE round after its one escalation: Opus high. The budget is the round's whole budget (the Sonnet calls before it
  * are in the same ledger sum) and absorbs one cold cache write at Opus rates (caches are per model). One check more than
  * MODERATE's, so a round that escalates after its second check still has one.
@@ -112,12 +129,15 @@ export const AGENT_REVISE_ESCALATED_CAPS: Readonly<Pick<AgentTier, 'callCap' | '
  * (Opus high, its reviewer Opus high) from its first call, with the escalated REVISE caps (20 calls, 2 checks, 1.60 USD: the
  * REVISE caps were sized for Sonnet, and at Opus rates the reviewer's reserve would leave a 1.00 USD round no check after
  * about 0.50 USD); it never escalates.
+ * OC-27 D1: a round recorded with `longCalls` on the COMPLEX row makes its calls at `AGENT_COMPLEX_LONG_CALL` (its other
+ * limits, a revision's REVISE caps included, unchanged). Without it every row is the one above, as before.
  */
-export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown }): AgentTier | null {
+export function effectiveTier(work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown; longCalls?: boolean }): AgentTier | null {
   if (!work.tier) return null;
   const row = work.escalation || isPrecisionRevision(work.revision) ? AGENT_ESCALATED_TIER : AGENT_TIERS[work.tier];
-  if (!work.revision) return row;
-  return { ...row, ...(work.escalation || isPrecisionRevision(work.revision) ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS) };
+  const long = work.longCalls === true && row === AGENT_TIERS.COMPLEX ? AGENT_COMPLEX_LONG_CALL : null;
+  if (!work.revision) return long ? { ...row, ...long } : row;
+  return { ...row, ...(work.escalation || isPrecisionRevision(work.revision) ? AGENT_REVISE_ESCALATED_CAPS : AGENT_REVISE_CAPS), ...(long ?? {}) };
 }
 
 // ------------------------------------------------------------------------------------------------- geometric precision

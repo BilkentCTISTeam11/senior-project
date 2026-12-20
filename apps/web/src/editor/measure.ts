@@ -40,17 +40,19 @@ export function spacingLines(clearance: Clearance | undefined, maxNeighbours = 2
 }
 
 /** The three independent measurement overlays behind the "Ölçüleri göster" menu. */
-export type MeasurementKind = 'room' | 'dimensions' | 'spacing';
+/** HUMAN-01: `person` is the 165 cm human scale reference figure in the 3D view. */
+export type MeasurementKind = 'room' | 'dimensions' | 'spacing' | 'person';
 export type MeasurementPrefs = Record<MeasurementKind, boolean>;
 
-export const NO_MEASUREMENTS: MeasurementPrefs = { room: false, dimensions: false, spacing: false };
+export const NO_MEASUREMENTS: MeasurementPrefs = { room: false, dimensions: false, spacing: false, person: false };
 
 /**
  * Reads the remembered choice. The first version stored a single on/off flag under the same key
- * ('true' meant every overlay), so that value keeps meaning "all three on". Anything unreadable is "off".
+ * ('true' meant every overlay), so that value keeps meaning "all three on" (the human figure, added later, stays off).
+ * Anything unreadable is "off".
  */
 export function parseMeasurementPrefs(raw: string | null): MeasurementPrefs {
-  if (raw === 'true') return { room: true, dimensions: true, spacing: true };
+  if (raw === 'true') return { room: true, dimensions: true, spacing: true, person: false };
   if (raw === null || raw === 'false') return { ...NO_MEASUREMENTS };
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -60,6 +62,7 @@ export function parseMeasurementPrefs(raw: string | null): MeasurementPrefs {
       room: value.room === true,
       dimensions: value.dimensions === true,
       spacing: value.spacing === true,
+      person: value.person === true,
     };
   } catch {
     return { ...NO_MEASUREMENTS };

@@ -59,6 +59,8 @@ export interface FakeAi {
   hanging: Promise<void>;
   /** OC-17: every request `converse` got, in order, and what it answers from (`ConverseStep`s). */
   converseCalls: AiConverseRequest[];
+  /** OC-27: the input tokens a converse answer reports (default 1000), so a test can reach the pruning threshold. */
+  converseInputTokens?: number;
   converseScript: ConverseStep[];
   /** OC-17 part A3: the next this many `acquireVendorLease` calls answer AI_BUSY; `leases` counts the held ones and `released` their releases. */
   leaseBusy: number;
@@ -113,7 +115,7 @@ export function fakeAi(script: AiStep[] = []): FakeAi {
         const content = structuredClone(step instanceof DuringConverse ? step.answer : step);
         return {
           content, stopReason: content.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn',
-          usage: { inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
+          usage: { inputTokens: fake.converseInputTokens ?? 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
         };
       },
       generate: async (request: AiRequest<unknown>) => {
@@ -322,6 +324,10 @@ export function runnerWith(parts: {
   rounds?: PhotoModelRoundStore;
   /** Part 8b: `PHOTO_MODEL_FRAME_FROM_PHOTOS` (absent: off, rule 32(f)'s behaviour); a function is read at every use. */
   frameFromPhotos?: boolean | (() => boolean);
+  /** OC-27 step 1: `PHOTO_MODEL_FINISH_VERSION` (absent: f1); a function is read at every use. */
+  finishVersion?: 'f1' | 'f2' | (() => 'f1' | 'f2');
+  /** OC-27 D1: `PHOTO_MODEL_COMPLEX_LONG_CALLS` (absent: off); a function is read at every use. */
+  complexLongCalls?: boolean | (() => boolean);
   /** OC-17: the sculpt queue (absent: one that records and is never asked by a FAST run) and the forma reference the agent's prompt ends with. */
   sculptJobs?: PhotoModelSculptJobs;
   formaSpec?: string | null;
@@ -352,7 +358,13 @@ export function runnerWith(parts: {
     },
   } as unknown as CaptureEvidenceService);
   const flag = parts.frameFromPhotos;
-  const photoModel = { enabled: true, get frameFromPhotos() { return typeof flag === 'function' ? flag() : flag === true; } };
+  const finishFlag = parts.finishVersion;
+  const longFlag = parts.complexLongCalls;
+  const photoModel = {
+    enabled: true, get frameFromPhotos() { return typeof flag === 'function' ? flag() : flag === true; },
+    get finishVersion() { return typeof finishFlag === 'function' ? finishFlag() : finishFlag ?? 'f1'; },
+    get complexLongCalls() { return typeof longFlag === 'function' ? longFlag() : longFlag === true; },
+  };
   const config = { isTest: true, photoModel } as unknown as AppConfigService;
   const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);
   return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds, parts.sculptJobs ?? fakeSculptJobs()), pause };

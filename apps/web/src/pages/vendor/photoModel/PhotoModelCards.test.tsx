@@ -159,7 +159,8 @@ describe('PhotoModelRunCard: every state of a run, in the vendor\'s terms', () =
       await show(stateOf(wireRun({ status, reason, canCancel: false, finishedAt: '2026-11-15T10:00:00.000Z', versions: [], questions: [] }), true));
       const ended = host.querySelector('[data-testid="photo-model-ended"]')!;
       expect(ended.getAttribute('role')).toBe('alert');
-      expect(ended.textContent).toBe(`${EN.run[status]}${EN.run.reason[reason]}`);
+      // OC-27 (owner-approved 2026-12-20): COULD_NOT_BUILD reads with the sentence that does not blame the photos.
+      expect(ended.textContent).toBe(`${EN.run[status]}${reason === 'COULD_NOT_BUILD' ? EN.run.buildFailure.couldNotBuild : EN.run.reason[reason]}`);
       // An ended run can be started again, and has nothing to cancel.
       expect(button('Build my model')!.disabled).toBe(false);
       expect(button('Cancel the run')).toBeUndefined();

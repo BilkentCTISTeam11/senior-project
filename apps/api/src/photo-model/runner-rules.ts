@@ -52,8 +52,58 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
  * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2 = 'sc-2';
-/** OC-20's version as a literal: the loop gates its steps on exactly this version, never on the moving current one. */
+/**
+ * OC-20's version as a literal: the loop gates its steps on this version or a later one (`promptVersionAtLeast`), never on
+ * the moving current one.
+ */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3 = 'sc-3';
+/**
+ * OC-27 §4.2a correction 5: `sc-4a`, the first part of `sc-4`: `sc-3`'s texts with `finish`'s colour regions (its tool text
+ * and schema, and the revision opening's finish input), built and verified before the rest of `sc-4`. Selectable by
+ * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`; `sc-3` stays the default (`PHOTO_MODEL_PROMPT_VERSION_DETAILED`).
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A = 'sc-4a';
+/**
+ * OC-27 step 2 part 1 (spec §5.0, architect review): `sc-4b` is `sc-4a` with the construction texts (forma's loft and sweep
+ * as they behave, the pieces and setback rules, rigid parts mounted on soft ones, no `measure` with a build in one turn, the
+ * reviewer's clay and joint wording), the worker's `plan` mode (no same-material union, clay previews), checks on a part's
+ * pieces as one and the plan-free embedding probe (the build-source stubs of a pruned conversation were taken out in the
+ * review of step 2: they edited earlier assistant turns). Selectable by
+ * `PHOTO_MODEL_DETAILED_PROMPT_VERSION`, not the default; production requires `f2` as for `sc-4a`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';
+/**
+ * OC-27 §5.0c (architect review of 5.0b/5.0c, items 1-5 and 7): `sc-4c` is `sc-4b` with each part's shape in `measure`
+ * (axis, section, crown, edge radii; profiles with their part and height; a partial update form; the shape fields kept on
+ * reload), "every flat part" reworded so soft parts are not called flat, and per-part form lines on every build for the parts
+ * declared curved or soft (`agent-form.ts`: lines only, never a refusal). Selectable by `PHOTO_MODEL_DETAILED_PROMPT_VERSION`,
+ * not the default; production requires `f2` as for `sc-4a`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C = 'sc-4c';
+/** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
+export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
+] as const;
+export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
+/**
+ * OC-27 0.2: a DETAILED prompt version's order (`sc-<n>`: n), or null for any other value (a FAST `pm-*`, an unknown string).
+ * OC-27 §4.2a: a part of a version (`sc-<n><letter>`, one lowercase letter) comes after `sc-<n-1>` and before `sc-<n>`, in
+ * letter order (`sc-4a` is 3.01): it keeps every gate of the versions before it, and `sc-4` keeps all of its parts.
+ */
+export function detailedPromptOrder(version: string): number | null {
+  const match = /^sc-([1-9]\d{0,3})([a-z])?$/.exec(version);
+  if (!match) return null;
+  return match[2] ? Number(match[1]) - 1 + (match[2].charCodeAt(0) - 96) / 100 : Number(match[1]);
+}
+/**
+ * OC-27 0.2: whether `version` is the DETAILED version `min` or a later one (`sc-4` keeps every gate of `sc-2` and `sc-3`).
+ * False when either is not an `sc-<n>` version.
+ */
+export function promptVersionAtLeast(version: string, min: string): boolean {
+  const have = detailedPromptOrder(version);
+  const need = detailedPromptOrder(min);
+  return have !== null && need !== null && have >= need;
+}
 /**
  * OC-17: whether this build has a runner for DETAILED runs. True since part A2 (the agent loop, `agent-loop.ts`). While it
  * was false (part A1) no vendor was offered DETAILED (`PhotoModelService.enginesFor` answered FAST only, whatever the switch
@@ -120,6 +170,35 @@ export function photoModelStartWarnings(input: {
   }
   if (input.allowedVendors === 0) warnings.push('PHOTO_MODEL_VENDOR_IDS is empty: the photo-model routes are open for nobody.');
   return warnings;
+}
+
+/**
+ * OC-27 0.5 (2): the shape of the provider key at API start, logged as one of three words (never any part of the value). No
+ * provider call is made: a well-formed key can still be refused (AI_PROVIDER_AUTH at the first call). Well formed: no
+ * surrounding whitespace and Anthropic's `sk-ant-` prefix followed by at least 20 key characters.
+ */
+export type AiKeyShape = 'MISSING' | 'MALFORMED' | 'WELL_FORMED';
+export function aiKeyShapeOf(key: string | null | undefined): AiKeyShape {
+  if (!key || !key.trim()) return 'MISSING';
+  return /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key) ? 'WELL_FORMED' : 'MALFORMED';
+}
+
+/** The provider's own endpoint (the config's default for an empty AI_BASE_URL): only its keys have the `sk-ant-` shape. */
+export const ANTHROPIC_DEFAULT_BASE_URL = 'https://api.anthropic.com';
+
+/**
+ * OC-27 0.5 (2): the API-start line about the provider key. A missing key is an ERROR (every call fails as
+ * AI_NOT_CONFIGURED). The shape is judged only against Anthropic's own endpoint: behind another AI_BASE_URL (a proxy, a
+ * gateway) a key of another shape may be right, so it is reported at info as set and not checked.
+ */
+export function aiKeyStartLine(key: string | null | undefined, baseUrl: string | null | undefined): { level: 'log' | 'error'; aiKey: AiKeyShape | 'NOT_CHECKED'; message: string } {
+  const shape = aiKeyShapeOf(key);
+  if (shape === 'MISSING') return { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is missing; every call will fail as AI_NOT_CONFIGURED.' };
+  const anthropic = !baseUrl || baseUrl.replace(/\/+$/, '') === ANTHROPIC_DEFAULT_BASE_URL;
+  if (!anthropic) return { level: 'log', aiKey: 'NOT_CHECKED', message: 'Photo model: the AI provider key is set; its shape is not checked (AI_BASE_URL is not Anthropic\'s endpoint).' };
+  return shape === 'WELL_FORMED'
+    ? { level: 'log', aiKey: shape, message: 'Photo model: the AI provider key is set and well formed (not verified with the provider).' }
+    : { level: 'error', aiKey: shape, message: 'Photo model: the AI provider key (ANTHROPIC_API_KEY) is malformed; calls will likely fail as AI_PROVIDER_AUTH.' };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

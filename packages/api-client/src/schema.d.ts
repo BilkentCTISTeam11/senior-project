@@ -4982,6 +4982,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inquiries/{id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** "Engelle": the customer blocks the store in this conversation; nobody can write until unblocked (TF-11, App Review 1.2) */
+        post: operations["InquiriesController_block_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inquiries/{id}/messages": {
         parameters: {
             query?: never;
@@ -5027,6 +5044,23 @@ export interface paths {
         put?: never;
         /** "Raporla": report the conversation or one message to the Renoda team (FR-MSG-06, both parties) */
         post: operations["InquiriesController_report_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inquiries/{id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo "Engelle" (TF-11) */
+        post: operations["InquiriesController_unblock_v1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11637,6 +11671,10 @@ export interface components {
             sku: string | null;
             stock: number | null;
         };
+        InquiryBlockResponse: {
+            /** @description TF-11: whether the customer now blocks the store in this conversation */
+            blocked: boolean;
+        };
         InquiryLastMessageResponse: {
             body: string;
             mine: boolean;
@@ -13099,6 +13137,11 @@ export interface components {
              * @description When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before
              */
             expiresAt: string;
+            /**
+             * @description OC-27, test stacks only (PHOTO_MODEL_TEST_STACK_REASONS): the reason comes from a configuration fault of the deployment (a bad or missing AI key, an unpriced model). Never sent on the live stack
+             * @enum {string}
+             */
+            failureClass?: "CONFIGURATION";
             filesPurged: boolean;
             /** Format: date-time */
             finishedAt: string | null;
@@ -14831,6 +14874,8 @@ export interface components {
             thread: components["schemas"]["ThreadSummaryResponse"];
         };
         ThreadSummaryResponse: {
+            /** @description TF-11: the customer blocked the store here; it stays readable, nobody can write until the customer unblocks. */
+            blockedByUser: boolean;
             /** Format: date-time */
             createdAt: string;
             designName: string | null;
@@ -24943,6 +24988,27 @@ export interface operations {
             };
         };
     };
+    InquiriesController_block_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InquiryBlockResponse"];
+                };
+            };
+        };
+    };
     InquiriesController_reply_v1: {
         parameters: {
             query?: never;
@@ -25015,6 +25081,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InquiryReportResponse"];
+                };
+            };
+        };
+    };
+    InquiriesController_unblock_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InquiryBlockResponse"];
                 };
             };
         };

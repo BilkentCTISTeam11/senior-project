@@ -43,6 +43,8 @@ export class ThreadSummaryResponse implements ThreadSummary {
     description: 'A28: the team restricted the conversation; it stays readable, nobody can write.',
   })
   restricted!: boolean;
+  @ApiProperty({ description: 'TF-11: the customer blocked the store here; it stays readable, nobody can write until the customer unblocks.' })
+  blockedByUser!: boolean;
   @ApiProperty({ required: false, description: 'PRO-V1-6: sent by a verified professional (frozen at opening)' })
   professionalRequest!: boolean;
   @ApiProperty({ required: false, description: 'PRO-V1-6: opened by a project quote request' })
@@ -158,4 +160,8 @@ export class InquiryReportResponse implements InquiryReport {
   @ApiProperty() number!: number;
   @ApiProperty({ enum: MessageReportStatus }) status!: MessageReportStatus;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
+}
+
+export class InquiryBlockResponse {
+  @ApiProperty({ description: 'TF-11: whether the customer now blocks the store in this conversation' }) blocked!: boolean;
 }

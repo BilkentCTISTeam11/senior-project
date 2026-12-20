@@ -1,0 +1,156 @@
+{
+  "widerScan": {
+    "additional_JS_TS_families": 3493,
+    "with_parser_diagnostics": 0,
+    "python": 179,
+    "failed_python_parse": [],
+    "other_files_with_related_token": {
+      ".sql": 4,
+      ".prisma": 1,
+      ".sh": 1,
+      ".css": 1
+    },
+    "additional_files_with_related_import_or_flag": 102
+  },
+  "reviewRuns": [
+    {
+      "workspace": "packages/scene-engine",
+      "suites": 5,
+      "passed": 176
+    },
+    {
+      "workspace": "apps/api",
+      "suites": 10,
+      "passed": 123
+    },
+    {
+      "workspace": "apps/web",
+      "suites": 7,
+      "passed": 334
+    }
+  ],
+  "presentationChecklist": [
+    "FAIL(known) 4 TV set + dining                           dining group keeps >= 0.9 m from the sofa  ::  nearest sandalye 0.59 m",
+    "FAIL(known) 6 bedroom 3.6x4.2                           bed: >= 0.5 m free along both long sides  ::  side 1: blocked by [gardirop] outside 0 m2; side -1: free",
+    "PASS      9 move sofa (room of 1)                     every requested item is placed; nothing of the start scene is lost; no BLOCK validation issue; every opening stays reachable; door swing area is free of furniture  ::  all pass",
+    "PASS      9 move sofa (room of 1)                     sofa: nothing but 1.5 m of room in front (no wall / window closer)  ::  wall 2.7 m ahead of the sofa front",
+    "PASS      9 move sofa (room of 1)                     only the sofa moved  ::  moved others=[]",
+    "FAIL      9 move sofa (room of 1)                     the sofa moved  ::  moved 0.00 m",
+    "Tests  2 failed | 64 passed | 2 expected fail (68)"
+  ],
+  "assessmentAndPolicy": {
+    "first": "48 passed, two errors writing artifacts. Output directory missing.",
+    "rerun": "Only visual-composition/evaluation/assessment-benchmark.test.ts rerun after creating /tmp/renoda-s4-3. 5 passed. 50 unique checks now passed.",
+    "visualRawSummary": [
+      "== neutral: cells=104 labelledIssues=31 TP=6 FP=0 (acceptable 0, control 0) precision=6/6=1 recall=6/31=0.194 coverage=0.22 (den 91, observed-no-judgment 46/91) falseAlarm=0/60 controlAgreement=0.692 (den 13)",
+      "  pairs: {\"a:indeterminate\":12,\"tie:agree\":8,\"b:indeterminate\":2,\"a:agree\":4,\"b:disagree\":1,\"a:disagree\":1,\"tie:differs\":1,\"tradeoff-functional-wins:no-aesthetic-preference\":2} all=33 synthetic=seating-composition/coherent-vs-loose:indeterminate,explicit-preference-changes-choice/formal-vs-casual:no-preference-from-assessment",
+      "== preferred: cells=104 labelledIssues=31 TP=9 FP=3 (acceptable 3, control 0) precision=9/12=0.75 recall=9/31=0.29 coverage=0.286 (den 91, observed-no-judgment 40/91) falseAlarm=3/60 controlAgreement=0.692 (den 13)",
+      "  pairs: {\"a:indeterminate\":11,\"tie:agree\":8,\"b:indeterminate\":2,\"a:agree\":5,\"b:disagree\":1,\"a:disagree\":1,\"tie:differs\":1,\"tradeoff-functional-wins:no-aesthetic-preference\":2} all=33 synthetic=seating-composition/coherent-vs-loose:indeterminate,explicit-preference-changes-choice/formal-vs-casual:no-preference-from-assessment"
+    ],
+    "zoning": {
+      "knowledgeVersion": "spatial-v1",
+      "knowledgeHash": "94fea5fe",
+      "hash": "115697ff",
+      "total": {
+        "total": 32,
+        "positives": 6,
+        "negatives": 21,
+        "tp": 6,
+        "fp": 0,
+        "tn": 21,
+        "available": 27,
+        "controls": 5,
+        "matchedControls": 5,
+        "unmeasurable": 1,
+        "notApplicable": 4,
+        "unsupported": 0
+      },
+      "perFamily": {
+        "activity reach": {
+          "total": 11,
+          "positives": 1,
+          "negatives": 7,
+          "tp": 1,
+          "fp": 0,
+          "tn": 7,
+          "available": 8,
+          "controls": 3,
+          "matchedControls": 3,
+          "unmeasurable": 0,
+          "notApplicable": 3,
+          "unsupported": 0
+        },
+        "continuous": {
+          "total": 13,
+          "positives": 3,
+          "negatives": 9,
+          "tp": 3,
+          "fp": 0,
+          "tn": 9,
+          "available": 12,
+          "controls": 1,
+          "matchedControls": 1,
+          "unmeasurable": 1,
+          "notApplicable": 0,
+          "unsupported": 0
+        },
+        "conversation": {
+          "total": 3,
+          "positives": 1,
+          "negatives": 1,
+          "tp": 1,
+          "fp": 0,
+          "tn": 1,
+          "available": 2,
+          "controls": 1,
+          "matchedControls": 1,
+          "unmeasurable": 0,
+          "notApplicable": 1,
+          "unsupported": 0
+        },
+        "overlap": {
+          "total": 2,
+          "positives": 1,
+          "negatives": 1,
+          "tp": 1,
+          "fp": 0,
+          "tn": 1,
+          "available": 2,
+          "controls": 0,
+          "matchedControls": 0,
+          "unmeasurable": 0,
+          "notApplicable": 0,
+          "unsupported": 0
+        },
+        "short link": {
+          "total": 3,
+          "positives": 0,
+          "negatives": 3,
+          "tp": 0,
+          "fp": 0,
+          "tn": 3,
+          "available": 3,
+          "controls": 0,
+          "matchedControls": 0,
+          "unmeasurable": 0,
+          "notApplicable": 0,
+          "unsupported": 0
+        }
+      }
+    },
+    "zoningOld": {
+      "total": 24,
+      "positives": 6,
+      "negatives": 12,
+      "tp": 6,
+      "fp": 0,
+      "tn": 12,
+      "available": 18,
+      "controls": 6,
+      "matchedControls": 6,
+      "unmeasurable": 0,
+      "notApplicable": 6,
+      "unsupported": 0
+    }
+  }
+}

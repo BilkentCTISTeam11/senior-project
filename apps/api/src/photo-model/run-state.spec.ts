@@ -5,8 +5,9 @@ import type { AiErrorCode } from '../ai/ai.errors';
 import { AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, AGENT_TIERS } from './agent-tier';
 import { PHOTO_MODEL_CALL_LIMITS, type PhotoModelTask } from './call-limits';
 import { CHECK_QUESTION_CODES, QUESTION_KINDS, QUESTION_SOURCES, QUESTION_STATUSES } from './correction';
+import { vendorReasonOf } from './vendor-projection';
 import {
-  aiFailureEffect, budgetWaitOf, callStartCounts, canTransition, hasScoreKey, isEndedStatus, isIdleStatus, isLiveStatus, isWorkingStatus, mayCall, mayChangeVersionStatus, mayRetryUnderCap, mayStartRound,
+  aiFailureEffect, budgetWaitOf, callStartCounts, canTransition, configurationSettingOf, hasScoreKey, isEndedStatus, isIdleStatus, isLiveStatus, isWorkingStatus, mayCall, mayChangeVersionStatus, mayRetryUnderCap, mayStartRound,
   mayStep, mayWaitForVendor, PHOTO_MODEL_AI_FAILURES, PHOTO_MODEL_BLENDER_PAUSE_MS, PHOTO_MODEL_BUDGET_CODES, PHOTO_MODEL_BUDGET_RECHECK_MS, PHOTO_MODEL_CALL_WORST_MICRO_USD, PHOTO_MODEL_CLAIMABLE_STATUSES, PHOTO_MODEL_CONFIG_PAUSE_MS,
   PHOTO_MODEL_LAYERS, PHOTO_MODEL_LIVE_STATUSES, PHOTO_MODEL_ROUND_MAX_STARTS, PHOTO_MODEL_ROUND_ORIGINS, PHOTO_MODEL_ROUND_RESERVE_MICRO_USD,
   PHOTO_MODEL_ROUND_TASKS, PHOTO_MODEL_RUN_STATUSES, PHOTO_MODEL_STEP_NEXT, PHOTO_MODEL_STEPS, PHOTO_MODEL_TRANSITIONS, PHOTO_MODEL_VERSION_FIELDS,
@@ -226,8 +227,11 @@ describe('OC-17: the two engines', () => {
 
   it('the reserve under the product cap is the engine\'s: 0.66 USD for FAST as before; for DETAILED the largest tier budget (part A3)', () => {
     const caps = { maxRounds: 6, productBudgetMicroUsd: 6_000_000n };
-    // One converse call's worst case stays 0.82 USD (the client's tie); a DETAILED start holds back the escalated MODERATE's 3.20 USD.
-    expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(820_000n);
+    // One converse call's worst case is 0.90 USD (the client's tie; OC-27 D1, 0.82 before); a DETAILED start holds back the
+    // escalated MODERATE's 3.20 USD and a revision 1.60 (below), so raising that floor moved neither.
+    expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBe(900_000n);
+    expect(PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD).toBeLessThan(PHOTO_MODEL_DETAILED_REVISION_RESERVE_MICRO_USD);
+    expect([roundReserveMicroUsd('DETAILED', false), roundReserveMicroUsd('DETAILED', true)]).toEqual([3_200_000n, 1_600_000n]);
     expect(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD).toBe(AGENT_ESCALATED_TIER.budgetMicroUsd);
     expect(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD).toBe(3_200_000n);
     for (const tier of Object.values(AGENT_TIERS)) expect(tier.budgetMicroUsd).toBeLessThanOrEqual(PHOTO_MODEL_DETAILED_START_RESERVE_MICRO_USD);
@@ -395,6 +399,21 @@ describe('what a failure does', () => {
       AI_PROVIDER_AUTH: 'CONFIGURATION', AI_MODEL_UNPRICED: 'CONFIGURATION', AI_REQUEST_INVALID: 'CONFIGURATION', AI_PROVIDER_REQUEST: 'CONFIGURATION',
       AI_NOT_CONFIGURED: 'CONFIGURATION', AI_SLOT_INVALID: 'CONFIGURATION',
     });
+  });
+
+  it('OC-27 0.5: the deployment\'s configuration faults name the setting an operator checks; no other code does (a refused request is the round\'s); the vendor still reads SERVICE_UNAVAILABLE', () => {
+    const codes = Object.keys(PHOTO_MODEL_AI_FAILURES) as AiErrorCode[];
+    expect(codes.filter((code) => configurationSettingOf(code) !== null).sort()).toEqual(['AI_MODEL_UNPRICED', 'AI_NOT_CONFIGURED', 'AI_PROVIDER_AUTH', 'AI_SLOT_INVALID']);
+    expect(configurationSettingOf('AI_REQUEST_INVALID')).toBeNull();
+    expect(configurationSettingOf('AI_PROVIDER_REQUEST')).toBeNull();
+    for (const code of codes) {
+      // The vendor's text is unchanged for every AI code (owner decision 5).
+      if (PHOTO_MODEL_AI_FAILURES[code] === 'CONFIGURATION') expect([code, vendorReasonOf(code)]).toEqual([code, 'SERVICE_UNAVAILABLE']);
+    }
+    expect(configurationSettingOf('AI_PROVIDER_AUTH')).toContain('ANTHROPIC_API_KEY');
+    expect(configurationSettingOf('AI_NOT_CONFIGURED')).toContain('ANTHROPIC_API_KEY');
+    expect(configurationSettingOf('AI_MODEL_UNPRICED')).toContain('price table');
+    for (const other of ['BLENDER_UNAVAILABLE', 'DRAFT_UNUSABLE', 'INTERNAL', 'toString', '__proto__', '']) expect(configurationSettingOf(other)).toBeNull();
   });
 
   it('review M3: a call that was never billed gives its start back, so waiting never uses up a task', () => {

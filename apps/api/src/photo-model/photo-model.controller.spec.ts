@@ -59,7 +59,7 @@ describe('OC-10a photo-model routes', () => {
   const at = new Date('2026-11-15T10:00:00Z');
 
   const initial = () => ({
-    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
+    enabled: true, allowed: [VENDOR] as string[], detailed: false, detailedAllowed: [] as string[], formaSpecPath: null as string | null, detailedPromptVersion: undefined as 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | undefined, caller: VENDOR, owner: VENDOR, kind: 'OBJECT', deleted: false, size: { width: 1.5, depth: 0.6, height: 2.1 },
     review: true, evidence: true, capture: 200_000_000n, vendorBudget: 20_000_000n, build: 160_000_000n, v2: true,
     set: { id: 'set-1', uploadedById: 'u', consentVersion: 2, slots: ['FRONT', 'DIAGONAL_LEFT', 'SIDE'], leased: false, frameCount: 4 } as Record<string, unknown> | null,
     callerConsent: true, uploaderConsent: true, realRows: null as Record<string, FixtureConsentRow[]> | null, enrol: { kind: 'INSERTED', id: RUN } as Record<string, unknown>, inFlightUntil: null as Date | null,
@@ -190,7 +190,7 @@ describe('OC-10a photo-model routes', () => {
         {
           provide: AppConfigService,
           useValue: {
-            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed, detailedEnabled: state.detailed, detailedVendorIds: state.detailedAllowed, formaSpecPath: state.formaSpecPath }; },
+            get photoModel() { return { enabled: state.enabled, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: state.allowed, detailedEnabled: state.detailed, detailedVendorIds: state.detailedAllowed, formaSpecPath: state.formaSpecPath, detailedPromptVersion: state.detailedPromptVersion }; },
             get aiCapture() { return { monthlyBudgetMicroUsd: state.capture, vendorMonthlyBudgetMicroUsd: state.vendorBudget, buildMonthlyBudgetMicroUsd: state.build }; },
             get ai() { return { key: state.aiKey }; },
             isProduction: true,
@@ -404,6 +404,26 @@ describe('OC-10a photo-model routes', () => {
         }
       });
 
+      it('OC-27 §4.2a: with PHOTO_MODEL_DETAILED_PROMPT_VERSION at sc-4a a DETAILED run enrols with sc-4a; FAST keeps pm-4', async () => {
+        open();
+        Object.assign(state, { detailedPromptVersion: 'sc-4a' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-4a' });
+        expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'FAST', promptVersion: 'pm-4' });
+        Object.assign(state, { detailedPromptVersion: 'sc-3' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-3' });
+        // OC-27 step 2: sc-4b where the deployment selects it.
+        Object.assign(state, { detailedPromptVersion: 'sc-4b' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-4b' });
+        // OC-27 §5.0c: sc-4c where the deployment selects it.
+        Object.assign(state, { detailedPromptVersion: 'sc-4c' });
+        expect((await http().post(base).send({ engine: 'DETAILED' })).status).toBe(201);
+        expect(started()).toMatchObject({ engine: 'DETAILED', promptVersion: 'sc-4c' });
+      });
+
       it('a named engine is taken: FAST always, DETAILED when it is open', async () => {
         open();
         expect((await http().post(base).send({ engine: 'FAST' })).status).toBe(201);
@@ -550,6 +570,17 @@ describe('OC-10a photo-model routes', () => {
       Object.assign(state, initial(), { realRows: { caller: [{ textVersion: 2 }], u: [{ textVersion: 2, locale: 'en', textSha256: objectCaptureTextSha(2, 'tr') }] } });
       expect(await http().post(base).then((res) => [res.status, res.body.code])).toEqual([409, 'PHOTO_SET_CONSENT_OUTDATED']);
       expect(runs.enrol).not.toHaveBeenCalled();
+    });
+
+    it('OC-28 §10 (the real check, latest 3): a set uploaded under a version-2 grant still starts; no PHOTO_SET_CONSENT_OUTDATED, no re-consent', async () => {
+      // Caller and uploader both hold only version 2 (the real v2 hashes); the set records 2.
+      Object.assign(state, initial(), { realRows: { caller: [{ textVersion: 2 }], u: [{ textVersion: 2 }] } });
+      expect((state.set as { consentVersion: number }).consentVersion).toBe(2);
+      expect((await http().post(base)).status).toBe(201);
+      // A caller who granted version 3 starts on the same version-2 set.
+      Object.assign(state, initial(), { realRows: { caller: [{ textVersion: 3 }], u: [{ textVersion: 2, locale: 'en' }] } });
+      expect((await http().post(base)).status).toBe(201);
+      expect(runs.enrol).toHaveBeenCalledTimes(2);
     });
 
     it('the caps refuse a start: the day\'s runs, the product\'s cap, a live run; and no start while a call of the previous run may be in flight', async () => {

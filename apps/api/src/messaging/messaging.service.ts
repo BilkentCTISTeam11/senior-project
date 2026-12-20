@@ -28,6 +28,8 @@ export interface ThreadSummary {
   createdAt: string;
   /** A28: the team restricted the conversation; it stays readable, nobody can write. */
   restricted: boolean;
+  /** TF-11: the customer blocked the store here; it stays readable, nobody can write until the customer unblocks. */
+  blockedByUser: boolean;
   vendorAvailable: boolean;
   /** PRO-V1-6 D8: sent by a verified professional (frozen when the thread was opened). */
   professionalRequest: boolean;
@@ -242,6 +244,7 @@ export class MessagingService {
     }
     if (thread.status === InquiryStatus.CLOSED) throw new ForbiddenException({ code: 'THREAD_CLOSED', message: 'This conversation is closed.' });
     if (thread.restrictedAt) throw new ForbiddenException({ code: 'THREAD_RESTRICTED', message: 'This conversation was restricted by the Renoda team.' });
+    if (thread.blockedByUserAt) throw new ForbiddenException({ code: 'THREAD_BLOCKED', message: 'This conversation is blocked by the customer.' });
     // S5: a thread opened before the display-only rule (or while a vendor switch was on) takes no new customer message for a
     // display-only vendor or product; the vendor side may still answer.
     if (!isVendorSide) {
@@ -328,6 +331,19 @@ export class MessagingService {
       }
       throw err;
     }
+  }
+
+  /**
+   * TF-11 (App Review 1.2): the customer blocks (or unblocks) the store in this conversation. Only the thread's own customer;
+   * the store side already has close/reopen and the team has restrict. Idempotent.
+   */
+  async setBlocked(user: AuthUser, threadId: string, blocked: boolean): Promise<{ blocked: boolean }> {
+    const thread = await this.prisma.inquiryThread.findUnique({ where: { id: threadId }, select: { id: true, userId: true, blockedByUserAt: true } });
+    if (!thread || thread.userId !== user.id) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Conversation not found.' });
+    if (blocked !== (thread.blockedByUserAt !== null)) {
+      await this.prisma.inquiryThread.update({ where: { id: threadId }, data: { blockedByUserAt: blocked ? new Date() : null } });
+    }
+    return { blocked };
   }
 
   /** Marks every message from the other party as read (FR-MSG-05 unread indicators). */
@@ -450,6 +466,7 @@ export class MessagingService {
       id: string;
       status: InquiryStatus;
       restrictedAt: Date | null;
+      blockedByUserAt: Date | null;
       professional: boolean;
       quoteRequestId: string | null;
       lastMessageAt: Date;
@@ -489,6 +506,7 @@ export class MessagingService {
       lastMessageAt: t.lastMessageAt.toISOString(),
       createdAt: t.createdAt.toISOString(),
       restricted: t.restrictedAt !== null,
+      blockedByUser: t.blockedByUserAt !== null,
       vendorAvailable: t.vendor.status === VendorStatus.APPROVED,
     };
   }

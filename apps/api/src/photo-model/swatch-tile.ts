@@ -21,6 +21,7 @@
  * texture: the crop is made again from the stored photo whenever it is needed.
  */
 import sharp from 'sharp';
+import { grainOf, type GrainReading } from './swatch-grain';
 
 /** The texture's longest edge in pixels (§7: ≤ 1024 px). */
 export const SWATCH_MAX_EDGE = 1024;
@@ -54,6 +55,88 @@ const SWATCH_DELTA_E_KL = 2;
  */
 export const SWATCH_MAX_DELTA_L = 22;
 
+/**
+ * OC-27 step 1 (spec §4.1): the finish's version. `f1` is the finish above, unchanged. `f2` adds B1 (§4.2 as revised in
+ * §4.2a): when the material has a reference colour (`SwatchReference`), a unimodal region whose per-channel gains are in
+ * range is held to the reference's guard set and its tile's mean colour is set to the reference per channel in linear light;
+ * otherwise the f1 guards hold it and its colour is f1's. And B2 (`agent-finish.ts`, §4.3).
+ */
+export type FinishVersion = 'f1' | 'f2';
+export const FINISH_VERSIONS: readonly FinishVersion[] = ['f1', 'f2'];
+/**
+ * OC-27 §4.2a correction 4: where a swatch's target colour comes from, in this order: a vendor pin (`pinned`), a colour a
+ * revision released or changed in this round (`revised`: the declared colour, explicitly chosen), a colour measured on
+ * overview regions (`measured`, `measureColourRegion`). None of them: the swatch is not normalised. The declared colour is
+ * never the target otherwise (§4.2a defect 2: it was 6-10 L* too dark for both woods).
+ */
+export type ReferenceSource = 'pinned' | 'revised' | 'measured';
+export const REFERENCE_SOURCES: readonly ReferenceSource[] = ['pinned', 'revised', 'measured'];
+/** A swatch's reference: its source and its colour, linear RGB 0-1 (a glTF factor, or a measured median). */
+export interface SwatchReference { source: ReferenceSource; linear: readonly [number, number, number] }
+/**
+ * One f2 guard set (§4.2a correction 2): the wrong-patch guard on region Y ÷ reference Y and the hue/chroma guard
+ * (CIEDE2000, kL = 4) hold a region that will be normalised; the gain bounds decide whether it can be: darkening is harmless
+ * (a channel's gain down to `minGain`), brightening is bounded (`maxGain` per channel), and max/min gain ≤ `maxGainSpread`.
+ * A region whose gains are out of range is not normalised and the f1 guards hold it (`GAIN_OUT_OF_RANGE`).
+ * Every ratio and gain is in linear light (correction 6): the region's per-pixel mean against the reference.
+ */
+export interface F2GuardSet { minYRatio: number; maxYRatio: number; maxDeltaE4: number; minGain: number; maxGain: number; maxGainSpread: number }
+/**
+ * The guard set per reference type (start values; to calibrate before f2 is enabled). `pinned` and `revised` are colours
+ * not read from these photos and keep §4.2's start values (Y 0.2-5x). `measured` is read from the same product's overview
+ * photos, so a large ratio is the close-up's exposure, not a wrong patch: its Y bound is 10x, the darkest gain §4.2a's table
+ * first allowed (0.1). Measured on run 4a58fb15 (linear light, 30-70 % median): the auto-exposed fabric close-up is 4.9x the
+ * seat, 5.5x the prototype's seat-and-back colour (66, 41, 32: §4.2a's "≈ 4.97" is the Y of its encoded mean colour) and
+ * 7.5-7.8x the shell's camera-facing back; its blue gain is 0.09-0.13.
+ */
+export const SWATCH_F2_GUARDS: Readonly<Record<ReferenceSource, F2GuardSet>> = {
+  pinned: { minYRatio: 0.2, maxYRatio: 5, maxDeltaE4: 12, minGain: 0.02, maxGain: 3, maxGainSpread: 6 },
+  revised: { minYRatio: 0.2, maxYRatio: 5, maxDeltaE4: 12, minGain: 0.02, maxGain: 3, maxGainSpread: 6 },
+  measured: { minYRatio: 0.2, maxYRatio: 10, maxDeltaE4: 12, minGain: 0.02, maxGain: 3, maxGainSpread: 6 },
+};
+/** The f2 hue/chroma guard's lightness weight: kL = 4 (lightness counts a quarter: normalisation corrects it). */
+export const SWATCH_F2_DELTA_E_KL = 4;
+/**
+ * The bimodal test (spec §4.2 "Multi-colour fabric"): two luminance clusters of a low-pass copy, each at least this share of
+ * its pixels, at least `SWATCH_BIMODAL_MIN_SEPARATION` L* apart and separated by Fisher's ratio
+ * (μ₂ − μ₁)² ÷ (σ₁² + σ₂²) ≥ `SWATCH_BIMODAL_MIN_FISHER`. A threshold always splits a region in two; the ratio is about 3.5
+ * for one normal cluster and 6 for an even spread (a lighting gradient), so 8 asks for two clusters with a gap between them.
+ * The low-pass copy (`SWATCH_BIMODAL_SIDE` px on its short side, σ `SWATCH_BIMODAL_SIGMA` px there) keeps stripes, tweed
+ * flecks and a patch half on the floor, and averages away a weave's fine light and dark threads.
+ */
+export const SWATCH_BIMODAL_MIN_SHARE = 0.2;
+export const SWATCH_BIMODAL_MIN_SEPARATION = 10;
+export const SWATCH_BIMODAL_MIN_FISHER = 8;
+export const SWATCH_BIMODAL_SIDE = 128;
+const SWATCH_BIMODAL_SIGMA = 1.6;
+/**
+ * B1's clipping rule: when brightening, at most this share of the pixels may clip in any channel; the gains are capped there,
+ * all three by one factor (§4.2a correction 6).
+ */
+export const SWATCH_CLIP_MAX_SHARE = 0.01;
+/**
+ * §4.2a correction 3, a colour region on an overview photo: at least `COLOUR_REGION_MIN_AREA` px at a 1536 px short side
+ * (scaled by the square of the photo's short side over 1536) and no minimum side, so a 20 px post fits; at most
+ * `COLOUR_REGION_MAX_SHARE` of the photo. It is eroded by `COLOUR_REGION_ERODE` of its short side on every side (at least
+ * `COLOUR_REGION_ERODE_MIN_PX`), so a box drawn on a thin part does not read the floor at its edges.
+ */
+export const COLOUR_REGION_MIN_AREA = 600;
+export const COLOUR_REGION_MAX_SHARE = 0.15;
+export const COLOUR_REGION_ERODE = 0.15;
+export const COLOUR_REGION_ERODE_MIN_PX = 2;
+/** A second luminance cluster of at least this share (the bimodal test's other bounds) refuses the region (`REGION_MIXED`). */
+export const COLOUR_REGION_SECOND_CLUSTER = 0.08;
+/** More than this share of the eroded region's pixels clipped (some channel at `COLOUR_REGION_CLIP_LEVEL` or above): `REGION_GLARE`. */
+export const COLOUR_REGION_GLARE_MAX_SHARE = 0.02;
+export const COLOUR_REGION_CLIP_LEVEL = 250;
+/** The region's colour: the per-channel median, in linear light, of its pixels between these luminance percentiles. */
+export const COLOUR_REGION_BAND: readonly [number, number] = [0.3, 0.7];
+/** At most this many regions per material; with two or more, their colours within this CIEDE2000 (kL = 1) of each other. */
+export const COLOUR_REGION_MAX = 3;
+export const COLOUR_REGION_MAX_SPREAD = 8;
+/** §4.2a "Cross-check": the declared colour this far (CIEDE2000, kL = 1) from the measured one is recorded as `declaredFar`. */
+export const DECLARED_FAR_DELTA_E = 15;
+
 /** An 8-bit RGB raster, rows top to bottom. */
 export interface RgbImage { data: Uint8Array; width: number; height: number }
 export interface SwatchRegion { x0: number; y0: number; x1: number; y1: number }
@@ -76,10 +159,41 @@ export type SwatchTexture =
     region: SwatchRegion;
     /** True when a window inside the candidate was used, not its whole region. */
     window: boolean;
+    /** OC-27 B1, `f2` only: the guards' values and the normalisation of the tile. */
+    normalise?: SwatchNormalisation;
+    /** OC-27 B2, `f2` only: the streak direction measured on the flattened region (`swatch-grain.ts`). */
+    grain?: GrainReading;
   }
-  | { ok: false; code: SwatchRefusal; deltaE: number | null; deltaL: number | null; glare: GlareShares | null };
+  | { ok: false; code: SwatchRefusal; deltaE: number | null; deltaL: number | null; glare: GlareShares | null; normalise?: SwatchNormalisation };
 
 export interface GlareShares { glare: number; reflection: number }
+
+/**
+ * OC-27 B1 (`f2`, §4.2a correction 1): which guards held the region, decided before it is accepted. `NORMALISE`: the
+ * reference's guard set held it, and an accepted region's tile is normalised. The f1 guards held it, and its colour is f1's:
+ * `NO_REFERENCE` (no pin, no revised colour, no measured colour), `BIMODAL` (two luminance clusters, §4.2), `GAIN_OUT_OF_RANGE`
+ * (a gain outside the reference's bounds).
+ */
+export type NormaliseOutcome = 'NORMALISE' | 'NO_REFERENCE' | 'BIMODAL' | 'GAIN_OUT_OF_RANGE';
+/**
+ * OC-27 B1 (`f2`): what the guards measured and what the normalisation did, closed numbers only. `reference`: the target's
+ * source (null: none). `bimodal`: null when not tested (no reference). `yRatio`: the region's mean Y ÷ the reference's Y, and
+ * `gains` the reference ÷ the region's mean per channel, both in linear light per pixel; `deltaE4`: CIEDE2000 with kL = 4
+ * between the region's mean colour and the reference. `tileGains`: the factors on the tile's linear RGB that set its mean to
+ * the reference, after the clipping cap (null: not normalised); `clipped`: the share of the tile's pixels clipped in some
+ * channel after them; `capped`: the clipping rule scaled them down.
+ */
+export interface SwatchNormalisation {
+  reference: ReferenceSource | null;
+  outcome: NormaliseOutcome;
+  bimodal: boolean | null;
+  yRatio: number | null;
+  deltaE4: number | null;
+  gains: [number, number, number] | null;
+  tileGains: [number, number, number] | null;
+  clipped: number | null;
+  capped: boolean;
+}
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 const luminance = (r: number, g: number, b: number): number => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
@@ -219,11 +333,185 @@ export const swatchDeltaL = (mean: readonly number[], declared: readonly number[
 export const colourPasses = (deltaE: number | null, deltaL: number | null): boolean =>
   (deltaE === null || deltaE <= SWATCH_MAX_DELTA_E) && (deltaL === null || Math.abs(deltaL) <= SWATCH_MAX_DELTA_L);
 
+// --------------------------------------------------------------------------------------- OC-27 B1 (`f2`): linear light
+
+/** sRGB 8-bit to linear light, per value (the sRGB EOTF), as a table: the same numbers every time. */
+const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+});
+/** Linear light (clamped to 0–1) to an sRGB 8-bit value. */
+const linearToByte = (v: number): number => {
+  const c = clamp01(v);
+  return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+};
+/** Relative luminance Y of linear RGB (the D65 row `srgbToLab` uses). */
+const yOfLinear = (r: number, g: number, b: number): number => 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
+
+/** sRGB-encoded value (0–255, may be fractional or past 255) to linear light, unclamped (the float tile's decode). */
+const decode = (v: number): number => {
+  const c = Math.max(0, v) / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+/** The relative luminance Y of one sRGB colour, 0–255 per channel (a declared colour may be fractional). */
+export function luminanceYOf(srgb: readonly number[]): number {
+  const lin = srgb.map((v) => {
+    const c = clamp01(v / 255);
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return yOfLinear(lin[0]!, lin[1]!, lin[2]!);
+}
+/** The relative luminance Y of a linear RGB colour. */
+export const luminanceYOfLinear = (linear: readonly number[]): number => yOfLinear(linear[0]!, linear[1]!, linear[2]!);
+
+/** The mean relative luminance Y of a raster, per pixel in linear light (not the Y of its encoded mean colour). */
+export function meanLuminanceY(image: RgbImage): number {
+  return luminanceYOfLinear(meanLinear(image));
+}
+
+/** The mean of a raster per channel, per pixel in linear light (Y is linear, so its Y is the mean of the pixels' Y). */
+export function meanLinear(image: RgbImage): [number, number, number] {
+  const n = image.width * image.height;
+  const sum = [0, 0, 0];
+  for (let p = 0; p < n; p++) for (let c = 0; c < 3; c++) sum[c]! += SRGB_TO_LINEAR[image.data[p * 3 + c]!]!;
+  return n > 0 ? [sum[0]! / n, sum[1]! / n, sum[2]! / n] : [0, 0, 0];
+}
+
+/** A linear RGB colour (0–1) as CIELAB (D65). */
+export const linearToLab = (linear: readonly number[]): [number, number, number] => srgbToLab(linearToSrgb255(linear));
+
+/** The f2 hue/chroma guard's distance (kL = 4) between two linear RGB colours (a region's mean and a reference). */
+export const swatchDeltaE4 = (mean: readonly number[], reference: readonly number[]): number =>
+  deltaE2000(linearToLab(mean), linearToLab(reference), SWATCH_F2_DELTA_E_KL);
+/** Whether a reference's guard set passes a region that will be normalised (its Y ratio and its kL = 4 distance). */
+export const f2ColourPasses = (yRatio: number, deltaE4: number, guards: F2GuardSet): boolean =>
+  yRatio >= guards.minYRatio && yRatio <= guards.maxYRatio && deltaE4 <= guards.maxDeltaE4;
+/** Whether per-channel gains are within a guard set's bounds (§4.2a correction 2). */
+export const gainsInRange = (gains: readonly number[], guards: F2GuardSet): boolean =>
+  gains.every((gain) => Number.isFinite(gain) && gain >= guards.minGain && gain <= guards.maxGain)
+  && Math.max(...gains) / Math.min(...gains) <= guards.maxGainSpread;
+/** The gains that take a mean colour to a reference, per channel, both linear (Infinity where the mean's channel is 0). */
+export const gainsOf = (mean: readonly number[], reference: readonly number[]): [number, number, number] =>
+  [0, 1, 2].map((c) => (mean[c]! > 0 ? reference[c]! / mean[c]! : Infinity)) as [number, number, number];
+
+/** L* of every pixel of a raster (from its relative luminance). */
+function lightnessOf(image: RgbImage): Float64Array {
+  const n = image.width * image.height;
+  const out = new Float64Array(n);
+  for (let p = 0; p < n; p++) {
+    const y = yOfLinear(SRGB_TO_LINEAR[image.data[p * 3]!]!, SRGB_TO_LINEAR[image.data[p * 3 + 1]!]!, SRGB_TO_LINEAR[image.data[p * 3 + 2]!]!);
+    out[p] = 116 * (y > 216 / 24389 ? Math.cbrt(y) : (24389 / 27 * y + 16) / 116) - 16;
+  }
+  return out;
+}
+
+/**
+ * The bimodal test of a raster's lightness values: Otsu's threshold (on 0.5 L* bins) splits them in two; they are two
+ * clusters when each side holds at least `minShare` (`SWATCH_BIMODAL_MIN_SHARE`; a colour region's second cluster
+ * `COLOUR_REGION_SECOND_CLUSTER`), the sides' means are at least `SWATCH_BIMODAL_MIN_SEPARATION` L* apart, and Fisher's ratio
+ * is at least `SWATCH_BIMODAL_MIN_FISHER`. Returns the split too.
+ */
+export function bimodalSplit(lightness: Float64Array, minShare = SWATCH_BIMODAL_MIN_SHARE): { bimodal: boolean; shares: [number, number]; means: [number, number]; fisher: number } {
+  const bins = 201;
+  const hist = new Float64Array(bins);
+  for (const l of lightness) hist[Math.max(0, Math.min(bins - 1, Math.round(l * 2)))]! += 1;
+  const n = lightness.length;
+  let total = 0;
+  for (let i = 0; i < bins; i++) total += i * hist[i]!;
+  let weight = 0, sum = 0, best = -1, threshold = 0;
+  for (let i = 0; i < bins - 1; i++) {
+    weight += hist[i]!;
+    sum += i * hist[i]!;
+    if (weight === 0 || weight === n) continue;
+    const m0 = sum / weight, m1 = (total - sum) / (n - weight);
+    const between = weight * (n - weight) * (m0 - m1) ** 2;
+    if (between > best) { best = between; threshold = i; }
+  }
+  const stats = [[0, 0, 0], [0, 0, 0]] as [number, number, number][];
+  for (const l of lightness) {
+    const side = stats[Math.round(l * 2) <= threshold ? 0 : 1]!;
+    side[0] += 1; side[1] += l; side[2] += l * l;
+  }
+  const mean = (s: [number, number, number]): number => (s[0] > 0 ? s[1] / s[0] : 0);
+  const variance = (s: [number, number, number]): number => (s[0] > 0 ? Math.max(0, s[2] / s[0] - mean(s) ** 2) : 0);
+  const shares: [number, number] = [n > 0 ? stats[0]![0] / n : 0, n > 0 ? stats[1]![0] / n : 0];
+  const means: [number, number] = [mean(stats[0]!), mean(stats[1]!)];
+  const fisher = (means[1] - means[0]) ** 2 / Math.max(1e-9, variance(stats[0]!) + variance(stats[1]!));
+  const bimodal = Math.min(...shares) >= minShare && means[1] - means[0] >= SWATCH_BIMODAL_MIN_SEPARATION && fisher >= SWATCH_BIMODAL_MIN_FISHER;
+  return { bimodal, shares, means, fisher };
+}
+
+/** Whether a region is two luminance clusters (spec §4.2), measured on its low-pass copy (see `SWATCH_BIMODAL_SIDE`). */
+export async function isBimodal(image: RgbImage, minShare = SWATCH_BIMODAL_MIN_SHARE): Promise<boolean> {
+  const k = Math.min(1, SWATCH_BIMODAL_SIDE / Math.min(image.width, image.height));
+  const w = Math.max(1, Math.round(image.width * k)), h = Math.max(1, Math.round(image.height * k));
+  const small = await sharp(Buffer.from(image.data), { raw: { width: image.width, height: image.height, channels: 3 } })
+    .resize({ width: w, height: h, fit: 'fill', kernel: 'cubic' }).blur(SWATCH_BIMODAL_SIGMA).raw().toBuffer();
+  return bimodalSplit(lightnessOf({ data: new Uint8Array(small.buffer, small.byteOffset, small.byteLength), width: w, height: h }), minShare).bimodal;
+}
+
+/**
+ * An sRGB-encoded raster kept in floating point (0–255 scale, unrounded, may pass 255): B1's tile from the flattened light to
+ * its one final quantisation (§4.2a correction 6).
+ */
+export interface FloatImage { data: Float64Array; width: number; height: number }
+
+/**
+ * OC-27 B1 (§4.2a "What changes", correction 6): the tile's mean colour set to `reference` (linear RGB 0–1) by one gain per
+ * channel in linear light (a diagonal transform: the texture keeps its relative variation). When brightening, the gains are
+ * capped, all three by one factor, where more than `SWATCH_CLIP_MAX_SHARE` of the pixels would clip in some channel (never
+ * below the point where the largest gain is 1). Decoded, scaled and quantised once.
+ */
+export function normaliseColour(tile: FloatImage, reference: readonly number[]): { image: RgbImage; gains: [number, number, number]; clipped: number; capped: boolean } {
+  const n = tile.width * tile.height;
+  const linear = new Float64Array(n * 3);
+  const sum = [0, 0, 0];
+  for (let i = 0; i < n * 3; i++) {
+    linear[i] = decode(tile.data[i]!);
+    sum[i % 3]! += linear[i]!;
+  }
+  let gains = [0, 1, 2].map((c) => (sum[c]! > 0 && n > 0 ? reference[c]! / (sum[c]! / n) : 1)) as [number, number, number];
+  let capped = false;
+  const peakOf = (p: number, g: readonly number[]): number => Math.max(linear[p * 3]! * g[0]!, linear[p * 3 + 1]! * g[1]!, linear[p * 3 + 2]! * g[2]!);
+  const largest = Math.max(...gains);
+  if (largest > 1 && n > 0) {
+    // The largest peak with at most the allowed share of the pixels above it: past 1 ÷ that, more of them would clip.
+    const peaks = new Float64Array(n);
+    for (let p = 0; p < n; p++) peaks[p] = peakOf(p, gains);
+    const q = peaks.sort()[Math.max(0, n - 1 - Math.floor(SWATCH_CLIP_MAX_SHARE * n))]!;
+    if (q > 1) {
+      const k = Math.max(1 / largest, 1 / q);
+      gains = gains.map((gain) => gain * k) as [number, number, number];
+      capped = true;
+    }
+  }
+  const out = new Uint8Array(n * 3);
+  let clipped = 0;
+  for (let p = 0; p < n; p++) {
+    if (peakOf(p, gains) > 1) clipped++;
+    for (let c = 0; c < 3; c++) out[p * 3 + c] = linearToByte(linear[p * 3 + c]! * gains[c]!);
+  }
+  return { image: { data: out, width: tile.width, height: tile.height }, gains, clipped: n > 0 ? clipped / n : 0, capped };
+}
+
 /**
  * Flattens slowly changing light: each pixel divided by the blurred image (`light`, the same size), then scaled back to
  * the region's own mean per channel (§7: "divide by a Gaussian blur, then rescale to the patch mean").
  */
 export function flattenLighting(image: RgbImage, light: Uint8Array): RgbImage {
+  return quantised(flattenLightingFloat(image, light));
+}
+
+/** A float raster rounded and clamped to bytes (as `flattenLighting` always rounded its numbers). */
+function quantised(image: FloatImage): RgbImage {
+  const out = new Uint8Array(image.data.length);
+  for (let i = 0; i < out.length; i++) out[i] = Math.round(Math.max(0, Math.min(255, image.data[i]!)));
+  return { data: out, width: image.width, height: image.height };
+}
+
+/** `flattenLighting` before its rounding (OC-27 B1's float tile): the same numbers, so rounding them gives its bytes. */
+export function flattenLightingFloat(image: RgbImage, light: Uint8Array): FloatImage {
   const n = image.width * image.height;
   const ratio = new Float32Array(n * 3);
   const mean = meanColour(image);
@@ -232,8 +520,8 @@ export function flattenLighting(image: RgbImage, light: Uint8Array): RgbImage {
     ratio[i] = image.data[i]! / Math.max(1, light[i]!);
     ratioMean[i % 3]! += ratio[i]! / n;
   }
-  const out = new Uint8Array(n * 3);
-  for (let i = 0; i < n * 3; i++) out[i] = Math.round(Math.max(0, Math.min(255, (ratio[i]! / Math.max(1e-6, ratioMean[i % 3]!)) * mean[i % 3]!)));
+  const out = new Float64Array(n * 3);
+  for (let i = 0; i < n * 3; i++) out[i] = (ratio[i]! / Math.max(1e-6, ratioMean[i % 3]!)) * mean[i % 3]!;
   return { data: out, width: image.width, height: image.height };
 }
 
@@ -246,6 +534,124 @@ export function flattenLighting(image: RgbImage, light: Uint8Array): RgbImage {
  */
 export function seamlessTile(image: RgbImage, band = SWATCH_BAND): RgbImage {
   return fadeDown(fadeAcross(image, band), band);
+}
+
+/** `seamlessTile` on a float raster, with no rounding (OC-27 B1's float tile): the same fades and the same band. */
+export function seamlessTileFloat(image: FloatImage, band = SWATCH_BAND): FloatImage {
+  return transposeFloat(fadeFloat(transposeFloat(fadeFloat(image, band)), band));
+}
+
+/** The float cross-fade across (`fadeAcross` without its rounding); down is the same on the transposed raster. */
+function fadeFloat(image: FloatImage, band: number): FloatImage {
+  const { width: w, height: h, data } = image;
+  const b = Math.max(1, Math.round(band * w));
+  const t = w - b;
+  const out = new Float64Array(t * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < t; x++) {
+      const to = (y * t + x) * 3;
+      const own = (y * w + x) * 3;
+      if (x >= b) {
+        out[to] = data[own]!; out[to + 1] = data[own + 1]!; out[to + 2] = data[own + 2]!;
+        continue;
+      }
+      const alpha = (x + 0.5) / b;
+      const past = (y * w + x + t) * 3;
+      for (let c = 0; c < 3; c++) out[to + c] = (1 - alpha) * data[past + c]! + alpha * data[own + c]!;
+    }
+  }
+  return { data: out, width: t, height: h };
+}
+
+function transposeFloat(image: FloatImage): FloatImage {
+  const { width: w, height: h, data } = image;
+  const out = new Float64Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) out[(x * h + y) * 3 + c] = data[(y * w + x) * 3 + c]!;
+  return { data: out, width: h, height: w };
+}
+
+// ------------------------------------------------------------------------- OC-27 §4.2a correction 3: colour regions
+
+/** Why a colour region gives no colour (§4.2a "Region guards", correction 3). */
+export type ColourRegionRefusal = 'REGION_SMALL' | 'REGION_LARGE' | 'REGION_MIXED' | 'REGION_GLARE' | 'REGION_UNREADABLE' | 'REGION_CLOSE_UP';
+export type ColourRegionReading = { ok: true; linear: [number, number, number]; pixels: number } | { ok: false; code: ColourRegionRefusal };
+
+/** The least area of a colour region in a photo of this size: `COLOUR_REGION_MIN_AREA` at a 1536 px short side, scaled by area. */
+export const colourRegionMinArea = (size: { width: number; height: number }): number => COLOUR_REGION_MIN_AREA * (Math.min(size.width, size.height) / 1536) ** 2;
+/** How far a region is eroded on every side: `COLOUR_REGION_ERODE` of its short side, at least `COLOUR_REGION_ERODE_MIN_PX`. */
+export const colourRegionErosion = (region: SwatchRegion): number =>
+  Math.max(COLOUR_REGION_ERODE_MIN_PX, Math.round(COLOUR_REGION_ERODE * Math.min(region.x1 - region.x0, region.y1 - region.y0)));
+
+/**
+ * A colour region's colour (§4.2a correction 3), from the stored overview photo it names, in that photo's pixels: at least
+ * `colourRegionMinArea` and at most `COLOUR_REGION_MAX_SHARE` of the photo (as given), eroded (`colourRegionErosion`); refused
+ * when more than `COLOUR_REGION_GLARE_MAX_SHARE` of its pixels are clipped or when a second luminance cluster holds
+ * `COLOUR_REGION_SECOND_CLUSTER` of it (on its low-pass copy, as §4.2's test). Its colour is the per-channel median, in linear
+ * light, of its pixels between the `COLOUR_REGION_BAND` luminance percentiles. Never throws.
+ */
+export async function measureColourRegion(photo: Uint8Array, region: SwatchRegion): Promise<ColourRegionReading> {
+  try {
+    const meta = await sharp(photo).metadata();
+    const size = { width: meta.width ?? 0, height: meta.height ?? 0 };
+    const x0 = Math.round(region.x0), y0 = Math.round(region.y0), x1 = Math.round(region.x1), y1 = Math.round(region.y1);
+    if (!(x1 > x0 && y1 > y0) || x0 < 0 || y0 < 0 || x1 > size.width || y1 > size.height) return { ok: false, code: 'REGION_UNREADABLE' };
+    const area = (x1 - x0) * (y1 - y0);
+    if (area < colourRegionMinArea(size)) return { ok: false, code: 'REGION_SMALL' };
+    if (area > COLOUR_REGION_MAX_SHARE * size.width * size.height) return { ok: false, code: 'REGION_LARGE' };
+    const e = colourRegionErosion({ x0, y0, x1, y1 });
+    const width = x1 - x0 - 2 * e, height = y1 - y0 - 2 * e;
+    if (width < 1 || height < 1) return { ok: false, code: 'REGION_SMALL' };
+    const { data, info } = await sharp(photo).extract({ left: x0 + e, top: y0 + e, width, height }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
+    if (info.channels !== 3) return { ok: false, code: 'REGION_UNREADABLE' };
+    const image: RgbImage = { data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength), width: info.width, height: info.height };
+    const n = image.width * image.height;
+    let clipped = 0;
+    for (let p = 0; p < n; p++) if (Math.max(image.data[p * 3]!, image.data[p * 3 + 1]!, image.data[p * 3 + 2]!) >= COLOUR_REGION_CLIP_LEVEL) clipped++;
+    if (clipped / n > COLOUR_REGION_GLARE_MAX_SHARE) return { ok: false, code: 'REGION_GLARE' };
+    if (await isBimodal(image, COLOUR_REGION_SECOND_CLUSTER)) return { ok: false, code: 'REGION_MIXED' };
+    return { ok: true, linear: bandMedian(image), pixels: n };
+  } catch {
+    return { ok: false, code: 'REGION_UNREADABLE' };
+  }
+}
+
+/** The per-channel median, in linear light, of a raster's pixels between the `COLOUR_REGION_BAND` luminance percentiles. */
+export function bandMedian(image: RgbImage): [number, number, number] {
+  const n = image.width * image.height;
+  const order = Array.from({ length: n }, (_, p) => p);
+  const y = new Float64Array(n);
+  for (let p = 0; p < n; p++) y[p] = yOfLinear(SRGB_TO_LINEAR[image.data[p * 3]!]!, SRGB_TO_LINEAR[image.data[p * 3 + 1]!]!, SRGB_TO_LINEAR[image.data[p * 3 + 2]!]!);
+  order.sort((a, b) => y[a]! - y[b]! || a - b);
+  const band = order.slice(Math.floor(COLOUR_REGION_BAND[0] * n), Math.max(Math.floor(COLOUR_REGION_BAND[0] * n) + 1, Math.ceil(COLOUR_REGION_BAND[1] * n)));
+  return [0, 1, 2].map((c) => {
+    const values = Float64Array.from(band, (p) => SRGB_TO_LINEAR[image.data[p * 3 + c]!]!).sort();
+    return values[Math.floor((values.length - 1) / 2)]!;
+  }) as [number, number, number];
+}
+
+/**
+ * One material's measured colour from its readable regions (§4.2a correction 3): one region is its colour; two or three
+ * within `COLOUR_REGION_MAX_SPREAD` (CIEDE2000, kL = 1, every pair) give their per-channel median in linear light (of two,
+ * their mean). Further apart: of three, the region of the median L* (`REGION_SPREAD`, recorded); of two there is no median,
+ * so no colour (`REGION_SPREAD`). `spread`: the largest pair's distance (null for one region).
+ */
+export function combineColourRegions(colours: readonly (readonly [number, number, number])[]): { linear: [number, number, number] | null; spread: number | null; code: 'REGION_SPREAD' | null } {
+  if (colours.length === 0) return { linear: null, spread: null, code: null };
+  if (colours.length === 1) return { linear: [...colours[0]!] as [number, number, number], spread: null, code: null };
+  const labs = colours.map(linearToLab);
+  let spread = 0;
+  for (let i = 0; i < labs.length; i++) for (let j = i + 1; j < labs.length; j++) spread = Math.max(spread, deltaE2000(labs[i]!, labs[j]!));
+  if (spread <= COLOUR_REGION_MAX_SPREAD) {
+    const median = (values: number[]): number => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const mid = (sorted.length - 1) / 2;
+      return (sorted[Math.floor(mid)]! + sorted[Math.ceil(mid)]!) / 2;
+    };
+    return { linear: [0, 1, 2].map((c) => median(colours.map((colour) => colour[c]!))) as [number, number, number], spread: round2(spread), code: null };
+  }
+  if (colours.length === 2) return { linear: null, spread: round2(spread), code: 'REGION_SPREAD' };
+  const byL = labs.map((lab, index) => ({ l: lab[0], index })).sort((a, b) => a.l - b.l || a.index - b.index);
+  return { linear: [...colours[byL[1]!.index]!] as [number, number, number], spread: round2(spread), code: 'REGION_SPREAD' };
 }
 
 function fadeAcross(image: RgbImage, band: number): RgbImage {
@@ -323,13 +729,14 @@ export const SWATCH_WINDOW_MIN_PX = 64;
  * the seamless tile, a JPEG of at most `maxEdge` px. `declared` is the material's colour as sRGB 0–255, null for none.
  */
 export async function swatchTexture(
-  photo: Uint8Array, region: SwatchRegion, widthMm: number, declared: readonly number[] | null, maxEdge = SWATCH_MAX_EDGE,
+  photo: Uint8Array, region: SwatchRegion, widthMm: number, declared: readonly number[] | null, maxEdge = SWATCH_MAX_EDGE, finish: FinishVersion = 'f1',
+  reference: SwatchReference | null = null,
 ): Promise<SwatchTexture> {
-  return swatchTextureOf([{ photo, region, widthMm }], declared, maxEdge);
+  return swatchTextureOf([{ photo, region, widthMm }], declared, maxEdge, finish, reference);
 }
 
 interface Patch { image: RgbImage; region: SwatchRegion; widthMm: number }
-interface Verdict { glare: GlareShares; deltaE: number | null; deltaL: number | null; code: SwatchRefusal | null }
+interface Verdict { glare: GlareShares; deltaE: number | null; deltaL: number | null; code: SwatchRefusal | null; normalise?: SwatchNormalisation }
 
 /**
  * The texture of a material's swatch from up to three candidates, in the agent's order. The first candidate whose whole
@@ -338,14 +745,21 @@ interface Verdict { glare: GlareShares; deltaE: number | null; deltaL: number | 
  * window that passes both guards with the fewest glare and reflection pixels is used (then the nearest colour, then the
  * larger, then the earlier). A candidate the colour guard refused is not searched: a wrong patch has no right window. When
  * nothing passes, the refusal is the first readable candidate's.
+ *
+ * OC-27 step 1: `finish` `f2` with a `reference` holds a unimodal region whose gains are in range to the reference's guard
+ * set and normalises its tile (B1, `verdictOf`, `textureOf`); every other region keeps the f1 guards and f1's colour. Under
+ * f2 the grain is measured (B2). `f1` (the default) is the code as it was, and ignores `reference`.
  */
-export async function swatchTextureOf(candidates: readonly SwatchCandidate[], declared: readonly number[] | null, maxEdge = SWATCH_MAX_EDGE): Promise<SwatchTexture> {
+export async function swatchTextureOf(
+  candidates: readonly SwatchCandidate[], declared: readonly number[] | null, maxEdge = SWATCH_MAX_EDGE, finish: FinishVersion = 'f1', reference: SwatchReference | null = null,
+): Promise<SwatchTexture> {
+  const target = finish === 'f2' ? reference : null;
   const read: { index: number; patch: Patch; verdict: Verdict }[] = [];
   for (const [index, candidate] of candidates.entries()) {
     const patch = candidate.photo ? await readPatch(candidate.photo, candidate.region, candidate.widthMm, maxEdge) : null;
     if (!patch) continue;
-    const verdict = await verdictOf(patch.image, declared);
-    if (verdict.code === null) return textureOf(patch, verdict, index, false);
+    const verdict = await verdictOf(patch.image, declared, finish, target);
+    if (verdict.code === null) return textureOf(patch, verdict, index, false, finish, target);
     read.push({ index, patch, verdict });
   }
   if (read.length === 0) return { ok: false, code: 'SWATCH_UNREADABLE', deltaE: null, deltaL: null, glare: null };
@@ -354,15 +768,15 @@ export async function swatchTextureOf(candidates: readonly SwatchCandidate[], de
   for (const { index, patch, verdict } of read) {
     if (verdict.code !== 'SWATCH_GLARE') continue;
     for (const window of windowsOf(patch)) {
-      const found = await verdictOf(window.image, declared);
+      const found = await verdictOf(window.image, declared, finish, target);
       if (found.code !== null) continue;
       const score: [number, number, number, number] = [found.glare.glare + found.glare.reflection, found.deltaE ?? 0, -window.image.width * window.image.height, index];
       if (!best || lessThan(score, best.score)) best = { index, patch: window, verdict: found, score };
     }
   }
-  if (best) return textureOf(best.patch, best.verdict, best.index, true);
+  if (best) return textureOf(best.patch, best.verdict, best.index, true, finish, target);
   const first = read[0]!.verdict;
-  return { ok: false, code: first.code!, deltaE: first.deltaE, deltaL: first.deltaL, glare: shares(first.glare) };
+  return { ok: false, code: first.code!, deltaE: first.deltaE, deltaL: first.deltaL, glare: shares(first.glare), ...(first.normalise ? { normalise: first.normalise } : {}) };
 }
 
 const lessThan = (a: readonly number[], b: readonly number[]): boolean => {
@@ -388,13 +802,31 @@ async function readPatch(photo: Uint8Array, region: SwatchRegion, widthMm: numbe
   }
 }
 
-async function verdictOf(image: RgbImage, declared: readonly number[] | null): Promise<Verdict> {
+async function verdictOf(image: RgbImage, declared: readonly number[] | null, finish: FinishVersion = 'f1', reference: SwatchReference | null = null): Promise<Verdict> {
   const glare = await glareOf(image);
   const mean = meanColour(image);
   const deltaE = declared ? round2(swatchDeltaE(mean, declared)) : null;
   const deltaL = declared ? round2(swatchDeltaL(mean, declared)) : null;
-  const code: SwatchRefusal | null = isGlare(glare) ? 'SWATCH_GLARE' : colourPasses(deltaE, deltaL) ? null : 'SWATCH_COLOUR';
-  return { glare, deltaE, deltaL, code };
+  const f1Code = (): SwatchRefusal | null => (isGlare(glare) ? 'SWATCH_GLARE' : colourPasses(deltaE, deltaL) ? null : 'SWATCH_COLOUR');
+  if (finish !== 'f2') return { glare, deltaE, deltaL, code: f1Code() };
+  // OC-27 B1 (§4.2a correction 1): the guards follow the outcome, decided here before a candidate is accepted. Without a
+  // reference, for a bimodal region (§4.2) or with a gain out of the reference's range, nothing is normalised and the f1
+  // guards hold the region as they always did. Otherwise the reference's guard set holds it (its Y ratio and its hue and
+  // chroma, kL = 4: after normalising, a lightness guard would pass by construction), and an accepted tile is normalised.
+  const none: SwatchNormalisation = { reference: null, outcome: 'NO_REFERENCE', bimodal: null, yRatio: null, deltaE4: null, gains: null, tileGains: null, clipped: null, capped: false };
+  if (!reference) return { glare, deltaE, deltaL, code: f1Code(), normalise: none };
+  const guards = SWATCH_F2_GUARDS[reference.source];
+  const linear = meanLinear(image);
+  const gains = gainsOf(linear, reference.linear);
+  const record: SwatchNormalisation = {
+    ...none, reference: reference.source, bimodal: await isBimodal(image),
+    yRatio: round4(luminanceYOfLinear(linear) / Math.max(1e-9, luminanceYOfLinear(reference.linear))),
+    deltaE4: round2(swatchDeltaE4(linear, reference.linear)), gains: gains.map((gain) => (Number.isFinite(gain) ? round4(gain) : gain)) as [number, number, number],
+  };
+  if (record.bimodal) return { glare, deltaE, deltaL, code: f1Code(), normalise: { ...record, outcome: 'BIMODAL' } };
+  if (!gainsInRange(gains, guards)) return { glare, deltaE, deltaL, code: f1Code(), normalise: { ...record, outcome: 'GAIN_OUT_OF_RANGE' } };
+  const code: SwatchRefusal | null = isGlare(glare) ? 'SWATCH_GLARE' : f2ColourPasses(record.yRatio!, record.deltaE4!, guards) ? null : 'SWATCH_COLOUR';
+  return { glare, deltaE, deltaL, code, normalise: { ...record, outcome: 'NORMALISE' } };
 }
 
 /**
@@ -424,15 +856,35 @@ export function* windowsOf(patch: Patch): Generator<Patch> {
   }
 }
 
-async function textureOf(patch: Patch, verdict: Verdict, candidate: number, window: boolean): Promise<SwatchTexture> {
+/**
+ * The tile of an accepted patch. OC-27 step 1 (`f2`): the grain is measured on the flattened region before the cross-fade
+ * (its band and seams add 0°/90° energy, spec §4.3). A region the verdict will normalise (`NORMALISE`) is tiled in floating
+ * point from the flattened light to one final quantisation, its mean colour set to the reference per channel in linear light
+ * (B1, §4.2a); every other tile is f1's, byte for byte. Then encoded.
+ */
+async function textureOf(patch: Patch, verdict: Verdict, candidate: number, window: boolean, finish: FinishVersion = 'f1', reference: SwatchReference | null = null): Promise<SwatchTexture> {
   const { image } = patch;
   const light = await lightOf(image);
-  const tile = seamlessTile(flattenLighting(image, light));
+  let normalise = verdict.normalise;
+  let tile: RgbImage;
+  let grain: GrainReading | undefined;
+  if (finish === 'f2' && reference && normalise?.outcome === 'NORMALISE') {
+    const flat = flattenLightingFloat(image, light);
+    grain = grainOf(quantised(flat));
+    const scaled = normaliseColour(seamlessTileFloat(flat), reference.linear);
+    tile = scaled.image;
+    normalise = { ...normalise, tileGains: scaled.gains.map(round4) as [number, number, number], clipped: round4(scaled.clipped), capped: scaled.capped };
+  } else {
+    const flat = flattenLighting(image, light);
+    grain = finish === 'f2' ? grainOf(flat) : undefined;
+    tile = seamlessTile(flat);
+  }
   const jpeg = await sharp(Buffer.from(tile.data), { raw: { width: tile.width, height: tile.height, channels: 3 } }).jpeg({ quality: SWATCH_JPEG_QUALITY }).toBuffer();
   const mmPerPx = patch.widthMm / image.width;
   return {
     ok: true, jpeg, width: tile.width, height: tile.height, repeatMm: [round2(tile.width * mmPerPx), round2(tile.height * mmPerPx)],
     deltaE: verdict.deltaE, deltaL: verdict.deltaL, glare: shares(verdict.glare), candidate, region: patch.region, window,
+    ...(normalise ? { normalise } : {}), ...(grain ? { grain } : {}),
   };
 }
 

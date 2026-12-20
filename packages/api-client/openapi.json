@@ -13481,6 +13481,18 @@
         ],
         "type": "object"
       },
+      "InquiryBlockResponse": {
+        "properties": {
+          "blocked": {
+            "description": "TF-11: whether the customer now blocks the store in this conversation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "blocked"
+        ],
+        "type": "object"
+      },
       "InquiryLastMessageResponse": {
         "properties": {
           "body": {
@@ -18519,6 +18531,13 @@
           "expiresAt": {
             "description": "When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before",
             "format": "date-time",
+            "type": "string"
+          },
+          "failureClass": {
+            "description": "OC-27, test stacks only (PHOTO_MODEL_TEST_STACK_REASONS): the reason comes from a configuration fault of the deployment (a bad or missing AI key, an unpriced model). Never sent on the live stack",
+            "enum": [
+              "CONFIGURATION"
+            ],
             "type": "string"
           },
           "filesPurged": {
@@ -25292,6 +25311,10 @@
       },
       "ThreadSummaryResponse": {
         "properties": {
+          "blockedByUser": {
+            "description": "TF-11: the customer blocked the store here; it stays readable, nobody can write until the customer unblocks.",
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -25373,7 +25396,8 @@
           "unreadCount",
           "lastMessageAt",
           "createdAt",
-          "restricted"
+          "restricted",
+          "blockedByUser"
         ],
         "type": "object"
       },
@@ -43848,6 +43872,42 @@
         ]
       }
     },
+    "/api/v1/inquiries/{id}/block": {
+      "post": {
+        "operationId": "InquiriesController_block_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InquiryBlockResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "\"Engelle\": the customer blocks the store in this conversation; nobody can write until unblocked (TF-11, App Review 1.2)",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/inquiries/{id}/messages": {
       "post": {
         "operationId": "InquiriesController_reply_v1",
@@ -43967,6 +44027,42 @@
           }
         ],
         "summary": "\"Raporla\": report the conversation or one message to the Renoda team (FR-MSG-06, both parties)",
+        "tags": [
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/inquiries/{id}/unblock": {
+      "post": {
+        "operationId": "InquiriesController_unblock_v1",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InquiryBlockResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undo \"Engelle\" (TF-11)",
         "tags": [
           "messaging"
         ]

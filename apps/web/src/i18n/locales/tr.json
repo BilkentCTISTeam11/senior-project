@@ -497,6 +497,10 @@
     "notifications": "Bildirimler",
     "roomsUsed": "{{used}} / {{limit}} oda kullanıldı",
     "verifyPending": "E-posta adresin henüz doğrulanmadı. Gelen kutundaki bağlantıya tıkla.",
+    "resendVerification": "Doğrulama e-postasını tekrar gönder",
+    "resendIn": "{{seconds}} sn sonra tekrar gönder",
+    "verificationResent": "Doğrulama e-postası gönderildi. Gelen kutunu (ve gereksiz klasörünü) kontrol et.",
+    "verificationThrottled": "Çok fazla doğrulama e-postası istendi. Tekrar denemeden önce bir dakika bekle.",
     "planShort": "Plan",
     "privacyShort": "Gizlilik",
     "credits": "Lisanslar ve katkılar"
@@ -4934,6 +4938,7 @@
     "measurementsRoom": "Oda ölçüleri",
     "measurementsDimensions": "Ürün boyutları",
     "measurementsSpacing": "Ürün aralıkları",
+    "measurementsPerson": "İnsan ölçeği (165 cm)",
     "catalog": "Katalog",
     "backToRooms": "Odalarım'a dön",
     "tools": "Araçlar",
@@ -10840,8 +10845,8 @@
       "versions": "Sürümler",
       "onlyTurkish": "Bu metin şimdilik yalnızca Türkçe yayımlanıyor.",
       "notFoundTitle": "Bu sürüm bulunamadı",
-      "notFoundBody": "İstediğin aydınlatma metni sürümü yok.",
-      "currentLink": "Güncel aydınlatma metnini aç"
+      "notFoundBody": "İstediğin metin sürümü yok.",
+      "currentLink": "Güncel sürümü aç"
     }
   },
   "vendorPhotoModel": {
@@ -10967,6 +10972,10 @@
         "gone": "Bu ürünün fotoğrafları artık geçerli değil; bu çalışma kısa süre içinde sona erer. Yeni bir model için fotoğrafları yeniden yükleyin."
       },
       "cancelInReview": "İnceleme sürerken çalışma iptal edilemez.",
+      "buildFailure": {
+        "couldNotBuild": "Model bu sefer kurulamadı. Yeniden deneyin; sorun sürerse ekibimize başvurun.",
+        "configuration": "Model, bizim taraftaki bir yapılandırma sorunu nedeniyle kurulamadı (test sistemi). Sorun fotoğraflarınızda değil. Ekibimize bildirin."
+      },
       "reason": {
         "CANCELLED_BY_VENDOR": "Çalışma mağazanız tarafından iptal edildi.",
         "PHOTOS_REPLACED": "Fotoğraflar değiştirildiği için çalışma sona erdi.",

@@ -178,6 +178,37 @@ export function pruneImages(messages: readonly StoredMessage[], remove: number):
   return { messages: out, removed };
 }
 
+/**
+ * Not called (OC-27 `sc-4b` review of step 2): it edits earlier assistant turns, against this module's rule, and an edit of an
+ * earlier turn invalidates every later thinking block (the provider's history check: HTTP 400 where it is enforced). Kept,
+ * with its unit test, should a later version stub sources in a way the provider allows.
+ *
+ * OC-27 `sc-4b` (architect review, the prompt ceiling): the conversation with the code of superseded builds replaced by a
+ * short stub. `stubs` maps a `build` tool use's id to its stub (the loop gives one only for a build whose source is stored
+ * under the round's `b<k>/` and that a later build replaced). Its language, its responses and every other block stay as
+ * they are; the newest message is never touched; a message nothing was taken from is the stored object itself. Returns how
+ * many sources went and how many characters of code they held.
+ */
+export function pruneBuildSources(messages: readonly StoredMessage[], stubs: ReadonlyMap<string, string>): { messages: StoredMessage[]; removed: number; chars: number } {
+  let removed = 0;
+  let chars = 0;
+  const out = messages.map((message, index): StoredMessage => {
+    if (message.role !== 'assistant' || index === messages.length - 1) return message;
+    let changed = false;
+    const content = message.content.map((block) => {
+      const stub = block.type === 'tool_use' && block.name === 'build' && typeof block.id === 'string' ? stubs.get(block.id) : undefined;
+      const input = block.input as Record<string, unknown> | undefined;
+      if (stub === undefined || !input || typeof input.code !== 'string' || input.code === stub) return block;
+      changed = true;
+      removed += 1;
+      chars += input.code.length - stub.length;
+      return { ...block, input: { ...input, code: stub } };
+    });
+    return changed ? { role: 'assistant', content } : message;
+  });
+  return { messages: out, removed, chars: Math.max(0, chars) };
+}
+
 // ----------------------------------------------------------------------------------------------------------- resolving
 
 export type ResolvedImage = { mediaType: 'image/jpeg' | 'image/png'; data: string };
