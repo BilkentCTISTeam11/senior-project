@@ -247,9 +247,13 @@ describe('OC-27 §5.0c B: the helper prelude\'s notes', () => {
     const noted = formChecks(rows, [pad], [pad], new Map(), () => false, helperNotes('# p1 soft_block pad crown.top=0/0 edge.front=10/30'));
     expect(noted[0]!.checks[0]).toMatchObject({ check: 'edge', edge: 'front', declaredMm: 30, helperMm: 10, ok: true });
     expect(formLines(noted)).toEqual([SC4C_TEXT.formLimited('pad', 'front edge radius', 10, 30)]);
-    // Too thin to read at the helper's radius: not read, as against the table (never a false match).
+    // Too thin to read at either radius: not read (never a false match), and the note is what the agent hears instead.
     const thin = prismX('pad', roundedSection(-200, 200, 0, 20, 10), -200, 200);
-    expect(formChecks(rows, [thin], [thin], new Map(), () => false, helperNotes('# p1 soft_block pad edge.front=10/30'))[0]!.checks[0]).toMatchObject({ ok: null, declaredMm: 30 });
+    const unread = formChecks(rows, [thin], [thin], new Map(), () => false, helperNotes('# p1 soft_block pad edge.front=10/30'));
+    expect(unread[0]!.checks[0]).toMatchObject({ ok: null, measuredMm: null, declaredMm: 30, helperMm: 10 });
+    expect(formLines(unread)).toEqual([SC4C_TEXT.formLimited('pad', 'front edge radius', 10, 30)]);
+    // Without a note it stays "not read".
+    expect(formLines(formChecks(rows, [thin], [thin]))).toEqual([SC4C_TEXT.formNotRead('pad', 'front edge radius')]);
     // A seat whose 40 mm front edge the helper built at 38: within the table's tolerance, a match like any other.
     const seat = prismX('seat', roundedSection(-250, 250, 0, 150, 38), -300, 300);
     const close = formChecks([{ part: 'seat', edges: { front: 40 } }], [seat], [seat], new Map(), () => false, helperNotes('# p1 soft_block seat edge.front=38/40'));

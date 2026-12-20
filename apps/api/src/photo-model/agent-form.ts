@@ -26,8 +26,9 @@
  * Helper notes (§5.0c B, item 3): a build run with the prelude (`prelude: 'p1'`) writes `# p1 soft_block <name> crown.<face>=<used>/
  * <asked> edge.<k>=<used>/<asked> ...` above a part whose crown or edge radius the helper's silent limits changed (`helperNotes`
  * reads them from the build's `script.forma`). Such a value is checked against what the helper used: when the build matches it, the
- * check passes with `helperMm` and a line tells the agent the helper limited its value (`SC4C_TEXT.formLimited`); when it does not
- * (the part was changed after the helper), the note is not trusted and the table's value is checked as before. The notes are the
+ * check passes with `helperMm` and a line tells the agent the helper limited its value (`SC4C_TEXT.formLimited`); when neither the
+ * helper's nor the table's value can be read there, the same line replaces "not read"; when the build reads but does not match the
+ * note (the part was changed after the helper), the note is not trusted and the table's value is checked as before. The notes are the
  * agent's program's output, so only exact lines are read, at most `HELPER_NOTES_MAX`, and only for the build's own part names; a
  * part built without named() has no note and is checked against the table.
  */
@@ -443,12 +444,15 @@ export function helperNotes(script: string): Map<string, HelperNote> {
 
 /**
  * The check against the helper's value `used` when a note gives one that differs from the table's: kept when the build matches
- * it (the table's value stays `declaredMm`, the helper's is `helperMm`); otherwise, or without a note, the check against the table.
+ * it (the table's value stays `declaredMm`, the helper's is `helperMm`). When neither value can be read on the build, the table's
+ * unread check carries `helperMm` (the note is all that is known). Otherwise, or without a note, the check against the table.
  */
 function withHelper(table: () => FormCheck, declared: number, used: number | undefined, read: (value: number) => FormCheck): FormCheck {
   if (used === undefined || Math.abs(used - declared) <= 0.05) return table();
   const against = read(used);
-  return against.ok === true ? { ...against, declaredMm: declared, helperMm: used } : table();
+  if (against.ok === true) return { ...against, declaredMm: declared, helperMm: used };
+  const plain = table();
+  return against.ok === null && plain.ok === null ? { ...plain, helperMm: used } : plain;
 }
 
 /**
@@ -494,12 +498,11 @@ export function formLines(forms: readonly PartForm[]): string[] {
   let ok = 0;
   for (const form of forms) {
     for (const check of form.checks) {
-      if (check.ok === true) {
-        // A value the helper limited: the build is as the helper made it, and the agent hears that its table's value was not built.
-        if (check.helperMm !== undefined && check.declaredMm !== null && Math.abs(check.helperMm - check.declaredMm) > shapeTolerance(check.declaredMm)) {
-          lines.push(SC4C_TEXT.formLimited(form.part, whatOf(check), check.helperMm, check.declaredMm));
-        } else ok += 1;
-      } else if (check.ok === null || check.measuredMm === null) lines.push(SC4C_TEXT.formNotRead(form.part, whatOf(check)));
+      // A value the helper limited (matched on the build, or not readable either way): the agent hears its table's value was not built.
+      const limited = check.helperMm !== undefined && check.declaredMm !== null && check.ok !== false && Math.abs(check.helperMm - check.declaredMm) > shapeTolerance(check.declaredMm);
+      if (limited) lines.push(SC4C_TEXT.formLimited(form.part, whatOf(check), check.helperMm!, check.declaredMm!));
+      else if (check.ok === true) ok += 1;
+      else if (check.ok === null || check.measuredMm === null) lines.push(SC4C_TEXT.formNotRead(form.part, whatOf(check)));
       else if (check.check === 'axis') lines.push(SC4C_TEXT.formAxis(form.part, check.measuredMm, check.z ?? 0, check.toleranceMm ?? 0));
       else if (check.check === 'crown') lines.push(SC4C_TEXT.formCrown(form.part, check.face ?? 'top', check.measuredMm, check.declaredMm ?? 0));
       else lines.push(SC4C_TEXT.formEdge(form.part, check.edge ?? 'front', check.measuredMm, check.declaredMm ?? 0));
