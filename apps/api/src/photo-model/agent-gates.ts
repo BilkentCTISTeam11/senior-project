@@ -20,7 +20,7 @@
  */
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
-import { mergeByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
+import { mergeByKey, replaceByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
 import { isTaper, isWidthView, MAX_WIDTH_READINGS, taperRowErrors, widthReadingsOf, type Taper, type WidthReading } from './agent-taper';
 import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
 
@@ -420,9 +420,11 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   }
   if (previous) {
     // The rest of the update merged, then the whole table checked again below (item 4).
-    changed.push(...thickness.map((row) => `${row.part} thickness`), ...scales.map((scale) => `scale of photo ${scale.photo}`));
-    thickness = mergeByKey(previous.thickness, thickness, (row) => row.part);
-    scales = mergeByKey(previous.scales, scales, (scale) => String(scale.photo));
+    changed.push(...new Set(thickness.map((row) => `${row.part} thickness`)), ...scales.map((scale) => `scale ${scale.known} of photo ${scale.photo}`));
+    // Review of step 2: a photo may hold one scale per known side (W, D, H), so a scale's key is its photo and side; a part's
+    // thickness rows are replaced together (its identity is the part: no stale row of the part is left beside the new one).
+    thickness = replaceByKey(previous.thickness, thickness, (row) => row.part);
+    scales = mergeByKey(previous.scales, scales, (scale) => `${scale.photo}:${scale.known}`);
     if (parts.length > MEASURE_MAX_PARTS || scales.length > 64 || profiles.length > MEASURE_MAX_PROFILES || thickness.length > MEASURE_MAX_PARTS) {
       return no(`at most ${MEASURE_MAX_PARTS} parts, 64 scales and ${MEASURE_MAX_PROFILES} profiles.`);
     }

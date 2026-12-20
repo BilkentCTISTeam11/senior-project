@@ -202,6 +202,27 @@ export function mergeByKey<T>(previous: readonly T[], update: readonly T[], key:
   return out;
 }
 
+/**
+ * Review of step 2: an update's entries put in place of EVERY accepted entry of their key (at the first one's place), a new
+ * key's entries added at the end: for rows whose key may repeat in a table (a part's thickness rows), so no stale row of the
+ * key is left beside the new one. Applying the same update twice gives the same list.
+ */
+export function replaceByKey<T>(previous: readonly T[], update: readonly T[], key: (entry: T) => string): T[] {
+  const keys = new Set(update.map(key));
+  const placed = new Set<string>();
+  const out: T[] = [];
+  for (const old of previous) {
+    const k = key(old);
+    if (!keys.has(k)) out.push(old);
+    else if (!placed.has(k)) {
+      placed.add(k);
+      out.push(...update.filter((entry) => key(entry) === k));
+    }
+  }
+  out.push(...update.filter((entry) => !placed.has(key(entry))));
+  return out;
+}
+
 /** A row's shape as the reviewer reads it in the table (nothing for a row without one, so older tables read as before). */
 export function shapeText(shape: PartShape): string {
   const parts: string[] = [];

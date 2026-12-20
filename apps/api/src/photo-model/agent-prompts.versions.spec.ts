@@ -296,8 +296,9 @@ describe('OC-27 step 2: the sc-4b texts', () => {
 const AT_SC4C: Record<string, string> = {
   // Re-pinned with sc-4b's parts and sink rules (review of step 2; sc-4c was never enrolled).
   system: '7ebd853b48b5e3525e9a965cb006850f406f74799e39ff9b546823629748496d',
-  // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before).
-  tools: '4cd88fea9c937587265a75813d85aa673d051ed6d95dd5d4b21e2b3bef3df713',
+  // Re-pinned with the helper prelude's signatures in build (§5.0c B, 20 Dec; sc-4c was never enrolled before), and with the
+  // update form's scale key, photo and known side (review of step 2).
+  tools: '46b42831f1342617e8dae668d37ce9cc9fc709c4f1fbd100bf29726ca9b2ee03',
   // The reviewer's shape questions (§5.0c C, architect item 7), added before any sc-4c run.
   'reviewer task': 'c68106b3e870fc5230f708d5196c5156f4c3bddcb567a9345525f9db7fb52566',
   // The form lines of a build (§5.0c C), added with them before any sc-4c run; re-pinned with formLimited (§5.0c B, item 3).
@@ -397,8 +398,9 @@ describe('OC-27 §5.0c: the sc-4c texts', () => {
       expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
       for (const tool of list) expect(tool.description.length, tool.name).toBeLessThanOrEqual(4000);
     }
-    // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133; with the helpers in build (§5.0c B) 10,953.
-    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(10_953);
+    // Measured when sc-4c was introduced: sc-4b 8,422 bytes, sc-4c 10,133; with the helpers in build (§5.0c B) 10,953; with the
+    // update form's scale key (photo and known side, review of step 2) 10,968.
+    expect(Buffer.byteLength(JSON.stringify(agentTools(3, false, true, true, true, true, true)), 'utf8')).toBe(10_968);
   });
 
   it('the system prompt: seats and cushions are not called flat; a first round asks every part\'s shape and the zooms of soft edges and legs; product-neutral', () => {

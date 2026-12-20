@@ -145,7 +145,7 @@ const MEASURE_SHAPE_SC4C = 'Each part\'s shape (give it for every part; straight
   + 'in a zoom against the part\'s own thickness: front and back (its top front and top back edge, seen from the side), sides (its top left and right edges, '
   + 'seen from the front), top (an upright part\'s top edge, seen from the side); 0 is sharp. Zoom every soft edge and every leg before you build. A shape '
   + 'value that does not read is left out with a line. update: true changes the accepted table: give only the rows that change (parts merged by part, '
-  + 'profiles by edge, thickness by part, scales by photo); without it give all four lists. The merged table is checked again.';
+  + 'profiles by edge, thickness by part, scales by photo and known side); without it give all four lists. The merged table is checked again.';
 const NUMBER = { type: 'number' } as const;
 const MEASURE_SCHEMA = MEASURE_TOOL.input_schema as { properties: Record<string, { items: { properties: Record<string, unknown>; required: string[] } }> };
 const MEASURE_TOOL_SC4C: AiToolDefinition = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput, tableText, type MeasureTable } from './agent-gates';
-import { axisForm, declaresForm, mergeByKey, resamplePoints, SHAPE_DROPPED, shapeOfInput, type PartShape } from './agent-shape';
+import { axisForm, declaresForm, mergeByKey, replaceByKey, resamplePoints, SHAPE_DROPPED, shapeOfInput, type PartShape } from './agent-shape';
 
 /** OC-27 §5.0c (`sc-4c`, architect review of 5.0b/5.0c items 2-5, 10): each part's shape in the measurement table. */
 const photos = [{ width: 1536, height: 2048 }, { width: 1536, height: 2048 }, { width: 1080, height: 1920 }];
@@ -170,6 +170,26 @@ describe('OC-27 sc-4c: the partial update (item 4)', () => {
 
   it('mergeByKey replaces in place and adds at the end', () => {
     expect(mergeByKey([{ k: 'a', v: 1 }, { k: 'b', v: 2 }], [{ k: 'b', v: 3 }, { k: 'c', v: 4 }], (e) => e.k)).toEqual([{ k: 'a', v: 1 }, { k: 'b', v: 3 }, { k: 'c', v: 4 }]);
+  });
+
+  it('review of step 2: replaceByKey puts the update\'s entries in place of every accepted entry of their key; twice is once', () => {
+    const previous = [{ k: 'a', v: 1 }, { k: 'b', v: 2 }, { k: 'a', v: 3 }];
+    const update = [{ k: 'a', v: 4 }, { k: 'c', v: 5 }];
+    expect(replaceByKey(previous, update, (e) => e.k)).toEqual([{ k: 'a', v: 4 }, { k: 'b', v: 2 }, { k: 'c', v: 5 }]);
+    expect(replaceByKey(replaceByKey(previous, update, (e) => e.k), update, (e) => e.k)).toEqual(replaceByKey(previous, update, (e) => e.k));
+  });
+
+  it('review of step 2: an update\'s scale replaces the accepted one of its photo and known side only; a part\'s thickness rows are replaced together', () => {
+    const previous = accepted();
+    // Photo 0 gains an H scale beside the accepted ones (keyed by photo only, it would have replaced photo 0's).
+    const scaled = parseMeasureInput({ update: true, scales: [{ photo: 0, known: 'H', px: 630 / 1.5, mm_per_px: 1.5 }] }, { ...sc4c, previous });
+    expect(scaled.table).not.toBeNull();
+    expect(scaled.table!.scales.map((scale) => `${scale.photo}${scale.known}`)).toEqual([...previous.scales.map((scale) => `${scale.photo}${scale.known}`), '0H']);
+    expect(scaled.text.startsWith(MEASURE_SC4C_TEXT.updated(['scale H of photo 0']))).toBe(true);
+    // A table holding two thickness rows of the top (read in two photos): an update of the top leaves one, the new one.
+    const twice = { ...previous, thickness: [...previous.thickness, { ...previous.thickness[0]!, photo: 1 }] };
+    const thick = parseMeasureInput({ update: true, thickness: [{ part: 'top', kind: 'top', thickness_mm: 28, photo: 0, method: 'edge_on' }] }, { ...sc4c, previous: twice });
+    expect(thick.table!.thickness).toEqual([{ part: 'top', kind: 'top', thicknessMm: 28, photo: 0, method: 'edge_on' }]);
   });
 });
 
