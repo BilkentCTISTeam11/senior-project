@@ -13099,6 +13099,11 @@ export interface components {
              * @description When the run's renders and file are deleted at the latest (with the photo set); a version must be accepted before
              */
             expiresAt: string;
+            /**
+             * @description OC-27, test stacks only (PHOTO_MODEL_TEST_STACK_REASONS): the reason comes from a configuration fault of the deployment (a bad or missing AI key, an unpriced model). Never sent on the live stack
+             * @enum {string}
+             */
+            failureClass?: "CONFIGURATION";
             filesPurged: boolean;
             /** Format: date-time */
             finishedAt: string | null;

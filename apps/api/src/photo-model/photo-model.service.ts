@@ -440,6 +440,8 @@ export class PhotoModelService {
     ]);
     const view = vendorRunOf(productId, run, versions, questions, {
       corrections, answered, inReview, acceptedModelStatus: accepted?.status ?? null, acceptedModelTurnedDownBy: accepted?.turnedDownBy ?? null,
+      // OC-27: test stacks only; off, the view has no `failureClass`.
+      testStackReasons: this.config.photoModel.testStackReasons === true,
     });
     // Review of 82ad7418 (P1, P2): the caps' `canCorrect` knows what the run's projection knows: a model in review, or an
     // approved one (the approve ends the run in its transaction; this covers a run still live in the database).
