@@ -79,7 +79,7 @@ import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
 import { AGENT_OVERVIEW_EDGE, overviewFrameSuspect, overviewPhoto, parseZoomInput, sha256Hex, zoomImage, type PhotoSize } from './agent-tools';
 import {
-  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneBuildSources, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
+  decodeTranscript, encodeTranscript, imageCount, nextTranscript, pendingToolUses, pruneImages, resolveMessages, textOf, toolResultsComplete, TRANSCRIPT_VERSION, TRANSCRIPT_WORDS,
   withUserNote, type ImageRef, type ResolvedImage, type StoredMessage, type StoredResultPart, type StoredUserBlock, type ToolUse, type Transcript,
 } from './agent-transcript';
 import type { PhotoModelRowOutcome } from './photo-model.runner';
@@ -1056,22 +1056,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
     // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
     let pruned = false;
-    let tokensOver = work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
+    const tokensOver = work.promptTokens > AGENT_PRUNE_ABOVE_TOKENS ? Math.ceil((work.promptTokens - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS) : 0;
     const imagesOver = imageCount(transcript.messages) > AGENT_PRUNE_ABOVE_IMAGES ? imageCount(transcript.messages) - AGENT_PRUNE_TO_IMAGES : 0;
     let messages = transcript.messages;
-    // OC-27 `sc-4b` (the prompt ceiling): when the conversation is pruned anyway, the sources of superseded builds go first, each
-    // as a stub naming its stored b<k>; the newest build (a failed one the agent is still fixing), the last built and the last
-    // passing build keep theirs. What they held is counted off the images to take (about four characters a token).
-    if (sc4b(run) && Math.max(tokensOver, imagesOver) > 0) {
-      const keep = new Set([work.builds, work.lastBuilt?.build, work.lastPassing?.build]);
-      const stubs = new Map(work.buildLog.flatMap((entry) => (entry.toolUseId && !keep.has(entry.build) ? [[entry.toolUseId, SC4B_TEXT.sourceStub(entry.build)] as const] : [])));
-      const sources = pruneBuildSources(messages, stubs);
-      if (sources.removed > 0) {
-        messages = sources.messages;
-        pruned = true;
-        if (tokensOver > 0) tokensOver = Math.max(0, Math.ceil((work.promptTokens - sources.chars / 4 - AGENT_PRUNE_TO_TOKENS) / PRUNED_IMAGE_TOKENS));
-      }
-    }
+    // OC-27 `sc-4b` review of step 2: superseded build sources are no longer replaced by stubs (`pruneBuildSources`, not called).
+    // An edit of an earlier assistant turn invalidates every later thinking block, which the provider refuses (HTTP 400) on an
+    // account it holds to its history check; with the helper prelude a build's source is short (the demo chair: 1.7 KB).
     if (Math.max(tokensOver, imagesOver) > 0) {
       const result = pruneImages(messages, Math.max(tokensOver, imagesOver));
       if (result.removed > 0) {

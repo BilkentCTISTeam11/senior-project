@@ -179,6 +179,10 @@ export function pruneImages(messages: readonly StoredMessage[], remove: number):
 }
 
 /**
+ * Not called (OC-27 `sc-4b` review of step 2): it edits earlier assistant turns, against this module's rule, and an edit of an
+ * earlier turn invalidates every later thinking block (the provider's history check: HTTP 400 where it is enforced). Kept,
+ * with its unit test, should a later version stub sources in a way the provider allows.
+ *
  * OC-27 `sc-4b` (architect review, the prompt ceiling): the conversation with the code of superseded builds replaced by a
  * short stub. `stubs` maps a `build` tool use's id to its stub (the loop gives one only for a build whose source is stored
  * under the round's `b<k>/` and that a later build replaced). Its language, its responses and every other block stay as

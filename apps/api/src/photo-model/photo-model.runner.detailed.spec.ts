@@ -2858,44 +2858,24 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(JSON.stringify(stored)).not.toContain('embedded');
     });
 
-    it('the prompt ceiling: when the conversation is pruned, a superseded build\'s source becomes a stub naming b<k>; the last build keeps its own; sc-4a keeps every source', async () => {
-      for (const promptVersion of ['sc-4b', 'sc-4a']) {
+    it('the prompt ceiling (review of step 2): a pruned conversation never edits an earlier assistant turn; every build keeps its source, as on sc-4a', async () => {
+      for (const promptVersion of ['sc-4b', 'sc-4c', 'sc-4a']) {
         const first = toolUse('build', { language: 'python', code: `${PYTHON}\n# first build ${'x'.repeat(4000)}` });
         const second = toolUse('build', { language: 'python', code: `${PYTHON}\n# second build` });
-        // The call that answers with the second build reports 95 000 input tokens: the next call prunes.
+        // The call that answers with the second build reports 95 000 input tokens: the next call prunes (images only).
         const t: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], [first], duringConverse(() => { t.ai.converseInputTokens = 95_000; }, [second]),
           duringConverse(() => { t.ai.converseInputTokens = 1000; }, [toolUse('check')])], { promptVersion });
         await drive(t, [], () => t.ai.converseCalls.length >= 5);
-        const after = t.ai.converseCalls[4]!;
-        const codeOf = (id: string) => after.messages.flatMap((message) => (message.role === 'assistant' ? message.content : []))
-          .find((block) => block.type === 'tool_use' && block.id === id)!.input as { code: string; language: string };
-        if (promptVersion === 'sc-4b') {
-          expect(codeOf(first.id as string)).toEqual({ language: 'python', code: SC4B_TEXT.sourceStub(1) });
-          expect(SC4B_TEXT.sourceStub(1)).toBe('[the source of build 1 is stored as b1; removed here to save space: a later build replaced it]');
-        } else {
-          expect(codeOf(first.id as string).code).toContain('# first build');
-        }
-        expect(codeOf(second.id as string).code).toContain('# second build');
-        // The source itself stays stored under b1/.
-        expect([...t.storage.agentObjects.keys()].some((key) => key.endsWith('/b1/source.py'))).toBe(true);
+        const [before, after] = [t.ai.converseCalls[3]!, t.ai.converseCalls[4]!];
+        const assistants = (request: AiConverseRequest) => request.messages.filter((message) => message.role === 'assistant');
+        expect(JSON.stringify(after.messages)).toContain('removed to save space');
+        // The assistant turns already sent are sent again exactly as the provider gave them (thinking blocks bind them).
+        expect(assistants(after).slice(0, assistants(before).length)).toEqual(assistants(before));
+        const codeOf = (id: string) => (assistants(after).flatMap((message) => message.content).find((block) => block.type === 'tool_use' && block.id === id)!.input as { code: string }).code;
+        expect(codeOf(first.id as string)).toContain('# first build');
+        expect(codeOf(second.id as string)).toContain('# second build');
+        expect(JSON.stringify(after.messages)).not.toContain('removed here to save space');
       }
-    });
-
-    it('the prompt ceiling keeps the newest build\'s source when it failed (the agent is still fixing it); the earlier passing builds before the last are stubbed', async () => {
-      const builds = ['first', 'second', 'third'].map((label) => toolUse('build', { language: 'python', code: `${PYTHON}\n# ${label} build ${'x'.repeat(2000)}` }));
-      const t: ReturnType<typeof setup> = setup([[...tenZooms()], [toolUse('measure', TABLE)], [builds[0]!], [builds[1]!], duringConverse(() => { t.ai.converseInputTokens = 95_000; }, [builds[2]!]),
-        duringConverse(() => { t.ai.converseInputTokens = 1000; }, [toolUse('check')])], SC4B);
-      const outcomes: Parameters<typeof t.build>[0][] = [{}, {}, { failed: 'EVAL_FAILED', message: 'forma failed (exit 1):\nline 3: bad' }];
-      for (let i = 0; i < 80 && t.ai.converseCalls.length < 6; i++) {
-        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) expect(await t.build(outcomes.shift())).toBe(true);
-        else await t.tick();
-      }
-      const after = t.ai.converseCalls[5]!;
-      const codeOf = (id: unknown) => (after.messages.flatMap((message) => (message.role === 'assistant' ? message.content : [])).find((block) => block.type === 'tool_use' && block.id === id)!.input as { code: string }).code;
-      // Build 1 is superseded; build 2 is the last built and passing; build 3 failed and is the newest.
-      expect(codeOf(builds[0]!.id)).toBe(SC4B_TEXT.sourceStub(1));
-      expect(codeOf(builds[1]!.id)).toContain('# second build');
-      expect(codeOf(builds[2]!.id)).toContain('# third build');
     });
 
     it('a piece of a part has no thickness of its own: a 10 mm piece top_1 is not held to a top\'s range (sc-4b); sc-4a holds it', async () => {
