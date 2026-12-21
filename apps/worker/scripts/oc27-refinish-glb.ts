@@ -12,6 +12,7 @@
  * environment (BLENDER_MODE, BLENDER_DOCKER_IMAGE, ...); for example BLENDER_MODE=docker
  * BLENDER_DOCKER_IMAGE=renoda/blender:<tag>. The other settings the worker's config requires are filled with inert
  * placeholders when unset (nothing here reaches a database or a bucket).
+ * `--light <today|mild|strong|balanced>[+room]` (with `--render`) renders an OC-30 step 3 light candidate instead of today's look.
  * `--views <dir>` compares `<dir>/<view>.png` (rendered elsewhere) with the stored views instead of rendering.
  * Writes `<out-dir>/model.glb` and, with `--render`, `<out-dir>/<view>.png`. Keep `<out-dir>` outside git.
  * Exit 0 when every check made matched, 1 when one did not, 2 on bad input.
@@ -49,12 +50,14 @@ async function main(): Promise<number> {
   const render = args.includes('--render');
   if (render) args.splice(args.indexOf('--render'), 1);
   const viewsDir = option(args, '--views');
+  const lightAsked = args.includes('--light');
+  const light = option(args, '--light');
   const packArg = option(args, '--pack');
   const sizeArg = option(args, '--size');
   let expected = option(args, '--expect') ?? null;
   const [input, outDir] = args;
-  if (!input || !outDir || (!packArg && !sizeArg)) {
-    console.error('usage: oc27-refinish-glb.ts <build.glb> <out-dir> (--pack <pack> | --size w,d,h [--expect <sha256>]) [--render | --views <dir>]');
+  if (!input || !outDir || (!packArg && !sizeArg) || (lightAsked && (!light || !render || viewsDir))) {
+    console.error('usage: oc27-refinish-glb.ts <build.glb> <out-dir> (--pack <pack> | --size w,d,h [--expect <sha256>]) [--render [--light <candidate>] | --views <dir>]');
     return 2;
   }
   let declared: { width: number; depth: number; height: number };
@@ -94,10 +97,12 @@ async function main(): Promise<number> {
       result.render = { from: resolve(viewsDir) };
     } else {
       const { config } = await import('../src/config.js');
-      const { renderPhotoModelViews } = await import('../src/photo-model-render.js');
+      const { PHOTO_MODEL_LIGHT_CANDIDATES, renderPhotoModelViews } = await import('../src/photo-model-render.js');
+      const candidate = PHOTO_MODEL_LIGHT_CANDIDATES.flatMap((name) => [name, `${name}+room`] as const).find((name) => name === light);
+      if (light !== undefined && candidate === undefined) throw new Error(`unknown light: ${light}`);
       const started = Date.now();
-      views = await renderPhotoModelViews(glb, declared, undefined, 'DETAILED');
-      result.render = { mode: config.BLENDER_MODE, image: config.BLENDER_MODE === 'docker' ? config.BLENDER_DOCKER_IMAGE : null, ms: Date.now() - started };
+      views = await renderPhotoModelViews(glb, declared, undefined, 'DETAILED', candidate);
+      result.render = { mode: config.BLENDER_MODE, image: config.BLENDER_MODE === 'docker' ? config.BLENDER_DOCKER_IMAGE : null, light: candidate ?? null, ms: Date.now() - started };
     }
     const sharp = (await import('sharp')).default;
     const compared: Record<string, unknown> = {};

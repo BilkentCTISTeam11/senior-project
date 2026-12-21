@@ -24,7 +24,7 @@ import { VIEW_NAMES } from '@keyif/photo-model';
 import { BlenderInfrastructureError, BLENDER_PNG_SIZES, blenderWorkspace, ConversionError, startBlenderRunner, validateBlenderOutput } from './convert.js';
 import { assertRunnerJob, encodeFrame, FrameReader, RUNNER_LIMITS, RUNNER_OUTPUTS, RUNNER_PNG_BYTES, RUNNER_PREVIEW_PNG_BYTES, RUNNER_VIEW_OUTPUTS, runnerOutputCap } from './blender-runner/runner-link.js';
 import { config } from './config.js';
-import { PHOTO_MODEL_DETAILED_LOOK, PHOTO_MODEL_DETAILED_TOP_LIGHT, PHOTO_MODEL_RENDER, PHOTO_MODEL_RENDER_OUTPUTS, photoModelRenderFailure, renderPhotoModelViews } from './photo-model-render.js';
+import { PHOTO_MODEL_DETAILED_LOOK, PHOTO_MODEL_DETAILED_TOP_LIGHT, PHOTO_MODEL_LIGHT_CANDIDATES, PHOTO_MODEL_RENDER, PHOTO_MODEL_RENDER_OUTPUTS, photoModelRenderFailure, renderPhotoModelViews } from './photo-model-render.js';
 
 interface Job { header: Record<string, unknown>; script: string; data: Buffer }
 let socket: Socket;
@@ -141,6 +141,39 @@ describe('the photo model\'s views through the runner', () => {
     expect(script).toContain('detailed_top = detailed and DETAILED_TOP in argv[6:]');
     expect(script).toContain('argv = argv[:6] + [value for value in argv[6:] if value != DETAILED_TOP]');
     expect(script).toContain('DETAILED_LIGHTS + ((DETAILED_TOP_LIGHT,) if detailed_top else ())');
+  });
+
+  it('OC-30: a light candidate is sent only when asked for, in the top light\'s place, and only for a DETAILED version', async () => {
+    const settings = config as { PHOTO_MODEL_DETAILED_TOP_LIGHT?: string };
+    settings.PHOTO_MODEL_DETAILED_TOP_LIGHT = 'on';
+    try {
+      const pending = renderPhotoModelViews(glb, SIZE, undefined, 'DETAILED', 'balanced+room');
+      const job = await nextJob();
+      expect(job.header.args).toEqual(['views', '768', '48', '0.82', '0.7', '0.8', 'look=detailed', 'light=balanced+room']);
+      expect(() => assertRunnerJob({ input: 'model.glb', outputs: PHOTO_MODEL_RENDER_OUTPUTS, args: job.header.args as string[],
+        timeoutSeconds: PHOTO_MODEL_RENDER.timeoutSeconds, threads: 2, script: Buffer.from('x'), data: glb })).not.toThrow();
+      views(VIEW_NAMES.map(() => png(768)));
+      await pending;
+    } finally {
+      delete settings.PHOTO_MODEL_DETAILED_TOP_LIGHT;
+    }
+    await expect(renderPhotoModelViews(glb, SIZE, undefined, 'FAST', 'mild')).rejects.toThrow('DETAILED render only');
+  });
+
+  it('OC-30: render.py knows exactly those candidates, `today` changes nothing, and without the token the look is today\'s', async () => {
+    const script = await readFile(new URL('./photo-model/render.py', import.meta.url), 'utf8');
+    const table = /^DETAILED_BALANCES = \{\n([\s\S]*?)^\}/m.exec(script)![1]!;
+    expect([...table.matchAll(/^ {4}'(\w+)':/gm)].map((match) => match[1])).toEqual([...PHOTO_MODEL_LIGHT_CANDIDATES]);
+    expect(table).toContain("    'today': {},\n");
+    expect(script).toContain('balance, detailed_room = {}, False\nif balance_token is not None:');
+    // Each value of the look falls back to today's constant (and a factor of 1).
+    expect(script).toContain("place, power = balance.get('lights', {}).get(name, (place, power))");
+    expect(script).toContain("data.energy = power * balance.get('power', 1) * scale * scale");
+    expect(script).toContain("balance.get('world', DETAILED_WORLD_STRENGTH) * balance.get('power', 1)");
+    expect(script).toContain("(*[balance.get('floor', 0.5)] * 3, 1)");
+    expect(script).toContain('room_for_reflections(rays, background) if detailed_room else background.outputs[0]');
+    // An unknown name fails the render instead of falling back to a look.
+    expect(script).toContain("if balance_name not in DETAILED_BALANCES or (plus and extra != 'room'):\n        raise SystemExit('unknown light')");
   });
 
   it('OC-22: render.py reads the look only as that token after the size, and keeps the close-up list the seventh argument', async () => {
