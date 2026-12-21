@@ -1508,7 +1508,7 @@ sc-5e, f1, f2, f3. None of `f4`, `sc-4h`, `sc-5e`, `sc-5f` has run for real.
 
 **Architect review (2026-12-21), taken before scoring; this overrides B1 to B3 where they differ.**
 - *A pale floor is no veil.* The fit is used only with white at most half of the region's light, k ≥ 1 (a face a lamp shines on has no less light than the clear one) and a residual of at most 5 %; else
-  the region is left out. A clear region alone against others that agree is believed only if it is nearer the declared colour. A veiled region has no say in the contrast. The mask's rule tests agreement after the veils are off.
+  the region is left out. The clear region is believed only if it is nearer the declared colour, lightness aside, than every region it speaks against (first only against two that agree; code review). A veiled region has no say in the contrast. The mask's rule tests agreement after the veils are off.
 - *A squeezed face looks streaked.* A figure without direction seen 60° off reads a coherence of up to 0.6, side to side on tops, up and down on turned faces: a reading that way needs more than 0.6. On other than FRONT photos "vertical"
   is within 20°.
 - *Per facing.* Directions are kept for front boards, side boards, bodies and flat faces apart; a reading says nothing of another facing; only words speak for all upright faces. A board's narrow edges keep today's rule.
@@ -1516,9 +1516,28 @@ sc-5e, f1, f2, f3. None of `f4`, `sc-4h`, `sc-5e`, `sc-5f` has run for real.
 - *The worker* reads `build_report.finish.version`; only `f4` with DETAILED takes the light.
 - **Changed after the first scoring run** (a fault of the rule, no constant moved): the set left without its veils went back to "median of three, nearer the row's default of two". With one region left out that is a pair, and the
   pair rule took the *shaded* one on both products it met (M47 ΔE00 15 to the leg in shade, M26 to L\* 51). What still separates regions without a veil is shade, and shade only darkens, so when a veil was found and
-  the rest disagree **the lightest of the rest** is used. It touches only materials with a veil: three of the 17. First run kept in `smoke/out-first-run/`.
+  the rest disagree **the lightest of the rest** is used. It touches only materials with a veil: two of the 17. First run kept in `smoke/out-first-run/`.
 - *Not taken:* words over measurement (the task prefers a clear measurement; the bars above are the answer to its bias). *Known gaps:* mixed warm and cold light, sapwood beside heartwood (both read as a veil); a drawer front under 120 mm
   keeps the longer side; a vendor's request to turn the grain is not read.
+
+**Offline results (2026-12-21), all 17 products, in-sample.** By-eye regions of step 1; "before" is `f4` at `9353aa70f`. Private: `/home/ulas/work/oc27-tmp/smoke/` (`sheets/`, `out/`, `out-first-run/`). f1, f2, f3 on the 17
+packs: GLB and report identical to the pristine list, 51 of 51.
+- *Veil* found on 2 materials of 46: **M26** L\* 76 C\* 12 → 62 / 14 (ΔE00 12; one region dropped, one corrected by 38 %), nearer the shelf and the edge of the photo; **M47** no
+  change (byte-identical): the lit arm is dropped and the lightest unveiled region is the old median. No other colour moves. Step 2's gates: gate 1 loses M26 (40 of 46 with the same or like look, 41 before by the same count), gate 2 unchanged.
+- *Loser:* **M26 under its batch-1 name** (`wood`) now picks streaky walnut instead of the knotty board: without the glare the measured contrast doubles (0.21 → 0.39). Colour better, pattern worse. If the agent says "knotty oak", as the prompt asks,
+  the pattern is right. Not repaired by moving a constant.
+- *With the agents' own batch-1 regions* M26 does not change at all: they gave one region, and one region has nothing to compare with. The new sentence in `sc-5f` is the only help there, and it is untested.
+- *Grain without part names* (as batch 1 answered): **M19**'s top runs front to back as in the photo, **M18**'s bases run up (the big one lay across before), M60's top confirmed along its width. **M49d is unchanged**: its oak is on fronts and on the
+  carcass, so the face is not known.
+- *Grain with part names* (**assumed**: the names I would give): M49d's three fronts run up and the figure goes on across them; M49b's drawer front runs up, shelves confirmed.
+- *Still wrong:* M49b's lower box sides (vertical in the photo, along the length in the model: no region on them; the words would fix it). Wood of M24, M35, M47, M54 and all legs: unchanged, no board of it reads.
+- *M60's fluted glass is dark because glass casts a full shadow in the render.* Cycles lets no light of the lamps through refracting glass, so the white inside is unlit. Grey level of the pane (front view, 0–255): shipped 164; glass not casting a shadow 234; glass
+  removed 250; without the flutes 190; `balanced` 143; `balanced` with glass not casting a shadow 196. Not the volume depth or the colour, and not the interior. *Recommendation:* in `render.py`, glass objects take no part in shadows (`visible_shadow = False`), read only with the owner's f4 light, so that no
+  older version moves; with today's bright lights it nearly clips, with `balanced` it comes near the photo. Not built.
+
+**Code review (2026-12-21), applied.** Blocker: with two regions the veil rule threw out a lit white or pale oak patch, the declared colour itself, for a warm shaded one; the clear region now has to be the nearer to the declared colour, always. Also: the mask
+rule leaves a region out only beside two that agree after the veils are off; a region found to be something else has no say in the grain; the prompt shows both directions on the material's one line (one answer per material is kept; `sc-5f`'s pin
+moved again); answers keep 96 characters instead of 48; `dikey damarlı` is a direction and not a streaky pattern; the report no longer counts turned parts when the size ladder dropped the maps. After it M54 no longer changes; M26 and M47 as before it.
 
 ### Step 7. Curved-surface helpers (`p3`, `sc-5d`)
 
@@ -1762,8 +1781,8 @@ Rules for every stage:
 
 | Stage | After step | What runs | Products | Runs | Budget USD |
 |---|---|---|---|---|---|
-| **P0** finish probe | 2 | one Sonnet call per product outside the pipeline: system sentence + overviews + the build's material list → family names and regions; then the offline f4 finish and render | all 17 | 17 | 1 |
-| **P1** smoke | 2 (3 if signed) | full runs, `sc-4h` + `f4` | M49 dresser (wood + gloss stone), M19 (walnut + brass), M60 (oak + fluted glass), M09g (fabric) | 4 | 5 |
+| ~~**P0**~~ finish probe (**recommended to skip**, below) | 2 | one Sonnet call per product outside the pipeline: system sentence + overviews + the build's material list → family names and regions; then the offline f4 finish and render | all 17 | 17 | 1 |
+| **P1** smoke | 6b (3 if signed) | full runs, `sc-5f` + `f4`, Claude 5.6, masks on (was `sc-4h`) | M49 dresser (wood + gloss stone), M19 (walnut + brass), M60 (oak + fluted glass), M09g (fabric) | 4 | 5 |
 | **R** review measurement | 5 offline gate | the closed-question call on the final batch-1 builds, Sonnet | all 17 | 17 | 1.5 |
 | **P2** full batch | 0–5 | full runs, `sc-5e` + `f4` (was `sc-5b`, whose gate failed) | the same 17 | 17 | 18 |
 | **P3** geometry arm | 7 | full runs, `sc-5d` + `p3` (not built; §3.1a on its name) | the 7 upholstered (M05, M09g, M20, M24, M32, M47, M54) | 7 | 14 |
@@ -1798,6 +1817,14 @@ Pass criteria:
   started.
 - **P4.** Colour/material mean ≥ 3.5 and showable share within 15 points of P2's on products the pipeline was never
   tuned on. This is the only number that says the fixes are general.
+
+**State before P1 (2026-12-21, nothing paid yet).** P1 runs `sc-5f` (newest, unreleased) with `f4`, Opus 5.6 and Sonnet 5.6, the precheck on Haiku 5.5, product masks on the test stack, and today's light unless
+the owner has chosen. Its criteria above are unchanged. Checklist and tools (private): `/home/ulas/work/oc27-tmp/smoke/RUNBOOK.md`. Order M49d, M60, M19, M09g, one at a time; expected 3 to 5 USD (batch 1's four cost 4.59, of which 0.70 was an
+escalation `sc-4f` no longer makes); hard stop 6 USD.
+- *P0: skip it, saves about 1 USD.* Its one decision was "if regions fail, mask regions come before P1". Masks are built, regions chosen by code were tried and dropped, so no result of P0 would change what comes next. A single call
+  without the build, the tools and the product crops is also not how `sc-5f` asks. P1 records the same numbers (families mapped, regions accepted on the first answer) in the real setting. *What is lost:* breadth, 4 products instead of 17, M26
+  not among them; P2 gives that. If the owner wants breadth before P2's 18 USD, P0 is the cheap way to get it; its script is not written.
+- *P1 must also show, without a bar:* whether the agent names the pattern and the part of a patch, says the grain, gives a patch out of the sheen; Haiku's boxes and `single`; prefix mismatches (expected none); cut-offs.
 
 What 80 USD does not buy: a paid test of the form spec and compiler, a camera-based check, and the 40 + 20 set in
 full (OC-27 §10 puts that at 400–800 USD).
