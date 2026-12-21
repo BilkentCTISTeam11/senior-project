@@ -1533,11 +1533,16 @@ packs: GLB and report identical to the pristine list, 51 of 51.
 - *Still wrong:* M49b's lower box sides (vertical in the photo, along the length in the model: no region on them; the words would fix it). Wood of M24, M35, M47, M54 and all legs: unchanged, no board of it reads.
 - *M60's fluted glass is dark because glass casts a full shadow in the render.* Cycles lets no light of the lamps through refracting glass, so the white inside is unlit. Grey level of the pane (front view, 0–255): shipped 164; glass not casting a shadow 234; glass
   removed 250; without the flutes 190; `balanced` 143; `balanced` with glass not casting a shadow 196. Not the volume depth or the colour, and not the interior. *Recommendation:* in `render.py`, glass objects take no part in shadows (`visible_shadow = False`), read only with the owner's f4 light, so that no
-  older version moves; with today's bright lights it nearly clips, with `balanced` it comes near the photo. Not built.
+  older version moves; with today's bright lights it nearly clips, with `balanced` it comes near the photo. Built since, below.
 
 **Code review (2026-12-21), applied.** Blocker: with two regions the veil rule threw out a lit white or pale oak patch, the declared colour itself, for a warm shaded one; the clear region now has to be the nearer to the declared colour, always. Also: the mask
 rule leaves a region out only beside two that agree after the veils are off; a region found to be something else has no say in the grain; the prompt shows both directions on the material's one line (one answer per material is kept; `sc-5f`'s pin
 moved again); answers keep 96 characters instead of 48; `dikey damarlı` is a direction and not a streaky pattern; the report no longer counts turned parts when the size ladder dropped the maps. After it M54 no longer changes; M26 and M47 as before it.
+
+**Glass and the light (2026-12-21), built.** With an f4 light other than today's, `render.py` makes a transmissive material (transmission ≥ 0.5, not a metal) a clear filter of its own colour for shadow rays (`light_through_glass`). By material, not by
+object, as first recommended: an opaque part in the same mesh keeps its shadow, and a smoked pane still darkens what is behind it. `PHOTO_MODEL_F4_LIGHT` stays `null`, and today's look, `light=today` and every other finish keep their pixels (checked
+against `855457b1e` on six scenes, all views). Checked under `balanced`: clear pane, smoked pane, five glass shelves, a glass-top table (legs still cast their shadows), M60; a mirror, chrome and gloss lacquer do not change by a pixel. Sheet
+(private): `smoke/sheets/glass-lets-light-through.jpg`. P1's `MATERIAL_FLAT` is not a check in the code: it is read by eye from the list of materials without a colour texture.
 
 ### Step 7. Curved-surface helpers (`p3`, `sc-5d`)
 
