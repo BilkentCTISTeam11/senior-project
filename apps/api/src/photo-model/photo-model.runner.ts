@@ -301,6 +301,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       finishVersion: () => (this.config.photoModel.finishVersion === 'f2' || this.config.photoModel.finishVersion === 'f3' ? this.config.photoModel.finishVersion : 'f1'),
       longCalls: () => this.config.photoModel.complexLongCalls === true,
       leanCost: () => this.config.photoModel.costMode === 'lean',
+      marksGate: () => this.config.photoModel.marksGate === true,
     });
     return this.agentLoop;
   }
@@ -359,7 +360,9 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     // however long the run lasts; the next oldest row (a FAST run, say) is claimed instead.
     const givenBack: string[] = [];
     for (let i = 0; i < PHOTO_MODEL_ROWS_PER_RUN && !this.stopped && Date.now() >= this.pause.claimsPausedUntil; i++) {
-      const row = await this.store.claim(givenBack);
+      // OC-30 step 0 (S0.2.2): a vendor's DETAILED rounds past its share wait at PREPARE.
+      const perVendor = this.config.photoModel.detailedRoundsPerVendor ?? 0;
+      const row = await this.store.claim(givenBack, perVendor > 0 ? { detailedRoundsPerVendor: perVendor } : {});
       if (!row) break;
       result.claimed++;
       const outcome = await this.process(row);

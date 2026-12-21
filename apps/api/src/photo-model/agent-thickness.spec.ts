@@ -159,6 +159,24 @@ describe('OC-21 A2: thickness rows in the measurement table', () => {
     expect(isFlatRow({ part: 'base_plate', topMm: 400, bottomMm: 400, heightMm: 20 })).toBe(true);
     expect(isFlatRow({ part: 'plinth', topMm: 212, bottomMm: 260, heightMm: 80 })).toBe(false);
   });
+
+  // OC-30 step 0 (S0.5): sc-4f names in one line the kinds that fit and hold the value; `trim` only for a band or edge name, only in sc-4f.
+  it('sc-4f: a row refused for its kind or range names the kinds that hold it; trim is sc-4f only, for band or edge names', () => {
+    const band = [{ part: 'top', top_width_mm: 640, bottom_width_mm: 640, height_mm: 80, z0_mm: 550, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] },
+      { part: 'top_band', top_width_mm: 640, bottom_width_mm: 640, height_mm: 12, z0_mm: 538, photos: [0, 1], taper: 'none', widths: [{ photo: 0, view: 'front', top_mm: 640, bottom_mm: 640 }, { photo: 1, view: 'side', top_mm: 640, bottom_mm: 640 }] }];
+    const rows = (kind: string) => [{ part: 'top', kind: 'top', thickness_mm: 25, photo: 0, method: 'edge_on' }, { part: 'top_band', kind, thickness_mm: 12, photo: 0, method: 'hidden' }];
+    const sc4f = { ...ctx, sc4f: true };
+    expect(parseMeasureInput(table(rows('apron'), band), sc4f).text).toContain('top_band: kind apron does not fit its name, and 12 mm is outside 20–250 mm for an apron or skirt (its height under the board); use glass (4–19 mm) or trim (3–40 mm), which hold 12 mm');
+    expect(parseMeasureInput(table(rows('trim'), band), sc4f).text).not.toContain('top_band');
+    // Before sc-4f: trim is an unknown kind, and the two lines are as they were.
+    expect(parseMeasureInput(table(rows('trim'), band), ctx).text).toContain('each thickness row needs part');
+    const before = parseMeasureInput(table(rows('apron'), band), ctx).text;
+    expect(before).toContain('top_band: kind apron does not fit its name; use top or glass');
+    expect(before).toContain('top_band: a thickness of 12 mm is outside 20–250 mm for an apron or skirt');
+    // A top is not a band: trim is not offered to it, and none of its kinds holds 114 mm.
+    expect(parseMeasureInput(table([{ part: 'top', kind: 'trim', thickness_mm: 30, photo: 0, method: 'edge_on' }]), sc4f).text).toContain('top: kind trim does not fit its name; use top (15–60 mm), which hold 30 mm');
+    expect(parseMeasureInput(table([{ part: 'top', kind: 'top', thickness_mm: 114, photo: 0, method: 'edge_on' }]), sc4f).text).toContain('top: 114 mm is outside 15–60 mm for a table or desk top board; no kind that fits its name (top (15–60 mm), glass (4–19 mm)) holds 114 mm');
+  });
 });
 
 describe('OC-21 A4: the stretch guard', () => {

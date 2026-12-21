@@ -397,6 +397,45 @@ export function reviewStructural(answer: string): number | null {
     return null;
   }
 }
+/** Words that place a feature on a part (a slot at the end of a pedestal, a pattern on its faces), not a part of its own. */
+const ON_WORDS = new Set(['on', 'of', 'at', 'in', 'along', 'across', 'into', 'under', 'above', 'below', 'around', 'inside', 'over', 'through', 'within']);
+const wordsOf = (text: string): string[] => text.toLowerCase().replace(/'s\b/g, '').split(/[^a-z]+/).filter((word) => word.length > 0)
+  .map((word) => (word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word));
+/** Words of part names that only say where a part is (left_leg and leg are one kind of part). */
+const PLACE_WORDS = new Set(['left', 'right', 'front', 'back', 'rear', 'top', 'bottom', 'side', 'inner', 'outer', 'upper', 'lower', 'middle', 'centre', 'center', 'mid', 'big', 'small', 'medium', 'main']);
+/**
+ * OC-30 step 0 (`sc-4f`): how many of a review's differences are structural (a part missing or extra, or parts arranged
+ * differently), never a count of remarks:
+ *  - a difference the reviewer marks `kind: "structure"` (sc-4f's reviewer text asks for size, detail or structure);
+ *  - a `missing` or `invented` entry that is not a feature of a part the build has: one whose words after a placing word
+ *    ("a slot at the end of each pedestal", "a pattern on the faces of the pedestals") name none of `parts` (the reviewed build's
+ *    part names, less their place words) is a part of its own.
+ * Null when the answer does not read. Product-neutral: only names and the answer's own words.
+ */
+export function reviewStructuralSc4f(answer: string, parts: readonly string[]): number | null {
+  const start = answer.indexOf('{');
+  const end = answer.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(answer.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { differences, missing, invented } = value as { differences?: unknown; missing?: unknown; invented?: unknown };
+  const kinds = (Array.isArray(differences) ? differences : []).filter((item) => typeof item === 'object' && item !== null
+    && typeof (item as { kind?: unknown }).kind === 'string' && (item as { kind: string }).kind.trim().toLowerCase() === 'structure').length;
+  const partWords = new Set(parts.flatMap((name) => wordsOf(name.replace(/([a-z])([A-Z])/g, '$1 $2'))).filter((word) => !PLACE_WORDS.has(word) && !/^\d+$/.test(word)));
+  const textOf = (item: unknown): string => (typeof item === 'string' ? item
+    : typeof item === 'object' && item !== null ? [(item as { part?: unknown }).part, (item as { evidence?: unknown }).evidence].filter((x) => typeof x === 'string').join(' ') : '');
+  const onAPart = (text: string): boolean => {
+    const words = wordsOf(text);
+    return words.some((word, i) => partWords.has(word) && words.slice(0, i).some((before) => ON_WORDS.has(before)));
+  };
+  const entries = [...(Array.isArray(missing) ? missing : []), ...(Array.isArray(invented) ? invented : [])];
+  return kinds + entries.filter((item) => textOf(item).trim() !== '' && !onAPart(textOf(item))).length;
+}
 /** OC-29 (lean): whether one review's differences escalate (see `AGENT_ESCALATE_DIFFERENCES_LEAN`). */
 export const leanReviewEscalates = (differences: number, structural: number | null): boolean =>
   (structural === null ? differences >= AGENT_ESCALATE_DIFFERENCES_LEAN : differences >= AGENT_ESCALATE_DIFFERENCES && structural >= 1);
@@ -467,6 +506,11 @@ export interface EscalationInput {
    */
   lean?: boolean;
   buildPhase?: boolean;
+  /**
+   * OC-30 step 0 (`sc-4f`, with `sc4c`): a review escalates only on a structural difference (`check.structural` ≥ 1, from
+   * `reviewStructuralSc4f`), never on how many it lists; the lean threshold and build phase rules are not read.
+   */
+  sc4f?: boolean;
 }
 
 /**
@@ -480,7 +524,9 @@ export function escalationTrigger(input: EscalationInput): AgentEscalationTrigge
   if (input.escalated || input.toldToFinish || !(mayEscalate(input.tier) || input.buildPhase === true)) return null;
   const { check } = input;
   const lastCheck = !input.sc4c && check !== null && check.j >= input.current.checks;
-  if (check && check.differences !== null && (input.lean === true ? (input.buildPhase === true ? check.differences >= AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES : leanReviewEscalates(check.differences, check.structural ?? null))
+  if (input.sc4f === true) {
+    if (check && (check.structural ?? 0) >= 1) return 'REVIEW_DIFFERENCES';
+  } else if (check && check.differences !== null && (input.lean === true ? (input.buildPhase === true ? check.differences >= AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES : leanReviewEscalates(check.differences, check.structural ?? null))
     : check.differences >= AGENT_ESCALATE_DIFFERENCES || (check.differences >= AGENT_ESCALATE_LAST_CHECK_DIFFERENCES && lastCheck))) return 'REVIEW_DIFFERENCES';
   const recent = input.builds.slice(-AGENT_ESCALATE_BUILD_FAILURES);
   // OC-29 A2 (`sc-4c`): failures of one kind in a row are a tool limit Opus does not fix (paid run b608402b: the same

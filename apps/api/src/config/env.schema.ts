@@ -536,13 +536,24 @@ export const envSchema = z.object({
    * OC-27 §5.0g: `sc-4d` is `sc-4c` with the declared joints and their probes (API only); f2 in production too.
    * OC-27 §5.0h: `sc-4e` is `sc-4d` with the front photo's marks and the build's outline over it (API only); f2 in production too.
    */
-  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e']).default('sc-3'),
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f']).default('sc-3'),
   /**
    * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
    * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
    * monthly AI ceiling that today's call fits under is made at today's limits, so it never makes a run wait.
    */
   PHOTO_MODEL_COMPLEX_LONG_CALLS: bool.default(false),
+  /**
+   * OC-30 step 0 (owner D9): true refuses an `sc-4f` round's first build once while the front camera is not fitted (§5.0i item
+   * 8). Off by default: marks stay optional. Recorded per round at PREPARE.
+   */
+  PHOTO_MODEL_MARKS_GATE: bool.default(false),
+  /**
+   * OC-30 step 0 (S0.2.2): a vendor's DETAILED runs past this many in their agent steps wait at PREPARE (the vendor's calls
+   * share one lease; batch 1's 5-6 rounds a vendor left conversations idle past the 5-minute cache). All DETAILED rounds; a
+   * soft bound (concurrent claims may admit one more). 0, the default, is off: the claim is the one it was.
+   */
+  PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: z.coerce.number().int().min(0).max(8).default(0),
   /**
    * OC-29 D and E (spec §7): `lean` runs a DETAILED `sc-4c` round under the lean cost rules: per-message effort changes in the
    * agent's conversation (lower after the first build), the reviewer at medium effort, a COMPLEX round's builds on Sonnet once
@@ -721,6 +732,10 @@ export const envSchema = z.object({
   // OC-27 §5.0i: f3 is f2 with the content guard, so it holds the rule too.
   if (env.NODE_ENV === 'production' && regions && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
+  }
+  // OC-27 §5.0i: sc-4f's finish rules are paired with f3's content guard (its refusal line), so production asks for both.
+  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4f' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3 when NODE_ENV=production (its swatch rules are paired with the f3 content guard)' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });

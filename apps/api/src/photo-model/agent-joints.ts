@@ -28,7 +28,7 @@
  * inner face). A row naming several separate parts (`leg` for `leg_1`…`leg_4`) checks each of them. A part the build lacks
  * makes the joint unmet (`missing`); a probe that reads nothing is "not read", never a difference. Pure: no I/O.
  */
-import { SC4D_TEXT } from './agent-prompts';
+import { SC4D_TEXT, SC4F_TEXT } from './agent-prompts';
 import { sliceAlong } from './agent-form';
 import { hitsAlong, type PartMesh } from './agent-thickness';
 
@@ -61,6 +61,8 @@ export interface JointProbe {
   valueMm: number | null;
   /** mounted_on: a runs right through b and out of its far side. */
   through?: true;
+  /** OC-30 step 0 (`sc-4f`): the gap is filled by this part of the build, which touches both (a chain): the value is the largest step left. */
+  via?: string;
 }
 export interface JointResult {
   /** The joint as checked: for a row naming several parts, `a` or `b` is the one part read. */
@@ -71,6 +73,8 @@ export interface JointResult {
   worstMm: number | null;
   /** The part(s) the build lacks. */
   missing?: string[];
+  /** OC-30 step 0 (`sc-4f`): the name(s) no part of the build answers to: not read, never a joint not met (batch 1's M18, M49). */
+  unmatched?: string[];
   probes: JointProbe[];
 }
 
@@ -195,10 +199,36 @@ const sharedBand = (a: JointPart, b: JointPart): [number, number] | null => {
 const nearestTo = (values: readonly number[], to: number): number | null =>
   values.reduce<number | null>((best, t) => (best === null || Math.abs(t - to) < Math.abs(best - to) ? t : best), null);
 
+/**
+ * OC-30 step 0 (`sc-4f`): a gap on a probe line that other parts of the build fill, touching both a and b (batch 1: M19's top
+ * over its top band, M14's body over its ledge): walking from b's face towards a's near face over the other parts' inside
+ * intervals on the line, each step within the tolerance. The largest step and the first part of the chain; null when the
+ * chain breaks (a real gap).
+ */
+function bridged(others: readonly JointPart[], axis: Axis, sign: 1 | -1, p: readonly [number, number, number], face: number, near: number): { stepMm: number; via: string } | null {
+  const spans = others.flatMap((part) => insideT(part, axis, sign, p).map(([s, e]) => ({ s, e, name: part.name }))).sort((x, y) => x.s - y.s);
+  let reached = face, step = 0;
+  let via: string | null = null;
+  for (;;) {
+    if (near - reached <= JOINT_TOLERANCE_MM) return via === null ? null : { stepMm: Math.max(step, near - reached), via };
+    const next = spans.filter((span) => span.s <= reached + JOINT_TOLERANCE_MM && span.e > reached + 0.05).sort((x, y) => y.e - x.e)[0];
+    if (!next) return null;
+    step = Math.max(step, next.s - reached);
+    via ??= next.name;
+    reached = next.e;
+  }
+}
+
+/** Two cut boxes that overlap (with the tolerance): seen from the probe's axis, one body. */
+const overlapping = (p: Cut, q: Cut): boolean => p.x0 <= q.x1 + JOINT_TOLERANCE_MM && q.x0 <= p.x1 + JOINT_TOLERANCE_MM && p.y0 <= q.y1 + JOINT_TOLERANCE_MM && q.y0 <= p.y1 + JOINT_TOLERANCE_MM;
+
 /** mounted_on: the gap from b's nearest surface facing the face's way to a's near face (embedded < 0). */
-function mountedOn(a: JointPart, b: JointPart, face: JointFace): JointProbe[] {
+function mountedOn(a: JointPart, b: JointPart, face: JointFace, rules: JointRules = {}): JointProbe[] {
   const { axis, sign } = DIRECTION[face];
   const probes: JointProbe[] = [];
+  // Never a or b again, nor a part made of their own meshes (a piece of either).
+  const own = new Set([...a.meshes, ...b.meshes]);
+  const others = rules.sc4f ? (rules.parts ?? []).filter((part) => part.name !== a.name && part.name !== b.name && !part.meshes.some((mesh) => own.has(mesh))) : [];
   const read = (p: [number, number, number], at: string): void => {
     const ia = insideT(a, axis, sign, p), ib = insideT(b, axis, sign, p);
     if (ia.length === 0 || ib.length === 0) { probes.push({ at, valueMm: null }); return; }
@@ -210,14 +240,25 @@ function mountedOn(a: JointPart, b: JointPart, face: JointFace): JointProbe[] {
     const gap = near - face;
     // Code review: a part standing clear of b by more than the reach, with no surface of b nearer, is a gap, not a missed line.
     if (Math.abs(gap) > JOINT_REACH_MM && gap < 0) { probes.push({ at, valueMm: null }); return; }
+    // OC-30 step 0 (`sc-4f`): a gap another part fills, touching both, is a chain (a part between them), not a gap.
+    const chain = gap > JOINT_TOLERANCE_MM && others.length > 0 ? bridged(others, axis, sign, p, face, near) : null;
+    if (chain) { probes.push({ at, valueMm: tenth(chain.stepMm), via: chain.via }); return; }
     const facing = ib.find(([, end]) => end === face)!;
     probes.push({ at, valueMm: tenth(gap), ...(near < facing[0] - JOINT_TOLERANCE_MM ? { through: true as const } : {}) });
   };
   if (axis === 2) {
     // The vertical line through the centre of a's end next to b (spike §5: b's sloped underside reads differently at a's corners).
     // Its bodies found at both ends (a short leg of four does not reach the end next to b, but stands on the floor with the rest).
+    // OC-30 step 0 (`sc-4f`): a body found at the end next to b is read there only: the line through its far end's centre leaves
+    // a sloped or splayed body through its side, short of its end (batch 1: M54's splayed legs read 81-104 mm, M14's wedge 80).
+    // The far end gives only the bodies the near end lacks: as many as it has more, those farthest from every near body.
+    const nearCuts = cutsAt(a, sign > 0 ? a.min[2] + 2 : a.max[2] - 2);
+    const allFar = cutsAt(a, sign > 0 ? a.max[2] - 2 : a.min[2] + 2);
+    const farCuts = !rules.sc4f ? allFar : allFar.filter((box) => !nearCuts.some((own) => overlapping(own, box)))
+      .map((box) => ({ box, d: Math.min(...nearCuts.map((own) => Math.hypot((own.x0 + own.x1 - box.x0 - box.x1) / 2, (own.y0 + own.y1 - box.y0 - box.y1) / 2))) }))
+      .sort((p, q) => q.d - p.d).slice(0, Math.max(0, allFar.length - nearCuts.length)).map(({ box }) => box);
     const centres: [number, number][] = [];
-    for (const box of [...cutsAt(a, sign > 0 ? a.min[2] + 2 : a.max[2] - 2), ...cutsAt(a, sign > 0 ? a.max[2] - 2 : a.min[2] + 2)]) {
+    for (const box of [...nearCuts, ...farCuts]) {
       const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
       if (!centres.some(([x, y]) => Math.hypot(x - cx, y - cy) < 5)) centres.push([cx, cy]);
     }
@@ -406,7 +447,7 @@ const keyOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g
  * part the name loosely names (a row `leg` for `leg_1`…`leg_4`: each is checked).
  */
 export function jointParts(raw: readonly PartMesh[], groups: readonly { part: string; pieces: readonly string[] }[], kept: ReadonlyMap<string, string> = new Map(),
-  loose: (a: string, b: string) => boolean = () => false): (name: string) => JointPart[] {
+  loose: (a: string, b: string) => boolean = () => false): ((name: string) => JointPart[]) & { all: readonly JointPart[] } {
   const byName = new Map(raw.map((mesh) => [mesh.name, mesh]));
   const inGroup = new Set(groups.flatMap((group) => group.pieces));
   const top: JointPart[] = [
@@ -414,20 +455,30 @@ export function jointParts(raw: readonly PartMesh[], groups: readonly { part: st
     ...raw.filter((mesh) => !inGroup.has(mesh.name)).map((mesh) => partOf(mesh.name, [mesh])),
   ];
   const named = (name: string): JointPart | null => top.find((part) => part.name === name) ?? (byName.has(name) ? partOf(name, [byName.get(name)!]) : null);
-  return (name: string): JointPart[] => {
+  const find = (name: string): JointPart[] => {
     const exact = named(name) ?? (kept.has(name) ? named(kept.get(name)!) : null) ?? top.find((part) => keyOf(part.name) === keyOf(name)) ?? null;
     if (exact) return [exact];
     return top.filter((part) => loose(part.name, name)).slice(0, INSTANCES_MAX);
   };
+  // OC-30 step 0 (`sc-4f`): every top-level part, for the chain rule (`JointRules.parts`).
+  return Object.assign(find, { all: top });
 }
 
+/**
+ * OC-30 step 0 (§5.0i J as amended, `sc-4f`): the false-alarm fixes of batch 1; absent, the rules as before, result for result.
+ * `parts`: every part of the build (`jointParts(...).all`), for the chain rule.
+ */
+export interface JointRules { sc4f?: boolean; parts?: readonly JointPart[] }
+
 /** Every declared joint read on the build's parts (`find`: `jointParts`); a row naming several parts gives a result for each. */
-export function jointChecks(joints: readonly Joint[], find: (name: string) => JointPart[]): JointResult[] {
+export function jointChecks(joints: readonly Joint[], find: (name: string) => JointPart[], rules: JointRules = {}): JointResult[] {
   const out: JointResult[] = [];
   let continues = 0;
   for (const joint of joints.slice(0, JOINT_MAX)) {
     const as = find(joint.a), bs = find(joint.b);
     const missing = [...(as.length > 0 ? [] : [joint.a]), ...(bs.length > 0 ? [] : [joint.b])];
+    // OC-30 step 0 (`sc-4f`): a name no part answers to is not read (the table's own line names the part the build lacks).
+    if (missing.length > 0 && rules.sc4f) { out.push({ joint, verdict: 'unread', worstMm: null, unmatched: missing, probes: [] }); continue; }
     if (missing.length > 0) { out.push({ joint, verdict: 'unmet', worstMm: null, missing, probes: [] }); continue; }
     // Several parts on a side: each pair that lies within reach of each other (a leg and the body above it, not every leg with every rail).
     const near = (a: JointPart, b: JointPart): boolean => [0, 1, 2].every((k) => a.min[k]! <= b.max[k]! + JOINT_REACH_MM && b.min[k]! <= a.max[k]! + JOINT_REACH_MM);
@@ -438,7 +489,7 @@ export function jointChecks(joints: readonly Joint[], find: (name: string) => Jo
       const named: Joint = as.length > 1 || bs.length > 1 ? { ...joint, a: as.length > 1 ? a.name : joint.a, b: bs.length > 1 ? b.name : joint.b } : joint;
       let probes: JointProbe[];
       if (joint.relation === 'continues_into') probes = continues++ < JOINT_CONTINUES_MAX ? continuesInto(a, b, joint.face) : [{ at: 'one a build', valueMm: null }];
-      else probes = joint.relation === 'mounted_on' ? mountedOn(a, b, joint.face) : flushWith(a, b, joint.face);
+      else probes = joint.relation === 'mounted_on' ? mountedOn(a, b, joint.face, rules) : flushWith(a, b, joint.face);
       const ok = joint.relation === 'continues_into' ? (probe: { valueMm: number }) => probe.valueMm <= JOINT_TOLERANCE_MM
         : joint.relation === 'mounted_on' && DIRECTION[joint.face].axis === 2 ? touchingOrSunk : withinTolerance;
       out.push({ joint: named, ...verdictOf(probes, ok), probes });
@@ -514,13 +565,25 @@ function resultOf(raw: unknown): JointResult | null {
   if (!joint) return null;
   const worst = typeof raw.worstMm === 'number' && Number.isFinite(raw.worstMm) ? raw.worstMm : null;
   const missing = Array.isArray(raw.missing) ? raw.missing.filter((name): name is string => typeof name === 'string').slice(0, 2) : [];
+  const unmatched = Array.isArray(raw.unmatched) ? raw.unmatched.filter((name): name is string => typeof name === 'string' && PRINTABLE.test(name)).slice(0, 2) : [];
   const probes = (Array.isArray(raw.probes) ? raw.probes : []).flatMap((probe): JointProbe[] => (isRecord(probe) && typeof probe.at === 'string'
-    ? [{ at: probe.at.slice(0, 40), valueMm: typeof probe.valueMm === 'number' && Number.isFinite(probe.valueMm) ? probe.valueMm : null, ...(probe.through === true ? { through: true as const } : {}) }] : []))
+    ? [{
+      at: probe.at.slice(0, 40), valueMm: typeof probe.valueMm === 'number' && Number.isFinite(probe.valueMm) ? probe.valueMm : null, ...(probe.through === true ? { through: true as const } : {}),
+      ...(typeof probe.via === 'string' && PRINTABLE.test(probe.via) ? { via: probe.via } : {}),
+    }] : []))
     .slice(0, 32);
-  return { joint, verdict: raw.verdict, worstMm: worst, ...(missing.length > 0 ? { missing } : {}), probes };
+  return { joint, verdict: raw.verdict, worstMm: worst, ...(missing.length > 0 ? { missing } : {}), ...(unmatched.length > 0 ? { unmatched } : {}), probes };
 }
 /** The stored results of a build (its log entry's `joints`), read defensively. */
 export const jointResultsOf = (value: unknown): JointResult[] => (Array.isArray(value) ? value : []).map(resultOf).filter((result): result is JointResult => result !== null).slice(0, JOINT_RESULTS_MAX);
+
+/** OC-30 step 0 (`sc-4f`, S0.7): a build's joint verdicts counted, for the version's report (a name no part answers to apart). */
+export function jointCounts(results: readonly JointResult[]): { met: number; unmet: number; unread: number; unmatched: number } {
+  return {
+    met: results.filter((result) => result.verdict === 'met').length, unmet: results.filter((result) => result.verdict === 'unmet').length,
+    unread: results.filter((result) => result.verdict === 'unread' && !result.unmatched).length, unmatched: results.filter((result) => result.unmatched !== undefined).length,
+  };
+}
 
 /** The joints not met (JOINT_UNMET): the build log, the API log and the reviewer's questions. */
 export const jointsUnmet = (results: readonly JointResult[]): JointResult[] => results.filter((result) => result.verdict === 'unmet');
@@ -532,6 +595,8 @@ export function jointLine(result: JointResult): string | null {
   const { joint } = result;
   const label = jointLabel(joint);
   if (result.missing) return SC4D_TEXT.missing(label, result.missing);
+  // OC-30 step 0 (`sc-4f`): a name no part answers to is said, as not read (only sc-4f results carry `unmatched`).
+  if (result.unmatched) return SC4F_TEXT.jointUnmatched(label, result.unmatched);
   if (result.verdict !== 'unmet' || result.worstMm === null) return null;
   const value = result.worstMm;
   const worst = result.probes.find((probe) => probe.valueMm === value);

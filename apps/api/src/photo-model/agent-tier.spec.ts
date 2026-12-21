@@ -6,7 +6,7 @@ import { AI_CONVERSE_LIMITS, AI_LEASE_SCOPES } from '../ai/ai.types';
 import {
   AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierPhotos,
   buildFailureKind, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, reviewerTierOf, shortCallOf, tierFromClassifier, type EscalationInput,
-  AGENT_BUILD_PHASE_MODEL, AGENT_ESCALATE_DIFFERENCES_LEAN, buildPhaseTier, leanReviewEscalates, reviewStructural,
+  AGENT_BUILD_PHASE_MODEL, AGENT_ESCALATE_DIFFERENCES_LEAN, buildPhaseTier, leanReviewEscalates, reviewStructural, reviewStructuralSc4f,
   AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, leanAgentTier, leanReviewerTier,
 } from './agent-tier';
 import { PHOTO_MODEL_ROUND_CALLS_MAX } from './run-state';
@@ -330,5 +330,27 @@ describe('OC-17 part A3: escalation', () => {
     for (const key of ['lean', 'effortsOff', 'buildPhase', 'buildPhaseOff']) expect(plain).not.toHaveProperty(key);
     expect(detailedWorkOf({ ...work, buildPhase: { from: { ...from, transcriptSha: 'x' } } })).toBeNull();
     expect(detailedWorkOf({ ...work, buildPhase: {} })).toBeNull();
+  });
+});
+
+// OC-30 step 0 (S0.3): batch 1's M19 (eight size remarks) and M28 (two details, two missing details on its pedestals) escalated
+// to Opus; sc-4f escalates a MODERATE round only on a structural difference.
+describe('OC-30 step 0: escalation on a structural difference only (sc-4f)', () => {
+  const parts = ['top', 'left_pedestal', 'right_pedestal', 'left_plinth', 'right_plinth'];
+  it('reads the structural differences: a marked structure, a missing or invented part of its own; a detail on a part is not one', () => {
+    const m28 = JSON.stringify({ differences: [{ part: 'left_pedestal' }, { part: 'right_pedestal' }],
+      missing: ['recessed dark vertical slot at the centre of each pedestal\'s rounded end', 'raised arch-and-dots pattern on the long faces of the pedestals'], invented: [] });
+    expect(reviewStructuralSc4f(m28, parts)).toBe(0);
+    expect(reviewStructuralSc4f(JSON.stringify({ differences: [], missing: ['a lower shelf between the pedestals'] }), parts)).toBe(1);
+    expect(reviewStructuralSc4f(JSON.stringify({ differences: [], invented: ['drawer handles'] }), parts)).toBe(1);
+    expect(reviewStructuralSc4f(JSON.stringify({ differences: [{ part: 'top', kind: 'structure' }, { part: 'top', kind: 'size' }, { part: 'top', kind: 'detail' }] }), parts)).toBe(1);
+    expect(reviewStructuralSc4f('no json', parts)).toBeNull();
+  });
+  it('escalates on a structural difference, never on a count', () => {
+    const input = { tier: 'MODERATE' as const, escalated: false, current: AGENT_TIERS.MODERATE, builds: ['BUILT'], hasPassingBuild: true, roundCalls: 10, spentMicroUsd: 0n, toldToFinish: false, sc4c: true, sc4f: true };
+    expect(escalationTrigger({ ...input, check: { j: 1, differences: 8, structural: 0 } })).toBeNull();
+    expect(escalationTrigger({ ...input, check: { j: 1, differences: 1, structural: 1 } })).toBe('REVIEW_DIFFERENCES');
+    // Without sc4f the count escalates, as before.
+    expect(escalationTrigger({ ...input, sc4f: false, check: { j: 1, differences: 8, structural: 0 } })).toBe('REVIEW_DIFFERENCES');
   });
 });

@@ -614,19 +614,55 @@ describe('OC-27 §5.0h: the sc-4e texts', () => {
  * too), fits the converse envelope: each description within `maxToolDescriptionChars` (sc-4e's measure was 4 095 and could not
  * start a round) and the whole list within `maxToolsJsonBytes`. A new version flag of `agentTools` is added to `AGENT_TOOL_FLAGS`.
  */
-const AGENT_TOOL_FLAGS = 9;
+const AGENT_TOOL_FLAGS = 10;
 describe('OC-27 §5.0i: every version\'s tools fit the converse envelope', () => {
   it('each tool description is within the envelope\'s cap and each tool list within its byte cap', () => {
     const lists: { label: string; tools: ReturnType<typeof agentTools> }[] = [];
     for (let mask = 0; mask < 1 << AGENT_TOOL_FLAGS; mask++) {
       const flags = Array.from({ length: AGENT_TOOL_FLAGS }, (_, bit) => (mask & (1 << bit)) !== 0);
-      const [revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e] = flags as [boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean];
-      for (const checks of [0, 1, 2, 3, 4]) lists.push({ label: `checks ${checks} flags ${flags.map(Number).join('')}`, tools: agentTools(checks, revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e) });
+      const [revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e, sc4f] = flags as [boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean];
+      for (const checks of [0, 1, 2, 3, 4]) lists.push({ label: `checks ${checks} flags ${flags.map(Number).join('')}`, tools: agentTools(checks, revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e, sc4f) });
     }
     for (const sc2 of [false, true]) lists.push({ label: `reviewer ${sc2}`, tools: reviewerTools(sc2) });
     for (const { label, tools } of lists) {
       for (const tool of tools) expect(tool.description.length, `${label} ${tool.name}`).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
       expect(Buffer.byteLength(JSON.stringify(tools), 'utf8'), label).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
     }
+  });
+});
+
+/**
+ * OC-27 §5.0i: `sc-4f` is `sc-4e` with the swatch size rule for overview photos in `finish` (first rounds); every sc-4e pin
+ * holds with `sc4f` false. Pinned when introduced, before any sc-4f run.
+ */
+const AT_SC4F: Record<string, string> = {
+  tools: '0d5a3991c872c27d7cd118d5f374a07dd055bb15932387d91cf35a36bbfabd68',
+  reviewer: '66dd75a768fc5f6bcb436ba4e3a3a5d52bf2c1cd261dfa32df450e0779868319',
+};
+
+describe('OC-30 step 0: the sc-4f tools and reviewer text', () => {
+  const tools = (sc4f: boolean, lean: boolean) => [1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, sc4f)));
+
+  it('sc-4e\'s tools are unchanged with sc4f false; sc-4f differs only in a first round\'s measure (the trim kind)', () => {
+    expect(sha([...tools(false, false), ...tools(false, true)])).toBe(AT_SC4E.tools);
+    expect(sha([...tools(true, false), ...tools(true, true)])).toBe(AT_SC4F.tools);
+    for (const lean of [false, true]) for (const checks of [0, 1, 2, 3]) for (const revision of [false, true]) {
+      const f = agentTools(checks, revision, true, true, true, true, true, lean, true, true, true);
+      const e = agentTools(checks, revision, true, true, true, true, true, lean, true, true, false);
+      for (const tool of e.filter((each) => each.name !== 'measure' || revision)) expect(f.find((each) => each.name === tool.name)).toEqual(tool);
+      const measure = f.find((each) => each.name === 'measure');
+      if (!revision) {
+        expect(measure!.description).toBe(e.find((each) => each.name === 'measure')!.description);
+        expect(JSON.stringify(measure!.input_schema)).toContain('"cushion","other","trim"');
+      }
+    }
+  });
+
+  it('the sc-4f reviewer text asks each difference\'s kind; sc-4e\'s is unchanged', () => {
+    const text = (sc4f: boolean) => [undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }].map((parts) => reviewerTaskText(product, onPurpose, true, parts, true, true, sc4f)));
+    expect(text(false)).toEqual([undefined, [], ['top']].flatMap((onPurpose) => [reviewerParts, { parts: reviewerParts.parts, table: null }].map((parts) => reviewerTaskText(product, onPurpose, true, parts, true, true))));
+    expect(sha(text(true))).toBe(AT_SC4F.reviewer);
+    expect(text(true)[0]).toContain('"kind":"structure|size|detail"');
+    expect(text(false)[0]).not.toContain('kind');
   });
 });

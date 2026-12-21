@@ -46,9 +46,17 @@ export const THICKNESS_KINDS = {
   cushion: { min: 30, max: 200, label: 'a cushion' },
   other: { min: 3, max: 300, label: 'a flat part' },
 } as const satisfies Record<string, { min: number; max: number; label: string }>;
-export type ThicknessKind = keyof typeof THICKNESS_KINDS;
+/**
+ * OC-30 step 0 (`sc-4f`, S0.5): a band, strip, edge or moulding (batch 1's M19 `top_band`, 12 mm, refused as an apron, then as
+ * other, then held to top or glass). Only an sc-4f `measure` takes it; older versions read and answer as before.
+ */
+export const THICKNESS_TRIM = { min: 3, max: 40, label: 'a band, strip, edge or moulding (trim)' } as const;
+/** Every kind with its range, `trim` too (a stored sc-4f table holds it; `THICKNESS_KINDS` stays the older versions' list). */
+export const THICKNESS_RANGES = { ...THICKNESS_KINDS, trim: THICKNESS_TRIM } as const satisfies Record<string, { min: number; max: number; label: string }>;
+export type ThicknessKind = keyof typeof THICKNESS_RANGES;
 export const THICKNESS_KIND_NAMES = Object.keys(THICKNESS_KINDS) as ThicknessKind[];
-export const isThicknessKind = (value: unknown): value is ThicknessKind => typeof value === 'string' && Object.hasOwn(THICKNESS_KINDS, value);
+/** Any kind a stored table may hold (`trim` included). `measure` refuses `trim` before sc-4f (`parseMeasureInput`). */
+export const isThicknessKind = (value: unknown): value is ThicknessKind => typeof value === 'string' && Object.hasOwn(THICKNESS_RANGES, value);
 
 /** How a thickness was read: a view at the part's own height looking at its edge, a side view, or not visible in any photo. */
 export const THICKNESS_METHODS = ['edge_on', 'side_view', 'hidden'] as const;
@@ -86,11 +94,18 @@ const KIND_FAMILY: Readonly<Record<ThicknessKind, readonly ThicknessKind[]>> = {
   top: ['top', 'glass'], glass: ['glass', 'top', 'shelf', 'panel'], apron: ['apron'], seat: ['seat', 'upholstered_seat', 'cushion'],
   upholstered_seat: ['upholstered_seat', 'seat', 'cushion'], backrest: ['backrest', 'cushion', 'panel', 'upholstered_seat'], shelf: ['shelf', 'glass'],
   panel: ['panel', 'glass', 'backrest', 'plate'], cushion: ['cushion', 'upholstered_seat', 'backrest', 'seat'], plate: ['plate', 'panel', 'other'], other: THICKNESS_KIND_NAMES,
+  trim: ['trim'],
 };
-/** OC-21 A2: the kinds a thickness row of this part name may take (any, when the name suggests none). */
-export function kindsForName(name: string): readonly ThicknessKind[] {
+/** OC-30 step 0: words of a part that is a band, strip or edge (architect review: only such a name may take `trim`). */
+const TRIM_WORDS = new Set(['band', 'strip', 'edge', 'edging', 'trim', 'moulding', 'molding', 'lip', 'bead', 'banding', 'fascia']);
+/**
+ * OC-21 A2: the kinds a thickness row of this part name may take (any, when the name suggests none). OC-30 step 0 (`sc4f`):
+ * and `trim` for a name with a band, strip or edge word (a top or a seat keeps its own range).
+ */
+export function kindsForName(name: string, sc4f = false): readonly ThicknessKind[] {
   const named = kindOfName(name);
-  return named ? KIND_FAMILY[named] : THICKNESS_KIND_NAMES;
+  const kinds = named ? KIND_FAMILY[named] : THICKNESS_KIND_NAMES;
+  return sc4f && !kinds.includes('trim') && words(name).some((word) => TRIM_WORDS.has(word)) ? [...kinds, 'trim'] : kinds;
 }
 
 /**
@@ -315,7 +330,7 @@ export function thicknessDeltas(rows: readonly ThicknessRow[], measured: readonl
     if (row.kind !== 'apron' && !part.plate) continue;
     seen.add(part.part);
     const value = valueOf(part, row.kind);
-    const range = THICKNESS_KINDS[row.kind];
+    const range = THICKNESS_RANGES[row.kind];
     if (Math.abs(value - row.thicknessMm) > Math.max(THICKNESS_TOLERANCE_MM, THICKNESS_TOLERANCE_RATIO * row.thicknessMm)) {
       lines.push(`${part.part}: the build is ${mm(value)} mm ${how(part, row.kind)}; your table says ${mm(row.thicknessMm)} mm (photo ${row.photo}, ${row.method})`);
       differences.push({ part: part.part, model: `${mm(value)} mm ${row.kind === 'apron' ? 'high' : 'thick'}`, fix: `${mm(row.thicknessMm)} mm as measured (photo ${row.photo}, ${row.method})` });
@@ -328,7 +343,7 @@ export function thicknessDeltas(rows: readonly ThicknessRow[], measured: readonl
     if (seen.has(part.part) || !part.plate) continue;
     const kind = kindOfName(part.part);
     if (!kind || kind === 'apron') continue;
-    const range = THICKNESS_KINDS[kind];
+    const range = THICKNESS_RANGES[kind];
     if (part.mm < range.min || part.mm > range.max) {
       lines.push(`${part.part}: ${mm(part.mm)} mm ${how(part, kind)} is outside ${range.min}–${range.max} mm for ${range.label}, and your table has no thickness for it`);
       differences.push({ part: part.part, model: `${mm(part.mm)} mm thick`, fix: `${range.min}–${range.max} mm for ${range.label}; measure it edge-on` });

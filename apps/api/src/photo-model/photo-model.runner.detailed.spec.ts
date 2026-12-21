@@ -630,6 +630,23 @@ describe('OC-17 part A2: failed calls (spec §5.4)', () => {
     expect(transient.store.failureCode).toBe('AI_UNAVAILABLE');
   });
 
+  // OC-30 step 0 (S0.2.1): batch 1's refused tries (the vendor's lease) burned 2 to 14 round calls a run; sc-4f gives them back.
+  it('sc-4f: a busy lease or a 429 gives the count back and retries after 15, 30, then 60 s; sc-4e keeps the counted 60 s release', async () => {
+    const busy = setup([new AiError('AI_BUSY'), new AiError('AI_RATE_LIMITED'), new AiError('AI_BUSY'), [say('a')], [say('b')]], { promptVersion: 'sc-4f' });
+    expect(await busy.tick()).toEqual(['delayed']);
+    expect(busy.store).toMatchObject({ status: 'PENDING', failureCode: 'AI_BUSY', attempts: 0, roundCalls: 1, releasedAfterMs: 15_000 });
+    expect(busy.work().notAnswered).toBe(1);
+    expect(await busy.tick()).toEqual(['delayed']);
+    expect(busy.store).toMatchObject({ failureCode: 'AI_RATE_LIMITED', roundCalls: 1, releasedAfterMs: 30_000 });
+    expect(await busy.tick()).toEqual(['delayed']);
+    expect(busy.store).toMatchObject({ roundCalls: 1, releasedAfterMs: 60_000 });
+    expect(busy.work().notAnswered).toBe(3);
+    const older = setup([new AiError('AI_BUSY'), [say('a')], [say('b')]], { promptVersion: 'sc-4e' });
+    expect(await older.tick()).toEqual(['delayed']);
+    expect(older.store).toMatchObject({ roundCalls: 2 });
+    expect(older.work().notAnswered).toBeUndefined();
+  });
+
   // P0 merge review B2: a call the client never sent (the budget ledger could not be checked) gives its count back.
   it('a call not sent (AiNotSentError): the count is given back, a 15-minute release, uncounted, no transient spent; the next claim sends it', async () => {
     const t = setup([new AiNotSentError(), [say('a')], [say('b')]]);
