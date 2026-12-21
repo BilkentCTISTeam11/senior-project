@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { boxesGlb } from './__fixtures__/oc21-glb';
-import { frameOfBuild, OVERLAY_EDGE, overlayRaster, renderOverlay, type OverlayCamera } from './agent-overlay';
+import { frameOfBuild, OVERLAY_EDGE, OVERLAY_MAX_PIXEL_TESTS, overlayRaster, renderOverlay, type OverlayCamera, type OverlayRaster } from './agent-overlay';
 import { glbPartMeshes } from './agent-thickness';
 import { cameraOf, focalOf, projectPoint, startOf } from './frame-camera';
 
@@ -18,6 +18,11 @@ const body = { name: 'body', material: 'fabric', boxes: [{ min: [-400, -300, 300
 const leg = { name: 'leg', material: 'wood', boxes: [{ min: [-380, -280, 0], max: [-340, -240, 300] } as { min: [number, number, number]; max: [number, number, number] }] };
 const front = { name: 'front_panel', material: 'wood', boxes: [{ min: [-200, -320, 400], max: [200, -300, 600] } as { min: [number, number, number]; max: [number, number, number] }] };
 const meshes = (parts = [body, leg]) => glbPartMeshes(boxesGlb(parts))!;
+const rasterOf = (...args: Parameters<typeof overlayRaster>): OverlayRaster => {
+  const out = overlayRaster(...args);
+  if (!out || out === 'TOO_COMPLEX') throw new Error(`no raster: ${out}`);
+  return out;
+};
 
 describe('OC-27 D: the build in the solve\'s box frame', () => {
   it('is a proper rotation: centre x to W/2, the front (-D/2) to z = D, up to y', () => {
@@ -35,7 +40,7 @@ describe('OC-27 D: the build in the solve\'s box frame', () => {
 describe('OC-27 D: the raster', () => {
   it('cuts the photo to the build, scales its longer side to the edge, and outlines the build where projectPoint puts it', () => {
     const cam = camAt(0, 25);
-    const raster = overlayRaster(meshes(), cam, BOX, SIZE, 400)!;
+    const raster = rasterOf(meshes(), cam, BOX, SIZE, 400);
     expect(Math.max(raster.width, raster.height)).toBe(400);
     expect(raster.covered).toBeGreaterThan(1000);
     // The body's top front corners, projected by the solve's own function, fall on an outer outline pixel (within 2 px).
@@ -55,17 +60,17 @@ describe('OC-27 D: the raster', () => {
   });
 
   it('draws an inner outline (yellow) where a part lies in front of another, and none inside a single part', () => {
-    const with2 = overlayRaster(meshes([body, front]), camAt(0, 10), BOX, SIZE, 400)!;
+    const with2 = rasterOf(meshes([body, front]), camAt(0, 10), BOX, SIZE, 400);
     // A face seen at a grazing angle is not a fold (a face only a pixel or two high may still read as one).
-    const alone = overlayRaster(meshes([body]), camAt(0, 25), BOX, SIZE, 400)!;
+    const alone = rasterOf(meshes([body]), camAt(0, 25), BOX, SIZE, 400);
     expect(with2.outline.filter((kind) => kind === 2).length).toBeGreaterThan(100);
     expect(alone.outline.filter((kind) => kind === 2).length).toBe(0);
   });
 
   it('a part hidden behind another leaves no outline of its own', () => {
     const hidden = { name: 'hidden', material: 'wood', boxes: [{ min: [-100, 100, 400], max: [100, 200, 500] } as { min: [number, number, number]; max: [number, number, number] }] };
-    const a = overlayRaster(meshes([body]), camAt(0, 5), BOX, SIZE, 400)!;
-    const b = overlayRaster(meshes([body, hidden]), camAt(0, 5), BOX, SIZE, 400)!;
+    const a = rasterOf(meshes([body]), camAt(0, 5), BOX, SIZE, 400);
+    const b = rasterOf(meshes([body, hidden]), camAt(0, 5), BOX, SIZE, 400);
     expect(Buffer.from(b.outline)).toEqual(Buffer.from(a.outline));
   });
 
@@ -83,18 +88,25 @@ describe('OC-27 D: the image', () => {
     const glb = boxesGlb([body, leg]);
     const one = await renderOverlay(photo, glb, camAt(0, 25), BOX, SIZE);
     const two = await renderOverlay(photo, glb, camAt(0, 25), BOX, SIZE);
-    expect(one).not.toBeNull();
-    expect(one!.sha256).toBe(two!.sha256);
-    const meta = await sharp(one!.jpeg).metadata();
+    if ('why' in one || 'why' in two) throw new Error('not drawn');
+    expect(one.sha256).toBe(two.sha256);
+    const meta = await sharp(one.jpeg).metadata();
     expect(Math.max(meta.width!, meta.height!)).toBe(OVERLAY_EDGE);
-    const { data, info } = await sharp(one!.jpeg).raw().toBuffer({ resolveWithObject: true });
+    const { data, info } = await sharp(one.jpeg).raw().toBuffer({ resolveWithObject: true });
     let magenta = 0;
     for (let i = 0; i < data.length; i += info.channels) if (data[i]! > 200 && data[i + 1]! < 90 && data[i + 2]! > 160) magenta += 1;
     expect(magenta).toBeGreaterThan(200);
   });
 
-  it('is null for a GLB it cannot read', async () => {
+  it('gives a reason, never an image, for a GLB it cannot read and for a build too costly to draw', async () => {
     const photo = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 0, g: 0, b: 0 } } }).jpeg().toBuffer();
-    expect(await renderOverlay(photo, Buffer.from('not a glb'), camAt(0, 25), BOX, { width: 64, height: 64 })).toBeNull();
+    expect(await renderOverlay(photo, Buffer.from('not a glb'), camAt(0, 25), BOX, { width: 64, height: 64 })).toEqual({ why: 'the build file could not be read' });
+    // Code review: many large overlapping triangles would block the API's thread; past the bound there is no raster.
+    const many = Array.from({ length: 2000 }, () => ({ min: [-400, -300, 0], max: [400, 300, 750] } as { min: [number, number, number]; max: [number, number, number] }));
+    const heavy = glbPartMeshes(boxesGlb([{ name: 'slab', material: 'wood', boxes: many }]))!;
+    const t0 = performance.now();
+    expect(overlayRaster(heavy, camAt(0, 25), BOX, SIZE, OVERLAY_EDGE)).toBe('TOO_COMPLEX');
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(OVERLAY_MAX_PIXEL_TESTS).toBe(20_000_000);
   });
 });

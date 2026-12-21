@@ -351,7 +351,7 @@ const JOINT_LINES_MAX = 16;
 export const MEASURE_SC4E_TEXT = {
   marksDropped: (lines: readonly string[]): string => `\nMarks not read (left out; the rest of the table stands):\n- ${lines.slice(0, 16).join('\n- ')}`,
   fitted: (photo: number, marks: number, rmsMm: number): string => ` Front camera (photo ${photo}): fitted from ${marks} marks, ${mm(rmsMm)} mm off them on average. `
-    + 'Your first build after this, and the reviewed build, show the build\'s outline over that photo.',
+    + 'The first build after a fitted camera (once a round) and the reviewed build show the build\'s outline over that photo.',
   notFitted: (why: string): string => ` Front camera not fitted (${why}), so no outline over the front photo; correct the marks with measure (update: true) to get it.`,
   /** Optional field, so asked for once the table stands (as the joints). */
   none: ' No marks yet: to see your build\'s outline over the front photo, give marks (measure update: true with marks): 8 to 16 sharp points (each foot, '
@@ -574,7 +574,8 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
       }
     } else if (previous) marks = previous.marks ?? [];
   }
-  const fitted = marks.length > 0 && ctx.marks ? frontCameraOf(marks, ctx.marks.views, ctx.photos, ctx.size) : null;
+  // Solved only for a table that stands (a draft's camera is never used; the next update solves again).
+  const fitted = marks.length > 0 && ctx.marks && errors.length === 0 ? frontCameraOf(marks, ctx.marks.views, ctx.photos, ctx.size) : null;
   const withJoints = { ...(joints.length > 0 ? { joints } : {}), ...(marks.length > 0 ? { marks } : {}), ...(fitted && 'camera' in fitted ? { camera: fitted.camera } : {}) };
   const marksText = !(ctx.shape && ctx.joints && ctx.marks) ? '' : !fitted ? MEASURE_SC4E_TEXT.none
     : 'camera' in fitted ? MEASURE_SC4E_TEXT.fitted(fitted.camera.photo, fitted.camera.marks, fitted.camera.rmsMm) : MEASURE_SC4E_TEXT.notFitted(fitted.why);

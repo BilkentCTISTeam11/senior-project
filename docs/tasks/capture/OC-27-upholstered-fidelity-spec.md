@@ -952,6 +952,16 @@ the repo: `/home/ulas/work/oc27-tmp/d/agent-overlay.ts`, drivers and sheets in `
 6. **Tools cap.** The largest `sc-4e` tool list is 13,068 bytes (lean, measure with joints and marks); `maxToolsJsonBytes`
    is raised from 12,288 to 13,312 (client test updated). `sc-4d`'s 12,287 is unchanged.
 
+**Code review of the sc-4e diff (21 Dec), applied.** A fault or an unreadable build file while re-drawing at resolve is a
+line in the image's place (`[outline of build k over photo p not shown here]`), never a failed run (tested); the raster is
+bounded (`OVERLAY_MAX_PIXEL_TESTS` 2·10⁷ pixel tests, past it a reason, so a build of long slivers cannot block the API's
+thread for seconds); a part the GLB reader skips (a node transform) gives a reason instead of an outline missing it; the
+agent's one try a round is spent also when the outline cannot be drawn (the reason is not repeated on every build); the
+front camera must also look level or down (pitch ≥ −5°, `FRONT_PITCH_MIN_DEG`); the camera is solved only for a table
+that stands; `measure`'s texts say "once a round" and define left/right and the `near` axes. Open, recorded: whether the
+paid stack's and production sets carry a FRONT slot (without one sc-4e only costs the marks); a revision round and a lean
+round with a camera have no runner test of their own.
+
 **Offline validation (production path, no AI call).** The hand marks of §5.0h through `marksOfInput` → `frontCameraOf` →
 `renderOverlay` on paid run 5e548f91's photo 00 (sheet `/home/ulas/work/oc27-tmp/d/prod-sheet.jpg`, outside git: it holds
 the vendor's photo): camera fitted, 7 front marks, 8.2 mm; the spike's legs lie on the photo's splayed legs, the shipped b7's

@@ -1851,10 +1851,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (sc4e(run) && gates.table?.camera && gates.overlaid === undefined && !work.revision) {
               const drawn = await this.overlayOf(run, claim, work, attempt, glb, gates.table.camera);
               if ('outcome' in drawn) return drawn.outcome;
-              if ('ref' in drawn) {
-                overlayParts = [{ type: 'image', ref: drawn.ref }, { type: 'text', text: SC4E_TEXT.agent(gates.table.camera.photo, gates.table.camera.rmsMm) }];
-                gates = { ...gates, overlaid: last.build };
-              } else extra.push(SC4E_TEXT.agentNone(drawn.why));
+              // Once a round, drawn or not (code review: a reason is not repeated on every later build).
+              gates = { ...gates, overlaid: last.build };
+              if ('ref' in drawn) overlayParts = [{ type: 'image', ref: drawn.ref }, { type: 'text', text: SC4E_TEXT.agent(gates.table!.camera!.photo, gates.table!.camera!.rmsMm) }];
+              else extra.push(SC4E_TEXT.agentNone(drawn.why));
             }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
@@ -1954,7 +1954,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const cam = [camera.yawDeg, camera.pitchDeg, camera.rollDeg, camera.focal, camera.at.x, camera.at.y, camera.at.z];
     try {
       const drawn = await renderOverlay(stored, glb, overlayCameraOf(cam, size.width / size.height), { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, size);
-      if (!drawn) return { why: `the build does not fall inside photo ${camera.photo} from its camera` };
+      if ('why' in drawn) return drawn;
       const ref: ImageRef = { kind: 'overlay', build: attempt.build, wait: attempt.wait, tries: attempt.tries, photo: camera.photo, cam, sha: drawn.sha256 };
       claim.agent!.images.set(JSON.stringify(ref), { mediaType: 'image/jpeg', data: drawn.jpeg.toString('base64') });
       this.host.log.log(`Photo model: run ${run.id} build ${attempt.build}: outline over photo ${camera.photo} drawn (${drawn.jpeg.length} bytes, camera ${camera.rmsMm} mm).`);
@@ -2931,14 +2931,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           // OC-27 D (§5.0h): re-drawn from the stored photo, the build's file and the camera the reference carries.
           const stored = frames[ref.photo];
           const size = sizes[ref.photo];
-          if (!stored || !size || !(size.width > 0)) return null;
+          if (!stored || !size || !(size.width > 0) || !(size.height > 0)) return null;
           const glb = await this.get(run, photoModelSculptOutputKey(run.id, run.round.id, { build: ref.build, wait: ref.wait, tries: ref.tries }, 'out.glb'));
           if (glb === 'UNAVAILABLE') throw new Unavailable();
           if (glb === 'MISSING') return null;
-          const drawn = await renderOverlay(stored, glb, overlayCameraOf(ref.cam, size.width / size.height), { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, size);
-          if (!drawn) return null;
-          if (drawn.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: the outline of build ${ref.build} was re-drawn to other bytes (a cache miss).`);
-          image = { mediaType: 'image/jpeg', data: drawn.jpeg.toString('base64') };
+          // Code review: a fault while drawing is a line in its place (as a zoom's), never a failed run.
+          try {
+            const drawn = await renderOverlay(stored, glb, overlayCameraOf(ref.cam, size.width / size.height), { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, size);
+            if ('why' in drawn) return null;
+            if (drawn.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: the outline of build ${ref.build} was re-drawn to other bytes (a cache miss).`);
+            image = { mediaType: 'image/jpeg', data: drawn.jpeg.toString('base64') };
+          } catch (error) {
+            this.host.log.warn(`Photo model: run ${run.id}: the outline of build ${ref.build} could not be re-drawn (${error instanceof Error ? error.name : 'error'}).`);
+            return null;
+          }
         } else {
           // Part A5: a preview of the base version's build is an earlier round's file under this run.
           const file = await this.get(run, photoModelSculptOutputKey(run.id, ref.round ?? run.round.id, { build: ref.build, wait: ref.wait, tries: ref.tries }, photoModelPreviewFile(ref.view)));

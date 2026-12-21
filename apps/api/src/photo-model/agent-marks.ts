@@ -50,6 +50,8 @@ export const FRONT_RMS_MAX_MM = 15;
 /** ... and it looks at the front: yaw within this, roll within this (degrees). */
 export const FRONT_YAW_MAX_DEG = 25;
 export const FRONT_ROLL_MAX_DEG = 10;
+/** ... and it looks level or down at the product (code review: §5.0h's mislabelled side photo came out at pitch -12°). */
+export const FRONT_PITCH_MIN_DEG = -5;
 /** At least this many of the front photo's marks in the solve. */
 export const FRONT_MARKS_MIN = 4;
 
@@ -170,8 +172,8 @@ export function frontCameraOf(points: readonly MarkPoint[], views: readonly Phot
   const rms = cam.cornerRmsMm ?? Infinity;
   if (used < FRONT_MARKS_MIN) return { why: `photo ${cam.photo} has ${used} marks of points that another photo also marks; it needs ${FRONT_MARKS_MIN}` };
   if (!(rms <= FRONT_RMS_MAX_MM)) return { why: `photo ${cam.photo}'s marks miss its camera by ${Math.round(rms)} mm on average (at most ${FRONT_RMS_MAX_MM} mm)` };
-  if (Math.abs(cam.yawDeg) > FRONT_YAW_MAX_DEG || Math.abs(cam.rollDeg) > FRONT_ROLL_MAX_DEG) {
-    return { why: `photo ${cam.photo}'s camera comes out ${Math.round(cam.yawDeg)}° round from the front, rolled ${Math.round(cam.rollDeg)}°: check which point each mark is` };
+  if (Math.abs(cam.yawDeg) > FRONT_YAW_MAX_DEG || Math.abs(cam.rollDeg) > FRONT_ROLL_MAX_DEG || cam.pitchDeg < FRONT_PITCH_MIN_DEG) {
+    return { why: `photo ${cam.photo}'s camera comes out ${Math.round(cam.yawDeg)}° round from the front, rolled ${Math.round(cam.rollDeg)}°, looking ${cam.pitchDeg < 0 ? 'up' : 'down'} ${Math.abs(Math.round(cam.pitchDeg))}°: check which point each mark is` };
   }
   return {
     camera: {

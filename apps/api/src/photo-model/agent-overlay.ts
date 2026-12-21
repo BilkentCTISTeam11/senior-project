@@ -38,11 +38,20 @@ const NEAR_MM = 50;
 const DEPTH_STEP = 0.04;
 
 /**
- * The build projected with `cam` onto a photo of `size` (original px), cut to the build's own projected extent with `margin`
- * of it around (and the given extra points, such as the marks), scaled so its longer side is `edge` px, and its outlines
- * found. Null when nothing of the build lies in front of the camera and inside the photo.
+ * The most pixel tests a raster may make (the triangles' clamped bounding boxes summed): the API's thread draws it, and a
+ * build of many long slivers would otherwise take seconds (code review). A well-tessellated build of 20k triangles takes
+ * well under 1 % of it.
  */
-export function overlayRaster(meshes: readonly PartMesh[], cam: OverlayCamera, box: OverlayBox, size: { width: number; height: number }, edge: number, margin = 0.08): OverlayRaster | null {
+export const OVERLAY_MAX_PIXEL_TESTS = 20_000_000;
+
+/**
+ * The build projected with `cam` onto a photo of `size` (original px), cut to the build's own projected extent with `margin`
+ * of it around, scaled so its longer side is `edge` px, and its outlines found. Null when nothing of the build lies in front
+ * of the camera and inside the photo; 'TOO_COMPLEX' past `OVERLAY_MAX_PIXEL_TESTS`. A camera that passed the front gates
+ * stands metres away, so two edge cases are not handled: the photo's border is drawn as an outer outline where the build is
+ * cut off by it, and a triangle crossing the near plane is left out whole.
+ */
+export function overlayRaster(meshes: readonly PartMesh[], cam: OverlayCamera, box: OverlayBox, size: { width: number; height: number }, edge: number, margin = 0.08): OverlayRaster | 'TOO_COMPLEX' | null {
   const { r, u, f } = axesOf(cam.yawDeg, cam.pitchDeg, cam.rollDeg);
   const px = size.height; // image units are the photo's height
   const tris: { part: number; p: Float64Array }[] = [];
@@ -82,6 +91,15 @@ export function overlayRaster(meshes: readonly PartMesh[], cam: OverlayCamera, b
   const scale = Math.min(1, edge / Math.max(crop.width, crop.height));
   const width = Math.max(1, Math.round(crop.width * scale)), height = Math.max(1, Math.round(crop.height * scale));
   const sx = width / crop.width, sy = height / crop.height;
+  let tests = 0;
+  for (const { p } of tris) {
+    for (let t = 0; t < p.length / 9; t++) {
+      const xs = [p[t * 9]!, p[t * 9 + 3]!, p[t * 9 + 6]!].map((v) => Math.min(width, Math.max(0, (v - left) * sx)));
+      const ys = [p[t * 9 + 1]!, p[t * 9 + 4]!, p[t * 9 + 7]!].map((v) => Math.min(height, Math.max(0, (v - top) * sy)));
+      tests += (Math.max(...xs) - Math.min(...xs) + 1) * (Math.max(...ys) - Math.min(...ys) + 1);
+    }
+    if (tests > OVERLAY_MAX_PIXEL_TESTS) return 'TOO_COMPLEX';
+  }
   const id = new Uint16Array(width * height);
   const zb = new Float64Array(width * height).fill(Infinity);
   for (const { part, p } of tris) {
@@ -162,7 +180,7 @@ export async function overlayPanel(stored: Buffer, raster: OverlayRaster): Promi
   return { data, width: raster.width, height: raster.height };
 }
 
-/** Panels side by side on a dark ground (a 6-px gap), as one JPEG. Deterministic for the same input. */
+/** Panels side by side on a dark ground (a 6-px gap), as one JPEG (sc-4e draws one: the front photo). Deterministic for the same input. */
 export async function overlayImage(panels: readonly { data: Buffer; width: number; height: number }[]): Promise<Buffer> {
   const gap = 6;
   const width = panels.reduce((sum, panel) => sum + panel.width, 0) + gap * Math.max(0, panels.length - 1);
@@ -186,11 +204,15 @@ export const OVERLAY_EDGE = 640;
  * sha. Null when the GLB cannot be read or nothing of the build falls in the photo. Deterministic for the same input, so an
  * image reference re-draws the same bytes (a different sha is only a cache miss, as for a zoom).
  */
-export async function renderOverlay(stored: Buffer, glb: Uint8Array, cam: OverlayCamera, box: OverlayBox, size: { width: number; height: number }): Promise<{ jpeg: Buffer; sha256: string } | null> {
-  const meshes = glbPartMeshes(glb);
-  if (!meshes) return null;
+export async function renderOverlay(stored: Buffer, glb: Uint8Array, cam: OverlayCamera, box: OverlayBox, size: { width: number; height: number }): Promise<{ jpeg: Buffer; sha256: string } | { why: string }> {
+  const skipped: string[] = [];
+  const meshes = glbPartMeshes(glb, (name) => skipped.push(name));
+  if (!meshes) return { why: 'the build file could not be read' };
+  // A part left out would be missing from the outline, and the agent might add it again: no outline instead.
+  if (skipped.length > 0) return { why: `${skipped.length} part(s) of the build could not be read for the outline` };
   const raster = overlayRaster(meshes, cam, box, size, OVERLAY_EDGE);
-  if (!raster || raster.covered === 0) return null;
+  if (raster === 'TOO_COMPLEX') return { why: 'the build has too many long, thin triangles to draw quickly' };
+  if (!raster || raster.covered === 0) return { why: 'the build does not fall inside the photo from its camera' };
   const jpeg = await overlayImage([await overlayPanel(stored, raster)]);
   return { jpeg, sha256: sha256Hex(jpeg) };
 }

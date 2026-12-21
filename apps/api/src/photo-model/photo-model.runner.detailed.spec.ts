@@ -3041,6 +3041,24 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(opening[at + 1]).toMatchObject({ type: 'image', mediaType: 'image/jpeg' });
     });
 
+    it('the outline is re-drawn from its reference on a later claim; one that can no longer be drawn is a line, never a failed run', async () => {
+      const [first, second] = [BUILD(), BUILD()];
+      const t = setup(round(first, second), { promptVersion: 'sc-4e' });
+      await bigPhotos(t);
+      await driveGlb(t, glb, () => t.ai.converseCalls.length >= 4);
+      const key = [...t.storage.agentObjects.keys()].find((name) => /\/b1\/w[0-9a-z]+-1\/out\.glb$/.test(name))!;
+      const reads = t.storage.agentReads.filter((name) => name === key).length;
+      expect(reads).toBeGreaterThanOrEqual(1);
+      // The build's file no longer reads as a GLB the outline can be drawn from.
+      t.storage.agentObjects.set(key, Buffer.from('glTF-broken'));
+      await driveGlb(t, glb, () => ['READY', 'FAILED'].includes(t.store.status));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.storage.agentReads.filter((name) => name === key).length).toBeGreaterThan(reads);
+      const last = t.ai.converseCalls.filter((call) => call.feature !== 'capture-review').at(-1)!;
+      const parts = (last.messages.flatMap((message) => message.content as unknown as Block[]).find((block: Block) => block.type === 'tool_result' && block.tool_use_id === first.id)?.content ?? []) as Block[];
+      expect(parts.some((part: Block) => part.type === 'text' && part.text === '[outline of build 1 over photo 0 not shown here]')).toBe(true);
+    });
+
     it('without marks, or with sc-4d: no outline and no marks field (sc-4d byte for byte as before)', async () => {
       for (const [version, table] of [['sc-4e', TABLE], ['sc-4d', MARKED]] as const) {
         const [first, second] = [BUILD(), BUILD()];

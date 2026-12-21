@@ -164,7 +164,7 @@ export function imageCount(messages: readonly StoredMessage[]): number {
 const removedText = (ref: ImageRef): string => (ref.kind === 'preview'
   ? `[preview ${ref.view} of build ${ref.build} removed to save space; build again to see it]`
   : ref.kind === 'zoom' ? `[zoom of photo ${ref.photo}, x ${ref.x0}..${ref.x1}, y ${ref.y0}..${ref.y1} removed to save space; zoom again if needed]`
-    : ref.kind === 'overlay' ? `[outline of build ${ref.build} over photo ${ref.photo} could not be drawn again]` : '[image removed]');
+    : ref.kind === 'overlay' ? `[outline of build ${ref.build} over photo ${ref.photo} not shown here]` : '[image removed]');
 
 /**
  * Spec §5.2 "Pruning": the conversation with the images of its OLDEST tool results replaced by a line of text, `remove` of

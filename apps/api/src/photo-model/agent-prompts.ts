@@ -214,7 +214,8 @@ const MEASURE_TOOL_SC4D: AiToolDefinition = {
  * (`agent-marks.ts`) and draws the build's outline over that photo. Its own object: sc-4d's measure is never changed.
  */
 const MEASURE_MARKS_SC4E = ' marks (up to 24): sharp points you see (feet, joints, corners, the top\'s middle), each {point: a name, kind foot|joint|point, '
-  + 'twin: its mirror point (itself on the centre plane), touches: the faces of the W x D x H box it lies on, near: [x,y,z] mm roughly, at: [[photo, x, y], ...] '
+  + 'twin: its mirror point (itself on the centre plane), touches: the faces of the W x D x H box it lies on (left = your left facing the front), near: [x,y,z] mm '
+  + 'roughly on the build\'s axes, at: [[photo, x, y], ...] '
   + 'ORIGINAL px} in the front photo and every other photo showing it clearly. The front photo\'s camera is fitted from them to draw your build\'s outline on it.';
 const MEASURE_TOOL_SC4E: AiToolDefinition = {
   name: 'measure',

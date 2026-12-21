@@ -570,8 +570,8 @@ describe('OC-27 §5.0g: the sc-4d texts', () => {
  * introduced, before any sc-4e run; every sc-4d pin above holds with `sc4e` false.
  */
 const AT_SC4E: Record<string, string> = {
-  tools: '6f23236662274f61f12f2c85874f4b6f228080ac7a302786c019fb569cc99fb3',
-  text: '524f461d40e925ea4c5154b2a2fc65db2339d6c1249010914e070a62eaef3bd2',
+  tools: 'a411a7570eede0f8c62d23d57433f1b2aeefff3e3f149f90c2b456e7adb39075',
+  text: '149f14f934b117c8a3319885134d330ec9f4934f4ac3f2209d9dc7fc38a5d7b9',
 };
 
 describe('OC-27 §5.0h: the sc-4e texts', () => {
