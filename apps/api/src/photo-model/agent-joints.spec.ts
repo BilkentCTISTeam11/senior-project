@@ -197,3 +197,42 @@ describe('OC-27 Part 3 (sc-4d): declared joints read on the build', () => {
     expect(result).toMatchObject({ verdict: 'met' });
   });
 });
+
+// OC-30 step 0 (S0.6): batch 1's false alarms, product-neutral; the rules before sc-4f give the same results as they did.
+describe('OC-30 step 0: the sc-4f joint rules', () => {
+  const run = (parts: readonly GlbPart[], joints: readonly Joint[]) => {
+    const meshes = meshesOf(parts);
+    const groups = pieceGroups(meshes.map((mesh) => ({ name: mesh.name, bboxMin: mesh.min, bboxMax: mesh.max })), []);
+    const find = jointParts(meshes, groups, new Map(), sameLoosely);
+    return { before: jointChecks(joints, find), sc4f: jointChecks(joints, find, { sc4f: true, parts: find.all }) };
+  };
+  it('a part between them that touches both is a chain, not a gap; a real gap stays', () => {
+    const joint: Joint = { a: 'top', b: 'body', relation: 'mounted_on', face: 'top' };
+    const top = part('top', [-300, -300, 664], [300, 300, 694]);
+    const band = part('band', [-300, -300, 650], [300, 300, 664]);
+    const { before, sc4f } = run([BODY, band, top], [joint]);
+    expect(before[0]).toMatchObject({ verdict: 'unmet', worstMm: 14 });
+    expect(sc4f[0]).toMatchObject({ verdict: 'met' });
+    expect(sc4f[0]!.probes[0]).toMatchObject({ via: 'band' });
+    expect(run([BODY, top], [joint]).sc4f[0]).toMatchObject({ verdict: 'unmet', worstMm: 14 });
+  });
+  it('a sloped body is read at its end next to b; a short body of a set is still read at its far end', () => {
+    // A leg leaning outwards: its top touches the body, its foot lies 40 mm out (the line from the foot leaves it through its side).
+    const lean: GlbPart = { name: 'leg', material: 'oak', boxes: [{ min: [-262, -262, 150], max: [-222, -222, 250] }, { min: [-320, -320, 0], max: [-280, -280, 160] }] };
+    const joint: Joint = { a: 'leg', b: 'body', relation: 'mounted_on', face: 'bottom' };
+    const { before, sc4f } = run([BODY, lean], [joint]);
+    expect(before[0]!.verdict).toBe('unmet');
+    expect(sc4f[0]).toMatchObject({ verdict: 'met' });
+    // Two legs as one part, one 20 mm short: the short one is found only at the floor and its gap is read.
+    const legs: GlbPart = { name: 'legs', material: 'oak', boxes: [{ min: [-280, -280, 0], max: [-240, -240, 250] }, { min: [240, 240, 0], max: [280, 280, 230] }] };
+    expect(run([BODY, legs], [{ a: 'legs', b: 'body', relation: 'mounted_on', face: 'bottom' }]).sc4f[0]).toMatchObject({ verdict: 'unmet', worstMm: 20 });
+  });
+  it('a name no part answers to is not read and says so; before sc-4f it was a joint not met', () => {
+    const joint: Joint = { a: 'post', b: 'body', relation: 'mounted_on', face: 'front' };
+    const { before, sc4f } = run([BODY], [joint]);
+    expect(before[0]).toMatchObject({ verdict: 'unmet', missing: ['post'] });
+    expect(sc4f[0]).toMatchObject({ verdict: 'unread', unmatched: ['post'] });
+    expect(jointLines(sc4f)).toContain('not read, no part of the build is named post');
+    expect(jointResultsOf(JSON.parse(JSON.stringify(sc4f)))[0]).toMatchObject({ unmatched: ['post'] });
+  });
+});

@@ -92,10 +92,18 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D = 'sc-4d';
  * round and for the reviewer of the reviewed build. Side and diagonal cameras are never drawn. API only. Selectable, f2 in production.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E = 'sc-4e';
+/**
+ * OC-27 §5.0i and OC-30 step 0 (paid batch 1): `sc-4f` is `sc-4e` with run control and cost hygiene: calls the model never
+ * answered not counted, the reviewer's calls reserved at its start and its last call made to answer, escalation on a structural
+ * difference only, the `trim` kind and one-line kind refusals, marks kept on a resend, the joint false-alarm fixes and the marks
+ * gate behind its own switch (off). The swatch rules of §5.0i item 1(b)/(c) are not in it (sc-4h). API only. Selectable; f3 in
+ * production (the plan's pairing). The joint refusals once planned as sc-4f are sc-4g.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

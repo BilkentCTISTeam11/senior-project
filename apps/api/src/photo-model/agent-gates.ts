@@ -25,7 +25,7 @@ import { isTaper, isWidthView, MAX_WIDTH_READINGS, taperRowErrors, widthReadings
 import { jointLabel, jointsOfInput, jointsOfStored, type Joint } from './agent-joints';
 import { frontCameraOf, frontCameraOfStored, marksOfInput, marksOfStored, type FrontCamera, type MarkPoint } from './agent-marks';
 import type { PhotoFrameView } from './frame-photos';
-import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
+import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, THICKNESS_RANGES, type ThicknessRow } from './agent-thickness';
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -36,7 +36,7 @@ const photoList = (value: unknown, count: number): number[] => (Array.isArray(va
 // ------------------------------------------------------------------------------------------------------------- state
 
 /** The gates that refuse, each bounded, and all of them together bounded by `AGENT_GATE_TOTAL_REFUSALS` (architect review). */
-export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild', 'form'] as const;
+export const AGENT_GATE_NAMES = ['coverage', 'measure', 'units', 'checkFirst', 'verify', 'evidence', 'noSwatch', 'stability', 'stretch', 'colour', 'symmetry', 'taper', 'embedding', 'measureBuild', 'form', 'marks'] as const;
 export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 /**
  * How often each gate may refuse in a round; after that the tool use is let through and the gate is recorded as bypassed.
@@ -47,6 +47,9 @@ export type AgentGateName = (typeof AGENT_GATE_NAMES)[number];
 export const AGENT_GATE_MAX_REFUSALS: Readonly<Record<AgentGateName, number>> = {
   coverage: 2, measure: 3, units: 2, checkFirst: 2, verify: 2, evidence: 1, noSwatch: 1, stability: 1, stretch: 2, colour: 2, symmetry: 2, taper: 2, embedding: 2, measureBuild: 1,
   form: 1,
+  // OC-27 §5.0i (`sc-4f`, `PHOTO_MODEL_MARKS_GATE` only): the first build refused once while the front camera is not fitted
+  // (answered by a measure update with marks).
+  marks: 1,
 };
 /**
  * All gates together refuse at most this many times in a round (each refusal is a paid agent call). OC-21: 6 → 8 for the
@@ -317,6 +320,13 @@ export interface MeasureContext {
   joints?: boolean;
   /** OC-27 D (§5.0h, `sc-4e`, with `joints`): read `marks` and solve the front camera; the set's frame-view photos (`photoFrameViewsOf`). */
   marks?: { views: readonly PhotoFrameView[] };
+  /** OC-30 step 0 (`sc-4f`, S0.5): the `trim` kind, and a row refused for its kind or range in one line with the kinds that hold it. */
+  sc4f?: boolean;
+  /**
+   * OC-27 §5.0i (`sc-4f`, with `marks`): a table sent again without `update` and without marks keeps the accepted table's marks
+   * (`previous`; batch 1's M32 wiped its marks so).
+   */
+  keepMarks?: boolean;
 }
 const MEASURE_SCALE_TOLERANCE = 0.05;
 const MEASURE_MAX_PARTS = 64;
@@ -477,7 +487,8 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   if (input.thickness !== undefined && (!Array.isArray(input.thickness) || input.thickness.length > MEASURE_MAX_PARTS)) return no(`thickness is a list of at most ${MEASURE_MAX_PARTS} rows.`);
   let thickness: ThicknessRow[] = [];
   for (const raw of Array.isArray(input.thickness) ? input.thickness : []) {
-    if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || !isThicknessKind(raw.kind) || !finite(raw.thickness_mm) || !int(raw.photo, 0, count - 1) || !isThicknessMethod(raw.method)) {
+    // OC-30 step 0: `trim` is an sc-4f kind; before it, the row is refused as any unknown kind (the same text).
+    if (!isRecord(raw) || typeof raw.part !== 'string' || !NAME.test(raw.part) || !isThicknessKind(raw.kind) || (raw.kind === 'trim' && !ctx.sc4f) || !finite(raw.thickness_mm) || !int(raw.photo, 0, count - 1) || !isThicknessMethod(raw.method)) {
       return no(`each thickness row needs part (its name), kind (${Object.keys(THICKNESS_KINDS).join(', ')}), thickness_mm (a number), photo (0 to ${count - 1}) and method (edge_on, side_view or hidden).`);
     }
     thickness.push({ part: raw.part, kind: raw.kind, thicknessMm: raw.thickness_mm, photo: raw.photo, method: raw.method });
@@ -495,11 +506,15 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   }
   for (const row of thickness) {
     // The kind is held to the part's name: a part named top is a top (or glass), never "other" or an apron.
-    const allowed = kindsForName(row.part);
-    if (!allowed.includes(row.kind)) errors.push(`${row.part}: kind ${row.kind} does not fit its name; use ${allowed.join(' or ')}`);
-    const range = THICKNESS_KINDS[row.kind];
-    if (row.thicknessMm < range.min || row.thicknessMm > range.max) {
-      errors.push(`${row.part}: a thickness of ${mm(row.thicknessMm)} mm is outside ${range.min}–${range.max} mm for ${range.label}; measure it again edge-on, at the part's own edge, with a scale at the same depth`);
+    const allowed = kindsForName(row.part, ctx.sc4f === true);
+    const range = THICKNESS_RANGES[row.kind];
+    const outside = row.thicknessMm < range.min || row.thicknessMm > range.max;
+    if (ctx.sc4f && (!allowed.includes(row.kind) || outside)) errors.push(kindLine(row, allowed, range, outside));
+    else {
+      if (!allowed.includes(row.kind)) errors.push(`${row.part}: kind ${row.kind} does not fit its name; use ${allowed.join(' or ')}`);
+      if (outside) {
+        errors.push(`${row.part}: a thickness of ${mm(row.thicknessMm)} mm is outside ${range.min}–${range.max} mm for ${range.label}; measure it again edge-on, at the part's own edge, with a scale at the same depth`);
+      }
     }
     // A hidden edge cannot be zoomed: a typical value needs no zoom of it.
     if (row.method !== 'hidden' && ctx.zoomed && !ctx.zoomed.some((entry) => sameLoosely(entry.part, row.part) && entry.photos.includes(row.photo))) {
@@ -564,15 +579,16 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   // the front camera solved from them, never from the table.
   let marks: MarkPoint[] = [];
   if (ctx.shape && ctx.joints && ctx.marks) {
+    const kept = previous ?? (ctx.keepMarks ? ctx.previous ?? null : null);
     if (input.marks !== undefined) {
       const read = marksOfInput(input.marks, ctx.photos);
       marksDropped.push(...read.dropped);
-      if (previous && read.points.length === 0) marks = previous.marks ?? [];
+      if (kept && read.points.length === 0) marks = kept.marks ?? [];
       else {
         marks = read.points;
         if (previous) changed.push('marks');
       }
-    } else if (previous) marks = previous.marks ?? [];
+    } else if (kept) marks = kept.marks ?? [];
   }
   // Solved only for a table that stands (a draft's camera is never used; the next update solves again).
   const fitted = marks.length > 0 && ctx.marks && errors.length === 0 ? frontCameraOf(marks, ctx.marks.views, ctx.photos, ctx.size) : null;
@@ -594,6 +610,24 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
       + (ctx.shape && ctx.joints ? (joints.length > 0 ? MEASURE_SC4D_TEXT.joints(joints.length) : MEASURE_SC4D_TEXT.none) : '')
       + marksText),
   };
+}
+
+/**
+ * OC-30 step 0 (`sc-4f`, S0.5): a thickness row refused for its kind, its range or both, in one line with the kinds that fit
+ * its name and hold its value (batch 1: M19's `top_band` took three `measure` calls, apron -> other -> glass; M32's `seat_base`
+ * two), or saying that none does.
+ */
+function kindLine(row: ThicknessRow, allowed: readonly (keyof typeof THICKNESS_RANGES)[], range: { min: number; max: number; label: string }, outside: boolean): string {
+  const why = [
+    ...(allowed.includes(row.kind) ? [] : [`kind ${row.kind} does not fit its name`]),
+    ...(outside ? [`${mm(row.thicknessMm)} mm is outside ${range.min}–${range.max} mm for ${range.label}`] : []),
+  ].join(', and ');
+  const named = (kind: keyof typeof THICKNESS_RANGES) => `${kind} (${THICKNESS_RANGES[kind].min}–${THICKNESS_RANGES[kind].max} mm)`;
+  const fitting = allowed.filter((kind) => row.thicknessMm >= THICKNESS_RANGES[kind].min && row.thicknessMm <= THICKNESS_RANGES[kind].max);
+  return fitting.length > 0
+    ? `${row.part}: ${why}; use ${fitting.map(named).join(' or ')}, which hold ${mm(row.thicknessMm)} mm`
+    : `${row.part}: ${why}; no kind that fits its name (${allowed.map(named).join(', ')}) holds ${mm(row.thicknessMm)} mm: measure it again edge-on, at the part's own edge, `
+      + 'with a scale at the same depth (a part on a base or a frame is two rows)';
 }
 
 /**

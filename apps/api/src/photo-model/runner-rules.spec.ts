@@ -57,7 +57,7 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     expect(promptVersionAtLeast('sc-4a', 'sc-4')).toBe(false);
     expect(promptVersionAtLeast('sc-4', 'sc-4a')).toBe(true);
     expect(promptVersionAtLeast('sc-4b', 'sc-4a')).toBe(true);
-    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e']);
+    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f']);
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe('sc-3');
     // OC-27 step 2: sc-4b keeps every gate of sc-4a and before; sc-4a and sc-3 do not get sc-4b's.
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B).toBe('sc-4b');
@@ -81,6 +81,9 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     // OC-27 §5.0h: sc-4e (D, front overlay) keeps sc-4d's gates; sc-4d and earlier never get marks or overlays.
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E).toBe('sc-4e');
     expect(promptVersionAtLeast('sc-4e', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D)).toBe(true);
+    // OC-27 §5.0i: sc-4f keeps sc-4e's gates; sc-4e never gets sc-4f's.
+    expect(promptVersionAtLeast('sc-4f', 'sc-4e')).toBe(true);
+    expect(promptVersionAtLeast('sc-4e', 'sc-4f')).toBe(false);
     expect(promptVersionAtLeast('sc-4d', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E)).toBe(false);
   });
 
