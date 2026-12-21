@@ -92,25 +92,36 @@ describe('OC-29 review G: a run pruned more than once', () => {
   });
 });
 
-describe('OC-29 D and E: the lean estimate (an estimate: each step says what kind of number it is)', () => {
-  it('MODERATE: the lean steps from the sc-4c reprice; D after the first build result and the reviewer at medium lower it; waiting changes save less', () => {
+describe('OC-29 lean: the estimate (each step says what kind of number it is)', () => {
+  it('MODERATE: the lean steps from the sc-4c reprice; Sonnet reviews, medium throughout and batched zooms lower it; the effort range brackets it', () => {
     const run = synthetic();
     const decided = decisions(run);
-    expect(decided).toMatchObject({ handoff: null, firstBuilt: 0, cleanReviews: [] });
+    expect(decided).toMatchObject({ handoff: null, seed: null, reviewCounts: [2, 1] });
     expect(decided.escalation.lean).toBeNull();
     const lean = repriceLean(run, decided);
     expect(lean.standardUsd).toBe(reprice(run, decided).steps.at(-1)!.usd);
-    expect(lean.steps.map((step) => [step.rule, step.kind])).toEqual([
-      ['threshold: one review escalates at 4 differences', 'decision'], ['D: agent effort lowered after the first build', 'assumption'], ['D: reviewer at medium', 'assumption'],
-    ]);
+    expect(lean.steps.map((step) => step.kind)).toEqual(['decision', 'rate', 'rate', 'assumption', 'assumption']);
+    expect(lean.steps[1]!.rule).toBe('decision 2: Sonnet review, Opus again at 3+ differences');
     const usds = lean.steps.map((step) => step.usd);
     expect(usds[0]).toBe(lean.standardUsd);
     for (let i = 1; i < usds.length; i++) expect(usds[i]).toBeLessThanOrEqual(usds[i - 1]!);
     expect(usds.at(-1)).toBeLessThan(lean.standardUsd);
-    expect(lean.effortsWaitUsd).toBeGreaterThanOrEqual(usds.at(-1)!);
-    expect(lean.allMediumUsd).toBeLessThanOrEqual(usds.at(-1)!);
+    expect(lean.effortRange.none).toBeGreaterThanOrEqual(usds.at(-1)!);
+    expect(lean.effortRange.half).toBeLessThanOrEqual(usds.at(-1)!);
     expect(lean.sonnetMoreUsd).toBeNull();
     expect(lean.seedTokens).toBeNull();
+    expect(lean.buildPhaseUsd).toBeNull();
+    // Below three differences no Opus review is added.
+    expect(lean.notes.some((note) => note.includes('no Opus review (below three differences)'))).toBe(true);
+  });
+
+  it('decision 2: a review with three differences adds an Opus review at the recorded tokens', () => {
+    const run = synthetic();
+    const decided = { ...decisions(run), reviewCounts: [3, 1] };
+    const lean = repriceLean(run, decided);
+    const without = repriceLean(run, decisions(run));
+    expect(lean.steps[1]!.usd).toBeGreaterThan(without.steps[1]!.usd);
+    expect(lean.breakdown.review.calls).toBe(without.breakdown.review.calls * 2);
   });
 
   it('a review with three differences that escalated under sc-4c is left out under lean; four still escalate', () => {
@@ -122,16 +133,22 @@ describe('OC-29 D and E: the lean estimate (an estimate: each step says what kin
     expect(repriceLean(run, four).steps[0]!.usd).toBe(reprice(run, four).steps.at(-1)!.usd);
   });
 
-  it('COMPLEX with a build phase: the calls from the handoff on are priced on Sonnet in a new conversation from the seed; Sonnet writing more costs more', () => {
+  it('COMPLEX with a build phase: Sonnet from the handoff on, from the loop\'s own seed; going back to Opus costs more; Sonnet writing more costs more', () => {
     const run: RecordedRun = { ...synthetic(), tier: 'COMPLEX' };
     run.calls = run.calls.map((call) => (call.feature === 'capture-build' ? { ...call, model: 'claude-opus-5-5' } : call));
-    const decided = { ...decisions(run), handoff: 1 };
+    const decided = { ...decisions(run), handoff: 1, seed: { zooms: 4, textChars: 3500 } };
     const lean = repriceLean(run, decided);
-    expect(lean.steps.map((step) => step.kind)).toEqual(['decision', 'rate', 'assumption', 'assumption']);
+    expect(lean.steps.map((step) => step.kind)).toEqual(['decision', 'rate', 'rate', 'assumption', 'assumption']);
     expect(lean.steps[1]!.usd).toBeLessThan(lean.steps[0]!.usd);
     expect(lean.seedTokens).toBeGreaterThan(20_000);
     expect(lean.sonnetMoreUsd).toBeGreaterThan(lean.steps.at(-1)!.usd);
+    expect(lean.buildPhaseUsd).toBeGreaterThan(0);
+    expect(lean.withoutBackUsd).toBeNull();
     expect(lean.notes.some((note) => note.startsWith('E: agent calls from 1 on are the build phase\'s, on Sonnet'))).toBe(true);
+    // Fix C: the build phase's review sends it back to Opus (high, a cold write): dearer than staying on Sonnet.
+    const back = repriceLean(run, { ...decided, escalation: { ...decided.escalation, lean: { trigger: 'REVIEW_DIFFERENCES', atCall: 3 } } });
+    expect(back.steps.at(-1)!.usd).toBeGreaterThan(lean.steps.at(-1)!.usd);
+    expect(back.withoutBackUsd!.total).toBe(lean.steps.at(-1)!.usd);
   });
 });
 
@@ -152,10 +169,14 @@ describe.skipIf(dirs.length === 0)('OC-29 §5.2: the recorded runs (OC29_REPLAY_
       expect(decided.escalation.before.trigger).toBe('BUILD_FAILURES');
       expect(decided.measures.some((measure) => measure.update && !measure.before && measure.sc4c)).toBe(true);
     }
-    // OC-29 D and E: the lean rules never escalate on the recorded reviews (three differences), and their estimate is below sc-4c's.
-    expect(decided.escalation.lean).toBeNull();
+    // OC-29 lean: a MODERATE round's one review (three differences) does not escalate; a COMPLEX build phase goes back to Opus
+    // at two (the armchair's one review listed two); the estimate is below sc-4c's either way.
+    if (run.tier === 'COMPLEX') {
+      expect(decided.handoff).not.toBeNull();
+      expect(decided.seed).not.toBeNull();
+      if ((decided.reviewCounts[0] ?? 0) >= 2) expect(decided.escalation.lean?.trigger).toBe('REVIEW_DIFFERENCES');
+    } else expect(decided.escalation.lean).toBeNull();
     const lean = repriceLean(run, decided);
     expect(lean.steps.at(-1)!.usd).toBeLessThan(lean.standardUsd);
-    if (run.tier === 'COMPLEX') expect(decided.handoff).not.toBeNull();
   });
 });

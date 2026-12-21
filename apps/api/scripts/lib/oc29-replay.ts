@@ -13,10 +13,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { aiCostMicroUsd } from '../../src/ai/ai-pricing';
 import { agentContextAction, AGENT_REVIEW_MAX_CALLS_SC4C } from '../../src/photo-model/agent-loop';
-import { coverageGap, dropOverallSizeDifferences, emptyGates, parseMeasureInput, reviewCount, withZooms, zoomLabelOf, type MeasureTable } from '../../src/photo-model/agent-gates';
-import { AGENT_LEAN_SEED_ZOOMS } from '../../src/photo-model/agent-lean';
+import { coverageGap, dropOverallSizeDifferences, emptyGates, parseMeasureInput, reviewCount, seedTableText, withZooms, zoomLabelOf, type MeasureTable } from '../../src/photo-model/agent-gates';
+import { buildPhaseSeed, conversationZooms, seedZooms } from '../../src/photo-model/agent-lean';
 import {
-  AGENT_BUILD_PHASE_MODEL, AGENT_NEARLY_USED, AGENT_TIERS, buildFailureKind, effectiveTier, escalationTrigger, isAgentTierName, reviewStructural, type AgentEscalationTrigger, type AgentTierName,
+  AGENT_BUILD_PHASE_MODEL, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, AGENT_NEARLY_USED, AGENT_TIERS, buildFailureKind, effectiveTier, escalationTrigger, isAgentTierName, reviewStructural,
+  type AgentEscalationTrigger, type AgentTierName,
 } from '../../src/photo-model/agent-tier';
 import { imageCount, type StoredMessage } from '../../src/photo-model/agent-transcript';
 
@@ -131,6 +132,13 @@ export interface Decisions {
   firstBuilt: number | null;
   /** OC-29 D: the turns that answered a check whose review lists no difference. */
   cleanReviews: number[];
+  /** OC-29 decision 2: each review's differences as the loop counts them (`reviewCount`), by check number from 1. */
+  reviewCounts: (number | null)[];
+  /**
+   * OC-29 E (lean, architect review B): the build phase's first message as the loop's own seed builder makes it from the
+   * replayed opening, zooms and accepted table (null without a handoff): its zooms and the text after them.
+   */
+  seed: { zooms: number; textChars: number } | null;
   /** Reviews: how many the agent asked for and their reviewer calls; how many the rules allow. */
   reviews: { asked: number; calls: number[]; allowedSc4c: number; reviewerCapSc4c: number };
   /** Each measure call: accepted before OC-29 (as recorded) and with the draft (sc-4c). */
@@ -169,6 +177,7 @@ export function decisions(run: RecordedRun): Decisions {
   let shown = 0, checks = 0;
   let firstBuilt: number | null = null;
   const cleanReviews: number[] = [];
+  const reviewCounts: (number | null)[] = [];
   for (const turn of turns) {
     let check: { j: number; differences: number | null; structural: number | null } | null = null;
     let built = false;
@@ -179,6 +188,7 @@ export function decisions(run: RecordedRun): Decisions {
         checks += 1;
         const answer = dropOverallSizeDifferences(result.text.slice(result.text.indexOf('\n') + 1)).answer;
         check = { j: checks, differences: reviewCount(answer), structural: reviewStructural(answer) };
+        reviewCounts.push(check.differences);
         if (check.differences === 0) cleanReviews.push(turn.k);
       }
     }
@@ -221,6 +231,7 @@ export function decisions(run: RecordedRun): Decisions {
   let table: { before: MeasureTable | null; sc4c: MeasureTable | null } = { before: null, sc4c: null };
   let draft: MeasureTable | null = null;
   let handoff: number | null = null;
+  let seed: Decisions['seed'] = null;
   for (const turn of turns) {
     const measure = turn.tools.find((tool) => tool.name === 'measure');
     if (measure) {
@@ -235,10 +246,16 @@ export function decisions(run: RecordedRun): Decisions {
     zooms = withZooms(zooms, made, 0);
     // OC-29 E: the loop's own condition at the commit of this turn (`handoffDue`): the table, the coverage, no build yet.
     const builtYet = turns.slice(0, turn.k + 1).some((earlier) => earlier.tools.some((tool) => tool.name === 'build' && WORKER_RESULT.test(resultText(earlier.results, tool.id).text)));
-    if (handoff === null && run.tier === 'COMPLEX' && table.sc4c && !builtYet && coverageGap(zooms, AGENT_TIERS.COMPLEX.minZooms, photos.length) === null) handoff = turn.k + 1;
+    if (handoff === null && run.tier === 'COMPLEX' && table.sc4c && !draft && !builtYet && coverageGap(zooms, AGENT_TIERS.COMPLEX.minZooms, photos.length) === null) {
+      handoff = turn.k + 1;
+      const first = unpruned[0];
+      const made = first?.role === 'user' ? buildPhaseSeed(first.content, seedZooms(conversationZooms(unpruned.slice(0, 2 * handoff + 1))), seedTableText(table.sc4c)) : null;
+      const last = made?.at(-1);
+      seed = made && last?.type === 'text' ? { zooms: made.filter((block) => block.type === 'image' && block.ref.kind === 'zoom').length, textChars: last.text.length } : null;
+    }
   }
   return {
-    edits, context, escalation: { before: escalationUnder(false), sc4c: escalationUnder(true), lean: escalationUnder(true, { handoff }) }, handoff, firstBuilt, cleanReviews,
+    edits, context, escalation: { before: escalationUnder(false), sc4c: escalationUnder(true), lean: escalationUnder(true, { handoff }) }, handoff, firstBuilt, cleanReviews, reviewCounts, seed,
     reviews: { asked: turns.flatMap((turn) => turn.tools).filter((tool) => tool.name === 'check').length, calls: run.reviews.map((review) => review.filter((m) => m.role === 'assistant').length),
       allowedSc4c: effectiveTier({ tier: run.tier }, { oneReview: true })!.checks, reviewerCapSc4c: AGENT_REVIEW_MAX_CALLS_SC4C },
     measures,
@@ -466,19 +483,21 @@ export function reprice(run: RecordedRun, decided: Decisions = decisions(run), o
   };
 }
 
-// ----------------------------------------------------------------------------------------------- OC-29 D and E: lean
+// ----------------------------------------------------------------------------------------------- OC-29 lean
 
 /**
- * OC-29 D and E (spec §7): what the lean estimate assumes. Nothing here was measured on these models; the paid plan
- * (spec §7.6) measures it.
+ * OC-29 lean (spec §7, after the architect review and the owner's decisions of 2026-12-21): what the lean estimate assumes.
+ * Nothing here was measured on these models; the paid plan (spec §9) measures it.
  */
 export const LEAN_ASSUMPTIONS = {
-  /** D: the share of a reply's thinking a lower effort saves (high to medium, high to low). */
-  thinkingCut: { medium: 0.3, low: 0.5 },
-  /** Characters a token of visible output (tool inputs, text) or of a table holds. */
+  /** D: the share of a reply's thinking that medium saves against the recorded high (0 and 50 % are printed beside it). */
+  thinkingCut: 0.3,
+  /** Characters a token of visible output (tool inputs, text) or of a seed's text holds. */
   charsPerToken: 3.5,
   /** E: Sonnet writes as many output tokens as Opus did for the same turn (1); the 1.3 sensitivity is printed beside it. */
   sonnetOutputFactor: 1,
+  /** Decision 2: a Sonnet review writes as many tokens as the recorded Opus review did; an Opus review after it costs what the recorded one did. */
+  sonnetReviewFactor: 1,
 } as const;
 
 export interface LeanRepriced {
@@ -486,14 +505,16 @@ export interface LeanRepriced {
   standardUsd: number;
   /** Each lean step's cumulative total, and what kind of number it is: a decision of the code, a rate on recorded tokens, or an assumption. */
   steps: { rule: string; usd: number; kind: 'decision' | 'rate' | 'assumption' }[];
-  /** The lean total if D's in-conversation changes took no effect (if a turn with tool results and a text line were not new input). */
-  effortsWaitUsd: number;
-  /** The lean total if Sonnet wrote 30 % more output than Opus in the build phase (null: no build phase). */
+  /** The total with the effort cut at 0 % and at 50 % instead of 30 % (the range of the one unmeasured number that carries decision 1). */
+  effortRange: { none: number; half: number };
+  /** The total if Sonnet wrote 30 % more output than Opus in the build phase (null: no build phase). */
   sonnetMoreUsd: number | null;
   /** E: the estimated tokens of the build phase's first message (null: no build phase). */
   seedTokens: number | null;
-  /** A sensitivity, not the lean rules: the agent's replies before the first build result at medium too (one top-level level for the whole conversation, cache-safe). */
-  allMediumUsd: number;
+  /** The build phase alone (its agent calls and the review after the handoff), the run the paid plan makes from the recorded table (null: no build phase). */
+  buildPhaseUsd: number | null;
+  /** The total and the build phase alone if the build phase did not go back to Opus (null: it does not, or no build phase): what fix C's safety net costs here. */
+  withoutBackUsd: { total: number; buildPhase: number | null } | null;
   breakdown: Repriced['breakdown'];
   notes: string[];
 }
@@ -520,20 +541,24 @@ function cutOutput(calls: Tagged[], at: Tagged, by: number, sameConversation: (c
   }
 }
 
+const costOf = (list: readonly Tagged[]): number => usd(list.filter((call) => !call.drop).reduce((sum, call) => sum + microOf(call), 0n));
+
 /**
- * OC-29 D and E: the lean rules on a recorded run, from the sc-4c reprice (an estimate; every step says what kind of number
- * it is, and `notes` and `LEAN_ASSUMPTIONS` list what it assumes):
- *  - the threshold (a decision of the code): one review escalates at four differences; the sc-4c escalation the lean rules
- *    no longer make is left out as in the §6.2 variant;
- *  - E (rates on recorded tokens, with assumptions): a COMPLEX round's agent calls from the handoff on are Sonnet's, in a new
- *    conversation that starts from the seed (its size estimated from the run: the first call's prompt, the zooms the seed
- *    carries at the run's own tokens per zoom, the table) and grows as the recorded one did; an escalation of the build
- *    phase goes back to Opus with a cold write;
- *  - D (assumption): the agent's replies after the first build result at medium (low after a clean review), the reviewer's at
- *    medium: their thinking (output less the visible tool inputs and text) cut by `thinkingCut`, and the cut carried into the
- *    same conversation's later cache writes and reads.
+ * OC-29 lean on a recorded run, from the sc-4c reprice (an estimate; every step says what kind of number it is, and `notes` and
+ * `LEAN_ASSUMPTIONS` list what it assumes):
+ *  - threshold (decision): one review escalates a MODERATE round at four differences, a COMPLEX build phase at two;
+ *  - E (rate): a COMPLEX round's agent calls from the handoff on are Sonnet's, in a new conversation from the seed the loop's
+ *    own builder makes (its zooms at the run's own tokens per zoom, its text at `charsPerToken`); an escalation of the build
+ *    phase goes back to Opus (high) with a cold write;
+ *  - decision 2 (rate): a SIMPLE or MODERATE review's calls on Sonnet; a review with three or more differences also costs an
+ *    Opus review at the recorded tokens;
+ *  - F (rate): a review's fourth call is sent with `tool_choice: none`, so it writes the reviewer's messages instead of reading;
+ *  - D (assumption): every lean conversation at medium (the recorded calls were high; an escalated one stays high): its
+ *    thinking (output less the visible tool inputs and text) cut by `thinkingCut`, carried into the same conversation;
+ *  - H (assumption): the zoom-only turns before the first measure asked in one turn (the others dropped, their output gone
+ *    from the later prompts; the crops stay).
  */
-export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run), options: { sonnetOutputFactor?: number; effortsTakeEffect?: boolean; allMedium?: boolean } = {}): LeanRepriced {
+export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run), options: { sonnetOutputFactor?: number; thinkingCut?: number; noBack?: boolean } = {}): LeanRepriced {
   const notes: string[] = [];
   const steps: LeanRepriced['steps'] = [];
   const standardUsd = reprice(run, decided).steps.at(-1)!.usd;
@@ -542,17 +567,17 @@ export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run
   const base = reprice(run, decided, { escalation: complexPhase ? null : decided.escalation.lean });
   notes.push(...base.notes.filter((note) => note.startsWith('Variant')));
   const calls: Tagged[] = base.calls.map((call) => ({ ...call }));
-  const total = () => usd(calls.filter((call) => !call.drop).reduce((sum, call) => sum + microOf(call), 0n));
-  steps.push({ rule: 'threshold: one review escalates at 4 differences', usd: total(), kind: 'decision' });
+  const total = () => costOf(calls);
+  steps.push({ rule: 'threshold: MODERATE escalates at 4 review differences, a COMPLEX build phase at 2', usd: total(), kind: 'decision' });
   const { unpruned } = earlierTurnEdits(run.snapshots);
   const turns = agentTurns(unpruned);
+  const recordedAgent = run.calls.filter(isAgent);
 
   // E: the build phase.
   let seedTokens: number | null = null;
   const h = complexPhase ? decided.handoff! : null;
-  const back = complexPhase && decided.escalation.lean && decided.escalation.lean.atCall > h! ? decided.escalation.lean.atCall : null;
+  const back = complexPhase && options.noBack !== true && decided.escalation.lean && decided.escalation.lean.atCall > h! ? decided.escalation.lean.atCall : null;
   if (h !== null) {
-    const recordedAgent = run.calls.filter(isAgent);
     const perZoom: number[] = [];
     for (const turn of turns) {
       const zooms = turn.tools.filter((tool) => tool.name === 'zoom').length;
@@ -561,10 +586,8 @@ export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run
     }
     perZoom.sort((a, b) => a - b);
     const zoomTokens = perZoom.length > 0 ? perZoom[Math.floor(perZoom.length / 2)]! : 1000;
-    const zoomsBefore = turns.filter((turn) => turn.k < h).reduce((sum, turn) => sum + turn.tools.filter((tool) => tool.name === 'zoom').length, 0);
-    const tableChars = Math.max(0, ...turns.filter((turn) => turn.k < h).flatMap((turn) => turn.tools.filter((tool) => tool.name === 'measure').map((tool) => JSON.stringify(tool.input).length)));
-    const first = recordedAgent[0]!;
-    seedTokens = Math.round(promptOf(first) + Math.min(AGENT_LEAN_SEED_ZOOMS, zoomsBefore) * zoomTokens + tableChars / LEAN_ASSUMPTIONS.charsPerToken);
+    const seed = decided.seed ?? { zooms: 0, textChars: 0 };
+    seedTokens = Math.round(promptOf(recordedAgent[0]!) + seed.zooms * zoomTokens + seed.textChars / LEAN_ASSUMPTIONS.charsPerToken);
     const factor = options.sonnetOutputFactor ?? LEAN_ASSUMPTIONS.sonnetOutputFactor;
     const start = calls.find((call) => call.agentK !== null && call.agentK >= h && !call.drop);
     const startPrompt = start ? promptOf(start) : 0;
@@ -586,39 +609,74 @@ export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run
         call.output = Math.round(call.output * factor);
       } else call.model = 'claude-opus-5-5';
     }
-    notes.push(`E: agent calls from ${h} on are the build phase's, on Sonnet, in a new conversation seeded with about ${seedTokens} tokens (the first call's prompt, `
-      + `${Math.min(AGENT_LEAN_SEED_ZOOMS, zoomsBefore)} zooms at the run's ${Math.round(zoomTokens)} tokens each, the table); it grows as the recorded one did; output x${factor}.`);
-    if (back !== null) notes.push(`E: the build phase escalates (${decided.escalation.lean!.trigger}) at agent call ${back}: back to Opus with a cold write of the build conversation.`);
+    notes.push(`E: agent calls from ${h} on are the build phase's, on Sonnet, in a new conversation from the loop's own seed (${seed.zooms} zooms at the run's `
+      + `${Math.round(zoomTokens)} tokens each, ${seed.textChars} characters of text with the whole table): about ${seedTokens} tokens; it grows as the recorded one did; output x${factor}.`);
+    if (back !== null) notes.push(`E: the build phase escalates (${decided.escalation.lean!.trigger}) at agent call ${back}: back to Opus high, with a cold write of the build conversation.`);
     steps.push({ rule: 'E: Sonnet build phase', usd: total(), kind: 'rate' });
   }
 
-  // D: the agent's replies after the first build result at medium, after a clean review at low.
-  const conversation = (call: Tagged): string => (call.review !== null ? `r${call.review}` : h !== null && call.agentK !== null && call.agentK >= h ? 'build' : 'agent');
-  if (options.effortsTakeEffect !== false && decided.firstBuilt !== null) {
-    let cut = 0;
+  // Decision 2: a SIMPLE or MODERATE review on Sonnet; an Opus review after one with many differences.
+  const sonnetReviews = run.tier === 'SIMPLE' || run.tier === 'MODERATE';
+  const added: Tagged[] = [];
+  if (sonnetReviews) {
     for (const call of calls) {
-      if (call.agentK === null || call.drop || (call.agentK <= decided.firstBuilt && options.allMedium !== true)) continue;
-      const level = decided.cleanReviews.some((k) => k < call.agentK!) ? 'low' : 'medium';
-      const by = Math.round(LEAN_ASSUMPTIONS.thinkingCut[level] * Math.max(0, call.output - visibleTokens(unpruned[2 * call.agentK + 1])));
-      cut += by;
-      cutOutput(calls, call, by, (other) => conversation(other) === conversation(call));
+      if (call.review === null || call.drop) continue;
+      const many = (decided.reviewCounts[call.review - 1] ?? 0) >= AGENT_LEAN_REREVIEW_DIFFERENCES;
+      if (many) added.push({ ...call, index: call.index + 0.5, review: call.review + 100 });
+      call.model = AGENT_LEAN_REVIEWER_MODEL;
+      call.output = Math.round(call.output * LEAN_ASSUMPTIONS.sonnetReviewFactor);
     }
-    notes.push(`D: the agent's replies after agent call ${decided.firstBuilt} (the first build result) at medium${decided.cleanReviews.length > 0 ? ', low after a clean review' : ''}: ${cut} thinking tokens less (assumed cut), carried into the later prompts.`);
+    calls.push(...added);
+    calls.sort((a, b) => a.index - b.index);
+    const kept = decided.reviewCounts.map((count, j) => `review ${j + 1}: ${count ?? '?'}`).join(', ');
+    notes.push(`Decision 2: the review calls on Sonnet at the recorded tokens; ${added.length > 0 ? `the Opus review after it at the recorded tokens (${added.length} calls), as its count reaches ${AGENT_LEAN_REREVIEW_DIFFERENCES}` : 'no Opus review (below three differences)'} (${kept}).`);
+    steps.push({ rule: 'decision 2: Sonnet review, Opus again at 3+ differences', usd: total(), kind: 'rate' });
   }
-  steps.push({ rule: 'D: agent effort lowered after the first build', usd: total(), kind: 'assumption' });
 
-  // D: the reviewer at medium (its recorded calls at high).
-  let reviewerCut = 0, reviewerIndex = -1;
-  for (const call of calls) {
-    if (call.review === null) continue;
-    reviewerIndex += 1;
-    if (call.drop || (run.reviewerEfforts?.[reviewerIndex] ?? 'high') !== 'high') continue;
-    const by = Math.round(LEAN_ASSUMPTIONS.thinkingCut.medium * Math.max(0, call.output - visibleTokens((run.reviews[call.review - 1] ?? []).filter((m) => m.role === 'assistant')[call.reviewCall ?? 0])));
-    reviewerCut += by;
-    cutOutput(calls, call, by, (other) => other.review === call.review);
+  // F: a review's fourth call without tools re-writes the reviewer's messages.
+  let rewritten = 0;
+  for (const r of new Set(calls.filter((call) => call.review !== null && !call.drop).map((call) => call.review!))) {
+    const own = calls.filter((call) => call.review === r && !call.drop);
+    const fourth = own[AGENT_REVIEW_MAX_CALLS_SC4C - 1];
+    if (!fourth) continue;
+    fourth.write += fourth.read;
+    fourth.read = 0;
+    rewritten += 1;
   }
-  notes.push(`D: the reviewer at medium: ${reviewerCut} thinking tokens less (assumed cut on its recorded high calls; a MODERATE round's reviewer is medium under the standard rules too).`);
-  steps.push({ rule: 'D: reviewer at medium', usd: total(), kind: 'assumption' });
+  notes.push(`F: ${rewritten} review${rewritten === 1 ? '' : 's'} reach their fourth call, sent with tool_choice none (its messages written again).`);
+  steps.push({ rule: 'F: last reviewer call without tools', usd: total(), kind: 'rate' });
+
+  // D: one effort per conversation, medium, except after an escalation.
+  const cutShare = options.thinkingCut ?? LEAN_ASSUMPTIONS.thinkingCut;
+  const escalatedAt = complexPhase ? back : decided.escalation.lean?.atCall ?? null;
+  const conversation = (call: Tagged): string => (call.review !== null ? `r${call.review}` : h !== null && call.agentK !== null && call.agentK >= h ? 'build' : 'agent');
+  let cut = 0;
+  // The recorded reviewer calls' efforts in ledger order (`work.calls`); an Opus review added by decision 2 counts as high.
+  const recordedReviewer = new Map(calls.filter((call) => call.review !== null && call.review < 100).map((call, i) => [call.index, run.reviewerEfforts?.[i] ?? 'high']));
+  for (const call of calls) {
+    if (call.drop) continue;
+    const reviewer = call.review !== null;
+    if (!reviewer && (call.agentK === null || (escalatedAt !== null && call.agentK >= escalatedAt))) continue;
+    if (reviewer && (recordedReviewer.get(call.index) ?? 'high') !== 'high') continue;
+    const message = reviewer ? (run.reviews[(call.review! % 100) - 1] ?? []).filter((m) => m.role === 'assistant')[call.reviewCall ?? 0] : unpruned[2 * call.agentK! + 1];
+    const by = Math.round(cutShare * Math.max(0, call.output - visibleTokens(message)));
+    cut += by;
+    cutOutput(calls, call, by, (other) => conversation(other) === conversation(call));
+  }
+  notes.push(`D: every lean conversation at medium (the recorded calls were high${escalatedAt !== null ? `; the calls from ${escalatedAt} on stay high, escalated` : ''}): ${cut} thinking tokens less at a ${Math.round(cutShare * 100)} % cut (assumed).`);
+  steps.push({ rule: `D: medium throughout (${Math.round(cutShare * 100)} % thinking cut)`, usd: total(), kind: 'assumption' });
+
+  // H: the zoom-only turns before the first measure in one turn.
+  const firstMeasure = turns.find((turn) => turn.tools.some((tool) => tool.name === 'measure'))?.k ?? 0;
+  const zoomOnly = turns.filter((turn) => turn.k < firstMeasure && turn.tools.length > 0 && turn.tools.every((tool) => tool.name === 'zoom')).map((turn) => turn.k);
+  for (const k of zoomOnly.slice(1)) {
+    const call = calls.find((c) => c.agentK === k && !c.drop);
+    if (!call) continue;
+    call.drop = 'H: zooms batched';
+    for (const later of calls) if (later.agentK !== null && later.agentK > k && !later.drop && conversation(later) === conversation(call)) later.read = Math.max(0, later.read - call.output - 300);
+  }
+  notes.push(`H: ${Math.max(0, zoomOnly.length - 1)} of ${zoomOnly.length} zoom-only turns before the first measure dropped (assumed: their zooms asked in the first).`);
+  steps.push({ rule: 'H: zooms batched before the measure', usd: total(), kind: 'assumption' });
 
   const part = (call: RecordedCall, usage: Partial<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>): number =>
     usd(aiCostMicroUsd(call.model, { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, ...usage }));
@@ -633,10 +691,15 @@ export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run
     row.input += part(call, { inputTokens: call.input });
   }
   for (const row of Object.values(breakdown)) for (const key of ['output', 'write', 'read', 'input'] as const) row[key] = Math.round(row[key] * 1000) / 1000;
+  // The build phase alone: its agent calls and the reviews after the handoff (the reviewer is the round's).
+  const firstPhaseIndex = h === null ? null : calls.find((call) => call.agentK !== null && call.agentK >= h)?.index ?? null;
+  const buildPhaseUsd = firstPhaseIndex === null ? null : costOf(calls.filter((call) => call.index >= firstPhaseIndex && call.feature !== 'capture-precheck'));
   // The sensitivities, each from the lean rules with one assumption changed (computed once: a nested estimate computes none).
-  const nested = options.effortsTakeEffect === false || options.sonnetOutputFactor !== undefined || options.allMedium === true;
-  const effortsWaitUsd = nested ? total() : repriceLean(run, decided, { effortsTakeEffect: false }).steps.at(-1)!.usd;
+  const nested = options.sonnetOutputFactor !== undefined || options.thinkingCut !== undefined || options.noBack === true;
+  const effortRange = nested ? { none: total(), half: total() }
+    : { none: repriceLean(run, decided, { thinkingCut: 0 }).steps.at(-1)!.usd, half: repriceLean(run, decided, { thinkingCut: 0.5 }).steps.at(-1)!.usd };
   const sonnetMoreUsd = h === null ? null : nested ? total() : repriceLean(run, decided, { sonnetOutputFactor: 1.3 }).steps.at(-1)!.usd;
-  const allMediumUsd = nested ? total() : repriceLean(run, decided, { allMedium: true }).steps.at(-1)!.usd;
-  return { standardUsd, steps, effortsWaitUsd, sonnetMoreUsd, seedTokens, allMediumUsd, breakdown, notes };
+  const without = back === null || nested ? null : repriceLean(run, decided, { noBack: true });
+  const withoutBackUsd = without ? { total: without.steps.at(-1)!.usd, buildPhase: without.buildPhaseUsd } : null;
+  return { standardUsd, steps, effortRange, sonnetMoreUsd, seedTokens, buildPhaseUsd, withoutBackUsd, breakdown, notes };
 }
