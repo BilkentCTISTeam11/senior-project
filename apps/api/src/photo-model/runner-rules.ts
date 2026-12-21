@@ -133,12 +133,17 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E = 'sc-5e';
 /**
  * OC-30 step 6: `sc-5f` is `sc-5e` with product masks (`perception.ts`): the classifier is also asked for the product's box, a
  * colour region that lies off the product's mask is asked about, and the first message carries product crops. Without the
- * service it is `sc-5e`, byte for byte. NOT RELEASED: no box of the classifier's has been measured, so production refuses it. The
+ * service it has `sc-5e`'s conversation but for `finish`'s own text (step 6b, `PHOTO_MODEL_GRAIN_WORD_VERSIONS`). NOT RELEASED: no box of the classifier's has been measured, so production refuses it. The
  * plan's reserved `sc-5c` is not used: it would sort below `sc-5e`. Its order is 4.06.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F = 'sc-5f';
 /** The versions that ask for product masks, by name. */
 export const PHOTO_MODEL_PERCEPTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
+/**
+ * OC-30 step 6b: the versions whose `finish` asks for one patch out of a lamp's sheen, the part a patch lies on and the way the grain
+ * runs, by name. The finish `f4` uses all three for every version with material selection, whenever it has them.
+ */
+export const PHOTO_MODEL_GRAIN_WORD_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5F];
 /**
  * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
  * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.

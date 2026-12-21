@@ -7,16 +7,20 @@ import type { Document } from '@gltf-transform/core';
 import { NodeIO, Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import sharp from 'sharp';
+import { directionOnFacing, facingOfRegion, grainPickOf, saidDirection, settleGrain, woodPartsOf, type GrainFacing, type GrainPick, type WoodPart } from './grain-direction';
 import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
 import { looksGlassy, GRAIN_WORDS, METAL_FAMILY, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
 import { linearToLabExact, logContrast } from './material-tint';
 import { shareOnMask, type PhotoMask } from './photo-mask';
+import { grainOf, type GrainReading } from './swatch-grain';
 import {
   colourRegionErosion, COLOUR_REGION_MAX, combineColourRegions, deltaE2000, measureColourRegion, mixedShare, SWATCH_F2_DELTA_E_KL, SWATCH_F2_GUARDS, SWATCH_MIXED_MAX_SHARE,
   type ColourRegionRefusal, type SwatchRegion,
 } from './swatch-tile';
 
-export interface PickRegionInput { material: string; photo: Uint8Array | null; index: number; region: SwatchRegion; closeUp?: boolean }
+export interface PickRegionInput { material: string; photo: Uint8Array | null; index: number; region: SwatchRegion; closeUp?: boolean;
+  /** OC-30 step 6b: the photo is a FRONT one, and the part the agent says the region is on (`sc-5f`). */
+  front?: boolean; part?: string }
 export interface MaterialPickInput {
   glb: Uint8Array;
   rows: LibraryMaterialRow[];
@@ -39,6 +43,11 @@ export type PickRegionCode = 'ACCEPTED' | ColourRegionRefusal | 'REGION_COLOUR' 
 export interface PickRegionReport { photo: number; x0: number; y0: number; x1: number; y1: number; code: PickRegionCode; lab: [number, number, number] | null; contrast: number | null;
   /** `sc-5f`: the share of its pixels on the product's mask. Absent: no usable mask. */
   onMask?: number;
+  /** Step 6b: the share of a glare veil taken off its colour (1: nothing of the material's own was left, it was not used). */
+  veil?: number;
+  /** Step 6b, wood: its streaks in the photo (degrees from right towards down), when they read clearly, and the facing they were read on. */
+  streaks?: number;
+  facing?: GrainFacing;
 }
 export type PickReason =
   | 'TEXTURE' | 'QUIET' | 'PLAIN_CLASS' | 'PLAIN_MEASURED' | 'PLAIN_UNNAMED' | 'METAL' | 'GLASS' | 'FAMILY_FALLBACK' | 'NO_LIBRARY_LOOK';
@@ -73,6 +82,8 @@ export interface MaterialPick {
   kept?: true;
   /** `sc-5f`: half or more of the regions it was read from lie off the product's mask. They are used all the same; the agent is asked once. */
   offProduct?: true;
+  /** Step 6b, wood: which way the grain runs, measured or said. Absent: along each part's longer side. */
+  grain?: GrainPick;
 }
 export interface MaterialPickOutput { picks: MaterialPick[] }
 
@@ -87,6 +98,17 @@ export const PICK_PATTERN_MIN = 0.06;
 /** The build's roughness bounds of the plain sub-variants. */
 export const PICK_GLOSS_MAX = 0.2;
 export const PICK_SATIN_MAX = 0.42;
+/**
+ * Step 6b (B1): shade keeps C* / (L* + 16) and a veil of mirrored light lowers it. A region lighter than the clearest one of its material
+ * with less than this share of its ratio is veiled; the clearest one must have a colour to compare (C*) and light enough to read (`PICK_DARK_L`).
+ */
+export const PICK_VEIL_RATIO = 0.75;
+export const PICK_VEIL_MIN_CHROMA = 8;
+/** More white than this share, or a fit further off than this share of the region's light: not this material under a lamp (a pale floor reads so). It is not used. */
+export const PICK_VEIL_MAX_SHARE = 0.5;
+export const PICK_VEIL_MAX_RESIDUAL = 0.05;
+/** Classes whose reading has rules of its own, or no diffuse colour. */
+const NO_VEIL_CLASSES: ReadonlySet<LibraryClass> = new Set<LibraryClass>(['stone', 'metal', 'glass', 'mirror']);
 /** Under this declared L* an iron, steel or unnamed metal is a coat of paint, not bare metal. */
 export const PICK_DARK_METAL_L = 35;
 const PICK_SMOKED_GLASS_L = 50;
@@ -132,10 +154,10 @@ const round = (v: number, d = 4): number => Math.round(v * 10 ** d) / 10 ** d;
 const lab1 = (linear: readonly number[]): [number, number, number] => linearToLabExact(linear).map((v) => round(v, 1)) as [number, number, number];
 const chroma = (lab: readonly number[]): number => Math.hypot(lab[1]!, lab[2]!);
 
-interface Read { report: PickRegionReport; linear: [number, number, number] | null }
+interface Read { report: PickRegionReport; linear: [number, number, number] | null; streaks?: GrainReading | null; given?: PickRegionInput }
 
 /** One region read, content-guarded and (unless `free`) held to the declared colour (S2.3). Never throws. */
-async function readRegion(entry: PickRegionInput, declared: readonly number[], free: boolean, veined: boolean): Promise<Read> {
+async function readRegion(entry: PickRegionInput, declared: readonly number[], free: boolean, veined: boolean, wood: boolean): Promise<Read> {
   const x0 = Math.round(entry.region.x0), y0 = Math.round(entry.region.y0), x1 = Math.round(entry.region.x1), y1 = Math.round(entry.region.y1);
   const box = { photo: entry.index, x0, y0, x1, y1 };
   const no = (code: PickRegionCode, lab: [number, number, number] | null = null): Read => ({ report: { ...box, code, lab, contrast: null }, linear: null });
@@ -154,7 +176,8 @@ async function readRegion(entry: PickRegionInput, declared: readonly number[], f
     const tells = lab[0] >= PICK_DARK_L && Math.min(info.width, info.height) >= PICK_CONTRAST_MIN_SIDE * scale;
     const contrast = tells ? await logContrast(entry.photo, { x0, y0, x1, y1 }) : null;
     const far = !free && deltaE2000(lab, linearToLabExact(declared), SWATCH_F2_DELTA_E_KL) > SWATCH_F2_GUARDS.measured.maxDeltaE4;
-    return { report: { ...box, code: far ? 'REGION_COLOUR' : 'ACCEPTED', lab: lab1(reading.linear), contrast }, linear: reading.linear };
+    const streaks = wood && tells && !far ? grainOf(image) : null;
+    return { report: { ...box, code: far ? 'REGION_COLOUR' : 'ACCEPTED', lab: lab1(reading.linear), contrast }, linear: reading.linear, streaks, given: entry };
   } catch {
     return no('REGION_UNREADABLE');
   }
@@ -189,7 +212,7 @@ function maskDoubts(input: MaterialPickInput): MaskDoubts | null {
  * without its bedding), so the agent is asked and not overruled. Regions of a colour the vendor chose, or of a material asked about
  * already (`believed`), are not held to anything.
  */
-function judgeByMask(reads: Read[], doubt: MaskDoubts | null, believed: boolean): boolean {
+function judgeByMask(reads: Read[], doubt: MaskDoubts | null, believed: boolean, declared: readonly number[] | null): boolean {
   if (!doubt) return false;
   const accepted = reads.filter((read) => read.report.code === 'ACCEPTED');
   for (const read of accepted) {
@@ -204,9 +227,46 @@ function judgeByMask(reads: Read[], doubt: MaskDoubts | null, believed: boolean)
   if (accepted.length - off.length <= off.length) return true;
   // What is left must be one colour: the median of three may rest on the one left out (batch 1: a patch on the identical chair beside it).
   const rest = accepted.filter((read) => !off.includes(read)).map((read) => read.linear!);
-  if (rest.length > 1 && !combineColourRegions(rest).linear) return false;
+  // One of them under a lamp is no other colour (step 6b); `declared` null: a class without that reading.
+  const lit = declared ? withoutVeil(rest, declared).colours.filter((colour) => colour !== null) : rest;
+  if (lit.length > 1 && !combineColourRegions(lit).linear) return false;
   for (const read of off) read.report.code = 'REGION_OFF_PRODUCT';
   return false;
+}
+
+/**
+ * Step 6b (B1): the colours of a material's regions with glare veils taken off. When they do not agree, the region with the highest
+ * C* / (L* + 16) is the clear one; a lighter region well under its ratio is `k * clear + v * white` (least squares), and
+ * `k * clear`, what is left of it without the lamp, takes its place. k >= 1: a face a lamp shines on has no less light than the clear one.
+ * Null: no such fit, not used. `veils`: v's share. Where all the others agree with each other, the clear one is alone against them and
+ * is believed only if it is also nearer the declared colour (a warm lamp or a bounced colour raises the ratio too).
+ */
+export function withoutVeil(colours: readonly (readonly [number, number, number])[], declared: readonly number[]): { colours: ([number, number, number] | null)[]; veils: (number | null)[] } {
+  const same = { colours: colours.map((c) => [...c] as [number, number, number]), veils: colours.map(() => null) };
+  if (colours.length < 2 || combineColourRegions(colours).code === null) return same;
+  const labs = colours.map((c) => linearToLabExact(c));
+  const ratio = (lab: readonly number[]): number => chroma(lab) / (lab[0]! + 16);
+  let clear = -1;
+  labs.forEach((lab, i) => { if (chroma(lab) >= PICK_VEIL_MIN_CHROMA && lab[0]! >= PICK_DARK_L && (clear < 0 || ratio(lab) > ratio(labs[clear]!))) clear = i; });
+  if (clear < 0) return same;
+  const veiled = labs.map((lab, i) => i !== clear && lab[0] > labs[clear]![0] && ratio(lab) < PICK_VEIL_RATIO * ratio(labs[clear]!));
+  const others = colours.filter((_, i) => i !== clear);
+  const far = (lab: readonly number[]): number => deltaE2000(lab, linearToLabExact(declared), SWATCH_F2_DELTA_E_KL);
+  if (others.length > 1 && combineColourRegions(others).code === null && labs.some((lab, i) => i !== clear && far(lab) <= far(labs[clear]!))) return same;
+  const c = colours[clear]!, mean = (c[0] + c[1] + c[2]) / 3;
+  const width = c.reduce((sum, v) => sum + (v - mean) ** 2, 0);
+  const out: { colours: ([number, number, number] | null)[]; veils: (number | null)[] } = { colours: [], veils: [] };
+  for (const [i, colour] of colours.entries()) {
+    if (!veiled[i]) { out.colours.push([...colour]); out.veils.push(null); continue; }
+    const own = (colour[0] + colour[1] + colour[2]) / 3;
+    const k = colour.reduce((sum, v, j) => sum + (v - own) * (c[j]! - mean), 0) / width;
+    const v = own - k * mean;
+    const residual = Math.sqrt(colour.reduce((sum, x, j) => sum + (x - k * c[j]! - v) ** 2, 0) / 3);
+    if (!(k >= 1) || !(v >= 0) || v > PICK_VEIL_MAX_SHARE * own || residual > PICK_VEIL_MAX_RESIDUAL * own) { out.colours.push(null); out.veils.push(1); continue; }
+    out.colours.push(c.map((x) => k * x) as [number, number, number]);
+    out.veils.push(round(v / own, 3));
+  }
+  return out;
 }
 
 /** The distance of a material's features from a variant's signature (S2.6). */
@@ -316,6 +376,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
   const picks: MaterialPick[] = [];
   const seen = new Set<string>();
   const doubt = maskDoubts(input);
+  const parts = woodPartsOf(doc, new Set(doc.getRoot().listMaterials().map((material) => material.getName()).filter((name) => name !== '')));
   for (const material of doc.getRoot().listMaterials()) {
     const name = material.getName();
     if (!name || seen.has(name)) continue;
@@ -344,26 +405,49 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
         reads.push({ report: { photo: region.index, x0: region.region.x0, y0: region.region.y0, x1: region.region.x1, y1: region.region.y1, code: 'REGION_EXTRA', lab: null, contrast: null }, linear: null });
         continue;
       }
-      reads.push(await readRegion(region, declared, free, family?.class === 'stone'));
+      reads.push(await readRegion(region, declared, free, family?.class === 'stone', family?.class === 'wood'));
     }
-    const offProduct = judgeByMask(reads, doubt, free || input.believed?.includes(name) === true);
+    const noVeil = NO_VEIL_CLASSES.has(family?.class ?? 'other');
+    const offProduct = judgeByMask(reads, doubt, free || input.believed?.includes(name) === true, noVeil ? null : declared);
     const used = reads.filter((read) => read.report.code === 'ACCEPTED');
-    const contrasts = used.flatMap((read) => (read.report.contrast !== null ? [Math.max(CONTRAST_LEAST, read.report.contrast)] : []));
+    // Step 6b (B1): glare taken off before the regions are combined; not for a colour somebody chose.
+    const lit = free || noVeil ? null : withoutVeil(used.map((read) => read.linear!), declared);
+    lit?.veils.forEach((veil, i) => { if (veil !== null) used[i]!.report.veil = veil; });
+    const own = lit ? lit.colours.filter((colour) => colour !== null) : used.map((read) => read.linear!);
+    // Once the veils are off, what still sets the regions apart is shade, and shade only darkens: the lightest is the material in the light.
+    const lightest = [...own].sort((a, b) => linearToLabExact(b)[0] - linearToLabExact(a)[0])[0];
+    const colours = lit?.veils.some((veil) => veil !== null) && lightest && combineColourRegions(own).code !== null ? [lightest] : own;
+    // White light over a surface also flattens its pattern: a veiled region has no say in the contrast.
+    const contrasts = used.flatMap((read) => (read.report.contrast !== null && read.report.veil === undefined ? [Math.max(CONTRAST_LEAST, read.report.contrast)] : []));
     const contrast = contrasts.length > 0 ? round(Math.exp(contrasts.reduce((sum, v) => sum + Math.log(v), 0) / contrasts.length)) : null;
-    const colours = used.map((read) => read.linear!);
     const combined = combineColourRegions(colours);
     const declaredLab = linearToLabExact(declared);
     // A colour the vendor or this round's revision chose is the material's colour, whatever the old photos show.
     const seenColour = free ? declared : combined.linear ?? colours[0] ?? declared;
     const variant = variantOf(family, finishes, { declaredL: declaredLab[0], roughness: material.getRoughnessFactor(), lab: linearToLabExact(seenColour), contrast, coated: said.coated === true, decor: said.decor === true }, input.rows);
     const row = input.rows.find((candidate) => candidate.slug === variant.slug);
+    const grain = family?.class === 'wood' && row?.params.grainRule === 'LONG_AXIS' ? grainOfMaterial(used, parts.get(name) ?? [], name, answer) : null;
     picks.push({
       material: name, family: family?.family ?? null, class: family?.class ?? null, named, finishes, slug: variant.slug, revision: row?.revision ?? null, reason: variant.reason,
       reference: free ? { origin: 'revised', linear: declared, photoContrast: contrast } : referenceOfPick(colours, combined, declared, row, family?.class ?? 'other', contrast, family?.family ?? null, finishes.includes('dark')), declared: now, ...(answer ? { answer } : {}), ...settled, regions: reads.map((read) => read.report),
-      features: { lab: lab1(seenColour), contrast }, area: round(shares.get(name) ?? 0), ...(offProduct ? { offProduct: true as const } : {}),
+      features: { lab: lab1(seenColour), contrast }, area: round(shares.get(name) ?? 0), ...(offProduct ? { offProduct: true as const } : {}), ...(grain ? { grain } : {}),
     });
   }
   return { picks };
+}
+
+/** Step 6b (B2): which way a wood's grain runs: its streaks in the photos where the face is known, else what the agent said of it. */
+function grainOfMaterial(used: readonly Read[], parts: readonly WoodPart[], name: string, answer: string | undefined): GrainPick | null {
+  const readings = used.flatMap((read) => {
+    if (!read.streaks || read.streaks.angle === null) return [];
+    read.report.streaks = read.streaks.angle;
+    const facing = facingOfRegion(parts, read.given?.part);
+    if (!facing) return [];
+    read.report.facing = facing;
+    const direction = directionOnFacing(facing, { angle: read.streaks.angle, coherence: read.streaks.coherence }, read.given?.front === true);
+    return direction ? [direction] : [];
+  });
+  return settleGrain(readings, { ...saidDirection(name), ...(answer ? saidDirection(answer) : {}) });
 }
 
 /**
@@ -415,6 +499,7 @@ export function materialPicksOf(value: unknown): MaterialPick[] {
     if (origin !== 'measured' && origin !== 'revised' && origin !== 'NO_REGION' && origin !== 'NO_REGION_DECLARED') return [];
     const slug = typeof raw.slug === 'string' && /^[a-z0-9][a-z0-9.-]{0,79}$/.test(raw.slug) && Number.isInteger(raw.revision) ? raw.slug : null;
     const features = record(raw.features) && triple(raw.features.lab) ? { lab: raw.features.lab, contrast: orNull(raw.features.contrast) } : { lab: [0, 0, 0] as [number, number, number], contrast: null };
+    const grain = grainPickOf(raw.grain);
     return [{
       material: raw.material, family: typeof raw.family === 'string' ? raw.family.slice(0, 32) : null,
       class: (LIBRARY_CLASSES as readonly unknown[]).includes(raw.class) ? raw.class as LibraryClass : null,
@@ -422,7 +507,7 @@ export function materialPicksOf(value: unknown): MaterialPick[] {
       reason: typeof raw.reason === 'string' ? raw.reason as PickReason : 'NO_LIBRARY_LOOK',
       reference: { origin, linear: raw.reference.linear, photoContrast: orNull(raw.reference.photoContrast), ...(spread === 'REGION_SPREAD_PAIR' || spread === 'REGION_SPREAD' ? { spread } : {}) },
       declared: { linear: raw.declared.linear, roughness: raw.declared.roughness }, ...(typeof raw.answer === 'string' ? { answer: raw.answer.slice(0, 48) } : {}),
-      regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(raw.kept === true ? { kept: true as const } : {}),
+      regions: Array.isArray(raw.regions) ? (raw.regions.filter(record).slice(0, 8) as unknown as PickRegionReport[]) : [], features, area: orNull(raw.area) ?? 0, ...(grain ? { grain } : {}), ...(raw.kept === true ? { kept: true as const } : {}),
     }];
   });
 }

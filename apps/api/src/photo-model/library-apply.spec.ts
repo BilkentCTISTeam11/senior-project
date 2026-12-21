@@ -223,4 +223,25 @@ describe('OC-30 step 1: finish f4 (the library)', () => {
     expect(out.report.library!.materials).toHaveLength(8);
     expect(Date.now() - t0).toBeLessThan(15_000);
   }, 30_000);
+
+  it('OC-30 step 6b: a known grain turns the broad face of the boards it speaks of and nothing else; without one the bytes are as before', async () => {
+    const glb = await boxGlb([{ name: 'drawer_a', material: 'oak', size: [0.9, 0.2, 0.018], at: [0, 0.2, 0.2] }, { name: 'drawer_b', material: 'oak', size: [0.9, 0.2, 0.018], at: [0, 0.4, 0.2] }, { name: 'leg', material: 'oak', size: [0.05, 0.2, 0.05] }]);
+    const run = async (grain?: AgentFinishLibraryInput['grain']) => finishAgentGlb({ glb, swatches: [], maxBytes: 6 << 20, finish: 'f4', library: [{ ...entry(), ...(grain ? { grain } : {}) }] });
+    const uvs = async (bytes: Uint8Array) => Object.fromEntries((await io().readBinary(bytes)).getRoot().listNodes().map((node) => {
+      const prim = node.getMesh()!.listPrimitives()[0]!, uv = prim.getAttribute('TEXCOORD_0')!, p = prim.getAttribute('POSITION')!;
+      const front = Array.from({ length: p.getCount() }, (_v, i) => ({ p: p.getElement(i, []), uv: uv.getElement(i, []) })).filter((v) => Math.abs(v.p[2]! - Math.max(...Array.from({ length: p.getCount() }, (_w, j) => p.getElement(j, [])[2]!))) < 1e-6);
+      return [node.getName(), front];
+    }));
+    const plain = await run(), turned = await run({ front: 'vertical' });
+    expect(turned.report.library!.materials[0]!.grain).toEqual({ front: 'vertical', parts: 2 });
+    expect(plain.report.library!.materials[0]).not.toHaveProperty('grain');
+    expect(sha((await run({ side: 'vertical' })).glb)).toBe(sha(plain.glb));
+    const a = await uvs(plain.glb), b = await uvs(turned.glb);
+    expect(b.leg).toEqual(a.leg);
+    expect(b.drawer_a).not.toEqual(a.drawer_a);
+    // One sheet: the same point of both drawers (where they meet, y 0.4) has the same place in the pattern.
+    const at = (list: { p: number[]; uv: number[] }[]) => new Set(list.filter((v) => Math.abs(v.p[1]! - 0.4) < 1e-6 && v.p[0]! < 0).map((v) => v.uv.map((x) => x.toFixed(4)).join()));
+    expect([...at(b.drawer_a!)].some((uv) => at(b.drawer_b!).has(uv))).toBe(true);
+    expect([...at(a.drawer_a!)].some((uv) => at(a.drawer_b!).has(uv))).toBe(false);
+  });
 });

@@ -133,7 +133,9 @@ export function glbFacts(glb: Uint8Array): GlbFacts | null {
 
 export interface FinishSwatch { material: string; photo: number; x0: number; y0: number; x1: number; y1: number; widthMm: number }
 /** OC-27 §4.2a (`sc-4a`): a patch of a material on an overview photo whose measured colour B1 gives its swatch (ORIGINAL pixels). */
-export interface FinishColourRegion { material: string; photo: number; x0: number; y0: number; x1: number; y1: number }
+export interface FinishColourRegion { material: string; photo: number; x0: number; y0: number; x1: number; y1: number;
+  /** OC-30 step 6b (`sc-5f`): the part it lies on, as the agent names it. Only read, never a reason to leave a region out. */
+  part?: string }
 /**
  * OC-27 decision (review of step 1): why a colour region of `finish` was left out before it could be measured. Its shape
  * (`REGION_SHAPE`: not a region; `REGION_EXTRA`: past `AGENT_MAX_COLOUR_REGIONS` of its material; `REGION_MATERIALS`: past
@@ -167,7 +169,7 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
  * `sc-4a` it is ignored, as any other key the tool does not have. A colour region that does not read never refuses here:
  * it is left out and returned in `droppedRegions` (the loop decides whether the agent is told, `colourRegionsOf`).
  */
-export function parseFinishInput(input: unknown, options: { colourRegions?: boolean } = {}): { finish: FinishInput; droppedRegions?: DroppedColourRegion[] } | { error: string } {
+export function parseFinishInput(input: unknown, options: { colourRegions?: boolean; regionParts?: boolean } = {}): { finish: FinishInput; droppedRegions?: DroppedColourRegion[] } | { error: string } {
   if (!isRecord(input)) return { error: 'finish needs swatches, evidence and summary.' };
   const swatches: FinishSwatch[] = [];
   for (const raw of list(input.swatches)) {
@@ -193,7 +195,7 @@ export function parseFinishInput(input: unknown, options: { colourRegions?: bool
   }
   // eslint-disable-next-line no-control-regex
   const summary = typeof input.summary === 'string' ? input.summary.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, AGENT_SUMMARY_MAX) : '';
-  const regions = options.colourRegions === true ? colourRegionsOf(input.colour_regions) : { list: [], dropped: [] };
+  const regions = options.colourRegions === true ? colourRegionsOf(input.colour_regions, options.regionParts === true) : { list: [], dropped: [] };
   const colourRegions = regions.list.length > 0 ? { colourRegions: regions.list } : {};
   const droppedRegions = regions.dropped.length > 0 ? { droppedRegions: regions.dropped } : {};
   if (input.changed === undefined) return { finish: { swatches, evidence, summary, ...colourRegions }, ...droppedRegions };
@@ -203,6 +205,9 @@ export function parseFinishInput(input: unknown, options: { colourRegions?: bool
   return { finish: { swatches, evidence, summary, changed: [...new Set(input.changed as string[])], ...colourRegions }, ...droppedRegions };
 }
 
+/** A region's part name when it reads. */
+const partOf = (value: unknown): { part?: string } => (typeof value === 'string' && NAME.test(value) ? { part: value } : {});
+
 /** At most this many entries of `colour_regions` are read (kept or left out); the rest are not looked at. */
 const COLOUR_REGIONS_READ_MAX = 32;
 
@@ -211,7 +216,7 @@ const COLOUR_REGIONS_READ_MAX = 32;
  * those left out with why (an entry that is not a region; past `AGENT_MAX_COLOUR_REGIONS` of one material; past
  * `AGENT_MAX_SWATCH_MATERIALS` materials, the first ones kept). Never refuses: a colour region never costs the finish.
  */
-function colourRegionsOf(value: unknown): { list: FinishColourRegion[]; dropped: DroppedColourRegion[] } {
+function colourRegionsOf(value: unknown, parts: boolean): { list: FinishColourRegion[]; dropped: DroppedColourRegion[] } {
   if (value === undefined) return { list: [], dropped: [] };
   if (!Array.isArray(value)) return { list: [], dropped: [{ material: null, region: null, code: 'REGION_SHAPE' }] };
   const list: FinishColourRegion[] = [];
@@ -227,7 +232,7 @@ function colourRegionsOf(value: unknown): { list: FinishColourRegion[]; dropped:
     if (n === 0 && perMaterial.size >= AGENT_MAX_SWATCH_MATERIALS) { dropped.push({ material: raw.material, region, code: 'REGION_MATERIALS' }); continue; }
     if (n >= AGENT_MAX_COLOUR_REGIONS) { dropped.push({ material: raw.material, region, code: 'REGION_EXTRA' }); continue; }
     perMaterial.set(raw.material, n + 1);
-    list.push({ material: raw.material, ...region });
+    list.push({ material: raw.material, ...region, ...(parts ? partOf(raw.part) : {}) });
   }
   return { list, dropped };
 }
@@ -241,13 +246,13 @@ function colourRegionsOf(value: unknown): { list: FinishColourRegion[]; dropped:
 export function colourRegionChecks(regions: readonly FinishColourRegion[], report: PhotoModelSculptReport, photos: readonly { width: number; height: number }[]): { kept: FinishColourRegion[]; dropped: DroppedColourRegion[] } {
   const kept: FinishColourRegion[] = [];
   const dropped: DroppedColourRegion[] = [];
-  for (const { material, ...region } of regions) {
+  for (const { material, part, ...region } of regions) {
     const photo = photos[region.photo];
     const code: ColourRegionDropCode | null = !report.materials.includes(material) ? 'REGION_NO_MATERIAL'
       : region.photo < 0 || !photo ? 'REGION_NO_PHOTO'
         : region.x0 < 0 || region.y0 < 0 || region.x1 > photo.width || region.y1 > photo.height || region.x1 <= region.x0 || region.y1 <= region.y0 ? 'REGION_OUTSIDE' : null;
     if (code) dropped.push({ material, region: { ...region }, code });
-    else kept.push({ material, ...region });
+    else kept.push({ material, ...region, ...(part !== undefined ? { part } : {}) });
   }
   return { kept, dropped };
 }
@@ -277,7 +282,7 @@ export function finishColourRegionsOf(value: unknown): FinishColourRegion[] {
     const n = (count.get(raw.material) ?? 0) + 1;
     if (n > AGENT_MAX_COLOUR_REGIONS || (n === 1 && count.size >= AGENT_MAX_SWATCH_MATERIALS)) return [];
     count.set(raw.material, n);
-    return [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number }];
+    return [{ material: raw.material, photo: raw.photo as number, x0: raw.x0 as number, y0: raw.y0 as number, x1: raw.x1 as number, y1: raw.y1 as number, ...partOf(raw.part) }];
   });
 }
 // ------------------------------------------------------------------------------------------------------------- checks

@@ -14,6 +14,7 @@ import { Document, Primitive, TextureInfo, type Material, type mat4, type Textur
 import { KHRMaterialsClearcoat, KHRMaterialsIOR, KHRMaterialsSheen, KHRMaterialsSpecular, KHRMaterialsTransmission, KHRMaterialsVolume } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import { boxProjectUvs, type BoxUvMapping, type GrainRule } from './agent-finish';
+import { frameExtents, grainTargets, partKindOf, type GrainDirection } from './grain-direction';
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
 import { LIBRARY_SCALE_MAX, LIBRARY_SCALE_MIN } from './library-material';
 import {
@@ -56,6 +57,8 @@ export interface LibraryMaterialReport {
   scale: number;
   rotationDeg: 0 | 90;
   frames: Record<FrameKind, number>;
+  /** OC-30 step 6b: the known grain direction, and how many parts it turned. */
+  grain?: GrainDirection & { parts: number };
   extensions: string[];
   bytes: { colour: number | null; normal: number | null; mr: number | null };
   edges: { colour: number | null; maps: number | null };
@@ -248,6 +251,8 @@ export function applyLibrarySlot(doc: Document, material: Material, prepared: Pr
   const angle = row.grainAngleDeg === null ? null : (row.grainAngleDeg + rotation) % 180;
   const rule = ruleOf(row);
   const mapping: BoxUvMapping = { angle: rule === null ? null : angle, rule };
+  const grain = rule === 'WOOD_LONG_AXIS' ? prepared.input.grain : undefined;
+  if (grain) report.grain = { ...grain, parts: 0 };
   const root = doc.getRoot();
   const seen = new Set<object>();
   for (const node of root.listNodes()) {
@@ -257,16 +262,22 @@ export function applyLibrarySlot(doc: Document, material: Material, prepared: Pr
     const prims = mesh.listPrimitives().filter((prim) => prim.getMaterial() === material);
     if (prims.length === 0) continue;
     const world = node.getWorldMatrix();
-    const frame = nodeFrame(mesh.listPrimitives(), world);
+    const { frame, positions } = nodeGeometry(mesh.listPrimitives(), world);
     report.frames[frame.kind]++;
-    const matrix = frameMatrix(frame, world, partOffsetMm(node.getName(), repeat));
-    for (const prim of prims) if (boxProjectUvs(doc, prim, matrix, repeat, mapping)) report.primitives++;
+    const kind = grain ? partKindOf(frameExtents(positions, frame)) : null;
+    const targets = grain && kind ? grainTargets(kind, grain) : null;
+    if (targets) report.grain!.parts++;
+    // Fronts whose grain runs up are cut from one sheet: one offset for all of them (a pinned copy too), so the figure runs on over the gaps.
+    const sheet = targets !== null && kind === 'front' && grain!.front === 'vertical';
+    const matrix = frameMatrix(frame, world, partOffsetMm(sheet ? prepared.input.material : node.getName(), repeat));
+    for (const prim of prims) if (boxProjectUvs(doc, prim, matrix, repeat, targets ? { ...mapping, targets } : mapping)) report.primitives++;
   }
   return report.primitives;
 }
 
 /** A part's frame from all its triangle primitives, in world millimetres. */
-export function nodeFrame(primitives: readonly Primitive[], world: mat4 | null): PartFrame {
+export const nodeFrame = (primitives: readonly Primitive[], world: mat4 | null): PartFrame => nodeGeometry(primitives, world).frame;
+function nodeGeometry(primitives: readonly Primitive[], world: mat4 | null): { frame: PartFrame; positions: number[] } {
   const positions: number[] = [];
   const order: number[] = [];
   for (const prim of primitives) {
@@ -286,7 +297,7 @@ export function nodeFrame(primitives: readonly Primitive[], world: mat4 | null):
     const count = indices ? indices.length : position.getCount();
     for (let i = 0; i < count; i++) order.push(offset + (indices ? Number(indices[i]) : i));
   }
-  return partFrameOf(surfaceCovariance(positions, order));
+  return { frame: partFrameOf(surfaceCovariance(positions, order)), positions };
 }
 
 /** L* of a linear colour (for the two-region rule). */

@@ -305,6 +305,10 @@ const FINISH_MATERIALS_SC4H = 'Finish with your last build. Each material gets a
   + 'patterned rug): a flat patch of it and its real width; for everything else leave swatches empty. ';
 const FINISH_PLAIN_SC4H = ' If a material\'s name in the script does not say what it is, or leaves out a pattern the photos show, say it in plain as "name: material", for example "top: knotty oak".';
 
+/** OC-30 step 6b (`sc-5f`): the two sentences `finish` adds to sc-4h's: about the patches, and (first rounds) about the grain. */
+const FINISH_PATCHES_SC5F = 'Where a lamp shines on a surface, take one patch of that material away from its sheen. In part, name the part the patch is on. ';
+const FINISH_GRAIN_SC5F = ' When wood grain does not run along a board\'s longer side, say that there too: "front: oak, vertical grain" (upright faces) or "top: walnut, front to back grain" (tops).';
+
 /**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
  * `finish` also takes `changed`, the parts changed for the vendor's request; the tools never change within a round.
@@ -313,7 +317,7 @@ const FINISH_PLAIN_SC4H = ' If a material\'s name in the script does not say wha
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false, sc4f = false, materials = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false, sc4e = false, sc4f = false, materials = false, grain = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -324,11 +328,11 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       + 'reflection-free patch of it in one ORIGINAL photo, and how wide that patch is on the real product. ';
   const finish: AiToolDefinition = {
     name: 'finish',
-    description: materials ? FINISH_MATERIALS_SC4H + 'For every named part, give evidence: at least two different photos that show it.'
+    description: materials ? FINISH_MATERIALS_SC4H + (grain ? FINISH_PATCHES_SC5F : '') + 'For every named part, give evidence: at least two different photos that show it.'
       + (revision ? ' In changed, list every part you changed, added or removed for the vendor\'s request; every other part must be as in the current model.'
         + ' In symmetric, name each part whose shaped edge you built from one measured half mirrored in Python; it is checked for mirror symmetry.'
         : ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. Evidence photos are photos you zoomed for that part.'
-          + FINISH_PLAIN_SC4H) : swatch + 'For every named part, give evidence: '
+          + FINISH_PLAIN_SC4H + (grain ? FINISH_GRAIN_SC5F : '')) : swatch + 'For every named part, give evidence: '
       + 'at least two different photos that show it.'
       + (sc3 && !revision ? ' Finish is refused until check has reviewed your last (or second-last) passing build, while checks are left. A material that looks like wood, '
         + 'fabric, leather or stone needs a swatch, or its name in plain to keep the flat colour on purpose. Evidence photos are photos you zoomed for that part. '
@@ -365,7 +369,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
             type: 'array',
             items: {
               type: 'object',
-              properties: { material: { type: 'string' }, photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' } },
+              properties: { material: { type: 'string' }, photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' }, ...(materials && grain ? { part: { type: 'string' } } : {}) },
               required: ['material', 'photo', 'x0', 'y0', 'x1', 'y1'],
             },
           },

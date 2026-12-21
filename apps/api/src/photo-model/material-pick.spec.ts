@@ -5,7 +5,7 @@ import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
 import type { LibraryMaterialRow } from './library-material';
 import { answeredFamilies, familyOfName, isPrintName, isSeeThroughName, namedMaterial } from './material-families';
 import type { PhotoMask } from './photo-mask';
-import { materialPicksOf, materialQuestions, pickMaterials, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
+import { materialPicksOf, materialQuestions, pickMaterials, withoutVeil, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
 
 /** OC-30 step 2: names, the region guard, plain or textured, the variant and the colour (spec S2.2 to S2.8). */
 const rows: LibraryMaterialRow[] = STARTER_POOL.map((entry) => ({
@@ -330,5 +330,70 @@ describe('OC-30 step 6 (sc-5f): regions held to the product\'s mask', () => {
     const small: PhotoMask = { photo: 0, width: 64, height: 64, data: new Uint8Array(64 * 64) };
     expect((await pick(regions, { masks: [small] }))[0]).not.toHaveProperty('offProduct');
     expect((await pick(regions, { chosen: ['grey_lacquer'] }))[0]).not.toHaveProperty('offProduct');
+  });
+});
+
+describe('OC-30 step 6b (B1): a glare veil is taken off a region\'s colour', () => {
+  const brown: [number, number, number] = [0.24, 0.17, 0.09];
+  const lit = (k: number, v: number): [number, number, number] => brown.map((x) => k * x + v) as [number, number, number];
+  const near = (a: readonly number[] | null, b: readonly number[]) => a!.forEach((x, i) => expect(x).toBeCloseTo(b[i]!, 3));
+
+  it('shade alone is never a veil: the same colour under more and less light stays as it is', () => {
+    const colours = [brown, lit(0.5, 0), lit(2, 0)];
+    expect(withoutVeil(colours, brown)).toEqual({ colours, veils: [null, null, null] });
+  });
+  it('a lamp over it: what is left is the material in that light', () => {
+    const out = withoutVeil([brown, lit(1.5, 0.2)], brown);
+    expect(out.veils).toEqual([null, expect.closeTo(0.44, 1)]);
+    near(out.colours[1]!, lit(1.5, 0));
+  });
+  it('a pale floor is not this material under a lamp: more white than half, or less light than the clear region', () => {
+    const lab = (l: number, a: number, b: number): [number, number, number] => {
+      const f = (l + 16) / 116, inv = (t: number): number => (t > 6 / 29 ? t ** 3 : 3 * (6 / 29) ** 2 * (t - 4 / 29));
+      const [x, y, z] = [0.95047 * inv(f + a / 500), inv(f), 1.08883 * inv(f - b / 200)];
+      return [3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.204 * y + 1.057 * z];
+    };
+    for (const [clear, floor] of [[lab(72, 2, 13), lab(88, 0, 4)], [lab(70, 2, 12), lab(80, 0, 5)]] as const) expect(withoutVeil([clear, floor], clear)).toEqual({ colours: [[...clear], null], veils: [null, 1] });
+  });
+  it('a grey has no ratio to compare; one that stands alone against two that agree needs the declared colour on its side', () => {
+    const grey: [number, number, number][] = [[0.2, 0.2, 0.2], [0.5, 0.5, 0.49]];
+    expect(withoutVeil(grey, grey[0]!).veils).toEqual([null, null]);
+    const colours = [brown, lit(1.5, 0.2), lit(1.55, 0.2)];
+    expect(withoutVeil(colours, lit(1.5, 0.2)).veils).toEqual([null, null, null]);
+    expect(withoutVeil(colours, brown).veils.filter((veil) => veil !== null)).toHaveLength(2);
+  });
+  it('in a pick: the lightest of what is left, the veiled region without a say in the contrast; not for a stone', async () => {
+    const shade = await photoOf([96, 74, 50], 0.1), sun = await photoOf([139, 108, 74], 0.1), glare = await photoOf([205, 187, 168]);
+    const pick = async (name: string) => (await pickMaterials({ glb: await glbOf([{ name, rgb: [139, 108, 74] }]), rows, regions: [region(name, shade), region(name, sun, 1), region(name, glare, 2)] })).picks[0]!;
+    const oak = await pick('oak');
+    expect(oak.regions.map((row) => row.veil)).toEqual([undefined, undefined, 1]);
+    // The lit face (its darker stripes), not the shaded one (0.12).
+    expect(oak.reference.linear[0]).toBeGreaterThan(0.18);
+    expect((await pick('marble')).regions.every((row) => row.veil === undefined)).toBe(true);
+  });
+});
+
+describe('OC-30 step 6b (B2): the grain of a pick', () => {
+  const boards = async (names: string[]): Promise<Uint8Array> => {
+    const doc = new Document(), buffer = doc.createBuffer(), scene = doc.createScene(), material = doc.createMaterial('oak').setBaseColorFactor([lin(150), lin(120), lin(80), 1]).setRoughnessFactor(0.6).setMetallicFactor(0);
+    for (const name of names) {
+      const flat = name.startsWith('top');
+      const p = [0, 1, 2, 3].flatMap((i) => (flat ? [i & 1 ? 0.9 : 0, 0.7, i & 2 ? 0.4 : 0] : [i & 1 ? 0.9 : 0, i & 2 ? 0.2 : 0, 0.4]));
+      scene.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(doc.createPrimitive().setMaterial(material).setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(p)).setBuffer(buffer))
+        .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array([0, 1, 2, 1, 3, 2])).setBuffer(buffer)))));
+    }
+    return new NodeIO().writeBinary(doc);
+  };
+  it('up and down stripes on a front turn it; the part must be known; words fill in; it is stored and read back', async () => {
+    const photo = await photoOf([150, 120, 80], 0.15);
+    const pick = async (names: string[], over: Partial<MaterialPickInput['regions'][number]> = {}, answers = {}) =>
+      (await pickMaterials({ glb: await boards(names), rows, answers, regions: [{ ...region('oak', photo), front: true, ...over }] })).picks[0]!;
+    const found = await pick(['drawer', 'top'], { part: 'drawer' });
+    expect(found.grain).toEqual({ front: 'vertical', from: { front: 'measured' } });
+    expect(found.regions[0]).toMatchObject({ streaks: expect.closeTo(90, 0), facing: 'front' });
+    expect((await pick(['drawer', 'top'])).grain).toBeUndefined();
+    expect((await pick(['drawer', 'top'], {}, { oak: 'oak, vertical grain' })).grain).toMatchObject({ front: 'vertical', from: { front: 'said' } });
+    expect((await pick(['top'])).grain).toEqual({ flat: 'depth', from: { flat: 'measured' } });
+    expect(materialPicksOf(JSON.parse(JSON.stringify([found])))[0]!.grain).toEqual(found.grain);
   });
 });

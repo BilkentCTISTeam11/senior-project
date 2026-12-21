@@ -716,10 +716,27 @@ describe('OC-30 integration: the sc-5e envelope', () => {
   });
 });
 
-/** OC-30 step 6: sc-5f's own texts (the classifier's boxes, the crop's label, the off-product line); its tools and system prompt are sc-5e's. */
-const AT_SC5F = { text: '761a8e8dda58bee17ce11911f3be6410c4ed12a817b0f11d6000ee2fc27bf30a', classifier: '18b53ec55bd739b123fda8bc7ffcdf556756f79dfc527d38a43c439efb17da62' };
+/** OC-30 step 6: sc-5f's own texts (the classifier's boxes, the crop's label, the off-product line); and its own `finish` (step 6b); its system prompt is sc-5e's. */
+const AT_SC5F = { tools: '196eba539659cd6b5948b65ae90e600622cf61a66c75da397606144d0359dae1',
+  text: '761a8e8dda58bee17ce11911f3be6410c4ed12a817b0f11d6000ee2fc27bf30a', classifier: '18b53ec55bd739b123fda8bc7ffcdf556756f79dfc527d38a43c439efb17da62' };
 
 describe('OC-30 step 6: the sc-5f texts', () => {
+  it('step 6b: only finish differs from sc-5e\'s tools: the patch out of the sheen, its part and the grain; within the limits', () => {
+    const tools = (grain: boolean) => [0, 1, 2, 3].flatMap((checks) => [false, true].flatMap((revision) => [false, true].map((lean) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, true, true, grain))));
+    const before = tools(false), after = tools(true);
+    after.forEach((list, i) => {
+      for (const tool of list) {
+        if (tool.name !== 'finish') expect(tool).toEqual(before[i]!.find((each) => each.name === tool.name));
+        expect(tool.description.length).toBeLessThanOrEqual(4000);
+      }
+      const finish = list.find((tool) => tool.name === 'finish')!;
+      expect(finish.description).toContain('In part, name the part the patch is on.');
+      expect(finish.description.includes('vertical grain')).toBe(finish.description.includes('say it in plain'));
+      expect(JSON.stringify(finish.input_schema)).toContain('"part":{"type":"string"}');
+      expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    });
+    expect(sha(after)).toBe(AT_SC5F.tools);
+  });
   it('are pinned; the classifier without boxes is every earlier version\'s', () => {
     expect(sha([SC5F_TEXT.offProduct('oak', [1]), SC5F_TEXT.offProduct('oak', [0, 2]), SC5F_TEXT.crop('x')])).toBe(AT_SC5F.text);
     expect(sha([AGENT_CLASSIFIER_SYSTEM, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_BOXES_SCHEMA])).toBe(AT_SC5F.classifier);

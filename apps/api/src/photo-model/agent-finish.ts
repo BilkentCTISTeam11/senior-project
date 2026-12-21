@@ -610,7 +610,9 @@ export function grainRuleOf(material: string): GrainRule | null {
 }
 
 /** B2's input to the box projection (`f2`): the tile's measured streak angle (null: isotropic or no rule) and the rule. */
-export interface BoxUvMapping { angle: number | null; rule: GrainRule | null }
+export interface BoxUvMapping { angle: number | null; rule: GrainRule | null;
+  /** OC-30 step 6b (`f4`): the direction known for a face axis (0 across, 90 down), in place of the rule's. */
+  targets?: Partial<Record<0 | 1 | 2, number>> }
 
 /** The axis a triangle faces most (as `dominantAxis`, the same ties) and the sign of its geometric normal on that axis. */
 export function dominantFace(a: readonly number[], b: readonly number[], c: readonly number[]): { axis: 0 | 1 | 2; sign: 1 | -1 } {
@@ -753,8 +755,8 @@ export function boxProjectUvs(doc: Document, primitive: Primitive, world: mat4 |
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
     for (let v = 0; v < count; v++) for (let c = 0; c < 3; c++) { low[c] = Math.min(low[c]!, mm[v * 3 + c]!); high[c] = Math.max(high[c]!, mm[v * 3 + c]!); }
     const extents = [0, 1, 2].map((c) => (count > 0 ? high[c]! - low[c]! : 0));
-    const { angle, rule } = mapping;
-    const turns = ([0, 1, 2] as const).map((axis) => (angle !== null && rule !== null ? turnTo(angle, faceTarget(rule, axis, extents)) : 0));
+    const { angle, rule, targets } = mapping;
+    const turns = ([0, 1, 2] as const).map((axis) => (angle !== null && rule !== null ? turnTo(angle, targets?.[axis] ?? faceTarget(rule, axis, extents)) : 0));
     for (let i = 0; i < from.length; i++) {
       const [u, v] = faceUv(at(from[i]!), axes[i]!, signs[i]!, repeatMm, turns[axes[i]!]!);
       uv[i * 2] = u; uv[i * 2 + 1] = v;

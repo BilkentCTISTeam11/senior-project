@@ -75,6 +75,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
+import { directionOf } from './grain-direction';
 import { answeredFamilies, isPrintName, isSeeThroughName, looksGlassy } from './material-families';
 import { materialPicksOf, materialQuestions, PICK_ON_MASK_MIN, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
@@ -106,7 +107,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
+  PHOTO_MODEL_GRAIN_WORD_VERSIONS, PHOTO_MODEL_PERCEPTION_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -1560,7 +1561,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let result: AiConverseResult;
     try {
       const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work), materialSelection(run, work));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run), materialSelection(run, work)), resolved.messages,
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run), materialSelection(run, work), PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined, undefined, work.dropThinking);
     } catch (error) {
       if (error instanceof AiPrefixMismatchError && !work.dropThinking) return this.dropThinking(run, work, 'agent');
@@ -1678,7 +1679,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     } else if (major?.name === 'finish') {
       if (!work.lastBuilt) answered.set(major.id, textResult(major.id, TEXT.buildFirst));
       else {
-        const parsed = parseFinishInput(major.input, { colourRegions: sc4a(run) });
+        const parsed = parseFinishInput(major.input, { colourRegions: sc4a(run), regionParts: PHOTO_MODEL_GRAIN_WORD_VERSIONS.includes(run.promptVersion) });
         if ('error' in parsed) answered.set(major.id, errorResult(major.id, parsed.error));
         else {
           const build = await this.readBuild(run, work.lastBuilt, size);
@@ -3492,7 +3493,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       if (!Array.isArray(read)) return { outcome: read };
       frames = read;
     }
-    const closeUps = closeUpPhotos(this.photoSlots(claim, work));
+    const slots = this.photoSlots(claim, work);
+    const closeUps = closeUpPhotos(slots);
+    const fronts = new Set(slots.flatMap((slot, index) => (slot === 'FRONT' ? [index] : [])));
     const { pins, metals, revised } = this.finishReferences(run, work, report);
     const base = work.revision?.picks ?? [];
     const answers = { ...Object.fromEntries(base.flatMap((pick) => (pick.answer ? [[pick.material, pick.answer]] : []))), ...said.answers };
@@ -3506,7 +3509,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         kept: base.filter((pick) => !(work.revision?.held ?? []).includes(pick.material)),
         regions: said.regions.map((region) => ({
           material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },
-          ...(closeUps.includes(region.photo) ? { closeUp: true } : {}),
+          ...(closeUps.includes(region.photo) ? { closeUp: true } : {}), ...(fronts.has(region.photo) ? { front: true } : {}), ...(region.part ? { part: region.part } : {}),
         })),
       };
       const { picks } = held.masks.length === 0 ? await library.pick(input)
@@ -3546,7 +3549,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       for (let tries = 0; tries < 2 && !found; tries++) {
         try { found = await this.host.library!.material(pick.slug, pick.revision); } catch { found = null; }
       }
-      if (found) entries.push({ material: pick.material, ...found, reference: { ...pick.reference } });
+      if (found) entries.push({ material: pick.material, ...found, reference: { ...pick.reference }, ...(pick.grain ? { grain: directionOf(pick.grain) } : {}) });
       else unreadable.push(pick.material);
     }
     if (unreadable.length > 0) this.host.log.warn(`Photo model: run ${run.id}: ${unreadable.length} library material(s) could not be read; they keep the build's own look.`);

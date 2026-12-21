@@ -2982,7 +2982,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         const withBoxes = (boxes: unknown = BOXES) => ({ ...MODERATE_ANSWER, boxes });
         const SC5F = (over: Partial<Parameters<typeof setup>[1] & object> = {}) => ({ ...SC4H(), promptVersion: 'sc-5f', ...over });
         const steelRegion = { material: 'steel', photo: 1, x0: 50, y0: 20, x1: 62, y1: 44 };
-        const every = (t: ReturnType<typeof setup>) => t.ai.converseCalls.map((call) => JSON.stringify([call.systemPrefix, call.tools, call.messages]).replaceAll(/toolu_[0-9A-Za-z_]+/g, 'ID'));
+        /** `finish`'s own text apart (step 6b), the conversation is sc-5e's where no mask comes into it. */
+        const others = (tools: readonly { name: string }[]) => tools.filter((tool) => tool.name !== 'finish');
+        const every = (t: ReturnType<typeof setup>) => t.ai.converseCalls.map((call) => JSON.stringify([call.systemPrefix, others(call.tools), call.messages]).replaceAll(/toolu_[0-9A-Za-z_]+/g, 'ID'));
         const wholeRound = async (options: Parameters<typeof setup>[1], finishes = 1) => {
           const t = setup([...start(), ...Array.from({ length: finishes }, () => [finish({ colour_regions: [region, steelRegion] })])], options);
           await driveGlb(t, buried);
@@ -3017,7 +3019,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           const plain = (await wholeRound(SC5E())).ai.converseCalls[0]!;
           const mine = blocks(t.ai.converseCalls[0]!), theirs = blocks(plain);
           expect(t.ai.converseCalls[0]!.systemPrefix).toBe(plain.systemPrefix);
-          expect(t.ai.converseCalls[0]!.tools).toEqual(plain.tools);
+          expect(others(t.ai.converseCalls[0]!.tools)).toEqual(others(plain.tools));
           expect(mine).toHaveLength(theirs.length + 6);
           expect(mine.slice(0, 5)).toEqual(theirs.slice(0, 5));
           expect(mine.at(-1)).toEqual(theirs.at(-1));
@@ -3026,6 +3028,19 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           for (let i = 1; i < t.ai.converseCalls.length; i++) {
             if (t.ai.converseCalls[i]!.feature === 'capture-build') expect(prefixOf(t.ai.converseCalls[i]!, 1)).toBe(prefixOf(t.ai.converseCalls[0]!, 1));
           }
+        });
+
+        it('step 6b: finish asks for the part and the grain; the part and a front\'s streaks reach the pick, the finish and the stored draft; sc-5e reads no part', async () => {
+          const named = finish({ colour_regions: [{ ...region, part: 'body' }, steelRegion], plain: ['walnut: walnut, vertical grain'] });
+          const run = async (options: Parameters<typeof setup>[1]) => { const t = setup([...start(), [named]], options); await driveGlb(t, buried); expect(t.store).toMatchObject({ status: 'READY' }); return t; };
+          const f = await run(SC5F()), e = await run(SC5E());
+          const text = (t: ReturnType<typeof setup>) => JSON.stringify(t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'finish'));
+          expect(text(f)).toContain('vertical grain');
+          expect(text(e)).not.toContain('vertical grain');
+          const draft = (t: ReturnType<typeof setup>) => t.store.versions[0]!.input.draft as { colourRegions?: object[]; library?: { material: string; grain?: object }[] };
+          expect(JSON.stringify(f.store.versions[0]!.input)).toContain('"part":"body"');
+          expect(JSON.stringify(e.store.versions[0]!.input)).not.toContain('"part":"body"');
+          for (const t of [f, e]) expect(JSON.stringify(draft(t))).toContain('"grain":{');
         });
 
         it('a material read only from off the product is asked about once; the same region again is believed; numbers alone are stored', async () => {

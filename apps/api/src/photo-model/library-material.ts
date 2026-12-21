@@ -4,6 +4,8 @@
  * sha256-checked cache (`library-store.ts`) and hands both to the pure finish. Nothing here reads storage.
  */
 
+import type { GrainDirection } from './grain-direction';
+
 export type LibrarySource = 'POLYHAVEN' | 'AMBIENTCG' | 'GENERATED' | 'PARAMETRIC';
 export type LibraryTintMode = 'GAIN' | 'TWO_POINT' | 'FIXED' | 'FACTOR';
 /** The grain rule a class follows (C §2.1, §4.3): wood, brushed metal, weaves along the part's long axis; fabric vertical. */
@@ -82,6 +84,8 @@ export interface AgentFinishLibraryInput {
    * revised colour, in place of measuring the regions again. Absent (the offline tools): measured from `colourRegions`.
    */
   reference?: { origin: 'measured' | 'revised' | 'NO_REGION' | 'NO_REGION_DECLARED'; linear: [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' };
+  /** OC-30 step 6b: which way the grain runs, by facing (`MaterialPick.grain`). Absent: along each part's longer side. */
+  grain?: GrainDirection;
   /** The repeat's scale (0.5–2; absent 1). */
   scale?: number;
   /** A quarter turn of the pattern (absent 0). */
