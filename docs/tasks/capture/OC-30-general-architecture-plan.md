@@ -447,6 +447,45 @@ be checked offline: the next paid batch. Item 5 beyond `trim` (repeated parts sh
 evidence gate's two-photo rule re-read against M47's lines: deferred with them. The single-photo PnP and the drift check stay
 deferred (§5.0i items 9 and 7, step 4).
 
+**Architect review of the step 0 spec (21 Dec), applied; it supersedes S0.1-S0.10 where they differ.**
+1. S0.1's cause is *inferred from the count gaps* (no BUSY line was logged: `logRefusal` logs only invalid requests; the ledger
+   holds only `success` rows, so no 429 happened). sc-4f now logs one line per call the model did not answer.
+2. A given-back count needs its own bound: `work.notAnswered` counts them, `AGENT_NOT_ANSWERED_MAX` (30) then finish-or-fail;
+   the retry backs off 15, 30, 60 s. Kept to sc-4f (no transcript changes, but older rounds keep their exact run control).
+   Not done, recorded: other client-side refusals before the send (the reserve's `AI_BUDGET_EXCEEDED`, the lease store down,
+   a stop between note and send) still count; checking the vendor lease before `resolve()`/`note()`; `paidCalls` given back.
+3. Admission: inside the `due` CTE before `LIMIT 1` (as written); `WAITING_BUDGET` not counted; a *soft* bound (two claims
+   at once may admit one more); **default 0 = off**, so the API deploy changes no claim until the flag is set. FAST runs share
+   the vendor lease and each API process still serves three rows a tick, so the 5-minute bound is not a guarantee: the next
+   batch measures the gaps. Real-database test on a throwaway container (`test/photo-model-runs.db-check.ts`, 68/68).
+4. S0.4 has its own stored key: an sc-4f lean round records `work.leanReview`, never `work.lean`; `leanRules` is sc-4c…sc-4e
+   only, so an sc-4f round's texts, tools, effort, build phase and escalation are the standard ones byte for byte; an older API
+   reading the round as sc-4e sees no `lean`.
+5. S0.3 on recorded answers is partly by construction (they carry no `kind`); the `missing`/`invented` test is the decision the
+   replay can check: an entry is a detail when a part name of the build follows a placing word (on, of, at, in, along…);
+   `between` is not one ("a shelf between the legs" is a part). M28's two entries name its pedestals that way: no escalation.
+6. `trim` only for names with a band, strip, edge, moulding, lip or bead word (a top or a seat keeps its own range);
+   `THICKNESS_KINDS` and its texts are unchanged for older versions (a separate `THICKNESS_RANGES`). The early `no()` returns of
+   `measure` (a malformed row) stay one-at-a-time: they are shape errors of the call, not refusals of a reading.
+7. Review cap: under 2 calls the review is waived (a 1-call review would have no zoom); the "calls left" rule is
+   `reviewCapOf(noted run) < 1`, i.e. `callCap − roundCalls < AGENT_FINISH_NOW_CALLS + 1`.
+8. Joints: the chain walk leaves out parts made of a's or b's meshes. M47 b1's two bracket lines (the foot touches the rail at
+   −1 mm; the 220 mm comes from the far end of a leaning bracket) are counted as false alarms removed; M47 b1 stays a true alarm
+   through its back-cushion line.
+9. Rollback: an older API drops `unmatched`, `via`, `notAnswered`, `leanReview`, `jointsChosen`; it reads a stored `trim` row as
+   an unknown kind (the row is left out of the table on read). Drain or end in-flight sc-4f rounds before an API rollback.
+10. §5.0i item 1(b)/(c) (the overview swatch cap and size rule, "plain on a patterned name") were in the stashed WIP. Priced on
+    the recorded finish inputs they fire on 15 of 17 runs and make M05, M47 and M54 dearer than recorded (+0.05 to +0.06 each,
+    an Opus `finish` turn) against the gate "no run dearer". **Taken out of sc-4f**; they belong to the photo-swatch route of
+    `sc-4h` (§3.2), where step 2's replay prices them against f4's region gates. The WIP diff is kept at
+    `/home/ulas/work/oc27-tmp/step0/sc4f-wip-original.diff`.
+
+**Replay result (`scripts/oc30-step0-replay.ts /home/ulas/work/oc27-tmp/batch1`, exit 0).** Recorded 20.315 USD, sc-4f 17.428
+(decisions, rates and the priced additions), 17.400 with the one assumption (S0.5's dropped re-refusal on M19). Median
+saving 0.131 USD a run; no run dearer; M49's review answers inside its cap of 4 and M60's finding gets its rebuild (both priced
+in); M19 and M28 do not escalate; joint lines: 3 of 3 true alarms kept (M05 b3, M24 b1, M47 b1), 2 false cases left (M20 b2
+−5.5 mm, M47 b2 −40 mm butt joints). **Gate: go.**
+
 ### Step 1. Material library core (`f4`, offline only)
 
 - **Work (6–7 days).** Ingest tool built for the full catalogue from the start (§11.3), run first on the reviewed
