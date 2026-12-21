@@ -22,6 +22,7 @@ export const router = createBrowserRouter([
           path: '/dev/render-harness',
           lazy: async () => ({ Component: (await import('./dev/render-harness/RenderHarnessPage')).RenderHarnessPage }),
         },
+        { path: '/dev/visual-eval', lazy: async () => ({ Component: (await import('./dev/visual-eval/VisualEvalPage')).VisualEvalPage }) },
       ]
     : []),
   // P3-8a R3-9: the building perf page (/dev/building-perf), development only. Keep the guard literal: Vite folds `import.meta.env.DEV`

@@ -1,3 +1,4 @@
+import { POPULATIONS, type RuleResult } from '@keyif/scene-engine';
 import type { SceneDocument } from '@keyif/scene-schema';
 import type { RelationsParse } from './stages/relations';
 import type { AiFeature, AiRequest, AiResult } from '../ai.types';
@@ -20,6 +21,38 @@ export interface ProposalTrace {
   failure?: string;
   /** AI-29 (env `AI_SEATING_GROUPS`): the seating-group decision, its fallback reason and the generator's candidate costs. */
   seating?: unknown;
+  /** AI-31 (env `AI_DESIGN_RULES` not off, observer only): the design rules evaluated on the final layout; set on the 'hard-check' event. */
+  rules?: RuleResult[];
+  /** AI-32 Phase 1 (env `AI_DESIGN_RULES` not off): the functional quality gate's report of the final layout; set on the 'hard-check' event. */
+  quality?: unknown;
+  /** AI-33 Phase 2 (env `AI_RELATION_GRAPH=shadow`, observer only): the relation graph shadow (`GraphTrace`); set on the 'hard-check' event. */
+  graph?: unknown;
+  /**
+   * AI-33 Phase 3 (env `AI_GLOBAL_LAYOUT_SCORE` shadow | experimental, observer only): the candidate pool's selection
+   * (`LayoutScoreTrace` | `LayoutScoreFailure`, candidate-pool.ts); set on the 'hard-check' event.
+   */
+  layoutScore?: unknown;
+  /**
+   * S1.2: the comfortable-fallback records of a targeted move ({ itemId, kind, amount, direction?, overrode: dropped model hints });
+   * set on the 'hard-check' event when the compatibility fallback added a movement clause. Observer only.
+   */
+  intentFallback?: unknown;
+  /** S1.3: what the old compatibility fallback would have suggested for an item without a clause (diagnostic only, never applied). */
+  suggestedIntent?: unknown;
+  /**
+   * S1.2.1: schema-valid vs semantically complete of a targeted move ({ schemaValid, complete, missing, recovery? }); set on the
+   * 'hard-check' event for a targeted move. Observer only; a request that is not complete returned its scene unchanged.
+   */
+  semantic?: unknown;
+  /** RD-3 (env `AI_STYLE_RANKING` shadow | on): per slot the ranked pick next to the plain price spread (ids and counts only); set on the 'hard-check' event. Observer only. */
+  styleRanking?: unknown;
+  /** RD-4 (env `AI_ROOM_COMPLETENESS=on`): what the core backfill added and skipped (category slugs and counts only); set on the 'hard-check' event. Observer only. */
+  completeness?: unknown;
+  /**
+   * S1.4 (env `AI_TARGETED_EXECUTOR` shadow | on): `{ mode, eligible, winnerId, legacyId, outcome, ms, ... }` of the targeted executor; set on the
+   * 'hard-check' event. Shadow records a comparison only; the result is the legacy path's. Observer only.
+   */
+  targetedExecutor?: unknown;
 }
 
 /** Capture geometry/structured answers, never request messages, reference photos, credentials or display prose.
@@ -69,9 +102,10 @@ export function tracedAi(
           const block = request.messages[0]?.content[0];
           const data = block?.type === 'text' ? JSON.parse(block.text) : {};
           const rows = [...(data.items ?? []), ...(data.fixed ?? []), ...(data.part?.others ?? [])] as { alias?: string; category?: string }[];
+          // B2 kept (not a registry population): the trace warns on a TV unit only (POPULATIONS.tvAny would add a bare televizyon).
           const tv = rows.some(r => r.category === 'tv-unitesi');
           if (tv) for (const trim of result.trimmed) {
-            if (trim.fields.includes('facing') && rows.some(r => r.alias === trim.item && ['kanepe', 'moduler-kanepe', 'koltuk', 'berjer'].includes(r.category ?? ''))
+            if (trim.fields.includes('facing') && rows.some(r => r.alias === trim.item && POPULATIONS.livingSeat4.includes(r.category ?? ''))
               && !warnings.some(w => w.item === trim.item)) warnings.push({ code: 'SEATING_FACING_DROPPED_WITH_TV', item: trim.item });
           }
         } catch { /* missing metadata cannot affect placement or parsing */ }

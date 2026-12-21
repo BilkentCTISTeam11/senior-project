@@ -1,0 +1,223 @@
+{
+ "_note": "Synthetic seed data of the live-eval living room (T-shaped plan). Dims in metres. No credentials.",
+ "room": {
+  "schemaVersion": 1,
+  "source": "TEMPLATE",
+  "originClass": "C",
+  "ceilingHeight": 2.7,
+  "floorPolygon": [
+   [
+    0,
+    0
+   ],
+   [
+    7,
+    0
+   ],
+   [
+    7,
+    2.6
+   ],
+   [
+    4.6,
+    2.6
+   ],
+   [
+    4.6,
+    5.4
+   ],
+   [
+    2.4,
+    5.4
+   ],
+   [
+    2.4,
+    2.6
+   ],
+   [
+    0,
+    2.6
+   ]
+  ],
+  "openings": [
+   {
+    "id": "door",
+    "type": "DOOR",
+    "wallIndex": 4,
+    "offset": 0.65,
+    "width": 0.9,
+    "sillHeight": 0,
+    "height": 2.05,
+    "swing": "INWARD_LEFT"
+   },
+   {
+    "id": "window",
+    "type": "WINDOW",
+    "wallIndex": 0,
+    "offset": 2.9,
+    "width": 1.4,
+    "sillHeight": 0.9,
+    "height": 1.2,
+    "swing": "NONE"
+   }
+  ],
+  "zones": [],
+  "capturedObjects": [],
+  "raisedAreas": [],
+  "ceilingAreas": []
+ },
+ "products": {
+  "kanepe": {
+   "id": "3695879a-2ea8-5428-807b-4997742b9774",
+   "width": 2.09981727600098,
+   "depth": 0.9692598132119151,
+   "height": 0.8997935231278347
+  },
+  "berjer": {
+   "id": "5bff6a61-0086-57fd-97b3-f02d7d5dd08d",
+   "width": 0.7806645025939061,
+   "depth": 0.9096572782157502,
+   "height": 0.9196488857269287
+  },
+  "sehpa": {
+   "id": "b6f2c1bf-57eb-592f-b7b4-b3c53eacf155",
+   "width": 0.9995793104171753,
+   "depth": 0.5487970151190217,
+   "height": 0.419300443180153
+  },
+  "hali": {
+   "id": "b1e97df5-34ce-58c0-a8ed-183dec8344b1",
+   "width": 2.2127548456192017,
+   "depth": 1.5941127013668286,
+   "height": 0.012965756107024953
+  },
+  "tv-unitesi": {
+   "id": "d06eb4ec-a564-50cf-b414-cb829f001173",
+   "width": 1.574661374092102,
+   "depth": 0.4793557971715927,
+   "height": 0.7187622785568237
+  },
+  "lambader": {
+   "id": "4ade4e18-a948-5e71-95f1-a6c250331fec",
+   "width": 0.37736414633362747,
+   "depth": 0.37736414633362747,
+   "height": 1.5992099046707153
+  }
+ },
+ "scene": {
+  "floor": {
+   "key": "floor/oak-light"
+  },
+  "items": [
+   {
+    "id": "arm-a",
+    "anchor": "FLOOR",
+    "origin": "MANUAL",
+    "position": {
+     "x": 3.075,
+     "y": 0,
+     "z": 2.7
+    },
+    "productId": "5bff6a61-0086-57fd-97b3-f02d7d5dd08d",
+    "rotationY": 1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "coffee",
+    "anchor": "FLOOR",
+    "origin": "MANUAL",
+    "position": {
+     "x": 3.075,
+     "y": 0,
+     "z": 1.35
+    },
+    "productId": "b6f2c1bf-57eb-592f-b7b4-b3c53eacf155",
+    "rotationY": 1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "lamp-a",
+    "anchor": "FLOOR",
+    "origin": "MANUAL",
+    "position": {
+     "x": 4.375,
+     "y": 0,
+     "z": 2.625
+    },
+    "productId": "4ade4e18-a948-5e71-95f1-a6c250331fec",
+    "rotationY": 0,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "lamp-b",
+    "anchor": "FLOOR",
+    "origin": "MANUAL",
+    "position": {
+     "x": 4.375,
+     "y": 0,
+     "z": 3.125
+    },
+    "productId": "4ade4e18-a948-5e71-95f1-a6c250331fec",
+    "rotationY": 0,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "rug",
+    "anchor": "FLOOR",
+    "origin": "MANUAL",
+    "position": {
+     "x": 1.875,
+     "y": 0,
+     "z": 1.35
+    },
+    "productId": "b1e97df5-34ce-58c0-a8ed-183dec8344b1",
+    "rotationY": 1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "sofa",
+    "anchor": "FLOOR",
+    "origin": "MANUAL",
+    "position": {
+     "x": 1.875,
+     "y": 0,
+     "z": 1.35
+    },
+    "productId": "3695879a-2ea8-5428-807b-4997742b9774",
+    "rotationY": 1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   },
+   {
+    "id": "tv",
+    "anchor": "FLOOR",
+    "origin": "MANUAL",
+    "position": {
+     "x": 5.18,
+     "y": 0,
+     "z": 1.35
+    },
+    "productId": "d06eb4ec-a564-50cf-b414-cb829f001173",
+    "rotationY": -1.5707963267948966,
+    "variantId": null,
+    "assetVersion": 1
+   }
+  ],
+  "walls": [],
+  "roomId": "2c1a7734-ba83-4358-8649-8c0b11619b69",
+  "lighting": {
+   "preset": "DAYLIGHT",
+   "fixtureItemId": null
+  },
+  "openings": [],
+  "defaultWall": {
+   "key": "wall/paint-white"
+  },
+  "schemaVersion": 1
+ }
+}

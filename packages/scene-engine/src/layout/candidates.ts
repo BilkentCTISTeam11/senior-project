@@ -15,7 +15,7 @@ import { structureFaces } from '../structures';
 import { itemSurfaceSupport, surfaceSpot } from '../surfacePlacement';
 import { footprintOf, productKind } from '../validation';
 import { alongWall, nearestMountWall, wallMountPoint } from '../wallMount';
-import { aimAlong, namedWallOf, PAIR_OFFSETS, pairGeometry, preferredFacingAngle, wallFacePoint, type EffectiveRelation } from './effective';
+import { aimAlong, centeredOpening, namedWallOf, PAIR_OFFSETS, pairGeometry, preferredFacingAngle, wallFacePoint, type EffectiveRelation } from './effective';
 import { layoutKinds } from './kinds';
 import type { LayoutRelations } from './relations';
 import type { LayoutInput, LayoutRequest } from './types';
@@ -88,17 +88,18 @@ export function relationPoint(
 }
 
 /** Samples are bounded independently of room dimensions, including enormous or impossible inputs. */
-function* wallSamples(wall: WallSegment, halfWidth: number, projected?: number): Generator<number> {
+function* wallSamples(wall: WallSegment, halfWidth: number, projected?: number, centre = wall.length / 2): Generator<number> {
   if (wall.length + 1e-6 < halfWidth * 2) return;
   const clamp = (along: number) => Math.max(halfWidth, Math.min(wall.length - halfWidth, along));
-  yield wall.length / 2;
+  centre = clamp(centre);
+  yield centre;
   if (projected !== undefined) yield clamp(projected);
   // Sample outward from the centre, so exhausting a bound does not favour the wall's first end.
   for (let i = 1; i <= 255; i++) {
     const delta = i * 0.2;
-    if (wall.length / 2 - delta >= halfWidth) yield wall.length / 2 - delta;
-    if (wall.length / 2 + delta <= wall.length - halfWidth) yield wall.length / 2 + delta;
-    if (delta > wall.length / 2) break;
+    if (centre - delta >= halfWidth) yield centre - delta;
+    if (centre + delta <= wall.length - halfWidth) yield centre + delta;
+    if (delta > Math.max(centre, wall.length - centre)) break;
   }
   yield halfWidth;
   yield wall.length - halfWidth;
@@ -300,7 +301,6 @@ function* generate(
   if (!dims) return;
   const polygon = input.room.floorPolygon;
   const walls = wallsOf(polygon);
-  const preferred = relationPoint(input, scene, relation, relations);
   const base: PlacedItem = {
     id: request.itemId,
     productId: request.productId,
@@ -334,6 +334,25 @@ function* generate(
     run.truncated = true;
     return true;
   }
+  if (relation.pair?.diningSeats) {
+    const geometry = pairGeometry(input, scene, relation.pair, dims);
+    for (const point of geometry?.points ?? []) {
+      if (full()) return;
+      const rotationY = preferredFacingAngle(input, scene, relation, dims, point, geometry);
+      if (rotationY === undefined) continue;
+      const item = { ...base, rotationY, position: { x: point[0], y: 0, z: point[1] } };
+      item.position.y = floorYForFootprint(input.room, () => footprintOf(item, dims, polygon));
+      const candidate = unique({ item });
+      if (candidate) yield candidate;
+    }
+    return;
+  }
+  const opening = centeredOpening(input, relation.centeredOn);
+  const point = relationPoint(input, scene, relation, relations);
+  const shift = opening ? opening.along - alongWall(opening.wall, ...point) : 0;
+  const preferred: Vec2 = opening
+    ? [point[0] + shift * opening.wall.dir[0], point[1] + shift * opening.wall.dir[1]]
+    : point;
   const facing = relation.facing && scene.items.find((item) => item.id === relation.facing);
   /** Relation-derived angles (match a neighbour's orientation, face a target), best first. */
   // AI-07 E9c: a rug under (or at) a group anchor takes the anchor's rotation first, so its long side runs along the sofa or
@@ -519,6 +538,7 @@ function* generate(
         alongExtent * 2,
       );
       const projected = alongWall(wall, ...preferred);
+      const alignment = opening?.wall.index === wall.index ? opening.along : undefined;
       // AI-14 F9b: a TV unit aimed at its placed seat tries the point the seat looks at first (clamped to the wall).
       const aim = relation.aim === undefined ? undefined : aimAlong(input, scene, relation.aim, wall, dims.depth);
       const all = [
@@ -528,7 +548,12 @@ function* generate(
         ...(wallDefault ? [projected, wall.length / 2] : [wall.length / 2, projected]),
         ...(free !== null ? [free + alongExtent] : []),
         ...wallSamples(wall, alongExtent, projected),
+        ...(alignment === undefined ? [] : wallSamples(wall, alongExtent, undefined, alignment)),
       ];
+      // An explicit alignment reaches validation first, even when the window-front preference ranks it lower.
+      if (alignment !== undefined) {
+        return [all.sort((a, b) => Math.abs(a - projected) - Math.abs(b - projected)), []];
+      }
       if (request.anchor !== 'FLOOR') return [all, []];
       // A wall default never trades a model zone for a wall (review finding 3): only wall positions inside the zone.
       const zonePolygon = wallDefault
@@ -614,7 +639,8 @@ function* generate(
             // AI-19 H: a FLOOR TV in front of a curtained window first stands out of the curtain strip (its back at the strip's
             // depth: glare accepted, the curtain hangs behind it), then flush as before.
             // Only on a named wall: a wall-default TV standing off would miss its wall default (review); it takes a clear wall instead.
-            const standoff = group === 1 && focalFloor && wallIndex !== undefined ? curtainStandoff(input, relations, wall, along, alongExtent) : 0;
+            const standoff = (group === 1 || opening?.wall.index === wall.index) && focalFloor && wallIndex !== undefined
+              ? curtainStandoff(input, relations, wall, along, alongExtent) : 0;
             for (const offset of standoff > 0 ? [standoff, 0] : [0]) {
               if (full()) return;
               const point = wallMountPoint(wall, along, {
@@ -668,17 +694,28 @@ function* generate(
   const pairPoints = relation.pair
     ? (pairGeometry(input, scene, relation.pair, dims)?.points.slice(1) ?? [])
     : [];
+  function* points(): Generator<Vec2> {
+    if (opening) {
+      // Search depth along the alignment before ordinary floor samples can exhaust the alternative budget.
+      yield preferred;
+      const [nx, nz] = opening.wall.inwardNormal;
+      const depths = polygon.map(([x, z]) => (x - preferred[0]) * nx + (z - preferred[1]) * nz);
+      const min = Math.min(...depths);
+      const max = Math.max(...depths);
+      for (let i = 1; i <= 255; i++) {
+        const delta = i * GRID;
+        if (-delta < min && delta > max) break;
+        if (-delta >= min) yield [preferred[0] - delta * nx, preferred[1] - delta * nz];
+        if (delta <= max) yield [preferred[0] + delta * nx, preferred[1] + delta * nz];
+      }
+    }
+    yield* floorSamples(
+      polygon, preferred, zone, pairPoints, relation.groupDefault === true || relation.pair !== undefined,
+    );
+  }
   const visited: Vec2[] = [];
   for (const pass of [0, 1]) {
-    for (const point of pass === 0
-      ? floorSamples(
-          polygon,
-          preferred,
-          zone,
-          pairPoints,
-          relation.groupDefault === true || relation.pair !== undefined,
-        )
-      : visited) {
+    for (const point of pass === 0 ? points() : visited) {
       if (pass === 0) visited.push(point);
       const angles = pass === 0 ? [...relationAngles(point), 0, Math.PI / 2] : HALF_TURNS;
       for (const rotationY of angles) {

@@ -88,6 +88,27 @@ export default tseslint.config(
     },
   },
   {
+    // AI room design branch: standalone Node scripts (eval runners, prisma local migration, visual-eval tools),
+    // run directly by Node, not bundled for the browser: Node globals.
+    files: [
+      'apps/api/prisma/scripts/**/*.mjs',
+      'docs/tasks/ai-room-design/**/*.mjs',
+      'docs/tasks/live-eval/**/*.mjs',
+      'docs/tasks/s45-visual-eval/tools/**/*.{mjs,mts}',
+    ],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        fetch: 'readonly',
+        performance: 'readonly',
+        setTimeout: 'readonly',
+      },
+    },
+  },
+  {
     // A-track catalogue asset tooling (standalone Node scripts run on the asset server, outside the workspaces):
     // Node globals, and the stylistic rules that the one-off scripts do not follow stay off for this folder only.
     files: ['tools/catalog-assets/**/*.mjs'],

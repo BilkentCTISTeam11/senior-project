@@ -1,0 +1,386 @@
+{
+  "schemaVersion": 1,
+  "seed": 4545,
+  "pairsJsonSha256": "49f92d9c561b94a9d6aa009affa38106e47239d649f9df38848be7497935556c",
+  "gate": "passed",
+  "shas": {
+    "p-a51253": {
+      "room": "two-doors-window-wall/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:16223d06",
+        "sceneSha": "946d079306e3fce75a8089cde1c20f8927cfce15aa6e28c250de3b17a6e22efd"
+      },
+      "right": null
+    },
+    "p-3c0b67": {
+      "room": "open-living-dining-work/zoned",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:2a973313",
+        "sceneSha": "310516daf79ba9354bb888429213a55acb549cbd63a49ed357d2b0183d17f32b"
+      },
+      "right": {
+        "candidateId": "c:260acf81",
+        "sceneSha": "2996df32b54a51c5eed058c0fd8ec86a1239cf6fd12d21b0063a4bfce98639f1"
+      }
+    },
+    "p-c1aeed": {
+      "room": "two-doors-window-wall/tv-west",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:de7b7d8a",
+        "sceneSha": "831c5f96405369724ce2718e55c3a1f498c01c47a2e6f74403683a4a851f62c3"
+      },
+      "right": {
+        "candidateId": "c:3b34a6b9",
+        "sceneSha": "565c4a68c96199d5049d05d7744de611264f5f522677245e9c5e491563ea1cc6"
+      }
+    },
+    "p-38aeef": {
+      "room": "compact-studio/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:25a896b9",
+        "sceneSha": "305328cd0ad5a3d55db80348326db22b1497ad44545e585e41e838b4221b03b9"
+      },
+      "right": {
+        "candidateId": "c:1f10a85f",
+        "sceneSha": "420fb3e306dc183463486571acfb7fc4b9b39a73ec8362b3cb3b5ab8b3a83e44"
+      }
+    },
+    "p-d045a2": {
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:2ea46e6c",
+        "sceneSha": "73d7ad4e589e849f7e6d96268391909b091b492ed4a8f82a532e9deb2476da37"
+      },
+      "right": {
+        "candidateId": "c:0970cb16",
+        "sceneSha": "e3d4e1696e1b4b52ea6edeb36a9b56df9b0357f2a72f366c7042f96db0d7d095"
+      }
+    },
+    "p-0d0d41": {
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:010aef6a",
+        "sceneSha": "eb518389ea728afe3bcbeaed49f99944c02677f2e52e387e3f7a1a7c85ccbabd"
+      },
+      "right": {
+        "candidateId": "c:20d13db9",
+        "sceneSha": "b7edd0fd05dedea4fa1c29a1c3bd789018df9624468adbf5fce9bb4a31dc41e3"
+      }
+    },
+    "p-c25efd": {
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:010aef6a",
+        "sceneSha": "eb518389ea728afe3bcbeaed49f99944c02677f2e52e387e3f7a1a7c85ccbabd"
+      },
+      "right": {
+        "candidateId": "c:ac972adc",
+        "sceneSha": "97d2e25510e6b25b08383e1cc6d4f7fbb5bae1bb8ff0f3eab70458f94e387031"
+      }
+    },
+    "p-4e7991": {
+      "room": "narrow-bedroom/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:ad207627",
+        "sceneSha": "5cab9906998a2468712780f2f4f932969fd957a3d4213741e417e007401440d2"
+      },
+      "right": {
+        "candidateId": "c:b889ccca",
+        "sceneSha": "282a920f62acc186fa5ea77553ed32aab8c154a0604989a86b36b11f7a9b58bf"
+      }
+    },
+    "p-f9c7db": {
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:044514d3",
+        "sceneSha": "26f55e97af92578522a20ac7b3ce00c14b6aa26012b147a47a204d5b8e316110"
+      },
+      "right": {
+        "candidateId": "c:ed9e291a",
+        "sceneSha": "e47f24fff5fee5da76e652870a1274a65270ca060e4b4e5fa428d2ca15e41386"
+      }
+    },
+    "p-817966": {
+      "room": "l-shaped-bedroom-study/desk-window",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:617c850e",
+        "sceneSha": "0ff0c8bbd2a705be94f5efb132ebad8032861508002095bbf0a2a7ea5772e09c"
+      },
+      "right": {
+        "candidateId": "c:621b92f4",
+        "sceneSha": "48a612ceeafaad88129498b80fdd965cb8d2a778a0eaf0c9dc6f4594603bed56"
+      }
+    },
+    "p-3be074": {
+      "room": "galley-living-dining/tv-east",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:2aaf267d",
+        "sceneSha": "5483903cd628e2d10b75dc9a2cfbbf89b363ab0c5a3d44341f246c69a8a8b5ef"
+      },
+      "right": {
+        "candidateId": "c:e88a5c54",
+        "sceneSha": "44238b4b6f7b284ae4aa3f468191a2cc4edb89b4f949b23a3bc6af6b01bc15ca"
+      }
+    },
+    "p-53f7d3": {
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:8b41c405",
+        "sceneSha": "b73dcdcdb83d5afdb50e4f64575c8ac39381da635cea05509dd0a9859f8d0cb6"
+      },
+      "right": {
+        "candidateId": "c:0970cb16",
+        "sceneSha": "e3d4e1696e1b4b52ea6edeb36a9b56df9b0357f2a72f366c7042f96db0d7d095"
+      }
+    },
+    "p-0f062c": {
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:20d13db9",
+        "sceneSha": "b7edd0fd05dedea4fa1c29a1c3bd789018df9624468adbf5fce9bb4a31dc41e3"
+      },
+      "right": {
+        "candidateId": "c:010aef6a",
+        "sceneSha": "eb518389ea728afe3bcbeaed49f99944c02677f2e52e387e3f7a1a7c85ccbabd"
+      }
+    },
+    "p-479882": {
+      "room": "wide-shallow-media-wall/tv-west",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:e34d53eb",
+        "sceneSha": "2d4f2fcbd1e3425dc7db44cec9443b13233afcc8940a51adc2f2ff4a1f353bf6"
+      },
+      "right": {
+        "candidateId": "c:b5740621",
+        "sceneSha": "88decb137d4247dc08e3203fde93c6386816f70b5d0e4c602d26279f7971262b"
+      }
+    },
+    "p-2600fb": {
+      "room": "narrow-bedroom/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:b889ccca",
+        "sceneSha": "282a920f62acc186fa5ea77553ed32aab8c154a0604989a86b36b11f7a9b58bf"
+      },
+      "right": {
+        "candidateId": "c:e959b5c2",
+        "sceneSha": "4702ac85157386ba8c901976b56f25378a786ed83cb60560a8d0cc73863fed12"
+      }
+    },
+    "p-ef60bc": {
+      "room": "narrow-bedroom/bed-south",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:968ae167",
+        "sceneSha": "017d688e642ded4e933ed53b29a21a097cb5be328e523b854dbe4a5ee5a5a0e2"
+      },
+      "right": {
+        "candidateId": "c:5928b649",
+        "sceneSha": "3593d9644debbfe6866703bcd296574b3035e3a1211f4a93fc7b9ba77a160f00"
+      }
+    },
+    "p-4400a2": {
+      "room": "t-shaped-living/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:051ae8e7",
+        "sceneSha": "f475efbcb5abdee2490179423cfd3ae6b1b0b8f92f004b28ede3fa961c1d1513"
+      },
+      "right": {
+        "candidateId": "c:027149d2",
+        "sceneSha": "2262543da4f6b50451012db8668aa8766603c879e1b8835a351807ee357250e6"
+      }
+    },
+    "p-f61ae1": {
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:2e4db5d0",
+        "sceneSha": "eb9eab6ca27c7a467386eed6dae41f1013ca7c51701337fd3172fe3418ecd9a6"
+      },
+      "right": {
+        "candidateId": "c:ed9e291a",
+        "sceneSha": "e47f24fff5fee5da76e652870a1274a65270ca060e4b4e5fa428d2ca15e41386"
+      }
+    },
+    "p-8fd59a": {
+      "room": "trapezoid-bedroom/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:569ded52",
+        "sceneSha": "9a2cd928b3c64ec4a1025598a60462709a4ca8a6a1e2f53cf63ea29b3086cdee"
+      },
+      "right": {
+        "candidateId": "c:2865bfc6",
+        "sceneSha": "30364c03d1ebc67f80a0b118d44d1d37d6078c0a2ec13ba8ed3d5a733f6541a6"
+      }
+    },
+    "p-0e2675": {
+      "room": "chamfered-living/default",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:33ea41a9",
+        "sceneSha": "136aa9a833ce9b9ab4e6af63d2ae8f7bbfd365789ce82c3ad6ea8a05ea967e4d"
+      },
+      "right": {
+        "candidateId": "c:7e4b5aa4",
+        "sceneSha": "da2a9a5f7d8d4c0e6d59d26308050b7afc58d51f454ca720f4af2ace08ba2cf2"
+      }
+    },
+    "p-5d8ed1": {
+      "room": "two-doors-window-wall/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:16223d06",
+        "sceneSha": "946d079306e3fce75a8089cde1c20f8927cfce15aa6e28c250de3b17a6e22efd"
+      },
+      "right": {
+        "candidateId": "c:d9ab24f2",
+        "sceneSha": "6f9e3d03fb993b124767b317364ffb514c8586fc2bf30fc2b63c12bb2bd0a904"
+      }
+    },
+    "p-a7a48e": {
+      "room": "galley-living-dining/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:172f35cd",
+        "sceneSha": "3c61543b826241f29b1ff8bf3ed4acd18b708643a345a7914219e0dc982cc279"
+      },
+      "right": {
+        "candidateId": "c:289e5160",
+        "sceneSha": "62f640cd838f9c7a30789db278737f8b79d07814caf9645959cf4dc29ba29cb4"
+      }
+    },
+    "p-67ed93": {
+      "room": "trapezoid-bedroom/bed-east",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:054a1e32",
+        "sceneSha": "256df76939e50c8a494f167dc5439f99685d1b74dee0efc258422cf82bb7bec4"
+      },
+      "right": {
+        "candidateId": "c:ed9e291a",
+        "sceneSha": "e47f24fff5fee5da76e652870a1274a65270ca060e4b4e5fa428d2ca15e41386"
+      }
+    },
+    "p-59c237": {
+      "room": "narrow-bedroom/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:b889ccca",
+        "sceneSha": "282a920f62acc186fa5ea77553ed32aab8c154a0604989a86b36b11f7a9b58bf"
+      },
+      "right": null
+    },
+    "p-647306": {
+      "room": "l-shaped-bedroom-study/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:3779f65c",
+        "sceneSha": "43a845f34956af442bb7d591f0c338d53bffe49985597a9fdda4f1786a8c87e0"
+      },
+      "right": {
+        "candidateId": "c:20d13db9",
+        "sceneSha": "b7edd0fd05dedea4fa1c29a1c3bd789018df9624468adbf5fce9bb4a31dc41e3"
+      }
+    },
+    "p-30a319": {
+      "room": "narrow-bedroom/bed-south",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:f9dfa1d5",
+        "sceneSha": "09cc42c0c317286690bd21768d72293009ed3729d3852cc2a288c32a3d764571"
+      },
+      "right": {
+        "candidateId": "c:968ae167",
+        "sceneSha": "017d688e642ded4e933ed53b29a21a097cb5be328e523b854dbe4a5ee5a5a0e2"
+      }
+    },
+    "p-22694e": {
+      "room": "compact-studio/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:1f10a85f",
+        "sceneSha": "420fb3e306dc183463486571acfb7fc4b9b39a73ec8362b3cb3b5ab8b3a83e44"
+      },
+      "right": {
+        "candidateId": "c:ffe45db4",
+        "sceneSha": "835896fdb18e92973cc46c5743ab0f2465d290a1bcb661844d84b28f8ad765a0"
+      }
+    },
+    "p-cff018": {
+      "room": "compact-studio/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:1f10a85f",
+        "sceneSha": "420fb3e306dc183463486571acfb7fc4b9b39a73ec8362b3cb3b5ab8b3a83e44"
+      },
+      "right": {
+        "candidateId": "c:ed63968a",
+        "sceneSha": "2b4c4f766ac59116e18df29040d74705108c491fa2d70a9b19ee67441a469489"
+      }
+    },
+    "p-c52585": {
+      "room": "trapezoid-bedroom/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:0970cb16",
+        "sceneSha": "e3d4e1696e1b4b52ea6edeb36a9b56df9b0357f2a72f366c7042f96db0d7d095"
+      },
+      "right": {
+        "candidateId": "c:2ea46e6c",
+        "sceneSha": "73d7ad4e589e849f7e6d96268391909b091b492ed4a8f82a532e9deb2476da37"
+      }
+    },
+    "p-b9667a": {
+      "room": "t-shaped-living/tv-north",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:0437ee35",
+        "sceneSha": "e5dba9ec0bc67b86fb3f0bbffd67bb366ca3719176df5a08bf8bb53044126332"
+      },
+      "right": {
+        "candidateId": "c:3996c6a0",
+        "sceneSha": "3ee2648754d64d956f1bdb1093e43586a78fadd22669eae5b5d0c733a6c4a241"
+      }
+    },
+    "p-129e23": {
+      "room": "chamfered-living/default",
+      "generation": "A",
+      "left": {
+        "candidateId": "c:d951cf44",
+        "sceneSha": "7041d79d00978d44d9cca63ebb392c1e274e2ab5a71da98229a1973bd27e62e7"
+      },
+      "right": {
+        "candidateId": "c:155fbb8f",
+        "sceneSha": "e27103c25452c99c5c1e6f68b68b3820b24aefbd0d58962f4c23c90cf3bc607d"
+      }
+    },
+    "p-eb15bb": {
+      "room": "wide-shallow-media-wall/tv-west",
+      "generation": "Aprime",
+      "left": {
+        "candidateId": "c:e34d53eb",
+        "sceneSha": "2d4f2fcbd1e3425dc7db44cec9443b13233afcc8940a51adc2f2ff4a1f353bf6"
+      },
+      "right": {
+        "candidateId": "c:4882cdbf",
+        "sceneSha": "de87d05648ff3d8e1b6558478b5bc9705c5ad5b0a66d9366898943d654dea07e"
+      }
+    }
+  }
+}

@@ -5993,14 +5993,20 @@
       "repairSkipped": "Yerleşim iyileştirmesi atlandı; bazı ürünler yerleşemedi.",
       "warnings": {
         "ROOM_OVER_CAPACITY": "Oda bu kadar eşya için küçük; yerleşim kalabalık görünebilir.",
-        "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi."
+        "TV_RETARGETED": "TV ile koltuk karşılıklı yerleştirildi.",
+        "LAYOUT_QUALITY_FLOOR": "Bazı mobilyalar olağan konfor ölçülerine (izleme mesafesi, boşluklar) göre yerleştirilemedi; elle düzeltmek isteyebilirsin."
+      },
+      "decision": {
+        "ackHint": "Uyarıyı okudun. Uygulamak için tekrar dokun.",
+        "applyAnyway": "Uyarıyı gördüm, uygula"
       },
       "quotaItems": "Planında bu tasarım için en fazla {{limit}} ürün var; {{n}} ürünü çıkar.",
       "totals": {
-        "proposed": "Önerilen: {{added}} · Bütçe: {{budget}}",
-        "proposedOnly": "Önerilen: {{added}}",
-        "design": "Toplam tasarım: {{total}}",
+        "proposed": "Yeni alınacaklar: {{added}} · Bütçe: {{budget}}",
+        "proposedOnly": "Yeni alınacaklar: {{added}}",
+        "design": "Oda toplamı: {{total}}",
         "footnote": "Güncel katalog fiyatlarıyla",
+        "credit": "Kalan AI kredisi: {{n}}",
         "over": "Bütçeyi {{amount}} aşıyor"
       },
       "apply": "Uygula",
@@ -6104,6 +6110,30 @@
           "decode": "Bu fotoğraf açılamadı. HEIC desteklenmiyorsa JPEG olarak dışa aktarın."
         },
         "resumeHint": "Fotoğraflar yeniden gönderilmez. Tamamlanmış öneriyi getirebilirsiniz; yeni öneri için fotoğrafları yeniden ekleyin."
+      },
+      "concept": {
+        "eyebrowLayout": "YERLEŞİM ÖNERİSİ",
+        "eyebrowRoom": "ODA TASARIMI",
+        "keeps_one": "Diğer {{count}} nesne yerinde kalır.",
+        "keeps_other": "Diğer {{count}} nesne yerinde kalır.",
+        "moves_one": "{{count}} eşya taşınır, diğerleri yerinde kalır.",
+        "moves_other": "{{count}} eşya taşınır, diğerleri yerinde kalır.",
+        "noChange": "Mevcut yerleşim zaten uygun; önerilecek bir değişiklik yok. “Yeniden öner” ile farklı bir düzen isteyebilirsin.",
+        "hintToggle": "Beğenmediğin ürünleri kapatabilirsin; Uygula yalnızca seçtiklerini ekler.",
+        "compareTitle": "Taşıma mesafesi",
+        "costTitle": "Oda toplamı",
+        "current": "Mevcut",
+        "requested": "İstenen",
+        "proposed": "Öneri",
+        "summaryTitle": "Öneri özeti",
+        "summaryItems_one": "{{count}} yeni ürün",
+        "summaryItems_other": "{{count}} yeni ürün",
+        "budget": "Bütçe: {{budget}}",
+        "summaryPurchases": "Yeni alınacaklar",
+        "detailShow": "Ürünleri ve notları incele",
+        "detailHide": "Ayrıntıyı gizle",
+        "warningDetail": "Ayrıntı",
+        "warningLess": "Daha az"
       }
     },
     "family": {
@@ -6154,7 +6184,9 @@
       "label": "Panel yüksekliği",
       "small": "Küçük (içerik gizli)",
       "half": "Yarım",
-      "full": "Tam"
+      "full": "Tam",
+      "expand": "Paneli genişlet",
+      "collapse": "Paneli küçült"
     },
     "tooTallForRoom": "Bu ürün odanın tavanından yüksek, buraya yerleştirilemez.",
     "roomHeight": {
@@ -7753,6 +7785,194 @@
         "fit": "Bu koltuk odama sığar mı?",
         "budget": "Bütçemi böl"
       }
+    },
+    "alternatives": {
+      "title": "Tasarım alternatifleri (geliştirici)",
+      "preset": "Ön ayar",
+      "profile": "Profil örneği",
+      "profileNone": "Profil yok",
+      "chat": {
+        "title": "Yerleşim alternatifleri",
+        "request": "İsteğiniz",
+        "scope": "Tüm odadaki mobilya yerleşimi. Korunan eşyaların konumu, ürünler ve yüzey kaplamaları aynı kalır.",
+        "protected_one": "{{count}} korunan öğe yerinde kalacak",
+        "protected_other": "{{count}} korunan öğe yerinde kalacak",
+        "protected_zero": "Korunacak öğe belirtilmedi",
+        "balance": {
+          "symmetric": "Bu istekteki simetri tercihini kullan",
+          "asymmetric": "Bu istekteki asimetri tercihini kullan"
+        },
+        "pendingConsent": "Yerleşim kapsamını onaylamanız bekleniyor.",
+        "confirm": "Kapsamı onayla ve alternatifleri üret",
+        "showCurrent": "Mevcut yerleşimi göster",
+        "readPrevious": "Önceki incelemeyi kontrol et",
+        "checking": "Kaydedilen inceleme kontrol ediliyor…",
+        "preference": "Bu istekteki tercihle uyumlu. Ölçülmüş bir iyileşme yok.",
+        "rejected": "Alternatifler reddedildi. Mevcut yerleşim korunuyor.",
+        "stale": "Tasarım değişti. Bu sohbette yeni alternatifler isteyin.",
+        "closed": "Bu inceleme kapatıldı. Bu sohbette yeni alternatifler isteyin.",
+        "editorUnavailable": "Yerleşim alternatiflerini incelemek için editördeki açık işlemi tamamlayın."
+      },
+      "presets": {
+        "free": "Serbest: her eşya taşınabilir",
+        "protect-seating": "Oturma grubunu koru",
+        "scope-living": "Yalnızca oturma odası grubu"
+      },
+      "profiles": {
+        "fixture-symmetric": "Simetrik (örnek)",
+        "fixture-asymmetric": "Asimetrik (örnek)"
+      },
+      "generate": "Alternatif üret",
+      "loading": "Doğrulanmış alternatifler üretiliyor…",
+      "none": "Yeterli bir alternatif bulunamadı: mevcut yerleşim olduğu gibi kalıyor.",
+      "reference": "Mevcut yerleşim (referans)",
+      "referenceHint": "Salt okunur karşılaştırma. Bir seçenek değildir ve uygulanamaz.",
+      "options": "Alternatifler ({{n}}); birini seçin",
+      "previewOn": "Bu yerleşim planda ve 3B’de önizleniyor. Hiçbir şey kaydedilmedi.",
+      "previewOff": "Önizlemek için seçin. Hiçbir şey kaydedilmez.",
+      "kind": {
+        "measured": "Ölçülmüş iyileşme",
+        "preference": "Tercih profilinize uyuyor (nesnel bir iyileşme değil)",
+        "noGain": "Farklı bir düzen — ölçülmüş kazanç yok"
+      },
+      "moved": "Taşınan eşya: {{n}}",
+      "distance": "{{cm}} cm taşındı",
+      "turned": "döndürüldü",
+      "improvements": "Ölçülen iyileşmeler",
+      "regressions": "Ölçülen gerilemeler",
+      "unmeasured": "Ölçülemeyenler",
+      "tradeoffs": "Ödünleşimler",
+      "tradeoffLine": "Kazanç: {{gains}}. Maliyet: {{costs}}.",
+      "shortcomings": "Belirtilen önceden var olan eksikler: {{n}}",
+      "missing": "Eksik veya belirsiz kanıt",
+      "evidenceCode": {
+        "appearance_catalogue_tags_unavailable": "Malzeme/renk/stil değerlendirilmedi: katalog etiketleri yok"
+      },
+      "evidence": {
+        "objective": "ölçüldü",
+        "provisional-recommendation": "geçici aralık",
+        "subjective-preference": "tercihe dayalı",
+        "unavailable": "veri yok"
+      },
+      "check": {
+        "constraints": "Kısıtlar",
+        "identity": "Eşya kimliği",
+        "inventory": "Envanter",
+        "sceneEnvelope": "Sahne sınırı",
+        "scope": "Hareket kapsamı",
+        "protectedPoses": "Korunan eşyalar",
+        "carried": "Taşınan eşyalar",
+        "protectedRegions": "Korunan bölgeler",
+        "dims": "Ölçüler",
+        "physicalSafety": "Fiziksel güvenlik",
+        "openingAccess": "Açıklık erişimi",
+        "mandatory": "Zorunlu eşyalar",
+        "functionalFloors": "İşlevsel zemin alanı",
+        "circulation": "Dolaşım",
+        "requiredCirculation": "Zorunlu güzergâhlar (kapıdan oturma ve yatak alanına)",
+        "advisory": "Tavsiye niteliğindeki eksikler (yeni veya kötüleşen olmamalı)",
+        "other": "Başka bir kontrol"
+      },
+      "outcome": {
+        "pass": "tamam",
+        "fail": "sorun var",
+        "unmeasurable": "ölçülemedi",
+        "contradictory": "çelişen talimatlar"
+      },
+      "profileChanged": "{{id}} profili seçimi değiştirdi.",
+      "profileUnchanged": "{{id}} profili seçimi değiştirmedi.",
+      "blocked": "Salt okunur, bilgi amaçlı gösterim — uygulama engelli: yerleşim kuralları incelenirken alternatiflerin uygulanması kapalıdır.",
+      "approve": "Onayla ve uygula",
+      "reject": "Reddet",
+      "undo": "Geri al (sunucu)",
+      "applied": "Uygulandı (sürüm {{n}})",
+      "undone": "Geri alındı: özgün yerleşim döndü (sürüm {{n}})",
+      "errors": {
+        "ALT_STALE": "Tasarım değişti; yeniden üretin.",
+        "ALT_TAMPERED": "Saklanan öneri bütünlük denetimini geçemedi. Hiçbir şey uygulanmadı; yeniden üretin.",
+        "ALT_UNSAFE": "Bu alternatif artık doğrulamayı geçemiyor. Hiçbir şey uygulanmadı.",
+        "ALT_UNDO_STALE": "Uygulamadan sonra tasarım değişti; düzenleyicide geri alın.",
+        "ALT_UNDO_BLOCKED": "Özgün yerleşim burada birebir geri yüklenemiyor; düzenleyicide geri alın.",
+        "ALT_POOL_REQUIRED": "Sunucuda çözücü işçi havuzu çalışmıyor.",
+        "ALT_NOT_OPEN": "Bu öneri artık açık değil; yeniden üretin.",
+        "ALT_APPLY_BLOCKED": "Yerleşim kuralları incelenirken uygulama engelli.",
+        "ALT_NOT_ACCEPTED": "Yalnızca uygulanmış bir öneri geri alınabilir.",
+        "ALT_NOTHING_TO_ARRANGE": "Bu ön ayarla yeniden düzenlenebilecek bir şey yok.",
+        "ALT_CHAT_REQUEST_NOT_FOUND": "Bu yerleşim isteği artık kullanılamıyor. Bu tasarım için yeniden alternatif isteyin.",
+        "ALT_CHAT_CONFIRMATION_MISMATCH": "Bu isteğin farklı bir tercihle hazırlanmış bir incelemesi var. Tercihi değiştirmek için yeni alternatifler isteyin.",
+        "ALT_GENERATION_FAILED": "Alternatifler üretilemedi.",
+        "ALT_TOO_LARGE": "Öneri saklanamayacak kadar büyük.",
+        "VALIDATION_FAILED": "Bilinmeyen ön ayar veya profil.",
+        "NOT_FOUND": "Tasarım veya öneri bulunamadı.",
+        "FLAG_OFF": "Tasarım alternatifleri sunucuda kapalı.",
+        "RATE_LIMITED": "Çok fazla istek; biraz bekleyin.",
+        "NETWORK": "Sunucuya bağlanılamadı.",
+        "DIRTY": "Önce değişikliklerinizi kaydedin: alternatifler kayıtlı tasarımdan üretilir.",
+        "UNKNOWN": "Bir şeyler ters gitti."
+      },
+      "reason": {
+        "no_improvement_in_either_tier": "Bu düzen için ölçülmüş veya tercihe dayalı bir iyileşme bulunamadı.",
+        "no_improvement": "Bu düzen için ölçülmüş bir iyileşme bulunamadı.",
+        "no_profile": "Tercih profili seçilmedi; bu yüzden tercihe göre değerlendirilemez.",
+        "no_preference_evidence": "Tercih profili bu düzen için bir kanıt sunmuyor.",
+        "regression_without_tradeoff_evidence": "Açıklanmış bir ödünleşim olmadan ölçülebilir biçimde bir şeyi kötüleştiriyor.",
+        "not_verified": "Doğrulanamadı.",
+        "inconsistent_alternative": "Alternatif kendi içinde tutarsız.",
+        "stale_revision": "Tasarımın daha eski bir sürümüne ait.",
+        "other": "Ölçülmüş kazanç yok; neden bilinmiyor."
+      },
+      "currentShortcomings": "Mevcut yerleşim: önceden var olan {{n}} eksik",
+      "itemUnknown": "bir eşya",
+      "advisoryKind": {
+        "floor": "İşlevsel zemin alanı",
+        "circulation": "Dolaşım"
+      },
+      "hard": {
+        "title": "Zorunlu güvenlik kontrolleri",
+        "status": {
+          "pass": "geçti",
+          "fail": "başarısız",
+          "uncertain": "karara bağlanamadı",
+          "contradictory": "çelişen talimatlar"
+        },
+        "blocked": {
+          "fail": "Engellendi: zorunlu bir güvenlik veya kısıt kontrolü başarısız. Bu yerleşim uygulanamaz.",
+          "uncertain": "Engellendi: zorunlu bir kontrol karara bağlanamadı, bu yüzden güvenli sayılmıyor. Bu yerleşim uygulanamaz.",
+          "contradictory": "Engellendi: talimatlardan ikisi birbiriyle çelişiyor; bu yerleşim değerlendirilemez ve uygulanamaz.",
+          "advisory": "Engellendi: bu yerleşim tavsiye niteliğindeki bir eksiği artırıyor veya yeni bir eksik ekliyor ya da analizin bir kısmı ölçülemedi; bu yüzden uygulanamaz."
+        },
+        "contradiction": "{{item}} korunuyor ve yerinde duruyor, ancak korunan bir bölgenin içinde."
+      },
+      "routes": {
+        "title": "Kapı güzergâhları (bilgi amaçlı): {{n}} güzergâhtan {{ok}} tanesi açık",
+        "truncated": "(liste kısaltıldı)",
+        "line": "{{item}} için {{cm}} cm genişlikte: {{verdict}}",
+        "pinch": "En dar nokta yaklaşık {{cm}} cm (yalnızca bilgi amaçlı).",
+        "verdict": {
+          "pass": "açık",
+          "fail": "kapalı",
+          "uncertain": "belirsiz"
+        },
+        "more": "+{{n}} tane daha"
+      },
+      "advisory": {
+        "resolved": "Giderilen eksikler (iyileşmeler): {{n}}",
+        "introduced": "Yeni ortaya çıkan eksikler (ödünleşim, iyileşme değil): {{n}}",
+        "worsened": "Kötüleşen eksikler (ödünleşim, iyileşme değil): {{n}}",
+        "tradeoffNote": "Bu, düzenin bedelidir; bir kazanç değildir.",
+        "tradeoffLine": "Ödünleşim: {{a}} eksik giderildi, {{b}} eksik yeni ortaya çıktı veya kötüleşti.",
+        "preexisting": "Değişmeyen, önceden var olan eksikler: {{n}}",
+        "preexistingHint": "Hâlâ sürüyor, bu düzenle giderilmedi",
+        "unmeasured": "Ölçülemeyenler (değerlendirilemedi)",
+        "part": {
+          "floors": "Zemin alanı analizi",
+          "circulation": "Dolaşım analizi",
+          "advisory": "Tavsiye niteliğindeki eksiklerin analizi",
+          "other": "Analizin bir bölümü"
+        },
+        "truncated": "{{total}} kaydın {{shown}} tanesi gösteriliyor"
+      },
+      "diagnosticOnly": "Yalnızca bilgi amaçlı"
     },
     "wallTool": {
       "family": {
@@ -12037,6 +12257,9 @@
     "mapLabel": "{{vendor}} mağazalarının haritası",
     "openMap": "Mağazalar sayfasında aç",
     "jumpToLatest": "En yeniye git",
+    "jumpToNewCard": "Yeni öneri kartı · En yeniye git",
+    "newCardAnnounce": "Yeni bir öneri kartı geldi.",
+    "discardNote": "Öneri atıldı. Odada hiçbir şey değişmedi.",
     "fullPage": "Tam sayfada aç",
     "design": {
       "placement": "Tasarıma yerleştir",
@@ -12089,8 +12312,159 @@
       "wallFinishDone": "Duvarlar boyandı",
       "openingApplying": "Takılıyor…",
       "openingDone": "Takıldı",
-      "proposalOpening": "Açılıyor…",
-      "proposalOpened": "Yapay zekâ panelinde açıldı. Orada inceleyebilirsin.",
+      "proposalOpening": "Yerleştiriliyor…",
+      "proposalOpened": "Odaya yerleştirildi. Beğenmezsen geri alabilirsin.",
+      "proposalPlaced": "Odaya yerleştirildi. Beğenmezsen geri alabilirsin.",
+      "placeFailed": "Yerleştirilemedi. Tekrar dene.",
+      "placeNothing": "Bu ürünler için odada uygun yer bulunamadı.",
+      "alreadyThere": "Zaten istenen konumda.",
+      "moveNothing": "Eşya istenen yere taşınamadı: orası odaya uymuyor (örneğin bir pencerenin ya da geçiş yolunun önünü kapatıyor), bu yüzden yerinde bırakıldı. Elle taşıyabilir ya da başka bir yer isteyebilirsin.",
+      "placeQuota": "Planındaki ürün sınırı aşılacağı için yerleştirilemedi.",
+      "placeBlocked": "Bu yerleşim odaya uymuyor (çakışma ya da geçiş sorunu). Farklı bir istekle tekrar dene.",
+      "staleMoveCard": "Bu taşıma önerildikten sonra tasarım değişti. Taşıma isteğini yeniden yaz.",
+      "plan": {
+        "title": "Koordineli taşıma",
+        "placed": "Koordineli taşıma tek adımda odaya uygulandı. Geri alabilirsin.",
+        "partialAsk": "İsteğinin yalnızca bir kısmı karşılanabildi. Bu önizlemeyi tek adım olarak uygulamak için onayla, odayı olduğu gibi bırakmak için reddet.",
+        "requirements": "Koşullar: {{met}} sağlandı, {{unmet}} sağlanamadı",
+        "unsupported": "Uygulanmadı (ifade edilemedi): {{items}}",
+        "deferred": "Bu taşımaya dahil değil (ayrı bir adım): {{items}}",
+        "moved": "{{distance}} taşındı",
+        "unchanged": "Yerinde kaldı",
+        "mode": {
+          "move": "taşı",
+          "achieve": "ulaştır",
+          "maintain": "koru"
+        },
+        "status": {
+          "satisfied": "Sağlandı",
+          "unmet": "Sağlanamadı"
+        },
+        "clause": {
+          "closer": "{{ref}} öğesine daha yakın",
+          "farther": "{{ref}} öğesinden daha uzak",
+          "near": "{{ref}} öğesinin yanı",
+          "between": "{{ref}} ile {{other}} arası",
+          "distance": "{{ref}} öğesine {{distance}}",
+          "displacement": "{{distance}} {{direction}}",
+          "other": "yeni konum"
+        },
+        "outcome": {
+          "partial": "İstenen taşımaların yalnızca bir kısmı yapılabildi.",
+          "infeasible": "İstenen taşımaların hepsi bu odada yapılamaz. Mobilyaların yerinde kaldı.",
+          "not_found": "İstenen konumları karşılayan bir yerleşim bulunamadı. Mobilyaların yerinde kaldı.",
+          "budget_exhausted": "Arama sınırı içinde istenen konumları karşılayan bir yerleşim bulunamadı. Mobilyaların yerinde kaldı.",
+          "unsupported": "İsteğin bir kısmı henüz değerlendirilemiyor, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "contradictory": "İstenen taşımalar birbiriyle çelişiyor, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "unresolved": "Hangi eşyaları veya konumları kastettiğini çözemedim, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "stale": "Bu plan önerildikten sonra tasarım değişti. Taşımaları yeniden iste.",
+          "rejected": "Plan reddedildi, bu yüzden hiçbir şey taşınmadı. Mobilyaların yerinde kaldı.",
+          "unsafe": "Sonuç güvenli olmazdı (örneğin üst üste binme veya kapanan bir geçiş), bu yüzden uygulanamaz. Mobilyaların yerinde kaldı."
+        },
+        "reason": {
+          "GENERIC": "Plan uygulanamadı. Mobilyaların yerinde kaldı.",
+          "STALE_REVISION": "Bu plan önerildikten sonra tasarım değişti. Taşımaları yeniden iste.",
+          "STALE": "Bu plan önerildikten sonra tasarım değişti. Taşımaları yeniden iste.",
+          "CONTRADICTORY_ACTIONS": "İstenen taşımalar birbiriyle çelişiyor, bu yüzden hiçbir şey taşınmadı.",
+          "UNSUPPORTED_OPERATION": "İsteğin bir kısmı henüz değerlendirilemiyor, bu yüzden hiçbir şey taşınmadı.",
+          "UNRESOLVED_ACTION": "İstediğin taşımalardan birini çözemedim, bu yüzden hiçbir şey taşınmadı.",
+          "AMBIGUOUS_REFERENCE": "Adını verdiğin eşyalardan biri belirsiz, bu yüzden hiçbir şey taşınmadı. Hangisini kastettiğini söyle.",
+          "MISSING_REFERENCE": "Taşımalardan birinin yanına gideceği eşya belli değil, bu yüzden hiçbir şey taşınmadı. Eşyayı belirt.",
+          "BINDING": "Plan isteğinle karşılaştırılamadı, bu yüzden hiçbir şey taşınmadı.",
+          "POLICY": "Plan yerleştirme kurallarına uymuyor, bu yüzden hiçbir şey taşınmadı.",
+          "INVALID_BUDGET": "Plan için arama yapılamadı, bu yüzden hiçbir şey taşınmadı.",
+          "UNSAFE_BASELINE": "Oda, bu planın güvenle başlayabileceği durumda değil, bu yüzden hiçbir şey taşınmadı.",
+          "POST_SAVE_GATE": "Sonuç bir geçişi veya açıklığı kapatırdı, bu yüzden uygulanamaz.",
+          "POST_PHYSICAL_SAFETY": "Sonuç fiziksel olarak güvenli olmazdı (örneğin üst üste binme), bu yüzden uygulanamaz.",
+          "POST_PRODUCT_RULES": "Sonuç bir ürün yerleştirme kuralını bozuyor, bu yüzden uygulanamaz.",
+          "POST_LEDGER": "Sonuç istediklerinin hepsiyle uyuşmadı, bu yüzden uygulanamaz.",
+          "PLAN_SHADOW": "Koordineli taşımalar test ediliyor ve henüz odalara uygulanmıyor. Mobilyaların yerinde kaldı.",
+          "INVALID_PLAN": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "DUPLICATE_ID": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı."
+        },
+        "error": {
+          "PLAN_EXECUTOR_DISABLED": "Koordineli taşımalar henüz kullanılamıyor. Mobilyaların yerinde kaldı.",
+          "PLAN_VETO": "Plan söylediğin bir şeye aykırı (örneğin taşıma dediğin bir eşya), bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_INVALID": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_CARD_INVALID": "Bu plan kartı doğrulanamadı. Asistandan yeni bir plan hazırlamasını iste.",
+          "PLAN_ITEM_UNKNOWN": "Eşyalardan biri artık tasarımda yok, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_DESIGN_MISMATCH": "Bu plan başka bir tasarıma ait, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_FIELD_FORBIDDEN": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_EXCLUSIVE": "Plan geçerli değil, bu yüzden hiçbir şey taşınmadı.",
+          "PLAN_NEEDS_MOVE_CONSENT": "Plan, eşyaları taşımak için onayına ihtiyaç duyuyor, bu yüzden hiçbir şey taşınmadı."
+        }
+      },
+      "placeTimeout": "Yerleştirme beklenenden uzun sürdü. Tekrar dene.",
+      "placeHint": "Onaylarsan en uygun yere hemen yerleştirilir; beğenmezsen geri alabilirsin.",
+      "intentUnsupported": "İstenen konum değerlendirilemedi. Eşyalar yerinde kaldı.",
+      "intentInfeasible": "İstenen taşıma bu oda geometrisinde mümkün değil. Eşyalar yerinde kaldı.",
+      "intentUnresolved": "İstenen konumu sağlayan bir düzen bulunamadı. Eşyalar yerinde kaldı.",
+      "intentViewUnsupported": "Yön, kameranın baktığı yöne göre belirlenemedi; lütfen bir eşyaya veya duvara göre tarif et.",
+      "clause": {
+        "rotate": "{{deg}}° döndürülecek",
+        "facing": "Belirttiğin eşyaya bakacak şekilde çevrilecek",
+        "beside": "Belirttiğin eşyanın yanına yerleştirilecek",
+        "besideLeft": "Belirttiğin eşyanın soluna yerleştirilecek",
+        "besideRight": "Belirttiğin eşyanın sağına yerleştirilecek",
+        "openingNear": "Söylediğiniz kapı ya da pencerenin yanına konacak (kapının önünü kapatmaz)",
+        "openingBesideLeft": "Söylediğiniz kapı ya da pencerenin solunda (içeriden bakınca) duracak",
+        "openingBesideRight": "Söylediğiniz kapı ya da pencerenin sağında (içeriden bakınca) duracak",
+        "openingCloser": "Söylediğiniz kapıya ya da pencereye yaklaştırılacak",
+        "openingFarther": "Söylediğiniz kapıdan ya da pencereden uzaklaştırılacak",
+        "openingMove": "Söylediğiniz kapıya ya da pencereye doğru / uzağa taşınacak",
+        "againstWall": "Arkası {{wall}}. duvara yaslanacak",
+        "inFrontOf": "Belirttiğin eşyanın önüne yerleştirilecek",
+        "corner": "Odanın köşesine yerleştirilecek",
+        "opposite": "Belirttiğin eşyanın karşısına, ona bakacak şekilde yerleştirilecek",
+        "besideBoth": "Belirttiğin eşyanın iki yanına, birer tane yerleştirilecek",
+        "openingInFrontOf": "Söylediğiniz pencerenin önüne konacak (yalnızca pencere kasasının altında kalan eşyalar; kapının önüne konmaz)",
+        "openingBesideBoth": "Söylediğiniz kapı ya da pencerenin iki yanına, birer tane konacak",
+        "awayFromWall": "Duvardan ayrılacak (kendi önüne doğru)",
+        "openingFacing": "Söylediğiniz kapıya ya da pencereye doğru bakacak şekilde çevrilecek",
+        "againstWallAny": "Arkası en yakın duvara yaslanacak"
+      },
+      "intentRecovery": {
+        "MOVE_UNAVAILABLE": "Bu tür bir hareket (eşyayı döndürmek, bir şeye baktırmak, başka bir eşyanın yanına ya da duvara yaslamak) şu anda kullanılamıyor. Eşyalar yerinde kaldı.",
+        "MISSING_DESTINATION": "Eşyayı nereye taşıyacağımı anlayamadım; yeni konumu ya da yönü biraz daha net söyler misin? Eşyalar yerinde kaldı.",
+        "MISSING_REFERENCE": "Hangi iki eşyanın arasına koyacağımı anlayamadım; ikisini de belirtir misin? Eşyalar yerinde kaldı.",
+        "MISSING_QUANTITY": "Mesafeyi tam anlayamadım; kaç santim ya da metre olacağını yazar mısın? Eşyalar yerinde kaldı.",
+        "CONTRADICTORY": "İstek kendi içinde çelişiyor gibi göründü; hangisini istediğini söyler misin? Eşyalar yerinde kaldı.",
+        "UNVERIFIED_REQUIREMENTS": "İstenen yerleştirme koşullarının hepsini doğrulayamadım. Eşyalar yerinde kaldı. İstediğin konumu daha ayrıntılı tarif edebilir misin?",
+        "AMBIGUOUS_INSTRUCTION": "İsteği birden fazla şekilde anlayabildim; ne istediğini biraz daha açık yazar mısın? Eşyalar yerinde kaldı.",
+        "PROHIBITED_BY_USER": "Eşyayı oynatmamamı istediğini anladım, o yüzden eşyalar yerinde kaldı. Taşımamı istiyorsan söylemen yeterli.",
+        "GENERIC": "İsteği olduğu gibi uygulayamadım; biraz daha ayrıntı verir misin? Eşyalar yerinde kaldı."
+      },
+      "placedReduced": "Yerleşim uygulandı. {{note}}",
+      "placedInRoomMoved": "Odaya yerleştirildi. {{note}}",
+      "placedPreview": "Önizleme uygulandı. Beğenmezsen geri alabilirsin.",
+      "previewRejected": "Önizleme silindi; oda değişmedi.",
+      "partialApprove": "Önizlemeyi uygula",
+      "partialReject": "Vazgeç",
+      "partialPreview": "Önizleme hazır",
+      "intent": {
+        "itemFallback": "Eşya",
+        "partialGeneric": "Arama, istenen taşımanın yalnızca bir bölümünü karşılayabildi. Önizlemeyi uygulamak ister misin?",
+        "partialMovedCloser": "{{name}} {{achieved}} yaklaştırılabildi",
+        "partialMovedFarther": "{{name}} {{achieved}} uzaklaştırılabildi",
+        "partialMovedOther": "{{name}} {{achieved}} taşınabildi",
+        "partialMissed": "istenen {{target}} mesafeye ulaşılamadı",
+        "partialAsk": "Önizlemeyi uygulamak ister misin?",
+        "reducedLead": "Daha fazla güvenli alan yoktu;",
+        "reducedCloser": "{{name}} {{achieved}} yaklaştırıldı",
+        "reducedFarther": "{{name}} {{achieved}} uzaklaştırıldı",
+        "reducedOther": "{{name}} {{achieved}} taşındı",
+        "reducedTarget": "(hedef ~{{target}})",
+        "reducedGeneric": "Daha fazla güvenli alan yoktu; eşya istenenden daha az taşındı.",
+        "doneCloser": "{{achieved}} yaklaştırıldı",
+        "doneFarther": "{{achieved}} uzaklaştırıldı",
+        "doneOther": "{{achieved}} taşındı",
+        "doneTurned": "{{deg}}° döndürüldü",
+        "partialTurned": "{{name}} yalnızca {{deg}}° döndürülebildi",
+        "reducedTurned": "{{name}} {{deg}}° döndürüldü"
+      },
+      "placedPartial": "Yerleşim uygulandı. Bazı eşya veya kullanım gereksinimleri karşılanamamış olabilir.",
+      "placedInRoom": "Odaya yerleştirildi.",
+      "placedWithQualityNote": "Odaya yerleştirildi. Bazı mobilyalar olağan konfor ölçülerine (izleme mesafesi, boşluklar) göre yerleştirilemedi; elle düzeltmek isteyebilirsin.",
       "proposalFailed": "Öneri hazırlanamadı. Tekrar dene.",
       "wallFinishFallback": "Boya ürünü artık satışta değil; en yakın kütüphane rengi uygulandı. Değişikliği geri alabilirsin.",
       "openingProduct": "Kapı veya pencere tak",
@@ -12135,6 +12509,20 @@
         "WALKWAY_TIGHT": "Geçiş alanı dar kalabilir.",
         "DOOR_TOO_NARROW": "Kapıdan geçiş zor olabilir.",
         "ROUGH_CHECK_ONLY": "Bu yaklaşık bir kontroldür; son yerleşimi editörde incele."
+      },
+      "roomDesign": {
+        "title": "Oda tasarımı",
+        "pending": "Oda tasarımı hazır",
+        "changes": "İnceleme; mobilya, duvar, zemin, tavan, perde ve aydınlatmayı değiştirebilir. Uygulamadan önce neleri kabul edeceğine sen karar verirsin.",
+        "openings": "Kapı ve pencereler yalnızca sen istediysen değişir.",
+        "style": "Stil: {{style}}",
+        "budget": "Bütçe: en çok {{amount}}",
+        "cost": "Oda tasarımı kredisi harcar: {{n}} kredi (başarılı öneri başına, sohbet mesajının üstüne)",
+        "insufficient": "Oda tasarımı için yeterli kredin yok. Hiçbir şey değiştirilmedi.",
+        "apply": "Odayı tasarla",
+        "hint": "Düğmeye basınca editörde oda tasarımı incelemesi açılır. Sen onaylamadan hiçbir şey değişmez.",
+        "opening": "İnceleme açılıyor…",
+        "opened": "İnceleme açıldı."
       }
     },
     "commerce": {

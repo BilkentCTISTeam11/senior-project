@@ -1,3 +1,7 @@
+import type { CanonicalDestination } from '@keyif/scene-engine';
+import type { PlanProposal } from '../propose/plan-proposal';
+import type { DestinationHint } from '../propose/targeted-move';
+import type { LayoutAlternativesRequestCard } from './layout-alternatives-request';
 export type ChatTier = 'fast' | 'balanced' | 'strong';
 export type ChatMode = 'auto' | ChatTier;
 export interface ChatStatus {
@@ -38,15 +42,31 @@ export type WallFinishPaint =
   | { source: 'product'; productId: string; slug: string; name: string; vendor: string; image: string | null; hex: string; key: string; deltaE: number }
   | { source: 'library'; key: string; hex: string; deltaE: number };
 export type Placement =
-  | { designId: string; kind?: 'place'; products: ProductCard[] }
-  | { designId: string; kind: 'rearrange'; products: []; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string }
+  /** `quantity` (2..12) is how many of a product the card places; absent means one. */
+  | { designId: string; kind?: 'place'; products: Array<ProductCard & { quantity?: number }>; note?: string }
+  | { designId: string; kind: 'rearrange'; designVersion?: number; arrangeVariant?: 'different'; products: Array<ProductCard & { quantity?: number }>; note?: string; seatingIntent?: 'auto' | 'tv' | 'conversation'; moveItemIds?: string[]; moveReferenceItemId?: string; /** S1.2.1: the two fixed items of a between request (instead of moveReferenceItemId). */ moveReferenceItemIds?: [string, string];
+      /** S1.3: the structured destination of a follow-up ("a bit more"), derived from the last applied operation; becomes the explicit destination of the moved items. */
+      /** Legacy spelling of a one-clause canonical destination; only read from OLD stored cards (the chat tool now sets `canonicalDestination`). */
+      destinationHint?: DestinationHint;
+      /** S1.4: the CANONICAL destination (1-2 engine clauses, real item ids of fixed items) the chat tool resolved from the model's slots, or from the last applied operation for a follow-up. Passed to the proposal as is. */
+      canonicalDestination?: CanonicalDestination[];
+      /** S1.4: the user's own chat message that triggered the call, verbatim (at most 2000 characters); read only by the deterministic veto checks. */
+      userRequest?: string;
+      /** S1.4: spatial constraints the model could not express as a clause (short phrases); the arrangement step must still honour them. */
+      extraConstraints?: string[];
+      /** S1.3: objects the user explicitly forbade moving; locked, and the brief's "don't move" statements are about them. */
+      keepItemIds?: string[];
+      /** S2.3: the coordinated multi-action plan this card asks for (untrusted; the server rebuilds the authority). A card with `planProposal` is NEVER a whole-room rearrange. */
+      planProposal?: PlanProposal }
   | { designId: string; kind: 'replace'; itemId: string; product: ProductCard; itemName?: string; current?: ReplaceCurrent }
   /** Paint walls: `walls` are 1-based wall numbers as the editor shows them ("Duvar n"); `allWalls` repaints every wall and clears per-wall overrides. */
   | { designId: string; kind: 'wall_finish'; walls: number[]; allWalls: boolean; requestedHex: string | null; paint: WallFinishPaint }
   /** Remove existing items: `items` are the ones named, `alsoRemoved` what rests on them (the editor's delete takes those along); `saving` is the design-total drop in `currency`. */
   | { designId: string; kind: 'remove'; items: RemoveItemCard[]; alsoRemoved?: RemoveItemCard[]; saving?: number; currency?: string }
   /** AI-37: fit a door/window product into one opening (applied through the editor's own opening-product path). `wallNumber` is the editor's 1-based wall, null for an interior wall. */
-  | { designId: string; kind: 'opening_product'; opening: OpeningRef; product: ProductCard; fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string };
+  | { designId: string; kind: 'opening_product'; opening: OpeningRef; product: ProductCard; fit: 'fits' | 'resize'; resizeTo?: { widthCm: number; heightCm: number }; sillKeptCm?: number; sillSetCm?: number; replaces?: string }
+  /** RD-1: a whole-room design request. The brief (<= 2000 chars) is built by the server from the user's own messages; the editor opens "Odayı tasarla" in review with it. */
+  | { designId: string; kind: 'room_design'; /** Informational: FULL_ROOM runs on the current scene. */ designVersion: number; brief: string; style?: string; budgetMaxTry?: number };
 /** One item a remove card lists: its name, picture and price (with its variant) as the design counts it. */
 export interface RemoveItemCard { itemId: string; name: string; image: string | null; price?: number }
 /** What the replaced item is today (price with its variant, size in cm), so the card can show the difference. Every field is optional: history replay and older cards lack them. */
@@ -63,6 +83,7 @@ export type ChatEvent =
   | { event: 'inquiry'; data: InquiryDraft }
   | { event: 'modular'; data: ModularConfiguration }
   | { event: 'placement'; data: Placement }
+  | { event: 'layout_alternatives_request'; data: LayoutAlternativesRequestCard }
   | { event: 'fit'; data: Fit }
   | { event: 'budget'; data: BudgetSplit }
   | { event: 'notice'; data: { code: string; message?: string } }

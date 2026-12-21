@@ -76,7 +76,10 @@ describe('AI-29 step 2 FULL_ROOM seating groups', () => {
       expect(f.position.z).toBeCloseTo(input.get(id)!.position.z, 6);
     }
     expect(a.measurements.passed).toBe(true);
-    expect(sb).toMatchObject({ outcome: 'COMMITTED', group: 'dining' });
+    // D3 (owner decision 2026-12-01): the solver now poses chairs at the same partially tucked default as the generator, so today's
+    // FULL_ROOM solver result (table centred, 2 + 2 chairs tucked 8 cm) scores 0 like the best candidate and is kept (ALREADY_GOOD).
+    // Before, its chairs sat 15 cm under the top (overlap 4 x 2 = 8 points) and the generated candidate (score 0) was committed.
+    expect(sb).toMatchObject({ outcome: 'ALREADY_GOOD', group: 'dining', gate: { good: true, evaluations: [{ score: 0 }] } });
     expect(b.measurements.passed).toBe(true);
     expect(b.finalScene.items).toHaveLength(6);
     setArm('A');
