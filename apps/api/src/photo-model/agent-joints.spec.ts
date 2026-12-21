@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
-import { JOINT_CONTINUES_MAX, JOINT_DROPPED, JOINT_MAX, JOINT_TOLERANCE_MM, jointChecks, jointLines, jointParts, jointResultsOf, jointsOfInput, jointsOfStored, type Joint } from './agent-joints';
+import { JOINT_CONTINUES_MAX, JOINT_DROPPED, JOINT_MAX, JOINT_TOLERANCE_MM, jointChecks, jointLines, jointParts, jointResultsOf, jointsOfInput, jointsOfStored, jointsUnmet, type Joint } from './agent-joints';
 import { sameLoosely } from './agent-gates';
 import { pieceGroups } from './agent-pieces';
 import { glbPartMeshes } from './agent-thickness';
@@ -234,5 +234,63 @@ describe('OC-30 step 0: the sc-4f joint rules', () => {
     expect(sc4f[0]).toMatchObject({ verdict: 'unread', unmatched: ['post'] });
     expect(jointLines(sc4f)).toContain('not read, no part of the build is named post');
     expect(jointResultsOf(JSON.parse(JSON.stringify(sc4f)))[0]).toMatchObject({ unmatched: ['post'] });
+  });
+});
+
+describe('OC-30 step 4: the sc-5a joint rules', () => {
+  const run = (parts: readonly GlbPart[], joints: readonly Joint[]) => {
+    const meshes = meshesOf(parts);
+    const groups = pieceGroups(meshes.map((mesh) => ({ name: mesh.name, bboxMin: mesh.min, bboxMax: mesh.max })), []);
+    const find = jointParts(meshes, groups, new Map(), sameLoosely);
+    return { sc4f: jointChecks(joints, find, { sc4f: true, parts: find.all }), sc5a: jointChecks(joints, find, { sc4f: true, sc5a: true, parts: find.all }) };
+  };
+  const leg = part('front_leg', [-337.5, -385, 0], [-292.5, -340, 300]);
+
+  it('a rail end sunk into a leg that hides it whole is a butt joint: met (batch 1: M47 b2, 40 mm)', () => {
+    const rail = part('side_rail', [-333, -380, 195], [-297, 190, 299]);
+    const { sc4f, sc5a } = run([leg, rail], [{ a: 'side_rail', b: 'front_leg', relation: 'mounted_on', face: 'back' }]);
+    expect(sc4f[0]).toMatchObject({ verdict: 'unmet', worstMm: -40 });
+    expect(sc5a[0]).toMatchObject({ verdict: 'met', worstMm: -40 });
+    expect(sc5a[0]!.probes.every((probe) => probe.hidden === true)).toBe(true);
+  });
+
+  it('a sunk end that shows outside the leg (wider, or higher) stays a line', () => {
+    const wide = part('side_rail', [-345, -380, 195], [-297, 190, 299]);
+    expect(run([leg, wide], [{ a: 'side_rail', b: 'front_leg', relation: 'mounted_on', face: 'back' }]).sc5a[0]).toMatchObject({ verdict: 'unmet', worstMm: -40 });
+    const high = part('side_rail', [-333, -380, 195], [-297, 190, 340]);
+    expect(run([leg, high], [{ a: 'side_rail', b: 'front_leg', relation: 'mounted_on', face: 'back' }]).sc5a[0]).toMatchObject({ verdict: 'unmet' });
+  });
+
+  it('a gap stays a gap: the footprint touches nowhere', () => {
+    const { sc5a } = run([BODY, part('leg', [-280, -280, 0], [-240, -240, 230])], [{ a: 'leg', b: 'body', relation: 'mounted_on', face: 'bottom' }]);
+    expect(sc5a[0]).toMatchObject({ verdict: 'unmet', worstMm: 20 });
+    expect(sc5a[0]!.probes[0]!.footprint).toEqual({ read: 25, touching: 0 });
+  });
+
+  it('a centre line that misses b is read on the footprint when it touches; a footprint that does not touch adds no line', () => {
+    // A cushion on a narrow slat off its centre: the centre line misses the slat.
+    const slat = part('slat', [-300, 80, 380], [300, 160, 400]);
+    const cushion = part('cushion', [-250, -250, 400], [250, 250, 500], 'linen');
+    const joint: Joint = { a: 'cushion', b: 'slat', relation: 'mounted_on', face: 'top' };
+    const touching = run([slat, cushion], [joint]);
+    expect(touching.sc4f[0]).toMatchObject({ verdict: 'unread' });
+    expect(touching.sc5a[0]).toMatchObject({ verdict: 'met', worstMm: 0 });
+    const lifted = run([slat, part('cushion', [-250, -250, 430], [250, 250, 530], 'linen')], [joint]);
+    expect(lifted.sc5a[0]).toMatchObject({ verdict: 'unread' });
+    expect(jointsUnmet(lifted.sc5a)).toEqual([]);
+  });
+
+  it('a part sunk whole into b (it does not come out of b\'s face) is not a butt joint', () => {
+    const plate = part('plate', [-320, -370, 210], [-310, -360, 280]);
+    expect(run([leg, plate], [{ a: 'plate', b: 'front_leg', relation: 'mounted_on', face: 'back' }]).sc5a[0]!.probes.some((probe) => probe.hidden)).toBe(false);
+  });
+
+  it('a centre reading that is not met stays: the footprint never overrides it', () => {
+    // A cushion 10 mm over a slat under its centre, touching a raised lip at its edge.
+    const slat = part('slat', [-300, -50, 380], [300, 50, 390]);
+    const lip = part('slat_lip', [-300, 200, 380], [300, 260, 400]);
+    const cushion = part('cushion', [-250, -250, 400], [250, 250, 500], 'linen');
+    const { sc5a } = run([{ ...slat, boxes: [...slat.boxes, ...lip.boxes] }, cushion], [{ a: 'cushion', b: 'slat', relation: 'mounted_on', face: 'top' }]);
+    expect(sc5a[0]).toMatchObject({ verdict: 'unmet', worstMm: 10 });
   });
 });

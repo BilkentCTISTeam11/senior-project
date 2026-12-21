@@ -63,6 +63,12 @@ export interface JointProbe {
   through?: true;
   /** OC-30 step 0 (`sc-4f`): the gap is filled by this part of the build, which touches both (a chain): the value is the largest step left. */
   via?: string;
+  /** OC-30 step 4 (`sc-5a`): the lines read over a's footprint there, and how many of them touch. */
+  footprint?: { read: number; touching: number };
+  /** OC-30 step 4 (`sc-5a`): a's end is sunk into b's side and b hides it whole (a butt joint or a tenon): met. */
+  hidden?: true;
+  /** OC-30 step 4 (`sc-5a`): enough of a's footprint touches b (`JOINT_FOOTPRINT_TOUCH`): met. */
+  touch?: true;
 }
 export interface JointResult {
   /** The joint as checked: for a row naming several parts, `a` or `b` is the one part read. */
@@ -88,6 +94,10 @@ const DIRECTION: Record<JointFace, { axis: Axis; sign: 1 | -1 }> = {
 const tenth = (value: number): number => Math.round(value * 10) / 10 + 0;
 const SHARES = [0.2, 0.4, 0.6, 0.8] as const;
 const FLUSH_SHARES = [0.1, 0.25, 0.4, 0.55, 0.7] as const;
+/** OC-30 step 4 (`sc-5a`): where a footprint is read, as shares of a's cut (inside its edges). */
+const FOOTPRINT_SHARES = [0.1, 0.3, 0.5, 0.7, 0.9] as const;
+/** OC-30 step 4 (`sc-5a`): the share of a footprint's lines read that must touch for the probe to be met. */
+export const JOINT_FOOTPRINT_TOUCH = 0.2;
 
 const partOf = (name: string, meshes: PartMesh[]): JointPart => {
   const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
@@ -229,22 +239,79 @@ function mountedOn(a: JointPart, b: JointPart, face: JointFace, rules: JointRule
   // Never a or b again, nor a part made of their own meshes (a piece of either).
   const own = new Set([...a.meshes, ...b.meshes]);
   const others = rules.sc4f ? (rules.parts ?? []).filter((part) => part.name !== a.name && part.name !== b.name && !part.meshes.some((mesh) => own.has(mesh))) : [];
-  const read = (p: [number, number, number], at: string): void => {
+  /** One line's reading (see `read`); null when it reads nothing. */
+  const gapAt = (p: readonly [number, number, number]): { value: number; through: boolean; via?: string; near: number; face: number } | null => {
     const ia = insideT(a, axis, sign, p), ib = insideT(b, axis, sign, p);
-    if (ia.length === 0 || ib.length === 0) { probes.push({ at, valueMm: null }); return; }
+    if (ia.length === 0 || ib.length === 0) return null;
     // b's face towards a: of b's surfaces facing the face's way (each inside interval's far end), the one nearest a's near face
     // (b may be a U round a, or have walls beyond it); none within reach is a line that missed b there.
     const near = ia[0]![0];
     const face = nearestTo(ib.map(([, end]) => end), near);
-    if (face === null) { probes.push({ at, valueMm: null }); return; }
+    if (face === null) return null;
     const gap = near - face;
     // Code review: a part standing clear of b by more than the reach, with no surface of b nearer, is a gap, not a missed line.
-    if (Math.abs(gap) > JOINT_REACH_MM && gap < 0) { probes.push({ at, valueMm: null }); return; }
+    if (Math.abs(gap) > JOINT_REACH_MM && gap < 0) return null;
     // OC-30 step 0 (`sc-4f`): a gap another part fills, touching both, is a chain (a part between them), not a gap.
     const chain = gap > JOINT_TOLERANCE_MM && others.length > 0 ? bridged(others, axis, sign, p, face, near) : null;
-    if (chain) { probes.push({ at, valueMm: tenth(chain.stepMm), via: chain.via }); return; }
+    if (chain) return { value: chain.stepMm, through: false, via: chain.via, near, face };
     const facing = ib.find(([, end]) => end === face)!;
-    probes.push({ at, valueMm: tenth(gap), ...(near < facing[0] - JOINT_TOLERANCE_MM ? { through: true as const } : {}) });
+    return { value: gap, through: near < facing[0] - JOINT_TOLERANCE_MM, near, face };
+  };
+  /**
+   * The probe through `p`; `box`, a's cut there (its end for top and bottom), for `sc-5a`'s footprint and hidden-end readings.
+   */
+  const read = (p: [number, number, number], at: string, box?: Cut): void => {
+    const got = gapAt(p);
+    if (rules.sc5a && box) {
+      // OC-30 step 4 (`sc-5a`): the same reading over a's whole footprint (a grid over its cut), only where the centre line
+      // misses b (a ringed b, a narrow slat off a's centre). It touches when at least `JOINT_FOOTPRINT_TOUCH` of the whole grid
+      // (and two lines) touch: then the probe is met. It never overrides a centre reading, and a footprint that does not touch
+      // adds nothing: "not read" stays (a footprint line through a declared joint the build does not have, M20's wings, must
+      // not become a line; architect review: one grazing corner must not make an unmet centre met).
+      const grid = footprintOf(p, box);
+      const lines = grid.map(gapAt).filter((each): each is NonNullable<typeof each> => each !== null);
+      const touches = (each: { value: number; through: boolean }): boolean => (axis === 2 ? each.value <= JOINT_TOLERANCE_MM && !each.through : Math.abs(each.value) <= JOINT_TOLERANCE_MM);
+      const touching = lines.filter(touches);
+      const footprint = { read: lines.length, touching: touching.length };
+      const touched = !got && touching.length >= Math.max(2, JOINT_FOOTPRINT_TOUCH * grid.length);
+      const shown = got ?? (touched ? touching.reduce((nearest, each) => (Math.abs(each.value) < Math.abs(nearest.value) ? each : nearest)) : null);
+      if (!shown) { probes.push({ at, valueMm: null, footprint }); return; }
+      const probe: JointProbe = { at, valueMm: tenth(shown.value), ...(shown.via ? { via: shown.via } : {}), ...(shown.through && !shown.via ? { through: true as const } : {}), footprint };
+      if (touched) probe.touch = true;
+      // An end sunk into b's side that b hides whole: a butt joint or a tenon.
+      if (axis !== 2 && shown.value < -JOINT_TOLERANCE_MM && !shown.through && !shown.via && endHidden(shown.near, shown.face, p, box)) probe.hidden = true;
+      probes.push(probe);
+      return;
+    }
+    if (!got) { probes.push({ at, valueMm: null }); return; }
+    probes.push({ at, valueMm: tenth(got.value), ...(got.via ? { via: got.via } : {}), ...(got.through && !got.via ? { through: true as const } : {}) });
+  };
+  /** Grid points over a's cut through `p` (5 × 5 over the end for top and bottom, 5 across the face's band otherwise). */
+  const footprintOf = (p: readonly [number, number, number], box: Cut): [number, number, number][] => {
+    if (axis === 2) return FOOTPRINT_SHARES.flatMap((sx) => FOOTPRINT_SHARES.map((sy): [number, number, number] => [box.x0 + sx * (box.x1 - box.x0), box.y0 + sy * (box.y1 - box.y0), p[2]]));
+    return FOOTPRINT_SHARES.map((share): [number, number, number] => (axis === 1 ? [box.x0 + share * (box.x1 - box.x0), p[1], p[2]] : [p[0], box.y0 + share * (box.y1 - box.y0), p[2]]));
+  };
+  /**
+   * OC-30 step 4 (`sc-5a`): a's end sunk into b from the side is hidden when, halfway into the sink, b's material covers a's at
+   * every point of a grid over a's section (its width across the face at the probe, its whole height): a butt joint or a tenon
+   * (batch 1: M47's side rails 40 mm into the front legs, M20's foot rail 5.5 mm into the side rail). Part of a outside b there
+   * would show: then it is not.
+   */
+  const endHidden = (near: number, face: number, p: readonly [number, number, number], box: Cut): boolean => {
+    // a must come out of b's face (architect review): a part sunk whole into b is buried, not butted.
+    if (!insideT(a, axis, sign, p).some(([s0, s1]) => s0 <= near + 0.05 && s1 > face + 1)) return false;
+    const t = (near + face) / 2;
+    let checked = 0;
+    for (const sa of FOOTPRINT_SHARES) for (const sz of FOOTPRINT_SHARES) {
+      const q: [number, number, number] = axis === 1 ? [box.x0 + sa * (box.x1 - box.x0), p[1], 0] : [p[0], box.y0 + sa * (box.y1 - box.y0), 0];
+      q[2] = a.min[2] + sz * (a.max[2] - a.min[2]);
+      const inside = (part: JointPart, slack = 0): boolean => insideT(part, axis, sign, q).some(([s0, s1]) => s0 - slack <= t && t <= s1 + slack);
+      if (!inside(a)) continue;
+      checked += 1;
+      // Within the tolerance of b's material counts as covered (a rounded edge of b over a square end of a).
+      if (!inside(b, JOINT_TOLERANCE_MM)) return false;
+    }
+    return checked > 0;
   };
   if (axis === 2) {
     // The vertical line through the centre of a's end next to b (spike §5: b's sloped underside reads differently at a's corners).
@@ -257,13 +324,13 @@ function mountedOn(a: JointPart, b: JointPart, face: JointFace, rules: JointRule
     const farCuts = !rules.sc4f ? allFar : allFar.filter((box) => !nearCuts.some((own) => overlapping(own, box)))
       .map((box) => ({ box, d: Math.min(...nearCuts.map((own) => Math.hypot((own.x0 + own.x1 - box.x0 - box.x1) / 2, (own.y0 + own.y1 - box.y0 - box.y1) / 2))) }))
       .sort((p, q) => q.d - p.d).slice(0, Math.max(0, allFar.length - nearCuts.length)).map(({ box }) => box);
-    const centres: [number, number][] = [];
+    const centres: { cx: number; cy: number; box: Cut }[] = [];
     for (const box of [...nearCuts, ...farCuts]) {
       const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
-      if (!centres.some(([x, y]) => Math.hypot(x - cx, y - cy) < 5)) centres.push([cx, cy]);
+      if (!centres.some((each) => Math.hypot(each.cx - cx, each.cy - cy) < 5)) centres.push({ cx, cy, box });
     }
     if (centres.length === 0) return [{ at: 'end', valueMm: null }];
-    for (const [cx, cy] of centres.slice(0, 4)) read([cx, cy, 0], `${tenth(cx)},${tenth(cy)}`);
+    for (const { cx, cy, box } of centres.slice(0, 4)) read([cx, cy, 0], `${tenth(cx)},${tenth(cy)}`, box);
     return probes;
   }
   const band = sharedBand(a, b);
@@ -272,7 +339,7 @@ function mountedOn(a: JointPart, b: JointPart, face: JointFace, rules: JointRule
     const z = band[0] + share * (band[1] - band[0]);
     const cuts = cutsAt(a, z);
     if (cuts.length === 0) { probes.push({ at: `z${tenth(z)}`, valueMm: null }); continue; }
-    for (const box of cuts) read([(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, z], `z${tenth(z)}`);
+    for (const box of cuts) read([(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, z], `z${tenth(z)}`, box);
   }
   return probes;
 }
@@ -468,7 +535,7 @@ export function jointParts(raw: readonly PartMesh[], groups: readonly { part: st
  * OC-30 step 0 (§5.0i J as amended, `sc-4f`): the false-alarm fixes of batch 1; absent, the rules as before, result for result.
  * `parts`: every part of the build (`jointParts(...).all`), for the chain rule.
  */
-export interface JointRules { sc4f?: boolean; parts?: readonly JointPart[] }
+export interface JointRules { sc4f?: boolean; parts?: readonly JointPart[]; sc5a?: boolean }
 
 /** Every declared joint read on the build's parts (`find`: `jointParts`); a row naming several parts gives a result for each. */
 export function jointChecks(joints: readonly Joint[], find: (name: string) => JointPart[], rules: JointRules = {}): JointResult[] {
@@ -490,8 +557,10 @@ export function jointChecks(joints: readonly Joint[], find: (name: string) => Jo
       let probes: JointProbe[];
       if (joint.relation === 'continues_into') probes = continues++ < JOINT_CONTINUES_MAX ? continuesInto(a, b, joint.face) : [{ at: 'one a build', valueMm: null }];
       else probes = joint.relation === 'mounted_on' ? mountedOn(a, b, joint.face, rules) : flushWith(a, b, joint.face);
-      const ok = joint.relation === 'continues_into' ? (probe: { valueMm: number }) => probe.valueMm <= JOINT_TOLERANCE_MM
+      const base = joint.relation === 'continues_into' ? (probe: { valueMm: number }) => probe.valueMm <= JOINT_TOLERANCE_MM
         : joint.relation === 'mounted_on' && DIRECTION[joint.face].axis === 2 ? touchingOrSunk : withinTolerance;
+      // OC-30 step 4 (`sc-5a`): a footprint that touches, or an end b hides whole, is met (only sc-5a probes carry them).
+      const ok = (probe: JointProbe & { valueMm: number }): boolean => probe.touch === true || probe.hidden === true || base(probe);
       out.push({ joint: named, ...verdictOf(probes, ok), probes });
       if (out.length >= JOINT_RESULTS_MAX) return out;
     }
@@ -558,6 +627,7 @@ export function jointsOfStored(value: unknown): Joint[] {
     && isRelation(raw.relation) && isFace(raw.face) ? [{ a: raw.a, b: raw.b, relation: raw.relation, face: raw.face }] : [])).slice(0, JOINT_MAX);
 }
 
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100;
 /** A stored result (the build log's `joints`) read back; null for anything that does not read. */
 function resultOf(raw: unknown): JointResult | null {
   if (!isRecord(raw) || !isRecord(raw.joint) || (raw.verdict !== 'met' && raw.verdict !== 'unmet' && raw.verdict !== 'unread')) return null;
@@ -570,6 +640,9 @@ function resultOf(raw: unknown): JointResult | null {
     ? [{
       at: probe.at.slice(0, 40), valueMm: typeof probe.valueMm === 'number' && Number.isFinite(probe.valueMm) ? probe.valueMm : null, ...(probe.through === true ? { through: true as const } : {}),
       ...(typeof probe.via === 'string' && PRINTABLE.test(probe.via) ? { via: probe.via } : {}),
+      // OC-30 step 4 (`sc-5a`): the footprint's counts, and a probe met by its footprint or by an end b hides whole.
+      ...(isRecord(probe.footprint) && isCount(probe.footprint.read) && isCount(probe.footprint.touching) ? { footprint: { read: probe.footprint.read, touching: probe.footprint.touching } } : {}),
+      ...(probe.touch === true ? { touch: true as const } : {}), ...(probe.hidden === true ? { hidden: true as const } : {}),
     }] : []))
     .slice(0, 32);
   return { joint, verdict: raw.verdict, worstMm: worst, ...(missing.length > 0 ? { missing } : {}), ...(unmatched.length > 0 ? { unmatched } : {}), probes };
