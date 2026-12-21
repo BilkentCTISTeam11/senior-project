@@ -4,9 +4,9 @@ import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
 import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
 import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
-  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT, zoomText,
+  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, TEXT, zoomText,
 } from './agent-prompts';
-import { MEASURE_SC4C_TEXT, reviewerZoomsNeeded } from './agent-gates';
+import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
 /**
  * OC-20 (architect review): the texts of prompt versions `sc-1` and `sc-2` stay byte for byte what they were at 7be932578
@@ -509,5 +509,56 @@ describe('OC-27 §5.0f: sc-4c\'s construction rules after paid run 1', () => {
       expect(sc4b).toContain('- A swept edge goes about 15 mm into the soft part beneath it');
       expect(sc4b).not.toContain('Flat and straight-sided parts');
     }
+  });
+});
+
+/**
+ * OC-27 §5.0g: `sc-4d` is `sc-4c` with the joints in `measure` (its own tool object), the joint lines of a build and the
+ * reviewer's JOINT_UNMET questions; lines only (architect review). Pinned when introduced, before any sc-4d run; every sc-4c
+ * pin above holds with `sc4d` false.
+ */
+const AT_SC4D: Record<string, string> = {
+  tools: 'ed588b6d363e68718bfc5aabedb6ec796386bc0bdf6329afd552de10eb717e61',
+  text: '2a9d27b7a5b629e99ccb7a4e5fbf05b2436e2e293af3cccb0e9f2eaf43b33804',
+  'reviewer task': '2800ea8fd8f9d66ba7955f8f7c16e5ce06cfd190ac52260f11821c0a06086a2d',
+};
+
+describe('OC-27 §5.0g: the sc-4d texts', () => {
+  const tools = (sc4d: boolean, lean: boolean) => [1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, lean, sc4d)));
+
+  it('sc-4c\'s tools are unchanged with sc4d false; sc-4d differs only in measure (the joints), within the tools\' byte cap', () => {
+    expect(sha(tools(false, false))).toBe(AT_SC4C.tools);
+    expect(sha([...tools(true, false), ...tools(true, true)])).toBe(AT_SC4D.tools);
+    for (const lean of [false, true]) for (const checks of [0, 1, 2, 3]) for (const revision of [false, true]) {
+      const d = agentTools(checks, revision, true, true, true, true, true, lean, true);
+      const c = agentTools(checks, revision, true, true, true, true, true, lean, false);
+      expect(Buffer.byteLength(JSON.stringify(d), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+      for (const tool of c.filter((each) => each.name !== 'measure')) expect(d.find((each) => each.name === tool.name)).toEqual(tool);
+    }
+    const measure = agentTools(3, false, true, true, true, true, true, false, true).find((tool) => tool.name === 'measure')!;
+    expect(Object.keys((measure.input_schema as { properties: object }).properties)).toContain('joints');
+    expect(measure.description).toContain('joints (up to 16)');
+    // A revision round has no measure: nothing changes there.
+    expect(agentTools(3, true, true, true, true, true, true, false, true)).toEqual(agentTools(3, true, true, true, true, true, true, false, false));
+  });
+
+  it('the joint lines and measure\'s joint answers are pinned; product-neutral', () => {
+    const text = {
+      joints: SC4D_TEXT.joints(['a', 'b'], 3, 1), none: SC4D_TEXT.joints([], 5, 0), missing: SC4D_TEXT.missing('x mounted_on y (front)', ['x']),
+      gap: SC4D_TEXT.gap('j', 'leg', 'body', 20, 'z300'), inside: SC4D_TEXT.inside('j', 'post', 'arm', 44.6, 'z500'), proud: SC4D_TEXT.proud('j', 'post', 'arm', 43.9, 'z400'),
+      behind: SC4D_TEXT.behind('j', 'seat', 'post', 24, 'z260'), step: SC4D_TEXT.step('j', 'roll', 'wall', 17.7, '0°'), unreadable: SC4D_TEXT.unreadable,
+      reviewer: SC4D_TEXT.reviewer(['a', 'b']), dropped: MEASURE_SC4D_TEXT.jointsDropped(['x']), accepted: MEASURE_SC4D_TEXT.joints(7),
+    };
+    expect(sha(text)).toBe(AT_SC4D.text);
+    for (const line of Object.values(text)) for (const word of ['armchair', 'sofa', 'sehpa', 'Must be fixed', 'refuse']) expect(line).not.toContain(word);
+  });
+
+  it('the reviewer is asked about the joints not met only when there are some (sc-4c\'s task is unchanged without them)', () => {
+    const joints = ['front_post_left flush_with shell (front): front_post_left\'s face stands 43.9 mm proud of shell\'s (at z400)'];
+    expect(reviewerTaskText(product, undefined, true, { ...reviewerParts, joints: [] }, true, true)).toBe(reviewerTaskText(product, undefined, true, reviewerParts, true, true));
+    const asked = reviewerTaskText(product, undefined, true, { ...reviewerParts, joints }, true, true);
+    expect(asked).toContain('JOINT_UNMET');
+    expect(asked).toContain(joints[0]);
+    expect(sha(asked)).toBe(AT_SC4D['reviewer task']);
   });
 });

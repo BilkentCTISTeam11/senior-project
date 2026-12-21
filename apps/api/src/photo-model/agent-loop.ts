@@ -58,9 +58,10 @@ import {
   type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
-import { unitePieces } from './agent-pieces';
+import { pieceGroups, unitePieces } from './agent-pieces';
 import { embeddingProbe, partMaterialClasses, type EmbeddedPart, type EmbeddingProbe } from './agent-embedding';
 import { formChecks, formHeld, formLines, helperNotes, type FormHeld, type HelperNote, type PartForm } from './agent-form';
+import { jointChecks, jointLabel, jointLine, jointLines, jointParts, jointResultsOf, jointsUnmet, type JointResult } from './agent-joints';
 import { declaresForm } from './agent-shape';
 import { partWidths, taperDeltas } from './agent-taper';
 import { COLOUR_RELEASES_MAX, colourChangesText, colourDemandOf, colourReleasedText, partMaterials, colourDemandsOf, colourDemandsText, colourFailures, colourPins, colourReleaseOf, colourShiftFailures, glbMaterialColours, partColours, revisionColours, textureRequestMaterials, type ColourDemand, type ColourPin, type ColourRelease } from './agent-colour';
@@ -74,7 +75,7 @@ import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinish
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, TEXT,
 } from './agent-prompts';
 import { cleanSentence } from './correction';
 import type { CorrectionRow } from './round-store';
@@ -89,7 +90,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -189,6 +190,11 @@ interface BuildEntry {
    * flat-area share; admin-only, like `embedded`). Lines only: never part of `passed`.
    */
   forms?: PartForm[];
+  /**
+   * OC-27 §5.0g (`sc-4d`): the table's joints read on this build (`agent-joints.ts`; admin-only, like `forms`). The ones not
+   * met that finish does not refuse are JOINT_UNMET: the reviewer is asked about them and the API log names them.
+   */
+  joints?: JointResult[];
 }
 interface CheckState {
   j: number;
@@ -612,6 +618,8 @@ const sc4b = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * form lines on every build of a first round (`agent-form.ts`; lines only, never a refusal).
  */
 const sc4c = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C);
+/** OC-27 §5.0g: `sc-4d` and later declare joints in `measure`; each build of a first round is read for them (`agent-joints.ts`). */
+const sc4d = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D);
 /** OC-27 `sc-4b`: one rigid part inside a soft one, as the agent reads it. */
 /**
  * OC-29 D and E: the round runs under the lean cost rules (`work.lean`, recorded at PREPARE only for `sc-4c` rounds with
@@ -1221,7 +1229,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let result: AiConverseResult;
     try {
       const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work)), resolved.messages,
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined);
     } catch (error) {
       const fallback = await this.leanFallback(run, claim, work, transcript, error);
@@ -1457,6 +1465,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     return {
       photos: this.photoSizes(claim, work), size: { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, zoomed: work.gates?.zooms.parts ?? [],
       ...(sc4c(run) ? { shape: true, previous: work.gates?.table ?? null, draft: work.gates?.draft ?? null } : {}),
+      ...(sc4d(run) ? { joints: true } : {}),
     };
   }
 
@@ -1811,6 +1820,17 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
               const held = formHeld(read.forms);
               if (held.length > 0) extra.push(`Must be fixed before finish:\n- ${formHeldText(held)}`);
             }
+            // OC-27 §5.0g (`sc-4d`, architect review: lines only): the table's joints read on every build of a first round. Never
+            // a refusal and never "must be fixed": the ones not met are JOINT_UNMET (the build log, the API log, the reviewer).
+            if (sc4d(run) && gates.table?.joints && !work.revision) {
+              const read = this.jointsOf(run, last.build, gates.table, glb, report);
+              if (read) {
+                entry = { ...entry, joints: read };
+                extra.push(jointLines(read));
+                const unmet = jointsUnmet(read);
+                if (unmet.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: JOINT_UNMET ${unmet.map((result) => `${jointLabel(result.joint)} ${result.missing ? 'missing' : `${result.worstMm} mm`}`).join('; ')}.`);
+              } else extra.push(SC4D_TEXT.unreadable);
+            }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
           }
@@ -1888,6 +1908,25 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       return embeddingProbe(glb, partMaterialClasses(report, glbMaterialColours(glb)), pieces);
     } catch (error) {
       this.host.log.warn(`Photo model: run ${run.id} build ${build}: the embedding probe could not be made (${error instanceof Error ? error.name : 'error'}).`);
+      return null;
+    }
+  }
+
+  /**
+   * OC-27 §5.0g (`sc-4d`): the table's joints read on a build, its parts found as the shape read finds a row's (architect review:
+   * the raw meshes, a part's pieces read piece by piece, a joined member's part, a loose name). A GLB that cannot be read, or a
+   * fault, is null (one "not read" line, a log warning for the fault), never a failed run.
+   */
+  private jointsOf(run: ClaimedRun, build: number, table: MeasureTable, glb: Uint8Array | null, report: Pick<PhotoModelSculptReport, 'parts' | 'merged'>): JointResult[] | null {
+    if (!table.joints || table.joints.length === 0) return [];
+    try {
+      const raw = glb ? glbPartMeshes(glb) : null;
+      if (!raw) return null;
+      const kept = new Map(report.merged.flatMap((group) => group.members.map((member) => [member, group.keep] as const)));
+      const groups = pieceGroups(report.parts, table.parts.map((row) => row.part));
+      return jointChecks(table.joints, jointParts(raw, groups, kept, sameLoosely));
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: the joints could not be read (${error instanceof Error ? error.name : 'error'}).`);
       return null;
     }
   }
@@ -2002,6 +2041,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // Taper differences first (at most four), then thickness: eight in all, as `CheckState.code` keeps them.
     const code = [...tapers.slice(0, 4), ...thick].filter((entry) => !onPurpose || onPurpose.includes(entry.part)).slice(0, 8);
     const widths = gated && view ? partWidths(view.glb, view.report) ?? undefined : undefined;
+    // OC-27 §5.0g (`sc-4d`): the joints the code read as not met on the reviewed build (its log entry), as questions.
+    const unmetJoints = sc4d(run) && gated && !work.revision
+      ? jointsUnmet(jointResultsOf(work.buildLog.find((entry) => entry.build === build.build)?.joints)).map((result) => jointLine(result)).filter((line): line is string => line !== null) : [];
     const thickness = measured ? measured.filter((part) => part.plate && !view?.pieces.has(part.part)).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis })) : undefined;
     const content: StoredUserBlock[] = [];
     for (const [position, index] of work.photoPlan.photos.entries()) {
@@ -2012,6 +2054,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     }
     content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
       parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
+      ...(unmetJoints.length > 0 ? { joints: unmetJoints } : {}),
     } : null, sc4b(run), sc4c(run)) });
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content }] };
     const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.start, null, j);

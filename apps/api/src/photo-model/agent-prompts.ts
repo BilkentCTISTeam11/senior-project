@@ -60,7 +60,7 @@ const zoomTool = (sc2: boolean, sc3 = false, lean = false): AiToolDefinition => 
  */
 const MEASURE_TURN_SC3 = 'Checked in code; one measure per turn (it may come with a build, which then sees it).';
 const MEASURE_TURN_SC4B = 'Checked in code; one measure per turn, never in the same turn as a build (that build is not run): build after you have read the table\'s answer.';
-const measureTool = (sc4b: boolean, sc4c = false): AiToolDefinition => (sc4c ? MEASURE_TOOL_SC4C : {
+const measureTool = (sc4b: boolean, sc4c = false, sc4d = false): AiToolDefinition => (sc4d ? MEASURE_TOOL_SC4D : sc4c ? MEASURE_TOOL_SC4C : {
   ...MEASURE_TOOL,
   description: sc4b ? MEASURE_TOOL.description.replace(MEASURE_TURN_SC3, MEASURE_TURN_SC4B) : MEASURE_TOOL.description,
 });
@@ -182,6 +182,34 @@ const MEASURE_TOOL_SC4C: AiToolDefinition = {
 };
 
 /**
+ * OC-27 §5.0g (`sc-4d`): `measure` also takes the joints the photos show (`agent-joints.ts`), product-neutral, each checked in
+ * code on every build. Its own object: sc-4c's measure is never changed.
+ */
+const MEASURE_JOINTS_SC4D = ' joints (up to 16), where two parts meet in the photos: rel mounted_on (a against b; face: the side of b a is on), '
+  + 'flush_with (face: the way both faces look, in one plane) or continues_into (a runs on from b\'s top, no step; face top). Faces: front -y, back, '
+  + 'left -x, right, top, bottom. Each is checked on every build.';
+const STRING = { type: 'string' } as const;
+const MEASURE_TOOL_SC4D: AiToolDefinition = {
+  name: 'measure',
+  description: MEASURE_TOOL_SC4C.description + MEASURE_JOINTS_SC4D,
+  input_schema: {
+    ...MEASURE_TOOL_SC4C.input_schema,
+    properties: {
+      ...(MEASURE_TOOL_SC4C.input_schema as { properties: Record<string, unknown> }).properties,
+      joints: {
+        type: 'array',
+        items: {
+          type: 'object',
+          // The values are in the description (the tools' bytes are at their cap); the code reads them leniently.
+          properties: { a: STRING, b: STRING, rel: STRING, face: STRING },
+          required: ['a', 'b', 'rel', 'face'],
+        },
+      },
+    },
+  },
+};
+
+/**
  * OC-21c (`sc-3`): where a swatch comes from and how large it is (`agent-gates.ts`, `SWATCH_MIN_REGION_PX` and the rest;
  * written out here, as `agent-gates.ts` imports this file).
  */
@@ -221,7 +249,7 @@ const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region c
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false, sc4d = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -305,7 +333,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
       input_schema: { type: 'object', properties: {} },
     },
     finish,
-    ...(sc3 && !revision ? [measureTool(sc4b, sc4c)] : []),
+    ...(sc3 && !revision ? [measureTool(sc4b, sc4c, sc4d && sc4c)] : []),
   ];
 }
 
@@ -642,6 +670,8 @@ export interface ReviewerParts {
   code?: string[];
   /** OC-23: each part's width at its top and at its bottom along x and y, measured through the build (parts of one solid). */
   widths?: { part: string; x: readonly [number, number]; y: readonly [number, number] }[];
+  /** OC-27 §5.0g (`sc-4d`): the declared joints the code reads as not met on the reviewed build (JOINT_UNMET), as lines. */
+  joints?: string[];
 }
 
 /**
@@ -720,6 +750,7 @@ function reviewerPartsText(input: ReviewerParts, sc4b = false, sc4c = false): st
     + (input.table ? `\nThe builder's own measurements (check them; a part measured in one photo only is marked):\n${unmark(input.table)}` : '')
     + (input.code && input.code.length > 0 ? `\nDifferences measured in code through the model (thickness against the builder's table and plausible ranges; tapers and flares against the table's top and bottom widths; they are reported to the builder as differences; zoom to confirm or correct the measured value):\n- ${input.code.map(unmark).join('\n- ')}` : '')
     + (sc4b ? REVIEWER_JOINTS_SC4B : '')
+    + (input.joints && input.joints.length > 0 ? SC4D_TEXT.reviewer(input.joints) : '')
     + (sc4c ? REVIEWER_SHAPE_SC4C + reviewerZoomRuleSc4c(input.parts.length) : '')
     + '\nFinal answer JSON only: {"parts":[{"part":"","verdict":"ok|differs","photos":"","evidence":"photo N, region"}],"missing":[],"invented":[],'
     + '"differences":[{"part":"","photos":"","evidence":"photo N, region","model":"","fix":""}]}; every "differs" verdict also has its entry in differences; '
@@ -841,6 +872,27 @@ export const SC4C_TEXT = {
   swatchRepeat: (material: string, repeatMm: number, minMm: number): string =>
     `Note: the swatch of ${material} would repeat every ${mm(repeatMm)} mm; it is shown at ${mm(minMm)} mm, the least for its kind. If that is wrong, give the real width the region covers.`,
 } as const;
+
+/**
+ * OC-27 §5.0g (`sc-4d`): the joints of the table read on a build (`agent-joints.ts`). Product-neutral: parts, relations and
+ * faces are the agent's own. `joints` on every build of a first round; lines only (architect review): never a refusal and
+ * never "must be fixed"; the reviewer is asked about the ones not met (JOINT_UNMET).
+ */
+export const SC4D_TEXT = {
+  joints: (lines: readonly string[], met: number, unread: number): string => `Joints of your table (read through the model, ${JOINT_TOLERANCE_TEXT}):`
+    + `${lines.length > 0 ? `\n  - ${lines.slice(0, 12).join('\n  - ')}` : ''}\n  ${met} met${unread > 0 ? `, ${unread} not read` : ''}.`,
+  missing: (joint: string, parts: readonly string[]): string => `${joint}: ${parts.join(' and ')} not in the build (name the part as in your table)`,
+  gap: (joint: string, a: string, b: string, mmOff: number, at: string): string => `${joint}: ${a} stands ${mm(mmOff)} mm off ${b} (at ${at})`,
+  inside: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a} is ${mm(mmIn)} mm inside ${b} (at ${at})`,
+  proud: (joint: string, a: string, b: string, mmOut: number, at: string): string => `${joint}: ${a}'s face stands ${mm(mmOut)} mm proud of ${b}'s (at ${at})`,
+  behind: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a}'s face lies ${mm(mmIn)} mm behind ${b}'s (at ${at})`,
+  step: (joint: string, a: string, b: string, mmStep: number, at: string): string => `${joint}: the surface steps ${mm(mmStep)} mm where ${a} meets ${b} (at ${at})`,
+  unreadable: 'The build could not be read for its joints: nothing was measured.',
+  /** The reviewer's: the joints the code read as not met on the reviewed build (JOINT_UNMET), as questions. */
+  reviewer: (lines: readonly string[]): string => '\nJoints the builder declared that the code reads as NOT met on this model (JOINT_UNMET; a joint, a relation and the side of '
+    + `the second part where the first is): zoom each in a photo that shows it and say whether the photos show the joint or the model's reading:\n- ${lines.slice(0, 12).join('\n- ')}`,
+} as const;
+const JOINT_TOLERANCE_TEXT = '5 mm allowed';
 
 /**
  * OC-29 (`sc-4c`, spec OC-29 §3): the loop's lines of the cost rules (pinned in `AT_SC4C`), product-neutral. `SC4C_TEXT` and

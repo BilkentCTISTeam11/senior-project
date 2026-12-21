@@ -22,6 +22,7 @@ import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
 import { mergeByKey, replaceByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
 import { isTaper, isWidthView, MAX_WIDTH_READINGS, taperRowErrors, widthReadingsOf, type Taper, type WidthReading } from './agent-taper';
+import { jointLabel, jointsOfInput, jointsOfStored, type Joint } from './agent-joints';
 import { isFlatRow, isThicknessKind, isThicknessMethod, kindsForName, THICKNESS_KINDS, type ThicknessRow } from './agent-thickness';
 
 const NAME = /^[\x20-\x7e]{1,64}$/;
@@ -87,6 +88,8 @@ export interface MeasureTable {
   profiles: MeasureProfile[];
   /** OC-21: the thickness of each flat part, measured edge-on (a table stored before OC-21 reads as none). */
   thickness: ThicknessRow[];
+  /** OC-27 §5.0g (`sc-4d`): the joints the agent declared, read on every build (`agent-joints.ts`); older tables have none. */
+  joints?: Joint[];
 }
 
 export interface GateState {
@@ -175,7 +178,8 @@ function tableOf(value: Record<string, unknown>): MeasureTable | null {
   const thickness = Array.isArray(value.thickness) ? value.thickness.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && isThicknessKind(raw.kind)
     && finite(raw.thicknessMm) && int(raw.photo, 0, 63) && isThicknessMethod(raw.method)
     ? [{ part: raw.part, kind: raw.kind, thicknessMm: raw.thicknessMm, photo: raw.photo, method: raw.method } as ThicknessRow] : [])).slice(0, MEASURE_MAX_PARTS) : [];
-  return parts.length > 0 ? { scales, parts, profiles, thickness } : null;
+  const joints = jointsOfStored(value.joints);
+  return parts.length > 0 ? { scales, parts, profiles, thickness, ...(joints.length > 0 ? { joints } : {}) } : null;
 }
 
 /**
@@ -299,6 +303,8 @@ export interface MeasureContext {
   previous?: MeasureTable | null;
   /** OC-29 B1 (`sc-4c`): the last refused table (`GateState.draft`); when given, an update merges into it instead of `previous`. */
   draft?: MeasureTable | null;
+  /** OC-27 §5.0g (`sc-4d`, with `shape`): read the table's `joints` (an update without them keeps the last table's). */
+  joints?: boolean;
 }
 const MEASURE_SCALE_TOLERANCE = 0.05;
 const MEASURE_MAX_PARTS = 64;
@@ -319,6 +325,13 @@ export const MEASURE_SC4C_TEXT = {
   lacking: (parts: readonly string[]): string => `thickness: give a row for every board, panel, seat, backrest and cushion (a top board, its apron listed separately with its height, a seat, a backrest, a shelf, a panel; a soft one is not flat, give its shape too): ${parts.slice(0, 16).join(', ')}`,
 } as const;
 
+/** OC-27 §5.0g (`sc-4d`): `measure`'s answers about the joints. */
+export const MEASURE_SC4D_TEXT = {
+  jointsDropped: (lines: readonly string[]): string => `\nJoints not read (left out; the rest of the table stands):\n- ${lines.slice(0, JOINT_LINES_MAX).join('\n- ')}`,
+  joints: (count: number): string => ` Joints (${count}): every build is checked against them.`,
+} as const;
+const JOINT_LINES_MAX = 16;
+
 /**
  * C3: `measure`'s input read and checked. The answer is a function of the input, the photos' sizes and the declared size
  * alone (OC-27 `sc-4c`: and, for an update, the accepted table it merges into), so the loop can recompute the same text when
@@ -328,7 +341,9 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
   const errors: string[] = [];
   // OC-27 `sc-4c`: shape values that do not read, each left out with a line (never a refusal).
   const shapeDropped: string[] = [];
-  const answer = (text: string): string => (shapeDropped.length > 0 ? `${text}${MEASURE_SC4C_TEXT.dropped(shapeDropped)}` : text);
+  // OC-27 §5.0g (`sc-4d`): joints that do not read, each left out with a line (never a refusal).
+  const jointsDropped: string[] = [];
+  const answer = (text: string): string => `${shapeDropped.length > 0 ? `${text}${MEASURE_SC4C_TEXT.dropped(shapeDropped)}` : text}${jointsDropped.length > 0 ? MEASURE_SC4D_TEXT.jointsDropped(jointsDropped) : ''}`;
   const no = (text: string) => ({ table: null, text: `Measurements not accepted:\n- ${text}` });
   // OC-27 `sc-4c` (item 4): `update: true` merges into the accepted table; each list is optional then.
   const update = ctx.shape === true && isRecord(input) && input.update === true;
@@ -502,18 +517,29 @@ export function parseMeasureInput(input: unknown, ctx: MeasureContext): { table:
         + 'your reading of the perspective is wrong; measure again in a straight-on photo. Never scale one axis to fit');
     }
   }
+  // OC-27 §5.0g (`sc-4d`): the declared joints, against the merged table's parts; an update without them keeps the last list.
+  let joints: Joint[] = [];
+  if (ctx.shape && ctx.joints) {
+    if (input.joints !== undefined) {
+      const read = jointsOfInput(input.joints, parts.map((row) => row.part), sameLoosely);
+      joints = read.joints;
+      jointsDropped.push(...read.dropped);
+    } else if (previous) joints = previous.joints ?? [];
+  }
+  const withJoints = joints.length > 0 ? { joints } : {};
   if (errors.length > 0) {
     const refused = answer(`Measurements not accepted:\n- ${errors.slice(0, 24).join('\n- ')}`);
     // OC-29 B1 (`sc-4c`): the refused table (merged, for an update) is kept as the draft the next update merges into.
     if (!ctx.shape || parts.length === 0) return { table: null, text: refused };
-    return { table: null, text: `${refused}\n${MEASURE_SC4C_TEXT.kept}`, draft: { scales, parts, profiles, thickness } };
+    return { table: null, text: `${refused}\n${MEASURE_SC4C_TEXT.kept}`, draft: { scales, parts, profiles, thickness, ...withJoints } };
   }
   const single = parts.filter((part) => part.single).map((part) => part.part);
   return {
-    table: { scales, parts, profiles, thickness },
+    table: { scales, parts, profiles, thickness, ...withJoints },
     text: answer(`${previous ? MEASURE_SC4C_TEXT.updated(changed) : ''}Measurements accepted: ${parts.length} parts, ${scales.length} scales, ${profiles.length} profiles, ${thickness.length} thicknesses${single.length > 0 ? ` (single-photo: ${single.join(', ')})` : ''}. `
       + 'Build to them; every build is compared with this table.'
-      + acceptedObligations({ parts, profiles })),
+      + acceptedObligations({ parts, profiles })
+      + (ctx.shape && ctx.joints && joints.length > 0 ? MEASURE_SC4D_TEXT.joints(joints.length) : '')),
   };
 }
 
@@ -577,6 +603,8 @@ export function tableText(table: MeasureTable): string {
       // OC-27 `sc-4c`: the row's shape (nothing for a row without one).
       + shapeText(row)),
     ...(table.thickness ?? []).map((row) => `- ${row.part} (${row.kind}): ${row.kind === 'apron' ? 'height' : 'thickness'} ${mm(row.thicknessMm)} mm, photo ${row.photo}, ${row.method === 'hidden' ? 'not visible in any photo (a typical value)' : row.method}`),
+    // OC-27 §5.0g (`sc-4d`): the declared joints (only an sc-4d table has them).
+    ...(table.joints ?? []).map((joint) => `- joint: ${jointLabel(joint)}`),
   ].join('\n');
 }
 

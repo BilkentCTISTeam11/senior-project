@@ -20,7 +20,7 @@ import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, TEXT } from './agent-prompts';
+import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, TEXT } from './agent-prompts';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
@@ -2948,6 +2948,50 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect((report.gates as { refusals: object }).refusals).not.toHaveProperty('measureBuild');
       expect(report.gates).toMatchObject({ bypassed: { measureBuild: 1 } });
       expect((report.builds as { passed: boolean }[]).map((entry) => entry.passed)).toEqual([false, true]);
+    });
+  });
+
+  describe('OC-27 §5.0g (sc-4d): declared joints, lines only', () => {
+    // One leg 20 mm short of the top: the joint "legs mounted_on top (bottom)" is not met on that leg.
+    const glb = boxesGlb([
+      { name: 'top', material: 'walnut', boxes: [{ min: [-400, -150, 400], max: [400, 150, 500] }] },
+      { name: 'legs', material: 'walnut', boxes: [{ min: [-400, -150, 0], max: [-360, -110, 400] }, { min: [360, -150, 0], max: [400, -110, 380] }, { min: [-400, 110, 0], max: [-360, 150, 400] }, { min: [360, 110, 0], max: [400, 150, 400] }] },
+    ]);
+    const JOINTED = { ...TABLE, joints: [{ a: 'legs', b: 'top', rel: 'mounted_on', face: 'bottom' }, { a: 'lamp', b: 'top', rel: 'mounted_on', face: 'top' }] };
+    const round = (built: ReturnType<typeof BUILD>) => [[...tenZooms()], [toolUse('measure', JOINTED)], [built], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]];
+
+    it('a joint not met is a line on the build, kept in the build log and asked of the reviewer; finish is never refused for it; the run is READY', async () => {
+      const built = BUILD();
+      const t = setup(round(built), { promptVersion: 'sc-4d' });
+      await driveGlb(t, glb, () => ['READY', 'FAILED'].includes(t.store.status));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const measure = t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'measure')!;
+      expect(measure.input_schema.properties).toHaveProperty('joints');
+      const texts = t.ai.converseCalls.map((call) => resultText(call));
+      expect(texts.some((text) => text.includes('Joints (1): every build is checked against them.') && text.includes('joint 2: lamp is not a part of the table'))).toBe(true);
+      const text = resultText(t.ai.converseCalls[3]!, built.id);
+      expect(text).toContain(SC4D_TEXT.joints([SC4D_TEXT.gap('legs mounted_on top (bottom)', 'legs', 'top', 20, '380,-130')], 0, 0));
+      expect(text).not.toContain('Must be fixed before finish');
+      // No turn was added: the finish went through as given (seven agent and reviewer calls, as scripted).
+      expect(t.ai.converseCalls).toHaveLength(7);
+      const entry = (t.store.versions[0]!.input.buildReport as { builds: { joints?: { verdict: string; worstMm: number }[] }[] }).builds[0]!;
+      expect(entry.joints).toEqual([expect.objectContaining({ verdict: 'unmet', worstMm: 20 })]);
+      const review = t.ai.converseCalls.find((call) => call.feature === 'capture-review')!;
+      const task = blocks(review, 0).filter((block: Block) => block.type === 'text').map((block: Block) => block.text as string).join('\n');
+      expect(task).toContain('JOINT_UNMET');
+      expect(task).toContain('legs mounted_on top (bottom): legs stands 20 mm off top');
+      expect(task).toContain('- joint: legs mounted_on top (bottom)');
+    });
+
+    it('sc-4c with the same answers: no joints in measure, its table or the build result (byte for byte as before)', async () => {
+      const built = BUILD();
+      const t = setup(round(built), { promptVersion: 'sc-4c' });
+      await driveGlb(t, glb, () => ['READY', 'FAILED'].includes(t.store.status));
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'measure')!.input_schema.properties).not.toHaveProperty('joints');
+      expect((t.store.versions[0]!.input.buildReport as { measurements: Record<string, unknown> }).measurements).not.toHaveProperty('joints');
+      expect(resultText(t.ai.converseCalls[3]!, built.id)).not.toContain('Joints of your table');
+      expect((t.store.versions[0]!.input.buildReport as { builds: Record<string, unknown>[] }).builds[0]).not.toHaveProperty('joints');
     });
   });
 

@@ -11,7 +11,7 @@ import { parseQuestions } from './correction';
 import {
   aiKeyShapeOf, aiKeyStartLine, ANTHROPIC_DEFAULT_BASE_URL, CHECK_ROW_QUESTIONS, detailedPromptOrder, PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, promptVersionAtLeast,
 } from './runner-rules';
 
 describe('OC-27 0.5 (2): the AI key\'s shape at start', () => {
@@ -57,7 +57,7 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     expect(promptVersionAtLeast('sc-4a', 'sc-4')).toBe(false);
     expect(promptVersionAtLeast('sc-4', 'sc-4a')).toBe(true);
     expect(promptVersionAtLeast('sc-4b', 'sc-4a')).toBe(true);
-    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c']);
+    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d']);
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe('sc-3');
     // OC-27 step 2: sc-4b keeps every gate of sc-4a and before; sc-4a and sc-3 do not get sc-4b's.
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B).toBe('sc-4b');
@@ -72,6 +72,12 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     expect(promptVersionAtLeast('sc-4b', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(false);
     expect(promptVersionAtLeast('sc-3', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(false);
     expect(promptVersionAtLeast('sc-4', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(true);
+    // OC-27 §5.0g: sc-4d keeps every gate of sc-4c and before; sc-4c and earlier do not get its joints.
+    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D).toBe('sc-4d');
+    expect(detailedPromptOrder('sc-4d')).toBeCloseTo(3.04, 9);
+    expect(promptVersionAtLeast('sc-4d', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C)).toBe(true);
+    expect(promptVersionAtLeast('sc-4c', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D)).toBe(false);
+    expect(promptVersionAtLeast('sc-4', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D)).toBe(true);
   });
 
   it('sc-1, sc-2 and sc-3 get exactly the gates they had; a later sc-4 gets every one; a FAST version none', () => {

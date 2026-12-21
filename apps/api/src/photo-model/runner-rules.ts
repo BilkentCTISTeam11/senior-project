@@ -80,9 +80,16 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';
  * not the default; production requires `f2` as for `sc-4a`.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C = 'sc-4c';
+/**
+ * OC-27 Part 3 (spec §5.0g): `sc-4d` is `sc-4c` with the joints the agent declares in `measure` (`agent-joints.ts`), read on
+ * every build of a first round, a bounded `joint` gate at finish for the relations validated offline, and the joints not met
+ * passed to the reviewer and the admin build log. The worker is unchanged. Selectable, not the default; f2 in production.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D = 'sc-4d';
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

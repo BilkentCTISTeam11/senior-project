@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput, tableText, type MeasureTable } from './agent-gates';
+import { JOINT_DROPPED } from './agent-joints';
+import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, parseMeasureInput, tableText, type MeasureTable } from './agent-gates';
 import { axisForm, declaresForm, mergeByKey, replaceByKey, resamplePoints, SHAPE_DROPPED, shapeOfInput, type PartShape } from './agent-shape';
 
 /** OC-27 §5.0c (`sc-4c`, architect review of 5.0b/5.0c items 2-5, 10): each part's shape in the measurement table. */
@@ -241,5 +242,35 @@ describe('OC-27 sc-4c: the shape helpers', () => {
 
   it('shapeOfInput reads nothing from a row without shape fields', () => {
     expect(shapeOfInput({ part: 'top' }, 'top', { size: sc4c.size, row: { topMm: 640, bottomMm: 640, heightMm: 30 } })).toEqual({ shape: {}, dropped: [] });
+  });
+});
+
+describe('OC-27 §5.0g (sc-4d): joints in measure', () => {
+  const sc4d = { ...sc4c, joints: true };
+  const joints = [{ a: 'pedestal', b: 'top', rel: 'mounted_on', face: 'bottom' }, { a: 'plinth', b: 'pedestal', rel: 'flush_with', face: 'front' }, { a: 'lamp', b: 'top', rel: 'mounted_on', face: 'top' }];
+
+  it('sc-4c ignores joints (its table and answer are unchanged); sc-4d keeps the ones that read, drops the others with a line, and says how many', () => {
+    expect(parseMeasureInput(sehpa({ joints }), sc4c)).toEqual(parseMeasureInput(sehpa(), sc4c));
+    const read = parseMeasureInput(sehpa({ joints }), sc4d);
+    expect(read.table!.joints).toEqual([{ a: 'pedestal', b: 'top', relation: 'mounted_on', face: 'bottom' }, { a: 'plinth', b: 'pedestal', relation: 'flush_with', face: 'front' }]);
+    expect(read.text).toContain('Joints (2): every build is checked against them.');
+    expect(read.text).toContain(MEASURE_SC4D_TEXT.jointsDropped([JOINT_DROPPED.name(3, 'lamp')]));
+    // Without joints, an sc-4d table and answer are sc-4c's.
+    expect(parseMeasureInput(sehpa(), sc4d)).toEqual(parseMeasureInput(sehpa(), sc4c));
+  });
+
+  it('an update keeps the last joints unless it gives new ones; joints survive a reload and reach the reviewer\'s table', () => {
+    const first = parseMeasureInput(sehpa({ joints }), sc4d).table!;
+    const kept = parseMeasureInput({ update: true, parts: [{ ...sehpa().parts[0], height_mm: 31 }] }, { ...sc4d, previous: first }).table!;
+    expect(kept.joints).toEqual(first.joints);
+    const replaced = parseMeasureInput({ update: true, joints: [joints[1]] }, { ...sc4d, previous: first }).table!;
+    expect(replaced.joints).toEqual([{ a: 'plinth', b: 'pedestal', relation: 'flush_with', face: 'front' }]);
+    const back = gateStateOf(JSON.parse(JSON.stringify({ ...emptyGates(), table: first }))).table!;
+    expect(back.joints).toEqual(first.joints);
+    expect(tableText(first)).toContain('- joint: pedestal mounted_on top (bottom)');
+    // A refused table keeps its joints in the draft an update merges into.
+    const refused = parseMeasureInput(sehpa({ joints, thickness: [] }), sc4d);
+    expect(refused.table).toBeNull();
+    expect(refused.draft!.joints).toHaveLength(2);
   });
 });
