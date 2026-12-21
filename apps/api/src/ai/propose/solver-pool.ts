@@ -38,7 +38,7 @@ export interface SolverPoolOptions {
 }
 
 interface Task<I, O> {
-  id: number; input: I; resolve: (value: O) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout>;
+  id: number; input: I; deadlineMs?: number; resolve: (value: O) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout>;
 }
 interface Slot<I, O> { worker: Worker | null; ready: boolean; task: Task<I, O> | null }
 type Reply<O> = { ready: true } | { id: number; ok: true; result: O } | { id: number; ok: false; error: { name?: string; message?: string } };
@@ -79,14 +79,14 @@ export class SolverPool<I, O> {
     for (const slot of this.slots) if (!slot.worker) this.spawn(slot);
   }
 
-  run(input: I): Promise<O> {
+  run(input: I, deadlineMs?: number): Promise<O> {
     if (this.closed) return Promise.reject(new SolverPoolError('SHUTDOWN'));
     if (this.disabled()) return Promise.reject(new SolverPoolError('CRASH', 'pool disabled after repeated start failures'));
     return new Promise<O>((resolve, reject) => {
-      const task: Task<I, O> = { id: this.nextId++, input, resolve, reject };
+      const task: Task<I, O> = { id: this.nextId++, input, deadlineMs, resolve, reject };
       const free = this.slots.find((s) => !s.task);
       if (free) this.start(free, task);
-      else if (this.queue.length >= this.options.maxQueue) reject(new SolverPoolError('QUEUE_FULL'));
+      else if (deadlineMs !== undefined || this.queue.length >= this.options.maxQueue) reject(new SolverPoolError('QUEUE_FULL'));
       else this.queue.push(task);
     });
   }
@@ -127,7 +127,7 @@ export class SolverPool<I, O> {
     const worker = slot.worker ?? this.spawn(slot);
     slot.task = task;
     worker.ref();
-    task.timer = setTimeout(() => this.onTimeout(slot, worker, task), this.options.timeoutMs);
+    task.timer = setTimeout(() => this.onTimeout(slot, worker, task), Math.min(this.options.timeoutMs, Math.max(1, (task.deadlineMs ?? Infinity) - this.now())));
     try {
       worker.postMessage({ id: task.id, input: task.input });
     } catch (error) {

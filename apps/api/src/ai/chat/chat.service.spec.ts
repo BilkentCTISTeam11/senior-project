@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { NotFoundException } from '@nestjs/common';
+import { userRequestOfStored } from '../propose/user-turn';
+import type { PlanProposal } from '../propose/plan-proposal';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Logger, NotFoundException } from '@nestjs/common';
 import sharp from 'sharp';
 import { plainToInstance } from 'class-transformer';
 import { AnonymousChatDto } from './chat.dto';
@@ -9,12 +11,20 @@ import { AiHttpException } from '../ai-http';
 import { AiChatCreditsError, AiError } from '../ai.errors';
 import type { AiChatRequest, AiChatResult } from '../ai.types';
 import { untrustedData } from './tools';
+import { ChatDesignTools } from './design-tools';
+import { emptyScene, RoomDocumentSchema } from '@keyif/scene-schema';
+import type { PrismaService } from '../../prisma/prisma.service';
+import type { ProductsService } from '../../catalog/products.service';
+import type { DesignsService } from '../../rooms/designs.service';
+import { buildLayoutRequest, LAYOUT_REQUEST_TOOL, type LayoutRequestIntent } from './layout-alternatives-request';
+import { SEMANTIC_CLARIFY, SEMANTIC_CLARIFY_EN } from './semantic-chat';
+import { clarificationOf } from './recovery-turn';
 
 const card: ProductCard = { id: '019a1122-1234-7123-8123-123456789abc', slug: 'sofa', name: 'Sofa', price: 10, currency: 'TRY', vendor: 'Vendor', category: 'Sofa', dimsCm: { width: 200, depth: 90, height: 80 }, colours: [], styleTags: [], image: null };
 const text = (value: string) => ({ type: 'text', text: value });
 const call = (id = 't1', name = 'search_products', input: unknown = { limit: 2 }) => ({ type: 'tool_use', id, name, input });
 const result = (content: unknown[] = [text('Merhaba')], stop_reason = 'end_turn', outputTokens = 10) => ({ message: { content, stop_reason }, callId: 'a', costMicroUsd: 100n, usage: { inputTokens: 10, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 }, durationMs: 1 } as unknown as AiChatResult);
-function setup(history: { role: string; content: unknown }[] = []) {
+function setup(history: { role: string; content: unknown }[] = [], layoutDev = false) {
   const events: ChatEvent[] = [];
   const saved: Record<string, unknown>[] = [];
   const db = {
@@ -34,16 +44,20 @@ function setup(history: { role: string; content: unknown }[] = []) {
   const leases = { acquire: vi.fn().mockResolvedValue(lease) };
   const limits = { assertUserMonthlyBudget: vi.fn().mockResolvedValue(undefined) };
   const usage = { operationUsage: vi.fn().mockResolvedValue({ rows: [] }) };
-  const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' }, ai: { key: 'test-key' } };
+  const config = { chat: { enabled: true, anonEnabled: true, fast: 'claude-haiku-5-5', balanced: 'claude-sonnet-5-5', strong: 'claude-opus-5-5' }, ai: { key: 'test-key' }, aiDesignAlternativesDev: layoutDev };
   const delegate = { definition: { name: 'delegate' }, execute: vi.fn().mockResolvedValue({ content: untrustedData({ summary: 'Worker private output', items: [card] }), products: [card] }) };
   const commerce = { definitions: [{ name: 'draft_inquiry' }, { name: 'configure_modular' }], execute: vi.fn().mockResolvedValue({ content: untrustedData({ pending: true }) }) };
   const visual = { definition: { name: 'visual_search' }, execute: vi.fn().mockResolvedValue({ content: untrustedData({ kind: 'style_matches', items: [card] }), products: [card] }) };
   type Args = ConstructorParameters<typeof ChatService>;
-  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8], delegate as unknown as Args[9], commerce as unknown as Args[10], visual as unknown as Args[11]);
+  const layout = { prepareChatRequest: vi.fn() };
+  const service = new ChatService(db as unknown as Args[0], credits as unknown as Args[1], router as unknown as Args[2], tools as unknown as Args[3], ai as unknown as Args[4], leases as unknown as Args[5], limits as unknown as Args[6], usage as unknown as Args[7], config as unknown as Args[8], delegate as unknown as Args[9], commerce as unknown as Args[10], visual as unknown as Args[11], layout as unknown as Args[12]);
   const abort = new AbortController();
   const emit = (event: ChatEvent) => events.push(event);
-  return { commerce, visual, delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
+  return { commerce, visual, delegate, limits, service, db, credits, router, tools, ai, leases, lease, config, saved, events, abort, emit, layout, send: () => service.send('u', 'c', { text: 'Koltuk' }, emit, abort.signal) };
 }
+// Owner decision 2026-12-09: AI_TOOL_RECOVERY is ON unless set. These suites predate it and assert the plain (kill switch) behaviour; the recovery suite below stubs 'on' itself.
+beforeEach(() => { vi.stubEnv('AI_TOOL_RECOVERY', 'off'); });
+afterEach(() => { vi.unstubAllEnvs(); });
 describe('chat agent loop', () => {
   it('streams ordered tier, provisional delta, tools, final delta, grounded products, usage and done', async () => {
     const h = setup();
@@ -305,6 +319,47 @@ describe('P2 design context boundary', () => {
     expect(h.tools.execute).toHaveBeenCalledWith('propose_placement', expect.anything(), 'u');
     expect(h.events).toContainEqual({ event: 'placement', data: placement });
   });
+  it('FIX-01 Part 6: a rotate / facing / beside / against_wall card passes the chat placement schema (it is not dropped as invalid)', async () => {
+    const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    const canonicalDestination = [{ kind: 'rotate', deg: -90 }];
+    const placement = { designId: card.id, kind: 'rearrange', designVersion: 8, products: [], note: 'turn', moveItemIds: ['chair'], canonicalDestination, userRequest: 'Berjeri 90 derece sola döndür' };
+    h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'turn' })], 'tool_use'));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
+    await h.service.send('u', 'c', { text: 'Berjeri 90 derece sola döndür', designId: card.id }, h.emit, h.abort.signal);
+    expect(h.events).toContainEqual({ event: 'placement', data: expect.objectContaining({ canonicalDestination }) });
+    for (const clause of [{ kind: 'facing', referenceId: 'tv' }, { kind: 'beside', referenceId: 'sofa', side: 'left' }, { kind: 'against_wall', wallIndex: 1 }]) {
+      const again = setup(); again.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+      again.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+      const card2 = { ...placement, canonicalDestination: [clause] };
+      again.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'x' })], 'tool_use'));
+      again.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement: card2 }), placement: card2 } as never);
+      await again.service.send('u', 'c', { text: 'taşı', designId: card.id }, again.emit, again.abort.signal);
+      expect(again.events, clause.kind).toContainEqual({ event: 'placement', data: expect.objectContaining({ canonicalDestination: [clause] }) });
+    }
+  });
+  it('S1.4: propose_rearrange gets the user\'s own message (verbatim, at most 2000 characters) as the turn; other tools do not; the canonical card passes through', async () => {
+    const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }, { name: 'propose_placement' }]);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    const placement = { designId: card.id, kind: 'rearrange', designVersion: 8, products: [], note: 'closer', moveItemIds: ['lamp'], moveReferenceItemId: 'sofa', canonicalDestination: [{ kind: 'closer', referenceId: 'sofa', amount: 'little' }], userRequest: 'Lambayı kanepeye biraz yaklaştır' };
+    h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'closer' })], 'tool_use'));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
+    await h.service.send('u', 'c', { text: '  Lambayı kanepeye biraz yaklaştır ', designId: card.id }, h.emit, h.abort.signal);
+    expect(h.tools.execute).toHaveBeenCalledWith('propose_rearrange', { designId: card.id, note: 'closer' }, 'u', undefined, { userRequest: 'Lambayı kanepeye biraz yaklaştır', source: { conversationId: 'c', messageId: 'm1' } });
+    expect(h.events).toContainEqual({ event: 'placement', data: placement });
+    // an interaction context still rides as the 4th argument; a long message is cut at 2000 characters
+    const long = setup(); long.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    long.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    long.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'x' })], 'tool_use'));
+    await long.service.send('u', 'c', { text: 'y'.repeat(3000), designId: card.id }, long.emit, long.abort.signal);
+    expect(long.tools.execute.mock.calls[0]![4]).toEqual({ userRequest: 'y'.repeat(2000), source: { conversationId: 'c', messageId: 'm1' } });
+    // no other tool receives the turn
+    const other = setup();
+    other.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    other.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_placement', { designId: card.id, productIds: [card.id] })], 'tool_use'));
+    await other.service.send('u', 'c', { text: 'Yerleştir', designId: card.id }, other.emit, other.abort.signal);
+    expect(other.tools.execute.mock.calls[0]).toHaveLength(3);
+  });
   it('never accepts design context or exposes design definitions to anonymous calls', async () => {
     const h = setup();
     await h.service.anonymous({ text: 'Hi', designId: card.id }, h.emit, h.abort.signal);
@@ -523,6 +578,17 @@ describe('P4 request-only photos and pending commerce cards', () => {
     expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
     expect(h.saved).toHaveLength(0);
   });
+  it('S3.1: with a photo the stored text carries the marker line, the turn text for the tool does not, and the server derives the same text back from the stored row', async () => {
+    const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();
+    const h = setup(); h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.ai.streamChat.mockResolvedValueOnce(result([call('p', 'propose_rearrange', { designId: card.id, note: 'x' })], 'tool_use'));
+    await h.service.send('u', 'c', { text: ' Lambayı yaklaştır ', designId: card.id, image: { mediaType: 'image/png', data: bytes.toString('base64') }, imageConsent: true }, h.emit, h.abort.signal);
+    const storedText = ((h.saved[0]!.content as { text: string }[])[0]!).text;
+    expect(storedText).toBe('Lambayı yaklaştır\n[Fotoğraf eklendi; saklanmadı.]');
+    expect(h.tools.execute.mock.calls[0]![4]).toEqual({ userRequest: 'Lambayı yaklaştır', source: { conversationId: 'c', messageId: 'm1' } });
+    expect(userRequestOfStored(storedText)).toBe('Lambayı yaklaştır');
+  });
   it('keeps sanitized photo request-local, shares accounting identity and limits visual execution once', async () => {
     const bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();
     const image = { mediaType: 'image/png' as const, data: bytes.toString('base64') };
@@ -566,6 +632,8 @@ describe('P2b pending edit cards', () => {
     { kind: 'place', designId: card.id, products: [card] },
     { kind: 'rearrange', designId: card.id, products: [], note: 'Koltuğu pencereye çevir' },
     { kind: 'rearrange', designId: card.id, products: [], note: 'next to the other armchair', moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' },
+    { kind: 'rearrange', designId: card.id, products: [], note: 'between the sofa and the armchair', moveItemIds: ['lamp-a'], moveReferenceItemIds: ['sofa-a', 'chair-a'] },
+    { kind: 'rearrange', designId: card.id, products: [{ ...card, quantity: 4 }], moveItemIds: ['table-a'] },
     { kind: 'replace', designId: card.id, itemId: 'existing-item', product: card, itemName: 'Eski koltuk' },
   ])('streams and restores a validated $kind card without executing an edit', async (placement) => {
     const h = setup();
@@ -587,6 +655,240 @@ describe('P2b pending edit cards', () => {
     expect(h.ai.streamChat.mock.calls[0]![0].tools).not.toContainEqual({ name });
     expect(h.tools.execute).not.toHaveBeenCalled();
     expect(JSON.stringify(h.saved.map((row) => row.content))).toContain('UNKNOWN_TOOL');
+  });
+});
+
+describe('coordinated plan card persistence', () => {
+  const conversationId = '00000000-0000-4000-8000-0000000000c1';
+  const idOf = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+  const userRequest = 'Move the two chairs west.';
+  const proposal: PlanProposal = {
+    designId: card.id, designVersion: 8, userRequest, source: { conversationId, messageId: idOf(1) },
+    actions: [{ id: 'a1', targetId: 'chair', mode: 'move', destination: [{ kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }] }],
+    deferred: ['paint the wall'],
+  };
+  const planTurn = (end: AiChatResult = result(), planProposal = proposal) => {
+    const rows: { id: string; role: string; content: unknown; truncated?: boolean }[] = [];
+    const h = setup(rows);
+    h.db.aiChatMessage.create.mockImplementation(async ({ data }) => {
+      const id = idOf(rows.length + 1);
+      rows.push({ id, role: String(data.role), content: data.content, truncated: data.truncated === true });
+      return { id };
+    });
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('plan', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(end);
+    const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: 'Chairs', planProposal };
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement }), placement } as never);
+    const send = () => h.service.send('u', conversationId, { text: userRequest, designId: card.id }, h.emit, h.abort.signal);
+    return { ...h, rows, placement, send };
+  };
+
+  it.each([false, true])('verifies one corrected attempt and holds on verifier disagreement (%s)', async (disagreement) => {
+    const instruction = 'Move the chair 20 cm west and paint the wall.';
+    const corrected: PlanProposal = { ...proposal, userRequest: instruction };
+    const wrong = structuredClone(corrected);
+    wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const h = planTurn();
+    h.ai.streamChat.mockReset();
+    h.tools.execute.mockReset();
+    const asCard = (planProposal: PlanProposal) => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: instruction, planProposal };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+    const extraction = (direction: 'west' | 'east') => result([text(JSON.stringify({
+      moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction, frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [{ status: 'deferred', quote: 'paint the wall' }], unknowns: [],
+    }))]);
+    h.tools.execute.mockResolvedValueOnce(asCard(wrong)).mockResolvedValueOnce(context)
+      .mockResolvedValueOnce(asCard(corrected)).mockResolvedValueOnce(context);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction('west'))
+      .mockResolvedValueOnce(result([call('correction', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction(disagreement ? 'east' : 'west'))
+      .mockResolvedValueOnce(result());
+    vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+    try { await h.service.send('u', conversationId, { text: instruction, designId: card.id }, h.emit, h.abort.signal); }
+    finally { vi.unstubAllEnvs(); }
+    expect(JSON.stringify(h.ai.streamChat.mock.calls[2]![0].messages)).toContain('SEMANTIC_CORRECTION_REQUIRED');
+    expect(h.tools.execute.mock.calls.filter(([name]) => name === 'propose_rearrange')).toHaveLength(2);
+    expect(h.ai.streamChat.mock.calls.filter(([request]) => request.outputSchema !== undefined)).toHaveLength(2);
+    const emitted = h.events.find(event => event.event === 'placement');
+    if (disagreement) {
+      expect(emitted).toBeUndefined();
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(4);
+    } else {
+      expect(emitted).toMatchObject({ data: { planProposal: { source: { ...proposal.source, parentAttemptId: idOf(2), attemptId: idOf(4) },
+        deferred: ['paint the wall'] } } });
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(5);
+    }
+  });
+
+  it.each([false, true])('S4.0: a verifier PASS on a first-attempt card does not mark it model-assessed; a corrected card is (corrected=%s)', async (correctedTurn) => {
+    const instruction = 'Move the chair 20 cm west.';
+    const good: PlanProposal = { ...proposal, userRequest: instruction, deferred: undefined };
+    const wrong = structuredClone(good);
+    wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const h = planTurn();
+    h.ai.streamChat.mockReset();
+    h.tools.execute.mockReset();
+    const asCard = (planProposal: PlanProposal) => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: instruction, planProposal };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+    const extraction = result([text(JSON.stringify({
+      moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [], unknowns: [],
+    }))]);
+    if (correctedTurn) {
+      h.tools.execute.mockResolvedValueOnce(asCard(wrong)).mockResolvedValueOnce(context).mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction)
+        .mockResolvedValueOnce(result([call('correction', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction).mockResolvedValueOnce(result());
+    } else {
+      h.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction).mockResolvedValueOnce(result());
+    }
+    vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+    try { await h.service.send('u', conversationId, { text: instruction, designId: card.id }, h.emit, h.abort.signal); }
+    finally { vi.unstubAllEnvs(); }
+    const emitted = h.events.find(event => event.event === 'placement') as { data: { planProposal: { source: Record<string, unknown> } } } | undefined;
+    expect(emitted).toBeDefined();
+    if (correctedTurn) expect(emitted!.data.planProposal.source).toMatchObject({ semanticAssessment: 'model_attributed', parentAttemptId: idOf(2) });
+    else { expect(emitted!.data.planProposal.source.semanticAssessment).toBeUndefined(); expect(emitted!.data.planProposal.source.parentAttemptId).toBeUndefined(); }
+  });
+
+  describe('S6 turn budget inside the semantic correction', () => {
+    const instruction = 'Move the chair 20 cm west.';
+    const good: PlanProposal = { ...proposal, userRequest: instruction, deferred: undefined };
+    const wrong = structuredClone(good);
+    wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const asCard = (planProposal: PlanProposal) => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: instruction, planProposal };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+    const extraction = result([text(JSON.stringify({
+      moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [], unknowns: [],
+    }))]);
+    const fit = { productId: card.id, fits: true } as never;
+    const turn = () => {
+      const h = planTurn();
+      h.ai.streamChat.mockReset();
+      h.tools.execute.mockReset();
+      h.tools.definitionsFor.mockReturnValue([{ name: 'check_fit' }, { name: 'propose_rearrange' }]);
+      return h;
+    };
+    const run = async (h: ReturnType<typeof turn>) => {
+      vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+      try { await h.service.send('u', conversationId, { text: instruction, designId: card.id }, h.emit, h.abort.signal); }
+      finally { vi.unstubAllEnvs(); }
+    };
+    const clarified = (h: ReturnType<typeof turn>, question = `${SEMANTIC_CLARIFY}\n\n${SEMANTIC_CLARIFY_EN}`) => {
+      expect(h.events.some((event) => event.event === 'error')).toBe(false);
+      expect(h.events.some((event) => event.event === 'placement')).toBe(false);
+      expect(h.events.at(-1)?.event).toBe('done');
+      expect(h.events.filter((event) => event.event === 'delta').at(-1)?.data).toEqual({ text: question });
+      expect(h.rows.at(-1)).toMatchObject({ role: 'assistant', truncated: false });
+      expect(JSON.stringify(h.rows)).not.toContain('renoda_plan_card');
+      expect(h.credits.refundUnbilled).not.toHaveBeenCalled();
+    };
+
+    it.each([
+      ['the turn ceiling is spent before the correction call', 'budget', 2],
+      ['the client refuses the correction call against the ceiling', 'client', 3],
+    ] as const)('%s: one clarification question, the earlier fit card kept, no failed turn and no extra provider request', async (_name, where, calls) => {
+      const h = turn();
+      h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'fit', fit }), fit } as never).mockResolvedValueOnce(asCard(wrong)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('fit', 'check_fit'), call('initial', 'propose_rearrange')], 'tool_use')).mockResolvedValueOnce(extraction);
+      if (where === 'budget') {
+        // router, first round, verifier: within the ceiling; the correction round: spent.
+        h.credits.turnBudgetMicroUsd.mockResolvedValueOnce(299000n).mockResolvedValueOnce(299000n).mockResolvedValueOnce(299000n)
+          .mockRejectedValueOnce(new ChatError('CHAT_TURN_LIMIT'));
+      } else {
+        h.ai.streamChat.mockRejectedValueOnce(new AiChatCreditsError());
+      }
+      await run(h);
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(calls);
+      expect(JSON.stringify(h.ai.streamChat.mock.calls[1]![0].messages)).not.toContain('SEMANTIC_CORRECTION_REQUIRED');
+      expect(h.tools.execute.mock.calls.filter(([name]) => name === 'propose_rearrange')).toHaveLength(1);
+      // The one question names what the first (rejected) card got wrong.
+      const named = clarificationOf(['SEMANTIC_DIRECTION_MISMATCH']);
+      expect(named).toBeDefined();
+      clarified(h, `${named!.tr}\n\n${named!.en}`);
+      expect(h.events).toContainEqual({ event: 'fit', data: fit });
+    });
+
+    it('the turn ceiling spent before the verifier: the card is never issued unverified, no verifier request, one clarification question', async () => {
+      const h = turn();
+      h.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use'));
+      h.credits.turnBudgetMicroUsd.mockResolvedValueOnce(299000n).mockResolvedValueOnce(299000n).mockRejectedValueOnce(new ChatError('CHAT_TURN_LIMIT'));
+      await run(h);
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+      clarified(h);
+    });
+
+    it('a monthly cap hit at the verifier keeps its own code (AI_BUDGET_EXCEEDED), never a semantic clarification', async () => {
+      const h = turn();
+      h.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use'));
+      // send's pre-charge check, the first round, then the verifier.
+      h.limits.assertUserMonthlyBudget.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new AiHttpException(429, 'AI_USER_BUDGET_EXCEEDED', 'budget'));
+      await run(h);
+      expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+      expect(h.events.at(-1)).toEqual({ event: 'error', data: { code: 'AI_BUDGET_EXCEEDED' } });
+      expect(h.events.some((event) => event.event === 'placement' || event.event === 'done')).toBe(false);
+      expect(JSON.stringify(h.rows)).not.toContain(SEMANTIC_CLARIFY);
+    });
+
+    it('a user abort during the verifier ends the turn as an abort, never as a clarification; the verifier deadline alone still clarifies', async () => {
+      const aborted = turn();
+      aborted.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      aborted.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use'))
+        .mockImplementationOnce(async () => { aborted.abort.abort(); throw new AiError('AI_ABORTED'); });
+      await run(aborted);
+      expect(aborted.events.some((event) => ['error', 'done', 'placement'].includes(event.event))).toBe(false);
+      expect(JSON.stringify(aborted.rows)).not.toContain(SEMANTIC_CLARIFY);
+
+      const deadline = turn();
+      deadline.tools.execute.mockResolvedValueOnce(asCard(good)).mockResolvedValueOnce(context);
+      deadline.ai.streamChat.mockResolvedValueOnce(result([call('initial', 'propose_rearrange')], 'tool_use')).mockRejectedValueOnce(new AiError('AI_ABORTED'));
+      await run(deadline);
+      clarified(deadline);
+    });
+  });
+
+  it('streams and restores the same persisted card identity without replaying server metadata to the provider', async () => {
+    const h = planTurn();
+    await h.send();
+    const issued = { ...h.placement, planProposal: { ...proposal, source: { ...proposal.source, attemptId: idOf(2), assistantMessageId: idOf(4) } } };
+    expect(h.events).toContainEqual({ event: 'placement', data: issued });
+    expect(h.events).toContainEqual({ event: 'done', data: { messageId: idOf(4) } });
+    expect((await h.service.detail('u', conversationId)).messages.at(-1)?.placement).toEqual(issued);
+    await h.send();
+    const messages = h.ai.streamChat.mock.calls[2]![0].messages;
+    expect(messages).toContainEqual({ role: 'assistant', content: [text('Merhaba')] });
+    expect(JSON.stringify(messages)).not.toContain('renoda_plan_card');
+  });
+
+  it.each(['max_tokens', 'refusal'])('does not issue or restore a plan after %s', async (stop) => {
+    const h = planTurn(result([text('Incomplete')], stop));
+    await h.send();
+    expect(h.events.some((event) => event.event === 'placement')).toBe(false);
+    expect((await h.service.detail('u', conversationId)).messages.at(-1)?.placement).toBeUndefined();
+    expect(JSON.stringify(h.rows)).not.toContain('renoda_plan_card');
+  });
+
+  it('rejects a candidate from a different stored turn and never restores an old raw plan tool result', async () => {
+    const h = planTurn(result(), { ...proposal, source: { conversationId, messageId: idOf(99) } });
+    await h.send();
+    expect(h.events.some((event) => event.event === 'placement')).toBe(false);
+    expect(JSON.stringify(h.rows)).toContain('PLAN_CARD_NOT_ISSUED');
+    const raw = [{ type: 'tool_result', tool_use_id: 'old', content: untrustedData({ kind: 'placement', placement: h.placement }) }];
+    h.rows[2]!.content = raw;
+    expect((await h.service.detail('u', conversationId)).messages.at(-1)?.placement).toBeUndefined();
   });
 });
 
@@ -617,6 +919,29 @@ describe('AI-30 review fixes', () => {
     expect(h.events.filter((e) => e.event === 'tool').map((e) => e.data)).toEqual([
       { name: 'propose_remove', status: 'started' }, { name: 'propose_remove', status: 'done' },
       { name: 'propose_wall_finish', status: 'started' }, { name: 'propose_wall_finish', status: 'error' }]);
+  });
+  it('RD-1: real ctx.messages become userTexts (since the last card, oldest first, no tool or assistant text) and a second propose_* after propose_room_design gets ONE_CARD_PER_TURN', async () => {
+    vi.stubEnv('AI_CHAT_ROOM_DESIGN', 'on');
+    const roomCard = { kind: 'room_design', designId: card.id, designVersion: 1, brief: 'japandi salon' };
+    const prior = [
+      { role: 'user', content: [text('kapıyı değiştir')] },
+      { role: 'assistant', content: [call('o', 'propose_remove', {})] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'o', content: untrustedData({ kind: 'placement', pending: true, placement: removeCard }) }] },
+      { role: 'assistant', content: [text('ASSISTANT PROSE hazır')] },
+    ];
+    const h = setup(prior);
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'search_products' }, { name: 'propose_room_design' }, { name: 'propose_wall_finish' }]);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('r', 'propose_room_design', { designId: card.id }), call('w', 'propose_wall_finish', { designId: card.id })], 'tool_use'));
+    h.ai.streamChat.mockResolvedValueOnce(result([text('Hazır.')]));
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', pending: true, placement: roomCard }), placement: roomCard } as never);
+    await h.service.send('u', 'c', { text: 'japandi bir salon tasarla' }, h.emit, h.abort.signal);
+    expect(h.tools.execute).toHaveBeenCalledOnce();
+    expect(h.tools.execute).toHaveBeenCalledWith('propose_room_design', expect.anything(), 'u', undefined, expect.objectContaining({ userTexts: ['japandi bir salon tasarla'] }));
+    const toolResults = h.saved.find((row) => row.role === 'user' && Array.isArray(row.content) && row.content.some((b) => b.type === 'tool_result'))!.content as { tool_use_id: string; is_error?: boolean; content: string }[];
+    expect(toolResults[1]).toMatchObject({ tool_use_id: 'w', is_error: true });
+    expect(toolResults[1]!.content).toContain('ONE_CARD_PER_TURN');
+    expect(h.events.filter((e) => e.event === 'placement')).toEqual([{ event: 'placement', data: roomCard }]);
   });
   it('Y1: the limit holds across rounds, and a failed first propose_* does not use up the slot', async () => {
     const h = setup(); balanced(h);
@@ -686,6 +1011,446 @@ describe('AI-30 review fixes', () => {
     const h = setup(); await h.service.anonymous({ text: 'Hi' }, h.emit, h.abort.signal);
     expect(h.ai.streamChat.mock.calls[0]![0].system[0]!.text).toContain('Balanced mode');
   });
+});
+
+describe('S1.3 interaction context in the chat turn', () => {
+  const designId = card.id;
+  const opBase = { status: 'applied' as const, kind: 'closer', amount: 'little', targetIds: ['lamp'], referenceIds: ['sofa'] };
+  const interaction = (operations: Record<string, unknown>[], over: Record<string, unknown> = {}) => ({ designId, designVersion: 2, selectedItemIds: ['sofa'], operations, ...over });
+  const balanced = (h: ReturnType<typeof setup>) => {
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'search_products' }, { name: 'get_my_design' }]);
+  };
+
+  it('hands a valid context of the OPEN design to the tools; another design or an invalid shape is ignored, never an error', async () => {
+    for (const [ctx, passed] of [
+      [interaction([{ id: 'o1', ...opBase }]), true],
+      [interaction([{ id: 'o1', ...opBase }], { designId: '019a1122-1234-7123-8123-000000000000' }), false],
+      [{ ...interaction([]), extra: 1 }, false],
+    ] as const) {
+      const h = setup(); balanced(h);
+      h.ai.streamChat.mockResolvedValueOnce(result([call('g', 'get_my_design', { designId })], 'tool_use'));
+      await h.service.send('u', 'c', { text: 'Biraz daha', designId, interaction: ctx as never }, h.emit, h.abort.signal);
+      if (passed) expect(h.tools.execute).toHaveBeenCalledWith('get_my_design', { designId }, 'u', expect.objectContaining({ designId, operations: [expect.objectContaining({ id: 'o1' })] }));
+      else expect(h.tools.execute).toHaveBeenCalledWith('get_my_design', { designId }, 'u');
+    }
+    // no open design: nothing to scope the context to
+    const none = setup(); balanced(none);
+    none.ai.streamChat.mockResolvedValueOnce(result([call('s', 'search_products', { limit: 1 })], 'tool_use'));
+    await none.service.send('u', 'c', { text: 'x', interaction: interaction([]) as never }, none.emit, none.abort.signal);
+    expect(none.tools.execute).toHaveBeenCalledWith('search_products', { limit: 1 }, 'u');
+  });
+
+  /** The real design tools behind the service: the digest the MODEL reads in the get_my_design tool result. */
+  function realTools(h: ReturnType<typeof setup>) {
+    process.env.AI_TARGETED_MOVE = '1';
+    const roomId = '019a1122-1234-7123-8123-123456789abe';
+    const document = RoomDocumentSchema.parse({ schemaVersion: 1, source: 'CONFIGURATOR_RECT', originClass: 'C', floorPolygon: [[0, 0], [4, 0], [4, 3], [0, 3]], ceilingHeight: 2.7 });
+    const scene = { ...emptyScene(roomId), items: [
+      { id: 'lamp', productId: 'lamp-product', variantId: null, assetVersion: 1, position: { x: 3, y: 0, z: 2 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const },
+      { id: 'sofa', productId: 'sofa-product', variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR' as const, origin: 'MANUAL' as const },
+    ] };
+    const designs = { get: vi.fn().mockResolvedValue({ id: designId, roomId, name: 'D', itemCount: 2, version: 2, scene, cost: { total: 1 } }),
+      catalogFor: vi.fn().mockResolvedValue({ dims: new Map([['lamp-product', { width: 0.4, depth: 0.4, height: 1.6, categorySlug: 'lambader' }], ['sofa-product', { width: 2, depth: 1, height: 1, categorySlug: 'kanepe' }]]),
+        priced: new Map([['lamp-product', { name: 'Floor lamp' }], ['sofa-product', { name: 'Corner sofa' }]]) }) };
+    const prisma = { room: { findFirst: vi.fn().mockResolvedValue({ id: roomId, name: 'R', document }) } };
+    const real = new ChatDesignTools(prisma as unknown as PrismaService, designs as unknown as DesignsService, {} as unknown as ProductsService);
+    h.tools.execute.mockImplementation((name: string, input: unknown, userId?: string, ctx?: never) => real.execute(name, input, userId, ctx) as never);
+  }
+  const lastToolResult = (h: ReturnType<typeof setup>) => {
+    const request = h.ai.streamChat.mock.calls.at(-1)![0];
+    const message = request.messages.at(-1)!;
+    const block = (message.content as { type: string; content: string }[]).find((b) => b.type === 'tool_result')!;
+    return JSON.parse(block.content.split('\n')[1]!) as { interaction?: Record<string, unknown> };
+  };
+  const readDesign = async (ctx: unknown) => {
+    const h = setup(); balanced(h); realTools(h);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('g', 'get_my_design', { designId })], 'tool_use'));
+    await h.service.send('u', 'c', { text: 'Biraz daha', designId, interaction: ctx as never }, h.emit, h.abort.signal);
+    return lastToolResult(h);
+  };
+
+  it('the digest rides inside the get_my_design tool result (no extra call): selection, the previous APPLIED movement with names, open operations', async () => {
+    const before = process.env.AI_TARGETED_MOVE;
+    try {
+      const out = await readDesign(interaction([{ id: 'o1', ...opBase, achievedM: 0.1 }, { id: 'o2', ...opBase, status: 'proposed', targetIds: ['sofa'], referenceIds: [] }]));
+      expect(out.interaction).toEqual({
+        designVersion: 2, currentVersion: 2,
+        selected: [{ itemId: 'sofa', name: 'Corner sofa', category: 'kanepe' }],
+        lastApplied: { operationId: 'o1', target: [{ itemId: 'lamp', name: 'Floor lamp', category: 'lambader' }], reference: [{ itemId: 'sofa', name: 'Corner sofa', category: 'kanepe' }], kind: 'closer', amount: 'little', achievedM: 0.1 },
+        pending: [{ operationId: 'o2', status: 'proposed', kind: 'closer', target: [{ itemId: 'sofa', name: 'Corner sofa', category: 'kanepe' }], reference: [] }],
+      });
+    } finally { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; }
+  });
+
+  it('proposed, previewing, rejected and undone operations are never "the previous movement"', async () => {
+    const before = process.env.AI_TARGETED_MOVE;
+    try {
+      const out = await readDesign(interaction(['proposed', 'previewing', 'rejected', 'undone'].map((status, n) => ({ id: `o${n}`, ...opBase, status }))));
+      expect(out.interaction).toMatchObject({ lastApplied: null });
+      expect((out.interaction!.pending as { status: string }[]).map((p) => p.status).sort()).toEqual(['previewing', 'proposed']);
+      expect(JSON.stringify(out.interaction)).not.toContain('"rejected"');
+      // an applied operation that was later undone (same id) is not the previous movement either; without a context the field is absent
+      expect((await readDesign(interaction([{ id: 'o1', ...opBase }, { id: 'o1', ...opBase, status: 'undone' }]))).interaction).toMatchObject({ lastApplied: null });
+      expect((await readDesign(undefined)).interaction).toBeUndefined();
+      // a context recorded for another design is not shown
+      expect((await readDesign(interaction([{ id: 'o1', ...opBase }], { designId: '019a1122-1234-7123-8123-000000000000' }))).interaction).toBeUndefined();
+    } finally { if (before === undefined) delete process.env.AI_TARGETED_MOVE; else process.env.AI_TARGETED_MOVE = before; }
+  });
+});
+
+describe('S3.3 bounded tool recovery (scripted provider, scripted tool; AI_TOOL_RECOVERY)', () => {
+  const conversationId = '00000000-0000-4000-8000-0000000000c1';
+  const idOf = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+  const request = 'Move the chair 20 cm west and paint the wall.';
+  const scope = { designId: card.id, designVersion: 8, moveIds: ['chair'], keepIds: [] as string[], modes: { chair: 'move' }, residuals: ['deferred:paint the wall'] };
+  const plan = (over: Partial<PlanProposal> = {}, targetId = 'chair'): PlanProposal => ({
+    designId: card.id, designVersion: 8, userRequest: request, source: { conversationId, messageId: idOf(1) },
+    actions: [{ id: 'a1', targetId, mode: 'move', destination: [{ kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }] }], deferred: ['paint the wall'], ...over,
+  });
+  const cardOf = (planProposal: PlanProposal) => {
+    const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: request, planProposal };
+    return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+  };
+  type Step = (turn: { recovery?: { errorCode?: string; scope?: typeof scope; normalized?: string[] } } | undefined) => unknown;
+  const failure = (code: string, withScope: typeof scope | null = scope): Step => (turn) => {
+    if (turn?.recovery) { turn.recovery.errorCode = code; if (withScope) turn.recovery.scope = withScope; }
+    return { content: untrustedData({ error: code, hint: 'fix it' }), is_error: true };
+  };
+  const ok = (planProposal: PlanProposal = plan()): Step => () => cardOf(planProposal);
+  const context = { content: untrustedData({ designId: card.id, designVersion: 8, itemCount: 1, items: [{ itemId: 'chair', category: 'sandalye' }] }) };
+  /** Every propose_rearrange call takes the next scripted step; get_my_design (the verifier's owner-checked read) returns the scene. */
+  function turn(steps: Step[], provider: AiChatResult[]) {
+    const rows: { id: string; role: string; content: unknown }[] = [];
+    const h = setup(rows);
+    h.db.aiChatMessage.create.mockImplementation(async ({ data }) => { const id = idOf(rows.length + 1); rows.push({ id, role: String(data.role), content: data.content }); return { id }; });
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    const queue = [...steps];
+    h.tools.execute.mockImplementation((async (name: string, _input: unknown, _user: unknown, _inter: unknown, t: Parameters<Step>[0]) =>
+      name === 'get_my_design' ? context : (queue.shift() ?? (() => { throw new Error('unscripted propose_rearrange call'); }))(t)) as never);
+    for (const response of provider) h.ai.streamChat.mockResolvedValueOnce(response);
+    const proposeCalls = () => h.tools.execute.mock.calls.filter(([name]) => name === 'propose_rearrange');
+    const send = async (env: Record<string, string>) => {
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      try { await h.service.send('u', conversationId, { text: request, designId: card.id }, h.emit, h.abort.signal); } finally { vi.unstubAllEnvs(); }
+    };
+    return { ...h, rows, proposeCalls, send };
+  }
+  const propose = (id: string) => result([call(id, 'propose_rearrange', { designId: card.id })], 'tool_use');
+  const RECOVERY = { AI_TOOL_RECOVERY: 'on' };
+  const placementOf = (events: ChatEvent[]) => events.find((event) => event.event === 'placement')?.data as { planProposal?: { source?: Record<string, string>; deferred?: string[] } } | undefined;
+  const clarified = (events: ChatEvent[]) => JSON.stringify(events).includes('doğrulayamadım');
+  const systemText = (call: AiChatRequest) => JSON.stringify(call.system);
+
+  it('with AI_TOOL_RECOVERY UNSET (the default, ON) delegate and visual_search are still offered on an owner design turn with a photo, and a recovery correction still works', async () => {
+    vi.unstubAllEnvs(); // nothing set: the production default
+    const image = { mediaType: 'image/png' as const, data: (await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') };
+    const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+    await h.service.send('u', conversationId, { text: request, designId: card.id, image, imageConsent: true }, h.emit, h.abort.signal);
+    const offered = (h.ai.streamChat.mock.calls[0]![0].tools ?? []).map((tool: { name: string }) => tool.name);
+    expect(offered).toEqual(expect.arrayContaining(['delegate', 'visual_search', 'propose_rearrange']));
+    // the correction round still ran (recovery is on without any env)
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(3);
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).toContain('Repair the propose_rearrange call once');
+    expect(placementOf(h.events)).toBeDefined();
+  });
+  it('while the semantic VERIFIER runs (AI_SEMANTIC_CORRECTION=on) delegate and visual_search are still withdrawn', async () => {
+    const image = { mediaType: 'image/png' as const, data: (await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer()).toString('base64') };
+    const h = turn([ok()], [propose('first'), result([text('x')])]);
+    vi.stubEnv('AI_SEMANTIC_CORRECTION', 'on');
+    try { await h.service.send('u', conversationId, { text: request, designId: card.id, image, imageConsent: true }, h.emit, h.abort.signal); } finally { vi.unstubAllEnvs(); }
+    const offered = (h.ai.streamChat.mock.calls[0]![0].tools ?? []).map((tool: { name: string }) => tool.name);
+    expect(offered).not.toContain('delegate');
+    expect(offered).not.toContain('visual_search');
+  });
+  it('a tool-contract error takes ONE shared retry: the typed error reaches the planner, the repaired card carries the parent attempt, no verifier call is made', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(3);
+    expect(systemText(h.ai.streamChat.mock.calls[0]![0])).not.toContain('Repair the propose_rearrange call once');
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).toContain('Repair the propose_rearrange call once');
+    expect(JSON.stringify(h.ai.streamChat.mock.calls[1]![0].messages)).toContain('EXCHANGE_INVALID');
+    expect(h.ai.streamChat.mock.calls.filter(([r]) => r.outputSchema !== undefined)).toHaveLength(0);
+    expect(h.proposeCalls()).toHaveLength(2);
+    expect(placementOf(h.events)?.planProposal?.source).toMatchObject({ parentAttemptId: idOf(2), attemptId: idOf(4) });
+    expect(placementOf(h.events)?.planProposal?.deferred).toEqual(['paint the wall']);
+    expect(clarified(h.events)).toBe(false);
+  });
+
+  it('a correct first attempt makes ZERO extra calls: one planner call, no retry, no verifier, no ledger beyond the planner', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log');
+    const h = turn([ok()], [propose('first'), result([text('Kart hazır.')])]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(h.tools.execute).toHaveBeenCalledTimes(1);
+    expect(placementOf(h.events)?.planProposal?.source).not.toHaveProperty('parentAttemptId');
+    const usage = log.mock.calls.map(([entry]) => entry as Record<string, unknown>).find((entry) => entry.code === 'SEMANTIC_TURN_USAGE');
+    expect(usage).toMatchObject({ plannerCalls: 2, verifierCalls: 0, correctionCalls: 0, routingCalls: 0, confirmationRequests: 0 });
+    expect(usage).not.toHaveProperty('recoveryCategory');
+    log.mockRestore();
+  });
+
+  it('records the deterministic normalisations of the turn (provenance) without a retry', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log');
+    const normalised: Step = (t) => { if (t?.recovery) t.recovery.normalized = ['EXCHANGE_REFERENCES_FILLED']; return cardOf(plan()); };
+    const h = turn([normalised], [propose('first'), result([text('Kart hazır.')])]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.map(([entry]) => entry as Record<string, unknown>).find((entry) => entry.code === 'SEMANTIC_TURN_USAGE')).toMatchObject({ normalized: ['EXCHANGE_REFERENCES_FILLED'], correctionCalls: 0 });
+    log.mockRestore();
+  });
+
+  it('tool error, then a second tool error: the shared budget is spent, the user is asked', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), failure('EXCHANGE_INVALID')], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(h.proposeCalls()).toHaveLength(2);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('FIX-01 P2b.2: the final clarification names the missing piece of the last typed error, not the generic text', async () => {
+    const h = turn([failure('ACTION_TARGET_NOT_SINGLE'), failure('ACTION_TARGET_NOT_SINGLE')], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    const said = JSON.stringify(h.events);
+    expect(said).toContain('Her taşıma için hangi eşyanın nereye gideceğini');
+    expect(said).toContain('For each move, could you tell me which item goes where?');
+    expect(clarified(h.events)).toBe(false);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('tool error, a repaired card, then a SEMANTIC failure: no second correction (one shared attempt) -> clarification', async () => {
+    const wrong = plan(); wrong.actions[0]!.destination = [{ kind: 'displacement', direction: 'east', frame: 'world', distanceM: 0.2 }];
+    const extraction = result([text(JSON.stringify({ moves: [{ targetId: 'chair', mode: 'move', quote: 'Move the chair 20 cm west', clauses: [{ destination: { kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }, quote: '20 cm west' }] }],
+      keep: [], prohibitions: [], residuals: [{ status: 'deferred', quote: 'paint the wall' }], unknowns: [] }))]);
+    const h = turn([failure('INVALID_TOOL_INPUT'), ok(wrong)], [propose('first'), propose('second'), extraction]);
+    await h.send({ ...RECOVERY, AI_SEMANTIC_CORRECTION: 'on' });
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(3);
+    expect(h.proposeCalls()).toHaveLength(2);
+    // FIX-01 P2b.2: the last typed failure (a wrong direction) is named, not the generic text.
+    expect(JSON.stringify(h.events)).toContain('Hangi yöne taşımamı istediğinizi');
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  describe('FIX-02 live run 3: a corrected SINGLE (legacy) card after a tool error', () => {
+    const bare = { ...scope, residuals: [] as string[], destKinds: ['beside'] };
+    const legacy = (over: Record<string, unknown> = {}, kind: 'near' | 'beside' = 'near'): Step => () => {
+      const placement = { designId: card.id, kind: 'rearrange' as const, designVersion: 8, products: [], note: request, moveItemIds: ['chair'],
+        canonicalDestination: [kind === 'near' ? { kind: 'near' as const, referenceId: 'sofa' } : { kind: 'beside' as const, referenceId: 'sofa', side: 'left' as const }], ...over };
+      return { content: untrustedData({ kind: 'placement', pending: true, placement }), placement };
+    };
+    const failing = (offered?: string[], scoped: typeof bare | null = bare): Step => (turn) => {
+      if (turn?.recovery) { turn.recovery.errorCode = 'DESTINATION_INVALID'; if (scoped) turn.recovery.scope = { ...scoped, ...(offered ? { offeredKinds: offered } : {}) }; }
+      return { content: untrustedData({ error: 'DESTINATION_INVALID', hint: 'use near', ...(offered ? { offeredKinds: offered } : {}) }), is_error: true };
+    };
+    it('goes through when it stays inside the scope; a kind swap (beside -> near) is accepted only when the error hint offered it, and the model is told to say so', async () => {
+      const offered = turn([failing(['near']), legacy()], [propose('first'), propose('second'), result([text('Yanına koydum.')])]);
+      await offered.send(RECOVERY);
+      expect(clarified(offered.events)).toBe(false);
+      expect(placementOf(offered.events)).toBeDefined();
+      expect(JSON.stringify(offered.rows)).toContain('substitution');
+      expect(JSON.stringify(offered.rows)).toContain('instead of');
+      const unoffered = turn([failing(undefined), legacy()], [propose('first'), propose('second'), result([text('x')])]);
+      await unoffered.send(RECOVERY);
+      expect(clarified(unoffered.events)).toBe(true);
+      expect(placementOf(unoffered.events)).toBeUndefined();
+      const same = turn([failing(undefined), legacy({}, 'beside')], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+      await same.send(RECOVERY);
+      expect(clarified(same.events)).toBe(false);
+      expect(JSON.stringify(same.rows)).not.toContain('substitution');
+    });
+    it('a card that targets another item or drops a residual is a clarification (scope integrity runs)', async () => {
+      const other = turn([failing(['near']), legacy({ moveItemIds: ['lamp'] })], [propose('first'), propose('second')]);
+      await other.send(RECOVERY);
+      expect(clarified(other.events)).toBe(true);
+      expect(placementOf(other.events)).toBeUndefined();
+      const dropped = turn([failing(['near'], scope as typeof bare), legacy()], [propose('first'), propose('second')]);
+      await dropped.send(RECOVERY);
+      expect(clarified(dropped.events)).toBe(true);
+    });
+    it('the correction closes after the accepted card: a LATER propose_rearrange of the turn does not issue another card', async () => {
+      const h = turn([failing(['near']), legacy(), legacy()], [propose('first'), propose('second'), propose('third'), result([text('ok')])]);
+      await h.send(RECOVERY);
+      expect(h.proposeCalls()).toHaveLength(2);
+      expect(JSON.stringify(h.rows)).toContain('ONE_CARD_PER_TURN');
+      expect(placementOf(h.events)).toBeDefined();
+    });
+    it('a card that was never inspected (another design) is not issued unverified: it fails closed as before', async () => {
+      const h = turn([legacy({ designId: 'another-design' })], [propose('first'), result([text('Kart hazır.')])]);
+      await h.send(RECOVERY);
+      expect(placementOf(h.events)).toBeUndefined();
+      expect(JSON.stringify(h.rows)).toContain('SEMANTIC_CLARIFICATION_REQUIRED');
+    });
+    it('a second tool error shows the real error (never an empty clarification) and names the latest code', async () => {
+      const twice = turn([failing(undefined), failure('EXCHANGE_INVALID', null)], [propose('first'), propose('second'), result([text('Açıklayayım.')])]);
+      await twice.send(RECOVERY);
+      expect(JSON.stringify(twice.rows)).toContain('EXCHANGE_INVALID');
+      expect(JSON.stringify(twice.rows)).not.toContain('SEMANTIC_CLARIFICATION_REQUIRED');
+    });
+  });
+
+  it('a repair that adds a movement target the first attempt never named is refused (clarification)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), ok(plan({}, 'sofa'))], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(2);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('a repair that adds a second movement to the first one is refused too', async () => {
+    const wider = plan(); wider.actions.push({ id: 'a2', targetId: 'sofa', mode: 'move', destination: [{ kind: 'displacement', direction: 'west', frame: 'world', distanceM: 0.2 }] });
+    const h = turn([failure('EXCHANGE_INVALID'), ok(wider)], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('a repair that drops a deferred residual of the first attempt is refused (an unresolved omission is never full success)', async () => {
+    const h = turn([failure('UNSUPPORTED_NEEDS_ACTIONS'), ok(plan({ deferred: undefined }))], [propose('first'), propose('second')]);
+    await h.send(RECOVERY);
+    expect(clarified(h.events)).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('a repair that drops a keep target or changes an explicit mode is refused', async () => {
+    const keepScope = { ...scope, keepIds: ['sofa'] };
+    const dropped = turn([failure('EXCHANGE_INVALID', keepScope), ok()], [propose('first'), propose('second')]);
+    await dropped.send(RECOVERY);
+    expect(clarified(dropped.events)).toBe(true);
+    const achieve = plan(); achieve.actions[0]!.mode = 'achieve';
+    const moded = turn([failure('EXCHANGE_INVALID'), ok(achieve)], [propose('first'), propose('second')]);
+    await moded.send(RECOVERY);
+    expect(clarified(moded.events)).toBe(true);
+  });
+
+  it('without a server-derived scope the failure is a clarification (no retry)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID', null)], [propose('first')]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+    expect(clarified(h.events)).toBe(true);
+  });
+
+  it.each([
+    ['ITEM_AMBIGUOUS', 'ambiguous reference'], ['CONTEXT_STALE', 'stale editor context'], ['REPLAN_EXHAUSTED', 'search exhaustion'], ['NOT_FOUND', 'search exhaustion'],
+    ['COMPOSITION_MEMBER_UNSUPPORTED', 'unsupported'], ['INFEASIBLE', 'physical infeasibility'], ['PROHIBITED_BY_USER', 'security'], ['SOMETHING_NEW', 'unknown code'],
+  ])('%s (%s): no planner retry; a second propose_rearrange of the turn is not executed; the model answers', async (code) => {
+    const h = turn([failure(code)], [propose('first'), propose('again'), result([text('Hangi sandalye?')])]);
+    await h.send(RECOVERY);
+    expect(h.proposeCalls()).toHaveLength(1);
+    expect(JSON.stringify(h.rows)).toContain('RECOVERY_NO_RETRY');
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).not.toContain('Repair the propose_rearrange call once');
+    expect(h.events.some((event) => event.event === 'delta' && JSON.stringify(event.data).includes('Hangi sandalye?'))).toBe(true);
+    expect(placementOf(h.events)).toBeUndefined();
+  });
+
+  it('an exhausted provider-request budget stops the recovery (clarification, no second planner call)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID')], [propose('first')]);
+    h.ai.streamChat.mockReset();
+    h.ai.streamChat.mockImplementationOnce(async (r) => { for (let i = 0; i < 29; i++) r.beforeProviderRequest?.('generation'); return propose('first'); });
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+    expect(clarified(h.events)).toBe(true);
+  });
+
+  it('an exhausted cost budget stops the recovery too', async () => {
+    const h = turn([failure('EXCHANGE_INVALID')], [{ ...propose('first'), costMicroUsd: 500_000n }]);
+    await h.send(RECOVERY);
+    expect(h.ai.streamChat).toHaveBeenCalledTimes(1);
+    expect(clarified(h.events)).toBe(true);
+  });
+
+  it('the routing call joins the per-turn ledger: one ledger is handed to the router and to the loop, and its routing + HTTP show in the usage log', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log');
+    const h = turn([ok()], [propose('first'), result([text('Kart hazır.')])]);
+    h.router.choose.mockImplementation((async (input: { ledger?: { routing: number; providerRequest: () => void } }) => {
+      input.ledger!.routing++; input.ledger!.providerRequest();
+      return { tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'classifier_standard' };
+    }) as never);
+    await h.send(RECOVERY);
+    expect(h.router.choose.mock.calls[0]![0]).toHaveProperty('ledger');
+    expect(log.mock.calls.map(([entry]) => entry as Record<string, unknown>).find((entry) => entry.code === 'SEMANTIC_TURN_USAGE')).toMatchObject({ routingCalls: 1, httpRequests: 1, plannerCalls: 2 });
+    log.mockRestore();
+  });
+
+  it('flag OFF: no ledger for the router, no recovery sink for the tool, a tool error is just a tool result (the model may retry freely, as before)', async () => {
+    const h = turn([failure('EXCHANGE_INVALID'), ok()], [propose('first'), propose('second'), result([text('Kart hazır.')])]);
+    await h.send({ AI_TOOL_RECOVERY: 'off' }); // the kill switch
+    expect(h.router.choose.mock.calls[0]![0]).not.toHaveProperty('ledger');
+    for (const [, , , , t] of h.proposeCalls()) expect(t).toEqual({ userRequest: request, source: { conversationId, messageId: idOf(1) } });
+    expect(systemText(h.ai.streamChat.mock.calls[1]![0])).not.toContain('Repair the propose_rearrange call once');
+    expect(h.proposeCalls()).toHaveLength(2);
+    expect(clarified(h.events)).toBe(false);
+  });
+});
+
+describe('S5.1 scoped layout request card', () => {
+  const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const intent: LayoutRequestIntent = {
+    scope: 'whole-room', scopeQuote: 'Suggest layout alternatives for this room.',
+    keepTargets: [{ category: 'kanepe', selector: 'only', quote: 'Keep the sofa where it is.' }],
+    unsupported: [], preference: { balance: 'symmetric', quote: 'I prefer a symmetric layout.' },
+  };
+  const instruction = [intent.scopeQuote, intent.keepTargets[0]!.quote, intent.preference!.quote].join(' ');
+  const fixture = (on: boolean) => {
+    const history: { role: string; content: unknown; id: string; createdAt: Date; truncated?: boolean }[] = [];
+    const h = setup(history, on);
+    h.db.aiChatMessage.create.mockImplementation(async ({ data }) => {
+      const id = idOf(history.length + 1);
+      history.push({ id, role: String(data.role), content: data.content, createdAt: new Date(), truncated: data.truncated === true });
+      return { id };
+    });
+    h.router.choose.mockResolvedValue({ tier: 'balanced', model: 'claude-sonnet-5-5', reason: 'explicit' });
+    h.tools.definitionsFor.mockReturnValue([{ name: 'propose_rearrange' }]);
+    const send = (userText = instruction) => h.service.send('u', 'c', { text: userText, designId: card.id }, h.emit, h.abort.signal);
+    const stored = buildLayoutRequest({ userMessageId: idOf(1), designId: card.id, baseVersion: 8, baselineDigest: 'a'.repeat(64),
+      requestText: instruction, intent, selectedItemIds: [], protectedItemIds: ['sofa'] })!;
+    return { ...h, history, send, stored };
+  };
+
+  it('persists and replays the same scope card, strips duplicate model blocks and keeps server metadata out of provider history', async () => {
+    const h = fixture(true);
+    h.layout.prepareChatRequest.mockResolvedValue(h.stored);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('scope', LAYOUT_REQUEST_TOOL, intent)], 'tool_use'))
+      .mockResolvedValueOnce(result([text('Confirm room scope.'), { ...h.stored, protectedItemIds: [] }]));
+    await h.send();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools.some(({ name }) => name === LAYOUT_REQUEST_TOOL)).toBe(true);
+    expect(h.layout.prepareChatRequest).toHaveBeenCalledWith('u', card.id, { conversationId: 'c', messageId: idOf(1) }, intent, undefined);
+    const expected = { requestId: idOf(4), designId: card.id, baseVersion: 8, scope: 'whole-room', requestText: instruction,
+      protectedItemIds: ['sofa'], preferences: { balance: 'symmetric' } };
+    expect(h.history.at(-1)?.content).toEqual([text('Confirm room scope.'), h.stored]);
+    expect(h.events).toContainEqual({ event: 'layout_alternatives_request', data: expected });
+    expect(h.events).not.toContainEqual(expect.objectContaining({ event: 'placement' }));
+    expect((await h.service.detail('u', 'c')).messages.at(-1)?.layoutAlternativesRequest).toEqual(expected);
+    await h.send();
+    expect(JSON.stringify(h.ai.streamChat.mock.calls[2]![0].messages)).not.toContain(h.stored.type);
+  });
+
+  it.each([
+    [{ protectedItemIds: [], scope: 'whole-room' }, instruction, 0],
+    [{ ...intent, scope: 'targeted' }, 'Move the sofa beside the door.', 1],
+  ])('clarifies an unauthorized request without issuing a scope card', async (input, userText, calls) => {
+    const h = fixture(true);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('scope', LAYOUT_REQUEST_TOOL, input)], 'tool_use'))
+      .mockResolvedValueOnce(result([text('I moved it.')]));
+    await h.send(userText);
+    expect(h.layout.prepareChatRequest).toHaveBeenCalledTimes(calls);
+    expect(h.events).not.toContainEqual(expect.objectContaining({ event: 'layout_alternatives_request' }));
+    expect((await h.service.detail('u', 'c')).messages.at(-1)?.text).toContain('which items should stay in place');
+  });
+
+  it.each([[false, false], [true, false], [true, true]])('keeps the legacy prompt and blocks only unscoped dev cards (dev=%s, targeted=%s)', async (on, targeted) => {
+    const h = fixture(on);
+    const placement = { designId: card.id, kind: 'rearrange', products: [], ...(targeted ? { moveItemIds: ['sofa'] } : {}) };
+    h.tools.execute.mockResolvedValueOnce({ content: untrustedData({ kind: 'placement', placement }), placement } as never);
+    h.ai.streamChat.mockResolvedValueOnce(result([call('old', 'propose_rearrange', { designId: card.id })], 'tool_use'))
+      .mockResolvedValueOnce(result([text('Pending.')]));
+    await h.send();
+    expect(h.ai.streamChat.mock.calls[0]![0].tools.some(({ name }) => name === LAYOUT_REQUEST_TOOL)).toBe(on);
+    expect(h.ai.streamChat.mock.calls[0]![0].system.some(({ text }) => text.includes(LAYOUT_REQUEST_TOOL))).toBe(on);
+    expect(h.events.some(({ event }) => event === 'placement')).toBe(!on || targeted);
+  });
+
 });
 
 describe('S6 §4.4 chat credits', () => {

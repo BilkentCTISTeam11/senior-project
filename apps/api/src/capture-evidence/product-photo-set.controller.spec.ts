@@ -62,7 +62,8 @@ describe('OC-10a photo-set routes', () => {
           useValue: {
             // `none` is what packages/legal ships today.
             sha256: (type: 'OBJECT_CAPTURE', version: number, locale: string) => (state.v2 === 'none' ? legalConsentTexts.sha256(type, version, locale) : version <= 2 ? 'a'.repeat(64) : undefined),
-            approved: (type: 'OBJECT_CAPTURE', version: number, locale: string) => (state.v2 === 'none' ? legalConsentTexts.approved!(type, version, locale) : state.v2 === 'released'),
+            // 'none': the shipped hashes with no text released (as before 2026-12-20, when every text was a draft).
+            approved: (_type: 'OBJECT_CAPTURE', _version: number, _locale: string) => state.v2 === 'released',
           },
         },
         { provide: PHOTO_SET_RUN_SEAM, useValue: NO_PHOTO_SET_RUNS },
@@ -166,7 +167,7 @@ describe('OC-10a photo-set routes', () => {
     }
   });
 
-  it('dark without a released version 2: with the shipped texts both uploads answer 503 in production, switch on, storage on', async () => {
+  it('dark without a released text: with every text a draft both uploads answer 503 in production, switch on, storage on', async () => {
     Object.assign(state, { v2: 'none', production: true });
     for (const res of [await post(base, 3), await post(`${base}/photos`, 1, { slots: 'CLOSEUP' })]) {
       expect(res.status).toBe(503);

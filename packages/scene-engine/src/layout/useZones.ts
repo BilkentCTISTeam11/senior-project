@@ -6,6 +6,7 @@ import { convexIntersectionArea } from './cohesion';
 import { detectGroups, type GroupEntity } from './groups';
 import { useZoneSpec } from './kinds';
 import { itemReferences, type LayoutRelation } from './relations';
+import { DESIGN_STANDARDS as DS } from './designStandards';
 
 /** AI-07 E9d thresholds (spec 5 E9d, 6.1). */
 export const USE_ZONE_LIMITS = Object.freeze({
@@ -26,7 +27,7 @@ export interface ComfortOptions {
   hard: boolean;
 }
 export const COMFORT_OPTIONS: Readonly<ComfortOptions> = Object.freeze({
-  widthM: 0.8,
+  widthM: DS.circulation.walkwayM.comfort,
   hard: false,
 });
 

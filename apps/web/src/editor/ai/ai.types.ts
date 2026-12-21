@@ -98,6 +98,36 @@ export interface AiSuggestion {
   priceDeltaTry: number;
 }
 
+export type AiIntentStatus = 'satisfied' | 'reduced' | 'partial' | 'unsupported' | 'infeasible' | 'unresolved' | 'recovery_needed';
+/** S1.2.1: why a targeted request needs a follow-up question (nothing moved). */
+export const RECOVERY_REASONS = ['MISSING_DESTINATION', 'MISSING_REFERENCE', 'MISSING_QUANTITY', 'CONTRADICTORY', 'AMBIGUOUS_INSTRUCTION', 'PROHIBITED_BY_USER', 'UNVERIFIED_REQUIREMENTS', 'MOVE_UNAVAILABLE'] as const;
+export type AiRecoveryReason = (typeof RECOVERY_REASONS)[number];
+export interface AiIntentOutcomeItem {
+  itemId: string;
+  operation: string;
+  frame?: 'view' | 'world' | 'reference';
+  direction?: string;
+  /** Metres. `requestedM` / `preferredM` (the target) and `achievedM` are the same quantity. */
+  requestedM?: number;
+  preferredM?: number;
+  achievedM: number;
+  /** FIX-01 Part 5: degrees the item turned (signed, rotationY increase positive); only on a turning request. */
+  turnedDeg?: number;
+}
+export interface AiIntentOutcome {
+  status: AiIntentStatus;
+  items: AiIntentOutcomeItem[];
+  requirements?: {
+    id: string; itemId: string; predicate: string;
+    source: 'canonical' | 'followup_hint' | 'user_extra' | 'keep' | 'prohibition' | 'legacy_a5' | 'pinned';
+    status: 'satisfied' | 'partial' | 'unmet' | 'unsupported' | 'infeasible' | 'unverified';
+  }[];
+  /** FIX-01 R4: the request already held; nothing moved (only with `satisfied`). */
+  unchanged?: true;
+  /** S1.2.1: set with `recovery_needed` only. */
+  recovery?: { reason: AiRecoveryReason; detail?: string };
+}
+
 export interface AiProposal {
   proposalId: string;
   replayed: boolean;
@@ -120,6 +150,10 @@ export interface AiProposal {
   slots: AiSlot[];
   unplaced: AiUnplaced[];
   warnings: { code: string; itemIds: string[] }[];
+  /** S1.2: what the layout did for the requested move (absent on older receipts and for requests without a move command). */
+  intentOutcome?: AiIntentOutcome;
+  /** S2.3: present only on the response to a request with `plan`. */
+  plan?: AiPlanReport;
   unlitFixtureItemIds: string[];
   /** AI-07 E6e: wishes the catalogue cannot express. Server-sanitised display text; always rendered as plain text. */
   unmet?: string[];
@@ -179,10 +213,58 @@ export interface BriefImage {
   data: string;
 }
 
+/** S1.3: the destination the chat tool resolved for a targeted move (never computed on the client). */
+export interface DestinationHint { kind: string; referenceId?: string; direction?: string; frame?: string; amount?: string; /** A metric displacement ('10 cm'): sent instead of `amount`. */ distanceM?: number }
+
+/**
+ * S1.4: one clause of the CANONICAL destination of a targeted move (the engine's destination clause: closer, farther, near, distance,
+ * displacement, between; item ids of FIXED items). Resolved by the chat tool; passed through to the body unchanged, never computed here.
+ */
+export interface CanonicalClause { kind: string; referenceId?: string; /** FIX-01 Part 7: a door / window of the room as the reference (exclusive with referenceId). */ openingId?: string; otherReferenceId?: string; direction?: string; frame?: string; amount?: string; distanceM?: number; /** FIX-01 Part 6: beside / against_wall / rotate members (resolved by the chat tool). */ side?: 'left' | 'right' | 'both'; /** FIX-01 Part 9: a convex room corner (polygon vertex) for a `corner` clause; omitted = the nearest free one. */ cornerIndex?: number; gapM?: number; wallIndex?: number; deg?: number }
+
+/**
+ * S2.3: the coordinated multi-action plan a chat card carries (UNTRUSTED: the server rebuilds every authority, scope and digest from it
+ * and the saved scene). Exactly these fields travel; nothing else is ever added to `plan` on the client.
+ */
+export interface PlanProposalWire {
+  designId: string;
+  designVersion: number;
+  userRequest: string;
+  /** The user turn and, for issued cards, the server's persisted assistant message and planning rounds. */
+  source?: { conversationId: string; messageId: string } & (
+    | { assistantMessageId: string; attemptId: string; parentAttemptId?: string; semanticAssessment?: 'model_attributed' }
+    | { assistantMessageId?: never; attemptId?: never; parentAttemptId?: never; semanticAssessment?: never }
+  );
+  actions: { id: string; targetId: string; mode: 'move' | 'achieve' | 'maintain'; destination: CanonicalClause[]; dependsOn?: string[]; jointWith?: string[] }[];
+  unsupported?: string[];
+  deferred?: string[];
+  keepItemIds?: string[];
+}
+/** S2.3: the server's report of an executed plan (`plan` of the proposal response); display and the apply policy read it, nothing else. */
+export interface AiPlanReport {
+  outcome: string; applicable: boolean; requiresApproval: boolean; baseVersion: number; sceneDigest: string;
+  actions: {
+    actionId: string; targetId: string; mode: 'move' | 'achieve' | 'maintain'; status: 'satisfied' | 'unmet'; effect: 'moved' | 'unchanged'; movedM: number;
+    effects: { requirementId: string; kind: 'closer' | 'farther'; contributionM: number; status: 'satisfied' | 'unmet' }[];
+    requirements: { id: string; itemId: string; source: string; predicate: string; status: string }[];
+    /** S3.1 (additive): where the quantity / direction of this action came from. Absent on older receipts. */
+    attribution?: { quantity: PlanAttribution; direction: PlanAttribution };
+  }[];
+  unmetReason?: string;
+  refusal?: { code: string; detail?: string };
+  /** S3.1 (additive): parts of the request the plan did not do (never satisfied). Absent on older receipts. */
+  residual?: { text: string; status: 'unsupported' | 'deferred' }[];
+  /** S3.1 (additive): typed reasons for what did not work. Absent on older receipts. */
+  failures?: { category: string; code: string; actionId?: string; requirementId?: string; detail?: string }[];
+}
+export type PlanAttribution = 'source_verified' | 'model_attributed' | 'none';
+
 export interface ProposeBody {
   images?: BriefImage[];
   imageConsent?: true;
   requestKey: string;
+  /** RD-3: a short nonce of a re-run of an unchanged FULL_ROOM brief ("başka seçenek"): part of the server hash and ranking seed. Absent on a first run. */
+  variation?: string;
   baseVersion: number;
   brief: string;
   /** AI-14 F8 (D1): optional; both bounds or none. */
@@ -192,9 +274,28 @@ export interface ProposeBody {
   pinnedProductIds?: string[];
   /** AI-29 targeted move: ids of the design's own items that may move (with allowMoveManual); all others stay fixed. */
   moveItemIds?: string[];
+  arrangeVariant?: 'different';
   moveReferenceItemId?: string;
+  /** S1.2.1: the two fixed items of a between request (sent instead of `moveReferenceItemId`). */
+  moveReferenceItemIds?: [string, string];
+  /** AI-29: seating intent of a rearrange ('tv' | 'conversation'; absent = auto). */
+  seatingIntent?: 'tv' | 'conversation';
+  /** S1.3: where the model resolved the destination of a targeted move (a follow-up such as "a little more"); passed through from the chat card as is. */
+  destinationHint?: DestinationHint;
+  /** S1.4: the canonical destination (1-2 engine clauses, item ids of fixed items) the chat tool resolved; the single representation of where the item goes. Needs moveItemIds. */
+  canonicalDestination?: CanonicalClause[];
+  /** S1.4: the user's own chat message that asked for the move, verbatim; read only by the server's veto checks. Needs moveItemIds. */
+  userRequest?: string;
+  /** S1.4: spatial constraints the chat model could not express as a clause; the server must still honour them. Requires a targeted move. */
+  extraConstraints?: string[];
+  /** S1.3: items the user said must not move ("do not move the chair"); they stay exactly where they are. */
+  keepItemIds?: string[];
+  /** S1.2: the camera's floor-projected look direction at request time (`PlacedItem.rotationY` convention); chat placement only, omitted when unknown. */
+  viewHeadingRad?: number;
   /** AI-15: the UI language for the designer notes; part of the server's request hash (tr hashes like no locale). */
   locale?: AiNoteLocale;
+  /** S2.3: a coordinated multi-action plan (exclusive with every targeted-move field). */
+  plan?: PlanProposalWire;
   scene: SceneDocument;
 }
 
@@ -213,6 +314,10 @@ export interface AlternativesResponse {
 
 export interface AcceptRequest {
   requestKey: string;
-  /** AI-20b: `totalTry` includes the approved suggestions (may be negative); the suggestion counts are optional. */
+  /** S3.1: the design version right after the save that contains the applied proposal (the server compares it with the design). */
+  savedVersion: number;
+  /** S3.1: true only when the user explicitly approved a PARTIAL proposal. */
+  approvedPartial?: true;
+  /** Legacy client counts: no longer sent (the server derives every count from the receipt and the saved scene). */
   applied?: { itemCount: number; totalTry: number; suggestionsOffered?: number; suggestionsAccepted?: number };
 }

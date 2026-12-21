@@ -24,4 +24,12 @@ describe('PrivacyConsent', () => {
     await fireEvent.press(checkbox);
     expect(onChange).toHaveBeenCalledWith(true);
   });
+
+  it('a seller also gets the seller agreement link, named in the checkbox label', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const screen = await render(<PrivacyConsent checked={false} onChange={jest.fn()} seller />);
+    expect(screen.getAllByRole('link')).toHaveLength(3);
+    await fireEvent.press(screen.getByTestId('register-seller-link'));
+    expect(openURL).toHaveBeenLastCalledWith(expect.stringMatching(/\/seller-agreement$/));
+  });
 });

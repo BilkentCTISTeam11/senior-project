@@ -6,7 +6,7 @@ export interface DryRunRecord {
   skipped?: boolean; skipReason?: string; pending?: boolean;
   result?: Awaited<ReturnType<EnrichService['enrichOne']>>; ledger: AiOperationUsage; latencyMs: number; error?: string;
 }
-export interface DryRunMetadata { runId: string; seed: string; withImage: boolean; model: string; capMicroUsd: bigint; stopped?: string }
+export interface DryRunMetadata { runId: string; seed: string; withImage: boolean; model: string; capMicroUsd: bigint; stopped?: string; promptVersion?: string }
 export const json = (value: unknown) => JSON.stringify(value, (_key, v) => typeof v === 'bigint' ? v.toString() : v, 2);
 const escape = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const average = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;

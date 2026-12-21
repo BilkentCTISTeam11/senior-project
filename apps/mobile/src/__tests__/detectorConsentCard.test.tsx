@@ -33,12 +33,12 @@ const renderCard = async (type: 'DETECTOR' | 'OBJECT_PHOTOS' | 'OBJECT_PHOTOS_GE
   return Object.assign(view, { onDismiss, onGranted });
 };
 
-it('shows the Turkish package text, the draft line and the English chrome; the link opens /privacy', async () => {
+it('shows the Turkish package text (released, no draft line) and the English chrome; the link opens /privacy', async () => {
   const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   const screen = await renderCard('OBJECT_PHOTOS');
   expect(screen.getByText('Nesne fotoğrafları (isteğe bağlı)')).toBeTruthy();
-  expect(screen.getByText(/\[30\] gün geçici kopya/)).toBeTruthy();
-  expect(screen.getByText('TASLAK — avukat onayı gerekir.')).toBeTruthy();
+  expect(screen.getByText(/30 gün geçici kopya/)).toBeTruthy();
+  expect(screen.queryByText('TASLAK — avukat onayı gerekir.')).toBeNull();
   expect(screen.getByTestId('card-turkish-only')).toBeTruthy();
   expect(screen.getByText('Allow')).toBeTruthy();
   expect(screen.getByText('Not now')).toBeTruthy();

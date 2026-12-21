@@ -1,5 +1,5 @@
 import {
-  ceilingArea, floorArea, footprintInsidePolygon, itemDims, pointInPolygon, polygonArea, roomOpenings, structureFootprint, wallFacing, wallsOf,
+  backWallIndex, ceilingArea, floorArea, footprintInsidePolygon, itemDims, pointInPolygon, placedItemRotationY, polygonArea, roomOpenings, structureFootprint, wallFacing, wallsOf,
   type ProductDims,
 } from '@keyif/scene-engine';
 import type { PlacedItem, RoomDocument, SceneDocument, Vec2 } from '@keyif/scene-schema';
@@ -210,4 +210,20 @@ export function existingItemRow(entry: ExistingAlias, dims: ReadonlyMap<string, 
     centreM: [r2(entry.item.position.x), r2(entry.item.position.z)],
     sizeM: [r2(d.width), r2(d.depth), r2(d.height)],
   };
+}
+
+/**
+ * AI-31 D3 (env `AI_RELATIONS_CONTEXT`): where a moved item stands today, in the conventions of `existingItemRow` and the prompt's
+ * compass: `centreM` [x, z] rounded to cm, `wall` the index of the wall its back is against (a WALL item's own `wallIndex`, a FLOOR
+ * item within the design standards' wall contact and angle; absent otherwise) and `faces` the compass side its front looks at
+ * (north = top of the plan, -z; four-way, the nearest side of a diagonal facing).
+ */
+export interface CurrentPose { centreM: [number, number]; wall?: number; faces: Compass }
+export function currentPoseRow(item: PlacedItem, dims: ReadonlyMap<string, ProductDims>, room: RoomDocument): CurrentPose {
+  const d = itemDims(item, dims);
+  const wall = item.anchor === 'WALL' ? item.wallIndex : d && item.anchor === 'FLOOR' ? backWallIndex(item, d, room.floorPolygon) : undefined;
+  const r = placedItemRotationY(item, room.floorPolygon);
+  const [fx, fz] = [Math.sin(r), Math.cos(r)];
+  const faces: Compass = Math.abs(fz) >= Math.abs(fx) ? (fz < 0 ? 'north' : 'south') : fx > 0 ? 'east' : 'west';
+  return { centreM: [r2(item.position.x), r2(item.position.z)], ...(wall !== undefined ? { wall } : {}), faces };
 }

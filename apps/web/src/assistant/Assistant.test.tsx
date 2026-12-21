@@ -3,6 +3,8 @@ import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router';
 import { I18nextProvider } from 'react-i18next';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { emptyScene } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testI18n } from '../test-i18n';
 import { useAuthStore } from '../auth/auth.store';
@@ -13,6 +15,10 @@ import { AssistantDialog, FloatingAssistant } from './FloatingAssistant';
 import { ChatText } from './ChatText';
 import type { Recognition } from './useDictation';
 import type { ProductCard } from './chat.api';
+import { useEditorStore } from '../editor/editor.store';
+import { clearDraftsForTests } from './draftMemory';
+import { resetInteractionLog } from '../editor/ai-panel/interactionLog';
+import { useAlternativesStore } from '../editor/alternatives/alternatives.store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let planCatalogue: Pick<PlanList, 'defaultMode' | 'creditCosts' | 'jobModes'> | undefined;
@@ -128,6 +134,7 @@ async function emit(event: string, data: unknown, close = false) {
   });
 }
 beforeEach(() => {
+  clearDraftsForTests();
   planCatalogue = undefined;
   sessionStorage.clear();
   container = document.createElement('div');
@@ -168,7 +175,71 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   useAuthStore.setState({ accessToken: null, principal: null });
+});
+
+describe('Assistant layout request cards', () => {
+  const designId = '019a1122-1234-7123-8123-123456789abc';
+  const request = {
+    requestId: '019a1122-1234-7123-8123-abcdef012345', designId, baseVersion: 3,
+    scope: 'whole-room', requestText: 'Rearrange the room, but keep the sofa in place.', protectedItemIds: ['protected-sofa'],
+  };
+  const alternativeCalls = () => fetcher.mock.calls.filter(([url]) => String(url).includes('/ai/layout-alternatives'));
+  const mountWithEditor = async () => {
+    useAlternativesStore.getState().reset();
+    useEditorStore.setState({ designId, scene: emptyScene('room'), version: 3, dirty: false, readOnly: false, roomSavePending: false, aiPhase: 'idle' });
+    await mount(<QueryClientProvider client={new QueryClient()}><Assistant designId={designId} /></QueryClientProvider>);
+  };
+  it('waits for a completed server turn and an explicit scope click, then sends the issued request only', async () => {
+    vi.stubEnv('DEV', true); vi.stubEnv('VITE_DESIGN_ALTERNATIVES_DEV', 'on');
+    const previousFetch = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => String(url).includes('/ai/layout-alternatives')
+      ? new Response(JSON.stringify({ statusCode: 404, code: 'ALT_CHAT_REQUEST_NOT_FOUND' }), { status: 404 })
+      : previousFetch(url, init));
+    await mountWithEditor();
+    await typeDraft(request.requestText);
+    await clickLabel('Send');
+    await emit('layout_alternatives_request', request);
+    expect(container.querySelector('[data-testid="alt-chat-confirm"]')).toBeNull();
+    await emit('done', { messageId: request.requestId }, true);
+    expect(container.querySelector('[data-testid="alt-chat-request-text"]')?.textContent).toBe(request.requestText);
+    expect(container.querySelector('[data-testid="alt-chat-protected"]')?.textContent).toContain('protected-sofa');
+    expect(alternativeCalls()).toHaveLength(0);
+    await click('Confirm scope and generate');
+    const [url, sent] = alternativeCalls()[0]!;
+    expect(String(url)).toBe(`/api/v1/designs/${designId}/ai/layout-alternatives`);
+    expect(sent?.method).toBe('POST');
+    expect(JSON.parse(String(sent?.body))).toEqual({ chatRequestId: request.requestId, confirmedScope: 'whole-room' });
+    expect(container.textContent).toContain('layout request is unavailable');
+  });
+
+  it.each(['production build', 'gate off', 'wrong design', 'wrong message', 'incomplete turn', 'unresolved scope'] as const)('exposes no authorization for %s', async (caseName) => {
+    vi.stubEnv('DEV', caseName !== 'production build'); vi.stubEnv('VITE_DESIGN_ALTERNATIVES_DEV', caseName === 'gate off' ? 'off' : 'on');
+    await mountWithEditor();
+    await typeDraft('Rearrange the room.'); await clickLabel('Send');
+    if (caseName === 'unresolved scope') await emit('delta', { text: 'Which items should stay in place?' });
+    else await emit('layout_alternatives_request', caseName === 'wrong design' ? { ...request, designId: request.requestId } : request);
+    if (caseName === 'incomplete turn') await emit('error', { code: 'CHAT_FAILED' }, true);
+    else await emit('done', { messageId: caseName === 'wrong message' ? designId : request.requestId }, true);
+    expect(container.querySelector('[data-testid="alt-panel"]')).toBeNull();
+    expect(alternativeCalls()).toHaveLength(0);
+  });
+
+  it('restores an owned history card without authorizing generation', async () => {
+    vi.stubEnv('DEV', true); vi.stubEnv('VITE_DESIGN_ALTERNATIVES_DEV', 'on');
+    writeChatResume('u1', designId, { conversationId: 'c1' });
+    const previousFetch = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => String(url).endsWith('/conversations/c1')
+      ? json({ messages: [
+        { id: request.requestId, role: 'assistant', text: 'Confirm the scope.', products: [], layoutAlternativesRequest: request },
+        { id: designId, role: 'assistant', text: 'An unrelated answer.', products: [], layoutAlternativesRequest: request },
+      ] })
+      : previousFetch(url, init));
+    await mountWithEditor();
+    expect(container.querySelectorAll('[data-testid="alt-chat-confirm"]')).toHaveLength(1);
+    expect(alternativeCalls()).toHaveLength(0);
+  });
 });
 
 describe('Assistant', () => {
@@ -1435,5 +1506,54 @@ describe('assistant voice composer', () => {
     await act(async () => options.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
     expect(container.querySelector('[role="group"]')).toBeNull(); expect(document.activeElement).toBe(mic);
     expect(ComposerRecognition.instances).toHaveLength(0);
+  });
+});
+
+describe('S1.3 interaction context', () => {
+  const designId = '019a1122-1234-7123-8123-123456789abc';
+  const sentBody = (index = 0) => JSON.parse(String(messagePosts()[index]![1]?.body));
+  beforeEach(() => {
+    resetInteractionLog();
+    useEditorStore.setState({ designId, scene: { items: [] } as never, version: 5, dirty: false, readOnly: false, selectedId: 'chair-1', flushDesignSave: undefined });
+  });
+  afterEach(() => useEditorStore.setState({ designId: null, scene: null, selectedId: null, dirty: false }));
+  it('sends the saved design version, the selection and the operations with every message of the open design', async () => {
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    expect(sentBody().interaction).toEqual({ designId, designVersion: 5, selectedItemIds: ['chair-1'], operations: [] });
+    await emit('placement', { designId, kind: 'rearrange', products: [], moveItemIds: ['sofa-1'], moveReferenceItemId: 'tv-1', destinationHint: { kind: 'closer', referenceId: 'tv-1', frame: 'reference' }, keepItemIds: ['chair-1'] });
+    await emit('done', { messageId: 'a1' }, true);
+    await typeDraft('a little more'); await clickLabel('Send');
+    expect(sentBody(1).interaction).toMatchObject({ designVersion: 5, operations: [{ status: 'proposed', targetIds: ['sofa-1'], referenceIds: ['tv-1'], kind: 'closer', frame: 'reference' }] });
+    expect(sentBody(1).interaction.operations[0].afterPoses).toBeUndefined();
+    await emit('done', { messageId: 'a2' }, true);
+  });
+  it('S1.4 a card with a canonical destination is "proposed" with its kind and reference, like a hint', async () => {
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    await emit('placement', { designId, kind: 'rearrange', products: [], moveItemIds: ['sofa-1'], canonicalDestination: [{ kind: 'closer', referenceId: 'tv-1', amount: 'little' }], userRequest: 'move the sofa a little closer to the TV' });
+    await emit('done', { messageId: 'a1' }, true);
+    await typeDraft('a little more'); await clickLabel('Send');
+    expect(sentBody(1).interaction).toMatchObject({ operations: [{ status: 'proposed', targetIds: ['sofa-1'], referenceIds: ['tv-1'], kind: 'closer', amount: 'little' }] });
+    await emit('done', { messageId: 'a2' }, true);
+  });
+  it('reads the version after the pre-send save (the saved version, not the one before it)', async () => {
+    useEditorStore.setState({ dirty: true, flushDesignSave: async () => { useEditorStore.setState({ version: 6, dirty: false }); return null; } });
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    expect(sentBody().interaction.designVersion).toBe(6);
+    await emit('done', { messageId: 'a1' }, true);
+  });
+  it('omits it when no design is open, and when the editor holds another design', async () => {
+    await mount(<Assistant />);
+    await click('Find comfortable sofas');
+    expect('interaction' in sentBody()).toBe(false);
+    await emit('done', { messageId: 'a1' }, true);
+    await act(async () => root.unmount()); root = createRoot(container);
+    useEditorStore.setState({ designId: '019a1122-1234-7123-8123-000000000000' });
+    await mount(<Assistant designId={designId} />);
+    await click('Find comfortable sofas');
+    expect('interaction' in sentBody(1)).toBe(false);
+    await emit('done', { messageId: 'a2' }, true);
   });
 });

@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { prepareBriefImages } from './brief-images';
 import type { PipelineInput } from './pipeline';
+import { wallsOf } from '@keyif/scene-engine';
 import { emptyScene } from '@keyif/scene-schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CREDIT_COSTS } from '../../billing/catalogue';
@@ -14,6 +15,11 @@ import type { ProposeDto } from './propose.dto';
 import { AiProposeService, normaliseBrief } from './propose.service';
 import type { ProposalCore } from './propose.types';
 import { proposalInputHash } from './input-hash';
+import { NotFoundException } from '@nestjs/common';
+import { BASE_VERSION as PLAN_VERSION, RA, SCENE_ROOM_ID, productDimsOf, roomDocumentOf, sceneOf } from '../../../test/placement-bench/renoda-bench/plan-cases';
+import type { PlanProposal } from './plan-proposal';
+import { issuedPlanCardOf, storePlanCard } from './plan-card-integrity';
+import { CONV_SOURCE, chatRow, type FakeChatRow } from '../../../test/placement-bench/renoda-bench/s31-chat-fixture';
 
 const world = new World();
 const roomId = uuid(1);
@@ -34,11 +40,13 @@ type PlanLimits = { aiDailyAttempts: number; aiMonthlyCostCapCents: number };
 const FREE: PlanLimits = { aiDailyAttempts: 10, aiMonthlyCostCapCents: 50 };
 const PREMIUM: PlanLimits = { aiDailyAttempts: 30, aiMonthlyCostCapCents: 200 };
 
-function make(opts: { placementLimit?: number | null; placementTotal?: number | null; others?: number; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; stored?: unknown } = {}) {
+type CardChatRow = FakeChatRow & { content?: unknown[]; truncated?: boolean };
+
+function make(opts: { placementLimit?: number | null; placementTotal?: number | null; others?: number; stored?: unknown; plan?: PlanLimits; planInLease?: PlanLimits; receipt?: () => unknown; run?: () => Promise<ProposalCore>; limits?: { daily?: () => void; monthly?: () => void }; design?: { version: number }; blocks?: boolean; pinned?: unknown[]; room?: unknown; evaluate?: () => unknown; homeCtx?: unknown; designScene?: typeof scene; designRoomId?: string; ownedError?: Error; chat?: CardChatRow[]; styleRanking?: string; recent?: unknown[] } = {}) {
   const order: string[] = [];
-  const design = { id: designId, roomId, version: opts.design?.version ?? 3, scene: opts.stored ?? scene };
+  const design = { id: designId, roomId: opts.designRoomId ?? roomId, version: opts.design?.version ?? 3, scene: opts.designScene ?? opts.stored ?? scene };
   const designs = {
-    owned: vi.fn(async () => { order.push('owned'); return design; }),
+    owned: vi.fn(async () => { order.push('owned'); if (opts.ownedError) throw opts.ownedError; return design; }),
     roomDocument: vi.fn(async () => opts.room ?? world.room),
     evaluate: vi.fn(opts.evaluate ?? (async () => ({ validation: { ok: !opts.blocks, issues: opts.blocks ? [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: [] }] : [], clearances: [] }, cost: {}, dims: new Map() }))),
     assertProductRules: vi.fn(async () => undefined),
@@ -75,13 +83,20 @@ function make(opts: { placementLimit?: number | null; placementTotal?: number | 
   };
   const candidates = { pinnedFor: vi.fn(async () => { order.push('pinned'); return opts.pinned ?? []; }) };
   const pipeline = { run: vi.fn(async (_input: PipelineInput) => { order.push('run'); return (opts.run ?? (async () => core()))(); }) };
-  const prisma = { aiProposalReceipt: { findUnique: vi.fn() }, interactionEvent: { create: vi.fn() } };
+  const aiChatMessage = { findFirst: vi.fn(async ({ where }: { where: { id: string; conversationId: string; role: string; truncated?: boolean; conversation: { id: string; userId: string; deletedAt: null } } }) => {
+    const row = opts.chat?.find((r) => r.id === where.id && r.conversationId === where.conversationId && r.role === where.role
+      && r.conversationId === where.conversation.id && r.userId === where.conversation.userId && r.deletedAt === where.conversation.deletedAt
+      && (where.truncated === undefined || (r.truncated ?? false) === where.truncated));
+    return row ? { content: row.content ?? [{ type: 'text', text: row.text }] } : null;
+  }) };
+  const prisma = { aiProposalReceipt: { findUnique: vi.fn(), findMany: vi.fn(async (_args: unknown) => opts.recent ?? []) }, interactionEvent: { create: vi.fn(), findUnique: vi.fn(async () => null) }, aiChatMessage };
+  const homes = { contextForRoom: vi.fn(async (_roomId: string) => opts.homeCtx ?? null) };
   const service = new AiProposeService(
     designs as never, entitlements as never, candidates as never, leases as never, usage as never, limits as never,
     { styles: async () => ['modern'], categories: async () => ['lambader'] } as never, pipeline as never, prisma as never,
-    { get: () => false } as never,
+    { get: (key: string) => (key === 'AI_STYLE_RANKING' ? opts.styleRanking : false) } as never, homes as never,
   );
-  return { service, order, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
+  return { service, order, homes, designs, entitlements, leases, lease, limits, pipeline, prisma, usage, receipts };
 }
 
 describe('AiProposeService.propose', () => {
@@ -103,6 +118,37 @@ describe('AiProposeService.propose', () => {
     const h = make();
     await h.service.propose('u1', designId, dto({ aiMode: 'fast' }));
     expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash({ ...base, aiMode: 'fast' }) });
+  });
+
+  it('RD-3: flag off (or unset) reads no receipts and passes no ranking; a variation is hashed only on FULL_ROOM and only when present', async () => {
+    const base = { designId, baseVersion: 3, scene: null, brief: normaliseBrief(dto().brief), priceBand: { min: 0, max: 100 }, mode: 'FULL_ROOM', allowMoveManual: false, pinned: [] };
+    const off = make();
+    await off.service.propose('u1', designId, dto());
+    expect(off.prisma.aiProposalReceipt.findMany).not.toHaveBeenCalled();
+    expect(off.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('styleRanking');
+    expect(off.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash(base) });
+    const varied = make();
+    await varied.service.propose('u1', designId, dto({ variation: 'v1' }));
+    expect(varied.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash({ ...base, variation: 'v1' }) });
+    const other = make();
+    await other.service.propose('u1', designId, dto({ mode: 'PICK_ONLY', variation: 'v1' }));
+    expect(other.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: proposalInputHash({ ...base, mode: 'PICK_ONLY' }) });
+  });
+
+  it('RD-3: flag on seeds the ranking with requestKey (+ variation) and passes the design\'s recent picks and the scene products', async () => {
+    const h = make({ styleRanking: 'on', recent: [{ proposalJson: { slots: [{ productId: 'old-1' }] } }] });
+    await h.service.propose('u1', designId, dto({ variation: 'v1' }));
+    expect(h.pipeline.run.mock.calls[0]![0].styleRanking).toEqual({ mode: 'on', seed: 'key-1|v1', priorProductIds: ['old-1'], sceneProductIds: [] });
+    const plain = make({ styleRanking: 'shadow' });
+    await plain.service.propose('u1', designId, dto());
+    expect(plain.pipeline.run.mock.calls[0]![0].styleRanking).toMatchObject({ mode: 'shadow', seed: 'key-1', priorProductIds: [] });
+    const pick = make({ styleRanking: 'on' });
+    await pick.service.propose('u1', designId, dto({ mode: 'PICK_ONLY' }));
+    expect(pick.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('styleRanking');
+    const down = make({ styleRanking: 'on' });
+    down.prisma.aiProposalReceipt.findMany.mockRejectedValueOnce(new Error('db'));
+    await down.service.propose('u1', designId, dto());
+    expect(down.pipeline.run.mock.calls[0]![0].styleRanking).toMatchObject({ priorProductIds: [] });
   });
 
   it('S6: a pool below the price is refused before the lease (CREDITS_EXHAUSTED), with no provider call or charge', async () => {
@@ -249,7 +295,7 @@ describe('AiProposeService.propose', () => {
 
   describe('AI-29 targeted move (moveItemIds)', () => {
     const item = (id: string) => ({ id, productId: uuid(60), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'MANUAL' });
-    const withItems = { ...scene, items: [item('chair-a'), item('chair-b')] } as never;
+    const withItems = { ...scene, items: [item('chair-a'), item('chair-b'), item('table')] } as never;
     const move = (over: Partial<ProposeDto> = {}) => dto({ mode: 'PLACE_ONLY', allowMoveManual: true, scene: withItems, ...over });
     const beforeFlag = process.env.AI_TARGETED_MOVE;
     beforeEach(() => { process.env.AI_TARGETED_MOVE = '1'; });
@@ -257,7 +303,7 @@ describe('AiProposeService.propose', () => {
     it('AI-30 Y2: with AI_TARGETED_MOVE off (AI_SEATING_GROUPS on or off) a request that names items is refused before any spend; on, it runs with seating off', async () => {
       const seatingBefore = process.env.AI_SEATING_GROUPS;
       try {
-        delete process.env.AI_TARGETED_MOVE;
+        process.env.AI_TARGETED_MOVE = '0'; // the kill switch (unset now means ON, owner decision 2026-12-09)
         for (const seating of ['1', undefined]) {
           if (seating) process.env.AI_SEATING_GROUPS = seating; else delete process.env.AI_SEATING_GROUPS;
           const off = make();
@@ -268,6 +314,19 @@ describe('AiProposeService.propose', () => {
         const on = make();
         await on.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
         expect(on.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'] }));
+      } finally { if (seatingBefore === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = seatingBefore; }
+    });
+    it('AI-29: seatingIntent of the request reaches the pipeline only with AI_SEATING_GROUPS on', async () => {
+      const seatingBefore = process.env.AI_SEATING_GROUPS;
+      try {
+        process.env.AI_SEATING_GROUPS = '1';
+        const on = make();
+        await on.service.propose('u1', designId, move({ seatingIntent: 'conversation' }));
+        expect(on.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ seatingIntent: 'conversation' }));
+        delete process.env.AI_SEATING_GROUPS;
+        const off = make();
+        await off.service.propose('u1', designId, move({ seatingIntent: 'conversation' }));
+        expect(off.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('seatingIntent');
       } finally { if (seatingBefore === undefined) delete process.env.AI_SEATING_GROUPS; else process.env.AI_SEATING_GROUPS = seatingBefore; }
     });
     it('needs PLACE_ONLY with allowMoveManual, and every id must be an item of the scene, before any spend', async () => {
@@ -285,6 +344,91 @@ describe('AiProposeService.propose', () => {
       expect(h.pipeline.run).not.toHaveBeenCalled();
       await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' }));
       expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b' }));
+    });
+    it('S1.2.1 moveReferenceItemIds: two distinct scene items that are not moved; both reach the pipeline (moveReferenceItemId = the first)', async () => {
+      const h = make();
+      await expect(h.service.propose('u1', designId, move({ moveReferenceItemIds: ['chair-a', 'chair-b'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-a', 'chair-b'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-b', 'chair-b'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_REFERENCE_INVALID' } } });
+      await expect(h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-b', 'ghost'] }))).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemIds: ['chair-b', 'table'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', moveReferenceItemIds: ['chair-b', 'table'] }));
+    });
+    it('S1.3 destinationHint and keepItemIds: need moveItemIds, stay consistent and name scene items; they reach the pipeline and the input hash', async () => {
+      const h = make();
+      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      await rule({ destinationHint: { kind: 'closer', referenceId: 'chair-b' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_NEEDS_TARGETS' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer', referenceId: 'chair-a' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'near', referenceId: 'chair-b', direction: 'left' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'displacement', direction: 'left', frame: 'view' } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'displacement', direction: 'left', frame: 'view', amount: 'little', distanceM: 0.1 } }).rejects.toMatchObject({ response: { details: { rule: 'DESTINATION_HINT_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], destinationHint: { kind: 'closer', referenceId: 'ghost' } }).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      await rule({ keepItemIds: ['table'] }).rejects.toMatchObject({ response: { details: { rule: 'KEEP_ITEM_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], keepItemIds: ['chair-a'] }).rejects.toMatchObject({ response: { details: { rule: 'KEEP_ITEM_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], keepItemIds: ['ghost'] }).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.leases.acquire).not.toHaveBeenCalled();
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'closer', referenceId: 'chair-b', amount: 'little' }], keepItemIds: ['table'] }));
+      const hashOf = (extra: object) => proposalInputHash({ designId, baseVersion: 3, scene: withItems, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [], moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', ...extra });
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hashOf({ destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' }, keepItemIds: ['table'] }) });
+      const plain = make();
+      await plain.service.propose('u1', designId, move({ moveItemIds: ['chair-a'] }));
+      expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('destinationHint');
+      expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('canonicalDestination');
+      expect(plain.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('keepItemIds');
+    });
+    it('S1.4 canonicalDestination: needs moveItemIds, names only fixed scene items, excludes the legacy hint; a legacy hint is mapped onto it (one representation); userRequest and extraConstraints ride along and are hashed', async () => {
+      const h = make();
+      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      const closer = { kind: 'closer', referenceId: 'chair-b', amount: 'little' } as const;
+      await rule({ canonicalDestination: [closer] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_NEEDS_TARGETS' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [closer], moveReferenceItemId: 'table' }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_REFERENCE_MISMATCH' } } });
+      await rule({ moveItemIds: ['chair-a'], moveReferenceItemId: 'table', destinationHint: { kind: 'closer', referenceId: 'chair-b' } }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_REFERENCE_MISMATCH' } } });
+      const inferred = make();
+      await inferred.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], canonicalDestination: [closer] }));
+      expect(inferred.pipeline.run.mock.calls[0]![0]).toMatchObject({ moveReferenceItemId: 'chair-b', canonicalDestination: [closer] });
+      const residualOnly = make();
+      await residualOnly.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], extraConstraints: ['in the corner'] }));
+      expect(residualOnly.pipeline.run.mock.calls[0]![0]).toMatchObject({ extraConstraints: ['in the corner'] });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [closer], destinationHint: { kind: 'closer', referenceId: 'chair-b' } }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_AND_HINT' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'closer', referenceId: 'chair-a' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_REFERENCE_NOT_FIXED' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'between', referenceId: 'chair-b', otherReferenceId: 'chair-b' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'displacement', direction: 'left', frame: 'view' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'closer', referenceId: 'ghost' }] }).rejects.toMatchObject({ response: { details: { rule: 'MOVE_ITEM_UNKNOWN' } } });
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', canonicalDestination: [closer], userRequest: ' tv yi biraz yaklastir ', extraConstraints: ['in the corner'] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ moveItemIds: ['chair-a'], canonicalDestination: [closer], userRequest: 'tv yi biraz yaklastir', extraConstraints: ['in the corner'] }));
+      expect(h.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('destinationHint');
+      const hashOf = (extra: object) => proposalInputHash({ designId, baseVersion: 3, scene: withItems, brief: normaliseBrief(dto().brief), priceBand: dto().priceBand!, mode: 'PLACE_ONLY', allowMoveManual: true, pinned: [], moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', ...extra });
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hashOf({ canonicalDestination: [closer], userRequest: 'tv yi biraz yaklastir', extraConstraints: ['in the corner'] }) });
+      // the legacy hint reaches the pipeline ONLY as the equivalent canonical clause, and still hashes as the hint (old receipts replay)
+      const legacy = make();
+      await legacy.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], moveReferenceItemId: 'chair-b', destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' } }));
+      expect(legacy.pipeline.run.mock.calls[0]![0]).toMatchObject({ canonicalDestination: [closer], canonicalSource: 'followup_hint' });
+      expect(legacy.pipeline.run.mock.calls[0]![0]).not.toHaveProperty('destinationHint');
+      expect(legacy.entitlements.aiProposalReceipt).toHaveBeenCalledWith('u1', { requestKey: 'key-1', inputHash: hashOf({ destinationHint: { kind: 'closer', referenceId: 'chair-b', amount: 'little' } }) });
+      // A residual requirement without a target must fail rather than becoming an unrelated whole-room move.
+      await rule({ userRequest: 'x', extraConstraints: ['y'] }).rejects.toMatchObject({ response: { details: { rule: 'EXTRA_CONSTRAINTS_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], extraConstraints: [' '] }).rejects.toMatchObject({ response: { details: { rule: 'EXTRA_CONSTRAINTS_INVALID' } } });
+    });
+    it('FIX-01 Part 6: a turn cannot be combined with facing / against_wall / a second turn (CANONICAL_INVALID), and a wall the room does not have is refused', async () => {
+      const h = make();
+      const rule = (over: Partial<ProposeDto>) => expect(h.service.propose('u1', designId, move(over)));
+      const turn = { kind: 'rotate', deg: 90 } as const;
+      const walls = wallsOf(world.room.floorPolygon).length; // the first index the room does not have
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [turn, { kind: 'facing', referenceId: 'chair-b' }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [turn, { kind: 'against_wall', wallIndex: 0 }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [turn, { kind: 'rotate', deg: 10 }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      await rule({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'against_wall', wallIndex: walls }] }).rejects.toMatchObject({ response: { details: { rule: 'CANONICAL_INVALID' } } });
+      // valid: a turn alone, a turn with a position, an existing wall
+      await h.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], canonicalDestination: [turn] }));
+      expect(h.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ canonicalDestination: [turn] }));
+      const wall = make();
+      await wall.service.propose('u1', designId, move({ moveItemIds: ['chair-a'], canonicalDestination: [{ kind: 'against_wall', wallIndex: walls - 1 }] }));
+      expect(wall.pipeline.run).toHaveBeenCalledWith(expect.objectContaining({ canonicalDestination: [{ kind: 'against_wall', wallIndex: walls - 1 }] }));
     });
     it('passes the ids to the pipeline and hashes them; absent leaves the input untouched', async () => {
       const h = make();
@@ -540,50 +684,336 @@ describe('AiProposeService.propose', () => {
 });
 
 describe('AiProposeService.accept', () => {
-  const receipt = { id: 'r1', proposalJson: { ...core(), usage: { replayed: false, calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: '0', durationMs: 0, stages: [] } } };
-  it('writes one AI_ACCEPT event whose id is the receipt id; a unique violation is success', async () => {
-    const h = make();
+  // S3.1: an S1 receipt is accepted only for a saved design that holds its items as proposed; counts come from the receipt and the saved scene.
+  const item = { id: 'i1', productId: uuid(9), variantId: null, assetVersion: 1, position: { x: 1, y: 0, z: 1 }, rotationY: 0, anchor: 'FLOOR', origin: 'AI' } as never;
+  const withItem = { ...scene, items: [item] };
+  const usage = { replayed: false, calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicroUsd: '0', durationMs: 0, stages: [] };
+  const receipt = { id: 'r1', proposalJson: { ...core(), scene: withItem, aiItemIds: ['i1'], usage } };
+  const world = () => make({ designScene: withItem });
+  it('writes one AI_ACCEPT event whose id is the receipt id (counts from the receipt and the saved scene); a unique violation is success', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
-    await expect(h.service.accept('u1', designId, 'key-1')).resolves.toEqual({ ok: true });
-    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data).toMatchObject({ id: 'r1', type: 'AI_ACCEPT', userId: 'u1', productId: null, metadata: { designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 0, totalTry: 50 } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).resolves.toEqual({ ok: true });
+    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data).toMatchObject({ id: 'r1', type: 'AI_ACCEPT', userId: 'u1', productId: null, metadata: { designId, proposalId: 'r1', receiptId: 'r1', mode: 'FULL_ROOM', itemCount: 1, proposedItemCount: 1, totalTry: 50, savedVersion: 3, baseVersion: 3, approvedPartial: false } });
     h.prisma.interactionEvent.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
-    await expect(h.service.accept('u1', designId, 'key-1')).resolves.toEqual({ ok: true });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).resolves.toEqual({ ok: true });
     h.prisma.interactionEvent.create.mockRejectedValueOnce(new Error('db down'));
-    await expect(h.service.accept('u1', designId, 'key-1')).rejects.toThrow('db down');
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toThrow('db down');
   });
-  it('S3: stores the applied counts in the event metadata; without applied the proposal-level counts stay', async () => {
-    const h = make();
+  it('S3.1 (was S3: stores the applied counts): client counts are IGNORED; the stored counts are the receipt and saved-scene counts', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 7, totalTry: 1234.5 });
-    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toEqual({ designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 7, totalTry: 1234.5 });
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 0, totalTry: 0 });
-    expect(h.prisma.interactionEvent.create.mock.calls[1]![0].data.metadata).toMatchObject({ itemCount: 0, totalTry: 0 });
-    await h.service.accept('u1', designId, 'key-1');
-    expect(h.prisma.interactionEvent.create.mock.calls[2]![0].data.metadata).toEqual({ designId, proposalId: 'r1', mode: 'FULL_ROOM', itemCount: 0, totalTry: 50 });
+    await h.service.accept('u1', designId, 'key-1', { savedVersion: 3, applied: { itemCount: 7, totalTry: 1234.5, suggestionsOffered: 9, suggestionsAccepted: 9 } });
+    const meta = h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata;
+    expect(meta).toMatchObject({ itemCount: 1, totalTry: 50 });
+    expect(meta).not.toHaveProperty('suggestionsAccepted');
+    expect(meta.suggestionsOffered).toBeUndefined();
   });
-  it('AI-16 S5: without applied, the stored addedTotalTry (finishes priced by area) wins over the band and the slot sum', async () => {
-    const h = make();
+  it('AI-16 S5: the stored addedTotalTry (finishes priced by area) wins over the band and the slot sum; a client total never does', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, addedTotalTry: 4321.5 } });
-    await h.service.accept('u1', designId, 'key-1');
+    await h.service.accept('u1', designId, 'key-1', { savedVersion: 3, applied: { itemCount: 1, totalTry: 10 } });
     expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toMatchObject({ totalTry: 4321.5 });
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 1, totalTry: 10 });
-    expect(h.prisma.interactionEvent.create.mock.calls[1]![0].data.metadata).toMatchObject({ totalTry: 10 });
   });
-  it('S3: a repeat accept with applied is still one event (the receipt id is the key; a unique violation is success)', async () => {
-    const h = make();
+  it('S3.1: an item of the receipt that is not in the saved scene as proposed is not counted (partial apply); none at all is ACCEPT_NOT_APPLIED', async () => {
+    const two = { ...receipt.proposalJson, scene: { ...withItem, items: [item, { ...(item as object), id: 'i2' } as never] }, aiItemIds: ['i1', 'i2'] };
+    const h = world();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: two });
+    await h.service.accept('u1', designId, 'key-1', { savedVersion: 3, applied: { itemCount: 2, totalTry: 1 } });
+    expect(h.prisma.interactionEvent.create.mock.calls[0]![0].data.metadata).toMatchObject({ itemCount: 1, proposedItemCount: 2 });
+    const none = make({ designScene: scene });
+    none.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
+    await expect(none.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_APPLIED' } });
+    expect(none.prisma.interactionEvent.create).not.toHaveBeenCalled();
+  });
+  it('S3.1: stale or missing savedVersion is ACCEPT_STALE; a status that was never appliable or an empty proposal is ACCEPT_NOT_ELIGIBLE', async () => {
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
-    await h.service.accept('u1', designId, 'key-1', { itemCount: 3, totalTry: 10 });
-    h.prisma.interactionEvent.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
-    await expect(h.service.accept('u1', designId, 'key-1', { itemCount: 9, totalTry: 99 })).resolves.toEqual({ ok: true });
-    expect(h.prisma.interactionEvent.create.mock.calls.every((c) => c[0].data.id === 'r1')).toBe(true);
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 2 })).rejects.toMatchObject({ response: { code: 'ACCEPT_STALE' } });
+    await expect(h.service.accept('u1', designId, 'key-1')).rejects.toMatchObject({ response: { code: 'ACCEPT_STALE' } });
+    for (const status of ['recovery_needed', 'unsupported', 'infeasible', 'unresolved']) {
+      h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, intentOutcome: { status, items: [] } } });
+      await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_ELIGIBLE' } });
+    }
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, aiItemIds: [] } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_ELIGIBLE' } });
+    expect(h.prisma.interactionEvent.create).not.toHaveBeenCalled();
+  });
+  it('S3.1: a partial S1 receipt needs approvedPartial; an existing event answers ok before every check (replay after the version moved)', async () => {
+    const h = world();
+    h.prisma.aiProposalReceipt.findUnique.mockResolvedValue({ ...receipt, proposalJson: { ...receipt.proposalJson, intentOutcome: { status: 'partial', items: [] } } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3 })).rejects.toMatchObject({ response: { code: 'ACCEPT_NOT_APPROVED' } });
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 3, approvedPartial: true })).resolves.toEqual({ ok: true });
+    h.prisma.interactionEvent.findUnique.mockResolvedValueOnce({ id: 'r1' } as never);
+    await expect(h.service.accept('u1', designId, 'key-1', { savedVersion: 99 })).resolves.toEqual({ ok: true });
+    expect(h.prisma.interactionEvent.create).toHaveBeenCalledTimes(1);
   });
   it('is 404 for another design, an unknown key, or someone else\'s design', async () => {
-    const h = make();
+    const h = world();
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(receipt);
     await expect(h.service.accept('u1', uuid(77), 'key-1')).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
     h.prisma.aiProposalReceipt.findUnique.mockResolvedValue(null);
     await expect(h.service.accept('u1', designId, 'nope')).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
     expect(h.prisma.interactionEvent.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiProposeService.propose with a coordinated plan (S2.3)', () => {
+  const planItems = [
+    { id: 'table-1', product: 'table', x: 2.0, z: 2.5 }, { id: 'chair-1', product: 'chair', x: 4.4, z: 3.8 },
+    { id: 'chair-2', product: 'chair', x: 4.4, z: 1.4 }, { id: 'lamp-1', product: 'lamp', x: 5.6, z: 4.5 },
+  ];
+  const planScene = sceneOf({ items: planItems });
+  const west = (distanceM: number) => ({ kind: 'displacement' as const, direction: 'west' as const, frame: 'world' as const, distanceM });
+  const attemptId = uuid(80);
+  const assistantMessageId = uuid(81);
+  const parentAttemptId = uuid(82);
+  const candidateOf = (over: Partial<PlanProposal> = {}): PlanProposal & { source: typeof CONV_SOURCE } => ({
+    designId, designVersion: PLAN_VERSION, userRequest: 'Move one armchair 50 cm west and the other 50 cm west.',
+    actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'move', destination: [west(0.5)] }], ...over,
+    source: { ...CONV_SOURCE },
+  });
+  const issued = (over: Partial<PlanProposal> = {}, corrected = false, assessed = false) => {
+    const proposal = candidateOf(over);
+    const parent = corrected ? { attemptId: parentAttemptId, proposal: candidateOf() } : undefined;
+    const content = [{ type: 'text', text: 'Plan ready.' }, storePlanCard({ attemptId, proposal }, undefined, parent, assessed)];
+    const plan = issuedPlanCardOf(content, assistantMessageId)!.planProposal;
+    const rows: CardChatRow[] = [
+      chatRow(proposal.userRequest, { userId: 'u1' }),
+      { ...chatRow('', { id: assistantMessageId, role: 'assistant', userId: 'u1' }), content },
+      ...(corrected ? [{ ...chatRow('', { id: parentAttemptId, role: 'assistant', userId: 'u1' }), content: [{ type: 'tool_use', name: 'propose_rearrange', id: 'first' }] }] : []),
+    ];
+    return { plan, rows };
+  };
+  const planOf = (over: Partial<PlanProposal> = {}) => issued(over).plan;
+  const planDto = (over: Partial<ProposeDto> = {}): ProposeDto => ({ requestKey: 'plan-1', baseVersion: PLAN_VERSION, brief: 'plan', mode: 'PLACE_ONLY', allowMoveManual: true, plan: planOf(), ...over });
+  const makePlan = (extra: { evaluate?: () => unknown; ownedError?: Error; chat?: CardChatRow[]; designVersion?: number } = {}) => make({
+    chat: extra.chat ?? issued().rows,
+    design: { version: extra.designVersion ?? PLAN_VERSION }, designScene: planScene, designRoomId: SCENE_ROOM_ID, room: roomDocumentOf(RA),
+    evaluate: extra.evaluate ?? (async () => ({ validation: { ok: true, issues: [], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() })),
+    ...(extra.ownedError ? { ownedError: extra.ownedError } : {}),
+  });
+  const withFlag = async (value: string | undefined, fn: () => Promise<void>) => {
+    const before = process.env.AI_ACTION_PLAN_EXECUTOR;
+    if (value === undefined) delete process.env.AI_ACTION_PLAN_EXECUTOR; else process.env.AI_ACTION_PLAN_EXECUTOR = value;
+    try { await fn(); } finally { if (before === undefined) delete process.env.AI_ACTION_PLAN_EXECUTOR; else process.env.AI_ACTION_PLAN_EXECUTOR = before; }
+  };
+
+  it('flag off: 400 PLAN_EXECUTOR_DISABLED, no legacy fallback, nothing consumed', async () => {
+    await withFlag('off', async () => { // the kill switch (unset now means ON)
+      const h = makePlan();
+      await expect(h.service.propose('u1', designId, planDto())).rejects.toMatchObject({ response: { code: 'PLAN_EXECUTOR_DISABLED' } });
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    });
+  });
+
+  it('cross-user design: the existing ownership error, before anything else', async () => {
+    await withFlag('on', async () => {
+      const h = makePlan({ ownedError: new NotFoundException({ code: 'NOT_FOUND', message: 'Design not found.' }) });
+      await expect(h.service.propose('u2', designId, planDto())).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    });
+  });
+
+  it('on: a two-action plan is satisfied and returned with a PlanReport; no pipeline / provider call; receipt consumed once', async () => {
+    await withFlag('on', async () => {
+      const h = makePlan();
+      const out = await h.service.propose('u1', designId, planDto());
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+      expect(out.plan).toMatchObject({ outcome: 'satisfied', applicable: true, requiresApproval: false, baseVersion: PLAN_VERSION });
+      expect(out.plan!.actions.map((a) => a.status)).toEqual(['satisfied', 'satisfied']);
+      expect(out.intentOutcome?.status).toBe('satisfied');
+      expect(out.scene.items.find((i) => i.id === 'chair-1')!.position.x).toBeCloseTo(3.9, 1);
+      expect(out.scene).not.toEqual(planScene);
+    });
+  });
+
+  it('the input hash covers the plan: the same key with a different plan is a different request (no replay of the first)', async () => {
+    await withFlag('on', async () => {
+      const first = makePlan();
+      await first.service.propose('u1', designId, planDto());
+      const hashOf = (h: typeof first) => (h.entitlements.aiProposalReceipt.mock.calls[0]![1] as { inputHash: string }).inputHash;
+      const please = 'Move one armchair 50 cm west and the other 50 cm west please.';
+      const other = issued({ userRequest: please });
+      const second = makePlan({ chat: other.rows });
+      await second.service.propose('u1', designId, planDto({ plan: other.plan }));
+      expect(hashOf(first)).not.toEqual(hashOf(second));
+    });
+  });
+
+  it('rejects any change to the issued plan before evaluation or allowance consumption', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued({ unsupported: ['in the corner'], deferred: ['paint the wall'], keepItemIds: ['lamp-1'] });
+      const h = makePlan({ chat: rows });
+      const mutations: PlanProposal[] = [
+        { ...plan, designId: uuid(90) },
+        { ...plan, designVersion: PLAN_VERSION + 1 },
+        { ...plan, unsupported: undefined },
+        { ...plan, deferred: undefined },
+        { ...plan, keepItemIds: ['table-1'] },
+        { ...plan, actions: [...plan.actions].reverse() },
+        { ...plan, actions: plan.actions.map((action) => ({ ...action, targetId: 'lamp-1', destination: [west(0.2)], jointWith: ['a2'] })) },
+        { ...plan, source: { ...plan.source, attemptId: uuid(91) } },
+        { ...plan, source: { ...plan.source, parentAttemptId: uuid(92) } },
+      ];
+      for (const tampered of mutations) {
+        await expect(h.service.propose('u1', designId, planDto({ plan: tampered }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_MISMATCH' } });
+      }
+      expect(h.designs.evaluate).not.toHaveBeenCalled();
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+    });
+  });
+
+  it('fails closed for an unissued card, an inaccessible assistant message, or another turn with identical text', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued();
+      await expect(makePlan().service.propose('u1', designId, planDto({ plan: { ...plan, source: CONV_SOURCE } }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_UNBOUND' } });
+      for (const rowsOfCase of [[rows[0]!], [rows[0]!, { ...rows[1]!, truncated: true }], [rows[0]!, { ...rows[1]!, userId: 'u2' }]]) {
+        await expect(makePlan({ chat: rowsOfCase }).service.propose('u1', designId, planDto({ plan }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_UNBOUND' } });
+      }
+      const next = chatRow(plan.userRequest, { id: uuid(91), userId: 'u1' });
+      const fromNext = { ...plan, source: { ...plan.source, messageId: next.id } };
+      await expect(makePlan({ chat: [...rows, next] }).service.propose('u1', designId, planDto({ plan: fromNext }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_MISMATCH' } });
+    });
+  });
+
+  it('binds a corrected card to its persisted rejected planning round', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued({}, true);
+      expect(plan.source.parentAttemptId).toBe(parentAttemptId);
+      // AI_TOOL_RECOVERY is ON by default now: a corrected card is approval-gated; with the kill switch (off) it is not
+      const gated = await makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }));
+      expect(gated.plan).toMatchObject({ applicable: false, requiresApproval: true });
+      const was = process.env.AI_TOOL_RECOVERY;
+      process.env.AI_TOOL_RECOVERY = 'off';
+      try { await expect(makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }))).resolves.toMatchObject({ plan: { applicable: true } }); }
+      finally { if (was === undefined) delete process.env.AI_TOOL_RECOVERY; else process.env.AI_TOOL_RECOVERY = was; }
+      await expect(makePlan({ chat: rows.slice(0, 2) }).service.propose('u1', designId, planDto({ plan }))).rejects.toMatchObject({ response: { code: 'PLAN_CARD_UNBOUND' } });
+    });
+  });
+
+  it('a model-assessed correction retains deferred work and still requires explicit approval', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued({ deferred: ['paint the wall blue'] }, true, true);
+      const outcome = await makePlan({ chat: rows }).service.propose('u1', designId, planDto({ plan }));
+      expect(outcome.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true,
+        residual: [{ text: 'paint the wall blue', status: 'deferred' }] });
+      const actions = outcome.plan?.actions ?? [];
+      expect(actions.length).toBe(2);
+      for (const action of actions) expect(action.attribution).toEqual({ direction: 'model_attributed', quantity: 'model_attributed' });
+    });
+  });
+
+  it('replays an exact receipt after the stored chat has been deleted', async () => {
+    await withFlag('on', async () => {
+      const { plan, rows } = issued();
+      const h = makePlan({ chat: rows });
+      const body = planDto({ plan });
+      const first = await h.service.propose('u1', designId, body);
+      rows.splice(0);
+      h.prisma.aiChatMessage.findFirst.mockClear();
+      await expect(h.service.propose('u1', designId, body)).resolves.toMatchObject({ replayed: true, proposalId: first.proposalId });
+      expect(h.prisma.aiChatMessage.findFirst).not.toHaveBeenCalled();
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('shadow: executes and is observed but returns the SAVED scene with a PLAN_SHADOW refusal that cannot be applied', async () => {
+    await withFlag('shadow', async () => {
+      const h = makePlan();
+      const out = await h.service.propose('u1', designId, planDto());
+      expect(out.scene).toEqual(planScene);
+      expect(out.plan).toMatchObject({ applicable: false, refusal: { code: 'PLAN_SHADOW' } });
+      expect(out.intentOutcome?.status).toBe('recovery_needed');
+      expect(h.pipeline.run).not.toHaveBeenCalled();
+    });
+  });
+
+  it('shadow: nothing applicable, so nothing is charged (no room_design charge, no receipt); a repeat stays uncharged and identical', async () => {
+    await withFlag('shadow', async () => {
+      const h = makePlan();
+      const first = await h.service.propose('u1', designId, planDto());
+      const again = await h.service.propose('u1', designId, planDto());
+      expect(h.entitlements.consumeAiProposal).not.toHaveBeenCalled();
+      expect(first).toMatchObject({ replayed: false, plan: { applicable: false, refusal: { code: 'PLAN_SHADOW' } } });
+      expect({ ...again, proposalId: undefined, usage: undefined }).toEqual({ ...first, proposalId: undefined, usage: undefined });
+      // The replay guard is still consulted first: a receipt stored while the executor was 'on' replays as before.
+      expect(h.entitlements.aiProposalReceipt).toHaveBeenCalled();
+    });
+  });
+
+  it('on: the plan is still charged once as room_design at the request\'s AI mode (S6 §4.4 unchanged); a repeat replays without a second charge', async () => {
+    await withFlag('on', async () => {
+      const h = makePlan();
+      const first = await h.service.propose('u1', designId, planDto());
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+      expect(h.entitlements.consumeAiProposal.mock.calls[0]![3]).toEqual({ job: 'room_design', mode: 'auto' });
+      await expect(h.service.propose('u1', designId, planDto())).resolves.toMatchObject({ replayed: true, proposalId: first.proposalId });
+      expect(h.entitlements.consumeAiProposal).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('stale version: existing 409 VERSION_CONFLICT; a proposal version that differs: 409 PLAN_STALE; wrong designId: 400', async () => {
+    await withFlag('on', async () => {
+      await expect(makePlan().service.propose('u1', designId, planDto({ baseVersion: PLAN_VERSION - 1 }))).rejects.toMatchObject({ response: { code: 'VERSION_CONFLICT' } });
+      await expect(makePlan({ designVersion: PLAN_VERSION + 1 }).service.propose('u1', designId, planDto({ baseVersion: PLAN_VERSION + 1 }))).rejects.toMatchObject({ response: { code: 'PLAN_STALE' } });
+      const other = issued({ designId: uuid(99) });
+      await expect(makePlan({ chat: other.rows }).service.propose('u1', designId, planDto({ plan: other.plan }))).rejects.toMatchObject({ response: { code: 'PLAN_DESIGN_MISMATCH' } });
+    });
+  });
+
+  it('an editor scene that differs from the saved scene is 409 SCENE_STALE; the same scene passes', async () => {
+    await withFlag('on', async () => {
+      const edited = { ...planScene, items: planScene.items.map((i) => (i.id === 'lamp-1' ? { ...i, position: { ...i.position, x: 5.0 } } : i)) };
+      await expect(makePlan().service.propose('u1', designId, planDto({ scene: edited as never }))).rejects.toMatchObject({ response: { code: 'SCENE_STALE' } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ scene: planScene as never }))).resolves.toMatchObject({ plan: { applicable: true } });
+    });
+  });
+
+  it('forged server-owned fields and mixed legacy fields are rejected (400), never ignored', async () => {
+    await withFlag('on', async () => {
+      const forged = { ...planOf(), validation: { ok: true }, binding: { digest: 'x' } } as unknown as PlanProposal;
+      await expect(makePlan().service.propose('u1', designId, planDto({ plan: forged }))).rejects.toMatchObject({ response: { details: { rule: 'PLAN_FIELD_FORBIDDEN' } } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ moveItemIds: ['chair-1'] }))).rejects.toMatchObject({ response: { details: { rule: 'PLAN_EXCLUSIVE' } } });
+      await expect(makePlan().service.propose('u1', designId, planDto({ mode: 'FULL_ROOM' }))).rejects.toMatchObject({ response: { details: { rule: 'PLAN_NEEDS_MOVE_CONSENT' } } });
+    });
+  });
+
+  it('unsupported text (S3.1, was: a whole-plan unsupported refusal): the executable actions run, the outcome is partial and needs approval, the text is residual and never satisfied', async () => {
+    await withFlag('on', async () => {
+      const card = issued({ unsupported: ['in the corner'] });
+      const out = await makePlan({ chat: card.rows }).service.propose('u1', designId, planDto({ plan: card.plan }));
+      expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true, residual: [{ text: 'in the corner', status: 'unsupported' }] });
+      expect(out.intentOutcome?.status).toBe('partial');
+    });
+  });
+
+  it('a partial plan: scene returned, intent status partial, requires approval', async () => {
+    await withFlag('on', async () => {
+      const partialText = 'Move one armchair 50 cm west and put the other 12 m from the coffee table.';
+      const partial = issued({
+        userRequest: partialText,
+        actions: [{ id: 'a1', targetId: 'chair-1', mode: 'move', destination: [west(0.5)] }, { id: 'a2', targetId: 'chair-2', mode: 'achieve', destination: [{ kind: 'distance', referenceId: 'table-1', distanceM: 12 }] }],
+      });
+      const out = await makePlan({ chat: partial.rows }).service.propose('u1', designId, planDto({ plan: partial.plan }));
+      expect(out.intentOutcome?.status).toBe('partial');
+      expect(out.plan).toMatchObject({ outcome: 'partial', applicable: false, requiresApproval: true });
+      expect(out.plan!.actions.map((a) => a.status)).toEqual(['satisfied', 'unmet']);
+    });
+  });
+
+  it('post-checks: a materialised scene with a BLOCK issue is refused as unsafe with the SAVED scene', async () => {
+    await withFlag('on', async () => {
+      let call = 0;
+      const h = makePlan({ evaluate: async () => ({ validation: { ok: call++ === 0, issues: call === 1 ? [] : [{ severity: 'BLOCK', code: 'ITEM_OVERLAP', itemIds: ['chair-1'] }], clearances: [] }, cost: { currency: 'TRY', surfaceLines: [], lines: [], vendors: [], total: 0, itemCount: 0, unpriced: [] }, dims: productDimsOf() }) });
+      const out = await h.service.propose('u1', designId, planDto());
+      expect(out.scene).toEqual(planScene);
+      expect(out.plan).toMatchObject({ outcome: 'unsafe', applicable: false, refusal: { code: 'POST_SAVE_GATE' } });
+      expect(out.intentOutcome?.status).toBe('recovery_needed');
+    });
   });
 });
 

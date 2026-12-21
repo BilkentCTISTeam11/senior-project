@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { cardKey, intentKey, rearrangeKey, removeKey, replaceKey, useAiPanelStore, type ChatPlacementIntent } from './ai-panel.store';
 
 const base = { userId: 'u', designId: 'd' };
-const intents: [string, ChatPlacementIntent, 'proposal' | 'chat'][] = [
+const intents: [string, ChatPlacementIntent, unknown][] = [
   ['place', { ...base, kind: 'place', productIds: ['p'] }, 'proposal'],
   ['rearrange', { ...base, kind: 'rearrange' }, 'proposal'],
   ['replace', { ...base, kind: 'replace', itemId: 'i', productId: 'p' }, 'chat'],
@@ -11,10 +11,10 @@ const intents: [string, ChatPlacementIntent, 'proposal' | 'chat'][] = [
   ['opening_product', { ...base, kind: 'opening_product', openingId: 'o', productId: 'p' }, 'chat'],
 ];
 beforeEach(() => useAiPanelStore.setState({ view: 'chat', intent: null, replaceOutcomes: {} }));
-it.each(intents)('requestPlacement(%s) queues the intent and only the proposal-form intents change the view', (_kind, intent, view) => {
+it.each(intents)('requestPlacement(%s) queues the intent and never switches the panel view', (_kind, intent) => {
   useAiPanelStore.getState().requestPlacement(intent);
   expect(useAiPanelStore.getState().intent?.value).toEqual(intent);
-  expect(useAiPanelStore.getState().view).toBe(view);
+  expect(useAiPanelStore.getState().view).toBe('chat');
 });
 it('keeps replace results per card, clears one, and drops only unfinished ones on clearApplying', () => {
   const { setReplaceOutcome, clearApplying } = useAiPanelStore.getState();

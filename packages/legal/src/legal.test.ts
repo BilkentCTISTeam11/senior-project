@@ -53,21 +53,21 @@ describe('legal documents', () => {
     expect(getCurrentLegalDocument('PRIVACY', 'xx')).toBeNull();
   });
 
-  it('current is the newest version; v1 is a draft naming its controller', () => {
+  it('current is the newest version; v1 is released and names its controller', () => {
     expect(getCurrentLegalDocument('PRIVACY', 'tr')?.version).toBe(
       listLegalVersions('PRIVACY', 'tr')[0]?.version,
     );
     const doc = getLegalDocument('PRIVACY', 1, 'tr');
-    expect(doc?.draft).toBe(true);
-    expect(doc?.effectiveAt).toBeNull();
+    expect(doc?.draft).toBe(false);
+    expect(doc?.effectiveAt).toBe('2026-12-20');
     expect(doc?.markdown).toContain('Ulaş Çete');
     expect(doc?.markdown).toContain('info@renoda.app');
   });
 
-  it('holds a draft Turkish text for each of the four detector consents (M9-3b), hashed like the privacy notice', () => {
+  it('holds a released Turkish text for each of the four detector consents (M9-3b), hashed like the privacy notice', () => {
     for (const type of ['DETECTOR', 'OBJECT_PHOTOS', 'OBJECT_PHOTOS_GEN', 'TRAINING'] as const) {
       const doc = getLegalDocument(type, 1, 'tr');
-      expect(doc?.draft, type).toBe(true);
+      expect(doc?.draft, type).toBe(false);
       expect(doc?.markdown.startsWith('# '), type).toBe(true);
       expect(sha(doc?.markdown ?? ''), type).toBe(doc?.sha256);
     }
@@ -75,12 +75,13 @@ describe('legal documents', () => {
     expect(getLegalDocument('OBJECT_PHOTOS_GEN', 1, 'tr')?.markdown).toContain('fal.ai');
   });
 
-  it('holds the OC-08 OBJECT_CAPTURE text in tr and en: drafts without an effective date, with the provider placeholder open', () => {
+  it('holds the OC-08 OBJECT_CAPTURE text in tr and en: v1 and v2 drafts, v3 released', () => {
     // Version 2 (OC-10a part 2c) adds the product photos a model is built from; version 1 covers scan photos only.
     // Version 3 (OC-28 §10, way B, non-material) adds the line about photos chosen from the phone's library.
     for (const [locale, version] of (['tr', 'en'] as const).flatMap((l) => [[l, 1], [l, 2], [l, 3]] as const)) {
       const entry = LEGAL_INDEX.find((e) => e.type === 'OBJECT_CAPTURE' && e.version === version && e.locale === locale);
-      expect(entry, locale).toMatchObject({ draft: true, effectiveAt: null });
+      // v1 and v2 keep their granted bytes (TODO lines included) and stay drafts; v3 is the released text.
+      expect(entry, locale).toMatchObject(version === 3 ? { draft: false, effectiveAt: '2026-12-20' } : { draft: true, effectiveAt: null });
       expect(getCurrentLegalDocument('OBJECT_CAPTURE', locale)?.version, locale).toBe(3);
       const doc = getLegalDocument('OBJECT_CAPTURE', version, locale);
       expect(doc?.markdown.startsWith('# '), locale).toBe(true);
@@ -111,13 +112,16 @@ describe('legal documents', () => {
     }
   });
 
-  it('holds the Turkish terms of use (App Store 1.2): zero tolerance, report and block, an age limit', () => {
+  it('holds the Turkish user agreement (App Store 1.2): age limit, community rules with reporting and blocking', () => {
     const doc = getLegalDocument('TERMS', 1, 'tr');
-    expect(doc?.draft).toBe(true);
-    expect(doc?.markdown.startsWith('# Kullanım Koşulları')).toBe(true);
-    expect(doc?.markdown).toContain('sıfır tolerans');
-    expect(doc?.markdown).toContain('Şikayet');
+    expect(doc?.draft).toBe(false);
+    expect(doc?.markdown.startsWith('# Kullanıcı Sözleşmesi')).toBe(true);
     expect(doc?.markdown).toContain('18 yaşını');
+    expect(doc?.markdown).toContain('Topluluk Kuralları');
+    // Objectionable content and how it is reported live in the community rules (Ek-1), blocking included.
+    const rules = getLegalDocument('COMMUNITY', 1, 'tr')?.markdown ?? '';
+    expect(rules).toContain('bildirim seçeneğini');
+    expect(rules).toContain('engelleyebilir');
     expect(sha(doc?.markdown ?? '')).toBe(doc?.sha256);
   });
 
@@ -126,6 +130,16 @@ describe('legal documents', () => {
     for (const name of ['Anthropic', 'Resend', 'MapTiler', 'iyzico', 'Cloudflare', 'fal.ai']) expect(md, name).toContain(name);
     expect(md).not.toMatch(/\[[^\]]*\](?!\()/);
     expect(md).toContain('standart sözleşme');
+  });
+
+  it('publishes the community rules, AI notice, licences, seller agreement and imprint, each with no placeholder', () => {
+    for (const type of ['COMMUNITY', 'AI', 'LICENSES', 'SELLER', 'IMPRINT'] as const) {
+      const doc = getLegalDocument(type, 1, 'tr');
+      expect(doc, type).toMatchObject({ draft: false, effectiveAt: '2026-12-20' });
+      expect(doc?.markdown.startsWith('# '), type).toBe(true);
+      expect(doc?.markdown, type).not.toContain('TASLAK');
+      expect(doc?.markdown, type).toContain('info@renoda.app');
+    }
   });
 
   // A placeholder left for the owner or the lawyer must never reach a released text: flipping `draft` alone is not enough.
@@ -140,7 +154,21 @@ describe('legal documents', () => {
 
   // Once a version is approved (draft: false) its text is frozen. Add its sha256 here when it goes live; any later
   // edit then fails this test and must become a new version instead.
-  const PINNED: Record<string, string> = {};
+  const PINNED: Record<string, string> = {
+    'PRIVACY:v1:tr': '209cbcf83ac8bd5e460e45876793334abb49399a5e0d9818c949d44f82f876f7',
+    'DETECTOR:v1:tr': '2f82b80c4012edd88fcb39d4d03bdb48005b92f31e81b827e3ffeacc1a29ac98',
+    'OBJECT_PHOTOS:v1:tr': 'bdd86a820d4ef42865f22db65dfa93c49aab31abd0466dfc56ae2fc34c811eb4',
+    'OBJECT_PHOTOS_GEN:v1:tr': '2ba032d7e558f1b2ec2e7e3518d14e5a44ba8a428ebc4ad53486fbb64fbabc73',
+    'TRAINING:v1:tr': '6681671d508dc84a144b7bac61cb43fd1ce063e7c2b39a8774e45ebe12dafb0a',
+    'TERMS:v1:tr': '6cac1479df1ac08d175453a4a2e333215e9580d9b3cc8993854925b0315e06a6',
+    'OBJECT_CAPTURE:v3:tr': 'b5ecc3ae7411ad434ad8b4d53b69ee96a81c0973ab6fcac86ab335f697eafe80',
+    'OBJECT_CAPTURE:v3:en': 'a6464dc0ca85ac69c66aa87b72d8dd2f7461e9f09f032d1908f550cf68ad9147',
+    'COMMUNITY:v1:tr': '352a2bae381aba2b9851e8c191e6ad52f095fad36727f04b932fbd5c20e96238',
+    'AI:v1:tr': '035c0bb1ecb9114758276c5af1c2e2bcf7711f81fcd2ccae6c0d9dd2e20d68f7',
+    'LICENSES:v1:tr': '7d589f43104f97dfce8fc9e444558520585329445cf7cf3f12a3ee8ca3d7265d',
+    'SELLER:v1:tr': '4b416bd7a8c002f7376289ad556e96171cffaa31229d39e92d854f35fe4869ab',
+    'IMPRINT:v1:tr': '82f81a75afcbc9e3b9c92c30463281f41aec507d4ac103993a3b3309be7f8e75',
+  };
   it('pins the sha256 of every approved (draft: false) version', () => {
     for (const entry of LEGAL_INDEX.filter((e) => !e.draft)) {
       const key = `${entry.type}:v${entry.version}:${entry.locale}`;

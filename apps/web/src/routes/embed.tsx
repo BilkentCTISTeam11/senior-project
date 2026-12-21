@@ -8,11 +8,22 @@ export function privacyRoutes(): RouteObject[] {
   return [
     { path: '/privacy', Component: PrivacyPage },
     { path: '/privacy/v/:version', Component: PrivacyPage },
-    // The terms of use (App Store 1.2): same page, another document.
-    ...['/terms', '/terms/v/:version'].map((path) => ({
-      path,
-      Component: () => <PrivacyPage type="TERMS" basePath="/terms" />,
-    })),
+    // The user agreement and the other published legal pages: same page, another document.
+    ...(
+      [
+        ['TERMS', '/terms'],
+        ['COMMUNITY', '/community-rules'],
+        ['AI', '/ai-notice'],
+        ['LICENSES', '/licenses'],
+        ['SELLER', '/seller-agreement'],
+        ['IMPRINT', '/imprint'],
+      ] as const
+    ).flatMap(([type, base]) =>
+      [base, `${base}/v/:version`].map((path) => ({
+        path,
+        Component: () => <PrivacyPage type={type} basePath={base} />,
+      })),
+    ),
   ];
 }
 

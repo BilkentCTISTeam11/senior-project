@@ -1,0 +1,124 @@
+{
+  "scope": "Interactive concept only. Chrome used click-through and overflow/decision bounds. macOS WebKit used programmatic controls in an ephemeral offscreen WKWebView. No product, real Safari, iOS, persistence or human usability checks inferred.",
+  "studioSha256": "dc37e8fab9184c57cf82c7be340b2f1f6d38e5784ae0f90f170281f6509cf128",
+  "chromium": "159.0.8154.108",
+  "chromeErrors": [],
+  "scenarios": [
+    "preview",
+    "base",
+    "applied",
+    "undone",
+    "rejected",
+    "dining",
+    "diningCurrent",
+    "diningApplied",
+    "diningUndo",
+    "quick",
+    "partial",
+    "blocked",
+    "reconsider",
+    "stale",
+    "budget",
+    "summary",
+    "home"
+  ],
+  "chrome": [
+    {
+      "viewport": "1440x900",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "390x844",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "1280x720",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "360x740",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "768x1024",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "320x568",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "1024x768",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "844x390",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "375x667",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    },
+    {
+      "viewport": "1366x768",
+      "stateChecks": 17,
+      "minDecisionHeight": 44,
+      "metricsClipped": []
+    }
+  ],
+  "macOSWebKit": [
+    {
+      "width": 1280,
+      "height": 720,
+      "views": 8,
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "errors": []
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "views": 8,
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "errors": []
+    },
+    {
+      "width": 360,
+      "height": 740,
+      "views": 8,
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "errors": []
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "views": 8,
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "errors": []
+    },
+    {
+      "width": 844,
+      "height": 390,
+      "views": 8,
+      "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+      "errors": []
+    }
+  ]
+}

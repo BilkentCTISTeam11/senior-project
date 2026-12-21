@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { emptyScene } from '@keyif/scene-schema';
-import { relationsPrefix, relationsPrefixFor } from './stages/relations';
+import { CURRENT_POSE_LINE, relationsPrefix, relationsPrefixFor } from './stages/relations';
 import type { ProductDims } from '@keyif/scene-engine';
 import { RoomDocumentSchema } from '@keyif/scene-schema';
-import { planSeatingGroup, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
+import { designRuleOptions, planSeatingGroup, relationsContextEnabled, resolveIntent, seatingGeneratorEnabled, seatingGroupsEnabled, virtualSeatingItems, withVirtual, type VirtualInstance } from './seating-group';
+/** Design review 2026-11-29: the living-room quality terms ride on seating.allSeatsView. */
+const QUALITY = { aimArmchairs: true, centreTvWall: true, seatEndClear: true, coffeeComfort: true } as const;
 
 describe('AI-29 seating group flag and helpers', () => {
   it('is off by default and only on for 1/true/on', () => {
@@ -30,6 +32,19 @@ describe('AI-29 seating group flag and helpers', () => {
       expect(prefix).toContain('already placed by the server');
       expect(prefix.split('\n').length).toBe(relationsPrefix.split('\n').length);
     }
+  });
+
+  it('AI-31 D3: the current-pose line is added only on request, before the closing untrusted-data clause, for every intent', () => {
+    for (const intent of [undefined, 'tv', 'conversation'] as const) {
+      expect(relationsPrefixFor(intent, { currentPose: false })).toBe(relationsPrefixFor(intent));
+      const on = relationsPrefixFor(intent, { currentPose: true });
+      expect(on).toContain(CURRENT_POSE_LINE);
+      expect(on.split('\n').length).toBe(relationsPrefixFor(intent).split('\n').length + 1);
+      expect(on.replace(`${CURRENT_POSE_LINE}\n`, '')).toBe(relationsPrefixFor(intent));
+    }
+    expect(relationsContextEnabled({})).toBe(false);
+    expect(relationsContextEnabled({ AI_RELATIONS_CONTEXT: '0' })).toBe(false);
+    expect(relationsContextEnabled({ AI_RELATIONS_CONTEXT: 'on' })).toBe(true);
   });
 
   it('records an explicit fallback reason and never throws for an empty scene or a disabled generator', () => {
@@ -103,5 +118,25 @@ describe('AI-29 step 2: virtual members for FULL_ROOM', () => {
     const plan = planSeatingGroup({ room, working: withVirtual(emptyScene('00000000-0000-4000-8000-000000000001'), virtual), products, fixtures: new Map(), requests, requested: 'auto', rearrangeOnly: true, generator: true });
     expect(plan.record).toMatchObject({ outcome: 'FALLBACK', fallbackReason: 'NO_SEATING' });
     expect(plan.committed).toBeUndefined();
+  });
+});
+
+describe('AI-31 T3b design-rule options of the generators', () => {
+  it('are empty unless AI_DESIGN_RULES is active (off, shadow, unset, typos)', () => {
+    for (const AI_DESIGN_RULES of [undefined, '', 'off', 'shadow', 'actvie']) expect(designRuleOptions({ AI_DESIGN_RULES })).toEqual({ seating: {}, dining: {} });
+  });
+  it('active turns the default guards on (D1: dining.servingPath, tv.screenGlare; seating.allSeatsView since the 2026-11-25 rating)', () => {
+    expect(designRuleOptions({ AI_DESIGN_RULES: 'active' })).toEqual({ seating: { designRules: { screenGlare: true, allSeatsView: true, ...QUALITY } }, dining: { designRules: { servingPath: true, tableClearance: true } } });
+  });
+  it('AI-31 C2a: rugNoTable is present only when seating.rugCoversSeats is active', () => {
+    expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'seating.rugCoversSeats:active' }).seating)
+      .toEqual({ designRules: { screenGlare: true, allSeatsView: true, ...QUALITY, rugNoTable: true } });
+    for (const AI_DESIGN_RULES_OVERRIDES of [undefined, 'seating.rugCoversSeats:shadow', 'seating.rugCoversSeats:off']) {
+      expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES }).seating).toEqual({ designRules: { screenGlare: true, allSeatsView: true, ...QUALITY } });
+    }
+  });
+  it('a per-rule override switches one guard off', () => {
+    expect(designRuleOptions({ AI_DESIGN_RULES: 'active', AI_DESIGN_RULES_OVERRIDES: 'dining.servingPath:shadow,tv.screenGlare:off' }))
+      .toEqual({ seating: { designRules: { screenGlare: false, allSeatsView: true, ...QUALITY } }, dining: { designRules: { servingPath: false, tableClearance: true } } });
   });
 });

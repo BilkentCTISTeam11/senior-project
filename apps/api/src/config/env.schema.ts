@@ -59,6 +59,17 @@ export function photoModelVendorIdsOf(value: string | undefined): string[] | nul
   return ids.every((id) => VENDOR_ID.test(id)) ? [...new Set(ids)] : null;
 }
 
+/**
+ * Phase 3 owner decision 5 (2026-12-02): a STRICT mode flag. Trimmed and lower-cased; unset or empty = `fallback`; any other value fails
+ * startup validation with a message naming the flag, the allowed values and the value given (e.g. "AI_RELATION_GRAPH must be one of
+ * off|shadow (got 'active')"). Never silently treated as off at boot. Used by AI_RELATION_GRAPH; AI_GLOBAL_LAYOUT_SCORE follows the same rule.
+ */
+export const strictModeFlag = <const T extends readonly [string, ...string[]]>(name: string, values: T, fallback: T[number]) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v),
+    z.enum(values, { error: (iss) => `${name} must be one of ${values.join('|')} (got '${String(iss.input)}')` }).default(fallback as never),
+  );
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
@@ -602,10 +613,71 @@ export const envSchema = z.object({
   AI_SEATING_GENERATOR: z.string().optional(),
   /**
    * AI-30 Y2: the chat's targeted move (moveTargets/moveItemIds/moveReference* in propose_rearrange, the server referent resolver and the
-   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string, 1/true/on, default off).
+   * lock), read straight from process.env by `targetedMoveEnabled` like the flags above (hence a plain string: unset = ON (owner decision 2026-12-09), 1/true/on = on, 0/false/off = the kill switch).
    * Independent of AI_SEATING_GROUPS, which gates only the seating generator/archetypes.
    */
   AI_TARGETED_MOVE: z.string().optional(),
+  /**
+   * AI-31 design rules: `off` (default; no resolver call, no evaluation), `shadow` (measured and reported to an observer only) or
+   * `active` (a rule may steer a generator, and only with AI_SEATING_GROUPS on). Read by `designRulesMode` from process.env.
+   * AI_DESIGN_RULES_OVERRIDES ("id:mode,id:mode") is bench/local only.
+   */
+  AI_DESIGN_RULES: z.preprocess((v) => (typeof v === 'string' ? v.trim().toLowerCase() || undefined : v), z.enum(['off', 'shadow', 'active']).default('off')),
+  AI_DESIGN_RULES_OVERRIDES: z.string().optional(),
+  /**
+   * AI-31 D3: with 1/true/on the relations prompt gives every moved item its current pose (`now`: centreM, wall, faces) and one line saying
+   * it is context, not a constraint. Read from process.env by `relationsContextEnabled`; default off (the request is then byte-identical).
+   */
+  AI_RELATIONS_CONTEXT: z.string().optional(),
+  /**
+   * AI-33 Phase 2 relation graph: `off` (default; nothing built) or `shadow` (the Spatial Relationship Graph is built and evaluated on the
+   * final layout for a dev/bench observer only; it never changes placement, a score or the response). Any other value (including
+   * `active`, reserved for Phase 3) is rejected at startup (`strictModeFlag`, owner decision 5: "AI_RELATION_GRAPH must be one of
+   * off|shadow (got 'active')"). Read by `relationGraphMode` (apps/api/src/ai/propose/relation-graph.ts) from the process.env this schema
+   * validated at boot; independent of AI_DESIGN_RULES.
+   */
+  AI_RELATION_GRAPH: strictModeFlag('AI_RELATION_GRAPH', ['off', 'shadow'], 'off'),
+  /**
+   * AI-33 Phase 3 global layout score: `off` (default; no candidate pool is built, byte-identical behaviour), `shadow` (the route-level
+   * candidates of a proposal are ranked by the Global Layout Objective and traced for a dev/bench observer only; never changes the
+   * response) or `experimental` (the objective's winner replaces the legacy winner, with or without an observer). Strict
+   * (`strictModeFlag`): any other value fails startup ("AI_GLOBAL_LAYOUT_SCORE must be one of off|shadow|experimental (got '<value>')").
+   * `experimental` is dev / bench only (O1): rejected at startup when NODE_ENV=production. Read by `globalLayoutScoreMode`
+   * (apps/api/src/ai/propose/candidate-pool.ts); independent of AI_RELATION_GRAPH and AI_DESIGN_RULES.
+   */
+  AI_GLOBAL_LAYOUT_SCORE: strictModeFlag('AI_GLOBAL_LAYOUT_SCORE', ['off', 'shadow', 'experimental'], 'off'),
+  /** Hierarchical search defaults to off. Production allows shadow evaluation only. */
+  AI_HIERARCHICAL_LAYOUT: strictModeFlag('AI_HIERARCHICAL_LAYOUT', ['off', 'shadow', 'experimental'], 'off'),
+  /**
+   * S1.4 targeted executor (apps/api/src/ai/propose/targeted-executor.ts): `on` (DEFAULT when unset, owner decision 2026-12-09), `off` (the kill switch; byte-identical to the pre-executor behaviour), `shadow` (the legacy
+   * path decides, the executor runs on the side and only a trace comparison is recorded) or `on` (a fully specified canonical targeted move
+   * is executed directly: no A5 call, independent of AI_HIERARCHICAL_LAYOUT). Strict: any other value fails startup. Unlike the experimental
+   * flags above, `on` is allowed in production (it is the production execution path for structured destinations) and is the default; set `off` to switch it off.
+   */
+  AI_TARGETED_EXECUTOR: strictModeFlag('AI_TARGETED_EXECUTOR', ['off', 'shadow', 'on'], 'on'),
+  /**
+   * S2.3 coordinated multi-action plan executor (apps/api/src/ai/propose/plan-proposal.ts): `on` (DEFAULT when unset; the plan result is returned), `off` (the kill switch; the chat tool does not
+   * advertise `actions` and `POST .../ai/propose` refuses a `plan` with 400 PLAN_EXECUTOR_DISABLED, no fallback), `shadow` (the plan
+   * is validated and executed on the server and the trace observed, but the response carries no scene) or `on` (the plan result is
+   * returned). Strict: any other value fails startup. Allowed in production (owner decision 2026-12-09; `off` is the kill switch).
+   */
+  AI_SEMANTIC_CORRECTION: strictModeFlag('AI_SEMANTIC_CORRECTION', ['off', 'on'], 'off'),
+  AI_ACTION_PLAN_EXECUTOR: strictModeFlag('AI_ACTION_PLAN_EXECUTOR', ['off', 'shadow', 'on'], 'on'),
+  /** S3.3: deterministic tool-input normalisation + bounded recovery of recoverable tool-contract errors (shares the semantic correction budget). ON by default, also in production (owner decision 2026-12-09); `off` is the kill switch. */
+  AI_TOOL_RECOVERY: strictModeFlag('AI_TOOL_RECOVERY', ['off', 'on'], 'on'),
+  /** RD-1: the chat tool `propose_room_design` (whole-room design card that opens the editor's "Odayı tasarla" review). `off`: tool list, tool descriptions and system prompt are byte-identical to before. Default `on` (owner decision 2026-12-18). */
+  AI_CHAT_ROOM_DESIGN: strictModeFlag('AI_CHAT_ROOM_DESIGN', ['off', 'on'], 'on'),
+  /** RD-3: style-aware candidate ranking for FULL_ROOM (`ai/propose/style-ranking.ts`). `off`: the pipeline, fixtures and snapshots are byte-identical (default `on`, owner decision 2026-12-18); `shadow`: the ranking is computed and recorded in the proposal trace only, the response is unchanged; `on`: the ranked pool feeds selection. */
+  AI_STYLE_RANKING: strictModeFlag('AI_STYLE_RANKING', ['off', 'shadow', 'on'], 'on'),
+  /** RD-4: whole-room completeness for FULL_ROOM (`ai/propose/room-core.ts`): a prompt variant that asks for a complete, livable room, a deterministic core-category backfill and a rug size filter. `off`: prompt bytes, slots and hashes are unchanged. Default `on` (owner decision 2026-12-18). */
+  AI_ROOM_COMPLETENESS: strictModeFlag('AI_ROOM_COMPLETENESS', ['off', 'on'], 'on'),
+  /** S3.3: bounded geometric replanning inside the plan executor's single budget; replanned results are approval-gated. Dev/test only. */
+  AI_PLAN_REPLAN: strictModeFlag('AI_PLAN_REPLAN', ['off', 'on'], 'off'),
+  /**
+   * S4.5 Phase B: the development-only materialized layout-alternatives routes (`/designs/:id/ai/layout-alternatives`). `off` (default):
+   * every route is 404 before any work. `on` is dev/test only and is rejected at startup when NODE_ENV=production.
+   */
+  AI_DESIGN_ALTERNATIVES_DEV: strictModeFlag('AI_DESIGN_ALTERNATIVES_DEV', ['off', 'on'], 'off'),
 
   /**
    * Worker threads that run the AI layout solver off the API event loop. Unset or empty = max(1, min(2, CPUs - 1)) (computed by
@@ -711,6 +783,18 @@ export const envSchema = z.object({
   }
   if (env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS && env.CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS === env.CONSENT_EVIDENCE_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['CONSENT_EVIDENCE_HMAC_KEY_PREVIOUS'], message: 'must differ from CONSENT_EVIDENCE_HMAC_KEY' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_HIERARCHICAL_LAYOUT === 'experimental') {
+    ctx.addIssue({ code: 'custom', path: ['AI_HIERARCHICAL_LAYOUT'], message: 'AI_HIERARCHICAL_LAYOUT=experimental is dev/bench only' });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_SEMANTIC_CORRECTION === 'on') {
+    ctx.addIssue({ code: 'custom', path: ['AI_SEMANTIC_CORRECTION'], message: 'AI_SEMANTIC_CORRECTION=on is dev/test only' });
+  }
+  for (const flag of ['AI_PLAN_REPLAN', 'AI_DESIGN_ALTERNATIVES_DEV'] as const) {
+    if (env.NODE_ENV === 'production' && env[flag] === 'on') ctx.addIssue({ code: 'custom', path: [flag], message: `${flag}=on is dev/test only` });
+  }
+  if (env.NODE_ENV === 'production' && env.AI_GLOBAL_LAYOUT_SCORE === 'experimental') {
+    ctx.addIssue({ code: 'custom', path: ['AI_GLOBAL_LAYOUT_SCORE'], message: "AI_GLOBAL_LAYOUT_SCORE=experimental is dev/bench only and is not allowed when NODE_ENV=production (use off or shadow)" });
   }
 });
 

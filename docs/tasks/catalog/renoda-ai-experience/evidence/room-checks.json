@@ -1,0 +1,788 @@
+{
+  "scope": "Local counterfactual checks. No scene writes. Each recorded final scene compared with additional manually proposed translations under the same intended graph. No fresh provider results. No human judgements.",
+  "setup": "Use the first complete solve input for relations and inventory, primary anchor per product, empty original baseline, full scope. Actor = first item in the recorded seating.coffeeGap floor, support = second. Close or increase gap along actor front based on the violated side. Both endpoints separately, 5 to 65 cm in 5 cm increments. Carry children. For each: validateScene, layoutUnreachableOpenings, finalPhysicalSafetyGate, evaluateLayoutQuality, layoutObjectiveOf, selectLayout. Separate advisory zoning. Selection input is the captured final and offline variants, not the original hidden candidate pool.",
+  "runs": [
+    {
+      "run": "run1",
+      "index": 0,
+      "room": "empty",
+      "status": "no proposal row",
+      "chatMs": 13734,
+      "productRows": 0,
+      "explicitJapandi": 0
+    },
+    {
+      "run": "run2",
+      "index": 0,
+      "room": "empty",
+      "status": 502,
+      "chatMs": 4951,
+      "proposalMs": 197,
+      "productRows": 0,
+      "explicitJapandi": 0
+    },
+    {
+      "run": "run3",
+      "index": 0,
+      "room": "empty",
+      "status": 200,
+      "chatMs": 4101,
+      "proposalMs": 64927,
+      "productRows": 6,
+      "explicitJapandi": 0,
+      "unplacedEntries": 1,
+      "warningCodes": []
+    },
+    {
+      "run": "run4-baseline-template",
+      "index": 0,
+      "room": "template:living-room",
+      "status": 200,
+      "chatMs": 6296,
+      "proposalMs": 30937,
+      "productRows": 8,
+      "explicitJapandi": 0,
+      "unplacedEntries": 1,
+      "warningCodes": []
+    },
+    {
+      "run": "run5-template",
+      "index": 0,
+      "room": "template:living-room",
+      "status": 200,
+      "chatMs": 5064,
+      "proposalMs": 30681,
+      "productRows": 11,
+      "explicitJapandi": 0,
+      "unplacedEntries": 0,
+      "warningCodes": []
+    },
+    {
+      "run": "run5-tshape",
+      "index": 0,
+      "room": "empty",
+      "status": 200,
+      "chatMs": 3957,
+      "proposalMs": 43430,
+      "productRows": 11,
+      "explicitJapandi": 1,
+      "unplacedEntries": 0,
+      "warningCodes": []
+    },
+    {
+      "run": "run6-template",
+      "index": 0,
+      "room": "template:living-room",
+      "status": 200,
+      "chatMs": 5609,
+      "proposalMs": 25826,
+      "productRows": 11,
+      "explicitJapandi": 0,
+      "unplacedEntries": 1,
+      "warningCodes": [
+        "LAYOUT_QUALITY_FLOOR"
+      ]
+    },
+    {
+      "run": "run7-template",
+      "index": 0,
+      "room": "template:living-room",
+      "status": 200,
+      "chatMs": 5408,
+      "proposalMs": 24708,
+      "productRows": 11,
+      "explicitJapandi": 0,
+      "unplacedEntries": 0,
+      "warningCodes": [
+        "LAYOUT_QUALITY_FLOOR"
+      ]
+    },
+    {
+      "run": "run8",
+      "index": 0,
+      "room": "template:living-room",
+      "status": 200,
+      "chatMs": 5603,
+      "proposalMs": 26641,
+      "productRows": 11,
+      "explicitJapandi": 0,
+      "unplacedEntries": 0,
+      "warningCodes": [
+        "LAYOUT_QUALITY_FLOOR"
+      ]
+    },
+    {
+      "run": "run8",
+      "index": 1,
+      "room": "template:living-room",
+      "status": 502,
+      "chatMs": 5898,
+      "proposalMs": 28968,
+      "productRows": 0,
+      "explicitJapandi": 0
+    }
+  ],
+  "lastThree": [
+    {
+      "run": 6,
+      "proposal": "49b1ebe428448b20",
+      "firstCompleteRequest": "layout-20261216T101436473Z-49b1ebe428448b20.json",
+      "graphHash": "d27b8872",
+      "graphHashMatches": true,
+      "originalIdMatches": true,
+      "originalKeyMatchesTo1e4": true,
+      "candidateCount": 26,
+      "physicallyAllowed": 26,
+      "floorFreeAndPhysical": 7,
+      "movesClearingBothFloorsAndSafety": [
+        "seat 30 cm",
+        "support 30 cm",
+        "seat 35 cm",
+        "support 35 cm",
+        "seat 40 cm",
+        "seat 45 cm",
+        "seat 50 cm"
+      ],
+      "original": {
+        "id": "c:b5260563",
+        "deltaCm": 0,
+        "end": "original",
+        "changed": [],
+        "diff": {
+          "x": 0,
+          "z": 0
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 1,
+        "edgeMetres": 0.7927005261182787,
+        "otherFindings": [
+          [
+            "seating.coffeeGap",
+            "aesthetic",
+            0.25
+          ],
+          [
+            "seating.coffeeGap",
+            "floor",
+            0.7927005261182787
+          ]
+        ],
+        "comfortPenalty": 0.125383837,
+        "zoningCounts": {
+          "opening:approach violated": 1,
+          "route:connection violated": 9,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "moveSeat30cm": {
+        "id": "c:7712c761",
+        "deltaCm": 30,
+        "end": "seat",
+        "changed": [
+          "koltuk"
+        ],
+        "diff": {
+          "x": -0.28383200260207575,
+          "z": 0.09715654532194547
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.5088685235162025,
+        "otherFindings": [
+          [
+            "seating.focalFacing",
+            "comfort",
+            30.466800877214123
+          ],
+          [
+            "seating.coffeeGap",
+            "aesthetic",
+            0.25
+          ],
+          [
+            "seating.coffeeGap",
+            "comfort",
+            0.5088685235162025
+          ]
+        ],
+        "comfortPenalty": 0.019638832,
+        "zoningCounts": {
+          "opening:approach violated": 1,
+          "route:connection violated": 9,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "moveSupportWithChildren30cm": {
+        "id": "c:87d1eb9d",
+        "deltaCm": 30,
+        "end": "support",
+        "changed": [
+          "sehpa",
+          "vazo-obje"
+        ],
+        "diff": {
+          "x": 0.28383200260207575,
+          "z": -0.09715654532194547
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.5088685235162029,
+        "otherFindings": [
+          [
+            "seating.coffeeGap",
+            "comfort",
+            0.32284345467805475
+          ],
+          [
+            "seating.coffeeGap",
+            "comfort",
+            0.5088685235162029
+          ]
+        ],
+        "comfortPenalty": 0.02149667,
+        "zoningCounts": {
+          "opening:approach violated": 1,
+          "route:connection violated": 9,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "selectionOfThree": {
+        "winner": "c:7712c761",
+        "acceptable": true,
+        "by": "id",
+        "reasons": [
+          "ID_TIEBREAK"
+        ]
+      },
+      "selectionOf27": {
+        "winner": "c:7712c761",
+        "acceptable": true,
+        "by": "id",
+        "reasons": [
+          "ID_TIEBREAK"
+        ]
+      },
+      "selectionOf27Result": {
+        "id": "c:7712c761",
+        "deltaCm": 30,
+        "end": "seat",
+        "changed": [
+          "koltuk"
+        ],
+        "diff": {
+          "x": -0.28383200260207575,
+          "z": 0.09715654532194547
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.5088685235162025,
+        "otherFindings": [
+          [
+            "seating.focalFacing",
+            "comfort",
+            30.466800877214123
+          ],
+          [
+            "seating.coffeeGap",
+            "aesthetic",
+            0.25
+          ],
+          [
+            "seating.coffeeGap",
+            "comfort",
+            0.5088685235162025
+          ]
+        ],
+        "comfortPenalty": 0.019638832,
+        "zoningCounts": {
+          "opening:approach violated": 1,
+          "route:connection violated": 9,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "sameWinnersWithReversedInputs": true
+    },
+    {
+      "run": 7,
+      "proposal": "04558dd3e3a6fdd2",
+      "firstCompleteRequest": "layout-20261216T102254450Z-04558dd3e3a6fdd2.json",
+      "graphHash": "17a1b894",
+      "graphHashMatches": true,
+      "originalIdMatches": true,
+      "originalKeyMatchesTo1e4": true,
+      "candidateCount": 26,
+      "physicallyAllowed": 8,
+      "floorFreeAndPhysical": 5,
+      "movesClearingBothFloorsAndSafety": [
+        "seat 15 cm",
+        "seat 20 cm",
+        "seat 25 cm",
+        "seat 30 cm",
+        "seat 35 cm"
+      ],
+      "original": {
+        "id": "c:1443c946",
+        "deltaCm": 0,
+        "end": "original",
+        "changed": [],
+        "diff": {
+          "x": 0,
+          "z": 0
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 1,
+        "edgeMetres": 0.6999999999999997,
+        "otherFindings": [
+          [
+            "seating.coffeeGap",
+            "floor",
+            0.6999999999999997
+          ]
+        ],
+        "comfortPenalty": 0.086538462,
+        "zoningCounts": {
+          "route:connection violated": 2,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "moveSeat30cm": {
+        "id": "c:b9da7d27",
+        "deltaCm": 30,
+        "end": "seat",
+        "changed": [
+          "kanepe"
+        ],
+        "diff": {
+          "x": 0.3,
+          "z": 1.8369701987210297e-17
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.3999999999999999,
+        "otherFindings": [],
+        "comfortPenalty": 0,
+        "zoningCounts": {
+          "route:connection violated": 2,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "moveSupportWithChildren30cm": {
+        "id": "c:bf812111",
+        "deltaCm": 30,
+        "end": "support",
+        "changed": [
+          "sehpa",
+          "vazo-obje",
+          "vazo-obje"
+        ],
+        "diff": {
+          "x": -0.3,
+          "z": -1.8369701987210297e-17
+        },
+        "validation": [
+          [
+            "WARNING",
+            "ITEM_OVERLAP"
+          ]
+        ],
+        "inaccessible": [],
+        "physical": false,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.3999999999999999,
+        "otherFindings": [],
+        "comfortPenalty": 0,
+        "zoningCounts": {
+          "route:connection violated": 2,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "selectionOfThree": {
+        "winner": "c:b9da7d27",
+        "acceptable": true,
+        "by": "floor",
+        "reasons": [
+          "LEVEL_FLOOR"
+        ]
+      },
+      "selectionOf27": {
+        "winner": "c:2e9b9e61",
+        "acceptable": true,
+        "by": "id",
+        "reasons": [
+          "ID_TIEBREAK"
+        ]
+      },
+      "selectionOf27Result": {
+        "id": "c:2e9b9e61",
+        "deltaCm": 35,
+        "end": "seat",
+        "changed": [
+          "kanepe"
+        ],
+        "diff": {
+          "x": 0.35,
+          "z": 2.143131898507868e-17
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.34999999999999964,
+        "otherFindings": [],
+        "comfortPenalty": 0,
+        "zoningCounts": {
+          "route:connection violated": 2,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "sameWinnersWithReversedInputs": true
+    },
+    {
+      "run": 8,
+      "proposal": "2c0144620b5a79ac",
+      "firstCompleteRequest": "layout-20261216T102842816Z-2c0144620b5a79ac.json",
+      "graphHash": "0caa7c9b",
+      "graphHashMatches": true,
+      "originalIdMatches": true,
+      "originalKeyMatchesTo1e4": true,
+      "candidateCount": 26,
+      "physicallyAllowed": 13,
+      "floorFreeAndPhysical": 5,
+      "movesClearingBothFloorsAndSafety": [
+        "seat 25 cm",
+        "seat 30 cm",
+        "seat 35 cm",
+        "seat 40 cm",
+        "seat 45 cm"
+      ],
+      "original": {
+        "id": "c:a509353c",
+        "deltaCm": 0,
+        "end": "original",
+        "changed": [],
+        "diff": {
+          "x": 0,
+          "z": 0
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 1,
+        "edgeMetres": 0.07555137621656094,
+        "otherFindings": [
+          [
+            "seating.focalFacing",
+            "comfort",
+            51.64525019071517
+          ],
+          [
+            "seating.coffeeGap",
+            "floor",
+            0.07555137621656094
+          ]
+        ],
+        "comfortPenalty": 0.360665673,
+        "zoningCounts": {
+          "route:connection violated": 4,
+          "use:intrusion violated": 1,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "moveSeat30cm": {
+        "id": "c:b6dc60e7",
+        "deltaCm": 30,
+        "end": "seat",
+        "changed": [
+          "kanepe"
+        ],
+        "diff": {
+          "x": 0.3,
+          "z": -1.8369701987210297e-17
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.37555137621656076,
+        "otherFindings": [
+          [
+            "seating.focalFacing",
+            "comfort",
+            51.64525019071517
+          ]
+        ],
+        "comfortPenalty": 0.244483198,
+        "zoningCounts": {
+          "route:connection violated": 4,
+          "use:intrusion violated": 1,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "moveSupportWithChildren30cm": {
+        "id": "c:30020680",
+        "deltaCm": 30,
+        "end": "support",
+        "changed": [
+          "sehpa",
+          "vazo-obje"
+        ],
+        "diff": {
+          "x": -0.3,
+          "z": 1.8369701987210297e-17
+        },
+        "validation": [
+          [
+            "WARNING",
+            "WALKWAY_CLEARANCE"
+          ]
+        ],
+        "inaccessible": [
+          "WINDOW"
+        ],
+        "physical": false,
+        "save": false,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.37555137621656076,
+        "otherFindings": [
+          [
+            "seating.focalFacing",
+            "comfort",
+            51.64525019071517
+          ]
+        ],
+        "comfortPenalty": 0.244483198,
+        "zoningCounts": {
+          "route:connection violated": 6,
+          "use:intrusion violated": 1,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "selectionOfThree": {
+        "winner": "c:b6dc60e7",
+        "acceptable": true,
+        "by": "floor",
+        "reasons": [
+          "LEVEL_FLOOR"
+        ]
+      },
+      "selectionOf27": {
+        "winner": "c:46e846fa",
+        "acceptable": true,
+        "by": "id",
+        "reasons": [
+          "ID_TIEBREAK"
+        ]
+      },
+      "selectionOf27Result": {
+        "id": "c:46e846fa",
+        "deltaCm": 35,
+        "end": "seat",
+        "changed": [
+          "kanepe"
+        ],
+        "diff": {
+          "x": 0.35,
+          "z": -2.143131898507868e-17
+        },
+        "validation": [],
+        "inaccessible": [],
+        "physical": true,
+        "save": true,
+        "ruleFloorCount": 0,
+        "edgeMetres": 0.42555137621656103,
+        "otherFindings": [
+          [
+            "seating.focalFacing",
+            "comfort",
+            51.64525019071517
+          ]
+        ],
+        "comfortPenalty": 0.244483198,
+        "zoningCounts": {
+          "route:connection violated": 4,
+          "use:intrusion violated": 1,
+          "window:operation unmeasurable": 1
+        }
+      },
+      "sameWinnersWithReversedInputs": true
+    }
+  ],
+  "run8TopDownMetres": {
+    "room": [
+      5.4,
+      4.2
+    ],
+    "door": {
+      "wall": 0,
+      "offset": 0.4,
+      "width": 1
+    },
+    "window": {
+      "wall": 2,
+      "offset": 1.5,
+      "width": 2.4
+    },
+    "items": [
+      {
+        "id": "s4",
+        "kind": "tv-unitesi",
+        "x": 0.20052563446410007,
+        "z": 2.35,
+        "y": 0,
+        "angle": 1.5707963267948966,
+        "width": 1.759999990463256,
+        "depth": 0.40005126892820003
+      },
+      {
+        "id": "s7",
+        "kind": "lambader",
+        "x": 0.1909074380176384,
+        "z": 0.9295925667507339,
+        "y": 0,
+        "angle": 1.5707963267948966,
+        "width": 0.38081487603527653,
+        "depth": 0.38081487603527653
+      },
+      {
+        "id": "s10-1",
+        "kind": "bitki",
+        "x": 0.54,
+        "z": 2.1,
+        "y": 0,
+        "angle": 0,
+        "width": 0.2501629889011383,
+        "depth": 0.2501629889011383
+      },
+      {
+        "id": "s10-2",
+        "kind": "bitki",
+        "x": 1.35,
+        "z": 3.1500000000000004,
+        "y": 0,
+        "angle": 1.5707963267948966,
+        "width": 0.2501629889011383,
+        "depth": 0.2501629889011383
+      },
+      {
+        "id": "s11-1",
+        "kind": "vazo-obje",
+        "x": 0.20052563446410007,
+        "z": 2.35,
+        "y": 0.58,
+        "angle": 1.5707963267948966,
+        "width": 0.17451821267604828,
+        "depth": 0.17417389899492264,
+        "parent": "s4"
+      },
+      {
+        "id": "s1",
+        "kind": "kanepe",
+        "x": 3.0331062979578705,
+        "z": 2.1,
+        "y": 0,
+        "angle": -1.5707963267948966,
+        "width": 2.3875999450683594,
+        "depth": 0.9651100580593408
+      },
+      {
+        "id": "s3",
+        "kind": "sehpa",
+        "x": 1.925,
+        "z": 2.025,
+        "y": 0,
+        "angle": 1.5707963267948966,
+        "width": 1.0999997854232788,
+        "depth": 1.0999997854232788
+      },
+      {
+        "id": "s2",
+        "kind": "berjer",
+        "x": 2.075,
+        "z": 0.5328717201948165,
+        "y": 0,
+        "angle": -6.123233995736766e-17,
+        "width": 0.8605218529701233,
+        "depth": 0.984256774187088
+      },
+      {
+        "id": "s6",
+        "kind": "plafonyer",
+        "x": 1.925,
+        "z": 2.025,
+        "y": 2.6382868252324205,
+        "angle": 0,
+        "width": 0.33081571757793427,
+        "depth": 0.33081571757793427
+      },
+      {
+        "id": "s11-2",
+        "kind": "vazo-obje",
+        "x": 1.925,
+        "z": 2.025,
+        "y": 0.401,
+        "angle": 1.5707963267948966,
+        "width": 0.17451821267604828,
+        "depth": 0.17417389899492264,
+        "parent": "s3"
+      },
+      {
+        "id": "s5",
+        "kind": "hali",
+        "x": 2.5802002002512396,
+        "z": 1.917271652817726,
+        "y": 0,
+        "angle": 0,
+        "width": 3.778370976448059,
+        "depth": 2.8726820945739746
+      }
+    ]
+  },
+  "componentChecks": {
+    "added": [
+      "boya",
+      "parke",
+      "tv-unitesi",
+      "hali",
+      "plafonyer",
+      "perde",
+      "lambader"
+    ],
+    "lampChanges": [
+      {
+        "category": "lambader",
+        "from": {
+          "x": 3.7800000000000002,
+          "y": 0,
+          "z": 2.9400000000000004
+        },
+        "to": {
+          "x": 2.693,
+          "y": 0,
+          "z": 0.769
+        }
+      }
+    ]
+  }
+}

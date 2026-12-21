@@ -1,0 +1,6767 @@
+{
+ "ab": {
+  "pools": 22,
+  "eligibleBandAtLeast2": 21,
+  "byOutcome": {
+   "tie": 18,
+   "alternatives": 1,
+   "a_retained": 1,
+   "reordered": 2
+  },
+  "byReason": {
+   "v2_tie": 18,
+   "dimensions_conflict": 1,
+   "band_too_small": 1,
+   "v2_prefers_other": 2
+  },
+  "abstentionsByReason": {
+   "v2_tie": 18,
+   "dimensions_conflict": 1,
+   "band_too_small": 1
+  },
+  "dominatedA": 3,
+  "reorders": 2,
+  "improved": 1,
+  "regressed": 1,
+  "neutralChange": 0,
+  "oracleHeadroomPools": 10,
+  "headroomPoolsImproved": 1,
+  "bestInBandReached": 12,
+  "aAlreadyBestInEligible": 11,
+  "incomparableDimensions": {},
+  "rows": [
+   {
+    "pool": "t-shaped-living/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 8,
+    "selectedId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0.066667,
+    "aExcess": 0.066667,
+    "bestBandExcess": 0.066667,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "bandSize": 12,
+    "selectedId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0.066667,
+    "aExcess": 0.066667,
+    "bestBandExcess": 0,
+    "category": "improvable",
+    "oracleBetterAvailable": 3,
+    "bestReached": false,
+    "excluded": {
+     "over_budget": 4
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": true,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 3.559486,
+    "aExcess": 3.559486,
+    "bestBandExcess": 3.395039,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 4,
+    "bestReached": false,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 3.691714,
+    "aExcess": 3.691714,
+    "bestBandExcess": 3.656739,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0,
+    "aExcess": 0,
+    "bestBandExcess": 0,
+    "category": "a-optimal",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0.066667,
+    "aExcess": 0.066667,
+    "bestBandExcess": 0,
+    "category": "improvable",
+    "oracleBetterAvailable": 13,
+    "bestReached": false,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": true,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0,
+    "aExcess": 0,
+    "bestBandExcess": 0,
+    "category": "a-optimal",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0,
+    "aExcess": 0,
+    "bestBandExcess": 0,
+    "category": "a-optimal",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 4,
+    "selectedId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 1.891562,
+    "aExcess": 1.891562,
+    "bestBandExcess": 0.591893,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 3,
+    "bestReached": false,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 2,
+    "selectedId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0.781641,
+    "aExcess": 0.781641,
+    "bestBandExcess": 0.365062,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 1,
+    "bestReached": false,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "bandSize": 1,
+    "selectedId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0,
+    "aExcess": 0,
+    "bestBandExcess": 0,
+    "category": "a-optimal",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "bandSize": 2,
+    "selectedId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "a",
+    "bExcess": 0,
+    "aExcess": 1.2,
+    "bestBandExcess": 0,
+    "category": "improvable",
+    "oracleBetterAvailable": 1,
+    "bestReached": true,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "compact-studio/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 1.035676,
+    "aExcess": 1.035676,
+    "bestBandExcess": 0.890739,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 12,
+    "bestReached": false,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": true,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0,
+    "aExcess": 0,
+    "bestBandExcess": 0,
+    "category": "a-optimal",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 2,
+    "selectedId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0.180629,
+    "aExcess": 0.180629,
+    "bestBandExcess": 0.180629,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 2,
+    "selectedId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0.066667,
+    "aExcess": 0.066667,
+    "bestBandExcess": 0.066667,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0,
+    "aExcess": 0,
+    "bestBandExcess": 0,
+    "category": "a-optimal",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 0,
+    "aExcess": 0,
+    "bestBandExcess": 0,
+    "category": "a-optimal",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 15.65252,
+    "aExcess": 15.65252,
+    "bestBandExcess": 10.971557,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 14,
+    "bestReached": false,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 12,
+    "selectedId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 8.581669,
+    "aExcess": 8.581669,
+    "bestBandExcess": 8.467864,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 3,
+    "bestReached": false,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "bandSize": 9,
+    "selectedId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "same",
+    "bExcess": 1,
+    "aExcess": 1,
+    "bestBandExcess": 1,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 0,
+    "bestReached": true,
+    "excluded": {},
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "bandSize": 12,
+    "selectedId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "selectedInNear": true,
+    "headSame": true,
+    "selectedGate": true,
+    "pref": "b",
+    "bExcess": 10.576465,
+    "aExcess": 10.339057,
+    "bestBandExcess": 8.894057,
+    "category": "no-acceptable",
+    "oracleBetterAvailable": 1,
+    "bestReached": false,
+    "excluded": {
+     "over_budget": 5
+    },
+    "incomparable": {},
+    "unavailable": 0,
+    "dominatedA": false,
+    "unavailableDetail": [],
+    "aAcceptable": false
+   }
+  ]
+ },
+ "profiles": {
+  "rows": 176,
+  "expectedClasses": {
+   "no-change": 128,
+   "change-to-set": 20,
+   "retain-within-set": 28
+  },
+  "unspecifiedIdenticalToNeutral": "22/22",
+  "noTagsSelectionEqualsNeutral": "22/22",
+  "noTagsUnavailable": {
+   "styleTags:no_catalogue_tags": 21,
+   "materials:no_catalogue_tags": 21
+  },
+  "noChange": {
+   "n": 128,
+   "changedFromA": 13,
+   "changedFromNeutral": 2
+  },
+  "changeToSet": {
+   "n": 20,
+   "inSet": 1,
+   "changedFromA": 1
+  },
+  "retainWithinSet": {
+   "n": 28,
+   "inSet": 25,
+   "unnecessaryChangeFromA": 4
+  },
+  "profileDrivenChanges": 2,
+  "profileDrivenByProfile": {
+   "tv-compact": 2
+  },
+  "profileDrivenVsNeutralPreference": {
+   "tie": 2
+  },
+  "profileDrivenNewIssueDims": {},
+  "gateFailuresSelected": 0,
+  "controlViolations": 0,
+  "controlRows": 3,
+  "explicitOverInferred": [
+   {
+    "pool": "t-shaped-living/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "compact-studio/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "chamfered-living/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "changedFromNeutral": false
+   }
+  ],
+  "unavailableByReason": {
+   "materials:no_positional_effect": 42,
+   "styleTags:no_positional_effect": 21,
+   "styleTags:no_catalogue_tags": 21,
+   "materials:no_catalogue_tags": 21
+  },
+  "rowsData": [
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:31bb8c4e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:31bb8c4e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:31bb8c4e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:31bb8c4e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:31bb8c4e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "style-oak-tags",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:4ae993bf",
+     "c:f6972a4b",
+     "c:f78d7535",
+     "c:fd5a1f79"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:31bb8c4e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:31bb8c4e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:31bb8c4e",
+    "neutralId": "c:31bb8c4e",
+    "armAId": "c:31bb8c4e",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0437ee35"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0437ee35"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0437ee35"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0437ee35"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0437ee35"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "style-oak-tags",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:0437ee35",
+     "c:17d4c755",
+     "c:2e4c6508",
+     "c:3996c6a0",
+     "c:3a4b328f",
+     "c:63ef0058",
+     "c:91f256a8",
+     "c:bea73fdb",
+     "c:c17c302c",
+     "c:cb56c32d",
+     "c:e5be3b8f",
+     "c:f16802a1",
+     "c:ffb1cce6"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0437ee35"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0437ee35"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0437ee35",
+    "neutralId": "c:0437ee35",
+    "armAId": "c:0437ee35",
+    "outcome": "alternatives",
+    "reason": "dimensions_conflict",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:160072d3"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:160072d3"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:160072d3"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:160072d3"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:160072d3"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:160072d3"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:160072d3"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:160072d3",
+     "c:177c2cdd",
+     "c:2db987c1",
+     "c:4ff433b2",
+     "c:816d4c99",
+     "c:8681fe67",
+     "c:952ff4b7",
+     "c:c2e84de9",
+     "c:c9b00233",
+     "c:dca141bb",
+     "c:e3e8192e",
+     "c:f5c22e24",
+     "c:f8de85e8"
+    ],
+    "mustNot": [],
+    "selectedId": "c:160072d3",
+    "neutralId": "c:160072d3",
+    "armAId": "c:160072d3",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:df786d38"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:09d22ba9",
+     "c:0d5f6997",
+     "c:2263187b",
+     "c:28fdf02b",
+     "c:444b9b79",
+     "c:4d9dd2fd",
+     "c:5f468eb3",
+     "c:768b853e",
+     "c:8abd3c36",
+     "c:8ef7a915",
+     "c:90e4cb44",
+     "c:a530dcd9",
+     "c:ac71f86b",
+     "c:c6c32910",
+     "c:df786d38",
+     "c:fdc29baf"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:df786d38"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:df786d38"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:df786d38"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:df786d38"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:df786d38"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:0d5f6997",
+     "c:4d9dd2fd",
+     "c:8abd3c36",
+     "c:a530dcd9",
+     "c:c6c32910",
+     "c:df786d38",
+     "c:fdc29baf"
+    ],
+    "mustNot": [],
+    "selectedId": "c:df786d38",
+    "neutralId": "c:df786d38",
+    "armAId": "c:df786d38",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0970cb16"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0970cb16"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0970cb16"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "work-asymmetric",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:569ded52",
+     "c:69e95518"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:0390368b",
+     "c:08183a72",
+     "c:0970cb16",
+     "c:14396afa",
+     "c:2865bfc6",
+     "c:2ea46e6c",
+     "c:50eab247",
+     "c:8839d903",
+     "c:8b41c405",
+     "c:a0d43683",
+     "c:a21aba47",
+     "c:a43d5b00",
+     "c:d6301583",
+     "c:d76f7693",
+     "c:f162dc77"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0970cb16"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:0970cb16"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:0390368b",
+     "c:08183a72",
+     "c:0970cb16",
+     "c:14396afa",
+     "c:2865bfc6",
+     "c:2ea46e6c",
+     "c:50eab247",
+     "c:8839d903",
+     "c:8b41c405",
+     "c:a0d43683",
+     "c:a21aba47",
+     "c:a43d5b00",
+     "c:d6301583",
+     "c:d76f7693",
+     "c:f162dc77"
+    ],
+    "mustNot": [],
+    "selectedId": "c:0970cb16",
+    "neutralId": "c:0970cb16",
+    "armAId": "c:0970cb16",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:ed9e291a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:044514d3",
+     "c:054a1e32",
+     "c:14e2c2a0",
+     "c:267cd906",
+     "c:2e4db5d0",
+     "c:64f19fe5",
+     "c:66e6798a",
+     "c:6b31c082",
+     "c:8067c577",
+     "c:815ed0d2",
+     "c:8ab32999",
+     "c:a9b3d4ed",
+     "c:c4e13956",
+     "c:ed9e291a",
+     "c:f311a2de"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:ed9e291a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "work-asymmetric",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:2e4db5d0",
+     "c:66e6798a",
+     "c:ed9e291a",
+     "c:f311a2de"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "guest-symmetric-oak",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:044514d3",
+     "c:054a1e32",
+     "c:14e2c2a0",
+     "c:267cd906",
+     "c:64f19fe5",
+     "c:6b31c082",
+     "c:8067c577",
+     "c:815ed0d2",
+     "c:8ab32999",
+     "c:a9b3d4ed",
+     "c:c4e13956",
+     "c:d83fec8b",
+     "c:dfc497ee"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:ed9e291a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:ed9e291a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:044514d3",
+     "c:054a1e32",
+     "c:14e2c2a0",
+     "c:267cd906",
+     "c:64f19fe5",
+     "c:6b31c082",
+     "c:8067c577",
+     "c:815ed0d2",
+     "c:8ab32999",
+     "c:a9b3d4ed",
+     "c:c4e13956",
+     "c:d83fec8b",
+     "c:dfc497ee"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ed9e291a",
+    "neutralId": "c:ed9e291a",
+    "armAId": "c:ed9e291a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:289e5160"
+    ],
+    "mustNot": [],
+    "selectedId": "c:289e5160",
+    "neutralId": "c:289e5160",
+    "armAId": "c:289e5160",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e88a5c54"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "conversation-open",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:4342ccad",
+     "c:5fa08f1d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e88a5c54"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "work-asymmetric",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:4342ccad",
+     "c:5fa08f1d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "guest-symmetric-oak",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:4342ccad"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "style-oak-tags",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:4342ccad"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e88a5c54"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e88a5c54"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e88a5c54",
+    "neutralId": "c:e88a5c54",
+    "armAId": "c:e88a5c54",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:4dd8a5ad"
+    ],
+    "mustNot": [],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:4dd8a5ad",
+     "c:ceac20ec"
+    ],
+    "mustNot": [],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "tv-compact",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:bf8b7c4c",
+     "c:fe85c943"
+    ],
+    "mustNot": [],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:4dd8a5ad"
+    ],
+    "mustNot": [],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:4dd8a5ad",
+     "c:ceac20ec"
+    ],
+    "mustNot": [
+     "c:094d04f7",
+     "c:a6701a55",
+     "c:d9ab24f2",
+     "c:e7513ebc"
+    ],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:4dd8a5ad"
+    ],
+    "mustNot": [],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:4dd8a5ad"
+    ],
+    "mustNot": [],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:4dd8a5ad",
+     "c:ceac20ec"
+    ],
+    "mustNot": [],
+    "selectedId": "c:4dd8a5ad",
+    "neutralId": "c:4dd8a5ad",
+    "armAId": "c:4dd8a5ad",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de7b7d8a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de7b7d8a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de7b7d8a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de7b7d8a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "guest-symmetric-oak",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:3b34a6b9"
+    ],
+    "mustNot": [
+     "c:914e462a",
+     "c:cf63f6df",
+     "c:f0f027ae"
+    ],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "style-oak-tags",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:3b34a6b9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de7b7d8a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de7b7d8a"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de7b7d8a",
+    "neutralId": "c:de7b7d8a",
+    "armAId": "c:de7b7d8a",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:af6911a1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:af6911a1",
+    "neutralId": "c:af6911a1",
+    "armAId": "c:af6911a1",
+    "outcome": "a_retained",
+    "reason": "band_too_small",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:260acf81"
+    ],
+    "mustNot": [],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:260acf81"
+    ],
+    "mustNot": [],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "tv-compact",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:2a973313"
+    ],
+    "mustNot": [],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:260acf81"
+    ],
+    "mustNot": [],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "guest-symmetric-oak",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:260acf81"
+    ],
+    "mustNot": [
+     "c:5ad6d210"
+    ],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:260acf81"
+    ],
+    "mustNot": [],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:260acf81"
+    ],
+    "mustNot": [],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:260acf81"
+    ],
+    "mustNot": [],
+    "selectedId": "c:2a973313",
+    "neutralId": "c:2a973313",
+    "armAId": "c:260acf81",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1f10a85f"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1f10a85f",
+    "neutralId": "c:1f10a85f",
+    "armAId": "c:1f10a85f",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b80bf98d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b80bf98d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b80bf98d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b80bf98d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b80bf98d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "style-oak-tags",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:0dfa7f33",
+     "c:120fb3aa",
+     "c:1f5a5fac",
+     "c:276a8e37",
+     "c:35b8f0a8",
+     "c:47a25522",
+     "c:5fb4c1f8",
+     "c:6cb10820",
+     "c:80def2e8",
+     "c:9ab7ccf7",
+     "c:a6063354",
+     "c:afe5400d",
+     "c:b172f1b5",
+     "c:b80bf98d",
+     "c:d2e5df85",
+     "c:ea2df0db"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b80bf98d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b80bf98d"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b80bf98d",
+    "neutralId": "c:b80bf98d",
+    "armAId": "c:b80bf98d",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "style-oak-tags",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:33ea41a9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:33ea41a9",
+    "neutralId": "c:33ea41a9",
+    "armAId": "c:33ea41a9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:1aab3d69"
+    ],
+    "mustNot": [],
+    "selectedId": "c:1aab3d69",
+    "neutralId": "c:1aab3d69",
+    "armAId": "c:1aab3d69",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:20d13db9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:010aef6a",
+     "c:094c966f",
+     "c:20d13db9",
+     "c:2a871cf2",
+     "c:321fe852",
+     "c:3779f65c",
+     "c:5511d9b8",
+     "c:64d4c2cd",
+     "c:6cfb105f",
+     "c:7d6ec002",
+     "c:8bc30e53",
+     "c:ac972adc",
+     "c:bec8a3aa",
+     "c:cadfd7d7",
+     "c:d7b11cb0",
+     "c:d9cbead1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:20d13db9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "work-asymmetric",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:010aef6a",
+     "c:2a871cf2",
+     "c:5511d9b8",
+     "c:64d4c2cd",
+     "c:bec8a3aa",
+     "c:cadfd7d7",
+     "c:d7b11cb0"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:094c966f",
+     "c:20d13db9",
+     "c:321fe852",
+     "c:3779f65c",
+     "c:6cfb105f",
+     "c:7d6ec002",
+     "c:8bc30e53",
+     "c:ac972adc",
+     "c:d98172fa",
+     "c:d9cbead1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:20d13db9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:20d13db9"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:094c966f",
+     "c:20d13db9",
+     "c:321fe852",
+     "c:3779f65c",
+     "c:6cfb105f",
+     "c:7d6ec002",
+     "c:8bc30e53",
+     "c:ac972adc",
+     "c:d98172fa",
+     "c:d9cbead1"
+    ],
+    "mustNot": [],
+    "selectedId": "c:20d13db9",
+    "neutralId": "c:20d13db9",
+    "armAId": "c:20d13db9",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de4f75a4"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "conversation-open",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:69094807",
+     "c:efdc5bc8"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de4f75a4"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "work-asymmetric",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:42069a73",
+     "c:617c850e"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "guest-symmetric-oak",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:082d6086",
+     "c:11c72cbd",
+     "c:341715f5",
+     "c:3e4cb1ed",
+     "c:40f68a9e",
+     "c:48a77aa1",
+     "c:621b92f4",
+     "c:69094807",
+     "c:836d2de8",
+     "c:86162577",
+     "c:8b6e5838",
+     "c:b08d9aca",
+     "c:dcd04ea2",
+     "c:de4f75a4",
+     "c:efdc5bc8"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de4f75a4"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:de4f75a4"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:082d6086",
+     "c:11c72cbd",
+     "c:341715f5",
+     "c:3e4cb1ed",
+     "c:40f68a9e",
+     "c:48a77aa1",
+     "c:621b92f4",
+     "c:69094807",
+     "c:836d2de8",
+     "c:86162577",
+     "c:8b6e5838",
+     "c:b08d9aca",
+     "c:dcd04ea2",
+     "c:de4f75a4",
+     "c:efdc5bc8"
+    ],
+    "mustNot": [],
+    "selectedId": "c:de4f75a4",
+    "neutralId": "c:de4f75a4",
+    "armAId": "c:de4f75a4",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:11c8bcef"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:088b172b",
+     "c:11c8bcef",
+     "c:128fdf25",
+     "c:73ad519a",
+     "c:76459a95",
+     "c:8044ee26",
+     "c:8f606266",
+     "c:9b9d0a33",
+     "c:9c15ba5f",
+     "c:a0bd1a25",
+     "c:a1a452f9",
+     "c:a32c49fd",
+     "c:baf84e46",
+     "c:ccb8e7a3",
+     "c:def4689b"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:11c8bcef"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:11c8bcef"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:a0bd1a25",
+     "c:a1a452f9",
+     "c:baf84e46"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "style-oak-tags",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:a0bd1a25",
+     "c:a1a452f9",
+     "c:baf84e46"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:11c8bcef"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:088b172b",
+     "c:11c8bcef",
+     "c:128fdf25",
+     "c:73ad519a",
+     "c:76459a95",
+     "c:8044ee26",
+     "c:8f606266",
+     "c:9b9d0a33",
+     "c:9c15ba5f",
+     "c:a0bd1a25",
+     "c:a1a452f9",
+     "c:a32c49fd",
+     "c:baf84e46",
+     "c:ccb8e7a3",
+     "c:def4689b"
+    ],
+    "mustNot": [],
+    "selectedId": "c:11c8bcef",
+    "neutralId": "c:11c8bcef",
+    "armAId": "c:11c8bcef",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e34d53eb"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e34d53eb",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:295ba643",
+     "c:3163bc83",
+     "c:4882cdbf",
+     "c:574cf2e1",
+     "c:7eb7f949",
+     "c:891f2355",
+     "c:8fe66038",
+     "c:92ac8f9d",
+     "c:97a042da",
+     "c:a60f676e",
+     "c:e34d53eb",
+     "c:eb485627",
+     "c:ee509ee8",
+     "c:f93e19ef",
+     "c:fafa8436"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e34d53eb",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e34d53eb"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b5740621",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "reordered",
+    "reason": "profile_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": true,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "tie",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e34d53eb"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e34d53eb",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "guest-symmetric-oak",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:8fe66038",
+     "c:97a042da",
+     "c:ee509ee8"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e34d53eb",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "style-oak-tags",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:8fe66038",
+     "c:97a042da",
+     "c:ee509ee8"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e34d53eb",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:e34d53eb"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e34d53eb",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:295ba643",
+     "c:3163bc83",
+     "c:4882cdbf",
+     "c:574cf2e1",
+     "c:7eb7f949",
+     "c:891f2355",
+     "c:8fe66038",
+     "c:92ac8f9d",
+     "c:97a042da",
+     "c:a60f676e",
+     "c:e34d53eb",
+     "c:eb485627",
+     "c:ee509ee8",
+     "c:f93e19ef",
+     "c:fafa8436"
+    ],
+    "mustNot": [],
+    "selectedId": "c:e34d53eb",
+    "neutralId": "c:e34d53eb",
+    "armAId": "c:e34d53eb",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b889ccca"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b889ccca",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "conversation-open",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b889ccca"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b889ccca",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b889ccca"
+    ],
+    "mustNot": [],
+    "selectedId": "c:ad207627",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "reordered",
+    "reason": "profile_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": true,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "tie",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "work-asymmetric",
+    "expected": "change-to-set",
+    "preferredIds": [
+     "c:87930571",
+     "c:89c1465d",
+     "c:b5cd1251"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b889ccca",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "guest-symmetric-oak",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:282ea5e3",
+     "c:67b6127b",
+     "c:a0d02197",
+     "c:ad207627",
+     "c:b889ccca",
+     "c:e959b5c2"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b889ccca",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b889ccca"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b889ccca",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:b889ccca"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b889ccca",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:282ea5e3",
+     "c:67b6127b",
+     "c:a0d02197",
+     "c:ad207627",
+     "c:b889ccca",
+     "c:e959b5c2"
+    ],
+    "mustNot": [],
+    "selectedId": "c:b889ccca",
+    "neutralId": "c:b889ccca",
+    "armAId": "c:b889ccca",
+    "outcome": "tie",
+    "reason": "v2_tie",
+    "changedFromA": false,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "unspecified",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": true,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "conversation-open",
+    "expected": "retain-within-set",
+    "preferredIds": [
+     "c:10188b9c",
+     "c:1944d471",
+     "c:26faf6e1",
+     "c:310198c7",
+     "c:49bcc93d",
+     "c:5928b649",
+     "c:6c6e539e",
+     "c:73188121",
+     "c:79aebee5",
+     "c:968ae167",
+     "c:9ef074a6",
+     "c:a05dfadb",
+     "c:cfbdd52a",
+     "c:de23f09a",
+     "c:ebad1072",
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": true,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:space.doorOpenness/explicit",
+     "vc2:space.largestFree/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "tv-compact",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.seatAngle/explicit",
+     "vc2:cohesion.compact/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "work-asymmetric",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:cohesion.gap/explicit",
+     "vc2:space.doorOpenness/inferred",
+     "vc2:space.largestFree/inferred"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "guest-symmetric-oak",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "materials:no_positional_effect"
+    ],
+    "entries": [
+     "vc2:balance.pair/explicit",
+     "vc2:cohesion.gap/explicit"
+    ],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "style-oak-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_positional_effect",
+     "materials:no_positional_effect"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "style-oak-no-tags",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [
+     "styleTags:no_catalogue_tags",
+     "materials:no_catalogue_tags"
+    ],
+    "entries": [],
+    "neutralGate": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "profile": "conflict-explicit-conversation-inferred-tv",
+    "expected": "no-change",
+    "preferredIds": [
+     "c:f9dfa1d5"
+    ],
+    "mustNot": [],
+    "selectedId": "c:968ae167",
+    "neutralId": "c:968ae167",
+    "armAId": "c:f9dfa1d5",
+    "outcome": "reordered",
+    "reason": "v2_prefers_other",
+    "changedFromA": true,
+    "changedFromNeutral": false,
+    "inPreferred": false,
+    "gate": true,
+    "violatesControl": false,
+    "identicalToNeutral": false,
+    "prefVsNeutral": "same",
+    "newIssueDims": [],
+    "unavailable": [],
+    "entries": [
+     "vc2:focal.conversation/explicit",
+     "vc2:balance.pair/inferred"
+    ],
+    "neutralGate": true
+   }
+  ]
+ },
+ "performance": {
+  "coldMedianMs": 2,
+  "coldMaxMs": 11,
+  "warmMedianMs": 1,
+  "warmMaxMs": 1,
+  "counterTotals": {
+   "stage1Count": 197,
+   "stage2Count": 11,
+   "cacheHits": 0,
+   "verifyCount": 0,
+   "skippedOverBudget": 69,
+   "stage2Skipped": 14,
+   "deadlineHit": 0
+  },
+  "tradeOff": [
+   {
+    "finalists": 1,
+    "candidates": 6,
+    "outcomes": {
+     "tie": 19,
+     "reordered": 2,
+     "a_retained": 1
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 0,
+    "stage2": 0,
+    "verify": 0
+   },
+   {
+    "finalists": 1,
+    "candidates": 12,
+    "outcomes": {
+     "tie": 18,
+     "alternatives": 1,
+     "a_retained": 1,
+     "reordered": 2
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 1,
+    "stage2": 0,
+    "verify": 0
+   },
+   {
+    "finalists": 1,
+    "candidates": 16,
+    "outcomes": {
+     "tie": 18,
+     "alternatives": 1,
+     "a_retained": 1,
+     "reordered": 2
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 1,
+    "stage2": 0,
+    "verify": 0
+   },
+   {
+    "finalists": 3,
+    "candidates": 6,
+    "outcomes": {
+     "tie": 19,
+     "reordered": 2,
+     "a_retained": 1
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 0,
+    "stage2": 8,
+    "verify": 0
+   },
+   {
+    "finalists": 3,
+    "candidates": 12,
+    "outcomes": {
+     "tie": 18,
+     "alternatives": 1,
+     "a_retained": 1,
+     "reordered": 2
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 1,
+    "stage2": 11,
+    "verify": 0
+   },
+   {
+    "finalists": 3,
+    "candidates": 16,
+    "outcomes": {
+     "tie": 18,
+     "alternatives": 1,
+     "a_retained": 1,
+     "reordered": 2
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 1,
+    "stage2": 9,
+    "verify": 0
+   },
+   {
+    "finalists": 5,
+    "candidates": 6,
+    "outcomes": {
+     "tie": 19,
+     "reordered": 2,
+     "a_retained": 1
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 0,
+    "stage2": 36,
+    "verify": 0
+   },
+   {
+    "finalists": 5,
+    "candidates": 12,
+    "outcomes": {
+     "tie": 18,
+     "alternatives": 1,
+     "a_retained": 1,
+     "reordered": 2
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 1,
+    "stage2": 15,
+    "verify": 0
+   },
+   {
+    "finalists": 5,
+    "candidates": 16,
+    "outcomes": {
+     "tie": 18,
+     "alternatives": 1,
+     "a_retained": 1,
+     "reordered": 2
+    },
+    "reordered": 2,
+    "improved": 1,
+    "regressed": 1,
+    "stage2": 17,
+    "verify": 0
+   }
+  ],
+  "per": [
+   {
+    "pool": "t-shaped-living/default",
+    "coldMs": 2,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 8,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 8,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "t-shaped-living/tv-north",
+    "coldMs": 11,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 3,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 4,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 3,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 4,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "u-shaped-open-plan/default",
+    "coldMs": 3,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "u-shaped-open-plan/sofa-south",
+    "coldMs": 10,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "trapezoid-bedroom/default",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "trapezoid-bedroom/bed-east",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "galley-living-dining/default",
+    "coldMs": 3,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "galley-living-dining/tv-east",
+    "coldMs": 3,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "two-doors-window-wall/default",
+    "coldMs": 1,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 4,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 4,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "two-doors-window-wall/tv-west",
+    "coldMs": 4,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 2,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 2,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "open-living-dining-work/default",
+    "coldMs": 1,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 0,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 0,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "open-living-dining-work/zoned",
+    "coldMs": 2,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 2,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 2,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "compact-studio/default",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "compact-studio/desk-window",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "chamfered-living/default",
+    "coldMs": 4,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 2,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 2,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "chamfered-living/tv-east",
+    "coldMs": 4,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 2,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 2,
+     "stage2Count": 2,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/default",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "l-shaped-bedroom-study/desk-window",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/default",
+    "coldMs": 3,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "wide-shallow-media-wall/tv-west",
+    "coldMs": 3,
+    "warmMs": 1,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "narrow-bedroom/default",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 9,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 9,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 0,
+     "stage2Skipped": 1,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   },
+   {
+    "pool": "narrow-bedroom/bed-south",
+    "coldMs": 2,
+    "warmMs": 0,
+    "counters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": false
+    },
+    "warmCounters": {
+     "stage1Count": 12,
+     "stage2Count": 0,
+     "cacheHits": 0,
+     "verifyCount": 0,
+     "skippedOverBudget": 5,
+     "stage2Skipped": 0,
+     "deadlineHit": false,
+     "fromCache": true
+    },
+    "sameResult": true
+   }
+  ]
+ }
+}

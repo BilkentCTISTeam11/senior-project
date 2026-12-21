@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); });
 it('shows the C hero, shared composer, bento actions and real prompt chips without invented credit prices', () => {
-  render(); expect(document.body.textContent).toContain('editor.aiPanel.homeTitle');
+  render(); expect(document.body.textContent).toContain('editor.aiPanel.title'); expect(document.body.textContent).not.toContain('editor.aiPanel.homeTitle'); expect(document.body.textContent).not.toContain('editor.aiPanel.subtitle');
   expect(document.querySelector('textarea')).not.toBeNull(); expect(document.body.textContent).not.toContain('12 kredi');
   click(find('editor.aiPanel.suggestions.chair')); expect(mocks.send).toHaveBeenCalledWith('editor.aiPanel.suggestions.chair');
   click(find('editor.aiPanel.design')); expect(useAiPanelStore.getState().view).toBe('proposal');
@@ -55,7 +55,7 @@ it('shows the existing allowance on the design action only once it is known', ()
 });
 it('uses the shared rearrange intent and disables it with a hint for empty rooms', () => {
   render(); click(find('editor.aiPanel.rearrange'));
-  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'user' });
+  expect(useAiPanelStore.getState().intent?.value).toEqual({ kind: 'rearrange', designId, userId: 'user', arrangeVariant: 'different' });
   act(() => { useAiPanelStore.getState().show('home'); useEditorStore.setState({ scene: { items: [] } as never }); });
   expect(find('editor.aiPanel.rearrange').disabled).toBe(true); expect(document.body.textContent).toContain('editor.aiPanel.emptyRoom');
 });
@@ -71,6 +71,12 @@ it('shows actual ready count and price and discards without submitting a new req
   expect(document.body.textContent).toContain('editor.aiPanel.ready 2'); expect(document.body.textContent).toContain('39.450');
   click(find('editor.aiPanel.discard')); expect(useAiStore.getState().discardResume).toHaveBeenCalledOnce(); expect(useAiStore.getState().discard).toHaveBeenCalledOnce();
   expect(useAiPanelStore.getState().intent).toBeNull(); expect(useAiPanelStore.getState().view).toBe('home');
+});
+it('shows no proposal strip while a confirmed card places its result in the background, and shows it again for a decision', () => {
+  useAiStore.setState({ phase: 'pending', pendingSince: Date.now() }); useAiPanelStore.setState({ inlinePlacement: true }); render();
+  expect(document.querySelector('[data-testid="ai-panel-proposal-strip"]')).toBeNull();
+  act(() => useAiPanelStore.getState().setInlinePlacement(false));
+  expect(document.querySelector('[data-testid="ai-panel-proposal-strip"]')).not.toBeNull();
 });
 it('uses an explicit discard-and-start label before requeuing a blocked scoped intent', () => {
   const blocked = { kind: 'rearrange' as const, designId, userId: 'user' };
@@ -94,6 +100,13 @@ it('traps desktop focus, closes on Escape and restores the opener', () => {
 });
 it('uses the existing phone bottom sheet and exposes the composer in expanded state', () => {
   mocks.wide = false; useEditorStore.setState({ sheetSnap: 'small' }); const onClose = render();
-  expect(document.querySelector('[data-testid="existing-phone-sheet"]')).not.toBeNull(); expect(useEditorStore.getState().sheetSnap).toBe('full');
+  expect(document.querySelector('[data-testid="existing-phone-sheet"]')).not.toBeNull(); expect(useEditorStore.getState().sheetSnap).toBe('half');
   act(() => document.querySelector('textarea')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))); expect(onClose).toHaveBeenCalledOnce();
+});
+it('S1-UX phase A: the phone sheet opens at half in home and proposal views, the chat thread opens full, and the sheet fills its height', () => {
+  mocks.wide = false; useEditorStore.setState({ sheetSnap: 'small' }); render();
+  expect(useEditorStore.getState().sheetSnap).toBe('half');
+  click(find('editor.aiPanel.design')); expect(useEditorStore.getState().sheetSnap).toBe('half');
+  act(() => useAiPanelStore.getState().show('chat')); expect(useEditorStore.getState().sheetSnap).toBe('full');
+  expect(document.querySelector('[data-testid="ai-panel"]')!.className).toContain('h-full');
 });

@@ -455,14 +455,17 @@ describe('review', () => {
     expect(q('[data-testid="ai-review"]')).toBeTruthy();
     expect(q('[data-testid="ai-budget-bar"]')).toBeNull();
     expect(q('[data-testid="ai-over-budget"]')).toBeNull();
-    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.proposedOnly');
+    expect(q('[data-testid="ai-budget"]')).toBeNull();
+    expect(q('[data-testid="ai-summary-purchases"]')).toBeTruthy();
+    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.credit');
   });
 
   it('with a band the budget bar shows', async () => {
     render();
     await toReview();
     expect(q('[data-testid="ai-budget-bar"]')).toBeTruthy();
-    expect(q('[data-testid="ai-total"]')!.textContent).toContain('editor.ai.totals.proposed ');
+    expect(q('[data-testid="ai-budget"]')!.textContent).toContain('editor.ai.concept.budget');
+    expect(q('[data-testid="ai-footer"]')!.textContent).not.toContain('editor.ai.totals');
   });
 
   it('lists an unplaced slot with its old reason and the new cause, and without a cause when the proposal has none', async () => {
@@ -545,10 +548,24 @@ describe('review', () => {
     expect(en.editor.ai.warnings.TV_RETARGETED).toBe('The TV unit and the sofa were placed facing each other.');
   });
 
+  it('AI-32: LAYOUT_QUALITY_FLOOR shows one neutral note in both locales; without it none renders', async () => {
+    render();
+    await toReview((p) => {
+      (p as unknown as { warnings: { code: string; itemIds: string[] }[] }).warnings = [{ code: 'LAYOUT_QUALITY_FLOOR', itemIds: ['a'] }];
+    });
+    expect(q('[data-testid="ai-quality-floor"]')!.textContent).toBe('editor.ai.warnings.LAYOUT_QUALITY_FLOOR');
+    expect(q('[data-testid="ai-quality-floor"]')!.getAttribute('role')).toBe('note');
+    expect(en.editor.ai.warnings.LAYOUT_QUALITY_FLOOR).toMatch(/comfort standards/);
+    expect(tr.editor.ai.warnings.LAYOUT_QUALITY_FLOOR).toMatch(/konfor/);
+    expect(en.assistant.design.placedWithQualityNote).toMatch(/^Placed in the room\./);
+    expect(tr.assistant.design.placedWithQualityNote).toMatch(/^Odaya yerleştirildi\./);
+  });
+
   it('AI-16 A: without the warning no TV line renders', async () => {
     render();
     await toReview();
     expect(q('[data-testid="ai-tv-retargeted"]')).toBeNull();
+    expect(q('[data-testid="ai-quality-floor"]')).toBeNull();
   });
 
   it('AI-07 E9g: a BED_HAS_HEADBOARD instance shows its own reason; both locales carry the text', async () => {
@@ -761,7 +778,7 @@ describe('review', () => {
     expect(q('[data-testid="ai-resume"]')).toBeTruthy();
   });
 
-  it('Uygula applies once and then calls accept with the applied counts', async () => {
+  it('Uygula applies once and calls accept only after the save, with the saved version and no client counts (S3.1)', async () => {
     render();
     await toReview();
     const apply = vi.spyOn(editor(), 'applyAiProposal');
@@ -770,9 +787,15 @@ describe('review', () => {
     await flush();
     expect(editor().past).toHaveLength(1);
     expect(apply).not.toHaveBeenCalledTimes(2);
-    const accept = apiMock.mock.calls.filter(([path]) => String(path).endsWith('/accept'));
-    expect(accept).toHaveLength(1);
-    expect((accept[0]![1] as { body: { applied: { itemCount: number } } }).body.applied.itemCount).toBe(5);
+    const accepts = () => apiMock.mock.calls.filter(([path]) => String(path).endsWith('/accept'));
+    expect(accepts()).toHaveLength(0);
+    const savedVersion = editor().version + 1;
+    act(() => editor().markSaved(savedVersion, editor().scene!));
+    await flush();
+    expect(accepts()).toHaveLength(1);
+    const body = (accepts()[0]![1] as { body: Record<string, unknown> }).body;
+    expect(body.savedVersion).toBe(savedVersion);
+    expect(body).not.toHaveProperty('applied');
     expect(q('[data-testid="ai-applied"]')).toBeTruthy();
     click(q('[data-testid="ai-undo"]'));
     expect(editor().scene).toEqual(fixture.request.scene);
@@ -876,6 +899,39 @@ describe('AI-20b existing-item suggestions', () => {
     click(q('[data-testid="ai-switch-x2"]'));
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
     expect(q('[data-testid="ai-suggestion-unsafe"]')).toBeNull();
+  });
+});
+
+describe('whole-room rearrange review (PLACE_ONLY with consent)', () => {
+  type Raw = { mode: string; slots: unknown[]; aiItemIds: string[]; scene: { items: { id: string; position: { x: number } }[] }; band: unknown; warnings: unknown[]; unplaced: unknown[]; cost: unknown };
+  const moveOnly = (shift: number) => (p: RawProposal) => {
+    const raw = p as unknown as Raw;
+    raw.mode = 'PLACE_ONLY'; raw.slots = []; raw.warnings = []; raw.unplaced = []; raw.band = null;
+    raw.scene = structuredClone(fixture.request.scene) as unknown as Raw['scene'];
+    raw.aiItemIds = raw.scene.items.map((i) => i.id);
+    raw.scene.items[0]!.position.x += shift;
+  };
+  const run = async (shift: number) => {
+    render();
+    apiMock.mockImplementation(async (path) => (String(path).endsWith('/accept') ? { ok: true } : proposal(moveOnly(shift))));
+    ai().setForm({ mode: 'PLACE_ONLY', moveConsent: true, brief: 'Düzenle', min: null, max: null });
+    act(() => { ai().submit(); });
+    await flush();
+  };
+  it('a proposal that moves items shows a preview, an enabled Uygula and a move-only subtitle', async () => {
+    await run(-0.3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(editor().aiPreview).not.toBeNull();
+    expect(q('[data-testid="ai-review-subtitle"]')!.textContent).toContain('editor.ai.concept.moves {"count":1}');
+    expect((q('[data-testid="ai-apply"]') as HTMLButtonElement).disabled).toBe(false);
+    expect(q('[data-testid="ai-review-nochange"]')).toBeNull();
+  });
+  it('a proposal that changes nothing says so (no moved rows, no preview, Uygula disabled)', async () => {
+    await run(0);
+    expect(editor().aiPreview).toBeNull();
+    expect(q('[data-testid="ai-review-nochange"]')).toBeTruthy();
+    expect(q('[data-testid^="ai-review-row-moved"]')).toBeNull();
+    expect((q('[data-testid="ai-apply"]') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -1087,7 +1143,7 @@ describe('phone sheet height follows the phase (AI-12 F1, shared Sheet snaps)', 
     await toReview();
     const footer = q('[data-testid="ai-footer"]')!;
     expect(footer.hasAttribute('data-sheet-footer')).toBe(true);
-    expect(footer.className).toContain('pb-[max(1.25rem,env(safe-area-inset-bottom))]');
+    expect(footer.className).toContain('pb-[max(0.75rem,env(safe-area-inset-bottom))]');
   });
 });
 

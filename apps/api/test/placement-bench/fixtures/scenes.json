@@ -2659,5 +2659,1097 @@
     "expectedReference": null,
     "script": "plausible-v1",
     "expectedFailure": true
+  },
+  {
+    "id": "s31-1",
+    "flow": "A",
+    "roomType": "DINING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          3.6,
+          0
+        ],
+        [
+          3.6,
+          4.2
+        ],
+        [
+          0,
+          4.2
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "kitchen-door",
+          "type": "DOOR",
+          "wallIndex": 0,
+          "offset": 1.35,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "hall-door",
+          "type": "DOOR",
+          "wallIndex": 1,
+          "offset": 3.0,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "window",
+          "type": "WINDOW",
+          "wallIndex": 2,
+          "offset": 1.1,
+          "width": 1.4,
+          "height": 1.2,
+          "sillHeight": 0.9,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": []
+    },
+    "items": [
+      {
+        "id": "item-1",
+        "productKey": "dining-table-160",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 2.3
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-2",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.28,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-3",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-4",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.32,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-5",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.28,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "item-6",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "item-7",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.32,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      }
+    ],
+    "fixed": [],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "plausible-v1",
+    "expectedFailure": false,
+    "context": {
+      "roomType": "DINING",
+      "openings": [
+        {
+          "id": "hall-door",
+          "leadsTo": "room",
+          "roomType": "HALLWAY"
+        },
+        {
+          "id": "kitchen-door",
+          "leadsTo": "room",
+          "roomType": "KITCHEN"
+        },
+        {
+          "id": "window",
+          "leadsTo": "unknown"
+        }
+      ],
+      "servingSources": [
+        {
+          "kind": "kitchenDoor",
+          "point": [
+            1.8,
+            0.3
+          ],
+          "openingId": "kitchen-door"
+        }
+      ]
+    }
+  },
+  {
+    "id": "s31-2",
+    "flow": "A",
+    "roomType": "DINING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          3.6,
+          0
+        ],
+        [
+          3.6,
+          4.2
+        ],
+        [
+          0,
+          4.2
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "kitchen-door",
+          "type": "DOOR",
+          "wallIndex": 3,
+          "offset": 0.3,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "hall-door",
+          "type": "DOOR",
+          "wallIndex": 1,
+          "offset": 0.4,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "window",
+          "type": "WINDOW",
+          "wallIndex": 2,
+          "offset": 1.1,
+          "width": 1.4,
+          "height": 1.2,
+          "sillHeight": 0.9,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": []
+    },
+    "items": [
+      {
+        "id": "item-1",
+        "productKey": "dining-table-160",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 2.3
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-2",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.28,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-3",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-4",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.32,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-5",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.28,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "item-6",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "item-7",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.32,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      }
+    ],
+    "fixed": [],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "plausible-v1",
+    "expectedFailure": false,
+    "context": {
+      "roomType": "DINING",
+      "openings": [
+        {
+          "id": "hall-door",
+          "leadsTo": "room",
+          "roomType": "HALLWAY"
+        },
+        {
+          "id": "kitchen-door",
+          "leadsTo": "room",
+          "roomType": "KITCHEN"
+        },
+        {
+          "id": "window",
+          "leadsTo": "unknown"
+        }
+      ],
+      "servingSources": [
+        {
+          "kind": "kitchenDoor",
+          "point": [
+            0.3,
+            3.45
+          ],
+          "openingId": "kitchen-door"
+        }
+      ]
+    }
+  },
+  {
+    "id": "s31-3",
+    "flow": "B",
+    "roomType": "LIVING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          4.5,
+          0
+        ],
+        [
+          4.5,
+          7.5
+        ],
+        [
+          0,
+          7.5
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "entry",
+          "type": "DOOR",
+          "wallIndex": 3,
+          "offset": 3.4,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "window",
+          "type": "WINDOW",
+          "wallIndex": 1,
+          "offset": 1.5,
+          "width": 1.6,
+          "height": 1.2,
+          "sillHeight": 0.9,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": []
+    },
+    "items": [
+      {
+        "id": "table",
+        "productKey": "dining-table-160",
+        "position": {
+          "x": 2.25,
+          "y": 0,
+          "z": 4.2
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "chair-1",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.75,
+          "y": 0,
+          "z": 3.435
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "chair-2",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.75,
+          "y": 0,
+          "z": 3.435
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "chair-3",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.75,
+          "y": 0,
+          "z": 4.965
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "chair-4",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.75,
+          "y": 0,
+          "z": 4.965
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "sofa",
+        "productKey": "ada-uc-kisilik-kanepe",
+        "position": {
+          "x": 2.25,
+          "y": 0,
+          "z": 2.4
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "coffee",
+        "productKey": "cam-ustlu-orta-sehpa",
+        "position": {
+          "x": 2.25,
+          "y": 0,
+          "z": 1.4
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "tvstand",
+        "productKey": "golden-tvstand",
+        "position": {
+          "x": 2.25,
+          "y": 0,
+          "z": 0.21
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "tv",
+        "productKey": "golden-tv",
+        "position": {
+          "x": 2.25,
+          "y": 0.31,
+          "z": 0.21
+        },
+        "rotationY": 0,
+        "parentItemId": "tvstand"
+      }
+    ],
+    "fixed": [
+      {
+        "id": "kitchen-1",
+        "productKey": "mutfak-dolabi-60",
+        "position": {
+          "x": 0.6,
+          "y": 0,
+          "z": 7.2
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "kitchen-2",
+        "productKey": "mutfak-dolabi-60",
+        "position": {
+          "x": 1.2,
+          "y": 0,
+          "z": 7.2
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "kitchen-3",
+        "productKey": "mutfak-dolabi-60",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 7.2
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "kitchen-4",
+        "productKey": "mutfak-dolabi-60",
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 7.2
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "kitchen-5",
+        "productKey": "mutfak-dolabi-60",
+        "position": {
+          "x": 3.0,
+          "y": 0,
+          "z": 7.2
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "kitchen-6",
+        "productKey": "mutfak-dolabi-60",
+        "position": {
+          "x": 3.6,
+          "y": 0,
+          "z": 7.2
+        },
+        "rotationY": 3.141592653589793
+      }
+    ],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "plausible-v1",
+    "expectedFailure": false,
+    "context": {
+      "roomType": "LIVING",
+      "openings": [
+        {
+          "id": "entry",
+          "leadsTo": "room",
+          "roomType": "HALLWAY"
+        },
+        {
+          "id": "window",
+          "leadsTo": "unknown"
+        }
+      ],
+      "servingSources": []
+    }
+  },
+  {
+    "id": "s31-4",
+    "flow": "A",
+    "roomType": "DINING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          3.6,
+          0
+        ],
+        [
+          3.6,
+          4.2
+        ],
+        [
+          0,
+          4.2
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "hall-door",
+          "type": "DOOR",
+          "wallIndex": 0,
+          "offset": 1.35,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "window",
+          "type": "WINDOW",
+          "wallIndex": 2,
+          "offset": 1.1,
+          "width": 1.4,
+          "height": 1.2,
+          "sillHeight": 0.9,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": []
+    },
+    "items": [
+      {
+        "id": "item-1",
+        "productKey": "dining-table-160",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 2.3
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-2",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.28,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-3",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-4",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.32,
+          "y": 0,
+          "z": 1.535
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "item-5",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.28,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "item-6",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 1.8,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "item-7",
+        "productKey": "doruk-dosemeli-sandalye",
+        "position": {
+          "x": 2.32,
+          "y": 0,
+          "z": 3.065
+        },
+        "rotationY": 3.141592653589793
+      }
+    ],
+    "fixed": [],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "plausible-v1",
+    "expectedFailure": false,
+    "context": {
+      "roomType": "DINING",
+      "openings": [
+        {
+          "id": "hall-door",
+          "leadsTo": "room",
+          "roomType": "HALLWAY"
+        },
+        {
+          "id": "window",
+          "leadsTo": "unknown"
+        }
+      ],
+      "servingSources": []
+    }
+  },
+  {
+    "id": "s31-5",
+    "flow": "A",
+    "roomType": "LIVING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          4.8,
+          0
+        ],
+        [
+          4.8,
+          5.6
+        ],
+        [
+          0,
+          5.6
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "entry",
+          "type": "DOOR",
+          "wallIndex": 1,
+          "offset": 4.3,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "window",
+          "type": "WINDOW",
+          "wallIndex": 2,
+          "offset": 1.4,
+          "width": 2.0,
+          "height": 1.3,
+          "sillHeight": 0.9,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": []
+    },
+    "items": [
+      {
+        "id": "tvstand",
+        "productKey": "golden-tvstand",
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 0.21
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "tv",
+        "productKey": "golden-tv",
+        "position": {
+          "x": 2.4,
+          "y": 0.31,
+          "z": 0.21
+        },
+        "rotationY": 0,
+        "parentItemId": "tvstand"
+      },
+      {
+        "id": "sofa",
+        "productKey": "golden-sofa",
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 3.2
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "armchair",
+        "productKey": "golden-wing",
+        "position": {
+          "x": 0.9,
+          "y": 0,
+          "z": 2.05
+        },
+        "rotationY": 1.5707963267948966
+      },
+      {
+        "id": "coffee",
+        "productKey": "golden-coffee",
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 2.05
+        },
+        "rotationY": 0
+      }
+    ],
+    "fixed": [],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "plausible-v1",
+    "expectedFailure": false,
+    "context": {
+      "roomType": "LIVING",
+      "openings": [
+        {
+          "id": "entry",
+          "leadsTo": "room",
+          "roomType": "HALLWAY"
+        },
+        {
+          "id": "window",
+          "leadsTo": "unknown"
+        }
+      ],
+      "servingSources": []
+    }
+  },
+  {
+    "id": "s31-6",
+    "flow": "A",
+    "roomType": "LIVING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          4.8,
+          0
+        ],
+        [
+          4.8,
+          5.6
+        ],
+        [
+          0,
+          5.6
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "entry",
+          "type": "DOOR",
+          "wallIndex": 1,
+          "offset": 4.3,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "window",
+          "type": "WINDOW",
+          "wallIndex": 3,
+          "offset": 1.8,
+          "width": 2.0,
+          "height": 1.3,
+          "sillHeight": 0.9,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": []
+    },
+    "items": [
+      {
+        "id": "tvstand",
+        "productKey": "golden-tvstand",
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 0.21
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "tv",
+        "productKey": "golden-tv",
+        "position": {
+          "x": 2.4,
+          "y": 0.31,
+          "z": 0.21
+        },
+        "rotationY": 0,
+        "parentItemId": "tvstand"
+      },
+      {
+        "id": "sofa",
+        "productKey": "golden-sofa",
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 3.2
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "armchair",
+        "productKey": "golden-wing",
+        "position": {
+          "x": 0.9,
+          "y": 0,
+          "z": 2.05
+        },
+        "rotationY": 1.5707963267948966
+      },
+      {
+        "id": "coffee",
+        "productKey": "golden-coffee",
+        "position": {
+          "x": 2.4,
+          "y": 0,
+          "z": 2.05
+        },
+        "rotationY": 0
+      }
+    ],
+    "fixed": [],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "plausible-v1",
+    "expectedFailure": false,
+    "context": {
+      "roomType": "LIVING",
+      "openings": [
+        {
+          "id": "entry",
+          "leadsTo": "room",
+          "roomType": "HALLWAY"
+        },
+        {
+          "id": "window",
+          "leadsTo": "unknown"
+        }
+      ],
+      "servingSources": []
+    }
+  },
+  {
+    "id": "s31-7",
+    "flow": "A",
+    "roomType": "LIVING",
+    "room": {
+      "schemaVersion": 1,
+      "source": "TEMPLATE",
+      "originClass": "C",
+      "floorPolygon": [
+        [
+          0,
+          0
+        ],
+        [
+          4.5,
+          0
+        ],
+        [
+          4.5,
+          5.2
+        ],
+        [
+          0,
+          5.2
+        ]
+      ],
+      "ceilingHeight": 2.7,
+      "openings": [
+        {
+          "id": "entry",
+          "type": "DOOR",
+          "wallIndex": 1,
+          "offset": 4.0,
+          "width": 0.9,
+          "height": 2.05,
+          "sillHeight": 0,
+          "swing": "INWARD_LEFT"
+        },
+        {
+          "id": "window",
+          "type": "WINDOW",
+          "wallIndex": 3,
+          "offset": 1.6,
+          "width": 1.4,
+          "height": 1.2,
+          "sillHeight": 0.9,
+          "swing": "NONE"
+        }
+      ],
+      "capturedObjects": [],
+      "raisedAreas": [],
+      "ceilingAreas": []
+    },
+    "items": [
+      {
+        "id": "tvstand",
+        "productKey": "golden-tvstand",
+        "position": {
+          "x": 2.25,
+          "y": 0,
+          "z": 0.21
+        },
+        "rotationY": 0
+      },
+      {
+        "id": "tv",
+        "productKey": "tv-65",
+        "position": {
+          "x": 2.25,
+          "y": 0.31,
+          "z": 0.21
+        },
+        "rotationY": 0,
+        "parentItemId": "tvstand"
+      },
+      {
+        "id": "sofa",
+        "productKey": "ada-uc-kisilik-kanepe",
+        "position": {
+          "x": 2.25,
+          "y": 0,
+          "z": 3.6
+        },
+        "rotationY": 3.141592653589793
+      },
+      {
+        "id": "coffee",
+        "productKey": "golden-coffee",
+        "position": {
+          "x": 2.25,
+          "y": 0,
+          "z": 2.3
+        },
+        "rotationY": 0
+      }
+    ],
+    "fixed": [],
+    "pins": [],
+    "balconyOpeningIds": [],
+    "expectedReference": null,
+    "script": "plausible-v1",
+    "expectedFailure": false,
+    "context": {
+      "roomType": "LIVING",
+      "openings": [
+        {
+          "id": "entry",
+          "leadsTo": "room",
+          "roomType": "HALLWAY"
+        },
+        {
+          "id": "window",
+          "leadsTo": "unknown"
+        }
+      ],
+      "servingSources": []
+    }
   }
 ]

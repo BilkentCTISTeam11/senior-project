@@ -1,0 +1,101 @@
+{
+  "seed": 4545,
+  "gate": "passed",
+  "phaseCVsBase": {
+    "better": 8,
+    "tie": 32,
+    "worse": 3
+  },
+  "strata": {
+    "a1": {
+      "quota": 2,
+      "available": 2,
+      "selected": 2,
+      "skipped": {},
+      "short": false
+    },
+    "c": {
+      "quota": 2,
+      "available": 2,
+      "selected": 2,
+      "skipped": {},
+      "short": false
+    },
+    "g": {
+      "quota": 4,
+      "available": 19,
+      "selected": 4,
+      "skipped": {},
+      "short": false,
+      "disagreeingCandidates": 123
+    },
+    "f": {
+      "quota": 3,
+      "available": 1,
+      "selected": 1,
+      "skipped": {},
+      "short": true,
+      "candidatePairs": 7
+    },
+    "e": {
+      "quota": 3,
+      "available": 5,
+      "selected": 3,
+      "skipped": {},
+      "short": false,
+      "candidatePairs": 75,
+      "poolsWithCandidates": 5
+    },
+    "b": {
+      "quota": 9,
+      "available": 35,
+      "selected": 9,
+      "skipped": {},
+      "short": false,
+      "distinctPresented": 35
+    },
+    "a2": {
+      "quota": 4,
+      "available": 15,
+      "selected": 4,
+      "skipped": {},
+      "short": false
+    },
+    "d": {
+      "quota": 3,
+      "available": 18,
+      "selected": 3,
+      "skipped": {},
+      "short": false,
+      "candidateRows": 88
+    },
+    "h": {
+      "quota": 2,
+      "available": 22,
+      "selected": 2,
+      "skipped": {},
+      "short": false
+    }
+  },
+  "totalSelected": 30,
+  "repeats": 2,
+  "totalItems": 32,
+  "perPool": {
+    "chamfered-living/default": 2,
+    "compact-studio/default": 3,
+    "galley-living-dining/default": 1,
+    "galley-living-dining/tv-east": 1,
+    "l-shaped-bedroom-study/default": 3,
+    "l-shaped-bedroom-study/desk-window": 1,
+    "narrow-bedroom/bed-south": 2,
+    "narrow-bedroom/default": 3,
+    "open-living-dining-work/zoned": 1,
+    "t-shaped-living/default": 1,
+    "t-shaped-living/tv-north": 1,
+    "trapezoid-bedroom/bed-east": 3,
+    "trapezoid-bedroom/default": 3,
+    "two-doors-window-wall/default": 2,
+    "two-doors-window-wall/tv-west": 1,
+    "wide-shallow-media-wall/tv-west": 2
+  }
+}
