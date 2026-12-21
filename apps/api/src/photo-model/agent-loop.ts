@@ -43,7 +43,7 @@ import {
 import { missingPhotoSlots } from '@keyif/scene-schema';
 import type { AiClient, CaptureCeilingsCrossed } from '../ai/ai.client';
 import type { AiLease } from '../ai/ai-lease.service';
-import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
+import { AiError, AiNotSentError, AiPrefixMismatchError, AiRequestInvalidError } from '../ai/ai.errors';
 import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiCaptureFeature, type AiConverseFeature, type AiConverseMessage, type AiConverseResult, type AiToolDefinition } from '../ai/ai.types';
 import type { ProductPhotoSet } from '../capture-evidence/product-photo-set.service';
 import { ReviewObjectError, type StorageService } from '../storage/storage.service';
@@ -295,6 +295,12 @@ export interface DetailedWork {
   escalation?: AgentEscalation;
   /** The "budget nearly used" line was given (once per round). */
   budgetWarned?: boolean;
+  /**
+   * OC-31: an earlier turn of the round's conversation is not what the model saw (a planned prune of a version before `sc-4c`, or
+   * a prefix check that refused a call, `dropThinking`): every later call of the round lets the provider drop the thinking it
+   * invalidated.
+   */
+  dropThinking?: true;
   /** OC-29 A1 (`sc-4c`): the "conversation nearly full" line was given (once per round). */
   contextWarned?: true;
   /**
@@ -475,6 +481,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
   if (value.budgetWarned === true) work.budgetWarned = true;
   if (int(value.reviewWaived, 1, 1000)) work.reviewWaived = value.reviewWaived;
   if (value.contextWarned === true) work.contextWarned = true;
+  if (value.dropThinking === true) work.dropThinking = true;
   // OC-20: a `gates` that does not read starts over (the gates are bounded; an empty state only lets them refuse again within their bounds).
   if (value.gates !== undefined && value.gates !== null) work.gates = gateStateOf(value.gates);
   if (Array.isArray(value.colours)) {
@@ -1257,6 +1264,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
 
     // Spec §5.2: old images go before the request would cross a limit. A pruned conversation is a new transcript seq.
     // OC-29 A1 (`sc-4c`): never; the conversation is append-only (`agentContextAction`).
+    // OC-31: only runs recorded with a version before `sc-4c` still prune (no new run gets one); the 5.6 models refuse a
+    // conversation edited under its thinking, so from the first prune on the round's calls say `dropBoundThinking`.
     let pruned = false;
     const appendOnly = sc4c(run);
     const prune = agentContextAction(appendOnly, work.promptTokens, imageCount(transcript.messages)) === 'prune';
@@ -1295,7 +1304,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       transcript = { v: TRANSCRIPT_VERSION, seq: transcript.seq + 1, messages };
       const written = await this.writeTranscript(run, claim, transcript, TRANSCRIPT_WORDS.prune, null);
       if ('outcome' in written) return written.outcome;
-      const next: DetailedWork = { ...work, seq: transcript.seq, transcriptSha: written.sha256, after: written.after, promptTokens: 0 };
+      const next: DetailedWork = { ...work, seq: transcript.seq, transcriptSha: written.sha256, after: written.after, promptTokens: 0, dropThinking: true };
       if (!(await this.host.store.saveWork(run, { ...next }, { expect: guardOf(work) }))) return 'lost';
       work = next;
       run = { ...run, work: { ...next } };
@@ -1318,8 +1327,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     try {
       const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work));
       result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run)), resolved.messages,
-        appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined);
+        appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined, undefined, work.dropThinking);
     } catch (error) {
+      if (error instanceof AiPrefixMismatchError && !work.dropThinking) return this.dropThinking(run, work, 'agent');
       const fallback = await this.leanFallback(run, claim, work, transcript, error);
       if (fallback) return fallback;
       return this.afterFailedAgentCall(run, work, tier, transcript, error);
@@ -2382,8 +2392,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-27 §5.0i (`sc-4f`): the review's last call always answers, so a review cut by its reserved cap still gives a verdict.
       // OC-30 step 0 (S0.2.4): and the call after which the round's calls left would no longer hold a rebuild and the finish margin.
       const lastCall = (lean || sc4f(run)) && (state.calls + 1 >= maxCalls || (sc4f(run) && reviewCapOf(run, tier) < 1));
-      result = await this.converse(run, 'capture-review', reviewTier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined);
+      result = await this.converse(run, 'capture-review', reviewTier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined, work.dropThinking);
     } catch (error) {
+      if (error instanceof AiPrefixMismatchError && !work.dropThinking) return this.dropThinking(run, work, 'reviewer');
       if (!(error instanceof AiError)) {
         this.host.log.error(`Photo model: a review call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
         return this.host.retryOrFail(run, 'INTERNAL');
@@ -2811,7 +2822,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   private converse(
-    run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[], maxPromptTokens?: number, toolChoice?: 'none',
+    run: ClaimedRun, feature: AiConverseFeature, tier: AgentTier, systemPrefix: string, tools: AiToolDefinition[], messages: AiConverseMessage[], maxPromptTokens?: number, toolChoice?: 'none', dropBoundThinking?: true,
   ): Promise<AiConverseResult> {
     return this.host.ai.converse({
       feature, vendorId: run.vendorId!, leaseScope: 'build', operationId: run.operationId, systemPrefix, tools, messages,
@@ -2820,7 +2831,24 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...(maxPromptTokens === undefined ? {} : { maxPromptTokens }),
       // OC-29 F (lean): only a reviewer's last call says `none`.
       ...(toolChoice === undefined ? {} : { toolChoice }),
+      // OC-31: only in a round whose conversation is known to have changed under its thinking.
+      ...(dropBoundThinking === undefined ? {} : { dropBoundThinking }),
     });
+  }
+
+  /**
+   * OC-31: the provider's prefix check refused the conversation (`AiPrefixMismatchError`; nothing was billed): an image re-made to
+   * other bytes, a file that is gone, or a deploy that changed the system prompt in the middle of a round. The count is given
+   * back, the round records `dropThinking`, and the same step makes the call again with it. Once a round: with the flag set, a
+   * further refusal is any refused request's. Logged as an error, because an append-only conversation never gets here.
+   */
+  private async dropThinking(run: ClaimedRun, work: DetailedWork, role: CallEntry['role']): Promise<AgentStepResult> {
+    this.host.log.error(`Photo model: run ${run.id} round ${run.round.id}: the ${role}'s conversation changed under its thinking (prefix check); the round goes on without the thinking it invalidated.`);
+    const givenBack = await this.host.store.unnoteAgentCall(run, run.roundCalls);
+    const current: ClaimedRun = givenBack ? { ...run, roundCalls: Math.max(0, run.roundCalls - 1) } : run;
+    const next: DetailedWork = { ...work, dropThinking: true };
+    if (!(await this.host.store.saveWork(current, { ...next }, { expect: guardOf(work) }))) return 'lost';
+    return { next: { ...current, work: { ...next } } };
   }
 
   /** Spec §5.4's table for a failed call of the agent (`detailedAiFailureEffect`). */
@@ -3110,8 +3138,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const stored = frames[ref.i];
           if (!stored) return null;
           const overview = await overviewPhoto(stored, claim.set.frames[ref.i], work.photoPlan.edge, sc2(run));
-          // Spec §17 item 22: a sha that differs is only a cache miss.
-          if (work.photoPlan.shas[work.photoPlan.photos.indexOf(ref.i)] !== sha256Hex(overview)) this.host.log.warn(`Photo model: run ${run.id}: overview ${ref.i} was re-encoded to other bytes (a cache miss).`);
+          // Spec §17 item 22, OC-31: a sha that differs is a cache miss, and a prefix the provider refuses once (`dropThinking`).
+          if (work.photoPlan.shas[work.photoPlan.photos.indexOf(ref.i)] !== sha256Hex(overview)) this.host.log.warn(`Photo model: run ${run.id}: overview ${ref.i} was re-encoded to other bytes (a cache miss, and the prefix check will refuse the conversation).`);
           image = { mediaType: 'image/jpeg', data: overview.toString('base64') };
         } else if (ref.kind === 'zoom') {
           const stored = frames[ref.photo];
@@ -3119,7 +3147,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           if (!stored || !size) return null;
           try {
             const zoom = await zoomImage(stored, size, ref);
-            if (zoom.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: a zoom of photo ${ref.photo} was re-cropped to other bytes (a cache miss).`);
+            if (zoom.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: a zoom of photo ${ref.photo} was re-cropped to other bytes (a cache miss, and the prefix check will refuse the conversation).`);
             image = { mediaType: 'image/jpeg', data: zoom.jpeg.toString('base64') };
           } catch {
             return null;
@@ -3136,7 +3164,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           try {
             const drawn = await renderOverlay(stored, glb, overlayCameraOf(ref.cam, size.width / size.height), { W: work.size.width * 1000, D: work.size.depth * 1000, H: work.size.height * 1000 }, size);
             if ('why' in drawn) return null;
-            if (drawn.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: the outline of build ${ref.build} was re-drawn to other bytes (a cache miss).`);
+            if (drawn.sha256 !== ref.sha) this.host.log.warn(`Photo model: run ${run.id}: the outline of build ${ref.build} was re-drawn to other bytes (a cache miss, and the prefix check will refuse the conversation).`);
             image = { mediaType: 'image/jpeg', data: drawn.jpeg.toString('base64') };
           } catch (error) {
             this.host.log.warn(`Photo model: run ${run.id}: the outline of build ${ref.build} could not be re-drawn (${error instanceof Error ? error.name : 'error'}).`);

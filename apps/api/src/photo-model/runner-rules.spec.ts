@@ -57,8 +57,8 @@ describe('OC-27 0.2: ordered DETAILED prompt versions', () => {
     expect(promptVersionAtLeast('sc-4a', 'sc-4')).toBe(false);
     expect(promptVersionAtLeast('sc-4', 'sc-4a')).toBe(true);
     expect(promptVersionAtLeast('sc-4b', 'sc-4a')).toBe(true);
-    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-5a']);
-    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe('sc-3');
+    expect(PHOTO_MODEL_DETAILED_PROMPT_VERSIONS).toEqual(['sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-5a']);
+    expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED).toBe('sc-4f');
     // OC-27 step 2: sc-4b keeps every gate of sc-4a and before; sc-4a and sc-3 do not get sc-4b's.
     expect(PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B).toBe('sc-4b');
     expect(promptVersionAtLeast('sc-4b', PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A)).toBe(true);

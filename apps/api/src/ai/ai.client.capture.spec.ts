@@ -291,6 +291,15 @@ describe('AiClient OC-04 04b: capture transport', () => {
       await expect(client.generate(build({ schema: SCHEMA }))).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT', issues: ['$:json_syntax'] });
       expect(mock.stream.mock.calls[0]![0].output_config).toEqual({ format: { type: 'json_schema', schema: SCHEMA }, effort: 'high' });
     });
+    it('OC-31: a structured answer is read from its last text block (an earlier one can hold unfinished JSON); without a schema two are refused; schema_enforcement_failed is an unusable answer, booked', async () => {
+      mock.final.mockResolvedValue(answer({ content: [{ type: 'text', text: '{"val' }, { type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: '{"value":1}' }] }));
+      await expect(client.generate(build({ schema: SCHEMA }))).resolves.toMatchObject({ data: { value: 1 } });
+      await expect(client.generate(build())).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT', issues: ['$:content_shape'] });
+      record.mockClear();
+      mock.final.mockResolvedValue(answer({ stop_reason: 'schema_enforcement_failed', content: [{ type: 'text', text: '{"value":1}' }] }));
+      await expect(client.generate(build({ schema: SCHEMA }))).rejects.toMatchObject({ code: 'AI_INVALID_OUTPUT', issues: ['$:stop_reason'] });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'invalid_output', stopReason: 'schema_enforcement_failed' });
+    });
     it('refuses a missing schema for capture-precheck, capture-judge and every existing feature', async () => {
       for (const feature of ['capture-precheck', 'capture-judge'] as const) {
         await expect(client.generate(build({ feature, effort: 'medium', maxTokens: 100 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });

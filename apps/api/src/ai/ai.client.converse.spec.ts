@@ -10,7 +10,7 @@ import { EVIDENCE_MAX_FRAMES } from '../storage/evidence-storage.service';
 import { resolveMessages, type StoredMessage, type StoredUserBlock } from '../photo-model/agent-transcript';
 import { PHOTO_MODEL_DETAILED_ROUND_RESERVE_MICRO_USD } from '../photo-model/run-state';
 import { AiClient, converseRequestSize } from './ai.client';
-import { AiError, AiNotSentError, AiRequestInvalidError } from './ai.errors';
+import { AiError, AiNotSentError, AiPrefixMismatchError, AiRequestInvalidError } from './ai.errors';
 import { aiCostMicroUsd } from './ai-pricing';
 import {
   AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, AI_CONVERSE_MODELS, AI_CONVERSE_PRICED_CACHE_TTLS, AI_TOKEN_CAPS,
@@ -260,6 +260,35 @@ describe('AiClient.converse (OC-17 part A1)', () => {
       // P0 merge review B2: sent and booked, so never the "not sent" error.
       expect(error).toMatchObject({ code: 'AI_ACCOUNTING_FAILED' }); expect(error).not.toBeInstanceOf(AiNotSentError);
       expect(record.mock.calls[0]![0]).toMatchObject({ usage: null, outcome: 'success', estimatedCostMicroUsd: OPUS_WORST_AT_100 });
+    });
+  });
+
+  describe('OC-31: the prefix check', () => {
+    const refusal = () => Object.assign(new mock.errors.BadRequestError(400), { message: '400 messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or ...' });
+
+    it('a refusal in the free count or in the message is AiPrefixMismatchError, with no cost and no reserve left', async () => {
+      mock.count.mockRejectedValueOnce(refusal());
+      expect(await client.converse(converse()).catch((e: unknown) => e)).toBeInstanceOf(AiPrefixMismatchError);
+      expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
+      mock.final.mockRejectedValueOnce(refusal());
+      expect(await client.converse(converse()).catch((e: unknown) => e)).toMatchObject({ code: 'AI_PROVIDER_REQUEST', name: 'AiPrefixMismatchError' });
+      expect(record.mock.calls[0]![0]).not.toHaveProperty('estimatedCostMicroUsd');
+      expect(reserves()).toBe(0n);
+      mock.count.mockRejectedValueOnce(new mock.errors.BadRequestError(400));
+      expect(await client.converse(converse()).catch((e: unknown) => e)).not.toBeInstanceOf(AiPrefixMismatchError);
+    });
+
+    it('dropBoundThinking sends the setting and its beta header on the count and the message; without it neither is sent', async () => {
+      await client.converse(converse({ dropBoundThinking: true }));
+      for (const [body, options] of [mock.count.mock.calls[0]!, mock.stream.mock.calls[0]!]) {
+        expect(body).toMatchObject({ thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } } });
+        expect(options).toMatchObject({ headers: { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' }, timeout: expect.any(Number) });
+      }
+      vi.clearAllMocks();
+      await client.converse(converse());
+      for (const [body, options] of [mock.count.mock.calls[0]!, mock.stream.mock.calls[0]!]) {
+        expect(body).not.toHaveProperty('thinking'); expect(options).not.toHaveProperty('headers');
+      }
     });
   });
 

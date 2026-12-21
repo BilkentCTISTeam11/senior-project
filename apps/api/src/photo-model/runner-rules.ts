@@ -44,9 +44,10 @@ export const PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS = 'pm-8';
 export const photoModelPromptVersion = (frameFromPhotos: boolean): string => (frameFromPhotos ? PHOTO_MODEL_PROMPT_VERSION_FRAME_FROM_PHOTOS : PHOTO_MODEL_PROMPT_VERSION);
 /**
  * OC-17 (spec §4): the prompt version a DETAILED run is enrolled with: the script agent's system prompt (F0 v3's, with the
- * vendored forma spec text). FAST runs keep `photoModelPromptVersion`.
+ * vendored forma spec text). FAST runs keep `photoModelPromptVersion`. OC-31: `sc-4f`, was `sc-3`: the 5.6 models refuse a
+ * conversation that prunes (every version before `sc-4c`); `sc-4f` is what paid batch 1 ran (`sc-4e`) with that batch's fixes.
  */
-export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-3';
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED: string = 'sc-4f';
 /**
  * The DETAILED versions before it, whose runs keep their texts and behaviour: `sc-2` (the texture fixes and the coordinate
  * frame, OC-17 spec §17 items 93–100), `sc-1` (the first). `sc-3` is OC-20 (the mandatory process steps, `agent-gates.ts`).
@@ -107,9 +108,12 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
  * every `sc-4<letter>`: a later `sc-4g`/`sc-4h` gate applies to sc-5a rounds too.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a';
-/** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
+/**
+ * The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the append-only
+ * ones (OC-31). A run recorded with an earlier version keeps it, texts and behaviour, for every later round.
+ */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];

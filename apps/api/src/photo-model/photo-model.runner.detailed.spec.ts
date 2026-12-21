@@ -6,14 +6,14 @@ import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
 import { parsePhotoModelAgentKey, photoModelSculptOutputKey } from '@keyif/jobs/photo-model';
 import sharp from 'sharp';
 import { Logger } from '@nestjs/common';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AiError, AiNotSentError, AiPrefixMismatchError, AiRequestInvalidError } from '../ai/ai.errors';
 import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiConverseMessage, type AiConverseRequest, type AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
-  duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
+  duringConverse, prefixOf, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
 import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, detailedWorkOf, leanLookAheadTokens, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, effectiveTier } from './agent-tier';
@@ -25,7 +25,7 @@ import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
-import { PHOTO_MODEL_TICK_MS } from './runner-rules';
+import { PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_TICK_MS } from './runner-rules';
 
 /**
  * OC-17 part A2: the DETAILED engine's loop on a run held in memory, with a scripted `converse` (no paid call), a
@@ -35,6 +35,16 @@ import { PHOTO_MODEL_TICK_MS } from './runner-rules';
 let photos: Buffer[];
 beforeAll(async () => {
   photos = [await testPhoto('#e9e4da'), await testPhoto('#b0a090'), await testPhoto('#404040')];
+});
+
+/**
+ * OC-31: every round of this file, whatever its version, lean hand-overs, revisions, reviews and outlines included, passes the
+ * provider's prefix check (`FakeAi.prefixBreaks`): append-only, or told to drop the thinking a planned prune invalidated.
+ */
+const worlds: { prefixBreaks: string[] }[] = [];
+afterEach(() => {
+  const breaks = worlds.splice(0).flatMap((ai) => ai.prefixBreaks);
+  expect(breaks).toEqual([]);
 });
 
 const VENDOR = randomUUID();
@@ -53,6 +63,7 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
   };
   const ai = fakeAi(options.classifier ?? [MODERATE_ANSWER]);
   ai.converseScript = script;
+  worlds.push(ai);
   const jobs = fakeJobs();
   const sculpt = fakeSculptJobs();
   const storage = fakeStorage();
@@ -3139,6 +3150,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const last = t.ai.converseCalls.filter((call) => call.feature !== 'capture-review').at(-1)!;
       const parts = (last.messages.flatMap((message) => message.content as unknown as Block[]).find((block: Block) => block.type === 'tool_result' && block.tool_use_id === first.id)?.content ?? []) as Block[];
       expect(parts.some((part: Block) => part.type === 'text' && part.text === '[outline of build 1 over photo 0 not shown here]')).toBe(true);
+      // OC-31: here the conversation did change under its thinking; the provider refuses it once and `dropThinking` goes on.
+      expect(t.ai.prefixBreaks.length).toBeGreaterThan(0);
+      t.ai.prefixBreaks.length = 0;
     });
 
     it('without marks, or with sc-4d: no outline and no marks field (sc-4d byte for byte as before)', async () => {
@@ -3381,6 +3395,90 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         expect(await lines('sc-4c', python)).not.toContain(GATE_TEXT.splitSolids);
         expect(await lines('sc-4c', strict)).toContain(GATE_TEXT.splitSolids);
       });
+    });
+  });
+
+  describe('OC-31: append-only conversations on the 5.6 models', () => {
+    let signature = 0;
+    const thinking = (): AiProviderBlock => ({ type: 'thinking', thinking: '', signature: `sig-${++signature}` });
+    /** A whole first round, a thinking block before every answer; the agent sees `tokens` input tokens from the first build on. */
+    const wholeRound = (promptVersion: string, tokens = 1000) => {
+      const t: ReturnType<typeof setup> = setup([
+        [thinking(), ...tenZooms()], [thinking(), toolUse('measure', TABLE)], duringConverse(() => { t.ai.converseInputTokens = tokens; }, [thinking(), BUILD()]), [thinking(), toolUse('check')],
+        [thinking(), zoomOf(0), zoomOf(1)], [thinking(), say(OK_REVIEW)], [thinking(), toolUse('finish', FINISH3)],
+      ], { promptVersion });
+      return t;
+    };
+
+    for (const promptVersion of PHOTO_MODEL_DETAILED_PROMPT_VERSIONS) {
+      it.each([1000, 120_000])(`${promptVersion}: each request of a round repeats the one before it byte for byte and appends (prompt of %i tokens)`, async (tokens) => {
+        const t = wholeRound(promptVersion, tokens);
+        await drive(t);
+        expect(t.store).toMatchObject({ status: 'READY' });
+        for (const feature of ['capture-build', 'capture-review']) {
+          const calls = t.ai.converseCalls.filter((call) => call.feature === feature);
+          expect(calls.length).toBeGreaterThanOrEqual(2);
+          for (let i = 1; i < calls.length; i++) {
+            const before = calls[i - 1]!.messages.length;
+            expect(calls[i]!.messages.length).toBeGreaterThan(before);
+            expect(prefixOf(calls[i]!, before)).toBe(prefixOf(calls[i - 1]!, before));
+          }
+        }
+        expect(t.ai.converseCalls.every((call) => !('dropBoundThinking' in call))).toBe(true);
+      });
+    }
+
+    it.each(['sc-3', 'sc-4a', 'sc-4b'])('a run recorded with %s still prunes; from that request on, across claims, the thinking it invalidated may be dropped', async (promptVersion) => {
+      const t: ReturnType<typeof setup> = setup([[thinking(), ...tenZooms()], [thinking(), toolUse('measure', TABLE)], duringConverse(() => { t.ai.converseInputTokens = 95_000; }, [thinking(), BUILD()]),
+        duringConverse(() => { t.ai.converseInputTokens = 1000; }, [thinking(), toolUse('check')]), [thinking(), zoomOf(0), zoomOf(1)], [thinking(), say(OK_REVIEW)], [thinking(), toolUse('finish', FINISH3)]], { promptVersion });
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const pruned = t.ai.converseCalls.findIndex((call) => JSON.stringify(call.messages).includes('removed to save space'));
+      expect(pruned).toBeGreaterThan(0);
+      expect(t.ai.converseCalls.map((call) => call.dropBoundThinking === true)).toEqual(t.ai.converseCalls.map((_call, i) => i >= pruned));
+    });
+
+    it('a refused agent call: its count is given back, the round records it and makes the same call again; the round ends as it would have', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(2, 0, new AiPrefixMismatchError());
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const calls = t.ai.converseCalls;
+      expect(calls[3]!.messages).toEqual(calls[2]!.messages);
+      expect(calls.map((call) => call.dropBoundThinking === true)).toEqual(calls.map((_call, i) => i >= 3));
+      // The classifier and the seven answered calls: the refused one is not counted.
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ roundCalls: 8 });
+    });
+
+    it('a refused review call goes on the same way', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(5, 0, new AiPrefixMismatchError());
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls.map((call) => call.dropBoundThinking === true)).toEqual(t.ai.converseCalls.map((_call, i) => i >= 6));
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ roundCalls: 8, checksUsed: 1 });
+    });
+
+    it('a second refusal in the round is any refused request: no loop, the round ends', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(2, 5, new AiPrefixMismatchError(), new AiPrefixMismatchError());
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'AI_PROVIDER_REQUEST' });
+      expect(t.ai.converseCalls).toHaveLength(4);
+    });
+
+    it('the check of these tests can fail: an earlier message, the system prompt or a tool that changed is named', async () => {
+      const ai = fakeAi([]);
+      const base = { systemPrefix: 's', tools: [{ name: 'zoom', description: 'd', input_schema: {} }], messages: [{ role: 'user', content: [say('a')] }] } as unknown as AiConverseRequest;
+      ai.converseScript = [[say('x')], [say('y')], [say('y')], [say('y')], [say('y')]];
+      await ai.client.converse(base);
+      const next = (first: string): AiConverseMessage[] => [{ role: 'user', content: [{ type: 'text', text: first, cache: true }] }, { role: 'assistant', content: [say('x')] }, { role: 'user', content: [{ type: 'text', text: 'b' }] }];
+      await ai.client.converse({ ...base, messages: next('a') });
+      expect(ai.prefixBreaks).toEqual([]);
+      await ai.client.converse({ ...base, messages: next('changed') });
+      await ai.client.converse({ ...base, messages: next('a'), systemPrefix: 'other' });
+      await ai.client.converse({ ...base, messages: next('a'), tools: [] });
+      expect(ai.prefixBreaks).toEqual(['3:1', '4:1', '5:1']);
     });
   });
 

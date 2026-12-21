@@ -27,8 +27,8 @@ export const defaultSolverWorkers = (cpus: number = availableParallelism()): num
 
 /** OC-27 §5.0i: the finish version a deployment names (`f2`, `f3`); anything else is `f1` (the schema refuses other values). */
 const finishVersionOf = (value: unknown): 'f1' | 'f2' | 'f3' => (value === 'f2' || value === 'f3' ? value : 'f1');
-/** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`, `sc-4d`, `sc-4e`); anything else is `sc-3` (the schema refuses other values). */
-const detailedPromptVersionOf = (value: unknown): 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' | 'sc-4e' | 'sc-4f' | 'sc-5a' => (value === 'sc-4a' || value === 'sc-4b' || value === 'sc-4c' || value === 'sc-4d' || value === 'sc-4e' || value === 'sc-4f' || value === 'sc-5a' ? value : 'sc-3');
+/** OC-27: the DETAILED prompt version a deployment names; anything else is the default, `sc-4f` (OC-31; the schema refuses other values while DETAILED is on). */
+const detailedPromptVersionOf = (value: unknown): 'sc-4c' | 'sc-4d' | 'sc-4e' | 'sc-4f' | 'sc-5a' => (value === 'sc-4c' || value === 'sc-4d' || value === 'sc-4e' || value === 'sc-5a' ? value : 'sc-4f');
 
 /** Typed façade over ConfigService; the only place raw env names appear. */
 @Injectable()
@@ -118,8 +118,8 @@ export class AppConfigService {
     marksGate?: boolean;
     /** OC-30 step 0 (`PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR`): a vendor's DETAILED rounds in their agent steps at once; 0 or absent: no limit. */
     detailedRoundsPerVendor?: number;
-    /** OC-27 §4.2a (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the prompt version a new DETAILED run is enrolled with. Absent: `sc-3`. */
-    detailedPromptVersion?: 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' | 'sc-4e' | 'sc-4f' | 'sc-5a';
+    /** OC-27 §4.2a (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the prompt version a new DETAILED run is enrolled with. Absent: `sc-4f`. */
+    detailedPromptVersion?: 'sc-4c' | 'sc-4d' | 'sc-4e' | 'sc-4f' | 'sc-5a';
   } {
     return {
       finishVersion: finishVersionOf(this.get('PHOTO_MODEL_FINISH_VERSION')),

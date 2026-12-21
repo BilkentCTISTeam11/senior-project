@@ -415,6 +415,12 @@ export interface AiConverseRequest {
    * tools and system caches hold and the messages cache is written again). Left out, no `tool_choice` is sent.
    */
   toolChoice?: 'none';
+  /**
+   * OC-31: the provider drops the thinking blocks whose earlier turns have changed instead of refusing the request
+   * (`thinking.block_binding.prefix_mismatch_behavior: "drop_block"`, beta). Only for a conversation known to hold such a change,
+   * and then on every later request of it; left out, a change is refused (`AiPrefixMismatchError`) and so stays visible.
+   */
+  dropBoundThinking?: true;
 }
 
 export interface AiConverseResult {

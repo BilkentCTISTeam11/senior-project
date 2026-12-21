@@ -31,7 +31,7 @@ export type ImageRef =
   /**
    * OC-27 D (§5.0h, `sc-4e`): a build's outline over photo `photo`, re-drawn on every resolve from the stored photo, the build's
    * `out.glb` and the camera it carries ([yaw, pitch, roll in degrees, focal in image units, x, y, z mm]): never stored (it is
-   * photo-derived); a different sha is only a cache miss, as for a zoom.
+   * photo-derived); a different sha is a cache miss and a changed prefix (OC-31, the loop's `dropThinking`), as for a zoom.
    */
   | { kind: 'overlay'; build: number; wait: string; tries: number; photo: number; cam: number[]; sha: string };
 
