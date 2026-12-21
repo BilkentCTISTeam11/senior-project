@@ -46,6 +46,7 @@ import {
 } from './runner-rules';
 import { roundChangeRows, withCheckRows } from './round-checks';
 import { PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_VIEWS, parseRenders, type PhotoModelView } from './storage-keys';
+import { laterFinishOf } from './swatch-tile';
 
 export type PhotoModelRowOutcome = 'ready' | 'waiting-worker' | 'waiting-vendor' | 'waiting-budget' | 'delayed' | 'failed' | 'cancelled' | 'lost';
 
@@ -298,7 +299,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       roundCorrections: (run) => this.rounds.correctionsOfRound(run.id, run.round.id),
       authorConsentHolds: (userId) => this.service.authorConsentHolds(userId),
       // OC-27 step 1 and D1: read when a round is recorded at PREPARE (a hand-built test config has neither: f1, off).
-      finishVersion: () => (this.config.photoModel.finishVersion === 'f2' || this.config.photoModel.finishVersion === 'f3' ? this.config.photoModel.finishVersion : 'f1'),
+      finishVersion: () => laterFinishOf(this.config.photoModel.finishVersion) ?? 'f1',
       longCalls: () => this.config.photoModel.complexLongCalls === true,
       leanCost: () => this.config.photoModel.costMode === 'lean',
     });

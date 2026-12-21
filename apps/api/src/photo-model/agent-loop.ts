@@ -73,7 +73,7 @@ import {
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
-import { COLOUR_REGION_MAX_SHARE, finishFromF2, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
+import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
   AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT,
 } from './agent-prompts';
@@ -331,7 +331,7 @@ export interface DetailedWork {
    * version's `buildReport.finish.version` for a revision). Absent: `f1`. Both finish calls (the build loop's swatch guards
    * and FINISH) use it, so they never disagree.
    */
-  finishVersion?: 'f2' | 'f3';
+  finishVersion?: 'f2' | 'f3' | 'f4';
   /** OC-27 D1: the round's COMPLEX calls may write 20 000 tokens in 300 s (`PHOTO_MODEL_COMPLEX_LONG_CALLS` at PREPARE). Absent: off. */
   longCalls?: true;
   /**
@@ -457,7 +457,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     const releases = value.colourReleases.map(colourReleaseOf).filter((release): release is ColourRelease => release !== null).slice(0, COLOUR_RELEASES_MAX);
     if (releases.length > 0) work.colourReleases = releases;
   }
-  if (value.finishVersion === 'f2' || value.finishVersion === 'f3') work.finishVersion = value.finishVersion;
+  if (laterFinishOf(value.finishVersion)) work.finishVersion = laterFinishOf(value.finishVersion)!;
   if (value.longCalls === true) work.longCalls = true;
   if (value.lean === true) work.lean = true;
   if (value.buildPhaseOff === true) work.buildPhaseOff = true;
@@ -933,7 +933,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       calls: [], buildLog: [], ...(input.revision ? { revision: input.revision } : {}), ...(input.colours && input.colours.length > 0 ? { colours: input.colours } : {}),
       ...(input.colourReleases && input.colourReleases.length > 0 ? { colourReleases: input.colourReleases } : {}),
       // OC-27 step 1: the finish version and D1, fixed for the round (absent: f1, and today's call limits).
-      ...(input.finishVersion === 'f2' || input.finishVersion === 'f3' ? { finishVersion: input.finishVersion } : {}), ...(this.host.longCalls?.() === true ? { longCalls: true as const } : {}),
+      ...(laterFinishOf(input.finishVersion) ? { finishVersion: laterFinishOf(input.finishVersion)! } : {}), ...(this.host.longCalls?.() === true ? { longCalls: true as const } : {}),
       // OC-29 D and E: the lean cost rules, fixed for the round, and only for the newest prompt version.
       ...(sc4c(run) && this.host.leanCost?.() === true ? { lean: true as const } : {}),
     };
@@ -1056,7 +1056,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       colours, colourReleases: palette.released,
       // OC-27 step 1: a revision keeps its base's finish version (an approved f1 version keeps its colour and grain).
       // OC-27 §5.0i: an f3 base keeps f3.
-      finishVersion: isRecord(report.finish) && (report.finish.version === 'f2' || report.finish.version === 'f3') ? report.finish.version : 'f1',
+      finishVersion: (isRecord(report.finish) ? laterFinishOf(report.finish.version) : null) ?? 'f1',
     });
   }
 
@@ -2878,7 +2878,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const code = finishErrorOf(raw);
       this.host.log.warn(`Photo model: the finish of run ${run.id} failed (${code}); its version keeps the build's own GLB.`);
       // OC-27: an f2 round's report says f2 even when its finish failed, so a revision of this version keeps f2.
-      return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code, ...(finish === 'f2' || finish === 'f3' ? { version: finish } : {}) } };
+      return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code, ...(laterFinishOf(finish) ? { version: laterFinishOf(finish)! } : {}) } };
     }
   }
 

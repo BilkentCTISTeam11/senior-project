@@ -325,7 +325,7 @@ export function runnerWith(parts: {
   /** Part 8b: `PHOTO_MODEL_FRAME_FROM_PHOTOS` (absent: off, rule 32(f)'s behaviour); a function is read at every use. */
   frameFromPhotos?: boolean | (() => boolean);
   /** OC-27 step 1: `PHOTO_MODEL_FINISH_VERSION` (absent: f1); a function is read at every use. */
-  finishVersion?: 'f1' | 'f2' | 'f3' | (() => 'f1' | 'f2' | 'f3');
+  finishVersion?: 'f1' | 'f2' | 'f3' | 'f4' | (() => 'f1' | 'f2' | 'f3' | 'f4');
   /** OC-27 D1: `PHOTO_MODEL_COMPLEX_LONG_CALLS` (absent: off); a function is read at every use. */
   complexLongCalls?: boolean | (() => boolean);
   /** OC-29 D and E: `PHOTO_MODEL_COST_MODE` (absent: standard); a function is read at every use. */

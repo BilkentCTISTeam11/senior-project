@@ -523,8 +523,10 @@ export const envSchema = z.object({
    * alignment). New rounds only: a round keeps the version it was recorded with, and a revision keeps its base version's.
    * Enabled only after the owner signs off the re-finished armchair and sehpa renders (OC-27 decision 1).
    * OC-27 §5.0i: `f3` is `f2` with the content guard (a swatch patch holding more than its material is refused, `SWATCH_MIXED`).
+   * OC-30 step 1: `f4` is `f3` with the material library. Until step 2 chooses library materials in the loop, an f4 round
+   * finishes as f3 and its report says `f4`; the library is applied only by the offline re-finish (`oc27-refinish.ts`).
    */
-  PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2', 'f3']).default('f1'),
+  PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2', 'f3', 'f4']).default('f1'),
   /**
    * OC-27 §4.2a correction 5: the prompt version a new DETAILED run is enrolled with. `sc-3` (the default) is today's;
    * `sc-4a` is `sc-3` with `finish`'s colour regions (the overview patches whose measured colour B1 normalises a swatch to
@@ -718,8 +720,8 @@ export const envSchema = z.object({
   // asked for regions that are never used, so production refuses the pair.
   // OC-27 step 2: sc-4b, sc-4c, sc-4d and sc-4e keep sc-4a's colour regions, so the same rule holds for them.
   const regions = env.PHOTO_MODEL_DETAILED_PROMPT_VERSION !== 'sc-3';
-  // OC-27 §5.0i: f3 is f2 with the content guard, so it holds the rule too.
-  if (env.NODE_ENV === 'production' && regions && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
+  // OC-27 §5.0i: f3 is f2 with the content guard, so it holds the rule too; OC-30: so does f4 (f3 with the library).
+  if (env.NODE_ENV === 'production' && regions && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
