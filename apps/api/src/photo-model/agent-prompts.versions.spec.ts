@@ -5,7 +5,7 @@ import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
 import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
   SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT, zoomText,
-  SC5A_TEXT,
+  SC5A_TEXT, SC5B_TEXT,
 } from './agent-prompts';
 import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
@@ -679,5 +679,21 @@ describe('OC-30 step 4: the sc-5a V1 texts', () => {
     ];
     expect(sha(texts)).toBe(AT_SC5A.text);
     expect(texts.join(' ')).not.toContain('Must be fixed');
+  });
+});
+
+/** OC-30 step 5: the sc-5b line texts (the closed-question review); the catalogue's own pin is in `review-questions.spec.ts`. */
+const AT_SC5B = { text: '751d2c58b0ef6097574cca2d8af14dd6dab27255d3ef1d48b5f26d3627de075f' };
+
+describe('OC-30 step 5: the sc-5b review texts', () => {
+  it('are pinned and never say "must be fixed"', () => {
+    const line = SC5B_TEXT.contradiction('back lean', [1, 2], 'clear (about 9 to 15)', "the build's back is upright", ['backrest']);
+    const texts = [
+      line, SC5B_TEXT.contradiction('leg count', [], '4', 'the build stands on 3 separate feet', []), SC5B_TEXT.notCompared,
+      SC5B_TEXT.result(1, { lines: [line], more: 2, agree: 1, unread: ['leg count'], cannotTell: ['back plan'], code: ['top: 30 mm'] }), SC5B_TEXT.result(1, { lines: [], more: 0, agree: 12, unread: [], cannotTell: [], code: [] }),
+      SC5B_TEXT.later({ fresh: [line], still: ['side lean'], solved: ['seat height'] }), SC5B_TEXT.later({ fresh: [], still: [], solved: ['seat height'] }),
+    ];
+    expect(sha(texts)).toBe(AT_SC5B.text);
+    expect(texts.join(' ')).not.toMatch(/must be fixed/i);
   });
 });

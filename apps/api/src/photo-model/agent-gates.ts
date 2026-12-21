@@ -18,6 +18,7 @@
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
+import { REVIEW_QUESTIONS, reviewAnswersOf, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
 import { mergeByKey, replaceByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
@@ -131,6 +132,9 @@ export interface GateState {
   reviewed?: { build: number; parts: SightPart[]; named?: string[]; lined?: true };
   /** OC-30 step 4 (`sc-5a`): the V1 "not read" line was said this round (once a round). */
   v1UnreadSaid?: true;
+  /** OC-30 step 5 (`sc-5b`): the review's answers from the photos (every later build is compared with them), and the questions the last build contradicts. */
+  answers?: ReviewAnswer[];
+  contradicted?: ReviewQuestionId[];
 }
 
 export const emptyGates = (): GateState => ({ zooms: { n: 0, photos: [], parts: [] , after: 0 }, table: null, checkedBuild: null, claims: null, refusals: {}, bypassed: {}, splitHinted: false });
@@ -177,6 +181,11 @@ export function gateStateOf(value: unknown): GateState {
     state.reviewed = { ...reviewed, ...(named ? { named } : {}), ...(value.reviewed.lined === true ? { lined: true as const } : {}) };
   }
   if (value.v1UnreadSaid === true) state.v1UnreadSaid = true;
+  const answers = reviewAnswersOf(value.answers);
+  if (answers) {
+    state.answers = answers;
+    state.contradicted = REVIEW_QUESTIONS.map((question) => question.id).filter((id) => Array.isArray(value.contradicted) && value.contradicted.includes(id));
+  }
   return state;
 }
 

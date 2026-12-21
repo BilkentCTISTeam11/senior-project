@@ -1006,6 +1006,34 @@ export const SC5A_TEXT = {
 } as const;
 
 /**
+ * OC-30 step 5 (`sc-5b`): the closed-question review as the agent reads it, pinned in `AT_SC5B`. Product-neutral; a contradiction is
+ * a question to check by zoom, never "must be fixed".
+ */
+export const SC5B_TEXT = {
+  /** One contradiction: what the question is about, the photos' answer, the build's reading, the parts it was read on. */
+  contradiction: (subject: string, photos: readonly number[], answer: string, reading: string, parts: readonly string[]): string =>
+    `${subject}: ${photos.length > 0 ? `photo${photos.length === 1 ? '' : 's'} ${photos.join(', ')}` : 'the photos'}: ${answer}; ${reading}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`,
+  /** The check's result. `code`: the thickness, taper and joint differences the code found on the reviewed build. */
+  result: (j: number, input: { lines: readonly string[]; more: number; agree: number; unread: readonly string[]; cannotTell: readonly string[]; code: readonly string[] }): string => [
+    `Independent reading #${j}: a reader saw only the photos, not your model or your table, and answered fixed questions; the code compared the answers with your build.`,
+    input.lines.length > 0
+      ? `The photos contradict the build here (zoom the photo named to verify each; where it is right, correct your table and rebuild; where it is wrong, say so in responses):\n- ${input.lines.join('\n- ')}${input.more > 0 ? `\n- and ${input.more} more` : ''}`
+      : 'No answer contradicts the build.',
+    ...(input.code.length > 0 ? [`Measured in code through the model:\n- ${input.code.join('\n- ')}`] : []),
+    `${input.agree} answer${input.agree === 1 ? '' : 's'} agree with the build.${input.cannotTell.length > 0 ? ` The photos do not show: ${input.cannotTell.join(', ')}.` : ''}${input.unread.length > 0 ? ` Not measured on the build: ${input.unread.join(', ')}.` : ''}`
+      + ' The questions cover shape and parts, not details, colour or texture: nothing here says those are right.',
+  ].join('\n'),
+  /** A later build of the round against the same answers: the new contradictions whole, the others by subject. */
+  later: (input: { fresh: readonly string[]; still: readonly string[]; solved: readonly string[] }): string => [
+    'Against the independent reading of the photos (code; lines only, finish is not held by them):',
+    ...input.fresh.map((line) => `- new: ${line}`),
+    ...(input.still.length > 0 ? [`- still contradicted: ${input.still.join(', ')} (leave those you rejected)`] : []),
+    ...(input.solved.length > 0 ? [`- now agree: ${input.solved.join(', ')}`] : []),
+  ].join('\n'),
+  notCompared: 'Independent reading: the photos were read, but the build could not be measured; continue.',
+} as const;
+
+/**
  * OC-29 (`sc-4c`, spec OC-29 §3): the loop's lines of the cost rules (pinned in `AT_SC4C`), product-neutral. `SC4C_TEXT` and
  * every older line set stay as they are.
  */

@@ -69,16 +69,18 @@ import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, t
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
-  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, closedReviewerTier, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, SC5A_TEXT, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT,
 } from './agent-prompts';
 import { renderOverlay, type OverlayCamera } from './agent-overlay';
 import { twinRead } from './agent-twins';
+import { buildReadings, compareAnswers, contradictedTopics, type Comparison } from './agent-readings';
+import { answerText, parseReviewAnswers, questionSubject, REVIEW_CATALOGUE_VERSION, REVIEW_SYSTEM_SC5B, reviewQuestionsText, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
 import { reviewNamedParts, v1Check, V1_SEEN_MAX, type V1Entry, type V1Result } from './agent-v1';
 import { glbTransparentParts, partVisibility } from './agent-visibility';
 import { frontCameraOf, type FrontCamera } from './agent-marks';
@@ -96,7 +98,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -205,7 +207,10 @@ interface BuildEntry {
   joints?: JointResult[];
   /** OC-30 step 4 (`sc-5a`): the code-only checks V1 on this build (names and counts; admin-only, lines only). */
   v1?: V1Entry;
+  /** OC-30 step 5 (`sc-5b`): this build against the review's answers (question ids and counts; admin-only, lines only). */
+  reading?: ReadingEntry;
 }
+interface ReadingEntry { agree: number; contradict: ReviewQuestionId[]; unread: number; cannotTell: number }
 interface CheckState {
   j: number;
   seq: number;
@@ -691,6 +696,21 @@ function v1EntryOf(value: unknown): V1Entry | null {
 }
 /** OC-30 step 4: the code-only checks V1 and the joints' footprint and hidden-end rules (`sc-5a`). */
 const sc5a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A);
+/**
+ * OC-30 step 5: the closed-question review (`sc-5b` and later, first rounds). The ONE predicate of the new review: `startCheck`,
+ * the `check` tool's waiver, `check`, `endReview` and `afterBuild` ask it. A revision round keeps the old review (it changes
+ * parts away from the photos on purpose).
+ */
+const closedReview = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): boolean => !work.revision && promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B);
+/** The fewest calls a reserved review takes: the closed-question review is one call without tools. */
+const reviewMinCalls = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): number => (closedReview(run, work) ? 1 : AGENT_REVIEW_MIN_CALLS_SC4F);
+/** The most contradictions the check's result lists whole. */
+const CLOSED_REVIEW_LINES_MAX = 10;
+const contradictionLine = (each: Comparison): string => SC5B_TEXT.contradiction(questionSubject(each.q), each.photos, answerText(each.q, each.answer), each.reading ?? '', each.parts);
+const readingEntryOf = (compared: readonly Comparison[]): ReadingEntry => ({
+  agree: compared.filter((each) => each.verdict === 'agree').length, contradict: compared.filter((each) => each.verdict === 'contradict').map((each) => each.q),
+  unread: compared.filter((each) => each.verdict === 'unread').length, cannotTell: compared.filter((each) => each.verdict === 'cannot_tell').length,
+});
 /** An overlay reference's camera ([yaw, pitch, roll, focal, x, y, z]) as the renderer takes it. */
 const overlayCameraOf = (cam: readonly number[], aspect: number): OverlayCamera => ({
   yawDeg: cam[0]!, pitchDeg: cam[1]!, rollDeg: cam[2]!, focal: cam[3]!, at: { x: cam[4]!, y: cam[5]!, z: cam[6]! }, aspect,
@@ -1427,7 +1447,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       else if (sc4c(run) && work.lastPassing?.build !== work.lastBuilt.build) answered.set(major.id, textResult(major.id, SC4C_COST_TEXT.checkPassing));
       // OC-27 §5.0i (`sc-4f`): no review without the calls for it and a rebuild (batch 1: M49's review cut, M60's not applied).
       // Architect review: a cap of 1 would be one call with no zoom and no "answer now" line: under 2 the review is waived.
-      else if (sc4f(run) && reviewCapOf(run, tier) < AGENT_REVIEW_MIN_CALLS_SC4F) {
+      else if (sc4f(run) && reviewCapOf(run, tier) < reviewMinCalls(run, work)) {
         answered.set(major.id, textResult(major.id, SC4F_TEXT.reviewNone(Math.max(0, tier.callCap - run.roundCalls))));
         change = { ...change, reviewWaived: tier.callCap };
       } else return this.startCheck(run, claim, gated ? { ...work, gates } : work, size, major.id, work.lastBuilt);
@@ -1982,6 +2002,21 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
               }
             }
           }
+          // OC-30 step 5 (`sc-5b`): a build after the review against the same answers, at no cost. Last, and lines only, as V1's.
+          if (built && closedReview(run, work) && gates.answers) {
+            const compared = this.comparedWith(run, last.build, glb, gates.answers);
+            if (compared) {
+              const found = compared.filter((each) => each.verdict === 'contradict');
+              const before = gates.contradicted ?? [];
+              const fresh = found.filter((each) => !before.includes(each.q)), still = found.filter((each) => before.includes(each.q));
+              const solved = compared.filter((each) => each.verdict === 'agree' && before.includes(each.q));
+              if (fresh.length + still.length + solved.length > 0) {
+                extra.push(SC5B_TEXT.later({ fresh: fresh.slice(0, CLOSED_REVIEW_LINES_MAX).map(contradictionLine), still: still.map((each) => questionSubject(each.q)), solved: solved.map((each) => questionSubject(each.q)) }));
+              }
+              entry = { ...entry, reading: readingEntryOf(compared) };
+              gates = { ...gates, contradicted: found.map((each) => each.q) };
+            }
+          }
           if (!built) entry = { ...entry, errorClass: formaErrorClass(report.message) };
           block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra, sc4b(run)) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));
           if (overlayParts.length > 0 && block.type === 'tool_result') block = { ...block, content: [...block.content, ...overlayParts] };
@@ -2249,17 +2284,20 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     for (const [position, index] of work.photoPlan.photos.entries()) {
       content.push({ type: 'text', text: `Photo ${index}:` }, { type: 'image', ref: { kind: 'photo', i: index }, ...(position === work.photoPlan.photos.length - 1 ? { fixed: true as const } : {}) });
     }
-    for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
+    // OC-30 step 5 (`sc-5b`): the photos and the questions, nothing of the build, the table or the product's name.
+    const closed = closedReview(run, work);
+    if (!closed) for (const view of PHOTO_MODEL_PREVIEW_VIEWS) {
       content.push({ type: 'text', text: `Model render ${view}:` }, { type: 'image', ref: { kind: 'preview', build: build.build, wait: build.wait, tries: build.tries, view } });
     }
     // OC-27 D (§5.0h, `sc-4e`): the reviewed build's outline over the front photo, with what its camera is worth.
     const camera = gates.table?.camera;
-    if (sc4e(run) && gated && !work.revision && camera) {
+    if (sc4e(run) && gated && !work.revision && camera && !closed) {
       const drawn = await this.overlayOf(run, claim, work, build, glb, camera);
       if ('outcome' in drawn) return drawn.outcome;
       if ('ref' in drawn) content.push({ type: 'text', text: SC4E_TEXT.reviewer(camera.photo, camera.rmsMm) }, { type: 'image', ref: drawn.ref });
     }
-    content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
+    if (closed) content.push({ type: 'text', text: reviewQuestionsText() });
+    else content.push({ type: 'text', text: reviewerTaskText(size, onPurpose, sc2(run), parts ? {
       parts, table: gates.table ? tableText(gates.table) : null, ...(thickness ? { thickness } : {}), ...(widths ? { widths } : {}), code: code.map((entry) => `${entry.part}: the model is ${entry.model}; expected ${entry.fix}`),
       ...(unmetJoints.length > 0 ? { joints: unmetJoints } : {}),
     } : null, sc4b(run), sc4c(run), sc4f(run)) });
@@ -2270,7 +2308,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...work, noToolTurns: 0, ...(gated ? { gates: { ...withoutReviewed(gates), checkedBuild: build.build, ...(sc5a(run) && !work.revision && gates.lastSight?.build === build.build ? { reviewed: { build: build.build, parts: gates.lastSight.parts } } : {}) } } : {}),
       check: {
         j, seq: 0, transcriptSha: written.sha256, after: written.after, toolUseId, calls: 0, ...(onPurpose ? { onPurpose } : {}),
-        ...(sc4f(run) ? { maxCalls: Math.max(AGENT_REVIEW_MIN_CALLS_SC4F, reviewCapOf(run, agentTierOf(run, work) ?? AGENT_TIERS.COMPLEX)) } : {}), ...(parts ? { parts: parts.map((part) => part.name).slice(0, AGENT_MAX_PARTS) } : {}),
+        ...(closed ? { maxCalls: 1 } : sc4f(run) ? { maxCalls: Math.max(AGENT_REVIEW_MIN_CALLS_SC4F, reviewCapOf(run, agentTierOf(run, work) ?? AGENT_TIERS.COMPLEX)) } : {}), ...(parts && !closed ? { parts: parts.map((part) => part.name).slice(0, AGENT_MAX_PARTS) } : {}),
         ...(code.length > 0 ? { code } : {}),
       },
     };
@@ -2356,7 +2394,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-29 (lean): one fixed effort per reviewer conversation, medium; a SIMPLE or MODERATE round's review on Sonnet, its Opus
     // review after a Sonnet one with many differences on Opus (`leanReviewerTier`, owner decision 2).
     // OC-30 step 0 (S0.4, code review): an sc-4f lean round moves only a SIMPLE or MODERATE review to Sonnet (`sc4fLeanReviewerTier`).
-    const reviewRow = lean ? leanReviewerTier(tier, work, state.rereview !== undefined) : sonnetReview(run, work) ? sc4fLeanReviewerTier(tier, work, state.rereview !== undefined)
+    const closed = closedReview(run, work);
+    const reviewRow = closed ? closedReviewerTier(tier, work) : lean ? leanReviewerTier(tier, work, state.rereview !== undefined) : sonnetReview(run, work) ? sc4fLeanReviewerTier(tier, work, state.rereview !== undefined)
       : sc3(run) ? reviewerTierOf(tier) : tier;
     const fittedReview = await this.fitCall(run, 'capture-review', reviewRow);
     if ('outcome' in fittedReview) return fittedReview.outcome;
@@ -2382,7 +2421,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-27 §5.0i (`sc-4f`): the review's last call always answers, so a review cut by its reserved cap still gives a verdict.
       // OC-30 step 0 (S0.2.4): and the call after which the round's calls left would no longer hold a rebuild and the finish margin.
       const lastCall = (lean || sc4f(run)) && (state.calls + 1 >= maxCalls || (sc4f(run) && reviewCapOf(run, tier) < 1));
-      result = await this.converse(run, 'capture-review', reviewTier, REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined);
+      result = await this.converse(run, 'capture-review', reviewTier, closed ? REVIEW_SYSTEM_SC5B : REVIEWER_SYSTEM, reviewerTools(sc2(run)), resolved.messages, undefined, lastCall ? 'none' : undefined);
     } catch (error) {
       if (!(error instanceof AiError)) {
         this.host.log.error(`Photo model: a review call of run ${run.id} failed outside the client: ${(error as Error)?.name ?? 'error'}`);
@@ -2391,7 +2430,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       this.logRefusal(run, 'reviewer', error);
       if (error instanceof AiNotSentError) return this.notSent(run, error);
       // OC-29 decision 2 (lean): a Sonnet review the model refused is given to Opus (nothing new may stop a review being made).
-      if (leanReview && error.code === 'AI_REFUSAL' && this.rereviewMayStart(run, work, tier, state, transcript) && (await this.reserveHolds(run, work, tier, tier.reviewStartMicroUsd))) {
+      if (leanReview && !closed && error.code === 'AI_REFUSAL' && this.rereviewMayStart(run, work, tier, state, transcript) && (await this.reserveHolds(run, work, tier, tier.reviewStartMicroUsd))) {
         return this.startRereview(run, claim, work, state, transcript, 'refused');
       }
       if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
@@ -2437,6 +2476,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * correct), counted part by part for escalation (C7.2, `reviewCount`).
    */
   private async endReview(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, answer: string, transcript: Transcript | null = null): Promise<AgentStepResult> {
+    if (closedReview(run, work)) return this.endClosedReview(run, claim, work, tier, state, answer);
     // OC-21 A3: the code's thickness differences join the reviewer's (counted for escalation and the verify gate as its own).
     const dropped = dropOverallSizeDifferences(answer).answer;
     const cleaned = state.code && state.code.length > 0 ? withCodeDifferences(dropped, state.code) : dropped;
@@ -2457,6 +2497,53 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const named = reviewed && parts ? { ...work, gates: { ...work.gates!, reviewed: { ...reviewed, named: parts } } } : work;
     return this.endCheck(run, claim, named, tier, state, reviewResultText(state.j, cut(agentReviewCopy(cleaned), REVIEW_TEXT_MAX)), count,
       sc4f(run) ? reviewStructuralSc4f(cleaned, state.parts ?? []) : reviewStructural(cleaned));
+  }
+
+  /**
+   * OC-30 step 5 (`sc-5b`): the review's answers compared with the reviewed build. An answer that does not read is "review
+   * unavailable"; a build that cannot be measured keeps the answers for the next one. Contradictions count for the verify gate
+   * (`claims`) and name V1's parts (`reviewed.named`); they never escalate (structural 0): their false-alarm rate is not measured.
+   */
+  private async endClosedReview(run: ClaimedRun, claim: C, work: DetailedWork, tier: AgentTier, state: CheckState, answer: string): Promise<AgentStepResult> {
+    const answers = parseReviewAnswers(answer);
+    const reviewedBuild = work.gates?.checkedBuild;
+    const build = work.lastBuilt;
+    if (!answers || !work.size || !build || build.build !== reviewedBuild) {
+      this.host.log.warn(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: the closed review's answer did not read.`);
+      return this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable);
+    }
+    const read = await this.readBuild(run, build, work.size);
+    if ('outcome' in read) return read.outcome;
+    const compared = this.comparedWith(run, build.build, 'missing' in read ? null : read.glb, answers);
+    const found = compared?.filter((each) => each.verdict === 'contradict') ?? [];
+    const entry = work.buildLog.find((each) => each.build === build.build);
+    // The code's own differences join the result, as they join the old review's (thickness, tapers), with the joints not met.
+    const code = [...(state.code ?? []).map((each) => `${each.part}: the model is ${each.model}; expected ${each.fix}`),
+      ...jointsUnmet(jointResultsOf(entry?.joints)).map((result) => jointLine(result)).filter((line): line is string => line !== null)];
+    const gates = work.gates!;
+    const named = compared ? [...new Set([...found.flatMap((each) => each.parts), ...(state.code ?? []).map((each) => each.part)])] : null;
+    const next: DetailedWork = {
+      ...work, gates: { ...gates, answers, contradicted: found.map((each) => each.q), ...(gates.reviewed && named ? { reviewed: { ...gates.reviewed, named } } : {}) },
+      buildLog: work.buildLog.map((each) => (each === entry && compared ? { ...each, reading: readingEntryOf(compared) } : each)),
+    };
+    const subjects = (verdict: Comparison['verdict']): string[] => (compared ?? []).filter((each) => each.verdict === verdict).map((each) => questionSubject(each.q));
+    const text = compared ? SC5B_TEXT.result(state.j, {
+      lines: found.slice(0, CLOSED_REVIEW_LINES_MAX).map(contradictionLine), more: Math.max(0, found.length - CLOSED_REVIEW_LINES_MAX), agree: subjects('agree').length, unread: subjects('unread'), cannotTell: subjects('cannot_tell'), code,
+    }) : SC5B_TEXT.notCompared;
+    this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: closed review, ${answers.length} answers, ${compared ? `${found.length} contradict build ${build.build} (${found.map((each) => each.q).join(', ') || 'none'})` : 'the build was not measured'}.`);
+    return this.endCheck(run, claim, next, tier, state, cut(text, REVIEW_TEXT_MAX), compared ? contradictedTopics(compared) + (state.code?.length ?? 0) : null, 0);
+  }
+
+  /** OC-30 step 5 (`sc-5b`): a build against the review's answers; null when it cannot be measured (a bound, the file, or a fault: a log warning). */
+  private comparedWith(run: ClaimedRun, build: number, glb: Uint8Array | null, answers: readonly ReviewAnswer[]): Comparison[] | null {
+    try {
+      const readings = glb ? buildReadings(glbPartMeshes(glb) ?? []) : null;
+      if (readings) return compareAnswers(answers, readings);
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: not measured for the review's answers (bound or file).`);
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id} build ${build}: the review's answers could not be compared (${error instanceof Error ? error.name : 'error'}).`);
+    }
+    return null;
   }
 
   /** OC-29 decision 2 (lean): whether this review is a Sonnet one that may still be given to Opus (once a check). */
@@ -2628,6 +2715,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           ...(sc4f(run) ? { jointsChosen: jointCounts(jointResultsOf(work.buildLog.find((entry) => entry.build === chosen.build.build && entry.tries === chosen.build.tries)?.joints)) } : {}),
           // OC-30 step 4 (`sc-5a`): the finished build's V1 checks, from its own log entry (null: not read on it).
           ...(sc5a(run) ? { v1Chosen: v1EntryOf(work.buildLog.find((entry) => entry.build === chosen.build.build && entry.tries === chosen.build.tries)?.v1) } : {}),
+          // OC-30 step 5 (`sc-5b`): the review's answers and the finished build against them (null: no review, or not measured).
+          ...(closedReview(run, work) ? { reviewAnswers: work.gates?.answers ? { catalogue: REVIEW_CATALOGUE_VERSION, answers: work.gates.answers } : null, readingChosen: work.buildLog.find((entry) => entry.build === chosen.build.build && entry.tries === chosen.build.tries)?.reading ?? null } : {}),
           // OC-21: the chosen build's plate-like parts as measured through the model, and the vendor's exact colours with what FINISH set.
           thickness: (partThicknesses(read.glb) ?? []).filter((part) => part.plate).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis, method: part.method })),
           colours: (work.colours ?? []).map((demand) => ({ hex: demand.hex, part: demand.part, metal: demand.metal, source: demand.source })),

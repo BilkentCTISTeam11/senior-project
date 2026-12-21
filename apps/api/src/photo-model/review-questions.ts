@@ -121,6 +121,15 @@ export function reviewQuestionsText(): string {
   ].join('\n\n');
 }
 
+/** What a question is about, in a line of the agent's (`back_lean`: "back lean"). */
+export const questionSubject = (id: ReviewQuestionId): string => id.replace(/_/g, ' ');
+/** An answer in words: an option with its meaning, a count, a percentage. */
+export function answerText(id: ReviewQuestionId, answer: string): string {
+  const question = REVIEW_QUESTIONS.find((each) => each.id === id)!;
+  const meaning = question.kind === 'choice' ? question.options![answer] : undefined;
+  return question.kind === 'percent' && answer !== NONE ? `${answer} %` : meaning !== undefined && meaning !== answer ? `${answer} (${meaning})` : answer;
+}
+
 /** One question's answer: an option's word, a number, a list of features, `none` or `cannot_tell`. */
 export interface ReviewAnswer { q: ReviewQuestionId; a: string | number | string[]; p: number[] }
 

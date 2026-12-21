@@ -415,6 +415,16 @@ export function sc4fLeanReviewerTier(tier: AgentTier, work: { tier: AgentTierNam
 }
 
 /**
+ * OC-30 step 5 (`sc-5b`): the closed-question review's row: Sonnet for a SIMPLE or MODERATE round, the tier's reviewer model
+ * for a COMPLEX or an escalated one, always at medium effort, whatever the cost mode (OC-30 §3.5).
+ */
+export function closedReviewerTier(tier: AgentTier, work: { tier: AgentTierName | null; escalation?: AgentEscalation | null }): AgentTier {
+  const row = reviewerTierOf(tier);
+  const small = !work.escalation && (work.tier === 'SIMPLE' || work.tier === 'MODERATE');
+  return { ...row, model: small ? AGENT_LEAN_REVIEWER_MODEL : row.model, effort: AGENT_LEAN_REVIEWER_EFFORT };
+}
+
+/**
  * OC-30 step 0 (`sc-4f`): how many of a review's differences are structural (a part missing or extra, or parts arranged
  * differently), never a count of remarks:
  *  - a difference the reviewer marks `kind: "structure"` (sc-4f's reviewer text asks for size, detail or structure);

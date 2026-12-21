@@ -107,10 +107,18 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
  * every `sc-4<letter>`: a later `sc-4g`/`sc-4h` gate applies to sc-5a rounds too.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a';
+/**
+ * OC-30 step 5: `sc-5b` is `sc-5a` with the closed-question review in a first round: one call that answers a fixed catalogue from
+ * the photos alone (`review-questions.ts`), compared in code with the build (`agent-readings.ts`). Lines only, never an
+ * escalation. API only; the agent's tools and system prompt are sc-5a's. NOT RELEASED: its offline gate did not pass (OC-30 S5.8),
+ * so production refuses it (`env.schema.ts`). Its order is 4.02.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B = 'sc-5b';
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

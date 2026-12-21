@@ -6,7 +6,7 @@ import { AI_CONVERSE_LIMITS, AI_LEASE_SCOPES } from '../ai/ai.types';
 import {
   AGENT_CLASSIFIER_MAX_PHOTOS, AGENT_CLASSIFIER_MAX_TOKENS, AGENT_CLASSIFIER_SCHEMA, AGENT_COMPLEX_LONG_CALL, AGENT_ESCALATED_TIER, AGENT_REVISE_CAPS, AGENT_TIERS, classificationOf, classifierAnswerOf, classifierPhotos,
   buildFailureKind, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, reviewDifferences, reviewerTierOf, shortCallOf, tierFromClassifier, type EscalationInput,
-  AGENT_BUILD_PHASE_MODEL, AGENT_ESCALATE_DIFFERENCES_LEAN, buildPhaseTier, leanReviewEscalates, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier,
+  AGENT_BUILD_PHASE_MODEL, AGENT_ESCALATE_DIFFERENCES_LEAN, buildPhaseTier, leanReviewEscalates, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, closedReviewerTier,
   AGENT_ESCALATE_BUILD_PHASE_DIFFERENCES, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, leanAgentTier, leanReviewerTier,
 } from './agent-tier';
 import { PHOTO_MODEL_ROUND_CALLS_MAX } from './run-state';
@@ -363,5 +363,15 @@ describe('OC-30 step 0: the sc-4f lean reviewer (code review)', () => {
     expect(sc4fLeanReviewerTier(AGENT_ESCALATED_TIER, { tier: 'MODERATE', escalation: { from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'REVIEW_DIFFERENCES', roundCalls: 9 } })).toEqual(reviewerTierOf(AGENT_ESCALATED_TIER));
     expect(sc4fLeanReviewerTier(AGENT_TIERS.SIMPLE, { tier: 'SIMPLE' }, true)).toEqual(reviewerTierOf(AGENT_TIERS.SIMPLE));
     expect(reviewStructuralSc4f(JSON.stringify({ differences: [], missing: ['a shelf'] }), [])).toBeNull();
+  });
+});
+
+describe('OC-30 step 5 (sc-5b): the closed review\'s row', () => {
+  it('Sonnet medium for SIMPLE and MODERATE, the tier\'s model at medium for COMPLEX and escalated rounds', () => {
+    const row = (tier: 'SIMPLE' | 'MODERATE' | 'COMPLEX', escalation: unknown = null) => { const { model, effort } = closedReviewerTier(AGENT_TIERS[tier], { tier, escalation: escalation as never }); return [model, effort]; };
+    expect(row('SIMPLE')).toEqual(['claude-sonnet-5-5', 'medium']);
+    expect(row('MODERATE')).toEqual(['claude-sonnet-5-5', 'medium']);
+    expect(row('COMPLEX')).toEqual([AGENT_TIERS.COMPLEX.reviewerModel, 'medium']);
+    expect(row('MODERATE', { trigger: 'BUDGET' })).toEqual([AGENT_TIERS.MODERATE.reviewerModel, 'medium']);
   });
 });

@@ -20,7 +20,8 @@ import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC5A_TEXT, TEXT } from './agent-prompts';
+import { REVIEW_SYSTEM_SC5B, reviewQuestionsText } from './review-questions';
+import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT } from './agent-prompts';
 import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
@@ -3031,6 +3032,81 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const later = setup(round(same), { promptVersion: 'sc-5a' });
       await driveGlb(later, glb, () => ['READY', 'FAILED'].includes(later.store.status));
       expect(resultText(later.ai.converseCalls[3]!, same.id)).toBe(`${resultText(t.ai.converseCalls[3]!, built.id)}\n${SC5A_TEXT.header(0)}\n- ${SC5A_TEXT.under('legs', 'top', 0.5, 'front')}`);
+    });
+  });
+
+  describe('OC-30 step 5 (sc-5b): the closed-question review', () => {
+    const box = (name: string, min: [number, number, number], max: [number, number, number]): GlbPart => ({ name, material: 'walnut', boxes: [{ min, max }] });
+    const LEGS = [-1, 1].flatMap((i) => [-1, 1].map((j) => ({ min: [i * 380 - 20, j * 130 - 20, 0] as [number, number, number], max: [i * 380 + 20, j * 130 + 20, 400] as [number, number, number] })));
+    /** A table on four legs (400 of 500 mm), and one on two long runners. */
+    const four = boxesGlb([box('top', [-400, -150, 400], [400, 150, 500]), { name: 'legs', material: 'walnut', boxes: LEGS }]);
+    const low = boxesGlb([box('top', [-400, -150, 300], [400, 150, 500]), { name: 'legs', material: 'walnut', boxes: LEGS.map((leg) => ({ ...leg, max: [leg.max[0], leg.max[1], 300] as [number, number, number] })) }]);
+    const ANSWERS = JSON.stringify({ answers: [{ q: 'under_gap', a: 80, p: [0] }, { q: 'leg_count', a: 4, p: [0, 1] }, { q: 'plan_shape', a: 'round', p: [1] }, { q: 'back_lean', a: 'none', p: [] }, { q: 'front_plan', a: 'cannot_tell', p: [] }] });
+    const drive = async (t: ReturnType<typeof setup>, glbs: Buffer[]) => {
+      let work: ReturnType<typeof detailedWorkOf> = null;
+      for (let i = 0; i < 140 && !['READY', 'FAILED'].includes(t.store.status); i++) {
+        work = detailedWorkOf(t.store.work) ?? work;
+        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) { expect(await t.build({ glb: glbs.shift()! })).toBe(true); continue; }
+        if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) { expect(t.store.renderResult('READY')).toBe(true); continue; }
+        await t.tick();
+      }
+      return work;
+    };
+
+    it('one call that sees the photos and the questions only; contradictions are the check\'s lines; a later build is compared again', async () => {
+      const check = toolUse('check'), two = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [check], [say(ANSWERS)], [zoomOf(0)], [two], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5b' });
+      const work = await drive(t, [low, four]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls).toHaveLength(8);
+      const review = t.ai.converseCalls[4]!;
+      expect(review).toMatchObject({ feature: 'capture-review', systemPrefix: REVIEW_SYSTEM_SC5B, toolChoice: 'none', effort: 'medium', model: 'claude-sonnet-5-5' });
+      expect(review.messages).toHaveLength(1);
+      // Blind: no render, part, table or size; only the overviews and the catalogue.
+      const content = review.messages[0]!.content as { type: string; text?: string }[];
+      const photos = content.filter((block) => block.type === 'image').length;
+      expect(content.filter((block) => block.type === 'text').map((block) => block.text)).toEqual([...Array.from({ length: photos }, (_v, i) => `Photo ${i}:`), reviewQuestionsText()]);
+      const result = resultText(t.ai.converseCalls[5]!, check.id);
+      expect(result).toContain('under gap: photo 0: 80 %; the underside of the build\'s body is 300 mm above the floor (60 % of the height)');
+      expect(result).toContain('plan shape: photo 1: round (a circle)');
+      expect(result).toContain('The photos do not show: front plan.');
+      expect(resultText(t.ai.converseCalls[7]!, two.id)).toContain(SC5B_TEXT.later({ fresh: [], still: ['plan shape'], solved: ['under gap'] }));
+      // The last state seen before the second build's result: what the review stored.
+      expect(work!.gates).toMatchObject({ contradicted: ['under_gap', 'plan_shape'], answers: [{ q: 'under_gap', a: 80, p: [0] }, { q: 'leg_count', a: 4, p: [0, 1] }, { q: 'plan_shape', a: 'round', p: [1] }, { q: 'back_lean', a: 'none', p: [] }, { q: 'front_plan', a: 'cannot_tell', p: [] }] });
+      const report = t.store.versions[0]!.input.buildReport as Record<string, unknown> & { builds: { reading?: unknown }[]; escalations: unknown[] };
+      expect(report.builds.map((entry) => entry.reading)).toEqual([{ agree: 1, contradict: ['under_gap', 'plan_shape'], unread: 0, cannotTell: 1 }, { agree: 2, contradict: ['plan_shape'], unread: 0, cannotTell: 1 }]);
+      expect(report).toMatchObject({ readingChosen: { contradict: ['plan_shape'] }, reviewAnswers: { catalogue: 'q2' }, escalations: [] });
+    });
+
+    it('a contradiction holds the next build until a zoom (the verify gate), once', async () => {
+      const blocked = BUILD();
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [say(ANSWERS)], [blocked], [zoomOf(0)], [BUILD()], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5b' });
+      await drive(t, [low, four]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[6]!, blocked.id)).toBe(GATE_TEXT.verifyFirst(1, 2));
+    });
+
+    it('an answer that does not read is "review unavailable": no second ask, and finish goes through', async () => {
+      const check = toolUse('check');
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [check], [say('I cannot answer that.')], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5b', costMode: 'lean' });
+      const work = await drive(t, [four]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[5]!, check.id)).toBe(TEXT.reviewUnavailable);
+      expect(t.ai.converseCalls.filter((call) => call.feature === 'capture-review')).toHaveLength(1);
+      expect(work!.gates!.answers).toBeUndefined();
+      expect((t.store.versions[0]!.input.buildReport as Record<string, unknown>).reviewAnswers).toBeNull();
+    });
+
+    it('sc-5a with the same steps keeps the old review: renders, parts and table, tools offered', async () => {
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5a' });
+      await drive(t, [four]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const text = (t.ai.converseCalls[4]!.messages[0]!.content as { type: string; text?: string }[]).map((block) => block.text ?? '').join('\n');
+      expect(text).toContain('Model render front:');
+      expect(text).not.toContain('back_lean');
+      const report = t.store.versions[0]!.input.buildReport as Record<string, unknown> & { builds: object[] };
+      expect(report).not.toHaveProperty('reviewAnswers');
+      expect(report.builds[0]).not.toHaveProperty('reading');
     });
   });
 
