@@ -683,15 +683,15 @@ describe('OC-30 step 4: the sc-5a V1 texts', () => {
 });
 
 /** OC-30 step 5: the sc-5b line texts (the closed-question review); the catalogue's own pin is in `review-questions.spec.ts`. */
-const AT_SC5B = { text: '751d2c58b0ef6097574cca2d8af14dd6dab27255d3ef1d48b5f26d3627de075f' };
+const AT_SC5B = { text: 'd47a33d376e60c22b4eab8f447369f79d0d7125e04544b1aa83284589304b9a6' };
 
 describe('OC-30 step 5: the sc-5b review texts', () => {
   it('are pinned and never say "must be fixed"', () => {
     const line = SC5B_TEXT.contradiction('back lean', [1, 2], 'clear (about 9 to 15)', "the build's back is upright", ['backrest']);
     const texts = [
-      line, SC5B_TEXT.contradiction('leg count', [], '4', 'the build stands on 3 separate feet', []), SC5B_TEXT.notCompared,
-      SC5B_TEXT.result(1, { lines: [line], more: 2, agree: 1, unread: ['leg count'], cannotTell: ['back plan'], code: ['top: 30 mm'] }), SC5B_TEXT.result(1, { lines: [], more: 0, agree: 12, unread: [], cannotTell: [], code: [] }),
-      SC5B_TEXT.later({ fresh: [line], still: ['side lean'], solved: ['seat height'] }), SC5B_TEXT.later({ fresh: [], still: [], solved: ['seat height'] }),
+      line, SC5B_TEXT.contradiction('leg count', [], '4', 'the build stands on 3 separate feet', []), SC5B_TEXT.notCompared([]), SC5B_TEXT.notCompared(['top: 30 mm']),
+      SC5B_TEXT.result(1, { lines: [line], more: 2, agree: 1, unread: ['leg count'], cannotTell: ['back plan'], unanswered: ['side lean'], code: ['top: 30 mm'] }), SC5B_TEXT.result(1, { lines: [], more: 0, agree: 12, unread: [], cannotTell: [], code: [] }),
+      SC5B_TEXT.later({ fresh: [line], more: 3, still: ['side lean'], solved: ['seat height'] }), SC5B_TEXT.later({ fresh: [], still: [], solved: ['seat height'] }),
     ];
     expect(sha(texts)).toBe(AT_SC5B.text);
     expect(texts.join(' ')).not.toMatch(/must be fixed/i);

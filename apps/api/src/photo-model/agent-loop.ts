@@ -80,7 +80,7 @@ import {
 import { renderOverlay, type OverlayCamera } from './agent-overlay';
 import { twinRead } from './agent-twins';
 import { buildReadings, compareAnswers, contradictedTopics, type Comparison } from './agent-readings';
-import { answerText, parseReviewAnswers, questionSubject, REVIEW_CATALOGUE_VERSION, REVIEW_SYSTEM_SC5B, reviewQuestionsText, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
+import { answerText, parseReviewAnswers, questionSubject, REVIEW_CATALOGUE_VERSION, REVIEW_QUESTIONS, REVIEW_SYSTEM_SC5B, reviewQuestionsText, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
 import { reviewNamedParts, v1Check, V1_SEEN_MAX, type V1Entry, type V1Result } from './agent-v1';
 import { glbTransparentParts, partVisibility } from './agent-visibility';
 import { frontCameraOf, type FrontCamera } from './agent-marks';
@@ -701,9 +701,11 @@ const sc5a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionA
  * the `check` tool's waiver, `check`, `endReview` and `afterBuild` ask it. A revision round keeps the old review (it changes
  * parts away from the photos on purpose).
  */
-const closedReview = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): boolean => !work.revision && promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B);
+export const closedReview = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): boolean => !work.revision && promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B);
 /** The fewest calls a reserved review takes: the closed-question review is one call without tools. */
 const reviewMinCalls = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): number => (closedReview(run, work) ? 1 : AGENT_REVIEW_MIN_CALLS_SC4F);
+/** Fewer answers than this are not a review (code review: a cut answer must not pass as one). */
+const CLOSED_REVIEW_MIN_ANSWERS = 20;
 /** The most contradictions the check's result lists whole. */
 const CLOSED_REVIEW_LINES_MAX = 10;
 const contradictionLine = (each: Comparison): string => SC5B_TEXT.contradiction(questionSubject(each.q), each.photos, answerText(each.q, each.answer), each.reading ?? '', each.parts);
@@ -2003,7 +2005,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             }
           }
           // OC-30 step 5 (`sc-5b`): a build after the review against the same answers, at no cost. Last, and lines only, as V1's.
-          if (built && closedReview(run, work) && gates.answers) {
+          // Only on a build that passed: one that did not is built again anyway (code review: the reading is CPU on this thread).
+          if (passed && closedReview(run, work) && gates.answers) {
             const compared = this.comparedWith(run, last.build, glb, gates.answers);
             if (compared) {
               const found = compared.filter((each) => each.verdict === 'contradict');
@@ -2011,7 +2014,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
               const fresh = found.filter((each) => !before.includes(each.q)), still = found.filter((each) => before.includes(each.q));
               const solved = compared.filter((each) => each.verdict === 'agree' && before.includes(each.q));
               if (fresh.length + still.length + solved.length > 0) {
-                extra.push(SC5B_TEXT.later({ fresh: fresh.slice(0, CLOSED_REVIEW_LINES_MAX).map(contradictionLine), still: still.map((each) => questionSubject(each.q)), solved: solved.map((each) => questionSubject(each.q)) }));
+                extra.push(SC5B_TEXT.later({ fresh: fresh.slice(0, CLOSED_REVIEW_LINES_MAX).map(contradictionLine), more: Math.max(0, fresh.length - CLOSED_REVIEW_LINES_MAX), still: still.map((each) => questionSubject(each.q)), solved: solved.map((each) => questionSubject(each.q)) }));
               }
               entry = { ...entry, reading: readingEntryOf(compared) };
               gates = { ...gates, contradicted: found.map((each) => each.q) };
@@ -2508,7 +2511,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const answers = parseReviewAnswers(answer);
     const reviewedBuild = work.gates?.checkedBuild;
     const build = work.lastBuilt;
-    if (!answers || !work.size || !build || build.build !== reviewedBuild) {
+    if (!answers || answers.length < CLOSED_REVIEW_MIN_ANSWERS || !work.size || !build || build.build !== reviewedBuild) {
       this.host.log.warn(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: the closed review's answer did not read.`);
       return this.endCheck(run, claim, work, tier, state, TEXT.reviewUnavailable);
     }
@@ -2523,15 +2526,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     const gates = work.gates!;
     const named = compared ? [...new Set([...found.flatMap((each) => each.parts), ...(state.code ?? []).map((each) => each.part)])] : null;
     const next: DetailedWork = {
-      ...work, gates: { ...gates, answers, contradicted: found.map((each) => each.q), ...(gates.reviewed && named ? { reviewed: { ...gates.reviewed, named } } : {}) },
+      ...work, gates: { ...gates, answers, catalogue: REVIEW_CATALOGUE_VERSION, contradicted: found.map((each) => each.q), ...(gates.reviewed && named ? { reviewed: { ...gates.reviewed, named } } : {}) },
       buildLog: work.buildLog.map((each) => (each === entry && compared ? { ...each, reading: readingEntryOf(compared) } : each)),
     };
     const subjects = (verdict: Comparison['verdict']): string[] => (compared ?? []).filter((each) => each.verdict === verdict).map((each) => questionSubject(each.q));
     const text = compared ? SC5B_TEXT.result(state.j, {
-      lines: found.slice(0, CLOSED_REVIEW_LINES_MAX).map(contradictionLine), more: Math.max(0, found.length - CLOSED_REVIEW_LINES_MAX), agree: subjects('agree').length, unread: subjects('unread'), cannotTell: subjects('cannot_tell'), code,
-    }) : SC5B_TEXT.notCompared;
+      lines: found.slice(0, CLOSED_REVIEW_LINES_MAX).map(contradictionLine), more: Math.max(0, found.length - CLOSED_REVIEW_LINES_MAX), agree: subjects('agree').length, unread: subjects('unread'), cannotTell: subjects('cannot_tell'),
+      unanswered: REVIEW_QUESTIONS.filter((question) => !answers.some((each) => each.q === question.id)).map((question) => questionSubject(question.id)), code,
+    }) : SC5B_TEXT.notCompared(code);
     this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} check ${state.j}: closed review, ${answers.length} answers, ${compared ? `${found.length} contradict build ${build.build} (${found.map((each) => each.q).join(', ') || 'none'})` : 'the build was not measured'}.`);
-    return this.endCheck(run, claim, next, tier, state, cut(text, REVIEW_TEXT_MAX), compared ? contradictedTopics(compared) + (state.code?.length ?? 0) : null, 0);
+    return this.endCheck(run, claim, next, tier, state, cut(text, REVIEW_TEXT_MAX), contradictedTopics(compared ?? []) + (state.code?.length ?? 0), 0);
   }
 
   /** OC-30 step 5 (`sc-5b`): a build against the review's answers; null when it cannot be measured (a bound, the file, or a fault: a log warning). */

@@ -9,7 +9,7 @@
  *
  * Axes are the script's (mm, X width with the centre at 0, Y depth with the front at −y, Z up). Pure: no I/O.
  */
-import { buildMaps, mapAt, mapLine, type BuildMaps, type MapLine } from './agent-maps';
+import { buildMaps, MAP_BUDGET_MS, mapAt, mapLine, type BuildMaps, type MapLine } from './agent-maps';
 import { hitsAlong, type PartMesh } from './agent-thickness';
 import { CANNOT_TELL, NONE, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
 
@@ -189,7 +189,10 @@ interface Scene {
 }
 
 /** Every attribute of a build that can be read; null when the maps cannot be made (a bound, or nothing to read). */
-export function buildReadings(all: readonly PartMesh[], maps: (meshes: readonly PartMesh[]) => BuildMaps | null = buildMaps): BuildReadings | null {
+export function buildReadings(all: readonly PartMesh[], budgetMs = MAP_BUDGET_MS): BuildReadings | null {
+  // One budget for every map of the build (code review: the largest part's own map had a second one).
+  const deadline = Date.now() + budgetMs;
+  const maps = (some: readonly PartMesh[]): BuildMaps | null => buildMaps(some, deadline - Date.now());
   if (all.length === 0) return null;
   const pieces = piecesOf(all);
   const meshes = pieces[0]!;

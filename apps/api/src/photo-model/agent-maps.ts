@@ -9,7 +9,11 @@ export type MapSide = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 /** The maps' longer side, px, over the build's longest extent. */
 export const MAP_PX = 768;
 export const MAP_MAX_PIXEL_TESTS = 60_000_000;
-export const MAP_BUDGET_MS = 1_500;
+/**
+ * A backstop only (code review: at 1.5 s a loaded API gave no reading where a quiet one did): `MAP_MAX_PIXEL_TESTS` is the bound
+ * that counts, and it does not depend on the machine's load.
+ */
+export const MAP_BUDGET_MS = 4_000;
 
 /** For each side: the axis across (u), the axis up (v), the axis looked along (d) and whether the nearest surface has the smallest d. */
 const SIDES: Record<MapSide, { u: 0 | 1; v: 1 | 2; d: 0 | 1 | 2; low: boolean }> = {

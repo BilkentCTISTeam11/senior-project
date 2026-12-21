@@ -15,12 +15,13 @@ import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
   duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
-import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, detailedWorkOf, leanLookAheadTokens, swatchLightnessRefusal } from './agent-loop';
+import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, closedReview, detailedWorkOf, leanLookAheadTokens, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, effectiveTier } from './agent-tier';
 import { emptyGates, gateStateOf, MEASURE_SC4C_TEXT, parseMeasureInput } from './agent-gates';
 import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
-import { REVIEW_SYSTEM_SC5B, reviewQuestionsText } from './review-questions';
+import { buildReadings } from './agent-readings';
+import { REVIEW_QUESTIONS, REVIEW_SYSTEM_SC5B, reviewQuestionsText } from './review-questions';
 import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT } from './agent-prompts';
 import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
@@ -43,6 +44,9 @@ const FORMA_SPEC = 'FORMA TEST REFERENCE';
 
 /** The classifier's answer every round gets unless a test scripts its own (part A3): MODERATE, Sonnet high. */
 const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], reason: 'a low table' };
+
+// The real module, with its calls observable (one test makes a build unmeasurable).
+vi.mock('./agent-readings', { spy: true });
 
 function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' | 'f3'; complexLongCalls?: () => boolean; costMode?: 'standard' | 'lean' } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
@@ -3041,7 +3045,10 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     /** A table on four legs (400 of 500 mm), and one on two long runners. */
     const four = boxesGlb([box('top', [-400, -150, 400], [400, 150, 500]), { name: 'legs', material: 'walnut', boxes: LEGS }]);
     const low = boxesGlb([box('top', [-400, -150, 300], [400, 150, 500]), { name: 'legs', material: 'walnut', boxes: LEGS.map((leg) => ({ ...leg, max: [leg.max[0], leg.max[1], 300] as [number, number, number] })) }]);
-    const ANSWERS = JSON.stringify({ answers: [{ q: 'under_gap', a: 80, p: [0] }, { q: 'leg_count', a: 4, p: [0, 1] }, { q: 'plan_shape', a: 'round', p: [1] }, { q: 'back_lean', a: 'none', p: [] }, { q: 'front_plan', a: 'cannot_tell', p: [] }] });
+    /** Every question answered: these, the others "none". */
+    const GIVEN: Record<string, { a: string | number; p: number[] }> = { under_gap: { a: 80, p: [0] }, leg_count: { a: 4, p: [0, 1] }, plan_shape: { a: 'round', p: [1] }, front_plan: { a: 'cannot_tell', p: [] } };
+    const FULL = REVIEW_QUESTIONS.map(({ id }) => ({ q: id, a: GIVEN[id]?.a ?? 'none', p: GIVEN[id]?.p ?? [] }));
+    const ANSWERS = JSON.stringify({ answers: FULL });
     const drive = async (t: ReturnType<typeof setup>, glbs: Buffer[]) => {
       let work: ReturnType<typeof detailedWorkOf> = null;
       for (let i = 0; i < 140 && !['READY', 'FAILED'].includes(t.store.status); i++) {
@@ -3072,7 +3079,11 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(result).toContain('The photos do not show: front plan.');
       expect(resultText(t.ai.converseCalls[7]!, two.id)).toContain(SC5B_TEXT.later({ fresh: [], still: ['plan shape'], solved: ['under gap'] }));
       // The last state seen before the second build's result: what the review stored.
-      expect(work!.gates).toMatchObject({ contradicted: ['under_gap', 'plan_shape'], answers: [{ q: 'under_gap', a: 80, p: [0] }, { q: 'leg_count', a: 4, p: [0, 1] }, { q: 'plan_shape', a: 'round', p: [1] }, { q: 'back_lean', a: 'none', p: [] }, { q: 'front_plan', a: 'cannot_tell', p: [] }] });
+      expect(work!.gates).toMatchObject({ contradicted: ['under_gap', 'plan_shape'], catalogue: 'q2', answers: FULL });
+      // Read back after a restart; answers given to another catalogue are not.
+      const stored = JSON.parse(JSON.stringify(work!.gates)) as Record<string, unknown>;
+      expect(gateStateOf(stored)).toMatchObject({ answers: FULL, contradicted: ['under_gap', 'plan_shape'] });
+      expect(gateStateOf({ ...stored, catalogue: 'q1' }).answers).toBeUndefined();
       const report = t.store.versions[0]!.input.buildReport as Record<string, unknown> & { builds: { reading?: unknown }[]; escalations: unknown[] };
       expect(report.builds.map((entry) => entry.reading)).toEqual([{ agree: 1, contradict: ['under_gap', 'plan_shape'], unread: 0, cannotTell: 1 }, { agree: 2, contradict: ['plan_shape'], unread: 0, cannotTell: 1 }]);
       expect(report).toMatchObject({ readingChosen: { contradict: ['plan_shape'] }, reviewAnswers: { catalogue: 'q2' }, escalations: [] });
@@ -3086,15 +3097,40 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(resultText(t.ai.converseCalls[6]!, blocked.id)).toBe(GATE_TEXT.verifyFirst(1, 2));
     });
 
-    it('an answer that does not read is "review unavailable": no second ask, and finish goes through', async () => {
+    it('only first rounds from sc-5b on: a revision round and every older version keep the old review', () => {
+      expect(closedReview({ promptVersion: 'sc-5b' }, {})).toBe(true);
+      expect(closedReview({ promptVersion: 'sc-5b' }, { revision: {} as never })).toBe(false);
+      expect(['sc-5a', 'sc-4f', 'sc-3', 'pm-8'].map((promptVersion) => closedReview({ promptVersion }, {}))).toEqual([false, false, false, false]);
+    });
+
+    it('a build that cannot be measured keeps the answers and the round goes on', async () => {
       const check = toolUse('check');
-      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [check], [say('I cannot answer that.')], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5b', costMode: 'lean' });
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [check], [say(ANSWERS)], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5b' });
+      vi.mocked(buildReadings).mockReturnValueOnce(null);
+      await drive(t, [four]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(resultText(t.ai.converseCalls[5]!, check.id)).toContain('the build could not be measured');
+      expect((t.store.versions[0]!.input.buildReport as Record<string, unknown>).reviewAnswers).toMatchObject({ catalogue: 'q2' });
+    });
+
+    it.each([['no answer', 'I cannot answer that.'], ['a cut one', JSON.stringify({ answers: FULL.slice(0, 5) })]])('%s is "review unavailable": no second ask, and finish goes through', async (_what, said) => {
+      const check = toolUse('check');
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [check], [say(said)], [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5b', costMode: 'lean' });
       const work = await drive(t, [four]);
       expect(t.store).toMatchObject({ status: 'READY' });
       expect(resultText(t.ai.converseCalls[5]!, check.id)).toBe(TEXT.reviewUnavailable);
       expect(t.ai.converseCalls.filter((call) => call.feature === 'capture-review')).toHaveLength(1);
       expect(work!.gates!.answers).toBeUndefined();
       expect((t.store.versions[0]!.input.buildReport as Record<string, unknown>).reviewAnswers).toBeNull();
+    });
+
+    it('a refused review is not asked of Opus, also in lean mode: unavailable, and the round finishes', async () => {
+      const check = toolUse('check');
+      const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [check], new AiError('AI_REFUSAL'), [toolUse('finish', FINISH3)]], { promptVersion: 'sc-5b', costMode: 'lean' });
+      await drive(t, [four]);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls.filter((call) => call.feature === 'capture-review')).toHaveLength(1);
+      expect(resultText(t.ai.converseCalls[5]!, check.id)).toBe(TEXT.reviewUnavailable);
     });
 
     it('sc-5a with the same steps keeps the old review: renders, parts and table, tools offered', async () => {

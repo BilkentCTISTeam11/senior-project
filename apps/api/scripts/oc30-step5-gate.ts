@@ -48,7 +48,7 @@ function main(): number {
   console.log('\n== per question', JSON.stringify(tally, null, 0));
   console.log('== false by question', JSON.stringify(falseBy));
   const share = caught / major, cannotShare = (cannot + unparsed) / (all - none);
-  const holds = { caught: share >= 0.6, cannotTell: cannotShare < 0.3, clean: falseClean === 0 };
+  const holds = { caught: share >= 0.6, cannotTell: cannotShare < 0.3, clean: falseClean === 0, falseFindings: falseAll <= Object.keys(key).length };
   console.log(`\ncaught ${caught} of ${major} (${(100 * share).toFixed(0)} %, gate 60 %)\ncannot tell ${cannot} + ${unparsed} unparsed of ${all - none} not "none" (${(100 * cannotShare).toFixed(0)} %, gate < 30 %); of all ${all}: ${((100 * (cannot + unparsed)) / all).toFixed(0)} %`);
   console.log(`clean three: ${agreeClean} agree, ${falseClean} contradict, ${unreadClean} unread\nfalse findings ${falseAll} on ${Object.keys(key).length} products (${(falseAll / Object.keys(key).length).toFixed(1)} each; limit set by the architect review: 1.0)`);
   console.log(`GATE ${JSON.stringify(holds)}`);

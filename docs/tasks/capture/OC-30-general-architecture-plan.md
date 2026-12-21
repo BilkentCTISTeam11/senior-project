@@ -830,6 +830,78 @@ not set on any stack before paid measurement R passes.** Rollback: the version t
 5. *False findings*: contradictions, on all 17, whose question no evaluator defect of any severity or cause is labelled with.
 6. The gate holds at ≥ 60 % caught, under 30 % cannot tell, and the clean three agreeing.
 
+**Architect review of the step 5 spec (21 Dec), applied before any answer existed; it supersedes S5.1-S5.7 where they differ.**
+1. *Catalogue `q2`* (`q1` was never answered): `none` allowed on every question; BODY defined without SIDES, legs, plinth and top board
+   (a bed's foot rail, a legs-only table's top; none for a lamp, an open frame, open shelves); front defined for beds and tables;
+   sets (count over all, shape of the largest); `side_surface`, `side_pieces` and `side_reach` limited to the BODY; a runner, plinth or
+   pedestal is not a leg; a glass door is not a display; the rulers explained.
+2. *Readings:* underside from the body's own parts, or with a seat the lowest tenth of the underside without legs; `plan_shape` on the largest horizontal part alone; an open gap
+   between solids is a groove at any width; pieces are not read on a face with 8 or more ribs; leaves inside a larger leaf are one;
+   only touching handles merge, hidden ones do not count; the top board found by position, not by name; no named leaf or handle is
+   unread, not 0; `leg_count` unread when a contact is long or large. Maps 768 px; the seat gap and side thickness measured on the
+   mesh. Bands changed: `under_gap` 7 points; `seat_to_sides` touching: over 5 mm, a mattress over 15 mm; both `back_lean` slopes
+   must miss on the same side.
+3. *A back or sides the photos show and the build lacks* is said once. One fact asked twice (back shape, body front, body side,
+   side height) counts once in `gates.claims`.
+4. *Loop:* the reviewer's own row (`closedReviewerTier`), one call reserved, no Opus re-review after a refusal. A later build says only
+   what is new in full; the rest by subject, and what now agrees. The unmet joints did not join the old answer (they were
+   questions to it): the check's result now lists them. `reviewed.named` is the contradicting parts and the code differences' parts,
+   `[]` when all agree, unset when nothing was compared.
+5. *Gate:* the readings, the bands and the labels hashed and committed before the answers were opened (`23823221f`, `3f6c41e23`); an
+   entry that does not parse counts as "cannot tell"; at most 1.0 false finding a product and none on the clean three. *Not
+   taken:* Sonnet answerers: the owner's sub-agents run on Opus, so the answers stand in for a careful reader, not for the Sonnet
+   reviewer R would test.
+6. After the first run of the readings on the builds, still before any answer was opened, the readings (not the bands) were corrected against
+   the builds' own boxes: a bed's underside, a stepped back read as a lean, the bookcase without a body, a rounded rail read as a gap.
+
+**S5.8 Offline gate, result (21 Dec): NOT PASSED.** `scripts/oc30-step5-gate.ts /home/ulas/work/oc27-tmp/batch1 /home/ulas/work/oc27-tmp/step5`
+(exit 1; output `step5/gate-v0.txt`). **The answers are 17 sub-agents' (claude-opus-5-6), one per product, not a person's: provisional.** Their tool calls were
+audited: none read outside its own folder.
+
+| Item | Result | Gate |
+|---|---|---|
+| Major reading/construction defects contradicted | **6 of 17 (35 %)** by the rule fixed before; **4 to 5 (24-29 %)** when a catch must describe the defect: M09 armchair's `back_plan` does not, and M54's 5.1 mm seat slot (band 5) is only part of its defect | ≥ 60 % |
+| "Cannot tell" | 9 of 283 answers other than `none` (3 %); 2 % of all 510 | < 30 % |
+| Clean three (M35, M26, M49 bookcase) | 16 agree, 0 contradict, 9 unread | agree |
+| False findings, all 17 | 11 (0.6 a product), on 7 products | ≤ 1.0 a product |
+
+- *Caught:* M09's buried display, M24's headboard columns, M49's short base, M54's back (lean and curve), M54's seat in a slot, M09 armchair (loosely).
+- *No question names it (5):* M18's base colour, M28's arch motif and metal strip, M24's flat headboard bands, M20's boxy foot rolls. So
+  `q2` could reach 12 of 17 at most (71 %).
+- *Asked but missed (6):* M20's split side rails: the photos' answer was `seams`, which S5.3 lets never contradict, though the build has six
+  blocks with deep grooves (the owner's "one-piece body split in two"); M54's arms: `unbroken` against a 13 mm step, the band is 15; M20's
+  wing: read `straight`; M05's narrow seat, M32's scrolled arm ends and M09's too shallow relief: the question is too coarse for the defect.
+- *The best case after fixing the two band misses is 8 of 17 (47 %)*: bands alone cannot pass the gate.
+- *The clean three say little:* they have no seat, back or sides, and the bookcase leaves 8 questions unread.
+- *A weakness of "cannot tell" at 3 %:* sub-agents of the reviewer's family seldom decline; a person may.
+- *Known reading errors, left as they are:* M14's recessed plinth reads as a 50 mm gap; M47's slatted back is read on its cushion; M18's touching tops are read as
+  one two-piece table. Nothing was changed after the answers were opened.
+
+**S5.9 Decision this leaves (stop/go).** By the plan's rule the step does not go on to paid measurement R with `q2`. `sc-5b` is in the code, selectable on test stacks,
+refused in production, default nowhere; the old review stays. A next catalogue (`q3`) would need questions for soft fullness (flat, crowned, round), for how deep a groove or
+relief is, for whether the seat reaches the sides' outer faces and for a side's top edge (straight, rolled, flared), and `seams` against
+deep grooves. Those ideas come from these 17 products, so **`q3` must be gated on products it was not written from** (the 8 unseen
+products of P4, with their own evaluation), not on this batch again.
+
+**S5.10 Cost (estimate).** The call: 4-6 overviews and the questions, about 7-9k input tokens; 1.1k answer tokens and 1-3k of thinking. Sonnet medium
+0.04-0.06 USD, Opus medium 0.07-0.11. Batch 1's review: 0.134-0.353 a run, median 0.234, 3.85 in all. A contradiction may cost one rebuild (0.04-0.13).
+CPU: 40-760 ms a build on the API thread, bounded in pixels and at 4 s for the maps.
+
+**Code review of the step 5 commits (21 Dec), applied.** No blocker for sc-5a or older rounds. Fixed in the loop, with the gate's scores identical after it:
+under 20 answers of 30 is "unavailable", and unanswered questions are listed; an unmeasured build keeps the code's own differences and their count; new contradictions past 10 are
+counted; the catalogue's version is stored with the answers and another version's are dropped on read; the maps share one wall-clock budget, now a 4 s backstop
+(at 1.5 s a loaded machine gave no reading: the pixel bound is the real one); only builds that passed are compared; the gate script's exit also holds the false-finding limit.
+*Recorded for `q3`, not changed in `q2`:* a smooth concave surface tighter than about 340 mm radius reads as a groove (M05's back "has 2": a false
+finding); `seams` and `plan_shape: other` should read "not compared", not "agree"; a worker thread for the readings. *Limits of the gate:* that the answers were unopened before the
+labels is the author's statement (the files were on disk 8 minutes earlier); M32 excuses eight questions; M35 rests on 2 agreements.
+*Not covered by a test:* the waiver at 0 calls left, a short money reserve, a crash between the answer and the comparison (by reading: the stored answer is compared again, no second payment).
+
+**S5.11 Merge notes for step 2 (`sc-4h`).** Everything new is behind `closedReview(run, work)` in `agent-loop.ts`: `startCheck`, the `check` tool's
+waiver (`reviewMinCalls`), `check` (row, system line, no re-review), `endReview` → `endClosedReview`, `afterBuild`'s last block, the version
+report's `reviewAnswers` and `readingChosen`. New files: `review-questions.ts`, `agent-maps.ts`, `agent-readings.ts`. Shared lines that can conflict: the version lists (`runner-rules.ts`,
+`env.schema.ts`, `app-config.service.ts`), `GateState`, `BuildEntry`. No finish, swatch or material code is touched. sc-5b (4.02) takes `sc-4h`'s rules
+by order, as sc-5a does (step 4, item 7).
+
 ### Step 6. Perception service v1 (`sc-5c`, new service `apps/gpu-perception`)
 
 - **Work (6–8 days).** Service on the `gpu-sf3d` pattern with a NOTICE file; SAM 2.1 only, prompted by a product box

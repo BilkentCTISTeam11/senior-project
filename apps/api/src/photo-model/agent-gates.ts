@@ -18,7 +18,7 @@
  *
  * Nothing a model wrote is kept as it came: names pass the report's NAME pattern, numbers are finite, lists are bounded.
  */
-import { REVIEW_QUESTIONS, reviewAnswersOf, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
+import { REVIEW_CATALOGUE_VERSION, REVIEW_QUESTIONS, reviewAnswersOf, type ReviewAnswer, type ReviewQuestionId } from './review-questions';
 import type { PhotoModelSculptReport } from '@keyif/jobs/photo-model';
 import { mm } from './agent-prompts';
 import { mergeByKey, replaceByKey, resamplePoints, shapeOfInput, shapeOfStored, shapeText, SHAPE_DROPPED, storedPointsOf, type PartShape } from './agent-shape';
@@ -134,6 +134,8 @@ export interface GateState {
   v1UnreadSaid?: true;
   /** OC-30 step 5 (`sc-5b`): the review's answers from the photos (every later build is compared with them), and the questions the last build contradicts. */
   answers?: ReviewAnswer[];
+  /** The catalogue the answers were given to: answers of another catalogue are not compared (a deploy in the middle of a round). */
+  catalogue?: string;
   contradicted?: ReviewQuestionId[];
 }
 
@@ -181,9 +183,10 @@ export function gateStateOf(value: unknown): GateState {
     state.reviewed = { ...reviewed, ...(named ? { named } : {}), ...(value.reviewed.lined === true ? { lined: true as const } : {}) };
   }
   if (value.v1UnreadSaid === true) state.v1UnreadSaid = true;
-  const answers = reviewAnswersOf(value.answers);
+  const answers = value.catalogue === REVIEW_CATALOGUE_VERSION ? reviewAnswersOf(value.answers) : null;
   if (answers) {
     state.answers = answers;
+    state.catalogue = REVIEW_CATALOGUE_VERSION;
     state.contradicted = REVIEW_QUESTIONS.map((question) => question.id).filter((id) => Array.isArray(value.contradicted) && value.contradicted.includes(id));
   }
   return state;
