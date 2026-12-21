@@ -349,7 +349,7 @@ export class PhotoModelService {
         const enrolled = await this.runs.enrol({
           productId: product.id, vendorId: input.vendorId, evidenceId: set.id, startedById: input.userId, scanAssetId: null,
           // Part 8b: `pm-8` while the frame layer is measured against the photos (`PHOTO_MODEL_FRAME_FROM_PHOTOS`), else `pm-4`.
-          // OC-17: the script agent's prompt for a DETAILED run: `sc-3`, or `sc-4a`/`sc-4b`/`sc-4c` where the deployment selects it (OC-27 §4.2a, step 2).
+          // OC-17: the script agent's prompt for a DETAILED run: `sc-3`, or `sc-4a`/`sc-4b`/`sc-4c`/`sc-4d` where the deployment selects it (OC-27 §4.2a, step 2).
           promptVersion: engine === 'DETAILED' ? (this.config.photoModel.detailedPromptVersion ?? PHOTO_MODEL_PROMPT_VERSION_DETAILED) : photoModelPromptVersion(this.config.photoModel.frameFromPhotos === true),
           caps: this.caps, engine, materialHint: input.hint ?? null,
         }, tx);

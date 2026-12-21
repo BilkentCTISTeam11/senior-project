@@ -59,6 +59,8 @@ export interface JointProbe {
   at: string;
   /** mm (0.1 mm): the gap (mounted_on, embedded < 0), the step (flush_with, a proud > 0) or the largest jump (continues_into). Null: not read. */
   valueMm: number | null;
+  /** mounted_on: a runs right through b and out of its far side. */
+  through?: true;
 }
 export interface JointResult {
   /** The joint as checked: for a row naming several parts, `a` or `b` is the one part read. */
@@ -139,33 +141,49 @@ type Cut = { x0: number; x1: number; y0: number; y1: number };
  * four: a row `legs` built as one part of four legs is read at each leg, not between them), else its whole cut's box.
  */
 function cutsAt(part: JointPart, z: number): Cut[] {
-  const loops = part.meshes.flatMap((mesh) => sliceAlong(mesh, [0, 0, z], [0, 0, 1])).filter((loop) => loop.closed && loop.area > 1).sort((p, q) => q.area - p.area);
-  // A loop inside a larger one is a hole's edge (a ring's inside): it is not a part of its own.
-  const outer = loops.filter((loop, i) => !loops.slice(0, i).some((big) => {
-    const xs = big.points.map((p) => p[0]), ys = big.points.map((p) => p[1]);
-    return loop.centre[0] > Math.min(...xs) && loop.centre[0] < Math.max(...xs) && loop.centre[1] > Math.min(...ys) && loop.centre[1] < Math.max(...ys);
-  })).slice(0, 4);
-  if (outer.length > 1) {
-    return outer.map((loop) => {
-      const xs = loop.points.map((p) => p[0]), ys = loop.points.map((p) => p[1]);
-      return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  // The largest loops only (code review: a part of many small bodies, a grille or slats, made the hole test below quadratic).
+  const loops = part.meshes.flatMap((mesh) => sliceAlong(mesh, [0, 0, z], [0, 0, 1])).filter((loop) => loop.closed && loop.area > 1)
+    .sort((p, q) => q.area - p.area).slice(0, LOOPS_MAX)
+    .map((loop) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const point of loop.points) { x0 = Math.min(x0, point[0]); x1 = Math.max(x1, point[0]); y0 = Math.min(y0, point[1]); y1 = Math.max(y1, point[1]); }
+      return { loop, box: { x0, x1, y0, y1 } };
     });
-  }
+  // A loop inside a larger one is a hole's edge (a ring's inside): it is not a part of its own. Inside its polygon, not its box:
+  // a separate body in the notch of an L- or U-shaped loop is a body.
+  const outer = loops.filter(({ loop }, i) => !loops.slice(0, i).some((big) => insidePolygon(loop.centre[0], loop.centre[1], big.loop.points, big.box))).slice(0, 4);
+  if (outer.length > 1) return outer.map(({ box }) => box);
   const box = cutBox(part, z);
   return box ? [box] : [];
 }
 
-const verdictOf = (probes: readonly JointProbe[], ok: (value: number) => boolean): Pick<JointResult, 'verdict' | 'worstMm'> => {
-  const read = probes.filter((probe) => probe.valueMm !== null).map((probe) => probe.valueMm!);
+/** At most this many loops of one cut are compared (largest first). */
+const LOOPS_MAX = 16;
+/** Whether (x, y) lies inside the polygon (its points' x and y; `box` its extent, a quick reject). */
+function insidePolygon(x: number, y: number, points: readonly (readonly number[])[], box: Cut): boolean {
+  if (x <= box.x0 || x >= box.x1 || y <= box.y0 || y >= box.y1) return false;
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = [points[i]![0]!, points[i]![1]!], [xj, yj] = [points[j]![0]!, points[j]![1]!];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+const verdictOf = (probes: readonly JointProbe[], ok: (probe: JointProbe & { valueMm: number }) => boolean): Pick<JointResult, 'verdict' | 'worstMm'> => {
+  const read = probes.filter((probe): probe is JointProbe & { valueMm: number } => probe.valueMm !== null);
   if (read.length === 0) return { verdict: 'unread', worstMm: null };
-  const bad = read.filter((value) => !ok(value));
-  const pool = bad.length > 0 ? bad : read;
+  const bad = read.filter((probe) => !ok(probe));
+  const pool = (bad.length > 0 ? bad : read).map((probe) => probe.valueMm);
   const worst = pool.reduce((w, value) => (Math.abs(value) > Math.abs(w) ? value : w), pool[0]!);
   return { verdict: bad.length === 0 ? 'met' : 'unmet', worstMm: worst };
 };
-const withinTolerance = (value: number): boolean => Math.abs(value) <= JOINT_TOLERANCE_MM;
-/** A part sunk into the one above or below it is met (hidden, and the prompt's sink rule); only a gap is not. */
-const touchingOrSunk = (value: number): boolean => value <= JOINT_TOLERANCE_MM;
+const withinTolerance = (probe: { valueMm: number }): boolean => Math.abs(probe.valueMm) <= JOINT_TOLERANCE_MM;
+/**
+ * A part sunk into the one above or below it is met (hidden, and the prompt's sink rule); a gap is not, and neither is a part
+ * that runs right through b and out of its far side (code review: then the sink is not hidden).
+ */
+const touchingOrSunk = (probe: JointProbe & { valueMm: number }): boolean => probe.valueMm <= JOINT_TOLERANCE_MM && probe.through !== true;
 
 /** The band of heights two parts share; null when they share none. */
 const sharedBand = (a: JointPart, b: JointPart): [number, number] | null => {
@@ -188,7 +206,12 @@ function mountedOn(a: JointPart, b: JointPart, face: JointFace): JointProbe[] {
     // (b may be a U round a, or have walls beyond it); none within reach is a line that missed b there.
     const near = ia[0]![0];
     const face = nearestTo(ib.map(([, end]) => end), near);
-    probes.push({ at, valueMm: face !== null && Math.abs(near - face) <= JOINT_REACH_MM ? tenth(near - face) : null });
+    if (face === null) { probes.push({ at, valueMm: null }); return; }
+    const gap = near - face;
+    // Code review: a part standing clear of b by more than the reach, with no surface of b nearer, is a gap, not a missed line.
+    if (Math.abs(gap) > JOINT_REACH_MM && gap < 0) { probes.push({ at, valueMm: null }); return; }
+    const facing = ib.find(([, end]) => end === face)!;
+    probes.push({ at, valueMm: tenth(gap), ...(near < facing[0] - JOINT_TOLERANCE_MM ? { through: true as const } : {}) });
   };
   if (axis === 2) {
     // The vertical line through the centre of a's end next to b (spike §5: b's sloped underside reads differently at a's corners).
@@ -409,12 +432,14 @@ export function jointChecks(joints: readonly Joint[], find: (name: string) => Jo
     // Several parts on a side: each pair that lies within reach of each other (a leg and the body above it, not every leg with every rail).
     const near = (a: JointPart, b: JointPart): boolean => [0, 1, 2].every((k) => a.min[k]! <= b.max[k]! + JOINT_REACH_MM && b.min[k]! <= a.max[k]! + JOINT_REACH_MM);
     const pairs = as.flatMap((a) => bs.filter((b) => a !== b && (as.length === 1 && bs.length === 1 || near(a, b))).map((b) => [a, b] as const));
+    // Code review: a joint whose parts all lie apart still gives a result (the counts add up to the declared joints).
+    if (pairs.length === 0) { out.push({ joint, verdict: 'unread', worstMm: null, probes: [{ at: 'no pair within reach', valueMm: null }] }); continue; }
     for (const [a, b] of pairs) {
       const named: Joint = as.length > 1 || bs.length > 1 ? { ...joint, a: as.length > 1 ? a.name : joint.a, b: bs.length > 1 ? b.name : joint.b } : joint;
       let probes: JointProbe[];
       if (joint.relation === 'continues_into') probes = continues++ < JOINT_CONTINUES_MAX ? continuesInto(a, b, joint.face) : [{ at: 'one a build', valueMm: null }];
       else probes = joint.relation === 'mounted_on' ? mountedOn(a, b, joint.face) : flushWith(a, b, joint.face);
-      const ok = joint.relation === 'continues_into' ? (value: number) => value <= JOINT_TOLERANCE_MM
+      const ok = joint.relation === 'continues_into' ? (probe: { valueMm: number }) => probe.valueMm <= JOINT_TOLERANCE_MM
         : joint.relation === 'mounted_on' && DIRECTION[joint.face].axis === 2 ? touchingOrSunk : withinTolerance;
       out.push({ joint: named, ...verdictOf(probes, ok), probes });
       if (out.length >= JOINT_RESULTS_MAX) return out;
@@ -426,7 +451,10 @@ export function jointChecks(joints: readonly Joint[], find: (name: string) => Jo
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isRelation = (value: unknown): value is JointRelation => typeof value === 'string' && (JOINT_RELATIONS as readonly string[]).includes(value);
 const isFace = (value: unknown): value is JointFace => typeof value === 'string' && (JOINT_FACES as readonly string[]).includes(value);
-const shown = (value: unknown): string => (typeof value === 'string' ? value.slice(0, 40) : JSON.stringify(value)?.slice(0, 40) ?? String(value));
+/** A part name as a table row holds one: printable ASCII, 1 to 64 characters (agent-gates.ts `NAME`). */
+const PRINTABLE = /^[\x20-\x7e]{1,64}$/;
+/** A value as a line quotes it: printable characters only, at most 40. */
+const shown = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? String(value)).replace(/[^\x20-\x7e]+/g, ' ').slice(0, 40);
 
 /** Why a declared joint was left out (a line of `measure`'s answer; the rest of the table stands). */
 export const JOINT_DROPPED = {
@@ -441,22 +469,29 @@ export const JOINT_DROPPED = {
 
 /**
  * `measure`'s `joints` read leniently (spec §5.0g): an entry that does not read is left out with a line, never refused. `rows`:
- * the table's part names; `same`: how a name is matched to a row (`sameLoosely`). The stored names are the agent's.
+ * the table's part names; `same`: how a name is matched to a row (`sameLoosely`). The stored names are the matched rows'.
  */
 export function jointsOfInput(value: unknown, rows: readonly string[], same: (a: string, b: string) => boolean): { joints: Joint[]; dropped: string[] } {
   if (!Array.isArray(value)) return { joints: [], dropped: [JOINT_DROPPED.notList] };
   const joints: Joint[] = [];
   const dropped: string[] = [];
+  let over = false;
   value.forEach((raw: unknown, index) => {
     const k = index + 1;
     if (joints.length >= JOINT_MAX) {
-      if (index === JOINT_MAX) dropped.push(JOINT_DROPPED.over);
+      if (!over) dropped.push(JOINT_DROPPED.over);
+      over = true;
       return;
     }
     if (!isRecord(raw) || typeof raw.a !== 'string' || typeof raw.b !== 'string' || !isRelation(raw.rel) || !isFace(raw.face)) { dropped.push(JOINT_DROPPED.shape(k)); return; }
-    const a = raw.a.trim().slice(0, 64), b = raw.b.trim().slice(0, 64);
-    const unknown = [a, b].find((name) => !rows.some((row) => same(row, name)));
+    // Code review: the stored name is the table row's (printable, checked when the row was), never the agent's own string, which
+    // reaches the reviewer's text and the logs.
+    const rowOf = (name: string): string | undefined => (PRINTABLE.test(name)
+      ? rows.find((row) => row === name) ?? rows.find((row) => keyOf(row) === keyOf(name)) ?? rows.find((row) => same(row, name)) : undefined);
+    const given = [raw.a.trim(), raw.b.trim()];
+    const unknown = given.find((name) => rowOf(name) === undefined);
     if (unknown !== undefined) { dropped.push(JOINT_DROPPED.name(k, shown(unknown))); return; }
+    const a = rowOf(given[0]!)!, b = rowOf(given[1]!)!;
     if (keyOf(a) === keyOf(b)) { dropped.push(JOINT_DROPPED.same(k)); return; }
     if (raw.rel === 'continues_into' && raw.face !== 'top') { dropped.push(JOINT_DROPPED.continues(k)); return; }
     const joint: Joint = { a, b, relation: raw.rel, face: raw.face };
@@ -468,7 +503,7 @@ export function jointsOfInput(value: unknown, rows: readonly string[], same: (a:
 
 /** A stored table's joints read back; anything that does not read is left out. */
 export function jointsOfStored(value: unknown): Joint[] {
-  return (Array.isArray(value) ? value : []).flatMap((raw): Joint[] => (isRecord(raw) && typeof raw.a === 'string' && typeof raw.b === 'string' && raw.a.length <= 64 && raw.b.length <= 64
+  return (Array.isArray(value) ? value : []).flatMap((raw): Joint[] => (isRecord(raw) && typeof raw.a === 'string' && typeof raw.b === 'string' && PRINTABLE.test(raw.a) && PRINTABLE.test(raw.b)
     && isRelation(raw.relation) && isFace(raw.face) ? [{ a: raw.a, b: raw.b, relation: raw.relation, face: raw.face }] : [])).slice(0, JOINT_MAX);
 }
 
@@ -480,7 +515,7 @@ function resultOf(raw: unknown): JointResult | null {
   const worst = typeof raw.worstMm === 'number' && Number.isFinite(raw.worstMm) ? raw.worstMm : null;
   const missing = Array.isArray(raw.missing) ? raw.missing.filter((name): name is string => typeof name === 'string').slice(0, 2) : [];
   const probes = (Array.isArray(raw.probes) ? raw.probes : []).flatMap((probe): JointProbe[] => (isRecord(probe) && typeof probe.at === 'string'
-    ? [{ at: probe.at.slice(0, 40), valueMm: typeof probe.valueMm === 'number' && Number.isFinite(probe.valueMm) ? probe.valueMm : null }] : []))
+    ? [{ at: probe.at.slice(0, 40), valueMm: typeof probe.valueMm === 'number' && Number.isFinite(probe.valueMm) ? probe.valueMm : null, ...(probe.through === true ? { through: true as const } : {}) }] : []))
     .slice(0, 32);
   return { joint, verdict: raw.verdict, worstMm: worst, ...(missing.length > 0 ? { missing } : {}), probes };
 }
@@ -499,8 +534,10 @@ export function jointLine(result: JointResult): string | null {
   if (result.missing) return SC4D_TEXT.missing(label, result.missing);
   if (result.verdict !== 'unmet' || result.worstMm === null) return null;
   const value = result.worstMm;
-  const at = result.probes.find((probe) => probe.valueMm === value)?.at ?? '';
+  const worst = result.probes.find((probe) => probe.valueMm === value);
+  const at = worst?.at ?? '';
   if (joint.relation === 'continues_into') return SC4D_TEXT.step(label, joint.a, joint.b, value, at);
+  if (joint.relation === 'mounted_on' && worst?.through) return SC4D_TEXT.through(label, joint.a, joint.b, -value, at);
   if (joint.relation === 'mounted_on') return value > 0 ? SC4D_TEXT.gap(label, joint.a, joint.b, value, at) : SC4D_TEXT.inside(label, joint.a, joint.b, -value, at);
   return value > 0 ? SC4D_TEXT.proud(label, joint.a, joint.b, value, at) : SC4D_TEXT.behind(label, joint.a, joint.b, -value, at);
 }

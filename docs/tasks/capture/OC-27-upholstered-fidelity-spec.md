@@ -876,6 +876,17 @@ no stale finish read, one defect one refusal; (9) `face` defined per relation an
 wiring and rollback order; (12) the order change recorded. Non-binding taken: multi-probe refusal margins (for sc-4e), hollow
 parts "not read" recorded, joints persisted with the version (through `measurements`), the tests listed.
 
+**Code review of the sc-4d diff (21 Dec), applied.** A part that runs right through b and out of its far side is not a hidden
+sink ("runs X mm into b and out of its far side", unmet); a part clear of b beyond the reach reads its gap instead of "not
+read"; a joint whose parts all lie apart gives one "not read" result; the multi-body hole test compares at most 16 loops and
+uses point-in-polygon (a body in the notch of an L-shaped body is read; a 400-slat grille reads in well under 2 s); the cap
+line follows an earlier drop; joint names are stored as the matched table rows (printable; an agent string never reaches the
+reviewer or the logs). The offline numbers above are unchanged by these fixes (`p3/final3.txt` against a re-run). **Open, recorded:**
+a side `flush_with` between stacked parts (a plinth under a carcass) shares no height band and reads "not read" (probe above or
+below when the x/y extents overlap); a row name with no exact build part expands loosely (`back` to `backrest`,
+`back_leg_left`…; best-row assignment first); no runner test yet for the "not read" fault path or for revision rounds
+skipping joints.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on

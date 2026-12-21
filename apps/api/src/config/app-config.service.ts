@@ -25,7 +25,7 @@ export type MailAudience = 'web' | 'partner' | 'admin';
 /** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
 export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
 
-/** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`); anything else is `sc-3` (the schema refuses other values). */
+/** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`, `sc-4d`); anything else is `sc-3` (the schema refuses other values). */
 const detailedPromptVersionOf = (value: unknown): 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' => (value === 'sc-4a' || value === 'sc-4b' || value === 'sc-4c' || value === 'sc-4d' ? value : 'sc-3');
 
 /** Typed façade over ConfigService; the only place raw env names appear. */

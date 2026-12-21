@@ -884,6 +884,7 @@ export const SC4D_TEXT = {
   missing: (joint: string, parts: readonly string[]): string => `${joint}: ${parts.join(' and ')} not in the build (name the part as in your table)`,
   gap: (joint: string, a: string, b: string, mmOff: number, at: string): string => `${joint}: ${a} stands ${mm(mmOff)} mm off ${b} (at ${at})`,
   inside: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a} is ${mm(mmIn)} mm inside ${b} (at ${at})`,
+  through: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a} runs ${mm(mmIn)} mm into ${b} and out of its far side (at ${at})`,
   proud: (joint: string, a: string, b: string, mmOut: number, at: string): string => `${joint}: ${a}'s face stands ${mm(mmOut)} mm proud of ${b}'s (at ${at})`,
   behind: (joint: string, a: string, b: string, mmIn: number, at: string): string => `${joint}: ${a}'s face lies ${mm(mmIn)} mm behind ${b}'s (at ${at})`,
   step: (joint: string, a: string, b: string, mmStep: number, at: string): string => `${joint}: the surface steps ${mm(mmStep)} mm where ${a} meets ${b} (at ${at})`,

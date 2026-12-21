@@ -82,7 +82,7 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B = 'sc-4b';
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C = 'sc-4c';
 /**
  * OC-27 Part 3 (spec §5.0g): `sc-4d` is `sc-4c` with the joints the agent declares in `measure` (`agent-joints.ts`), read on
- * every build of a first round, a bounded `joint` gate at finish for the relations validated offline, and the joints not met
+ * every build of a first round as lines only (never a refusal: refusals wait for `sc-4e`, spec §5.0g), and the joints not met
  * passed to the reviewer and the admin build log. The worker is unchanged. Selectable, not the default; f2 in production.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D = 'sc-4d';
