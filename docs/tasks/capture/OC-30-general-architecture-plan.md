@@ -320,9 +320,10 @@ Not taken from B for now: matched cameras, the control pair, skipping the review
 
 ### 3.6 What V1 contains
 
-1. **Became hidden**: a named part with visible pixels in an earlier build of the round and none now (part-id buffer,
-   6 axis views + 8 diagonals; glass drawn in a second pass that does not write depth). Parts hidden from their first
-   build are only counted for the admin log.
+1. **Hidden part**: a part no view shows (part-id buffer, 6 axis views + 8 diagonals; glass drawn in a second pass
+   that does not write depth) that lies just under or inside another part's solid, or that showed in an earlier build of
+   the round. Other hidden parts are only counted for the admin log. (Step 4 spec S4.2: "inside a solid" replaces B's
+   "the table row places it on an outer face"; M09's display was buried from b2 on, so "became hidden" alone misses it.)
 2. **Twin identity**: parts that are mirror images by name or position are reflected across x = 0 and compared.
 3. **Drift since review**: part list, visibility and boxes of the finished build against the reviewed build.
 4. **Joint footprint**: the joint is read over the whole contact area, through an intermediate part, and a joint that
@@ -546,11 +547,177 @@ in); M19 and M28 do not escalate; joint lines: 3 of 3 true alarms kept (M05 b3, 
 
 - **Work (3–4 days).** §3.6.
 - **AI cost per run:** about 0; a line may cause one extra rebuild (0.04–0.13 USD) on the runs where it fires.
-- **Offline gate** on the 53 stored GLBs: flags M09's display and slot in b3 and not in b2; flags nothing on M35, M26
-  and the M49 bookcase; twin check silent on mirrored parts built by one call and firing on a seeded 15 mm asymmetry;
+- **Offline gate** on the 53 stored GLBs: flags M09's display and slot in b3 (restated in S4.1: and in every build that
+  buries them, b2 included; the owner signs the restated item); flags nothing on M35, M26 and the M49 bookcase; twin check silent on mirrored parts built by one call and firing on a seeded 15 mm asymmetry;
   joint lines as in step 0's gate; M54's ring no longer a false alarm.
 - **Stop/go:** go as lines if there is at most 1 false line on the three clean products. Refusals are not part of
   this plan.
+
+#### Step 4 specification (`sc-5a`, 21 Dec, no AI call)
+
+Verified in the code at `b5c156f2e` and on batch 1's stored builds (`/home/ulas/work/oc27-tmp/batch1/<id>/evidence/builds/b<k>/`,
+53 GLBs). Numbers are measured unless marked as an estimate. Working tables: `/home/ulas/work/oc27-tmp/step4/`.
+
+**S4.1 The M09 premise does not hold, and the gate is restated.** The gate's "M09's display and slot in b3 and not in b2" comes
+from the batch-1 evaluation, which says b2's display "stood 0.5 mm proud". The files say otherwise; the front is −y:
+
+| build | body front (y min) | display y | handle_slot y | vent y |
+|---|---|---|---|---|
+| b1 | −280 | −279.5..−276.5 (x 140..340: it runs past the body's side at x 294) | −279.5..−276.5 | −279.5..−277.5 |
+| b2 | −278 | −277.5..−274.5 | −277.5..−274.5 | −278.5..−276.5 |
+| b3 | −268 | −267.5..−264.5 | −267.5..−264.5 | −268.5..−266.5 |
+
+Display and slot lie 0.5 mm behind the body's front face in b2 exactly as in b3 (b2's script puts the 3 mm display and slot
+at y −276 with the body's front at −278; b3 moves the body and both of them by 10 mm together). b2's own clay front render
+(`s3/a/.../b2/wmxx8klq5-1/front.png`) draws the display and slot as outlines on body colour, the same as b3's. B's own text says
+"0.5 mm inside the body". So no visibility rule can flag b3 and not b2. The gate is restated as: **flags display and slot in b3,
+and in every build where the geometry buries them** (b2: display and slot; b1: slot and vent; the b1 display shows at the side).
+The other gate items stand.
+
+**S4.2 Hidden part (V1.1, `agent-visibility.ts`, `agent-v1.ts`).**
+- *Reading.* The build's raw parts (pieces apart, as the GLB holds them) drawn orthographically from 14 directions (6 axes, 8
+  corner diagonals), 256 px on the longer side of the build's bounding sphere (2.6–12.5 mm a pixel on batch 1), a part-id and depth
+  buffer per view. Parts with a transparent material (alpha blend under 1, `KHR_materials_transmission`, or a material name with
+  glass/acrylic/perspex/transparent/clear) do not write depth (M09's `door_glass`, M60's two glass doors). A part is seen where it
+  is the surface seen; a part no pixel shows is read once more with its own depth, so a face flush with another's (within 0.1 mm)
+  that lost the draw order counts as seen. Scanline rasteriser: the work is the pixels covered; bound 40 M pixel tests, past it
+  "not read" (no line). Batch 1: 38–1,082 ms a build for visibility alone (M24 b1, 98k triangles, is the slowest). The sc-4e
+  overlay (`agent-overlay.ts`) is not touched: a separate orthographic raster instead of a new overlay export, so the sc-4e
+  overlay bytes cannot change.
+- *Lines (a hidden part gives one when):*
+  (a) *under a face*: at least 50 % of its pixels in its best view lie within 5 mm under the surface seen, the surface seen there
+  is one part (`over`), and the hidden part's box centre lies inside `over`'s solid (a vertical line's crossings) — a face feature
+  built a hair behind the face it belongs on; or
+  (b) *became hidden*: an earlier build of the round showed it (at least 8 px in one view; thinner parts flicker below that) and no
+  view shows it now.
+  Any other hidden part (a hub inside a shade, a drawer box behind its front, a core behind reeds) is counted for the admin log
+  only. A hidden part under 8 px in every view is not read.
+- *Batch 1 (all 53 builds):* hidden parts only on M09: b1 handle_slot and vent, b2 display and handle_slot, b3 display and
+  handle_slot, each 0.5 mm under `body` (front view, 100 % of its pixels). No other part of any build is hidden (M35's hub and
+  spokes show from below). So rule (a) fires on M09 only and rule (b) never fires on batch 1 (the display showed in b1 by its
+  overhang, so rule (a) catches it in b2 first anyway).
+
+**S4.3 Twin identity (V1.2, `agent-twins.ts`).**
+- *Pairs.* By name: tokens with left↔right (or l↔r) swapped name another part (`arm_left`/`arm_right`, `leg_back_left`/
+  `leg_back_right`). By position, for the parts left: a part off the centre plane (box centre |x| > 5 mm), the same triangle count,
+  box sizes within 50 % of each other, its mirrored box centre within max(50 mm, half its largest size) of the other's, and **no
+  other candidate within that reach** (a row or ring of like parts, M19's 38 ribs and M18's rods round a base, is not a set of
+  twins: those pairings gave 7 and 11 false lines a build before this rule).
+- *Compare.* The right twin reflected across x = 0; 400 deterministic surface points (triangle centroids and corners) of each,
+  the distance to the other's surface (point-triangle, a uniform grid); the largest of both ways. A line when it exceeds max(3 mm,
+  0.5 % of the pair's box diagonal). Parts over 20,000 triangles are not compared; at most 12 pairs a build.
+- *Batch 1:* 229 pairs over 53 builds, 0 lines. Name pairs differ by 0 mm on 145 of 157 readings, at most 1.7 mm; position pairs
+  at most 0.6 mm. *Seeded* (the right twin of every pair of the last build of M35, M26, M49 bookcase, M47, M54 and M05 moved out
+  by 15 mm, or its outer half widened by 15 mm): 40 of 40 fire.
+
+**S4.4 Drift since the review (V1.3).** Named `reviewDrift`, apart from a revision's `driftOf`.
+- *What is compared.* The last reviewed build's parts (name, box rounded to 0.1 mm, seen or not) against the current build's.
+  A line lists: parts **removed**, parts the reviewed build showed that are **hidden** now, and parts whose box side moved by more
+  than 5 mm that **the review did not name** (its differences', its not-ok parts', its missing and invented entries' part
+  strings, matched loosely as the table's rows are). Parts added are recorded, not lined (a review usually asks for them). At
+  most 6 names a list, then a count.
+- *Batch 1:* M09 b3 "since review b2: moved body, handle_slot, top_lid, vent (y min −278 → −268 …)": the move that buried the
+  display and slot in b3 (the review asked the ring to stand out; the agent moved the body back). Other lines: M05 b5 (piping),
+  M19 b4–b5 (38 ribs removed for one `fluting`), M20 b3 (headboard pieces renumbered), M24 b5–b6 (8 parts 60 mm narrower), M47 b3
+  (side rails' ends, the joint fix), M35 b6 (legs 46 mm taller after the review named only the hub). M35 b6 is the one line on the
+  clean three (see S4.8).
+
+**S4.5 Joints (`JointRules.sc5a`, sc-4d/sc-4e/sc-4f rules unchanged result for result).**
+- *Whole footprint.* Each probe of a mounted_on joint is also read on a grid over a's cut there (5 × 5 over its end for top and
+  bottom, 5 across the band otherwise; the same line reading as the centre's, chain included). It **touches** when at least 20 %
+  (and at least one) of the lines read touch (within the tolerance; a top/bottom sink not through b). A probe that touches is met.
+  A footprint that does not touch **adds nothing**: the centre's reading stands, or "not read" when the centre missed b. (Letting
+  the footprint read a centre that missed made M20 b2's wing joints new −97 mm lines: the wings stand beside the headboard and
+  the agent declared them in front of it. A footprint never adds a line.)
+- *Hidden end (butt joint, tenon).* A side-face probe that reads a embedded beyond the tolerance, not through b and not via a
+  chain, is met when b hides a's end whole: halfway into the sink, on a 5 × 5 grid over a's section (across the face at the probe
+  × a's whole height), wherever a has material b has it too. M47 b2's side rails (40 mm into the front legs) and M20 b2's foot rail
+  (5.5 mm into the side rail) are met this way.
+- The 5 mm tolerance is not widened. `JointProbe` gains `footprint {read, touching}`, `touch` and `hidden` (sc-5a probes only).
+- *Batch 1 against step 0 (per joint, all 38 builds with joints):* true alarms kept on all three (M05 b3 1 line, M24 b1 4, M47 b1
+  1: the same lines). False cases 2 → 1: M47 b2 gone; M20 b2 keeps the mattress line (33.5 mm; the agent declared the mattress on
+  the rail, which the evaluation calls a wrongly declared joint), its foot-rail line is gone. False lines 4 → 1. Changed verdicts:
+  2 unmet → met (above), 20 unread → met (M47's cushion on its slats, M54's front legs on the ring, M32's headrest, M14's top on its
+  wedge, M54 b5's body on the ring); none met → unmet, none unread → unmet.
+
+**S4.6 In the loop (`sc-5a` rounds, first rounds only — a revision's lines stay as they are).**
+- After a build's own result and its joints (the sc-3 branch, a BUILT build), one V1 block, **lines only**: never "Must be fixed
+  before finish", never part of `passed`, of a gate or of escalation; at most 8 lines (hidden first, then twins, then the drift),
+  each line capped, so `RESULT_TEXT_MAX` never cuts the lines before it. Texts in a new pinned block `SC5A_TEXT` (agent-prompts),
+  product-neutral; tools, system prompt and reviewer texts are sc-4f's byte for byte. A reading that fails or passes its bound is
+  one "not read" line and a log warning, never a failed run.
+- State (in `gates`, read defensively, absent on older rounds): `seen` (parts seen in this round's builds and the last build each
+  showed in, ≤ 128), `lastSight` (the last build's parts, ≤ 96, for the review), `reviewed` (`lastSight` copied when a review starts
+  on that build) and `reviewNamed` (the parts its answer names, set when it ends). Build log: `v1 { hidden, others, twins, drift,
+  unread }` (names and counts). Version report: `v1Chosen` (the chosen build's entry). One API log line per build with V1 lines,
+  and the admin count of other hidden parts.
+- `jointsOf` passes `sc5a: true` for sc-5a rounds.
+
+**S4.7 Versions, flags, cost and deploy.**
+- `PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a'` (order 4.01, above sc-4f's 3.06). Note: `sc-4g`/`sc-4h` would order 3.07/3.08,
+  below sc-5a, so an sc-5a round takes their rules once they exist (step 2's `sc-4h`): step 2 must be built knowing this, or
+  sc-5a is rebased on it. sc-3…sc-4f byte-identical (pins unchanged); new `AT_SC5A` pins `SC5A_TEXT` and that sc-5a's tools,
+  system prompt and reviewer text equal sc-4f's.
+- Env: `PHOTO_MODEL_DETAILED_PROMPT_VERSION` accepts `sc-5a` (app-config too); production needs `PHOTO_MODEL_FINISH_VERSION=f3`
+  for sc-5a as for sc-4f. No other flag: the version is the switch. API only, no migration, no worker change.
+- **Cost per run: about 0 USD** (CPU only: 40 ms–1.7 s a build on batch 1, the slowest M24 b1 at 98k triangles). Where a line
+  fires the agent may rebuild once: **+0.04–0.13 USD** on those runs (estimate, a build call's recorded price). On batch 1 a line
+  would have fired on M09 (b1–b3) and the drift lines above.
+- Deploy: the API, then `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5a` on the test stack. Rollback: the version back to sc-4f first,
+  then the API; drain or end in-flight sc-5a rounds before an API rollback (an older API orders `sc-5a` by its pattern, 4.01,
+  so it runs such a round as sc-4f, and drops `seen`, `lastSight`, `reviewed`, `reviewNamed`, `v1`, `v1Chosen` and the probes'
+  `footprint`/`touch`/`hidden`).
+
+**S4.8 Offline gate (`scripts/oc30-step4-replay.ts`, `scripts/lib/oc30-step4.ts`), result.** M09 display and slot flagged in b3
+(and in b2, S4.1). On the clean three, 1 line: M35 b6's drift (legs 46 mm taller, the review named only the hub); nothing else
+(no hidden part, no twin, no joint line). Twins: 0 lines on 229 pairs, 40 of 40 seeded asymmetries fire. Joints: no worse than
+step 0 (S4.5). **Stop/go: go** (1 false line on the clean three, the bound; 0 after the architect review below).
+
+**S4.9 Not done, recorded.** No refusal (the plan's rule). The slit and depth-step census (B's fourth V1 check) is for step 5's
+questions, not here. The reviewer does not get the V1 lines in sc-5a (step 5). Parts hidden from their first build are only
+counted; whether the agent should be told (B: M35's "invented hidden parts") is for the next batch.
+
+**Architect review of the step 4 spec (21 Dec), applied; it supersedes S4.1-S4.9 where they differ.**
+1. *M09 gate* (S4.1 confirmed independently): §3.6 and the step's gate text now carry the restated item; **the owner signs
+   it** (the restatement was made after the code existed, so it is not self-approved here).
+2. *Hidden part*: (a) a part inside one other part's solid at any depth is a line too (`inside`: at least 90 % of 48 of its
+   points inside that solid; a feature buried 6-30 mm is the same defect deeper; seeded: M09 b2's display pushed 10.5 mm in is
+   lined); (b) "inside a solid" is the majority of three axis lines, not one vertical line (open or doubled shells); (c) the
+   `under` view needs at least 8 of the part's pixels; (d) "became hidden" is not said when the part that hides it now was
+   never shown before (doors added in front of shelves); (e) glass is a see-through *word* of the material name (`clearcoat`,
+   `lacquer` are not glass). Reading bounded by wall clock too (1.5 s, then "not read", said once a round).
+3. *Twins*: a name pair whose box sizes differ by more than max(50 %, 25 mm) on an axis is not compared (a chaise, unequal
+   doors). A build whose box centre is more than 10 mm off x = 0 gets one line ("centred at x = …, twins not compared")
+   instead of a line per pair (finish already refuses such a build). Seeds: 40 of 40 fire (offset and widening); the clean
+   three moved 30 mm give no twin line and one offset line each; a tapered twin fires (unit test).
+4. *Drift* (was blocking): `moved` is the build log's only (a review's fix moves other parts: M47's joint fix, M35's legs);
+   the line says parts **removed** (not named by the review) and parts **hidden now** (no pixel, the hidden rule's own test,
+   having shown at least 8 px in the reviewed build), **once** a reviewed build (`reviewed.lined`). An answer that does not
+   read gives no drift (unknown is not "nothing asked"). Batch 1: one drift line left, M19 b5 (38 ribs removed for one
+   `fluting`).
+5. *Joints*: the footprint is read only where the centre line misses b, touches at 20 % **of the whole grid** (and at least
+   two lines), never overrides a centre reading. The hidden end needs a to come out of b's face (a part sunk whole is not a
+   butt joint), with b's material within the tolerance counting as covered (M20's square foot rail end under the side rail's
+   rounded top). *sc-4d/e/f unchanged*: every joint result's JSON on the 38 builds, HEAD `b5c156f2e`'s `agent-joints.ts`
+   against the working tree, without and with the sc-4f rules: 76 of 76 identical; `oc30-step0-replay.ts` output identical.
+6. *Loop*: tested live (an sc-5a round: the buried part's line, the build log's `v1`, `v1Chosen`; a second round where the
+   build after the review drops a part: the drift line once, `reviewed.named` and `lined` persisted; sc-4f: none of it). The
+   lines' header counts lines past 8.
+7. *Versions*: option (c). `sc-4g` (joint refusals) and `sc-4h` (step 2) would order 3.07/3.08, below sc-5a (4.01), so an sc-5a
+   round would take their rules. **Whichever of them ships after sc-5a must rebase sc-5a onto it (or take a version above
+   4.01)**: the version list test fails on any new entry, so this is a reviewed step. Rollback **must** set the version back
+   to sc-4f before the API (an older API maps an unknown configured version to sc-3; a stored sc-5a run it orders as 4.01 and
+   runs as sc-4f).
+8. *Gate*: each item sets the exit code; negative and burial seeds added. **Every line on all 17 products** (V1 and
+   joints): V1 9 lines, 8 true (M09 b1 slot, vent and the off-centre display overhang; b2 and b3 display and slot), 1 false
+   (M19 b5's drift); joints 7 lines, 6 true (M05 b3, M24 b1 ×4, M47 b1), 1 false (M20 b2's mattress, a joint declared
+   wrong). The thresholds were set on these 53 builds: the next batch is the held-out check before any refusal.
+   Not done, recorded: a worker thread for V1 (CPU stays on the API thread, wall-clock bounded); seeds of a local dent.
+
+**Replay result after the review (`scripts/oc30-step4-replay.ts /home/ulas/work/oc27-tmp/batch1`, exit 0):** M09 display and
+slot flagged in b3 (and b2); **0 lines on the clean three**; 0 twin lines on 229 pairs, 40 of 40 seeds fire, off-centre
+negatives silent; joints: true alarms 3 of 3 kept, false cases 2 → 1 and false lines 4 → 1 against step 0; slowest build
+0.7 s. **Gate: go.**
 
 ### Step 5. Closed-question review (`sc-5b`)
 
