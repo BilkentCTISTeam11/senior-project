@@ -949,7 +949,7 @@ the repo: `/home/ulas/work/oc27-tmp/d/agent-overlay.ts`, drivers and sheets in `
 5. **Not stored.** The image is photo-derived, so (as a zoom) it is never written to storage: the transcript holds an
    `overlay` image reference (build, wait, try, photo, the camera's 7 numbers, sha) and every resolve re-draws it from the
    stored photo and the build's `out.glb`; a different sha is only a cache miss. An older API cannot decode that reference.
-6. **Tools cap.** The largest `sc-4e` tool list is 13,068 bytes (lean, measure with joints and marks); `maxToolsJsonBytes`
+6. **Tools cap.** The largest `sc-4e` tool list was 13,068 bytes (lean, measure with joints and marks; 13,017 after §5.0i's trim); `maxToolsJsonBytes`
    is raised from 12,288 to 13,312 (client test updated). `sc-4d`'s 12,287 is unchanged.
 
 **Code review of the sc-4e diff (21 Dec), applied.** A fault or an unreadable build file while re-drawing at resolve is a
@@ -993,6 +993,147 @@ synthetic scene within 2° and 15 px, refused for scattered front marks, no fron
 unchanged); `agent-prompts.versions.spec.ts` (sc-4d pins with `sc4e` false, only measure differs, sc-4e pins, cap);
 `photo-model.runner.detailed.spec.ts` (an sc-4e round: the camera line, the overlay on build 1 only, the same bytes when
 re-drawn, the reviewer's image and line, READY; sc-4e without marks and sc-4d with marks: no overlay); env and rules tests.
+
+### 5.0i Paid test batch 1: product-neutral fixes (21 Dec, no AI call)
+
+**Evidence.** Batch 1 (17 products, sc-4e + f2 on the test stack, 20.32 USD): 1 of 17 showable, 2 of 17 within OC-29's cost
+targets. Per-product evaluations and the synthesis: `/home/ulas/work/oc27-tmp/batch1/eval-result.json` (`syn.general_causes`,
+`syn.front_camera`, `syn.joints_check_validity`, `syn.cost_analysis`); `summary.md`'s "joints unmet (last build)" and "marks
+given" columns are wrong (the synthesis, item 7). Every cause below was checked in the code first; numbers are from the batch's
+files unless marked as an estimate.
+
+**0. sc-4e could not start a round (fixed first, `88a4cbc71`).** The converse envelope caps one tool description at 4,000
+characters (`ai.client.ts`); sc-4e's `measure` was 4,095, so every sc-4e first round was refused before sending. Batch 1 ran on
+the stack with a local cap patch (reverted). Decision: sc-4e is unreleased, so its marks sentence is trimmed (measure 3,988,
+largest tool list 13,017 of 13,312 bytes) and `AT_SC4E.tools` re-pinned; the cap is named
+`AI_CONVERSE_LIMITS.maxToolDescriptionChars` and a test holds every `agentTools` flag combination and the reviewer's tools to it
+and to `maxToolsJsonBytes`. sc-3 to sc-4d byte-identical. Consequence for the fixes below: **no tool description may grow**
+(measure has 12 characters left, the tool list 295 bytes). New rules go into answers, refusal lines and the system prompt.
+
+**Versions.** All prompt and run-control changes below are **`sc-4f`** = sc-4e + §5.0i, so the next batch is told apart from
+batch 1 by its version string; sc-3 to sc-4e keep their bytes and their behaviour (every new branch is `sc4f(run)`). The joint
+refusals §5.0h reserved for `sc-4f` move to **`sc-4g`** (they are not ready: item J). The finish changes that alter what FINISH
+applies are finish version **`f3`** = f2 + the content guard (item 1a), behind `PHOTO_MODEL_FINISH_VERSION`; f1 and f2 bytes are
+unchanged (`f2` comparisons become "f2 or later" where f3 must behave as f2). FINISH runs in the API (`finish-thread.ts`): the
+worker is not changed, so there is no worker-first deploy.
+
+**1. Finish: texture without a check (priority 1).** Verified: of 17 runs only 4 gave swatches (M05, M09g, M18, M26), and all 4
+textures are defects; 13 declared every grained material `plain`. Two causes, both in code:
+- The size rule (`SWATCH_SIZE_RULE`, `swatchMinimums`) asks for a region of at least 600 px (≈ 420-450 px on the batch's
+  1080 × 1920 photos) and a texture edge of 512 (≈ 360). On an overview photo the product's clean faces are smaller than that
+  (M49 bookcase's oak side panel ≈ 120-160 × 1000 px, M19's walnut top ≈ 60 × 370, M26's clean top ≈ 270 × 160). So an agent
+  either draws a 600-640 px box over half the photo (M05, M09g, M26: price card, acrylic stands, the black mesh divider, an oven,
+  the floor) or declares the wood plain (M19, M47, M49 ×2, M60, M54; bouclé on M20, M24).
+- Nothing reads a swatch's content. The f2 normaliser already flagged M26 (`BIMODAL`) and then applied it unnormalised under
+  the f1 guards; M09g's applied candidate was a motion-blurred close-up with the floor in it.
+Offline statistics on the batch's own crops (`/home/ulas/work/oc27-tmp/fix1/calib.ts`; low-pass copy 128 px on its short side,
+σ 1.6; "far" = share of its pixels more than ΔE76 20 from the copy's median Lab):
+
+| crop | size px | bimodal | far | verdict |
+|---|---|---|---|---|
+| M26 agent (diag) | 640 | yes | 0.218 | bad (labels, stands) |
+| M05 agent front / diag2 / side | 600 | no | 0.090 / 0.077 / 0.046 | bad (mesh, shading) |
+| M09g agent close-up / front | 640 | no | 0.097 / 0.298 | bad (blur + floor / oven) |
+| M18 agent diag / extra1 | 460 | no | 0.014 / 0.140 | white in render / bad |
+| hand: M26 top, M19 top strip, M05 back, M09g back, M49 oak panel | 120-370 | no | 0.000-0.018 | good |
+| hand: M49 shelf with its edge, M49 panel with the mesh edge | 90-160 | no | 0.101 / 0.062 | box too loose |
+
+  Blur could not be separated with cheap statistics (Laplacian energy and its ratio to a blurred copy: M09g's blurred close-up
+  1.53 against a sharp smooth fabric 1.36): **no blur gate**; the blurred crop is caught by its content. Shading gradients are
+  removed by the existing light flattening.
+
+  (a) **f3, the content guard** (`swatch-tile.ts`, `verdictOf`): a candidate whose low-pass "far" share is over
+  `SWATCH_MIXED_MAX_SHARE` 0.05, or that the bimodal test finds bimodal, is refused `SWATCH_MIXED` instead of being applied
+  unnormalised; like `SWATCH_GLARE`, its windows (`windowsOf`) are then searched and the cleanest window that passes every guard
+  is used. A material whose candidates all fail keeps its flat colour (the existing rule). Refusal line (agent loop, counted with
+  the guards' two refusals a material): "the patch holds more than the material (background, labels, another part or a
+  shadow): draw it only on the material". Calibrated on the table: every bad agent crop but M05 side (0.046) and M18 diag (0.014)
+  is refused; every good hand crop passes; the two loose hand boxes are refused (their windows pass).
+  (b) **sc-4f, the size rule** (`SWATCH_SIZE_RULE_SC4F` in `finish`'s description, which shrinks by ≈ 60 bytes, and
+  `swatchMinimums` by version): a region at least 120 px on its shorter side (at a 1536 px short side, scaled as before; 84 on the
+  batch's photos), a strip is fine, and on an overview photo at most 0.4 of the photo's short side on either side
+  (`SWATCH_OVERVIEW_MAX_SHARE`; 432 px on the batch's photos; close-ups are not capped). A larger overview box is refused once a
+  material with the reason ("a box this large on an overview photo takes in other things; draw a smaller box only on the
+  material"). The texture's least edge (`lowResolution`) is 96 at 1536 in sc-4f (was 512): a 160 × 1000 panel gives a
+  128 × 800 tile at 0.8 of the region; a 300 mm wide crop of 270 px is ≈ 1.1 mm a pixel, enough for grain at viewing distance.
+  (c) **sc-4f, plain on a patterned name** (`PATTERNED`, the C9 rule's names: wood, oak, walnut, teak…, bouclé, velvet, linen…,
+  marble, stone, travertine…): a material listed in `plain` whose name says a patterned material is asked once in finish's
+  answer (gate key `plain:<material>`, all such materials in one line): "plain keeps a flat colour, but <names> sound grained or
+  textured: give a swatch from a clean patch (a narrow strip on one face is enough), or list it in plain again if the photos
+  show it plain". The second `finish` with it in `plain` is accepted. Never near the round's end (the gates' rule).
+  (d) **Blown whites: recorded, not changed.** M24, M20, M35, M28 and M47's cushions are plain colours of sRGB 0.89-0.93 that
+  the worker's preview light renders white; it is the render's exposure, which every version shares and the owner judges (the
+  f2 "too dark" ruling): **owner decision**, not part of this section. M05's capped normalisation (6.5 % clipped) is refused by
+  (a) and (b) before it is applied.
+  (e) The post-finish colour check (render the textured GLB, compare each material's Lab with its region) is **deferred**: it
+  needs a textured render in the worker (a payload change) and the owner's ruling in (d) first.
+  Cost per run: (a) CPU only (a 128 px copy and a window search, < 0.3 s a material); each refusal it causes is one more
+  `finish` turn (≈ 0.01-0.03 USD Sonnet, 0.03-0.06 Opus with the cache warm), at most two a material (the existing bound).
+  (b) refuses no more than today (a smaller minimum) and shrinks the tools by ≈ 60 bytes. (c) at most one `finish` turn a run
+  (≈ 0.01-0.06 USD), plus 1-3 zooms the agent may take (≈ 0.01 USD).
+
+**2. Review findings lost (priority 2).** Verified: the round's call cap counts the reviewer's calls (M49 dresser: reviewer
+calls 13 and 14 of 14, the second asked for zooms and was cut: "review unavailable", 0.20 USD for nothing); M60's review ended at
+call 20 of 24 with the leg finding, the agent was told to finish at 3 left and the round ended `CALL_CAP` before a rebuild;
+M09's review saw b2, b3 buried the display and the slot, and nothing compared b3 with the reviewed b2.
+  (a) **sc-4f, the review's calls are reserved at its start** (`startCheck`): its call cap is
+  `min(REVIEWER_MAX_TURNS_SC4C, callsLeft − AGENT_FINISH_NOW_CALLS − 1)` (the 1 is a rebuild; finish is inside the finish-now
+  margin), stored in the check (`maxCalls`). Under 2, no review is made: the check answers "too few calls left for a review
+  (n) and a rebuild: finish with your best build" and the check is waived (`work.reviewWaived`, so finish's "check first" gate
+  does not refuse; it costs no check). The budget reserve (`reserveHolds`) is unchanged.
+  (b) **sc-4f, the reviewer's last call always answers**: the call that reaches its cap is made with `tool_choice: none`, as the
+  lean rule already does (OC-29 F), so a cut review returns a verdict, not "unavailable".
+  (c) **sc-4f, the reviewed build against the finished one** (agent-loop at `finish`, CPU only): when the build being finished
+  is not the reviewed build, the parts of the reviewed build that are gone, and the parts present in both that no view sees
+  any more (a part-id z-buffer of six axis views, `overlayRaster`'s rasteriser: a part with no visible pixel), are named once
+  in finish's answer (gate key `drift`): "since the reviewed build k: display is hidden inside the other parts in every view;
+  handle_slot is gone. Rebuild if that is not on purpose, or finish again." Never near the round's end.
+  Cost: (a) and (b) save the unusable review (≈ 0.13-0.35 USD on M49-dresser-like runs) or shorten it; a shortened review may
+  miss more. (c) ≈ 50-300 ms CPU at finish; at most one `finish` turn when it fires (≈ 0.01-0.06 USD), plus the rebuild it
+  asks for when the agent agrees (≈ 0.04-0.13 USD, the M09 case: worth it).
+
+**3. Front camera never fitted (priority 3).** Verified in `frame-landmarks.ts` (`solveLandmarkFrame`): a point enters the
+solve only when two photos mark it, a photo needs 4 such points (one on the floor, one off it), at least 2 photos must remain,
+and the redundancy rule needs 2 numbers over the unknowns a photo. 8 of 17 runs gave no marks (the answer only suggested them),
+9 gave marks that fail these rules; no agent sent `update: true` with marks after "not fitted".
+  (a) **sc-4f, marks are asked for once, cheaply**: an accepted first table whose front photo has fewer than 4 marks gets, in
+  its answer, a request that names what is missing and which points would do (the box's corners the product reaches: feet on
+  the floor touching two faces, the top's front corners) and says to send `measure` with `update: true` and only `marks`. It is
+  not a refusal: the table stands and the build is not refused (a full measure resend costs ≈ 0.2 USD or more; an update with
+  marks ≈ 400-800 output tokens, ≈ 0.01-0.03 USD). The same line follows "not fitted" with the photo and what it is short of.
+  (b) **sc-4f, a measure resend without `update` keeps the marks** when it gives none (M32's resend wiped them to []).
+  (c) **Single-photo front fit from fully fixed points: offline check first, ships only if it passes.** A point whose x, y and z
+  are all fixed by its kind and faces (a foot touching left and front) needs no second photo; a front photo with ≥ 5 such
+  points could be fitted alone by PnP against the declared box. Risk (§5.0h): `touches` errors of tens of mm on real products
+  (feet inset from the box faces) and only 1-3 numbers of redundancy, so the RMS gate (15 mm) has little power. Shipping test,
+  offline on batch-1 front photos with hand marks: with honest corner marks the camera agrees with the multi-photo camera (or
+  the projected box matches the photo by eye) within the overlay's stated error, and with `touches` perturbed by 30-60 mm (a
+  foot inset) the gate refuses. If either fails, (c) is dropped and recorded; (a) and (b) ship alone. Opt-in flag on the
+  solver, so pm-7 (`frame-photos.ts`) is byte-for-byte unchanged.
+  Cost: (a) ≈ 50-100 input tokens in measure's answer; the update it asks for ≈ 0.01-0.03 USD once; the overlay's own cost as
+  §5.0h (≈ 0.03-0.09 USD a COMPLEX run) when the camera fits.
+
+**4-6 (lower priority; in order, as far as this step reaches).** Soft forms: in sc-4f, a soft part's crown or edge radius of
+0 needs `flat`/`sharp` said in its row or a zoom of that part (the thickness rule's mechanism), and one reviewer task line asks
+to compare each soft part's silhouette and surface (crowned or flat, rolled edge, how it runs into its neighbour) with a
+direction. Validator friction: a `trim` thickness kind (3-40 mm), repeated or mirrored parts (`rib_0..37`, `leg_1..4`) share one
+zoom as evidence, and an earlier zoom of the part counts. Typical sizes: a `typical` size match is said as an estimate with its
+band, photo ratios may move it within the band, and the reviewer may judge internal proportions. Each is ≈ 0 USD (answer and
+prompt text) or saves 0.05-0.20 USD of refusal turns a run. What this step does not reach is listed in its report and here.
+
+**J. Joint lines: false alarms (lines only, unchanged as a policy).** Cheap fixes in `agent-joints.ts`, all versions that probe
+(sc-4d and later read the same probes; a probe change is not a prompt change): a hollow part (a ring) reads "not read" at its
+centre, as §5.0g said; a joint name that matches no part says "no part named x" instead of "missing"; the 5 mm tolerance is
+**not** widened (M20's −5.5 is the one case; the validated bad cases start at 6.6). Chains (an intermediate part filling the
+gap) and whole-footprint probes are deferred. Re-run of the frozen `p3` table if it is still on disk.
+
+**Cost (OC-29) items in scope.** Cold cache rewrites after idle gaps (≈ 2.9-3.0 USD of the batch) came from running 17 rounds
+at once: the next batch runs with concurrency at or below the worker's capacity (operations, no code). Escalation on
+dimensional differences only and the classifier's over-tiering are not changed here (recorded for OC-29).
+
+**Deploy and rollback.** API only. Deploy the API, then set `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4f` and
+`PHOTO_MODEL_FINISH_VERSION=f3` (production: sc-4a and later need f2 or f3). Rollback: set the flags back first (sc-4e/f2), then
+roll back the API (an older API's env enum rejects sc-4f and f3 and does not boot with them).
 
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
