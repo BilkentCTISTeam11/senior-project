@@ -204,7 +204,7 @@ const SEE_THROUGH = /(^|[^a-z])(glass|acrylic|perspex|transparent|clear)([^a-z]|
  * or is named as glass. Read from the file's JSON only; an unreadable file gives none (then glass occludes: a part behind it
  * may read hidden, which only ever adds a line). `seeThroughName`: another reading of the names (`sc-5e`: `isSeeThroughName`).
  */
-export function glbTransparentParts(glb: Uint8Array | null, seeThroughName: (name: string) => boolean = (name) => SEE_THROUGH.test(name)): Set<string> {
+export function glbTransparentParts(glb: Uint8Array | null, seeThroughName: (name: string, alpha: number, roughness: number) => boolean = (name) => SEE_THROUGH.test(name)): Set<string> {
   const out = new Set<string>();
   if (!glb) return out;
   const bytes = Buffer.from(glb.buffer, glb.byteOffset, glb.byteLength);
@@ -220,7 +220,7 @@ export function glbTransparentParts(glb: Uint8Array | null, seeThroughName: (nam
     const pbr = isRecord(raw.pbrMetallicRoughness) ? raw.pbrMetallicRoughness : {};
     const alpha = Array.isArray(pbr.baseColorFactor) && typeof pbr.baseColorFactor[3] === 'number' ? pbr.baseColorFactor[3] : 1;
     const extensions = isRecord(raw.extensions) ? raw.extensions : {};
-    return (raw.alphaMode === 'BLEND' && alpha < 1) || 'KHR_materials_transmission' in extensions || (typeof raw.name === 'string' && seeThroughName(raw.name));
+    return (raw.alphaMode === 'BLEND' && alpha < 1) || 'KHR_materials_transmission' in extensions || (typeof raw.name === 'string' && seeThroughName(raw.name, alpha, typeof pbr.roughnessFactor === 'number' ? pbr.roughnessFactor : 1));
   });
   const meshes = list(json.meshes);
   for (const [at, node] of list(json.nodes).entries()) {

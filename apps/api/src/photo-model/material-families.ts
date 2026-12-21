@@ -196,6 +196,10 @@ export function namedMaterial(name: string, answer: string | undefined, glassy =
   };
 }
 
+/** Whether a build's material looks like glass: some alpha, or very smooth. Settles the word `cam`, glass and pine. */
+export const looksGlassy = (alpha: number, roughness: number): boolean => alpha < 1 || roughness <= GLASSY_ROUGHNESS;
+const GLASSY_ROUGHNESS = 0.2;
+
 /** The metallic factor from which a material whose name says nothing is a metal (the batch's agents wrote 0.4 to 1). */
 export const NAMELESS_METALLIC = 0.4;
 /** What a material whose name says nothing is when its metallic factor says metal. */
@@ -228,11 +232,11 @@ const CLEAR_WORDS: ReadonlySet<string> = new Set(['glass', 'acrylic', 'akrilik',
 /**
  * OC-30 (`sc-5e`): whether a name says a material one sees through, for V1's "hidden part" (`agent-visibility.ts`). The prompt with
  * material selection asks for family names in English or Turkish, and a build's glass often has no alpha: `buzlu_cam` must not
- * hide what stands behind it, and `clear lacquered oak` is not glass.
+ * hide what stands behind it, and `clear lacquered oak` is not glass. `glassy` as in `familyOfName` (`budakli_cam` is pine unless it looks like glass).
  */
-export function isSeeThroughName(name: string): boolean {
-  const { family } = familyOfName(name);
-  return family?.class === 'glass' || ((family === null || family.class === 'plastic') && some(wordsOfName(name), CLEAR_WORDS));
+export function isSeeThroughName(name: string, glassy = true): boolean {
+  const { family } = familyOfName(name, glassy);
+  return family?.class === 'glass' || ((family === null || family.class === 'plastic' || family.class === 'laminate') && some(wordsOfName(name), CLEAR_WORDS));
 }
 
 /** The family words the system prompt lists, one per family of the table that a photo can show. */

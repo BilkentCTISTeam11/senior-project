@@ -8,7 +8,7 @@ import { NodeIO, Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import sharp from 'sharp';
 import { LIBRARY_CLASSES, type LibraryClass, type LibraryMaterialRow } from './library-material';
-import { GRAIN_WORDS, METAL_FAMILY, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
+import { looksGlassy, GRAIN_WORDS, METAL_FAMILY, namedMaterial, NAMELESS_METALLIC, type FinishWord, type MaterialFamily } from './material-families';
 import { linearToLabExact, logContrast } from './material-tint';
 import {
   colourRegionErosion, COLOUR_REGION_MAX, combineColourRegions, deltaE2000, measureColourRegion, mixedShare, SWATCH_F2_DELTA_E_KL, SWATCH_F2_GUARDS, SWATCH_MIXED_MAX_SHARE,
@@ -80,7 +80,6 @@ export const PICK_SATIN_MAX = 0.42;
 export const PICK_DARK_METAL_L = 35;
 const PICK_SMOKED_GLASS_L = 50;
 /** Up to this roughness, or see-through, the Turkish `cam` is read as glass and not as pine. */
-const GLASSY_ROUGHNESS = 0.2;
 const BRUSHED_METAL_MIN = 0.2;
 
 /** A build's colour or roughness this far from the base's was changed by the revision. */
@@ -270,7 +269,7 @@ export async function pickMaterials(input: MaterialPickInput): Promise<MaterialP
     const kept = input.kept?.find((pick) => pick.material === name);
     if (kept) { picks.push({ ...repainted(kept, now, chosen, input.rows), kept: true, area: round(shares.get(name) ?? 0), ...settled }); continue; }
     const answer = input.answers?.[name];
-    const glassy = (factor[3] ?? 1) < 1 || material.getRoughnessFactor() <= GLASSY_ROUGHNESS;
+    const glassy = looksGlassy(factor[3] ?? 1, material.getRoughnessFactor());
     const said = namedMaterial(name, answer, glassy);
     const metallic = material.getMetallicFactor() >= NAMELESS_METALLIC;
     const family = said.family ?? (metallic ? METAL_FAMILY : null);

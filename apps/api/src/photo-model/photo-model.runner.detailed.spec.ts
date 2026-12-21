@@ -2889,13 +2889,14 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const shown = boxesGlb([box('top', 'walnut', [-400, -150, 450], [400, 150, 500]), box('legs', 'steel', [-350, -100, 0], [350, 100, 450])], COLOURS);
       const SC5E = () => ({ ...SC4H(), promptVersion: 'sc-5e' });
 
-      it('a round with a V1 line, a refused finish and a revision: every request repeats the one before it byte for byte and appends', async () => {
+      it.each([1000, 120_000])('a round with a V1 line, a refused finish and a revision (prompt of %i tokens): every request repeats the one before it byte for byte and appends', async (tokens) => {
         const one = BUILD(), two = BUILD(), bare = finish({ colour_regions: [] }), revised = finish({ changed: ['top'] });
         const t = setup(thought([
           [...tenZooms()], [toolUse('measure', TABLE)], [one], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [two], [bare], [finish()],
           // The revision, a conversation of its own.
           [zoomOf(0)], [BUILD()], [revised],
         ]), SC5E());
+        t.ai.converseInputTokens = tokens;
         const round = async (glbs: Buffer[]) => {
           for (let i = 0; i < 140 && !['READY', 'FAILED'].includes(t.store.status); i++) {
             if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) { expect(await t.build({ glb: glbs.shift()! })).toBe(true); continue; }
@@ -2940,6 +2941,16 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           }
         }
         expect(calls.every((call) => !('dropBoundThinking' in call))).toBe(true);
+      });
+
+      it('a refused prefix in the middle of the round: the same call again with the thinking dropped; the materials are picked all the same', async () => {
+        const t = setup([...start(), new AiPrefixMismatchError(), [finish()]], SC5E());
+        await driveGlb(t, buried);
+        expect(t.store).toMatchObject({ status: 'READY' });
+        const calls = t.ai.converseCalls;
+        expect(calls.map((call) => call.dropBoundThinking === true)).toEqual(calls.map((_call, i) => i >= 7));
+        expect(prefixOf(calls[7]!, calls[7]!.messages.length)).toBe(prefixOf(calls[6]!, calls[6]!.messages.length));
+        expect(libraryReport(t).materials.map((entry) => entry.slug)).toEqual(['wood.walnut.natural', 'metal.chrome']);
       });
 
       it('its first call is sc-4h\'s, byte for byte; with an empty library it is sc-5a\'s', async () => {

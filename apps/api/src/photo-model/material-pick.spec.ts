@@ -63,8 +63,13 @@ describe('OC-30 step 2: what a material name says', () => {
 });
 
 describe('OC-30 integration (sc-5e): the names V1 sees through', () => {
-  it.each(['glass', 'smoked_glass', 'cam', 'buzlu_cam', 'füme cam', 'reeded glass', 'clear acrylic', 'şeffaf akrilik', 'transparent', 'door_glass'])('%s', (name) => expect(isSeeThroughName(name)).toBe(true));
+  it.each(['glass', 'smoked_glass', 'cam', 'buzlu_cam', 'füme cam', 'reeded glass', 'clear acrylic', 'şeffaf akrilik', 'transparent', 'door_glass', 'transparent pvc'])('%s', (name) => expect(isSeeThroughName(name)).toBe(true));
   it.each(['clear lacquered oak', 'clearcoat_oak', 'lacquer', 'cam ahşap', 'cam melamin', 'mirror', 'white plastic', 'boucle', 'body'])('not %s', (name) => expect(isSeeThroughName(name)).toBe(false));
+  it.each(['çam', 'budaklı çam', 'naturel çam', 'açık çam'])('%s is pine unless it looks like glass; a glass finish word decides by itself', (name) => {
+    expect(isSeeThroughName(name, false)).toBe(false);
+    expect(isSeeThroughName(name, true)).toBe(true);
+    expect(isSeeThroughName('buzlu_cam', false)).toBe(true);
+  });
 });
 
 describe('OC-30 step 2: the variant', () => {

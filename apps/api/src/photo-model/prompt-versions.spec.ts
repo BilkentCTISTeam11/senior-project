@@ -14,7 +14,7 @@ import {
   detailedPromptOrder, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS, PHOTO_MODEL_PROMPT_VERSION_DETAILED, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, promptVersionAtLeast, selectsMaterials,
 } from './runner-rules';
-import { laterFinishOf } from './swatch-tile';
+import { FINISH_VERSIONS, finishFromF2, finishFromF3, laterFinishOf } from './swatch-tile';
 
 const settings = envSchema.shape.PHOTO_MODEL_DETAILED_PROMPT_VERSION.unwrap().options;
 const prunes = (version: string): boolean => (DETAILED_PROMPT_VERSIONS_PRUNING as readonly string[]).includes(version);
@@ -82,7 +82,10 @@ describe('OC-30 integration: every configurable prompt version is known everywhe
     expect(config({})).toMatchObject({ detailedPromptVersion: DETAILED_PROMPT_VERSION_DEFAULT, finishVersion: 'f1' });
   });
 
-  it('every finish version is read as itself, by the config and by a stored round', () => {
+  it('every finish version is read as itself, by the config and by a stored round, and keeps the rules of those before it', () => {
+    expect([...FINISH_VERSIONS]).toEqual([...FINISH_VERSION_SETTINGS]);
+    expect(FINISH_VERSIONS.filter((finish) => !finishFromF2(finish))).toEqual(['f1']);
+    expect(FINISH_VERSIONS.filter((finish) => !finishFromF3(finish))).toEqual(['f1', 'f2']);
     for (const finish of FINISH_VERSION_SETTINGS) {
       expect(finishVersionOf(finish)).toBe(finish);
       expect(laterFinishOf(finish) ?? 'f1').toBe(finish);

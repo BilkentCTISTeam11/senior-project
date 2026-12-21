@@ -277,8 +277,9 @@ Joins step 0 and step 4 (`feature/oc27-step2c`), OC-31 (`feature/oc30-models56`)
 - **One rule of its own.** V1 treats a see-through material as not hiding what is behind it, by an English word list. sc-4h asks for
   names "in English or Turkish", and a build's glass often has no alpha (batch 1: one of two), so a `buzlu_cam` door would have given
   false "hidden" lines. With material selection V1 reads the name's family (`isSeeThroughName`); sc-5a and sc-5b are unchanged.
-- **Unknown versions fail.** One list (`config/photo-model-versions.ts`) feeds the env schema and the config; the config throws on a
+- **Unknown configured versions fail.** One list (`config/photo-model-versions.ts`) feeds the env schema and the config; the config throws on a
   value it does not know, for the prompt and the finish version. `prompt-versions.spec.ts` holds every configurable version to every list.
+  Not covered: a *stored* version from a newer API (after a rollback) is still read by order, and an unknown stored finish as f1, silently.
 - **Finish.** sc-5e and sc-4h need f4 on every stack while DETAILED is on (OC-31's rule for pairings). Production takes f3 or f4 for
   sc-4f and sc-5a.
 
@@ -291,7 +292,8 @@ with DETAILED's existing switches; `PHOTO_MODEL_COST_MODE` and `PHOTO_MODEL_MARK
 (4) The API with the 5.6 model lines, still on sc-4f with f3. (5) The three flags of sc-5e and f4 together. `infra/deploy.sh` runs (2) and (4) in
 one go, which is safe: no version but sc-4h and sc-5e reads the table. An empty or missing library is not an error: rounds run as sc-5a.
 **Production has no way to do (3) yet:** `matlib-ingest.ts` refuses anything but the test stack.
-Rollback: the version back to sc-4f and the finish to f3, let sc-5e rounds end, then the API. The table stays.
+Rollback: the version back to sc-4f and the finish to f3, let every sc-5e round end (an older API would read one by order and give it sc-5b's
+review), then the API. On it a correction of a finished sc-5e product reads f4 as f1 and ignores its picks. The table stays.
 
 Standing owner rulings and how f4 relates to them:
 - "f2 only after the fix": f2 is never made the default. f4 contains f3's guard and replaces the f2 path for almost
@@ -922,10 +924,11 @@ shares the one refusal. Answers may be Turkish and are kept over revisions.
 4. The `finish` tool: print swatches only, the pick, the `materials` gate; the older region lines and the C9 `noSwatch` gate are off.
 5. FINISH: the stored picks applied, the draft's `library`.
 6. `swatchRefusals`: the 600 px size rule is off for prints.
+7. `afterBuild` (`sc-5e` only): V1 reads see-through materials by family name.
 
 Also changed, but reached only through those: `agent-gates.ts` (gate `materials`), `finish-thread.ts` and `photo-model-builder.ts` (the
 pick in the thread), `agent-finish.ts` (`library[].reference`), `storage.service.ts` (`getLibraryMap`), the runner's host. The version that
-joins sc-4h and sc-5a is a new one: add it to the list, give it its own pins, and leave both parents as they are.
+joins sc-4h and sc-5a is a new one, `sc-5e`: on the list, with no text of its own (the parents' pins cover it), both parents as they were.
 
 **Step 2 offline results (2026-12-21).** Evidence: `/home/ulas/work/oc27-tmp/step2/` (private). `out/gates-final.txt` is the last run.
 - **Gate 1, met in-sample:** same variant on 37 of 46 (80.4 %), the same look on 3 more (both flat, roughness within 0.15), and M54's
@@ -1100,11 +1103,10 @@ The other gate items stand.
 
 **S4.7 Versions, flags, cost and deploy.**
 - `PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a'` (order 4.01, above sc-4f's 3.06). Note: `sc-4g`/`sc-4h` would order 3.07/3.08,
-  below sc-5a, so an sc-5a round takes their rules once they exist (step 2's `sc-4h`): step 2 must be built knowing this, or
-  sc-5a is rebased on it. sc-3…sc-4f byte-identical (pins unchanged); new `AT_SC5A` pins `SC5A_TEXT` and that sc-5a's tools,
+  below sc-5a, so an sc-5a round has their ordered rules; `sc-4h`'s material selection is asked by name and is not among them (§3.1a). sc-3…sc-4f byte-identical (pins unchanged); new `AT_SC5A` pins `SC5A_TEXT` and that sc-5a's tools,
   system prompt and reviewer text equal sc-4f's.
 - Env: `PHOTO_MODEL_DETAILED_PROMPT_VERSION` accepts `sc-5a` (app-config too); production needs `PHOTO_MODEL_FINISH_VERSION=f3`
-  for sc-5a as for sc-4f. No other flag: the version is the switch. API only, no migration, no worker change.
+  or `f4` for sc-5a as for sc-4f. No other flag: the version is the switch. API only, no migration, no worker change.
 - **Cost per run: about 0 USD** (CPU only: 40 ms–1.7 s a build on batch 1, the slowest M24 b1 at 98k triangles). Where a line
   fires the agent may rebuild once: **+0.04–0.13 USD** on those runs (estimate, a build call's recorded price). On batch 1 a line
   would have fired on M09 (b1–b3) and the drift lines above.
@@ -1200,7 +1202,7 @@ views"): the reviewer that sees the build is the one that approved M20 and M54. 
 client needs at least one tool, so the zoom tool is declared and cannot be used. The answer is read by `parseReviewAnswers`
 (leniently, unknown questions and values dropped), compared in code with the build, and becomes the check's result.
 
-**S5.2 One predicate.** `closedReview(run, work)` = version at least `sc-5b` and not a revision round (a revision changes parts away
+**S5.2 One predicate.** `closedReview(run, work)` = version in `PHOTO_MODEL_CLOSED_REVIEW_VERSIONS` (`sc-5b`; by name since §3.1a) and not a revision round (a revision changes parts away
 from the photos on purpose: its review stays the old one). Places it is asked, all in `agent-loop.ts`: `startCheck` (the
 message and the reserved calls), the `check` tool's waiver test (`reviewMinCalls`), `check` (one call, no tools; the reviewer row; an
 empty or unreadable answer is "review unavailable"), `endReview` (comparison instead of difference counting) and `afterBuild`
@@ -1259,7 +1261,7 @@ COMPLEX, escalated ones included, whatever `PHOTO_MODEL_COST_MODE` says.
 
 **S5.6 Versions, flags and deploy.** `PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B = 'sc-5b'` (order 4.02); sc-3…sc-5a byte-identical;
 `AT_SC5B` pins the question text, the reviewer's system line and the line texts; the agent's tools and system prompt are sc-5a's.
-The env enum accepts `sc-5b`, f3 in production as sc-5a. API only, no migration, no worker change. Default unchanged; **sc-5b is
+The env enum accepts `sc-5b`; production refuses it. API only, no migration, no worker change. Default unchanged; **sc-5b is
 not set on any stack before paid measurement R passes.** Rollback: the version to sc-5a, drain in-flight rounds, then the API.
 
 **S5.7 Offline gate: how it is scored (fixed now).**
@@ -1608,8 +1610,8 @@ Rules for every stage:
 | **P0** finish probe | 2 | one Sonnet call per product outside the pipeline: system sentence + overviews + the build's material list → family names and regions; then the offline f4 finish and render | all 17 | 17 | 1 |
 | **P1** smoke | 2 (3 if signed) | full runs, `sc-4h` + `f4` | M49 dresser (wood + gloss stone), M19 (walnut + brass), M60 (oak + fluted glass), M09g (fabric) | 4 | 5 |
 | **R** review measurement | 5 offline gate | the closed-question call on the final batch-1 builds, Sonnet | all 17 | 17 | 1.5 |
-| **P2** full batch | 0–5 | full runs, `sc-5b` + `f4` | the same 17 | 17 | 18 |
-| **P3** geometry arm | 7 | full runs, `sc-5d` + `p3` | the 7 upholstered (M05, M09g, M20, M24, M32, M47, M54) | 7 | 14 |
+| **P2** full batch | 0–5 | full runs, `sc-5e` + `f4` (was `sc-5b`, whose gate failed) | the same 17 | 17 | 18 |
+| **P3** geometry arm | 7 | full runs, `sc-5d` + `p3` (not built; §3.1a on its name) | the 7 upholstered (M05, M09g, M20, M24, M32, M47, M54) | 7 | 14 |
 | **P4** unseen | after P2 passes | full runs, the best configuration | 8 products not in batch 1, from the 40 + 20 set: 3 box-like, 3 upholstered, 1 glass or metal, 1 appliance | 8 | 10 |
 | | | | | **planned** | **49.5** |
 | Re-runs | | after a fix; optionally two upholstered runs with a Sonnet build phase (D10) | | | 10.5 |

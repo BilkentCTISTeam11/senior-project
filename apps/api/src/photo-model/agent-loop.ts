@@ -74,7 +74,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
-import { answeredFamilies, isPrintName, isSeeThroughName } from './material-families';
+import { answeredFamilies, isPrintName, isSeeThroughName, looksGlassy } from './material-families';
 import { materialPicksOf, materialQuestions, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
@@ -2220,7 +2220,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const groups = gates.table ? pieceGroups(report.parts, gates.table.parts.map((row) => row.part)) : [];
       const reviewed = gates.reviewed?.named !== undefined ? { build: gates.reviewed.build, parts: gates.reviewed.parts, named: gates.reviewed.named, lined: gates.reviewed.lined === true } : null;
       return v1Check(build, {
-        meshes, transparent: familyNames ? glbTransparentParts(glb, isSeeThroughName) : glbTransparentParts(glb), seenBefore, reviewed, partOf: new Map(groups.flatMap((group) => group.pieces.map((piece) => [piece, group.part] as const))),
+        meshes, transparent: familyNames ? glbTransparentParts(glb, (name, alpha, roughness) => isSeeThroughName(name, looksGlassy(alpha, roughness))) : glbTransparentParts(glb), seenBefore, reviewed, partOf: new Map(groups.flatMap((group) => group.pieces.map((piece) => [piece, group.part] as const))),
         same: sameLoosely, text: SC5A_TEXT,
       }, partVisibility, twinRead);
     } catch (error) {
