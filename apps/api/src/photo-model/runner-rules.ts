@@ -100,10 +100,23 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E = 'sc-4e';
  * production (the plan's pairing). The joint refusals once planned as sc-4f are sc-4g.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
+/**
+ * OC-30 step 2: `sc-4h` is `sc-4f` whose materials are library materials: code picks one per material from its name and its
+ * colour regions (`material-pick.ts`), and `finish` asks for regions instead of swatches. Only with the finish `f4`.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H = 'sc-4h';
+/**
+ * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
+ * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
+ */
+export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H];
+/** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
+export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
 /** The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`). */
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

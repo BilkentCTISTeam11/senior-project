@@ -46,6 +46,7 @@ import {
 } from './runner-rules';
 import { roundChangeRows, withCheckRows } from './round-checks';
 import { PHOTO_MODEL_BUILD_MAX_BYTES, PHOTO_MODEL_VIEWS, parseRenders, type PhotoModelView } from './storage-keys';
+import { MaterialLibraryService } from './material-library.service';
 import { laterFinishOf } from './swatch-tile';
 
 export type PhotoModelRowOutcome = 'ready' | 'waiting-worker' | 'waiting-vendor' | 'waiting-budget' | 'delayed' | 'failed' | 'cancelled' | 'lost';
@@ -272,6 +273,7 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
     private readonly config: AppConfigService,
     private readonly rounds: PhotoModelRoundStore,
     @Inject(PHOTO_MODEL_SCULPT_JOBS) private readonly sculptJobs: PhotoModelSculptJobs,
+    private readonly library: MaterialLibraryService,
   ) {}
 
   /**
@@ -303,6 +305,11 @@ export class PhotoModelRunner implements OnApplicationBootstrap, OnModuleDestroy
       longCalls: () => this.config.photoModel.complexLongCalls === true,
       leanCost: () => this.config.photoModel.costMode === 'lean',
       marksGate: () => this.config.photoModel.marksGate === true,
+      // OC-30 step 2: the library a round with material selection picks from, and the pick in the builder's thread.
+      library: {
+        version: () => this.config.photoModel.libraryVersion ?? 'v1', pool: (version) => this.library.pool(version), material: (slug, revision) => this.library.material(slug, revision),
+        pick: (input) => this.builder.pick(input, this.abort.signal),
+      },
     });
     return this.agentLoop;
   }

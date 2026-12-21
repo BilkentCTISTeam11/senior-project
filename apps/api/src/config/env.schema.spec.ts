@@ -315,7 +315,7 @@ describe('OC-10a part 5: the photo model settings', () => {
     const values: Record<string, unknown> = { PHOTO_MODEL_ENABLED: false, PHOTO_MODEL_MAX_ROUNDS: 6, PHOTO_MODEL_PRODUCT_BUDGET_USD: 6 };
     // OC-17: DETAILED is off and open to nobody unless both of its settings say otherwise.
     expect(new AppConfigService({ get: (name: string) => values[name] } as never).photoModel)
-      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null, testStackReasons: false, finishVersion: 'f1', complexLongCalls: false, costMode: 'standard', detailedPromptVersion: 'sc-3', marksGate: false, detailedRoundsPerVendor: 0 });
+      .toEqual({ enabled: false, maxRounds: 6, productBudgetMicroUsd: 6_000_000n, allowedVendorIds: [], detailedEnabled: false, detailedVendorIds: [], formaSpecPath: null, testStackReasons: false, finishVersion: 'f1', complexLongCalls: false, costMode: 'standard', detailedPromptVersion: 'sc-3', marksGate: false, detailedRoundsPerVendor: 0, libraryVersion: 'v1' });
     const id = '0198a7c2-1111-7222-8333-444455556666';
     const detailed = { ...values, PHOTO_MODEL_DETAILED_ENABLED: true, PHOTO_MODEL_DETAILED_VENDOR_IDS: ` ${id.toUpperCase()} , ${id}` };
     expect(new AppConfigService({ get: (name: string) => (detailed as Record<string, unknown>)[name] } as never).photoModel).toMatchObject({ detailedEnabled: true, detailedVendorIds: [id] });
@@ -613,6 +613,9 @@ describe('OC-27 PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4a needs the f2 finish in
     expect(validateEnv({ ...base, NODE_ENV: 'development' })).toMatchObject({ PHOTO_MODEL_MARKS_GATE: false, PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: 0 });
     expect(validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_MARKS_GATE: 'true', PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: '2' })).toMatchObject({ PHOTO_MODEL_MARKS_GATE: true, PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: 2 });
     expect(() => validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR: '9' })).toThrow();
+    // OC-30 step 2: sc-4h needs f4 on every stack.
+    expect(() => validateEnv({ ...base, NODE_ENV: 'development', PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4h', PHOTO_MODEL_FINISH_VERSION: 'f3' })).toThrow(/sc-4h needs PHOTO_MODEL_FINISH_VERSION=f4/);
+    expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4h', PHOTO_MODEL_FINISH_VERSION: 'f4' })).not.toThrow();
     // OC-27 §5.0i: f3 holds the rule as f2 does; sc-4f needs f3 itself.
     expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f2' })).toThrow(/sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3/);
     expect(() => validateEnv({ ...prod, PHOTO_MODEL_DETAILED_PROMPT_VERSION: 'sc-4f', PHOTO_MODEL_FINISH_VERSION: 'f3' })).not.toThrow();

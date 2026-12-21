@@ -391,6 +391,13 @@ function librarySlots(input: AgentFinishInput, byName: ReadonlyMap<string, Mater
 async function libraryReferenceOf(name: string, entry: AgentFinishLibraryInput, material: Material, pins: { own: readonly string[]; split: readonly string[] }, input: AgentFinishInput): Promise<LibraryReference> {
   const factor = material.getBaseColorFactor();
   const own: [number, number, number] = [factor[0], factor[1], factor[2]];
+  if (entry.reference) {
+    // OC-30 step 2: the pick already read and guarded the regions; only a chosen colour goes before it.
+    const { photoContrast } = entry.reference;
+    if (pins.own.includes(name) || pins.split.includes(name)) return { origin: 'pinned', linear: own, photoContrast };
+    if ((input.revised ?? []).includes(entry.material)) return { origin: 'revised', linear: own, photoContrast };
+    return { ...entry.reference };
+  }
   const regions = (input.colourRegions ?? []).filter((region) => region.material === entry.material).slice(0, COLOUR_REGION_MAX);
   const colours: [number, number, number][] = [];
   const contrasts: number[] = [];

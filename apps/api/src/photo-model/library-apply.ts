@@ -29,7 +29,7 @@ export const F4_RUNGS: readonly { colour: number; maps: number }[] = [
 ];
 
 /** Where a library slot's tint target came from. `NO_REGION`: the row's default colour (A7). */
-export type LibraryTargetOrigin = 'pinned' | 'revised' | 'measured' | 'NO_REGION';
+export type LibraryTargetOrigin = 'pinned' | 'revised' | 'measured' | 'NO_REGION' | 'NO_REGION_DECLARED';
 export interface LibraryReference { origin: LibraryTargetOrigin; linear: readonly [number, number, number]; photoContrast: number | null; spread?: 'REGION_SPREAD_PAIR' | 'REGION_SPREAD' }
 
 export interface LibraryMaterialReport {

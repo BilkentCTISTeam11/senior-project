@@ -54,7 +54,7 @@ import {
 } from './agent-checks';
 import {
   agentReviewCopy, coverageGap, coverageNeeds, dropOverallSizeDifferences, sameFloorParts, emptyGates, evidenceZoomGaps, formaErrorClass, gateRefuses, gateStateOf, measureDeltas, parseMeasureInput, patternedWithoutSwatch, plainOf, responsesOf,
-  closeUpPhotos, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
+  closeUpPhotos, printSwatchFault, reviewCount, reviewerAnswerGaps, seedTableText, smallSwatchRegions, stabilityCheck, swatchMinimums, symmetricOf, tableSymmetricParts, tableText, withCodeDifferences, withZooms, zoomLabelOf, type AgentGateName,
   type FormaErrorClass, type GateState, type MeasureTable, sameLoosely,
 } from './agent-gates';
 import { symmetryDeltas } from './agent-symmetry';
@@ -73,9 +73,12 @@ import {
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
+import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
+import { answeredFamilies, isPrintName } from './material-families';
+import { materialPicksOf, materialQuestions, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
-  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, TEXT,
+  AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, SC4H_TEXT, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, TEXT,
 } from './agent-prompts';
 import { renderOverlay, type OverlayCamera } from './agent-overlay';
 import { frontCameraOf, type FrontCamera } from './agent-marks';
@@ -93,7 +96,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, selectsMaterials, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_TICK_MS, promptVersionAtLeast,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -240,7 +243,11 @@ interface FinishState {
   colourRegions?: FinishColourRegion[];
   /** OC-27 `sc-4a`: the agent's colour regions left out before FINISH (`colourRegionChecks`), with why. Absent: none. */
   droppedRegions?: DroppedColourRegion[];
+  /** OC-30 step 2: the library material of each material, picked at the finish call; FINISH only applies them. Absent: FINISH picks. */
+  picks?: MaterialPick[];
 }
+/** OC-30 step 2: what the agent last said about the materials (`plain`'s answers and its regions), kept for a finish it does not make itself. */
+interface MaterialInput { regions: FinishColourRegion[]; answers: Record<string, string> }
 
 /**
  * Part A5: what a revision round keeps of its base, frozen at PREPARE. Ids, numbers and closed shapes only: the vendor's
@@ -257,6 +264,8 @@ interface RevisionWork {
   swatches: FinishSwatch[];
   /** OC-27 `sc-4a`: the base version's colour regions; a forced finish keeps them with its swatches. Absent: none. */
   colourRegions?: FinishColourRegion[];
+  /** OC-30 step 2: the base version's picks: a revision keeps its materials unless the request is about them. Absent: none. */
+  picks?: MaterialPick[];
   /**
    * OC-21c (`sc-3`): the materials a revision holds to the swatch size rule at the finish call (`revisionHeldMaterials`): the
    * sentence asks about their texture, or the base's swatch of them was too small. Absent: none (the base's swatches stand).
@@ -344,6 +353,10 @@ export interface DetailedWork {
    * and FINISH) use it, so they never disagree.
    */
   finishVersion?: 'f2' | 'f3' | 'f4';
+  /** OC-30 step 2: the library release this round picks materials from, set only when it selects materials (`selectsMaterials`) and the release has rows. */
+  library?: string;
+  /** OC-30 step 2: the agent's last regions and answers about materials (see `MaterialInput`). */
+  materialInput?: MaterialInput;
   /** OC-27 D1: the round's COMPLEX calls may write 20 000 tokens in 300 s (`PHOTO_MODEL_COMPLEX_LONG_CALLS` at PREPARE). Absent: off. */
   longCalls?: true;
   /** OC-30 step 0 (owner D9): the round's first build is refused once without a front camera (`PHOTO_MODEL_MARKS_GATE` at PREPARE, `sc-4f`). Absent: off. */
@@ -461,6 +474,12 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     };
     const dropped = droppedColourRegionsOf(value.finish.droppedRegions);
     if (dropped.length > 0) work.finish.droppedRegions = dropped;
+    if (Array.isArray(value.finish.picks)) work.finish.picks = materialPicksOf(value.finish.picks);
+  }
+  if (typeof value.library === 'string' && /^[a-z0-9][a-z0-9.-]{0,31}$/.test(value.library)) work.library = value.library;
+  if (isRecord(value.materialInput)) {
+    const answers = isRecord(value.materialInput.answers) ? Object.fromEntries(Object.entries(value.materialInput.answers).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length <= 48).slice(0, 16)) : {};
+    work.materialInput = { regions: finishColourRegionsOf(value.materialInput.regions), answers };
   }
   if (typeof value.forceFinish === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value.forceFinish)) work.forceFinish = value.forceFinish;
   if (Array.isArray(value.swatchWarned)) work.swatchWarned = value.swatchWarned.filter((key): key is string => typeof key === 'string' && key.length <= 80).slice(-SWATCH_WARNED_MAX);
@@ -519,10 +538,11 @@ function revisionWorkOf(value: unknown): RevisionWork | null {
   const held = Array.isArray(value.held) ? value.held.filter((name): name is string => typeof name === 'string' && name.length >= 1 && name.length <= 64).slice(0, AGENT_MAX_PARTS) : [];
   const precision = precisionWordsOf(value.precision);
   const symmetric = partNamesOf(value.symmetric);
+  const picks = materialPicksOf(value.picks);
   return {
     baseVersionId: value.baseVersionId, baseN: value.baseN, authorId: value.authorId, drift: { parts, count: drift.count, countOnly, ...(drift.scaled === true ? { scaled: true } : {}) }, swatches,
     ...(held.length > 0 ? { held } : {}), ...(precision.length > 0 ? { precision } : {}), ...(symmetric.length > 0 ? { symmetric } : {}),
-    ...(colourRegions.length > 0 ? { colourRegions } : {}),
+    ...(colourRegions.length > 0 ? { colourRegions } : {}), ...(picks.length > 0 ? { picks } : {}),
   };
 }
 
@@ -593,6 +613,14 @@ export interface AgentHost<C extends AgentClaim> {
   leanCost?(): boolean;
   /** OC-30 step 0: whether an `sc-4f` round is recorded with the marks gate (`PHOTO_MODEL_MARKS_GATE`). Absent: off. */
   marksGate?(): boolean;
+  /** OC-30 step 2: the material library and the pick in the finish's thread. Absent: no round selects materials. */
+  library?: {
+    /** The release new rounds pick from (`MATERIAL_LIBRARY_VERSION`). */
+    version(): string;
+    pool(version: string): Promise<LibraryMaterialRow[]>;
+    material(slug: string, revision: number): Promise<Pick<AgentFinishLibraryInput, 'row' | 'maps'> | null>;
+    pick(input: MaterialPickInput): Promise<MaterialPickOutput>;
+  };
 }
 
 /** A finish thread's error code as the report's closed code (`AgentFinishError`); kept here so the loop never loads gltf-transform. */
@@ -666,6 +694,11 @@ const reviewCapOf = (run: Pick<ClaimedRun, 'roundCalls'>, tier: Pick<AgentTier, 
   Math.min(AGENT_REVIEW_MAX_CALLS_SC4C, tier.callCap - run.roundCalls - AGENT_FINISH_NOW_CALLS - 1);
 /** OC-27 §5.0i and OC-30 step 0: the review's reserved calls, structural escalation, refused tries not counted, the joint fixes, the marks gate behind its switch. */
 const sc4f = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F);
+/**
+ * OC-30 step 2: whether this round has code pick its library materials: its version is one of the named ones, its finish is
+ * `f4` (`selectsMaterials`) and a release with rows was recorded at PREPARE. Every rule of the step asks this and nothing else.
+ */
+const materialSelection = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'finishVersion' | 'library'>): boolean => work.library !== undefined && selectsMaterials(run.promptVersion, work.finishVersion);
 /** An overlay reference's camera ([yaw, pitch, roll, focal, x, y, z]) as the renderer takes it. */
 const overlayCameraOf = (cam: readonly number[], aspect: number): OverlayCamera => ({
   yawDeg: cam[0]!, pitchDeg: cam[1]!, rollDeg: cam[2]!, focal: cam[3]!, at: { x: cam[4]!, y: cam[5]!, z: cam[6]! }, aspect,
@@ -760,6 +793,9 @@ const regionKey = (material: string | null): string => `region:${material ?? '*'
 /** Whether a colour region problem of `material` may still refuse `finish` (the caller holds the near-end rule). */
 const regionMayRefuse = (warned: readonly string[], material: string | null): boolean =>
   !warned.includes(regionKey(material)) && (material === null || warned.filter((key) => key === material).length < SWATCH_MAX_REFUSALS);
+/** OC-30 step 2: why the pick left a region out, in words. */
+const pickRegionReason = (code: MaterialPick['regions'][number]['code'], photo: number): string => (code === 'REGION_COLOUR' ? 'its colour is far from the material\'s in this build (another part or the floor?)'
+  : code === 'ACCEPTED' ? 'used' : colourRegionReason(code, photo, undefined));
 /** OC-27: why a colour region cannot be used, as the agent reads it (`photo`, `size`: the region's photo, when it names one). */
 function colourRegionReason(code: ColourRegionDropCode | ColourRegionRefusal | 'REGION_EXTRA', photo: number | null, size: PhotoSize | undefined): string {
   switch (code) {
@@ -964,8 +1000,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** The round's first message as transcript seq 0, after the set and the consent once more; then the round's state and its next step. */
   private async open(
     run: ClaimedRun, claim: C,
-    input: { photos: number[]; shas: string[]; size: DetailedWork['size']; content: StoredUserBlock[]; tier: AgentTierName | null; revision?: RevisionWork; colours?: ColourDemand[]; colourReleases?: ColourRelease[]; finishVersion?: FinishVersion },
+    input: { photos: number[]; shas: string[]; size: DetailedWork['size']; content: StoredUserBlock[]; tier: AgentTierName | null; revision?: RevisionWork; colours?: ColourDemand[]; colourReleases?: ColourRelease[]; finishVersion?: FinishVersion; library?: string | null },
   ): Promise<AgentStepResult> {
+    const library = selectsMaterials(run.promptVersion, input.finishVersion) ? await this.libraryRelease(run, input.library) : null;
     const transcript: Transcript = { v: TRANSCRIPT_VERSION, seq: 0, messages: [{ role: 'user', content: input.content }] };
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return ended;
@@ -978,6 +1015,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...(input.colourReleases && input.colourReleases.length > 0 ? { colourReleases: input.colourReleases } : {}),
       // OC-27 step 1: the finish version and D1, fixed for the round (absent: f1, and today's call limits).
       ...(laterFinishOf(input.finishVersion) ? { finishVersion: laterFinishOf(input.finishVersion)! } : {}), ...(this.host.longCalls?.() === true ? { longCalls: true as const } : {}),
+      ...(library ? { library } : {}),
       // OC-29 D and E: the lean cost rules, fixed for the round, and only for the newest prompt version.
       // OC-30 step 0 (S0.4): an sc-4f round records only its lean review (an older API, which reads sc-4f as sc-4e, sees no `lean`).
       ...(sc4c(run) && !sc4f(run) && this.host.leanCost?.() === true ? { lean: true as const } : {}),
@@ -1061,6 +1099,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-27 `sc-4a`: the base's colour regions, given again with its swatches (an older base recorded none).
     const colourRegions = sc4a(run) ? finishColourRegionsOf(draft.colourRegions) : [];
     const evidence = evidenceOf(draft.evidence);
+    const baseLibrary = isRecord(draft.library) ? draft.library : null;
+    const basePicks = materialPicksOf(baseLibrary?.picks);
     // OC-21 B (`sc-3`): the exact colours of the product, the run's hint and the sentence (the sentence's outweigh the others).
     const hint = sc3(run) ? run.materialHint ?? null : null;
     // OC-25: newest words win. The product's and the hint's words; over them the base's own demands (FINISH may have set a
@@ -1100,7 +1140,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       revision: {
         baseVersionId: base.id, baseN: base.n, authorId: row.createdById, drift, swatches, ...(held.length > 0 ? { held } : {}), ...(precision.length > 0 ? { precision } : {}),
         ...(symmetric.length > 0 ? { symmetric } : {}), ...(colourRegions.length > 0 ? { colourRegions } : {}),
+        ...(basePicks.length > 0 ? { picks: basePicks } : {}),
       },
+      // OC-30 step 2: a revision picks from its base's release (a base without picks has none, and its round selects none).
+      library: baseLibrary && typeof baseLibrary.version === 'string' ? baseLibrary.version : null,
       colours, colourReleases: palette.released,
       // OC-27 step 1: a revision keeps its base's finish version (an approved f1 version keeps its colour and grain).
       // OC-27 §5.0i: an f3 base keeps f3.
@@ -1291,8 +1334,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     claim.agent!.paidCalls += 1;
     let result: AiConverseResult;
     try {
-      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run)), resolved.messages,
+      const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work), materialSelection(run, work));
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work), sc4d(run), sc4e(run), sc4f(run), materialSelection(run, work)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined);
     } catch (error) {
       const fallback = await this.leanFallback(run, claim, work, transcript, error);
@@ -1426,7 +1469,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           const droppedRegions = [...(parsed.droppedRegions ?? []), ...regionCheck.dropped];
           const warned = work.swatchWarned ?? [];
           const regionTold: { text: string[]; keys: string[] } = { text: [], keys: [] };
-          if (!nearEnd) {
+          // OC-30 step 2: with material selection one gate asks about the materials (below), not a line per region.
+          const selects = materialSelection(run, work);
+          if (!nearEnd && !selects) {
             for (const material of [...new Set(droppedRegions.map((entry) => entry.material))]) {
               if (!regionMayRefuse(warned, material)) continue;
               const lines = droppedRegions.filter((entry) => entry.material === material)
@@ -1454,7 +1499,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             if (thin.length > 0 && refuse('evidence')) lines.push(GATE_TEXT.evidence(thin));
             // A material whose swatches the guards already refused was told it may keep its flat colour: it counts as plain.
             const warnedPlain = (work.swatchWarned ?? []).map((key) => key.replace(/^frame:/, ''));
-            const bare = firstRound ? patternedWithoutSwatch(build.report.materials, parsed.finish.swatches, [...plainOf(major.input), ...warnedPlain]) : [];
+            const bare = firstRound && !selects ? patternedWithoutSwatch(build.report.materials, parsed.finish.swatches, [...plainOf(major.input), ...warnedPlain]) : [];
             if (bare.length > 0 && refuse('noSwatch')) lines.push(GATE_TEXT.noSwatch(bare));
             // OC-21 A4: the build is the table's heights times one factor. OC-21 B: the vendor's exact colours.
             const k = firstRound && gates.table ? stretchAgainstTable(gates.table.parts, view.report) : null;
@@ -1487,10 +1532,33 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             }
             failures.push(...lines);
           }
+          // OC-30 step 2: only a print keeps a photo swatch; every other material gets the library's.
+          if (selects) parsed.finish.swatches = parsed.finish.swatches.filter((swatch) => isPrintName(swatch.material));
           if (failures.length === 0 && sc2(run) && !nearEnd && 'glb' in build && build.glb && parsed.finish.swatches.length > 0) {
             const tried = await this.swatchRefusals(run, claim, work, build.glb, parsed.finish.swatches, build.report, regionCheck.kept, regionTold.keys);
             if ('outcome' in tried) return tried.outcome;
             refused = tried;
+          }
+          let picks: MaterialPick[] | null = null;
+          if (selects && !('missing' in build) && build.glb) {
+            const answers = { ...(work.materialInput?.answers ?? {}), ...answeredFamilies(plainOf(major.input), build.report.materials) };
+            change = { ...change, materialInput: { regions: regionCheck.kept, answers } };
+            const picked = await this.pickLibrary(run, claim, work, build.glb, build.report, { regions: regionCheck.kept, answers }, parsed.finish.swatches);
+            if ('outcome' in picked) return picked.outcome;
+            picks = picked.picks;
+            if (picks && firstRound) {
+              const asked = materialQuestions(picks, this.settledMaterials(run, work, build.report));
+              const others = failures.length > 0 || refused.text.length > 0;
+              if (((asked.regions.length > 0 || asked.families.length > 0) && others) || asked.alone) {
+                // Never a turn of its own for a name, and one for regions only when no material has a usable one.
+                if (refuse('materials')) {
+                  const why = droppedRegions.map((entry) => colourRegionLine(entry.material, entry.region, colourRegionReason(entry.code, entry.region?.photo ?? null, entry.region ? sizes[entry.region.photo] : undefined), sizes, work.photoPlan.edge));
+                  const read = picks.flatMap((pick) => pick.regions.filter((row) => row.code !== 'ACCEPTED').map((row) => `${pick.material} on photo ${row.photo}: ${pickRegionReason(row.code, row.photo)}`));
+                  if (asked.regions.length > 0) failures.push(SC4H_TEXT.region(asked.regions.map((pick) => pick.material), [...why, ...read]));
+                  if (asked.families.length > 0) failures.push(SC4H_TEXT.family(asked.families.map((pick) => pick.material)));
+                }
+              }
+            }
           }
           const regionText = [...regionTold.text, ...(refused.regionText ?? [])];
           if (failures.length === 0 && refused.text.length === 0 && regionText.length === 0) {
@@ -1498,14 +1566,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             const { colourRegions: _given, ...given } = parsed.finish;
             const regions = regionCheck.kept.length > 0 ? { colourRegions: regionCheck.kept } : {};
             const dropped = droppedRegions.length > 0 ? { droppedRegions } : {};
-            return this.advance(run, 'FINISH', { ...work, ...(gated ? { gates } : {}), finish: { build: { build: number, wait, tries }, ...given, ...regions, ...dropped, forced: null } }, guardOf(work));
+            return this.advance(run, 'FINISH', { ...work, ...(gated ? { gates } : {}), finish: { build: { build: number, wait, tries }, ...given, ...regions, ...dropped, ...(picks ? { picks } : {}), forced: null } }, guardOf(work));
           }
           // A material's swatch and colour region refused in one call count once against its two (`<material>`).
           const keys = [...new Set([...regionTold.keys, ...refused.keys])];
           if (keys.length > 0) change = { ...change, swatchWarned: [...(work.swatchWarned ?? []), ...keys].slice(-SWATCH_WARNED_MAX) };
           const regionPart = regionText.length > 0 ? `These colour regions cannot be used:\n- ${regionText.join('\n- ')}\n${COLOUR_REGION_ADVICE}` : null;
           answered.set(major.id, errorResult(major.id, failures.length > 0
-            ? `Not finished. Fix these and call finish again:\n- ${[...failures, ...regionText].join('\n- ')}${regionText.length > 0 ? `\n${COLOUR_REGION_ADVICE}` : ''}`
+            ? `Not finished. Fix these and call finish again:\n- ${[...failures, ...(selects ? refused.text : []), ...regionText].join('\n- ')}${regionText.length > 0 ? `\n${COLOUR_REGION_ADVICE}` : ''}`
             : [refused.text.length > 0 ? `Not finished. These swatches do not fit:\n- ${refused.text.join('\n- ')}\n${SWATCH_REFUSED_ADVICE}${refused.sized ? `\n${SWATCH_SIZE_ADVICE}` : ''}` : 'Not finished.', regionPart,
               refused.notes && refused.notes.length > 0 ? refused.notes.join('\n') : null]
               .filter((part): part is string => part !== null).join('\n')));
@@ -2495,8 +2563,12 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-25: a released metal part keeps the agent's colour and, as a pinned metal, takes no swatch and no clearcoat.
     // OC-27 B1 (`f2`, §4.2a): a swatch's reference is its pin, else this round's revised colour, else its colour regions.
     const { pins, metals: releasedMetals, revised } = this.finishReferences(run, work, report);
+    // OC-30 step 2: the library materials as they were picked at the finish call; a finish the agent did not make picks here,
+    // from the last regions and answers it gave. A material that cannot be read is left out: a paid round never fails for one.
+    const selected = materialSelection(run, work) ? await this.libraryOfFinish(run, claim, work, read.glb!, report, chosen) : null;
+    if (selected && 'outcome' in selected) return selected.outcome;
     const finished = await this.finishGlb(run, claim, read.glb!, chosen.swatches, pins, sc3(run) ? this.photoSizes(claim, work) : null, releasedMetals, work.finishVersion ?? 'f1',
-      { revised, colourRegions: chosen.colourRegions ?? [], closeUps: closeUpPhotos(this.photoSlots(claim, work)) });
+      { revised, colourRegions: chosen.colourRegions ?? [], closeUps: closeUpPhotos(this.photoSlots(claim, work)), ...(selected ? { library: selected.entries, libraryVersion: work.library! } : {}) });
     if (!('glb' in finished)) return finished.outcome;
     const { glb, report: finishReport } = finished;
     if (glb.byteLength > PHOTO_MODEL_GLB_MAX_BYTES) return this.host.fail(run, 'BUILD_TOO_LARGE');
@@ -2524,6 +2596,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         // OC-27 `sc-4a`: the colour regions, so a revision gives them again and its forced finish keeps them (absent: none);
         // under `f2` without those FINISH's measurement refused (OC-27 decision 1: left out; `finish.swatches[].measured` records why).
         ...(draftRegions.length > 0 ? { colourRegions: draftRegions.map((region) => ({ ...region })) } : {}),
+        // OC-30 step 2: the release and the picks, whatever the finish could apply, so a revision keeps the materials.
+        ...(selected ? { library: { version: work.library!, picks: selected.picks.map((pick) => ({ ...pick })), unreadable: selected.unreadable } } : {}),
         evidence: chosen.evidence.map((item) => ({ part: item.part, photos: item.photos })),
         merged: report.merged.map((group) => ({ keep: group.keep, members: group.members })), summary: chosen.summary,
       },
@@ -2886,7 +2960,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // with a candidate region under its photo's minimum is named (the first such region), with the round's close-up photos.
     // A revision's swatches are the base's unless the request changed them: only its `held` materials are held to it (the
     // sentence asks about their texture, or the base's swatch was too small). FINISH records lowResolution in every sc-3 round.
-    const strict = sc3(run);
+    // OC-30 step 2: with material selection only prints come here, held to their own box rule (`printSwatchFault`).
+    const prints = materialSelection(run, work);
+    const strict = sc3(run) && !prints;
     const holds = (material: string): boolean => strict && (!work.revision || (work.revision.held ?? []).includes(material));
     let sized = false;
     const closeUps = strict ? closeUpPhotos(this.photoSlots(claim, work)) : [];
@@ -2897,6 +2973,15 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         text.push(GATE_TEXT.swatchSmall(material, small, swatchMinimums(sizes[small.photo])!, closeUps));
         keys.push(material);
         sized = true;
+      }
+    }
+    if (prints) {
+      const overviewless = closeUpPhotos(this.photoSlots(claim, work));
+      for (const material of all.filter(underBound)) {
+        const fault = swatches.filter((swatch) => swatch.material === material).map((swatch) => printSwatchFault(swatch, sizes, overviewless)).find((code) => code !== null);
+        if (!fault) continue;
+        text.push(SC4H_TEXT.swatchBox(material, fault === 'small'));
+        keys.push(material);
       }
     }
     // The guards, in the same answer, for every other material still under its two refusals (`<material>`).
@@ -2955,7 +3040,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    */
   private async finishGlb(
     run: ClaimedRun, claim: C, glb: Uint8Array, swatches: readonly FinishSwatch[], pins: readonly ColourPin[] = [], minEdgeSizes: readonly PhotoSize[] | null = null, metals: readonly string[] = [],
-    finish: FinishVersion = 'f1', references: { revised?: readonly string[]; colourRegions?: readonly FinishColourRegion[]; closeUps?: readonly number[] } = {},
+    finish: FinishVersion = 'f1', references: { revised?: readonly string[]; colourRegions?: readonly FinishColourRegion[]; closeUps?: readonly number[]; library?: AgentFinishLibraryInput[]; libraryVersion?: string } = {},
   ): Promise<{ glb: Uint8Array; report: AgentFinishReport } | { outcome: PhotoModelRowOutcome }> {
     let frames: Buffer[] = [];
     const revised = references.revised ?? [];
@@ -2984,6 +3069,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-27 B1 (`f2` only, §4.2a): the revised materials and the colour regions, each region with its stored photo and
       // whether that photo is a close-up (the CLOSEUP slot: never a colour region).
       ...(finishFromF2(finish) && revised.length > 0 ? { revised: [...revised] } : {}),
+      // OC-30 step 2: the picked library materials with their maps; each carries its own colour, so no photo is read for them.
+      ...(references.library ? { library: references.library, libraryVersion: references.libraryVersion } : {}),
       ...(finishFromF2(finish) && regions.length > 0 ? {
         colourRegions: regions.map((region) => ({
           material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },
@@ -3001,6 +3088,93 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       // OC-27: an f2 round's report says f2 even when its finish failed, so a revision of this version keeps f2.
       return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code, ...(laterFinishOf(finish) ? { version: laterFinishOf(finish)! } : {}) } };
     }
+  }
+
+  /** OC-30 step 2: the release a round picks from, or null when it has no row to pick (told at PREPARE, before any paid call: the round is then as `sc-4f`). */
+  private async libraryRelease(run: ClaimedRun, base: string | null | undefined): Promise<string | null> {
+    const library = this.host.library;
+    // A revision's base says its release; a base without one has no library materials to keep.
+    if (!library || base === null) return null;
+    if (base !== undefined) return base;
+    const version = library.version();
+    try {
+      if ((await library.pool(version)).length > 0) return version;
+      this.host.log.warn(`Photo model: run ${run.id}: the material library ${version} has no reviewed, pickable row; the round runs without it.`);
+    } catch (error) {
+      this.host.log.warn(`Photo model: run ${run.id}: the material library ${version} could not be read (${(error as Error)?.name ?? 'error'}); the round runs without it.`);
+    }
+    return null;
+  }
+
+  /** OC-30 step 2: the materials whose colour the vendor set: pinned, a released metal, or changed in this round. */
+  private settledMaterials(run: ClaimedRun, work: DetailedWork, report: PhotoModelSculptReport): string[] {
+    const { pins, metals, revised } = this.finishReferences(run, work, report);
+    return [...new Set([...pins.map((pin) => pin.material), ...metals, ...revised])];
+  }
+
+  /**
+   * OC-30 step 2: the library pick of a build's materials, in the finish's thread. A revision keeps its base's picks, but for a
+   * material whose colour or texture the request is about. A material with a print's swatch is left to the swatch. `picks`
+   * null: the library or the thread failed (logged); the caller goes on without.
+   */
+  private async pickLibrary(
+    run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, report: PhotoModelSculptReport, said: MaterialInput, swatches: readonly FinishSwatch[],
+  ): Promise<{ picks: MaterialPick[] | null } | { outcome: PhotoModelRowOutcome }> {
+    const library = this.host.library;
+    if (!library || work.library === undefined) return { picks: null };
+    let frames: Buffer[] = [];
+    if (said.regions.length > 0) {
+      if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
+      const ended = await this.host.setStillHolds(run, claim);
+      if (ended) return { outcome: ended };
+      const read = await this.framesOf(run, claim);
+      if (!Array.isArray(read)) return { outcome: read };
+      frames = read;
+    }
+    const closeUps = closeUpPhotos(this.photoSlots(claim, work));
+    const settled = this.settledMaterials(run, work, report);
+    const asked = new Set([...this.finishReferences(run, work, report).revised, ...(work.revision?.held ?? [])]);
+    try {
+      const { picks } = await library.pick({
+        glb, rows: await library.pool(work.library), answers: said.answers, chosen: settled, kept: (work.revision?.picks ?? []).filter((pick) => !asked.has(pick.material)),
+        regions: said.regions.map((region) => ({
+          material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },
+          ...(closeUps.includes(region.photo) ? { closeUp: true } : {}),
+        })),
+      });
+      return { picks: picks.filter((pick) => !swatches.some((swatch) => swatch.material === pick.material)) };
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === 'ABORTED' || this.host.stopped()) return { outcome: await this.host.shutdown(run) };
+      this.host.log.warn(`Photo model: the material pick of run ${run.id} failed (${(error as Error)?.name ?? 'error'}).`);
+      return { picks: null };
+    }
+  }
+
+  /** OC-30 step 2: FINISH's library entries: the stored picks (else picked now) with their rows and maps; `unreadable`: those left out. */
+  private async libraryOfFinish(
+    run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, report: PhotoModelSculptReport, chosen: FinishState,
+  ): Promise<{ entries: AgentFinishLibraryInput[]; picks: MaterialPick[]; unreadable: string[] } | { outcome: PhotoModelRowOutcome }> {
+    let picks = chosen.picks ?? null;
+    if (!picks) {
+      const said = { regions: chosen.colourRegions ?? work.materialInput?.regions ?? [], answers: work.materialInput?.answers ?? {} };
+      const picked = await this.pickLibrary(run, claim, work, glb, report, said, chosen.swatches);
+      if ('outcome' in picked) return picked;
+      // The library could not be read: a revision still keeps its base's materials.
+      picks = picked.picks ?? work.revision?.picks ?? [];
+    }
+    const entries: AgentFinishLibraryInput[] = [];
+    const unreadable: string[] = [];
+    for (const pick of picks) {
+      if (!pick.slug || pick.revision === null) continue;
+      let found: Pick<AgentFinishLibraryInput, 'row' | 'maps'> | null = null;
+      for (let tries = 0; tries < 2 && !found; tries++) {
+        try { found = await this.host.library!.material(pick.slug, pick.revision); } catch { found = null; }
+      }
+      if (found) entries.push({ material: pick.material, ...found, reference: { ...pick.reference } });
+      else unreadable.push(pick.material);
+    }
+    if (unreadable.length > 0) this.host.log.warn(`Photo model: run ${run.id}: ${unreadable.length} library material(s) could not be read; they keep the build's own look.`);
+    return { entries, picks, unreadable };
   }
 
   private async framesOf(run: ClaimedRun, claim: C): Promise<Buffer[] | PhotoModelRowOutcome> {

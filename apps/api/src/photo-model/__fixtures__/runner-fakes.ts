@@ -3,6 +3,8 @@
  * that record, photos, a builder that needs no thread, and the wiring of a `PhotoModelRunner` around a given store. No
  * test framework is imported here.
  */
+import { pickMaterials } from '../material-pick';
+import type { MaterialLibraryService } from '../material-library.service';
 import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import type { CheckRow, CheckTable, PhotoModelDraftOutput } from '@keyif/photo-model';
@@ -291,6 +293,7 @@ export function fakeBuilder(): FakeBuilder {
       fake.finishes++;
       return finishAgentGlb(input);
     },
+    pick: async (input) => pickMaterials(input),
   };
   return fake;
 }
@@ -332,6 +335,8 @@ export function runnerWith(parts: {
   costMode?: 'standard' | 'lean' | (() => 'standard' | 'lean');
   /** OC-17: the sculpt queue (absent: one that records and is never asked by a FAST run) and the forma reference the agent's prompt ends with. */
   sculptJobs?: PhotoModelSculptJobs;
+  /** OC-30 step 2: the material library (absent: an empty one, so no round selects materials). */
+  library?: Pick<MaterialLibraryService, 'pool' | 'material'>;
   formaSpec?: string | null;
 }): { runner: PhotoModelRunner; pause: PhotoModelPause } {
   const world = parts.world;
@@ -371,5 +376,5 @@ export function runnerWith(parts: {
   };
   const config = { isTest: true, photoModel } as unknown as AppConfigService;
   const rounds = parts.rounds ?? (parts.store as unknown as PhotoModelRoundStore);
-  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds, parts.sculptJobs ?? fakeSculptJobs()), pause };
+  return { runner: new PhotoModelRunner(parts.store, service, pause, parts.ai.client, sets, evidence, parts.storage.service, parts.builder, parts.jobs, config, rounds, parts.sculptJobs ?? fakeSculptJobs(), (parts.library ?? { pool: async () => [], material: async () => null }) as MaterialLibraryService), pause };
 }

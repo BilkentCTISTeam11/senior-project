@@ -4,7 +4,7 @@ import { AI_CONVERSE_LIMITS } from '../ai/ai.types';
 import { SWATCH_MIN_REPEAT_MM } from './agent-finish';
 import {
   AGENT_PRELUDE, PRELUDE_SIGNATURE_MAX_BYTES, agentOpeningText, agentSystemPrompt, agentTools, checksNowText, GATE_TEXT, REVIEWER_MAX_TURNS_SC4C, reviewerTaskText, reviewerTools, reviewResultText, revisionOpeningTexts,
-  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT, zoomText,
+  SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4H_TEXT, TEXT, zoomText,
 } from './agent-prompts';
 import { MEASURE_SC4C_TEXT, MEASURE_SC4D_TEXT, MEASURE_SC4E_TEXT, reviewerZoomsNeeded } from './agent-gates';
 
@@ -664,5 +664,38 @@ describe('OC-30 step 0: the sc-4f tools and reviewer text', () => {
     expect(sha(text(true))).toBe(AT_SC4F.reviewer);
     expect(text(true)[0]).toContain('"kind":"structure|size|detail"');
     expect(text(false)[0]).not.toContain('kind');
+  });
+});
+
+/** OC-30 step 2: `sc-4h` is `sc-4f` with material selection: its own `finish` and two places of the system prompt. Pinned before any sc-4h run. */
+const AT_SC4H = { tools: 'b850580f4af080e4a9709dc4bc83c3f750ff5c1b44cab2908dea7945f92a7a61', system: '91d4f6d0e042c681767508327e4e636459599c0c3ca014512cd5b04bcf6b0758', text: '213e6f4ce40b2768be6a623b97325c62d5ed34abe702a05cfed61aec06653756' };
+describe('OC-30 step 2: the sc-4h tools and texts', () => {
+  const tools = (materials: boolean) => [1, 2, 3].flatMap((checks) => [false, true].flatMap((revision) => [false, true].map((lean) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, true, materials))));
+  const system = (materials: boolean) => [false, true].map((revision) => agentSystemPrompt('SPEC', sizes, 1024, true, true, revision, ['FRONT', 'CLOSEUP', null], true, true, false, materials));
+
+  it('sc-4f is unchanged without it; with it only finish\'s description differs, shorter, and every tool fits the envelope', () => {
+    expect(sha([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, false, true, true, true))).concat([1, 2, 3].flatMap((checks) => [false, true].map((revision) => agentTools(checks, revision, true, true, true, true, true, true, true, true, true)))))).toBe(AT_SC4F.tools);
+    const before = tools(false), after = tools(true);
+    after.forEach((list, i) => {
+      for (const tool of list) {
+        const old = before[i]!.find((each) => each.name === tool.name)!;
+        expect(tool.input_schema).toEqual(old.input_schema);
+        if (tool.name === 'finish') expect(tool.description.length).toBeLessThan(old.description.length);
+        else expect(tool.description).toBe(old.description);
+        expect(tool.description.length).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
+      }
+      expect(Buffer.byteLength(JSON.stringify(list), 'utf8')).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    });
+    expect(sha(after)).toBe(AT_SC4H.tools);
+  });
+  it('the system prompt names the family words and asks for regions, not swatches', () => {
+    for (const text of system(true)) {
+      expect(text).toContain('Name each material by what it is');
+      expect(text).toContain('finish, with colour regions for every material');
+      expect(text).not.toContain('with swatches for patterned materials');
+    }
+    for (const text of system(false)) expect(text).not.toContain('Name each material by what it is');
+    expect(sha(system(true))).toBe(AT_SC4H.system);
+    expect(sha([SC4H_TEXT.region(['oak'], ['x']), SC4H_TEXT.region(['oak', 'white'], []), SC4H_TEXT.family(['white']), SC4H_TEXT.family(['a', 'b']), SC4H_TEXT.swatchBox('rug', true), SC4H_TEXT.swatchBox('rug', false)])).toBe(AT_SC4H.text);
   });
 });

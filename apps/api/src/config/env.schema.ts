@@ -527,6 +527,8 @@ export const envSchema = z.object({
    * finishes as f3 and its report says `f4`; the library is applied only by the offline re-finish (`oc27-refinish.ts`).
    */
   PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2', 'f3', 'f4']).default('f1'),
+  /** OC-30 step 2: the material library release new `sc-4h` rounds pick from (its reviewed, AI-pickable rows). */
+  MATERIAL_LIBRARY_VERSION: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,31}$/).default('v1'),
   /**
    * OC-27 §4.2a correction 5: the prompt version a new DETAILED run is enrolled with. `sc-3` (the default) is today's;
    * `sc-4a` is `sc-3` with `finish`'s colour regions (the overview patches whose measured colour B1 normalises a swatch to
@@ -538,7 +540,7 @@ export const envSchema = z.object({
    * OC-27 §5.0g: `sc-4d` is `sc-4c` with the declared joints and their probes (API only); f2 in production too.
    * OC-27 §5.0h: `sc-4e` is `sc-4d` with the front photo's marks and the build's outline over it (API only); f2 in production too.
    */
-  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f']).default('sc-3'),
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-4h']).default('sc-3'),
   /**
    * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
    * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
@@ -739,6 +741,10 @@ export const envSchema = z.object({
   // f4 is f3 with the material library, so it carries the guard too.
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4f' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3 (or f4) when NODE_ENV=production (the two are released together)' });
+  }
+  // OC-30 step 2: sc-4h asks for regions that only f4's library uses, on every stack.
+  if (env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4h' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4h needs PHOTO_MODEL_FINISH_VERSION=f4 (its materials come from the library)' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });
