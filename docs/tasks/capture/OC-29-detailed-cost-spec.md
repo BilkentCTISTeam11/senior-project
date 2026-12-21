@@ -344,6 +344,9 @@ So each conversation gets one top-level effort, chosen when it starts:
 | Precision revision (OC-22) | Opus high, unchanged |
 | Reviewer | medium (§7.5 for the model); a precision revision's stays Opus high |
 
+- Open for the owner: a COMPLEX round with no handoff (a seed that could not be written) or an undone one is built by Opus
+  at medium, and has no escalation path (COMPLEX escalates only from its build phase). Raising it to high there would be
+  cache-safe only from the conversation's start, which cannot be known then.
 - After an escalation the level may change freely: an escalation switches the model, and "Model switch" rebuilds every
   cache tier anyway (same table). The rescue runs at high.
 - An undone handoff takes the Opus conversation up again at the same model and level, so its cache still matches
