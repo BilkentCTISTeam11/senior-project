@@ -5,7 +5,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { ICON_PATH, ICON_VIEW_BOX, WORDMARK_PATH, WORDMARK_VIEW_BOX } from './brandPaths';
-import { ICON_COLOR, RenodaIcon, RenodaLogo } from './RenodaLogo';
+import { BRAND_CREAM, ICON_COLOR, RenodaIcon, RenodaLockup, RenodaLogo, WORDMARK_INK } from './RenodaLogo';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,4 +62,35 @@ it('draws the icon of the brand file, in its colour, hidden from assistive techn
 it('accepts a custom accessible label', () => {
   const svg = render(<RenodaLogo label="Renoda ana sayfa" />).querySelector('svg')!;
   expect(svg.getAttribute('aria-label')).toBe('Renoda ana sayfa');
+});
+
+it('draws the lockup: icon reversed in a rounded tile next to the wordmark, one image named Renoda', () => {
+  const ink = brandFile('renoda-wordmark.svg').match(/fill="(#[0-9A-Fa-f]{6})"/)?.[1];
+  expect(ink?.toLowerCase()).toBe(WORDMARK_INK.toLowerCase());
+
+  const svg = render(<RenodaLockup size="lg" />).querySelector('svg')!;
+  expect(svg.getAttribute('role')).toBe('img');
+  expect(svg.getAttribute('aria-label')).toBe('Renoda');
+  const rect = svg.querySelector('rect')!;
+  expect(rect.getAttribute('fill')).toBe(ICON_COLOR);
+  expect(Number(rect.getAttribute('rx')) / Number(rect.getAttribute('width'))).toBeCloseTo(0.22);
+  const [icon, word] = Array.from(svg.querySelectorAll('path'));
+  expect(icon!.getAttribute('d')).toBe(ICON_PATH);
+  expect(icon!.getAttribute('fill')).toBe(BRAND_CREAM);
+  expect(word!.getAttribute('d')).toBe(WORDMARK_PATH);
+  expect(word!.getAttribute('fill')).toBe(WORDMARK_INK);
+  // Icon is 60 % of the tile, centred (20 % padding).
+  const inner = svg.querySelector('svg')!;
+  expect(Number(inner.getAttribute('width')) / Number(rect.getAttribute('width'))).toBeCloseTo(0.6);
+  expect(Number(inner.getAttribute('x')) / Number(rect.getAttribute('width'))).toBeCloseTo(0.2);
+  // Wordmark box height is 30 px at size lg, as with RenodaLogo.
+  expect(Number(svg.getAttribute('height')) / 30).toBeCloseTo(232 / 200, 1);
+});
+
+it('swaps the colours on dark headers: cream tile, green icon, wordmark in the text colour', () => {
+  const svg = render(<RenodaLockup tone="dark" />).querySelector('svg')!;
+  expect(svg.querySelector('rect')?.getAttribute('fill')).toBe(BRAND_CREAM);
+  const [icon, word] = Array.from(svg.querySelectorAll('path'));
+  expect(icon!.getAttribute('fill')).toBe(ICON_COLOR);
+  expect(word!.getAttribute('fill')).toBe('currentColor');
 });
