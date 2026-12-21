@@ -22,7 +22,7 @@ function sphere(r: number, c: [number, number, number]) {
     const t = (v / V) * Math.PI, p = (u / U) * 2 * Math.PI; const n = [Math.sin(t) * Math.cos(p), Math.cos(t), Math.sin(t) * Math.sin(p)];
     N.push(...n); P.push(c[0] + r * n[0]!, c[1] + r * n[1]!, c[2] + r * n[2]!);
   }
-  for (let v = 0; v < V; v++) for (let u = 0; u < U; u++) { const a = v * (U + 1) + u, b = a + U + 1; I.push(a, b, a + 1, a + 1, b, b + 1); }
+  for (let v = 0; v < V; v++) for (let u = 0; u < U; u++) { const a = v * (U + 1) + u, b = a + U + 1; I.push(a, a + 1, b, a + 1, b + 1, b); }
   return { P, N, I };
 }
 function box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
