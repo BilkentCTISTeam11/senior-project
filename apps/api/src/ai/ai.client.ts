@@ -1075,7 +1075,7 @@ const converseEnvelopeSchema = z.object({
   systemPrefix: z.string().min(1).max(128_000),
   tools: z.array(z.object({
     name: z.string().regex(CONVERSE_TOOL_NAME),
-    description: z.string().min(1).max(4000),
+    description: z.string().min(1).max(AI_CONVERSE_LIMITS.maxToolDescriptionChars),
     input_schema: z.record(z.string(), z.json()).refine((schema) => schema.type === 'object'),
   }).strict()).min(1).max(AI_CONVERSE_LIMITS.maxTools)
     .refine((tools) => new Set(tools.map((tool) => tool.name)).size === tools.length)

@@ -325,9 +325,14 @@ export const AI_CONVERSE_LIMITS = {
   /**
    * The tool definitions as JSON, in bytes. OC-27 §4.2a correction 5: 12 288 since `sc-4a`, whose first-round tools (finish
    * with its colour regions) are 8 224 bytes; `sc-3`'s are 7 503. Was 8 192. OC-27 D (§5.0h): 13 312 since `sc-4e`, whose largest
-   * first-round tools (measure with joints and marks, lean) are 13 068 bytes; `sc-4d`'s largest are 12 287. Was 12 288.
+   * first-round tools (measure with joints and marks, lean) are 13 017 bytes since §5.0i's trim (13 124 before); `sc-4d`'s largest are 12 287. Was 12 288.
    */
   maxToolsJsonBytes: 13_312,
+  /**
+   * One tool's description, in characters (as zod counts a string's length). OC-27 §5.0i: named here so the photo-model tests
+   * hold every version's tools to the same number the envelope enforces (sc-4e's measure was 4 095 and could not start a round).
+   */
+  maxToolDescriptionChars: 4000,
   /** The request as JSON with every image's `data` emptied, in bytes: scripts travel inside `tool_use` inputs. */
   maxRequestJsonBytes: 2 * 1_048_576,
 } as const;

@@ -570,7 +570,9 @@ describe('OC-27 §5.0g: the sc-4d texts', () => {
  * introduced, before any sc-4e run; every sc-4d pin above holds with `sc4e` false.
  */
 const AT_SC4E: Record<string, string> = {
-  tools: 'a411a7570eede0f8c62d23d57433f1b2aeefff3e3f149f90c2b456e7adb39075',
+  // Re-pinned by §5.0i: measure's marks text trimmed from 4 095 to 3 988 characters (the envelope's 4 000; sc-4e was unreleased
+  // and could not start a round; batch 1 ran it on the test stack with a local cap patch). Was a411a757….
+  tools: '1b5b1f65fc779fc22bda0431d554d63c4ffde6e6658019fe7de968b30d66b880',
   text: '149f14f934b117c8a3319885134d330ec9f4934f4ac3f2209d9dc7fc38a5d7b9',
 };
 
@@ -604,5 +606,27 @@ describe('OC-27 §5.0h: the sc-4e texts', () => {
     };
     expect(sha(text)).toBe(AT_SC4E.text);
     for (const line of Object.values(text)) for (const word of ['armchair', 'sofa', 'sehpa', 'Must be fixed', 'refuse']) expect(line).not.toContain(word);
+  });
+});
+
+/**
+ * OC-27 §5.0i: every tool list the agent or the reviewer can be sent, in every version and flag combination (impossible ones
+ * too), fits the converse envelope: each description within `maxToolDescriptionChars` (sc-4e's measure was 4 095 and could not
+ * start a round) and the whole list within `maxToolsJsonBytes`. A new version flag of `agentTools` is added to `AGENT_TOOL_FLAGS`.
+ */
+const AGENT_TOOL_FLAGS = 9;
+describe('OC-27 §5.0i: every version\'s tools fit the converse envelope', () => {
+  it('each tool description is within the envelope\'s cap and each tool list within its byte cap', () => {
+    const lists: { label: string; tools: ReturnType<typeof agentTools> }[] = [];
+    for (let mask = 0; mask < 1 << AGENT_TOOL_FLAGS; mask++) {
+      const flags = Array.from({ length: AGENT_TOOL_FLAGS }, (_, bit) => (mask & (1 << bit)) !== 0);
+      const [revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e] = flags as [boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean, boolean];
+      for (const checks of [0, 1, 2, 3, 4]) lists.push({ label: `checks ${checks} flags ${flags.map(Number).join('')}`, tools: agentTools(checks, revision, sc2, sc3, sc4a, sc4b, sc4c, lean, sc4d, sc4e) });
+    }
+    for (const sc2 of [false, true]) lists.push({ label: `reviewer ${sc2}`, tools: reviewerTools(sc2) });
+    for (const { label, tools } of lists) {
+      for (const tool of tools) expect(tool.description.length, `${label} ${tool.name}`).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolDescriptionChars);
+      expect(Buffer.byteLength(JSON.stringify(tools), 'utf8'), label).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+    }
   });
 });
