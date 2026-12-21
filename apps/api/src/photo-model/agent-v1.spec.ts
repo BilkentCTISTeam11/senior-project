@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
-import { sameLoosely } from './agent-gates';
+import { emptyGates, gateStateOf, sameLoosely } from './agent-gates';
+import { SC5A_TEXT } from './agent-prompts';
 import { glbPartMeshes } from './agent-thickness';
-import { hiddenParts, reviewDrift, reviewNamedParts, sightParts, type SightPart } from './agent-v1';
+import { twinRead } from './agent-twins';
+import { hiddenParts, reviewDrift, reviewNamedParts, sightParts, v1Check, type SightPart } from './agent-v1';
 import { glbTransparentParts, partVisibility } from './agent-visibility';
 
 const part = (name: string, min: [number, number, number], max: [number, number, number], material = 'white'): GlbPart => ({ name, material, boxes: [{ min, max }] });
@@ -53,6 +55,51 @@ describe('OC-30 step 4 (sc-5a): V1 hidden parts', () => {
       { name: 'body', min: [-294, -278, 0], max: [294, 308, 822], seen: true, hidden: false },
       { name: 'display', min: [110, -277.5, 663], max: [280, -274.5, 753], seen: false, hidden: true },
     ]);
+  });
+});
+
+describe('OC-30 step 4 (sc-5a): V1 on a build (v1Check)', () => {
+  const cores = Array.from({ length: 9 }, (_v, k) => part(`core_${k}`, [-200, -100, 100 + 60 * k], [200, 100, 130 + 60 * k]));
+  const check = (parts: readonly GlbPart[], reviewed: Parameters<typeof v1Check>[1]['reviewed'], twins: Parameters<typeof v1Check>[3] = twinRead, budgetMs?: number) => {
+    const glb = boxesGlb(parts);
+    return v1Check(3, { meshes: glbPartMeshes(glb), transparent: new Set(), seenBefore: new Map([['old', 1], ['body', 1]]), reviewed, same: sameLoosely, text: SC5A_TEXT }, partVisibility, twins, budgetMs);
+  };
+  const reviewed = { build: 2, named: [] as string[], parts: [{ name: 'trim', min: [0, 0, 0] as [number, number, number], max: [1, 1, 1] as [number, number, number], seen: true }] };
+
+  it('at the 8-line cap the drift line keeps its slot, and what is left out is counted (code review)', () => {
+    const result = check([BODY, ...cores], reviewed);
+    expect(result.lines).toHaveLength(8);
+    expect(result.lines.at(-1)).toBe(SC5A_TEXT.drift(2, { removed: 'trim', hidden: '' }));
+    expect(result).toMatchObject({ dropped: 2, driftLined: true });
+    // Said once: not again for the same reviewed build.
+    expect(check([BODY], { ...reviewed, lined: true })).toMatchObject({ lines: [], entry: { drift: { build: 2, removed: 1 } } });
+  });
+
+  it('a part seen again is the newest of `seen`; a name a stored sight cannot hold is left out alone', () => {
+    const result = check([BODY, part('\u00e7ekmece', [-100, -300, 100], [100, -278, 200])], null);
+    expect([...result.seen.entries()]).toEqual([['old', 1], ['body', 3]]);
+    expect(result.sight!.map((entry) => entry.name)).toEqual(['body']);
+  });
+
+  it('a file that does not read, or a reading past its bound, is unread: no line, no sight', () => {
+    expect(v1Check(3, { meshes: null, transparent: new Set(), seenBefore: new Map(), reviewed: null, same: sameLoosely, text: SC5A_TEXT }, partVisibility, twinRead)).toMatchObject({ lines: [], sight: null, entry: { unread: true } });
+    expect(partVisibility(glbPartMeshes(boxesGlb([BODY]))!, new Set(), 5, 256, -1)).toBeNull();
+  });
+});
+
+describe('OC-30 step 4 (sc-5a): the V1 state in the stored gates', () => {
+  const sight = { build: 2, parts: [{ name: 'body', min: [0, 0, 0], max: [1, 1, 1], seen: true, hidden: false }] };
+  it('reads back what was stored; an older round has none of it', () => {
+    const stored = { ...emptyGates(), seen: [{ part: 'body', build: 2 }], lastSight: sight, reviewed: { ...sight, named: ['body'], lined: true }, v1UnreadSaid: true };
+    expect(gateStateOf(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+    expect(gateStateOf(JSON.parse(JSON.stringify(emptyGates())))).toEqual(emptyGates());
+  });
+  it('leaves out only what does not read', () => {
+    const state = gateStateOf({ seen: [{ part: 'body', build: 2 }, { part: 3, build: 1 }, null], lastSight: { build: 2, parts: [...sight.parts, { name: 'x', min: [null, 0, 0], max: [1, 1, 1], seen: true }] }, reviewed: { build: 'two', parts: [] }, v1UnreadSaid: 'yes' });
+    expect(state.seen).toEqual([{ part: 'body', build: 2 }]);
+    expect(state.lastSight).toEqual(sight);
+    expect(state).not.toHaveProperty('reviewed');
+    expect(state).not.toHaveProperty('v1UnreadSaid');
   });
 });
 

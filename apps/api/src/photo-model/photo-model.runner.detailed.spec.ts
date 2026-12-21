@@ -3026,6 +3026,11 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const report = t.store.versions[0]!.input.buildReport as { builds: Record<string, unknown>[] } & Record<string, unknown>;
       expect(report.builds[0]).not.toHaveProperty('v1');
       expect(report).not.toHaveProperty('v1Chosen');
+      // sc-5a's result is sc-4f's byte for byte, then the V1 block (last, so the text cut never drops an older line for it).
+      const same = BUILD();
+      const later = setup(round(same), { promptVersion: 'sc-5a' });
+      await driveGlb(later, glb, () => ['READY', 'FAILED'].includes(later.store.status));
+      expect(resultText(later.ai.converseCalls[3]!, same.id)).toBe(`${resultText(t.ai.converseCalls[3]!, built.id)}\n${SC5A_TEXT.header(0)}\n- ${SC5A_TEXT.under('legs', 'top', 0.5, 'front')}`);
     });
   });
 

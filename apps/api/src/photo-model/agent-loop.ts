@@ -671,7 +671,7 @@ const reviewCapOf = (run: Pick<ClaimedRun, 'roundCalls'>, tier: Pick<AgentTier, 
   Math.min(AGENT_REVIEW_MAX_CALLS_SC4C, tier.callCap - run.roundCalls - AGENT_FINISH_NOW_CALLS - 1);
 /** OC-27 §5.0i and OC-30 step 0: the review's reserved calls, structural escalation, refused tries not counted, the joint fixes, the marks gate behind its switch. */
 const sc4f = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F);
-/** OC-30 step 4 (`sc-5a`): a new review replaces the reviewed build (its parts and the parts its review named). */
+/** OC-30 step 4 (`sc-5a`): a new review replaces the reviewed build (its parts, the parts its review named, and `lined`: its drift may be said again). */
 const withoutReviewed = (gates: GateState): GateState => {
   const { reviewed: _old, ...rest } = gates;
   return rest;
@@ -1950,23 +1950,6 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
                 if (unmet.length > 0) this.host.log.log(`Photo model: run ${run.id} build ${last.build}: JOINT_UNMET ${unmet.map((result) => `${jointLabel(result.joint)} ${result.missing ? 'missing' : `${result.worstMm} mm`}`).join('; ')}.`);
               } else extra.push(SC4D_TEXT.unreadable);
             }
-            // OC-30 step 4 (`sc-5a`, §3.6): the code-only checks V1 on every build of a first round (a part hidden inside another,
-            // mirror twins that differ, what changed since the review). Lines only: never must-fix, never part of `passed`.
-            if (sc5a(run) && !work.revision) {
-              const v1 = this.v1Of(run, last.build, glb, report, gates);
-              entry = { ...entry, v1: v1.entry };
-              if (v1.lines.length > 0) extra.push(`${SC5A_TEXT.header(v1.dropped)}\n- ${v1.lines.join('\n- ')}`);
-              // "Not read" once a round (architect review: not repeated on every build).
-              else if (v1.entry.unread && !gates.v1UnreadSaid) extra.push(SC5A_TEXT.unread);
-              const { lastSight: _stale, ...rest } = gates;
-              gates = {
-                ...rest, ...(v1.seen.size > 0 ? { seen: [...v1.seen.entries()].map(([part, build]) => ({ part, build })).slice(-V1_SEEN_MAX) } : {}), ...(v1.sight ? { lastSight: { build: last.build, parts: v1.sight } } : {}),
-                ...(v1.entry.unread ? { v1UnreadSaid: true as const } : {}), ...(v1.driftLined && rest.reviewed ? { reviewed: { ...rest.reviewed, lined: true } } : {}),
-              };
-              if (v1.lines.length > 0 || v1.entry.others > 0) {
-                this.host.log.log(`Photo model: run ${run.id} build ${last.build}: V1 ${v1.entry.hidden.length} hidden, ${v1.entry.twins.length} twin(s) differing, drift ${v1.entry.drift ? 'read' : 'none'}; ${v1.entry.others} other part(s) not visible from outside.`);
-              }
-            }
             // OC-27 D (§5.0h, `sc-4e`): the build's outline over the front photo, once a round (the first build after the front
             // camera), never with a wrong camera: no camera, no overlay (the measure answer said why).
             if (sc4e(run) && gates.table?.camera && gates.overlaid === undefined && !work.revision) {
@@ -1979,6 +1962,25 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             }
             const unstable = stabilityCheck(report);
             if (unstable) extra.push(unstable);
+            // OC-30 step 4 (`sc-5a`, §3.6): the code-only checks V1 on every build of a first round (a part hidden inside another,
+            // mirror twins that differ, what changed since the review). Lines only: never must-fix, never part of `passed`. After
+            // every older line, so the result's text cut never drops one of those for them (code review).
+            if (sc5a(run) && !work.revision) {
+              const v1 = this.v1Of(run, last.build, glb, report, gates);
+              entry = { ...entry, v1: v1.entry };
+              if (v1.lines.length > 0) extra.push(`${SC5A_TEXT.header(v1.dropped)}\n- ${v1.lines.join('\n- ')}`);
+              // "Not read" once a round (architect review: not repeated on every build).
+              else if (v1.entry.unread && !gates.v1UnreadSaid) extra.push(SC5A_TEXT.unread);
+              const { lastSight: _stale, ...rest } = gates;
+              gates = {
+                ...rest, ...(v1.seen.size > 0 ? { seen: [...v1.seen.entries()].map(([part, build]) => ({ part, build })).slice(-V1_SEEN_MAX) } : {}), ...(v1.sight ? { lastSight: { build: last.build, parts: v1.sight } } : {}),
+                ...(v1.entry.unread ? { v1UnreadSaid: true as const } : {}), ...(v1.driftLined && rest.reviewed ? { reviewed: { ...rest.reviewed, lined: true } } : {}),
+              };
+              if (v1.entry.unread) this.host.log.warn(`Photo model: run ${run.id} build ${last.build}: the V1 checks were not read (bound or file).`);
+              if (v1.lines.length > 0 || v1.entry.others > 0) {
+                this.host.log.log(`Photo model: run ${run.id} build ${last.build}: V1 ${v1.entry.hidden.length} hidden, ${v1.entry.twins.length} twin(s) differing, drift ${v1.entry.drift ? 'read' : 'none'}; ${v1.entry.others} other part(s) not visible from outside.`);
+              }
+            }
           }
           if (!built) entry = { ...entry, errorClass: formaErrorClass(report.message) };
           block = built ? this.builtResult(pending.toolUseId, attempt, report, geometry, size, drift, extra, sc4b(run)) : errorResult(pending.toolUseId, cut((report.message ?? '').trim() || 'the build failed', RESULT_TEXT_MAX));

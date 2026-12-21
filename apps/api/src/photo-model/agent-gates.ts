@@ -167,7 +167,7 @@ export function gateStateOf(value: unknown): GateState {
   if (draft) state.draft = draft;
   if (int(value.overlaid, 1, 10_000)) state.overlaid = value.overlaid;
   const seen = Array.isArray(value.seen) ? value.seen.flatMap((raw) => (isRecord(raw) && typeof raw.part === 'string' && NAME.test(raw.part) && int(raw.build, 1, 10_000)
-    ? [{ part: raw.part, build: raw.build }] : [])).slice(0, V1_SEEN_MAX) : [];
+    ? [{ part: raw.part, build: raw.build }] : [])).slice(-V1_SEEN_MAX) : [];
   if (seen.length > 0) state.seen = seen;
   const lastSight = isRecord(value.lastSight) ? sightOf(value.lastSight) : null;
   if (lastSight) state.lastSight = lastSight;
@@ -184,9 +184,10 @@ export function gateStateOf(value: unknown): GateState {
 function sightOf(value: Record<string, unknown>): { build: number; parts: SightPart[] } | null {
   if (!int(value.build, 1, 10_000) || !Array.isArray(value.parts) || value.parts.length > V1_SIGHT_MAX) return null;
   const vec = (raw: unknown): raw is [number, number, number] => Array.isArray(raw) && raw.length === 3 && raw.every(finite);
+  // A part that does not read is left out, not the whole sight (code review).
   const parts = value.parts.flatMap((raw) => (isRecord(raw) && typeof raw.name === 'string' && NAME.test(raw.name) && vec(raw.min) && vec(raw.max) && typeof raw.seen === 'boolean'
     ? [{ name: raw.name, min: raw.min, max: raw.max, seen: raw.seen, ...(raw.hidden === true ? { hidden: true } : raw.hidden === false ? { hidden: false } : {}) }] : []));
-  return parts.length === value.parts.length ? { build: value.build, parts } : null;
+  return { build: value.build, parts };
 }
 
 function rowOf(raw: Record<string, unknown>): MeasureRow {

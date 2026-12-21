@@ -167,16 +167,16 @@ function alike(a: PartMesh, b: PartMesh): boolean {
  * The build's twins (see the module's note), each compared; `{ offCentreMm }` when the build's box is not centred on x = 0
  * (architect review: mirroring about x = 0 assumes the prompt's centring; an off-centre build would line every pair).
  */
-export function twinRead(meshes: readonly PartMesh[]): TwinPair[] | { offCentreMm: number } {
+export function twinRead(meshes: readonly PartMesh[], deadline = Infinity): TwinPair[] | { offCentreMm: number } {
   let lo = Infinity, hi = -Infinity;
   for (const mesh of meshes) { lo = Math.min(lo, mesh.min[0]); hi = Math.max(hi, mesh.max[0]); }
   const centre = (lo + hi) / 2;
   if (Math.abs(centre) > TWIN_CENTRE_MM) return { offCentreMm: tenth(centre) };
-  return twinPairs(meshes);
+  return twinPairs(meshes, deadline);
 }
 
 /** The build's twins (see the module's note), each compared. */
-export function twinPairs(meshes: readonly PartMesh[]): TwinPair[] {
+export function twinPairs(meshes: readonly PartMesh[], deadline = Infinity): TwinPair[] {
   const pairs: { a: PartMesh; b: PartMesh; by: TwinPair['by'] }[] = [];
   const used = new Set<string>();
   // By name first: the part on the left (−x) is `a`.
@@ -214,7 +214,8 @@ export function twinPairs(meshes: readonly PartMesh[]): TwinPair[] {
   }
   const out: TwinPair[] = [];
   for (const { a, b, by } of pairs) {
-    if (out.length >= TWIN_MAX_PAIRS) break;
+    // Code review: past the deadline the pairs left are not compared (never a line).
+    if (out.length >= TWIN_MAX_PAIRS || Date.now() > deadline) break;
     if (a.tri.length / 9 > TWIN_MAX_TRIANGLES || b.tri.length / 9 > TWIN_MAX_TRIANGLES) continue;
     const mirrored = reflected(b);
     const diagonal = Math.hypot(...[0, 1, 2].map((k) => Math.max(a.max[k]!, mirrored.max[k]!) - Math.min(a.min[k]!, mirrored.min[k]!)));

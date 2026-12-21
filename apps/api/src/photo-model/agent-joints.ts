@@ -268,15 +268,16 @@ function mountedOn(a: JointPart, b: JointPart, face: JointFace, rules: JointRule
       // (and two lines) touch: then the probe is met. It never overrides a centre reading, and a footprint that does not touch
       // adds nothing: "not read" stays (a footprint line through a declared joint the build does not have, M20's wings, must
       // not become a line; architect review: one grazing corner must not make an unmet centre met).
-      const grid = footprintOf(p, box);
+      // Read only where the centre missed (code review: the grid is the slow part, and a centre reading stands anyway).
+      const grid = got ? [] : footprintOf(p, box);
       const lines = grid.map(gapAt).filter((each): each is NonNullable<typeof each> => each !== null);
       const touches = (each: { value: number; through: boolean }): boolean => (axis === 2 ? each.value <= JOINT_TOLERANCE_MM && !each.through : Math.abs(each.value) <= JOINT_TOLERANCE_MM);
       const touching = lines.filter(touches);
-      const footprint = { read: lines.length, touching: touching.length };
+      const footprint = got ? undefined : { read: lines.length, touching: touching.length };
       const touched = !got && touching.length >= Math.max(2, JOINT_FOOTPRINT_TOUCH * grid.length);
       const shown = got ?? (touched ? touching.reduce((nearest, each) => (Math.abs(each.value) < Math.abs(nearest.value) ? each : nearest)) : null);
-      if (!shown) { probes.push({ at, valueMm: null, footprint }); return; }
-      const probe: JointProbe = { at, valueMm: tenth(shown.value), ...(shown.via ? { via: shown.via } : {}), ...(shown.through && !shown.via ? { through: true as const } : {}), footprint };
+      if (!shown) { probes.push({ at, valueMm: null, ...(footprint ? { footprint } : {}) }); return; }
+      const probe: JointProbe = { at, valueMm: tenth(shown.value), ...(shown.via ? { via: shown.via } : {}), ...(shown.through && !shown.via ? { through: true as const } : {}), ...(footprint ? { footprint } : {}) };
       if (touched) probe.touch = true;
       // An end sunk into b's side that b hides whole: a butt joint or a tenon.
       if (axis !== 2 && shown.value < -JOINT_TOLERANCE_MM && !shown.through && !shown.via && endHidden(shown.near, shown.face, p, box)) probe.hidden = true;

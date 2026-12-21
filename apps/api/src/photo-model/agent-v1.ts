@@ -78,13 +78,14 @@ function pointsOf(mesh: PartMesh): [number, number, number][] {
  * The hidden parts of a reading that give a line, and how many others are hidden (the admin count). `seenBefore`: the parts
  * seen in an earlier build of the round, with the last build that showed each.
  */
-export function hiddenParts(reading: VisibilityReading, meshes: readonly PartMesh[], seenBefore: ReadonlyMap<string, number>): { lines: HiddenPart[]; others: string[] } {
+export function hiddenParts(reading: VisibilityReading, meshes: readonly PartMesh[], seenBefore: ReadonlyMap<string, number>, deadline = Infinity): { lines: HiddenPart[]; others: string[] } {
   const byName = new Map(meshes.map((mesh) => [mesh.name, mesh]));
   const lines: HiddenPart[] = [];
   const others: string[] = [];
   for (const sight of reading.parts) {
     if (sight.visiblePx > 0 || sight.coverPx < V1_COVER_MIN_PX) continue;
-    const under = underOf(sight, byName) ?? insideOf(sight, meshes);
+    // Code review: the inside test is bounded by the reading's deadline (past it, the part is only counted).
+    const under = underOf(sight, byName) ?? (Date.now() <= deadline ? insideOf(sight, meshes) : null);
     if (under) lines.push(under);
     else if (seenBefore.has(sight.part) && (sight.hiddenBy === undefined || sight.hiddenBy === null || seenBefore.has(sight.hiddenBy))) {
       lines.push({ part: sight.part, why: 'became', lastSeen: seenBefore.get(sight.part)! });
@@ -121,8 +122,12 @@ export function sightParts(reading: VisibilityReading, meshes: readonly PartMesh
   const byName = new Map(reading.parts.map((sight) => [sight.part, sight]));
   return meshes.map((mesh) => ({
     name: mesh.name, min: mesh.min.map(round1) as [number, number, number], max: mesh.max.map(round1) as [number, number, number],
-    seen: (byName.get(mesh.name)?.bestViewPx ?? 0) >= V1_SEEN_MIN_PX, hidden: (byName.get(mesh.name)?.visiblePx ?? 1) === 0,
-  }));
+    seen: (byName.get(mesh.name)?.bestViewPx ?? 0) >= V1_SEEN_MIN_PX,
+    // Code review: as the hidden rule, a part too small for the raster is not read as hidden.
+    hidden: (byName.get(mesh.name)?.visiblePx ?? 1) === 0 && (byName.get(mesh.name)?.coverPx ?? 0) >= V1_COVER_MIN_PX,
+  }))
+    // Code review: only parts a stored sight can hold (a printable name of 1-64 characters, a finite box); the others are left out.
+    .filter((part) => /^[\x20-\x7e]{1,64}$/.test(part.name) && [...part.min, ...part.max].every(Number.isFinite));
 }
 const round1 = (value: number): number => Math.round(value * 10) / 10 + 0;
 
@@ -188,6 +193,8 @@ export function reviewNamedParts(answer: string): string[] | null {
 /** The twins that differ. */
 export const twinsDiffering = (pairs: readonly TwinPair[]): TwinPair[] => pairs.filter((pair) => !pair.ok);
 
+/** The wall-clock budget of all of V1 on a build, the raster included, ms: past it the inside test and the twins stop where they are. */
+export const V1_BUDGET_MS = 1_500;
 /** At most this many V1 lines a build's result holds (hidden parts first, then twins, then the drift). */
 export const V1_LINES_MAX = 8;
 /** At most this many characters one V1 line holds (the result text is cut at `RESULT_TEXT_MAX`: the lines before stay whole). */
@@ -250,21 +257,23 @@ const capped = (line: string): string => (line.length <= V1_LINE_CHARS ? line : 
 
 /** V1 on one build (`build`: its number): the lines, the log entry, its sight and the parts seen so far. Pure. */
 export function v1Check(build: number, input: V1Input, read: (meshes: readonly PartMesh[], transparent: ReadonlySet<string>) => VisibilityReading | null,
-  twins: (meshes: readonly PartMesh[]) => TwinPair[] | { offCentreMm: number }): V1Result {
+  twins: (meshes: readonly PartMesh[], deadline: number) => TwinPair[] | { offCentreMm: number }, budgetMs = V1_BUDGET_MS): V1Result {
+  const deadline = Date.now() + budgetMs;
   const seen = new Map(input.seenBefore);
   const reading = input.meshes ? read(input.meshes, input.transparent) : null;
   if (!input.meshes || !reading) return { lines: [], entry: { hidden: [], others: 0, twins: [], unread: true }, sight: null, seen, dropped: 0 };
   const meshes = input.meshes;
-  const found = hiddenParts(reading, meshes, input.seenBefore);
+  const found = hiddenParts(reading, meshes, input.seenBefore, deadline);
   const partOf = input.partOf ?? new Map<string, string>();
   const ownPiece = (hidden: HiddenPart): boolean => hidden.why !== 'became' && hidden.over !== undefined && partOf.has(hidden.part) && partOf.get(hidden.part) === (partOf.get(hidden.over) ?? hidden.over);
   const hidden = found.lines.filter((each) => !ownPiece(each));
   const others = [...found.others, ...found.lines.filter(ownPiece).map((each) => each.part)];
-  const twinRead = twins(meshes);
+  const twinRead = twins(meshes, deadline);
   const pairs = Array.isArray(twinRead) ? twinsDiffering(twinRead) : [];
   const sight = sightParts(reading, meshes);
   const drift = input.reviewed && input.reviewed.parts.length <= V1_SIGHT_MAX && sight.length <= V1_SIGHT_MAX ? reviewDrift(input.reviewed, sight, input.reviewed.named, input.same) : null;
-  for (const part of sight) if (part.seen) seen.set(part.name, build);
+  // The newest last (a part seen again moves to the end, so the bound drops the longest unseen).
+  for (const part of sight) if (part.seen) { seen.delete(part.name); seen.set(part.name, build); }
   // Architect review: what moved is the log's only (a review's fix moves other parts with it); removed and hidden parts are
   // said once for a reviewed build, on the first build after it that has them.
   const driftLine = drift && !input.reviewed?.lined && drift.removed.length + drift.hidden.length > 0;
@@ -275,7 +284,9 @@ export function v1Check(build: number, input: V1Input, read: (meshes: readonly P
     ...pairs.map((pair) => input.text.twins(pair.a, pair.b, pair.worstMm, pair.at.join(','), pair.toleranceMm)),
     ...(driftLine ? [input.text.drift(drift.build, { removed: listed(drift.removed), hidden: listed(drift.hidden) })] : []),
   ];
-  const lines = all.slice(0, V1_LINES_MAX).map(capped);
+  // Code review: the drift line keeps its slot when the cap is reached (it is said once, so it must not be cut).
+  const head = all.slice(0, driftLine ? all.length - 1 : all.length);
+  const lines = [...head.slice(0, V1_LINES_MAX - (driftLine ? 1 : 0)), ...(driftLine ? [all.at(-1)!] : [])].map(capped);
   const entry: V1Entry = {
     hidden: hidden.map((each) => each.part), others: others.length, twins: pairs.map((pair) => `${pair.a}~${pair.b}`),
     ...(Array.isArray(twinRead) ? {} : { offCentreMm: twinRead.offCentreMm }),

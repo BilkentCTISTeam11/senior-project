@@ -261,10 +261,11 @@ describe('OC-30 step 4: the sc-5a joint rules', () => {
     expect(run([leg, high], [{ a: 'side_rail', b: 'front_leg', relation: 'mounted_on', face: 'back' }]).sc5a[0]).toMatchObject({ verdict: 'unmet' });
   });
 
-  it('a gap stays a gap: the footprint touches nowhere', () => {
+  it('a gap the centre line reads stays a gap', () => {
     const { sc5a } = run([BODY, part('leg', [-280, -280, 0], [-240, -240, 230])], [{ a: 'leg', b: 'body', relation: 'mounted_on', face: 'bottom' }]);
     expect(sc5a[0]).toMatchObject({ verdict: 'unmet', worstMm: 20 });
-    expect(sc5a[0]!.probes[0]!.footprint).toEqual({ read: 25, touching: 0 });
+    // The centre reads it: the footprint is not read (only where the centre misses b).
+    expect(sc5a[0]!.probes[0]!.footprint).toBeUndefined();
   });
 
   it('a centre line that misses b is read on the footprint when it touches; a footprint that does not touch adds no line', () => {

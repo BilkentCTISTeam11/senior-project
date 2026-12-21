@@ -709,7 +709,7 @@ counted; whether the agent should be told (B: M35's "invented hidden parts") is 
    to sc-4f before the API (an older API maps an unknown configured version to sc-3; a stored sc-5a run it orders as 4.01 and
    runs as sc-4f).
 8. *Gate*: each item sets the exit code; negative and burial seeds added. **Every line on all 17 products** (V1 and
-   joints): V1 9 lines, 8 true (M09 b1 slot, vent and the off-centre display overhang; b2 and b3 display and slot), 1 false
+   joints): V1 8 lines, 7 true (M09 b1 slot, vent and the off-centre display overhang; b2 and b3 display and slot), 1 false
    (M19 b5's drift); joints 7 lines, 6 true (M05 b3, M24 b1 ×4, M47 b1), 1 false (M20 b2's mattress, a joint declared
    wrong). The thresholds were set on these 53 builds: the next batch is the held-out check before any refusal.
    Not done, recorded: a worker thread for V1 (CPU stays on the API thread, wall-clock bounded); seeds of a local dent.
@@ -718,6 +718,16 @@ counted; whether the agent should be told (B: M35's "invented hidden parts") is 
 slot flagged in b3 (and b2); **0 lines on the clean three**; 0 twin lines on 229 pairs, 40 of 40 seeds fire, off-centre
 negatives silent; joints: true alarms 3 of 3 kept, false cases 2 → 1 and false lines 4 → 1 against step 0; slowest build
 0.7 s. **Gate: go.**
+
+**Code review of the step 4 commits (21 Dec), nothing blocking; applied.** The drift line keeps its slot at the 8-line cap (it
+was marked as said while cut). V1 is pushed after every older line, so the result's text cut never drops one of those for it.
+One 1.5 s budget covers all of V1 on a build (past it the inside test and the twins stop; an unread build is logged). The joint
+footprint is computed only where the centre line misses. A part too small for the raster is not "hidden now". A part name a
+stored sight cannot hold (non-ASCII, over 64 characters) is left out alone: such a part gets no drift, its hidden and twin lines
+stay. `seen` keeps the newest 128. Tests added: the cap, the stored state read back (older, malformed), unread builds, and an
+sc-5a result equal to sc-4f's byte for byte before the V1 block. Not covered by a loop test: a fault thrown inside V1, a review
+that fails, revision rounds (excluded by the code's own condition). A second review of the same build may say its drift again.
+Gate re-run after the fixes: same lines, exit 0.
 
 ### Step 5. Closed-question review (`sc-5b`)
 
