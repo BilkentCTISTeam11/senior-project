@@ -293,7 +293,7 @@ export type AiConverseFeature = (typeof AI_CONVERSE_FEATURES)[number];
  * decision 2026-12-13: Sonnet for a simple product, Opus for a curved one). Without a name the call runs on the
  * feature's setting (`AI_CAPTURE_BUILD_MODEL`). Haiku is not here: it is the classifier's, through `generate`.
  */
-export const AI_CONVERSE_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5'] as const;
+export const AI_CONVERSE_MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6'] as const;
 export type AiConverseModel = (typeof AI_CONVERSE_MODELS)[number];
 
 /** The limits of one `converse` request (spec §5.2). `generate` keeps its own, smaller ones. */

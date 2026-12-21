@@ -57,11 +57,11 @@ function harness(over: { required?: number; ttl?: number; enabled?: boolean; cap
     isTest: true,
     captureJudgeEnabled: over.enabled ?? true,
     ai: { model: 'claude-haiku-5-5', leaseTtlSeconds: over.ttl ?? 120 },
-    aiCapture: { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: over.captureBudget ?? 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
+    aiCapture: { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: over.captureBudget ?? 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
   };
   const policy = { required: { OBJECT_CAPTURE: over.required ?? 1 }, latest: { OBJECT_CAPTURE: over.required ?? 1 } };
   const audit = { record: vi.fn(async () => undefined) };
-  const generate = vi.fn(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'call-1', model: 'claude-opus-5-5', durationMs: 5 }));
+  const generate = vi.fn(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'call-1', model: 'claude-opus-5-6', durationMs: 5 }));
   // M1: the client's look-ahead; no ceiling crossed unless a test says so.
   const captureCeilings = vi.fn(async (_feature: string, _vendorId: string, _maxTokens: number) => ({ app: false, capture: false, vendor: false }));
   const service = new CaptureJudgeService(store as never, evidence as never, reader as never, config as never, policy as never, audit as never);
@@ -134,12 +134,12 @@ describe('CaptureJudgeRunner: enrol, claim and run', () => {
     expect(h.images(request).some((block) => block.type === 'image' && 'cache' in block && block.cache)).toBe(false);
     // The frames sent are the evidence set's own bytes, in index order.
     expect(h.images(request).slice(0, 12).map((block) => (block.type === 'image' && 'data' in block ? block.data : ''))).toEqual(h.set.data.map((frame) => frame.toString('base64')));
-    expect(row).toMatchObject({ status: 'DONE', attempts: 1, model: 'claude-opus-5-5', aiCallId: 'call-1', leaseToken: null, evidenceId: h.set.id, trigger: 'AUTO' });
+    expect(row).toMatchObject({ status: 'DONE', attempts: 1, model: 'claude-opus-5-6', aiCallId: 'call-1', leaseToken: null, evidenceId: h.set.id, trigger: 'AUTO' });
     expect(row!.answer).toMatchObject({ score: 71, advice: [{ code: 'RESHOOT_CLEAR_SURROUNDINGS', params: {} }, { code: 'ADD_CLOSEUP', params: { part: 'HANDLE' } }] });
     // The stored hash is the one of exactly these inputs.
     const renderShas = h.store.lineages.get(ROOT)!.asset.repairMetadata as { before: { entries: { sha256: string }[] } };
     expect(row!.inputsHash).toBe(judgeInputsHash({
-      model: 'claude-opus-5-5', evidenceId: h.set.id, frameSha256: h.set.frames.map((frame) => frame.sha256),
+      model: 'claude-opus-5-6', evidenceId: h.set.id, frameSha256: h.set.frames.map((frame) => frame.sha256),
       renderSha256: renderShas.before.entries.map((entry) => entry.sha256), sizeMm: [1290, 510, 1910], name: 'Gardırop', categoryId: '0192f3a4-5b6c-7d8e-9f01-000000000004',
     }));
     // One AUTO row per (asset, evidence set, prompt version): the next run enrols nothing and calls nothing.
@@ -346,7 +346,7 @@ describe('CaptureJudgeRunner: the failure table', () => {
     const h = harness();
     await enrolRows(h, 2);
     h.generate.mockRejectedValueOnce(new AiError(code))
-      .mockImplementationOnce(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 }))
+      .mockImplementationOnce(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 }))
       .mockRejectedValueOnce(new AiError(code));
     expect((await h.runner.runOnce()).outcomes).toEqual(['delayed', 'done']);
     expect(h.store.rows[0]).toMatchObject({ status: 'PENDING', attempts: 1, failureCode: code, nextAttemptAt: Date.now() + JUDGE_TRANSIENT_RETRY_MS });
@@ -363,7 +363,7 @@ describe('CaptureJudgeRunner: the failure table', () => {
     const { h } = await failingWith(new AiError('AI_TIMEOUT'));
     const first = h.store.rows[0]!.inputsHash;
     advance(JUDGE_TRANSIENT_RETRY_MS);
-    h.generate.mockImplementation(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'call-2', model: 'claude-opus-5-5', durationMs: 5 }));
+    h.generate.mockImplementation(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'call-2', model: 'claude-opus-5-6', durationMs: 5 }));
     await h.runner.runOnce();
     expect(h.store.rows[0]).toMatchObject({ status: 'DONE', inputsHash: first });
     expect(first).toMatch(/^[a-f0-9]{64}$/);
@@ -385,7 +385,7 @@ describe('CaptureJudgeRunner: the failure table', () => {
     }
     h.store.candidateIds = [];
     h.generate.mockRejectedValueOnce(new AiError('AI_TIMEOUT'))
-      .mockImplementationOnce(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 }))
+      .mockImplementationOnce(async (request: GenerateRequest) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 }))
       .mockRejectedValueOnce(new AiError('AI_TIMEOUT'));
     expect((await h.runner.runOnce()).outcomes).toEqual(['delayed', 'done', 'delayed']);
     expect(h.runner.pausedUntilMs).toBe(0);
@@ -460,7 +460,7 @@ describe('CaptureJudgeRunner: the 08b-1 review\'s minor findings', () => {
     h.evidence.readFrames.mockImplementation(async () => { advance(200_000); return h.set.data; });
     h.generate.mockImplementation(async (request: GenerateRequest) => {
       leaseAtCall = h.store.rows[0]!.leaseUntil;
-      return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 };
+      return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 };
     });
     expect(await h.runner.runOnce()).toMatchObject({ outcomes: ['done'] });
     expect(leaseAtCall).toBe(Date.now() + 300_000);
@@ -490,7 +490,7 @@ describe('CaptureJudgeRunner: the 08b-1 review\'s minor findings', () => {
       return { data: renderPng(owner!, phase as 'before', file!.slice(65, -4)), width: 256, height: 256 };
     });
     h.evidence.readFrames.mockImplementation(async () => { order.push('frames'); return h.set.data; });
-    h.generate.mockImplementation(async (request: GenerateRequest) => { order.push('call'); return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 }; });
+    h.generate.mockImplementation(async (request: GenerateRequest) => { order.push('call'); return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 }; });
     await h.runner.runOnce();
     expect(order).toEqual([...Array.from({ length: 6 }, () => 'render'), 'frames', 'call']);
   });

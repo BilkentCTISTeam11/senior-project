@@ -100,7 +100,7 @@ describe('AiClient OC-04 04b: capture transport', () => {
     mock.create.mockResolvedValue(answer());
     mock.final.mockResolvedValue(answer({ content: [{ type: 'text', text: '```json\n{"value":1}\n```' }] }));
     ai = { key: KEY, model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
-    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
+    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6',
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
     record = vi.fn().mockResolvedValue('call1');
     lease = { subject: `vendor:${V1}`, renew: vi.fn().mockResolvedValue(undefined), release: vi.fn().mockResolvedValue(undefined) };
@@ -148,11 +148,11 @@ describe('AiClient OC-04 04b: capture transport', () => {
         { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png().data }, cache_control: { type: 'ephemeral' } },
         { type: 'text', text: 'Task' },
       ] }];
-      expect(body).toEqual({ model: 'claude-opus-5-5', max_tokens: 24_000, messages: expected,
+      expect(body).toEqual({ model: 'claude-opus-5-6', max_tokens: 24_000, messages: expected,
         system: [{ type: 'text', text: 'Stable instructions', cache_control: { type: 'ephemeral' } }], output_config: { effort: 'high' } });
       expect(JSON.stringify(body.messages[0].content[1])).toBe(JSON.stringify(expected[0]!.content[1])); // no `cache_control` key at all
       for (const key of ['thinking', 'stream', 'temperature', 'tools']) expect(body).not.toHaveProperty(key);
-      expect(mock.count.mock.calls[0]![0]).toEqual({ model: 'claude-opus-5-5', system: body.system, messages: expected, output_config: { effort: 'high' } });
+      expect(mock.count.mock.calls[0]![0]).toEqual({ model: 'claude-opus-5-6', system: body.system, messages: expected, output_config: { effort: 'high' } });
     });
     it.each([
       ['a JPEG declared as PNG', png({ data: b64(JPEG_HEAD) })],
@@ -351,7 +351,7 @@ describe('AiClient OC-04 04b: capture transport', () => {
     it('records the usage of the final message', async () => {
       mock.final.mockResolvedValue(answer({ usage: { input_tokens: 11, output_tokens: 7_000, cache_read_input_tokens: 2_000, cache_creation_input_tokens: 300 } }));
       await client.generate(build());
-      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-5', vendorId: V1, outcome: 'success', stopReason: 'end_turn',
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-6', vendorId: V1, outcome: 'success', stopReason: 'end_turn',
         usage: { inputTokens: 11, outputTokens: 7_000, cacheReadTokens: 2_000, cacheWriteTokens: 300 } });
       expect(record.mock.calls[0]![0]).not.toHaveProperty('estimatedCostMicroUsd');
       expect(reserves()).toBe(0n);

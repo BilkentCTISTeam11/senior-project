@@ -41,13 +41,13 @@ function build(over: { ceilings?: (vendorId: string) => { app: boolean; capture:
   };
   const config = {
     isTest: true, captureJudgeEnabled: true, ai: { model: 'claude-haiku-5-5', leaseTtlSeconds: 120 },
-    aiCapture: { precheckModel: 'x', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
+    aiCapture: { precheckModel: 'x', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
   };
   const policy = { required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 1 } };
   // The reviewer's client: vendor A's calls are refused by its own ceiling.
   const generate = vi.fn(async (request: AiRequest<StoredJudgement>) => {
     if (request.vendorId === A) throw new AiError('AI_BUDGET_EXCEEDED');
-    return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 };
+    return { data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 };
   });
   const captureCeilings = vi.fn(async (_feature: string, vendorId: string) =>
     over.ceilings?.(vendorId) ?? { app: false, capture: false, vendor: vendorId === A });
@@ -107,7 +107,7 @@ describe('M1: one vendor at its own capture ceiling', () => {
     // December: A's ceiling is a new month's; its waiting row is due and its next scan is enrolled again.
     vi.setSystemTime(Date.parse('2026-12-01T00:00:01Z'));
     h.captureCeilings.mockImplementation(async () => ({ app: false, capture: false, vendor: false }));
-    h.generate.mockImplementation(async (request: AiRequest<StoredJudgement>) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 }));
+    h.generate.mockImplementation(async (request: AiRequest<StoredJudgement>) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 }));
     const result = await h.runner.runOnce();
     expect(result.enrolled).toBe(1);
     expect(h.store.rows.find((r) => r.assetId === first)).toMatchObject({ status: 'DONE', attempts: 1 });

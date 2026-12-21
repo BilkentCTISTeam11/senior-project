@@ -42,7 +42,7 @@ async function build(rows: number) {
   };
   const config = {
     isTest: true, captureJudgeEnabled: true, ai: { model: 'claude-haiku-5-5', leaseTtlSeconds: 120 },
-    aiCapture: { precheckModel: 'x', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
+    aiCapture: { precheckModel: 'x', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
   };
   const policy = { required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 1 } };
   const generate = vi.fn(async (_request: AiRequest<StoredJudgement>): Promise<unknown> => { throw new AiError('AI_UNAVAILABLE'); });
@@ -80,7 +80,7 @@ describe('M2: a 3-hour provider outage', () => {
     expect(h.store.rows.filter((r) => r.status === 'FAILED')).toHaveLength(0);
 
     // The provider is back: the probe succeeds and the streak is over; one later failure no longer pauses.
-    h.generate.mockImplementationOnce(async (request: AiRequest<StoredJudgement>) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 }));
+    h.generate.mockImplementationOnce(async (request: AiRequest<StoredJudgement>) => ({ data: request.parse(ANSWER), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 }));
     const back = await h.runner.runOnce();
     expect(back.outcomes.slice(0, 2)).toEqual(['done', 'delayed']);
     // The failure right after the success was the first of a new streak; the second one paused for 15 minutes again.

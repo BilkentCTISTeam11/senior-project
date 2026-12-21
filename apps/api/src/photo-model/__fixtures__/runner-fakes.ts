@@ -115,7 +115,7 @@ export function fakeAi(script: AiStep[] = []): FakeAi {
         const content = structuredClone(step instanceof DuringConverse ? step.answer : step);
         return {
           content, stopReason: content.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn',
-          usage: { inputTokens: fake.converseInputTokens ?? 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
+          usage: { inputTokens: fake.converseInputTokens ?? 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-6', durationMs: 1,
         };
       },
       generate: async (request: AiRequest<unknown>) => {

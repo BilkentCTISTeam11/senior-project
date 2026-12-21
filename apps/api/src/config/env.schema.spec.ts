@@ -148,8 +148,8 @@ describe('OC-04 capture settings', () => {
   it('defaults: Haiku precheck, Opus build, judge and refine, capture off (0), builds off (0), 50 USD per vendor (OC-11 slice 2a, rule 33 a; was 20); nothing logged', () => {
     expect(validateEnv(base)).toMatchObject({
       AI_MODEL: 'claude-haiku-5-5', AI_MONTHLY_BUDGET_USD: 20,
-      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5',
-      AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5',
+      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-6',
+      AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-6',
       AI_CAPTURE_MONTHLY_BUDGET_USD: 0, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 50, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 0,
       CAPTURE_REFINE: 'off', CAPTURE_REFINE_TIERS: 'T1', CAPTURE_REFINE_MAX_STEPS: 3, CAPTURE_REFINE_EVIDENCE_WAIT_MINUTES: 8,
       CAPTURE_REFINE_SCAN_CAP_USD: 1, CAPTURE_REFINE_VENDOR_DAILY: 10, CAPTURE_REFINE_MONTHLY_BUDGET_USD: 120,
@@ -163,7 +163,7 @@ describe('OC-04 capture settings', () => {
     expect(config.captureRefine.tiers).toEqual(['T1', 'T3']);
   });
   it.each(MODELS)('%s: trimmed, and empty or blank means the default', (name) => {
-    const fallback = name === 'AI_CAPTURE_PRECHECK_MODEL' ? 'claude-haiku-5-5' : 'claude-opus-5-5';
+    const fallback = name === 'AI_CAPTURE_PRECHECK_MODEL' ? 'claude-haiku-5-5' : 'claude-opus-5-6';
     for (const value of ['', '   ', undefined]) expect(validateEnv({ ...base, [name]: value })[name]).toBe(fallback);
     expect(validateEnv({ ...base, [name]: '  claude-haiku-5-5 ' })[name]).toBe('claude-haiku-5-5');
     expect(error).not.toHaveBeenCalled();
@@ -181,10 +181,10 @@ describe('OC-04 capture settings', () => {
     }
   });
   it('lists every unpriced capture model setting by name in one line', () => {
-    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'y', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5' }))
+    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'y', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-6' }))
       .toEqual(['AI_CAPTURE_PRECHECK_MODEL', 'AI_CAPTURE_JUDGE_MODEL']);
     // OC-12 (owner 2026-11-28): Sonnet 5.5 is priced but not approved, so a capture setting naming it is reported like an unpriced one.
-    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'claude-sonnet-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-haiku-5-5', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-5' }))
+    expect(unpricedCaptureModelSettings({ AI_CAPTURE_PRECHECK_MODEL: 'claude-sonnet-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'claude-haiku-5-5', AI_CAPTURE_REFINE_MODEL: 'claude-opus-5-6' }))
       .toEqual(['AI_CAPTURE_PRECHECK_MODEL']);
     validateEnv({ ...base, AI_CAPTURE_PRECHECK_MODEL: 'x', AI_CAPTURE_JUDGE_MODEL: 'y' });
     expect(error).toHaveBeenCalledOnce();
@@ -226,12 +226,12 @@ describe('OC-04 capture settings', () => {
   it('exposes the capture settings through their own getter in micro-USD and leaves `ai` as it was', () => {
     const values: Record<string, unknown> = {
       AI_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: '', AI_BASE_URL: '', AI_MONTHLY_BUDGET_USD: 200, AI_LEASE_TTL_SECONDS: 120, AI_DRAFT_DAILY_LIMIT: 20,
-      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-5', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-5',
+      AI_CAPTURE_PRECHECK_MODEL: 'claude-haiku-5-5', AI_CAPTURE_BUILD_MODEL: 'claude-opus-5-6', AI_CAPTURE_JUDGE_MODEL: 'claude-opus-5-6',
       AI_CAPTURE_MONTHLY_BUDGET_USD: 180, AI_CAPTURE_VENDOR_MONTHLY_BUDGET_USD: 0.5, AI_CAPTURE_BUILD_MONTHLY_BUDGET_USD: 160,
     };
     const facade = new AppConfigService({ get: (name: string) => values[name] } as never);
     expect(facade.aiCapture).toEqual({
-      precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', refineModel: 'claude-opus-5-5',
+      precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', refineModel: 'claude-opus-5-6',
       monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 500_000n, buildMonthlyBudgetMicroUsd: 160_000_000n,
     });
     expect(facade.ai).toEqual({ model: 'claude-haiku-5-5', key: '', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120, draftDailyLimit: 20 });

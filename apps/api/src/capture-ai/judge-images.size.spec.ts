@@ -78,13 +78,13 @@ describe('m6: the frames are sized to what the renders leave of 12 MiB', () => {
       const reader = { reviewStorageConfigured: true, getReviewObject: vi.fn(async () => ({ data: png(260_000), width: 256, height: 256 })) };
       const config = {
         isTest: true, captureJudgeEnabled: true, ai: { model: 'claude-haiku-5-5', leaseTtlSeconds: 120 },
-        aiCapture: { precheckModel: 'x', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
+        aiCapture: { precheckModel: 'x', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
       };
       const generate = vi.fn(async (request: AiRequest<StoredJudgement>) => {
         // What the client checks first: the image data of the request.
         const size = captureRequestSize(request as never, 1_048_576);
         if (size.imageDataChars > LIMIT) throw new Error('AI_INPUT_TOO_LARGE');
-        return { data: request.parse({ score: 50 }), callId: 'c', model: 'claude-opus-5-5', durationMs: 1 };
+        return { data: request.parse({ score: 50 }), callId: 'c', model: 'claude-opus-5-6', durationMs: 1 };
       });
       const service = new CaptureJudgeService(store as never, evidence as never, reader as never, config as never, { required: { OBJECT_CAPTURE: 1 } } as never, { record: vi.fn() } as never);
       const runner = new CaptureJudgeRunner(store as never, service, { generate, captureCeilings: async () => ({ app: false, capture: false, vendor: false }) } as never,

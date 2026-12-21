@@ -135,7 +135,7 @@ function harness(options: {
       if (next instanceof Error) throw next;
       const data = request.parse(next);
       if (data === undefined) throw new AiError('AI_INVALID_OUTPUT');
-      return { data, callId: 'call', model: 'claude-opus-5-5', durationMs: 1 };
+      return { data, callId: 'call', model: 'claude-opus-5-6', durationMs: 1 };
     },
     captureCeilings: options.ceilings ?? (async () => ({ app: false, capture: false, vendor: false, build: false })),
   };
@@ -156,7 +156,7 @@ function harness(options: {
   };
   const config = {
     isTest: true, captureRefine: settings, ai: { leaseTtlSeconds: 120 },
-    aiCapture: { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', refineModel: 'claude-opus-5-5',
+    aiCapture: { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', refineModel: 'claude-opus-5-6',
       monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 50_000_000n },
   };
   const queue: RefineJobs = options.queue ?? { enqueue: async (job) => { jobs.push(job); } };

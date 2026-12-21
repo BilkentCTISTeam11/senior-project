@@ -385,10 +385,10 @@ export const envSchema = z.object({
    */
   AI_CAPTURE_PRECHECK_MODEL: captureModel('claude-haiku-5-5'),
   /** Model of `capture-build` and `capture-review`. */
-  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-5'),
-  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-6'),
+  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-6'),
   /** OC-11 slice 2a: model of `capture-refine` (the refinement layer's INSPECT call). */
-  AI_CAPTURE_REFINE_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_REFINE_MODEL: captureModel('claude-opus-5-6'),
   /**
    * OC-04: ceiling per UTC month for all capture features together, inside AI_MONTHLY_BUDGET_USD (the start is refused when it is
    * above it). 0 (the default) turns capture off: nothing is sent.

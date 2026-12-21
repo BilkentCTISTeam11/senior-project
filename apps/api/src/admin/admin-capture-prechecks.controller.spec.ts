@@ -43,7 +43,7 @@ describe('OC-09 A3 admin pre-check history', () => {
   const row = (n: number, over: Partial<Row> = {}): Row => ({
     id: `row-${String(n).padStart(3, '0')}`, productId: PRODUCT, vendorId: 'vendor-secret', requestedById: 'user-secret', source: 'PHOTOS', route: 'SCAN',
     complexity: 'MEDIUM', reflective: 'PARTS', blockers: [], frontal: true, frontRatio: 1.5, conditions: ['MORE_LIGHT'], photoSlots: ['FRONT', 'SIDE'],
-    promptVersion: 'precheck-v2', model: 'claude-opus-5-5', aiCallId: 'call-secret', operationId: 'precheck-secret',
+    promptVersion: 'precheck-v2', model: 'claude-opus-5-6', aiCallId: 'call-secret', operationId: 'precheck-secret',
     createdAt: new Date(Date.parse('2026-11-01T10:00:00.000Z') + n * 60_000), ...over,
   });
   const findMany = vi.fn(async (args: { where: { productId: string }; orderBy: unknown; take: number; select: Record<string, boolean> }) => {
@@ -120,7 +120,7 @@ describe('OC-09 A3 admin pre-check history', () => {
     expect(res.body).toEqual({
       productId: PRODUCT, declared: { width: 1.5, depth: 0.5, height: 1 }, limit: 20,
       prechecks: [{
-        id: 'row-001', createdAt: '2026-11-01T10:01:00.000Z', source: 'PHOTOS', promptVersion: 'precheck-v2', model: 'claude-opus-5-5',
+        id: 'row-001', createdAt: '2026-11-01T10:01:00.000Z', source: 'PHOTOS', promptVersion: 'precheck-v2', model: 'claude-opus-5-6',
         read: { route: 'EITHER', complexity: 'MEDIUM', reflective: 'PARTS', blockers: ['THIN_PARTS'], frontal: true, frontRatio: 1.5, conditions: ['MORE_LIGHT'], photoSlots: ['FRONT', 'SIDE'] },
         // The proposal after the blocker rule (EITHER became PHOTO), and the size against the size declared now (1.5 / 1 = 1.5: OK).
         vendor: {
@@ -162,7 +162,7 @@ describe('OC-09 A3 admin pre-check history', () => {
   it('the size verdict follows the size declared now; a row that cannot be read back keeps its place with nulls', async () => {
     rows = [row(1, { frontRatio: 3 }), row(2, { route: 'TELEPORT' })];
     const body = (await get().expect(200)).body as { prechecks: { id: string; read: unknown; vendor: { size: string; advice: { code: string }[] } | null }[] };
-    expect(body.prechecks[0]).toMatchObject({ id: 'row-002', read: null, vendor: null, model: 'claude-opus-5-5' });
+    expect(body.prechecks[0]).toMatchObject({ id: 'row-002', read: null, vendor: null, model: 'claude-opus-5-6' });
     expect(body.prechecks[1]!.vendor).toMatchObject({ size: 'MISMATCH', advice: [{ code: 'CHECK_SIZE' }, { code: 'MORE_LIGHT' }] });
   });
 

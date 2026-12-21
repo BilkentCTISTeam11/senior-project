@@ -72,13 +72,13 @@ function harness(mode: ReviewGateMode, answers: ReturnType<typeof answer>[]) {
     isTest: true,
     captureJudgeEnabled: true,
     ai: { model: 'claude-haiku-5-5', leaseTtlSeconds: 120 },
-    aiCapture: { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
+    aiCapture: { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n },
     captureReviewGate: { mode, scoreLine: 50, waitMinutes: 15 },
   };
   const policy = { required: { OBJECT_CAPTURE: 1 }, latest: { OBJECT_CAPTURE: 1 } };
   const audit = { record: vi.fn(async () => undefined) };
   const script = [...answers];
-  const generate = vi.fn(async (request: AiRequest<StoredJudgement>) => ({ data: request.parse(script.shift()), callId: `call-${generate.mock.calls.length}`, model: 'claude-opus-5-5', durationMs: 5 }));
+  const generate = vi.fn(async (request: AiRequest<StoredJudgement>) => ({ data: request.parse(script.shift()), callId: `call-${generate.mock.calls.length}`, model: 'claude-opus-5-6', durationMs: 5 }));
   const captureCeilings = vi.fn(async () => ({ app: false, capture: false, vendor: false }));
   const holds = new FakeHoldStore(store);
   const service = new CaptureJudgeService(store as never, evidence as never, reader as never, config as never, policy as never, audit as never, holds as never);

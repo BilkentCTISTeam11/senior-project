@@ -65,7 +65,7 @@ describe('OC-08 capture judge', () => {
       calls.push(request);
       const task = JSON.stringify(request.messages[0]!.content.at(-1));
       for (const [name, errors] of failFor) if (task.includes(name) && errors.length > 0) throw errors.shift()!;
-      return { data: request.parse(ANSWER), callId: `call-${calls.length}`, model: 'claude-opus-5-5', durationMs: 10 };
+      return { data: request.parse(ANSWER), callId: `call-${calls.length}`, model: 'claude-opus-5-6', durationMs: 10 };
     }),
     // M1: the client's look-ahead; no ceiling is crossed unless a test says so.
     captureCeilings: vi.fn(async (_feature: string, _vendorId: string) => ({ app: false, capture: false, vendor: false })),
@@ -179,7 +179,7 @@ describe('OC-08 capture judge', () => {
     const [row] = await rows(assetId);
     expect(row).toMatchObject({
       status: 'DONE', trigger: 'AUTO', rootAssetId: assetId, evidenceId, attempts: 1, promptVersion: 'judge-v2', operationId: `judge-${row!.id}`,
-      score: 64, layout: 70, detail: 60, materials: 58, model: 'claude-opus-5-5', leaseToken: null, leaseUntil: null, skipReason: null,
+      score: 64, layout: 70, detail: 60, materials: 58, model: 'claude-opus-5-6', leaseToken: null, leaseUntil: null, skipReason: null,
     });
     expect(row!.aiCallId).toMatch(/^call-\d+$/);
     expect(row!.inputsHash).toMatch(/^[a-f0-9]{64}$/);

@@ -53,7 +53,7 @@ const judge = (vendorId: string, over: Partial<Call> = {}): Call => ({
   effort: 'medium', leaseScope: 'judge', maxTokens: 6000, timeoutMs: 100_000, parse, ...over,
 });
 const answer = { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"value":1}' }], usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } };
-const opus = (outputTokens: number, cacheWriteTokens: number) => aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens });
+const opus = (outputTokens: number, cacheWriteTokens: number) => aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens, cacheReadTokens: 0, cacheWriteTokens });
 /** One build's reserve before the count (output only), and its worst case at the largest prompt. */
 const BUILD_RESERVE = opus(32_000, 0);
 const BUILD_WORST = opus(32_000, 80_000);
@@ -80,7 +80,7 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
     spent = { app: 0n, capture: 0n, build: 0n, vendor: 0n };
     holdBuildRead = undefined;
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
-    aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 20_000_000n, buildMonthlyBudgetMicroUsd: 160_000_000n };
+    aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 200_000_000n, vendorMonthlyBudgetMicroUsd: 20_000_000n, buildMonthlyBudgetMicroUsd: 160_000_000n };
     const monthlySpendMicroUsd = vi.fn(async (scope?: { features: readonly AiFeature[] }) => {
       if (!scope) return spent.app;
       if (scope.features !== AI_CAPTURE_BUILD_FEATURES) return spent.capture;
@@ -160,7 +160,7 @@ describe('AiClient OC-10a part 5: the build scope, its cap and its ceiling', () 
     it('capture-build admits 32 000 and refuses 32 001; capture-review stays at 24 000; the tasks ask for 14 000 or 32 000', async () => {
       expect(AI_TOKEN_CAPS['capture-build']).toBe(32_000);
       await client.generate(build(V1, { maxTokens: 32_000 }));
-      expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 32_000 });
+      expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-6', max_tokens: 32_000 });
       await expect(client.generate(build(V1, { maxTokens: 32_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       await expect(client.generate(build(V1, { feature: 'capture-review', maxTokens: 24_001 }))).rejects.toMatchObject({ code: 'AI_REQUEST_INVALID' });
       await client.generate(build(V1, PHOTO_MODEL_CALL_LIMITS.draft));
