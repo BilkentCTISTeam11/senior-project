@@ -22,7 +22,7 @@ import type { AgentFinishInput, AgentFinishReport } from './agent-finish';
 import type { NormaliseOutcome, ReferenceSource } from './swatch-tile';
 import { buildReadings } from './agent-readings';
 import { REVIEW_QUESTIONS, REVIEW_SYSTEM_SC5B, reviewQuestionsText } from './review-questions';
-import { checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT } from './agent-prompts';
+import { REVIEWER_SYSTEM, checksNowText, GATE_TEXT, LEAN_TEXT, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT } from './agent-prompts';
 import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
@@ -2877,6 +2877,107 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store.versions[1]!.input.buildReport).toMatchObject({ forced: 'ROUND_BUDGET' });
       expect(libraryReport(t, 1).materials[0]).toMatchObject({ material: 'walnut', slug: picked });
     });
+
+    describe('sc-5e: sc-5a\'s checks with these materials', () => {
+      let signature = 0;
+      const thinking = (): AiProviderBlock => ({ type: 'thinking', thinking: '', signature: `sig-5e-${++signature}` });
+      const thought = (steps: ConverseStep[]): ConverseStep[] => steps.map((step) => (Array.isArray(step) ? [thinking(), ...step] : step));
+      /** A panel 0.5 mm behind the front of the box it belongs on, as in the sc-5a tests, and a third part a later build drops. */
+      const box = (name: string, material: string, min: [number, number, number], max: [number, number, number]): GlbPart => ({ name, material, boxes: [{ min, max }] });
+      const COLOURS = [{ name: 'walnut', color: [0.434, 0.352, 0.279] as [number, number, number], roughness: 0.5 }, { name: 'steel', color: [0.3, 0.3, 0.3] as [number, number, number], metallic: 1, roughness: 0.08 }];
+      const buried = boxesGlb([box('top', 'walnut', [-400, -150, 0], [400, 150, 500]), box('legs', 'steel', [100, -149.5, 300], [300, -146.5, 400])], COLOURS);
+      const shown = boxesGlb([box('top', 'walnut', [-400, -150, 450], [400, 150, 500]), box('legs', 'steel', [-350, -100, 0], [350, 100, 450])], COLOURS);
+      const SC5E = () => ({ ...SC4H(), promptVersion: 'sc-5e' });
+
+      it('a round with a V1 line, a refused finish and a revision: every request repeats the one before it byte for byte and appends', async () => {
+        const one = BUILD(), two = BUILD(), bare = finish({ colour_regions: [] }), revised = finish({ changed: ['top'] });
+        const t = setup(thought([
+          [...tenZooms()], [toolUse('measure', TABLE)], [one], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [two], [bare], [finish()],
+          // The revision, a conversation of its own.
+          [zoomOf(0)], [BUILD()], [revised],
+        ]), SC5E());
+        const round = async (glbs: Buffer[]) => {
+          for (let i = 0; i < 140 && !['READY', 'FAILED'].includes(t.store.status); i++) {
+            if (t.store.status === 'WAITING_WORKER' && t.store.step === 'AGENT_BUILD' && !t.store.worker.done) { expect(await t.build({ glb: glbs.shift()! })).toBe(true); continue; }
+            if (t.store.status === 'WAITING_WORKER' && t.store.step === 'RENDER' && !t.store.worker.done) { expect(t.store.renderResult('READY')).toBe(true); continue; }
+            await t.tick();
+          }
+          expect(t.store).toMatchObject({ status: 'READY' });
+        };
+        await round([buried, shown]);
+        const calls = t.ai.converseCalls;
+        expect(calls).toHaveLength(9);
+        // sc-5a's side: the buried part's line, last in the build's result; the entry in the log.
+        expect(resultText(calls[3]!, one.id).endsWith(`${SC5A_TEXT.header(0)}\n- ${SC5A_TEXT.under('legs', 'top', 0.5, 'front')}`)).toBe(true);
+        expect(resultText(calls[7]!, two.id)).not.toContain(SC5A_TEXT.header(0));
+        const report = t.store.versions[0]!.input.buildReport as { builds: { v1?: unknown }[]; v1Chosen?: unknown };
+        expect(report.builds[0]!.v1).toEqual({ hidden: ['legs'], others: 0, twins: [] });
+        expect(report.v1Chosen).toMatchObject({ hidden: [], others: 0, twins: [], drift: { build: 1, removed: 0, hidden: 0 } });
+        // sc-4h's side: the texts, the one refusal, the library materials.
+        expect(calls[0]!.systemPrefix).toContain('Name each material by what it is');
+        expect(calls[0]!.tools.find((tool) => tool.name === 'finish')!.description).toContain('ready-made library material');
+        expect(resultText(calls[8]!, bare.id)).toContain('region: no usable colour region for walnut');
+        expect(t.store.versions[0]!.input.buildReport).toMatchObject({ gates: { refusals: { materials: 1 } } });
+        expect(libraryReport(t)).toMatchObject({ refused: [], materials: [{ material: 'walnut', slug: 'wood.walnut.natural', origin: 'measured' }, { material: 'steel', slug: 'metal.chrome' }] });
+        // Not sc-5b's review: the renders, the parts and the zoom tool as in sc-5a, no answers kept.
+        const review = calls.find((call) => call.feature === 'capture-review')!;
+        expect(review.systemPrefix).toBe(REVIEWER_SYSTEM);
+        expect(t.store.versions[0]!.input.buildReport).not.toHaveProperty('reviewAnswers');
+
+        t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: t.store.versions[0]!.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
+        await round([shown]);
+        expect(calls).toHaveLength(12);
+        expect(libraryReport(t, 1).materials.map((entry) => entry.slug)).toEqual(['wood.walnut.natural', 'metal.chrome']);
+        // Three conversations: the agent's, the reviewer's, the revision's.
+        const conversations = [calls.slice(0, 9).filter((call) => call.feature === 'capture-build'), calls.filter((call) => call.feature === 'capture-review'), calls.slice(9)];
+        expect(conversations.map((each) => each.length)).toEqual([7, 2, 3]);
+        for (const each of conversations) {
+          expect(each[0]!.messages).toHaveLength(1);
+          for (let i = 1; i < each.length; i++) {
+            const before = each[i - 1]!.messages.length;
+            expect(each[i]!.messages.length).toBeGreaterThan(before);
+            expect(prefixOf(each[i]!, before)).toBe(prefixOf(each[i - 1]!, before));
+          }
+        }
+        expect(calls.every((call) => !('dropBoundThinking' in call))).toBe(true);
+      });
+
+      it('its first call is sc-4h\'s, byte for byte; with an empty library it is sc-5a\'s', async () => {
+        const first = async (options: Parameters<typeof setup>[1]) => {
+          const t = setup([[...tenZooms()]], options);
+          await drive(t, [], () => t.ai.converseCalls.length >= 1);
+          return prefixOf(t.ai.converseCalls[0]!, 1);
+        };
+        expect(await first(SC5E())).toBe(await first(SC4H()));
+        expect(await first({ ...SC4H({ rows: [] }), promptVersion: 'sc-5e' })).toBe(await first({ promptVersion: 'sc-5a', finishVersion: () => 'f4' }));
+      });
+
+      it('neither parent takes the other\'s rules: sc-5a on f4 selects no material, sc-4h has no V1', async () => {
+        const plain = setup([...start(), [toolUse('finish', FINISH3)]], { ...SC4H(), promptVersion: 'sc-5a' });
+        await driveGlb(plain, buried);
+        expect(plain.store).toMatchObject({ status: 'READY' });
+        expect(plain.ai.converseCalls[0]!.systemPrefix).not.toContain('Name each material by what it is');
+        expect(plain.store.versions[0]!.input.draft).not.toHaveProperty('library');
+        expect(plain.store.versions[0]!.input.buildReport).toHaveProperty('v1Chosen');
+        const selecting = setup([...start(), [finish()]], SC4H());
+        await driveGlb(selecting, buried);
+        expect(selecting.store).toMatchObject({ status: 'READY' });
+        expect(selecting.store.versions[0]!.input.buildReport).not.toHaveProperty('v1Chosen');
+        expect(JSON.stringify(selecting.ai.converseCalls)).not.toContain(SC5A_TEXT.header(0));
+      });
+
+      it('V1 reads glass by its family name, Turkish too: what stands behind it is not hidden (sc-5a reads the English word only)', async () => {
+        const cabinet = boxesGlb([box('top', 'buzlu_cam', [-400, -150, 0], [400, 150, 500]), box('legs', 'steel', [-100, -50, 100], [100, 50, 300])], [{ name: 'buzlu_cam', roughness: 0.4 }, COLOURS[1]!]);
+        const lines = async (options: Parameters<typeof setup>[1]) => {
+          const built = BUILD();
+          const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [built], [zoomOf(0)]], options);
+          await driveGlb(t, cabinet, () => t.ai.converseCalls.length >= 4);
+          return resultText(t.ai.converseCalls[3]!, built.id);
+        };
+        expect(await lines(SC5E())).not.toContain('legs: hidden');
+        expect(await lines({ promptVersion: 'sc-5a' })).toContain('legs: hidden');
+      });
+    });
   });
 
   describe('OC-27 step 2 part 1 (sc-4b): the construction texts, the plan mode and the turn rule', () => {
@@ -3222,10 +3323,10 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(resultText(t.ai.converseCalls[6]!, blocked.id)).toBe(GATE_TEXT.verifyFirst(1, 2));
     });
 
-    it('only first rounds from sc-5b on: a revision round and every older version keep the old review', () => {
+    it('only sc-5b\'s first rounds: a revision round and every other version, older or later, keep the old review', () => {
       expect(closedReview({ promptVersion: 'sc-5b' }, {})).toBe(true);
       expect(closedReview({ promptVersion: 'sc-5b' }, { revision: {} as never })).toBe(false);
-      expect(['sc-5a', 'sc-4f', 'sc-3', 'pm-8'].map((promptVersion) => closedReview({ promptVersion }, {}))).toEqual([false, false, false, false]);
+      expect(['sc-5e', 'sc-5a', 'sc-4f', 'sc-3', 'pm-8'].map((promptVersion) => closedReview({ promptVersion }, {}))).toEqual([false, false, false, false, false]);
     });
 
     it('a build that cannot be measured keeps the answers and the round goes on', async () => {

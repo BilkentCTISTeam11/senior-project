@@ -60,7 +60,8 @@ Every place that builds a request of a DETAILED conversation:
    line never stops an API that does not use DETAILED.
 2. **Default:** `sc-4f` instead of sc-3. It is sc-4e, the version paid batch 1 ran, plus that batch's run-control fixes, and
    the plan already names it for the next batch.
-3. **Production finish pairings** (f2 or f3 for sc-4c to sc-4e, f3 for sc-4f and sc-5a) are checked only while DETAILED is on:
+3. **Production finish pairings** (f2 or later for sc-4c to sc-4e, f3 or f4 for sc-4f and sc-5a; after the OC-30 integration also f4 for
+   sc-4h and sc-5e, on every stack) are checked only while DETAILED is on:
    the new default needs f3, and an API without DETAILED must start with neither set. With DETAILED on and nothing else set,
    production refuses the start: a deliberate choice, because f3 in production needs the owner's go.
 4. **Runs already recorded with an old version** keep it for reading, resuming and revising: same texts, same loop, same limits
@@ -102,7 +103,7 @@ stored, and the agent is told once; the second one ends the round. The next batc
 
 ## 6. Tests
 
-- For each version a new run can have (sc-4c to sc-5a): a full mocked round (thinking blocks, zooms, a build, a review), also at
+- For each version a new run can have (sc-4c and later): a full mocked round (thinking blocks, zooms, a build, a review), also at
   a prompt size that used to prune. Each request repeats the one before it byte for byte, cache marks aside.
 - The fake client runs the provider's check on every request: what stood before each answer sent back must be, byte for byte,
   what the answer was given with. Every round in the detailed runner's spec is held to it, old versions, revisions, lean

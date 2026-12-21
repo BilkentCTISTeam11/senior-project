@@ -223,5 +223,17 @@ export function answeredFamilies(plain: unknown, materials: readonly string[]): 
 /** Whether a name says a one-off print: the only materials that keep a photo swatch (S2.8). A wood or stone decor is not one: the library has it. */
 export const isPrintName = (name: string): boolean => { const words = wordsOfName(name); return (some(words, MOTIF_WORDS) || some(words, PICTURE_AFTER)) && !familyOfName(name).decor; };
 
+/** Clear plastics, which the table keeps with the other plastics, and glass beside a second material word (no one family). */
+const CLEAR_WORDS: ReadonlySet<string> = new Set(['glass', 'acrylic', 'akrilik', 'perspex', 'plexiglass', 'pleksi', 'pleksiglas', 'transparent', 'clear', 'seffaf']);
+/**
+ * OC-30 (`sc-5e`): whether a name says a material one sees through, for V1's "hidden part" (`agent-visibility.ts`). The prompt with
+ * material selection asks for family names in English or Turkish, and a build's glass often has no alpha: `buzlu_cam` must not
+ * hide what stands behind it, and `clear lacquered oak` is not glass.
+ */
+export function isSeeThroughName(name: string): boolean {
+  const { family } = familyOfName(name);
+  return family?.class === 'glass' || ((family === null || family.class === 'plastic') && some(wordsOfName(name), CLEAR_WORDS));
+}
+
 /** The family words the system prompt lists, one per family of the table that a photo can show. */
 export const FAMILY_WORDS_EN = 'oak, walnut, teak, maple, beech, pine, ash, dark wood, marble, travertine, granite, concrete, ceramic, boucle, velvet, linen, chenille, woven fabric, leather, rattan, brass, gold, chrome, steel, iron, powder coat, copper, glass, mirror, lacquer, melamine, plastic';

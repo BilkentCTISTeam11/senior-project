@@ -107,13 +107,6 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F = 'sc-4f';
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H = 'sc-4h';
 /**
- * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
- * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
- */
-export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H];
-/** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
-export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
-/**
  * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 on every build of a first round (a part hidden inside another,
  * mirror twins that differ, what changed since the reviewed build) and the joints' footprint and hidden-end rules. Lines only.
  * API only; its tools, system prompt and reviewer texts are sc-4f's. f3 or f4 in production, as sc-4f. Its order (4.01) is above
@@ -127,6 +120,23 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A = 'sc-5a';
  * so production refuses it (`env.schema.ts`). Its order is 4.02.
  */
 export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B = 'sc-5b';
+/** The versions with the closed-question review, named one by one: `sc-5e` sorts above `sc-5b` and does not have it. */
+export const PHOTO_MODEL_CLOSED_REVIEW_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B];
+/**
+ * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection (`PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS`), and without
+ * `sc-5b`'s closed-question review. Its tools and system prompt are sc-4h's, its build lines sc-5a's. Its V1 reads a
+ * see-through material from its family name, Turkish too, because sc-4h's texts ask for such names. API only; the finish `f4`
+ * on every stack. Its order is 4.05: above `sc-5c` and `sc-5d`, which the plan reserves for other steps, so what those bring must
+ * be asked by name, never by order.
+ */
+export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E = 'sc-5e';
+/**
+ * The versions with material selection, named one by one and never "sc-4h or later": a later version that was made without it
+ * (`sc-5a`) must not take it by its place in the order. A version that is to have it is added here on purpose.
+ */
+export const PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS: readonly string[] = [PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E];
+/** Whether a run of this version, finished with this finish, has code pick its library materials. The one test for it. */
+export const selectsMaterials = (promptVersion: string, finish: string | null | undefined): boolean => finish === 'f4' && PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS.includes(promptVersion);
 /**
  * The DETAILED prompt versions a deployment may enrol new runs with (`PHOTO_MODEL_DETAILED_PROMPT_VERSION`): the append-only
  * ones (OC-31). A run recorded with an earlier version keeps it, texts and behaviour, for every later round.
@@ -134,7 +144,7 @@ export const PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B = 'sc-5b';
 export const PHOTO_MODEL_DETAILED_PROMPT_VERSIONS = [
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C,
   PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4H,
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5E,
 ] as const;
 export type PhotoModelDetailedPromptVersion = (typeof PHOTO_MODEL_DETAILED_PROMPT_VERSIONS)[number];
 /**

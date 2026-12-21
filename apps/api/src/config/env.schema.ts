@@ -4,6 +4,7 @@ import { isAiModelPriced, isAiModelUsable } from '../ai/ai-pricing';
 import { JUDGE_BAND_LIMITS_FORMAT, judgeBandLimitsOf } from '../capture-ai/judge-band';
 import { evidenceStorageError } from './evidence-storage';
 import { layoutCaptureDirError } from './layout-capture-dir';
+import { DETAILED_PROMPT_VERSION_DEFAULT, DETAILED_PROMPT_VERSION_SETTINGS, DETAILED_PROMPT_VERSIONS_NEEDING_F3, DETAILED_PROMPT_VERSIONS_NEEDING_F4, DETAILED_PROMPT_VERSIONS_PRUNING, FINISH_VERSION_SETTINGS } from './photo-model-versions';
 import { privateStorageProblems } from './private-storage.config';
 import { parseAdminAreas } from '../admin/admin-areas';
 
@@ -526,8 +527,8 @@ export const envSchema = z.object({
    * OC-30 step 1: `f4` is `f3` with the material library. Only a prompt version with material selection (OC-30 step 2) picks
    * library materials in the loop; any other f4 round finishes as f3 and its report says `f4`.
    */
-  PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2', 'f3', 'f4']).default('f1'),
-  /** OC-30 step 2: the material library release new `sc-4h` rounds pick from (its reviewed, AI-pickable rows). */
+  PHOTO_MODEL_FINISH_VERSION: z.enum(FINISH_VERSION_SETTINGS).default('f1'),
+  /** OC-30 step 2: the material library release new `sc-4h` and `sc-5e` rounds pick from (its reviewed, AI-pickable rows). */
   MATERIAL_LIBRARY_VERSION: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,31}$/).default('v1'),
   /**
    * OC-31: `sc-4f` is the default. The 5.6 models refuse a conversation that prunes earlier turns, so `sc-3`, `sc-4a` and `sc-4b`
@@ -544,8 +545,10 @@ export const envSchema = z.object({
    * OC-27 §5.0h: `sc-4e` is `sc-4d` with the front photo's marks and the build's outline over it (API only); f2 in production too.
    * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 (lines only, API only); f3 or f4 in production, as sc-4f.
    * OC-30 step 5: `sc-5b` is `sc-5a` with the closed-question review; not released (its offline gate did not pass), so production refuses it.
+   * OC-30 step 2: `sc-4h` is `sc-4f` whose materials code picks from the library; it needs f4 on every stack.
+   * OC-30 integration: `sc-5e` is `sc-5a` with `sc-4h`'s material selection, without `sc-5b`'s review; it needs f4 on every stack.
    */
-  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-4h', 'sc-5a', 'sc-5b']).default('sc-4f'),
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(DETAILED_PROMPT_VERSION_SETTINGS).default(DETAILED_PROMPT_VERSION_DEFAULT),
   /**
    * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
    * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
@@ -740,7 +743,7 @@ export const envSchema = z.object({
   // OC-31: a version that prunes cannot start a run on the 5.6 models. This and the pairings are asked only while DETAILED is on:
   // the default version needs f3, and an API without DETAILED must start with neither set.
   const detailed = env.PHOTO_MODEL_DETAILED_ENABLED;
-  const prunes = ['sc-3', 'sc-4a', 'sc-4b'].includes(env.PHOTO_MODEL_DETAILED_PROMPT_VERSION);
+  const prunes = (DETAILED_PROMPT_VERSIONS_PRUNING as readonly string[]).includes(env.PHOTO_MODEL_DETAILED_PROMPT_VERSION);
   if (detailed && prunes) {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} cannot start new runs on Claude 5.6 (it edits earlier turns, which the API refuses); set sc-4c or later, or remove the line for the default sc-4f` });
   }
@@ -749,20 +752,18 @@ export const envSchema = z.object({
   if (pairs && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3, f4) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
   }
-  // OC-27 §5.0i, OC-30 step 0: production pairs sc-4f with f3's swatch content guard (the plan's pairing; the next batch runs both).
+  // OC-27 §5.0i, OC-30 steps 0 and 4: production pairs sc-4f, and sc-5a (sc-4f with the V1 checks), with f3's swatch content guard;
   // f4 is f3 with the material library, so it carries the guard too.
-  if (pairs && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4f' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
-    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3 (or f4) when NODE_ENV=production (the two are released together)' });
+  const version = env.PHOTO_MODEL_DETAILED_PROMPT_VERSION;
+  if (pairs && DETAILED_PROMPT_VERSIONS_NEEDING_F3.includes(version) && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${version} needs PHOTO_MODEL_FINISH_VERSION=f3 (or f4) when NODE_ENV=production (the two are released together)` });
   }
-  // OC-30 step 2: sc-4h asks for regions that only f4's library uses, on every stack (OC-31: while DETAILED is on, as every pairing).
-  if (detailed && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4h' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
-    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4h needs PHOTO_MODEL_FINISH_VERSION=f4 (its materials come from the library)' });
+  // OC-30 step 2: sc-4h and sc-5e ask for regions that only f4's library uses, on every stack (OC-31: while DETAILED is on, as every pairing).
+  if (detailed && DETAILED_PROMPT_VERSIONS_NEEDING_F4.includes(version) && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${version} needs PHOTO_MODEL_FINISH_VERSION=f4 (its materials come from the library)` });
   }
-  // OC-30 step 4: sc-5a is sc-4f with the V1 checks, so it keeps sc-4f's pairing: f3, or f4 since that pairing takes f4 too.
-  if (pairs && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5a' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3' && env.PHOTO_MODEL_FINISH_VERSION !== 'f4') {
-    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5a needs PHOTO_MODEL_FINISH_VERSION=f3 (or f4) when NODE_ENV=production (sc-4f\'s pairing)' });
-  }
-  // OC-30 step 5: the closed-question review has not passed its offline gate nor paid measurement R: test stacks only.
+  // OC-30 step 5: the closed-question review has not passed its offline gate nor paid measurement R: test stacks only. A refusal,
+  // not a pairing: asked whether DETAILED is on or not (nothing defaults to it).
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5b') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5b is not released for NODE_ENV=production (OC-30 step 5: its gates have not passed)' });
   }

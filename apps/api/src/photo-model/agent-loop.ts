@@ -74,7 +74,7 @@ import {
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
-import { answeredFamilies, isPrintName } from './material-families';
+import { answeredFamilies, isPrintName, isSeeThroughName } from './material-families';
 import { materialPicksOf, materialQuestions, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
@@ -101,7 +101,7 @@ import {
   detailedAiFailureEffect, mayAgentCall, notAnsweredByModel, PHOTO_MODEL_BUSY_RETRY_MS_SC4F, PHOTO_MODEL_SCULPT_PAUSE_MS, PHOTO_MODEL_TRANSIENT_RETRY_MS, PHOTO_MODEL_VENDOR_BUDGET_CODE, workerDeadlineEffect, workerFailureEffect, type PhotoModelCaps, type PhotoModelStep,
 } from './run-state';
 import {
-  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
+  PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC2, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC3, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4A, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4B, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4C, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4D, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4E, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC4F, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A, PHOTO_MODEL_CLOSED_REVIEW_VERSIONS, PHOTO_MODEL_TICK_MS, promptVersionAtLeast, selectsMaterials,
 } from './runner-rules';
 import { waitMsOf, waitNonce, type ClaimedRun, type PhotoModelRunStore, type PhotoModelVersionFull, type WorkGuard } from './run-store';
 import {
@@ -732,11 +732,11 @@ function v1EntryOf(value: unknown): V1Entry | null {
 /** OC-30 step 4: the code-only checks V1 and the joints' footprint and hidden-end rules (`sc-5a`). */
 const sc5a = (run: Pick<ClaimedRun, 'promptVersion'>): boolean => promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5A);
 /**
- * OC-30 step 5: the closed-question review (`sc-5b` and later, first rounds). The ONE predicate of the new review: `startCheck`,
+ * OC-30 step 5: the closed-question review (the versions of `PHOTO_MODEL_CLOSED_REVIEW_VERSIONS`, by name; first rounds). The ONE predicate of the new review: `startCheck`,
  * the `check` tool's waiver, `check`, `endReview` and `afterBuild` ask it. A revision round keeps the old review (it changes
  * parts away from the photos on purpose).
  */
-export const closedReview = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): boolean => !work.revision && promptVersionAtLeast(run.promptVersion, PHOTO_MODEL_PROMPT_VERSION_DETAILED_SC5B);
+export const closedReview = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): boolean => !work.revision && PHOTO_MODEL_CLOSED_REVIEW_VERSIONS.includes(run.promptVersion);
 /** The fewest calls a reserved review takes: the closed-question review is one call without tools. */
 const reviewMinCalls = (run: Pick<ClaimedRun, 'promptVersion'>, work: Pick<DetailedWork, 'revision'>): number => (closedReview(run, work) ? 1 : AGENT_REVIEW_MIN_CALLS_SC4F);
 /** Fewer answers than this are not a review (code review: a cut answer must not pass as one). */
@@ -2070,7 +2070,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             // mirror twins that differ, what changed since the review). Lines only: never must-fix, never part of `passed`. After
             // every older line, so the result's text cut never drops one of those for them (code review).
             if (sc5a(run) && !work.revision) {
-              const v1 = this.v1Of(run, last.build, glb, report, gates);
+              const v1 = this.v1Of(run, last.build, glb, report, gates, materialSelection(run, work));
               entry = { ...entry, v1: v1.entry };
               if (v1.lines.length > 0) extra.push(`${SC5A_TEXT.header(v1.dropped)}\n- ${v1.lines.join('\n- ')}`);
               // "Not read" once a round (architect review: not repeated on every build).
@@ -2211,16 +2211,16 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /**
    * OC-30 step 4 (`sc-5a`): V1 on a build (`agent-v1.ts`): its raw parts (pieces apart), the parts the round's earlier builds
    * showed, the reviewed build's parts once its review ended. A GLB that cannot be read, or a fault, is "not read" (a log warning
-   * for the fault), never a failed run.
+   * for the fault), never a failed run. `familyNames`: the round's materials are named by family (material selection), so glass is read so.
    */
-  private v1Of(run: ClaimedRun, build: number, glb: Uint8Array | null, report: Pick<PhotoModelSculptReport, 'parts'>, gates: GateState): V1Result {
+  private v1Of(run: ClaimedRun, build: number, glb: Uint8Array | null, report: Pick<PhotoModelSculptReport, 'parts'>, gates: GateState, familyNames = false): V1Result {
     const seenBefore = new Map((gates.seen ?? []).map((entry) => [entry.part, entry.build] as const));
     try {
       const meshes = glb ? glbPartMeshes(glb) : null;
       const groups = gates.table ? pieceGroups(report.parts, gates.table.parts.map((row) => row.part)) : [];
       const reviewed = gates.reviewed?.named !== undefined ? { build: gates.reviewed.build, parts: gates.reviewed.parts, named: gates.reviewed.named, lined: gates.reviewed.lined === true } : null;
       return v1Check(build, {
-        meshes, transparent: glbTransparentParts(glb), seenBefore, reviewed, partOf: new Map(groups.flatMap((group) => group.pieces.map((piece) => [piece, group.part] as const))),
+        meshes, transparent: familyNames ? glbTransparentParts(glb, isSeeThroughName) : glbTransparentParts(glb), seenBefore, reviewed, partOf: new Map(groups.flatMap((group) => group.pieces.map((piece) => [piece, group.part] as const))),
         same: sameLoosely, text: SC5A_TEXT,
       }, partVisibility, twinRead);
     } catch (error) {

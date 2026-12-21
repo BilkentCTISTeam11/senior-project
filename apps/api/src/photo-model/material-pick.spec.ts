@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
 import type { LibraryMaterialRow } from './library-material';
-import { answeredFamilies, familyOfName, isPrintName, namedMaterial } from './material-families';
+import { answeredFamilies, familyOfName, isPrintName, isSeeThroughName, namedMaterial } from './material-families';
 import { materialPicksOf, materialQuestions, pickMaterials, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
 
 /** OC-30 step 2: names, the region guard, plain or textured, the variant and the colour (spec S2.2 to S2.8). */
@@ -60,6 +60,11 @@ describe('OC-30 step 2: what a material name says', () => {
     expect(answeredFamilies('body: oak', ['body'])).toEqual({});
     expect([isPrintName('printed_fabric'), isPrintName('desenli kumaş'), isPrintName('grey_fabric')]).toEqual([true, true, false]);
   });
+});
+
+describe('OC-30 integration (sc-5e): the names V1 sees through', () => {
+  it.each(['glass', 'smoked_glass', 'cam', 'buzlu_cam', 'füme cam', 'reeded glass', 'clear acrylic', 'şeffaf akrilik', 'transparent', 'door_glass'])('%s', (name) => expect(isSeeThroughName(name)).toBe(true));
+  it.each(['clear lacquered oak', 'clearcoat_oak', 'lacquer', 'cam ahşap', 'cam melamin', 'mirror', 'white plastic', 'boucle', 'body'])('not %s', (name) => expect(isSeeThroughName(name)).toBe(false));
 });
 
 describe('OC-30 step 2: the variant', () => {

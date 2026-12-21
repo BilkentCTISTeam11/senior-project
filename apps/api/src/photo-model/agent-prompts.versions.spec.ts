@@ -701,6 +701,19 @@ describe('OC-30 step 2: the sc-4h tools and texts', () => {
   });
 });
 
+/**
+ * OC-30 integration: `sc-5e` has no text of its own: its tools and system prompt are sc-4h's (`AT_SC4H`), its build lines sc-5a's
+ * (`AT_SC5A`); the loop's test compares its requests with theirs. Here: the envelope it is sent in.
+ */
+describe('OC-30 integration: the sc-5e envelope', () => {
+  it('every tool description and the tools\' JSON are within the provider\'s limits, in every tier, first round and revision, lean or not', () => {
+    const lists = [0, 1, 2, 3].flatMap((checks) => [false, true].flatMap((revision) => [false, true].map((lean) => agentTools(checks, revision, true, true, true, true, true, lean, true, true, true, true))));
+    expect(Math.max(...lists.flatMap((list) => list.map((tool) => tool.description.length)))).toBeLessThanOrEqual(4000);
+    expect(AI_CONVERSE_LIMITS.maxToolDescriptionChars).toBeLessThanOrEqual(4000);
+    expect(Math.max(...lists.map((list) => Buffer.byteLength(JSON.stringify(list), 'utf8')))).toBeLessThanOrEqual(AI_CONVERSE_LIMITS.maxToolsJsonBytes);
+  });
+});
+
 /** OC-30 step 4: the sc-5a line texts (V1), product-neutral; sc-5a's tools and reviewer text are sc-4f's (the same flags). */
 const AT_SC5A = { text: 'aabc414de110091c505bee3299774422f64ea7233caa916b36f119ee019f6c94' };
 

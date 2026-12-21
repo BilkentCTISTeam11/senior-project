@@ -258,11 +258,40 @@ Rules that hold across the picture:
 | `sc-4f` | §5.0i run-control and finish fixes, **without the marks gate** | step 0 |
 | `sc-4g` | reserved by §5.0i for joint refusals; not used by this plan | — |
 | **`sc-4h`** | sc-4f + family sentence + regions for every material (requires f4) | step 2 |
-| **`sc-5a`** | sc-4h + V1 lines in build results | step 4 |
-| **`sc-5b`** | sc-5a + closed-question review | step 5 |
-| **`sc-5c`** | sc-5b + product crops and the instance line (perception pack) | step 6 |
-| **`sc-5d`** + prelude **`p3`** | sc-5c + `wall`, `pad`, `lean` helpers | step 7 |
+| **`sc-5a`** | sc-4f + V1 lines in build results (as built; no material selection) | step 4 |
+| **`sc-5b`** | sc-5a + closed-question review; its gate failed, production refuses it | step 5, parked |
+| `sc-5c` | reserved: product crops and the instance line (perception pack) | step 6, not built |
+| `sc-5d` + prelude **`p3`** | reserved: `wall`, `pad`, `lean` helpers | step 7, not built |
+| **`sc-5e`** | sc-5a + sc-4h's material selection (requires f4), without sc-5b's review | integration, §3.1a |
 | `sc-6*` | form spec and compiler | not started; gate in step 8 |
+
+#### 3.1a Integration: `sc-5e` (2026-12-21, branch `feature/oc30-integration`)
+
+Joins step 0 and step 4 (`feature/oc27-step2c`), OC-31 (`feature/oc30-models56`) and steps 1 and 2 (`feature/oc30-f4` at `ad10b1b27`).
+- **Rules.** Tools, system prompt and gates are sc-4h's; build lines and joint rules sc-5a's; the reviewer sc-4f's. It has no text of its
+  own, so sc-4h's and sc-5a's pins cover it. Without a library release (empty pool) a round runs as sc-5a.
+- **By name, never by order.** `PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS` = sc-4h, sc-5e. `PHOTO_MODEL_CLOSED_REVIEW_VERSIONS` = sc-5b:
+  that review was asked as "sc-5b or later", which sc-5e (4.05) would have taken. V1 stays "sc-5a or later".
+- **`sc-5c` and `sc-5d` sort below sc-5e.** Their steps must gate their rules by name too. If either is built on top of sc-5e, it takes a new
+  name after it (`sc-5f`...) and the reservation is struck out here, so that no name has two meanings.
+- **One rule of its own.** V1 treats a see-through material as not hiding what is behind it, by an English word list. sc-4h asks for
+  names "in English or Turkish", and a build's glass often has no alpha (batch 1: one of two), so a `buzlu_cam` door would have given
+  false "hidden" lines. With material selection V1 reads the name's family (`isSeeThroughName`); sc-5a and sc-5b are unchanged.
+- **Unknown versions fail.** One list (`config/photo-model-versions.ts`) feeds the env schema and the config; the config throws on a
+  value it does not know, for the prompt and the finish version. `prompt-versions.spec.ts` holds every configurable version to every list.
+- **Finish.** sc-5e and sc-4h need f4 on every stack while DETAILED is on (OC-31's rule for pairings). Production takes f3 or f4 for
+  sc-4f and sc-5a.
+
+**Flags, test stack:** `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5e`, `PHOTO_MODEL_FINISH_VERSION=f4`, `MATERIAL_LIBRARY_VERSION=v1`,
+`AI_CAPTURE_BUILD_MODEL=claude-opus-5-6`, `AI_CAPTURE_JUDGE_MODEL=claude-opus-5-6`, `AI_CAPTURE_REFINE_MODEL=claude-opus-5-6` (or the three lines absent),
+with DETAILED's existing switches; `PHOTO_MODEL_COST_MODE` and `PHOTO_MODEL_MARKS_GATE` as step 0 decided.
+
+**Deploy order.** (1) 30-day retention checked for Opus 5.6 (OC-31 §7); no DETAILED round in progress. (2) Backup, then the additive
+`20261221180000_library_material` migration. (3) The library rows, REVIEWED and `ai_pickable`, and the `matlib/v1/` objects in `S3_BUCKET`.
+(4) The API with the 5.6 model lines, still on sc-4f with f3. (5) The three flags of sc-5e and f4 together. `infra/deploy.sh` runs (2) and (4) in
+one go, which is safe: no version but sc-4h and sc-5e reads the table. An empty or missing library is not an error: rounds run as sc-5a.
+**Production has no way to do (3) yet:** `matlib-ingest.ts` refuses anything but the test stack.
+Rollback: the version back to sc-4f and the finish to f3, let sc-5e rounds end, then the API. The table stays.
 
 Standing owner rulings and how f4 relates to them:
 - "f2 only after the fix": f2 is never made the default. f4 contains f3's guard and replaces the f2 path for almost
@@ -884,7 +913,7 @@ revision: each pick now stores the build's colour and roughness, and a changed o
 pinned material keeps its colour guard. A colour word beside another material word is only a colour (`ash_grey_fabric`). A print's box
 shares the one refusal. Answers may be Turkish and are kept over revisions.
 
-**S2.9 Every place material selection touches** (for the merge with sc-5a). The predicate is `selectsMaterials(version, finish)` in
+**S2.9 Every place material selection touches** (for the merge with sc-5a; done as `sc-5e`, §3.1a). The predicate is `selectsMaterials(version, finish)` in
 `runner-rules.ts`, over the explicit list `PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS`; the loop asks it through
 `materialSelection(run, work)`, which also needs a recorded library release. In `agent-loop.ts`:
 1. `open`: the release is looked up and recorded (`work.library`).
@@ -1120,7 +1149,7 @@ counted; whether the agent should be told (B: M35's "invented hidden parts") is 
    build after the review drops a part: the drift line once, `reviewed.named` and `lined` persisted; sc-4f: none of it). The
    lines' header counts lines past 8.
 7. *Versions*: option (c). `sc-4g` (joint refusals) and `sc-4h` (step 2) would order 3.07/3.08, below sc-5a (4.01), so an sc-5a
-   round would take their rules. **Whichever of them ships after sc-5a must rebase sc-5a onto it (or take a version above
+   round would take their rules. (Settled otherwise for `sc-4h`: its rules are asked by name, §3.1a.) **Whichever of them ships after sc-5a must rebase sc-5a onto it (or take a version above
    4.01)**: the version list test fails on any new entry, so this is a reviewed step. Rollback **must** set the version back
    to sc-4f before the API (an older API maps an unknown configured version to sc-3; a stored sc-5a run it orders as 4.01 and
    runs as sc-4f).
@@ -1315,8 +1344,8 @@ labels is the author's statement (the files were on disk 8 minutes earlier); M32
 **S5.11 Merge notes for step 2 (`sc-4h`).** Everything new is behind `closedReview(run, work)` in `agent-loop.ts`: `startCheck`, the `check` tool's
 waiver (`reviewMinCalls`), `check` (row, system line, no re-review), `endReview` → `endClosedReview`, `afterBuild`'s last block, the version
 report's `reviewAnswers` and `readingChosen`. New files: `review-questions.ts`, `agent-maps.ts`, `agent-readings.ts`. Shared lines that can conflict: the version lists (`runner-rules.ts`,
-`env.schema.ts`, `app-config.service.ts`), `GateState`, `BuildEntry`. No finish, swatch or material code is touched. sc-5b (4.02) takes `sc-4h`'s rules
-by order, as sc-5a does (step 4, item 7).
+`env.schema.ts`, `app-config.service.ts`), `GateState`, `BuildEntry`. No finish, swatch or material code is touched. sc-5b (4.02) does not take
+`sc-4h`'s rules: material selection is asked by name (§3.1a).
 
 ### Step 6. Perception service v1 (`sc-5c`, new service `apps/gpu-perception`)
 
