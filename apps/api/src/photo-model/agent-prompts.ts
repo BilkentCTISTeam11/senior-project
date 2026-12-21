@@ -303,7 +303,7 @@ const FINISH_MATERIALS_SC4H = 'Finish with your last build. Each material gets a
   + 'photo), on differently lit faces when it has them: only that material, evenly lit, with no shadow, highlight, reflection, floor or other part in it; on a '
   + 'thin part a narrow box inside it. Coordinates are ORIGINAL photo pixels, as for zoom. Give a swatch only for a one-off print or pattern (a printed fabric, a '
   + 'patterned rug): a flat patch of it and its real width; for everything else leave swatches empty. ';
-const FINISH_PLAIN_SC4H = ' If a material\'s name in the script does not say what it is, say it in plain as "name: material", for example "body: matt lacquer".';
+const FINISH_PLAIN_SC4H = ' If a material\'s name in the script does not say what it is, or leaves out a pattern the photos show, say it in plain as "name: material", for example "top: knotty oak".';
 
 /**
  * The agent's four tools (five with `sc-3`'s measure in a first round: `AI_CONVERSE_LIMITS.maxTools`). `checks` is the tier's number of reviews (spec §5.5). Part A5: in a revision round (`revision`)
@@ -606,8 +606,9 @@ ${formaSpec}`;
 }
 
 /** OC-30 step 2 (`sc-4h`): the one sentence of the system prompt that makes material names readable by code. */
-const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or Turkish, with its finish when you see one (gloss, satin, matt, brushed, polished,
-  fluted, smoked, rustic): ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
+const MATERIAL_NAMES_SC4H = `- Name each material by what it is, in English or Turkish, with its finish (gloss, satin, matt, brushed, polished, smoked, frosted)
+  and any pattern the photos show on it (knotty, straight or cathedral grain, veined, fluted, ribbed, tufted), as in "knotty oak"
+  or "walnut-look melamine": ${FAMILY_WORDS_EN}. A material with a one-off print has "printed" or "patterned" in its name.`;
 
 export const REVIEWER_SYSTEM = 'You are a strict reviewer of 3D furniture models against product photos.';
 

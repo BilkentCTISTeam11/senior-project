@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { STARTER_POOL } from '../../scripts/lib/matlib/starter-pool';
 import type { LibraryMaterialRow } from './library-material';
-import { answeredFamilies, familyOfName, isPrintName } from './material-families';
+import { answeredFamilies, familyOfName, isPrintName, namedMaterial } from './material-families';
 import { materialPicksOf, materialQuestions, pickMaterials, variantOf, VARIANT_SIGNATURES, type MaterialPickInput, type PickFacts } from './material-pick';
 
 /** OC-30 step 2: names, the region guard, plain or textured, the variant and the colour (spec S2.2 to S2.8). */
@@ -92,6 +92,102 @@ describe('OC-30 step 2: the variant', () => {
     expect(variant('marble', { declaredL: 3, lab: [44, 1, 2], contrast: 0.2 }).slug).toBe('stone.marble.black-veined');
     expect(variant('granite').slug).toMatch(/^lacquer\./);
     expect(variant('copper').slug).toBeNull();
+  });
+});
+
+describe('OC-30 step 2 follow-up: the pattern and the decor a name says', () => {
+  /** What a name gives when the photo is calm, shows a pattern, or cannot tell. */
+  const looks = (name: string, glassy = true) => {
+    const named = familyOfName(name, glassy);
+    return [0.02, 0.2, null].map((contrast) => variantOf(named.family, named.finishes, facts({ contrast, coated: named.coated === true, decor: named.decor === true }), rows).slug);
+  };
+  const always = (slug: string) => [slug, slug, slug];
+
+  it.each(['knotty oak', 'rustic oak', 'budaklı meşe', 'light knotty oak', 'rustik ahşap', 'knotty wood', 'budaklı ceviz', 'knotty oak melamine'])('%s is knotty whatever the photo\'s contrast', (name) => expect(looks(name)).toEqual(always('wood.oak.rustic')));
+  it.each([
+    ['cathedral grain oak', 'wood.oak.natural'], ['cathedral walnut', 'wood.walnut.streaky'], ['damarlı ceviz', 'wood.walnut.streaky'], ['fluted glass', 'glass.fluted'], ['reeded glass', 'glass.fluted'],
+    ['nervürlü cam', 'glass.fluted'], ['çıtalı cam', 'glass.fluted'], ['oluklu cam', 'glass.fluted'], ['bouclé', 'fabric.boucle'], ['tufted velvet', 'fabric.velvet'], ['siyah mermer', 'stone.marble.black-veined'], ['light cathedral oak', 'wood.oak.natural'], ['cathedral dark walnut', 'wood.walnut.streaky'],
+    ['black marble with white veins', 'stone.marble.black-veined'], ['siyah beyaz damarlı mermer', 'stone.marble.black-veined'], ['beyaz damarlı siyah mermer', 'stone.marble.black-veined'], ['white marble with black veins', 'stone.marble.white-grey'], ['light oak', 'wood.oak.light'], ['light natural oak', 'wood.oak.light'],
+  ])('%s: %s', (name, slug) => expect(looks(name)).toEqual(always(slug)));
+  it('a straight grain is never knotty or streaked; düz alone is plain wood, so the photo decides', () => {
+    for (const name of ['straight grain oak', 'düz damarlı meşe']) for (const slug of looks(name)) expect(['wood.oak.light', 'wood.oak.natural']).toContain(slug);
+    expect(looks('düz damarlı ceviz')).toEqual(always('wood.walnut.natural'));
+    expect(looks('düz ahşap')[0]).toMatch(/^lacquer\./);
+  });
+  it('a veined marble is one with veins; frosted glass is not made clear', () => {
+    for (const slug of looks('veined marble')) expect(['stone.marble.black-veined', 'stone.marble.white-grey']).toContain(slug);
+    for (const name of ['frosted glass', 'buzlu cam']) expect(looks(name)).toEqual([null, null, null]);
+  });
+  it.each(['oak-look melamine', 'oak_melamine', 'meşe melamin', 'walnut laminate', 'ceviz laminat', 'ceviz kaplama', 'wood-look laminate', 'wood_effect_mdf', 'ahşap desenli melamin', 'ahşap görünümlü suntalam', 'meşe desenli lake', 'wood-look aluminium'])(
+    '%s shows its wood, calm photo or not', (name) => { for (const slug of looks(name)) expect(slug).toMatch(/^wood\./); expect(isPrintName(name)).toBe(false); });
+  it.each(['marble-look MDF', 'mermer desenli', 'mermer desenli mdf', 'marble-look lacquer', 'mermer görünümlü laminat', 'stone-look laminate', 'traverten desenli melamin'])(
+    '%s shows its stone, calm photo or not', (name) => { for (const slug of looks(name)) expect(slug).toMatch(/^stone\./); expect(isPrintName(name)).toBe(false); });
+  it('a shade said only of the veins leaves the choice to the build\'s lightness', () => {
+    const at = (declaredL: number) => { const named = familyOfName('siyah damarlı mermer'); return variantOf(named.family, named.finishes, facts({ declaredL, lab: [declaredL, 1, 1] }), rows).slug; };
+    expect([at(6), at(90)]).toEqual(['stone.marble.black-veined', 'stone.marble.white-grey']);
+  });
+  it.each(['metal kaplama', 'krom kaplama', 'altın kaplama', 'lake kaplama', 'pvc kaplama', 'seramik kaplama', 'painted wood mdf', 'beyaz boyalı ahşap mdf', 'painted wood veneer', 'taş rengi melamin', 'stone grey mdf', 'ash grey melamine', 'slate grey laminate'])(
+    '%s is a coating or a colour, not a wood or stone', (name) => { for (const slug of looks(name)) expect(slug, name).not.toMatch(/^(wood|stone)\./); });
+  it('a lacquered veneer needs its grain in the photo; a veneer alone is wood', () => {
+    for (const name of ['lacquered oak veneer', 'lake ceviz kaplama']) expect(looks(name).map((slug) => slug!.split('.')[0])).toEqual(['lacquer', 'wood', 'lacquer']);
+    for (const slug of looks('veneer')) expect(slug).toMatch(/^wood\./);
+  });
+  it.each([['çam melamin', 'wood.pine'], ['kiraz melamin', 'wood.walnut.natural'], ['ash-look melamine', 'wood.oak.light'], ['ceviz folyo', 'wood.walnut.natural'], ['meşe membran', 'wood.oak.light']])('%s: %s in a calm photo', (name, slug) => expect(looks(name)[0]).toBe(slug));
+  it('woodgrain laminate shows a wood; rough Turkish glass is glass and not pine', () => {
+    for (const slug of looks('woodgrain laminate')) expect(slug).toMatch(/^wood\./);
+    expect(looks('oluklu cam', false)).toEqual(always('glass.fluted'));
+    expect(looks('füme cam', false)).toEqual(always('glass.smoked'));
+    expect(looks('buzlu cam', false)).toEqual([null, null, null]);
+    expect(familyOfName('cam', false).family?.family).toBe('pine');
+  });
+  it('prints keep their swatch: soft goods with a stone or wood motif, and a printed wood without a decor board', () => {
+    for (const name of ['marble pattern rug', 'mermer desenli halı', 'marble print curtain', 'printed wood', 'floral printed wood', 'çiçek desenli ahşap', 'desenli kumaş']) expect(isPrintName(name), name).toBe(true);
+    for (const name of ['printed oak laminate', 'mermer desenli mdf', 'ahşap desenli melamin', 'patterned marble laminate']) expect(isPrintName(name), name).toBe(false);
+    for (const name of ['marble pattern rug', 'mermer desenli halı']) expect(looks(name)).toEqual(always('fabric.woven.fine'));
+  });
+  it('a word counts by where it stands: a grey stone is stone, a stone grey board is not', () => {
+    for (const name of ['gri taş', 'grey stone', 'grey stone-look laminate', 'gri taş desenli laminat', 'marble patterned ceramic']) for (const slug of looks(name)) expect(slug, name).toMatch(/^stone\./);
+    for (const name of ['cherry red mdf', 'kiraz kırmızısı mdf', 'ash white melamine', 'white veneer', 'beyaz kaplama']) for (const slug of looks(name)) expect(slug, name).toMatch(/^(melamine|lacquer)\./);
+    expect(looks('dark veneer')).toEqual(always('wood.dark'));
+    for (const slug of looks('light veneer')) expect(slug).toMatch(/^wood\./);
+    for (const name of ['desenli ahşap', 'geometrik desenli ahşap']) expect(isPrintName(name), name).toBe(true);
+    expect(isPrintName('ahşap desenli')).toBe(false);
+  });
+  it.each([
+    ['brass curtain rod', 'brass'], ['perde rayı alüminyum', 'steel'], ['metal curtain rod', 'metal'], ['wood curtain rod', 'wood'], ['rattan rug', 'rattan'], ['curtain', 'fabric'], ['pvc deri', 'leather'], ['pvc rattan', 'rattan'],
+    ['pvc plastic', 'plastic'], ['deri kaplama mdf', 'leather'], ['cam kapaklı mdf', 'glass'], ['buzlu cam mdf', 'glass'], ['füme cam melamin', 'glass'], ['çam kaplama', 'pine'], ['çam desenli melamin', 'pine'],
+  ])('%s: %s', (name, family) => expect(familyOfName(name).family?.family).toBe(family));
+  it('two shades of a marble leave it to the build\'s lightness; a stone has veins and no straight grain', () => {
+    const at = (name: string, l: number) => { const named = familyOfName(name); return variantOf(named.family, named.finishes, facts({ declaredL: l, lab: [l, 1, 1] }), rows).slug; };
+    expect([at('black and white marble', 6), at('black and white marble', 90)]).toEqual(['stone.marble.black-veined', 'stone.marble.white-grey']);
+    expect(at('düz damarlı mermer', 78)).toBe('stone.marble.white-grey');
+  });
+  it('an answer about the finish keeps the grain and the decor of the name, in the first round and after a new colour', async () => {
+    expect(namedMaterial('knotty_oak', 'matt oak').finishes).toEqual(['matt', 'rustic']);
+    const first = await pickMaterials({ glb: await glbOf([{ name: 'marble-look mdf', rgb: [235, 235, 233] }, { name: 'ahşap desenli melamin', rgb: [180, 150, 110] }]), rows, regions: [region('ahşap desenli melamin', await photoOf([180, 150, 110]))], answers: { 'marble-look mdf': 'matt', 'ahşap desenli melamin': 'matt' } });
+    expect(first.picks[0]!.slug).toBe('stone.marble.white-grey');
+    expect(first.picks[1]!.slug).toMatch(/^wood\./);
+    const next = await pickMaterials({ glb: await glbOf([{ name: 'marble-look mdf', rgb: [15, 15, 16] }]), rows, regions: [], kept: first.picks });
+    expect(next.picks[0]!.slug).toBe('stone.marble.black-veined');
+  });
+  it('a dark knotty wood without a region is dark', async () => {
+    const { picks } = await pickMaterials({ glb: await glbOf([{ name: 'knotty dark wood', rgb: [40, 28, 20] }, { name: 'knotty black oak', rgb: [30, 28, 26] }]), rows, regions: [] });
+    for (const pick of picks) { expect(pick.slug).toBe('wood.oak.rustic'); expect(pick.reference.linear[0]).toBeLessThan(0.03); }
+  });
+  it('plain boards, lacquer, plastic and metal stay flat; a lacquered species still needs its grain in the photo', () => {
+    for (const name of ['melamine', 'beyaz melamin', 'mdf', 'laminate', 'white lacquer', 'parlak lake', 'plastic', 'desenli lake']) for (const slug of looks(name)) expect(slug, name).toMatch(/^(melamine|lacquer|plastic)\./);
+    expect(looks('brushed steel')).toEqual(always('metal.steel.brushed'));
+    expect(looks('meşe lake').map((slug) => slug!.split('.')[0])).toEqual(['lacquer', 'wood', 'lacquer']);
+  });
+  it('on a cloth a stone or wood pattern is a print', () => {
+    expect(familyOfName('mermer desenli kumaş').family?.family).not.toBe('marble');
+    expect(isPrintName('mermer desenli kumaş')).toBe(true);
+  });
+  it('an answer adds the pattern to a bare name; a knotty walnut without a region keeps the build\'s colour', async () => {
+    const bare = await pickMaterials({ glb: await glbOf([{ name: 'wood', rgb: [160, 130, 95] }]), rows, regions: [], answers: { wood: 'knotty oak' } });
+    expect(bare.picks[0]).toMatchObject({ slug: 'wood.oak.rustic', named: 'answer', reference: { origin: 'NO_REGION' } });
+    const walnut = await pickMaterials({ glb: await glbOf([{ name: 'knotty walnut', rgb: [90, 60, 40] }]), rows, regions: [] });
+    expect(walnut.picks[0]).toMatchObject({ slug: 'wood.oak.rustic', reference: { origin: 'NO_REGION_DECLARED' } });
   });
 });
 

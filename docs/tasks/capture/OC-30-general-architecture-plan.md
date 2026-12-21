@@ -922,6 +922,28 @@ joins sc-4h and sc-5a is a new one: add it to the list, give it its own pins, an
 `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4h`, `MATERIAL_LIBRARY_VERSION=v1`. The worker does not change. Rollback: flags first, let
 sc-4h rounds end, then the API; an older API reads f4 as f1 and does not know the stored picks.
 
+**Step 2 follow-up: the name says the pattern (2026-12-21).** After the coordinator's look at the sheets (M49b, M26, M60).
+- *The agent names what it sees.* sc-4h's system prompt asks for the pattern in the material's name (knotty, straight or cathedral
+  grain, veined, fluted, ribbed, tufted, frosted), and `finish`'s `plain` takes it without a rebuild ("top: knotty oak"). The words,
+  Turkish and English, choose the variant; the photo's statistics decide only when the name says none. Largest description still
+  3,988 (`measure`), `finish` 1,106; tools 12,007 bytes; system prompt +279 characters over sc-4f.
+- *Decors.* A wood or stone on a board, a veneer or behind a picture word (`meşe melamin`, `ceviz kaplama`, `mermer desenli`,
+  `marble-look MDF`) always shows. Before: `desenli` sent it to the photo swatch, a calm photo made `ahşap desenli melamin` flat, and
+  `marble-look lacquer` was not read. Plain boards, lacquer, plastic and metal stay flat; paint over wood stays paint.
+- *No knot detector.* The dark-blob score of the by-eye regions: knotty boards 3.6–14.5, other woods 0–14.8 (teak 14.8, a thin walnut
+  leg 11.7), M26's own 3.6–5.5. It does not separate them.
+- *Library gaps seen:* frosted glass (the build's own glass stays, clear glass would be wrong), knotty walnut (the knotty oak board
+  in walnut's colour), ribbed or tufted cloth (geometry, no map).
+- *Gates 1 and 2 with the batch-1 names: unchanged* (37 + 3 of 46; 35 of 68).
+- *If* the agent writes "knotty oak" and "reeded glass", M26, M49b and M60 take the by-eye variant: `sheets/*-assumed-pattern-name.jpg`.
+  The names are assumed.
+- *M26's paleness is the render light.* Photo tabletop L* 76, C* 10; region 76/12 by eye, 79/10 the agent's; texture in the GLB equal
+  to its target; rendered top L* 95 (by eye) and 97 (agent's region), C* 12 and 10. So +19 and +18 L* come from the light and
+  exposure (D2), +3 from the agent's brighter region, none from the tint. Chroma is not lost. Side faces: rim 86, legs 77.
+- *Only a real sc-4h round can show:* whether the agent writes the pattern, and rightly (a wrong "knotty" is now believed); how often
+  it answers in `plain`; how often it gives no region and pays the one extra turn; whether its regions are as good when asked for
+  every material.
+
 ### Step 3. Look and material check (`look` token for f4 versions, worker first)
 
 - **Work (3–4 days).** Exposure for f4 versions as the owner decides (D2); room reflection seen by glossy rays only
