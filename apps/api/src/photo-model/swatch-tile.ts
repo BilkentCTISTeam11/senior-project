@@ -61,8 +61,13 @@ export const SWATCH_MAX_DELTA_L = 22;
  * range is held to the reference's guard set and its tile's mean colour is set to the reference per channel in linear light;
  * otherwise the f1 guards hold it and its colour is f1's. And B2 (`agent-finish.ts`, §4.3).
  */
-export type FinishVersion = 'f1' | 'f2';
-export const FINISH_VERSIONS: readonly FinishVersion[] = ['f1', 'f2'];
+export type FinishVersion = 'f1' | 'f2' | 'f3';
+export const FINISH_VERSIONS: readonly FinishVersion[] = ['f1', 'f2', 'f3'];
+/**
+ * OC-27 §5.0i: `f3` is `f2` with the content guard (`SWATCH_MIXED`, `verdictOf`): everything `f2` does, `f3` does too, so
+ * `f2`'s branches read "f2 or later" through this.
+ */
+export const finishFromF2 = (finish: FinishVersion | null | undefined): boolean => finish === 'f2' || finish === 'f3';
 /**
  * OC-27 §4.2a correction 4: where a swatch's target colour comes from, in this order: a vendor pin (`pinned`), a colour a
  * revision released or changed in this round (`revised`: the declared colour, explicitly chosen), a colour measured on
@@ -113,6 +118,17 @@ export const SWATCH_BIMODAL_MIN_FISHER = 8;
 export const SWATCH_BIMODAL_SIDE = 128;
 const SWATCH_BIMODAL_SIGMA = 1.6;
 /**
+ * OC-27 §5.0i (`f3`), the content guard: on the bimodal test's low-pass copy, the share of pixels more than
+ * `SWATCH_MIXED_DELTA_E` (CIE76) from the copy's median Lab. Over `SWATCH_MIXED_MAX_SHARE` the patch holds more than one
+ * material (background, a label, another part, a deep shadow) and is refused `SWATCH_MIXED`, as is a bimodal patch. Calibrated
+ * on paid batch 1's crops (spec §5.0i item 1, architect review): the agents' bad boxes 0.046-0.298 (M18's 0.014 is not
+ * caught), clean hand boxes on wood and fabric 0.000-0.018, a box with one edge of another part 0.062-0.101. Raw patch, before
+ * the light flattening: a strong shading gradient counts too. A uniform wrong surface (a wood-like floor reads 0.000) is left
+ * to the colour guard.
+ */
+export const SWATCH_MIXED_DELTA_E = 20;
+export const SWATCH_MIXED_MAX_SHARE = 0.03;
+/**
  * B1's clipping rule: when brightening, at most this share of the pixels may clip in any channel; the gains are capped there,
  * all three by one factor (§4.2a correction 6).
  */
@@ -144,7 +160,7 @@ export const DECLARED_FAR_DELTA_E = 15;
 export interface RgbImage { data: Uint8Array; width: number; height: number }
 export interface SwatchRegion { x0: number; y0: number; x1: number; y1: number }
 
-export type SwatchRefusal = 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE';
+export type SwatchRefusal = 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_MIXED';
 export type SwatchTexture =
   | {
     ok: true;
@@ -166,8 +182,10 @@ export type SwatchTexture =
     normalise?: SwatchNormalisation;
     /** OC-27 B2, `f2` only: the streak direction measured on the flattened region (`swatch-grain.ts`). */
     grain?: GrainReading;
+    /** OC-27 §5.0i, `f3` only: the content guard's share of the used patch (`mixedShare`). */
+    mixed?: number;
   }
-  | { ok: false; code: SwatchRefusal; deltaE: number | null; deltaL: number | null; glare: GlareShares | null; normalise?: SwatchNormalisation };
+  | { ok: false; code: SwatchRefusal; deltaE: number | null; deltaL: number | null; glare: GlareShares | null; normalise?: SwatchNormalisation; mixed?: number };
 
 export interface GlareShares { glare: number; reflection: number }
 
@@ -452,6 +470,24 @@ export async function isBimodal(image: RgbImage, minShare = SWATCH_BIMODAL_MIN_S
   const small = await sharp(Buffer.from(image.data), { raw: { width: image.width, height: image.height, channels: 3 } })
     .resize({ width: w, height: h, fit: 'fill', kernel: 'cubic' }).blur(SWATCH_BIMODAL_SIGMA).raw().toBuffer();
   return bimodalSplit(lightnessOf({ data: new Uint8Array(small.buffer, small.byteOffset, small.byteLength), width: w, height: h }), minShare).bimodal;
+}
+
+/** OC-27 §5.0i (`f3`): the content guard's share (see `SWATCH_MIXED_MAX_SHARE`), on the bimodal test's low-pass copy. */
+export async function mixedShare(image: RgbImage): Promise<number> {
+  const k = Math.min(1, SWATCH_BIMODAL_SIDE / Math.min(image.width, image.height));
+  const w = Math.max(1, Math.round(image.width * k)), h = Math.max(1, Math.round(image.height * k));
+  const small = await sharp(Buffer.from(image.data), { raw: { width: image.width, height: image.height, channels: 3 } })
+    .resize({ width: w, height: h, fit: 'fill', kernel: 'cubic' }).blur(SWATCH_BIMODAL_SIGMA).raw().toBuffer();
+  const n = w * h;
+  const labs: [number, number, number][] = [];
+  for (let p = 0; p < n; p++) labs.push(srgbToLab([small[p * 3]!, small[p * 3 + 1]!, small[p * 3 + 2]!]));
+  const median = ([0, 1, 2] as const).map((c) => {
+    const values = labs.map((lab) => lab[c]).sort((a, b) => a - b);
+    return values[values.length >> 1]!;
+  });
+  let far = 0;
+  for (const lab of labs) if (Math.hypot(lab[0] - median[0]!, lab[1] - median[1]!, lab[2] - median[2]!) > SWATCH_MIXED_DELTA_E) far++;
+  return n > 0 ? far / n : 0;
 }
 
 /**
@@ -739,7 +775,7 @@ export async function swatchTexture(
 }
 
 interface Patch { image: RgbImage; region: SwatchRegion; widthMm: number }
-interface Verdict { glare: GlareShares; deltaE: number | null; deltaL: number | null; code: SwatchRefusal | null; normalise?: SwatchNormalisation }
+interface Verdict { glare: GlareShares; deltaE: number | null; deltaL: number | null; code: SwatchRefusal | null; normalise?: SwatchNormalisation; mixed?: number }
 
 /**
  * The texture of a material's swatch from up to three candidates, in the agent's order. The first candidate whose whole
@@ -756,7 +792,7 @@ interface Verdict { glare: GlareShares; deltaE: number | null; deltaL: number | 
 export async function swatchTextureOf(
   candidates: readonly SwatchCandidate[], declared: readonly number[] | null, maxEdge = SWATCH_MAX_EDGE, finish: FinishVersion = 'f1', reference: SwatchReference | null = null,
 ): Promise<SwatchTexture> {
-  const target = finish === 'f2' ? reference : null;
+  const target = finishFromF2(finish) ? reference : null;
   const read: { index: number; patch: Patch; verdict: Verdict }[] = [];
   for (const [index, candidate] of candidates.entries()) {
     const patch = candidate.photo ? await readPatch(candidate.photo, candidate.region, candidate.widthMm, maxEdge) : null;
@@ -769,7 +805,8 @@ export async function swatchTextureOf(
 
   let best: { index: number; patch: Patch; verdict: Verdict; score: [number, number, number, number] } | null = null;
   for (const { index, patch, verdict } of read) {
-    if (verdict.code !== 'SWATCH_GLARE') continue;
+    // OC-27 §5.0i (`f3`): a mixed patch's windows are searched as a glared one's (a clean part of a loose box is used).
+    if (verdict.code !== 'SWATCH_GLARE' && verdict.code !== 'SWATCH_MIXED') continue;
     for (const window of windowsOf(patch)) {
       const found = await verdictOf(window.image, declared, finish, target);
       if (found.code !== null) continue;
@@ -779,7 +816,10 @@ export async function swatchTextureOf(
   }
   if (best) return textureOf(best.patch, best.verdict, best.index, true, finish, target);
   const first = read[0]!.verdict;
-  return { ok: false, code: first.code!, deltaE: first.deltaE, deltaL: first.deltaL, glare: shares(first.glare), ...(first.normalise ? { normalise: first.normalise } : {}) };
+  return {
+    ok: false, code: first.code!, deltaE: first.deltaE, deltaL: first.deltaL, glare: shares(first.glare), ...(first.normalise ? { normalise: first.normalise } : {}),
+    ...(first.mixed !== undefined ? { mixed: first.mixed } : {}),
+  };
 }
 
 const lessThan = (a: readonly number[], b: readonly number[]): boolean => {
@@ -811,25 +851,29 @@ async function verdictOf(image: RgbImage, declared: readonly number[] | null, fi
   const deltaE = declared ? round2(swatchDeltaE(mean, declared)) : null;
   const deltaL = declared ? round2(swatchDeltaL(mean, declared)) : null;
   const f1Code = (): SwatchRefusal | null => (isGlare(glare) ? 'SWATCH_GLARE' : colourPasses(deltaE, deltaL) ? null : 'SWATCH_COLOUR');
-  if (finish !== 'f2') return { glare, deltaE, deltaL, code: f1Code() };
+  if (!finishFromF2(finish)) return { glare, deltaE, deltaL, code: f1Code() };
+  // OC-27 §5.0i (`f3`): the content guard first, with or without a reference: a patch of more than the material is never used.
+  const mixed = finish === 'f3' ? { share: round4(await mixedShare(image)), bimodal: await isBimodal(image) } : null;
+  const mixedCode = mixed && (mixed.bimodal || mixed.share > SWATCH_MIXED_MAX_SHARE) ? 'SWATCH_MIXED' as const : null;
   // OC-27 B1 (§4.2a correction 1): the guards follow the outcome, decided here before a candidate is accepted. Without a
   // reference, for a bimodal region (§4.2) or with a gain out of the reference's range, nothing is normalised and the f1
   // guards hold the region as they always did. Otherwise the reference's guard set holds it (its Y ratio and its hue and
   // chroma, kL = 4: after normalising, a lightness guard would pass by construction), and an accepted tile is normalised.
   const none: SwatchNormalisation = { reference: null, outcome: 'NO_REFERENCE', bimodal: null, yRatio: null, deltaE4: null, gains: null, tileGains: null, clipped: null, capped: false };
-  if (!reference) return { glare, deltaE, deltaL, code: f1Code(), normalise: none };
+  if (!reference) return { glare, deltaE, deltaL, code: mixedCode ?? f1Code(), normalise: none, ...(mixed ? { mixed: mixed.share } : {}) };
   const guards = SWATCH_F2_GUARDS[reference.source];
   const linear = meanLinear(image);
   const gains = gainsOf(linear, reference.linear);
   const record: SwatchNormalisation = {
-    ...none, reference: reference.source, bimodal: await isBimodal(image),
+    ...none, reference: reference.source, bimodal: mixed ? mixed.bimodal : await isBimodal(image),
     yRatio: round4(luminanceYOfLinear(linear) / Math.max(1e-9, luminanceYOfLinear(reference.linear))),
     deltaE4: round2(swatchDeltaE4(linear, reference.linear)), gains: gains.map((gain) => (Number.isFinite(gain) ? round4(gain) : gain)) as [number, number, number],
   };
-  if (record.bimodal) return { glare, deltaE, deltaL, code: f1Code(), normalise: { ...record, outcome: 'BIMODAL' } };
-  if (!gainsInRange(gains, guards)) return { glare, deltaE, deltaL, code: f1Code(), normalise: { ...record, outcome: 'GAIN_OUT_OF_RANGE' } };
-  const code: SwatchRefusal | null = isGlare(glare) ? 'SWATCH_GLARE' : f2ColourPasses(record.yRatio!, record.deltaE4!, guards) ? null : 'SWATCH_COLOUR';
-  return { glare, deltaE, deltaL, code, normalise: { ...record, outcome: 'NORMALISE' } };
+  const share = mixed ? { mixed: mixed.share } : {};
+  if (record.bimodal) return { glare, deltaE, deltaL, code: mixedCode ?? f1Code(), normalise: { ...record, outcome: 'BIMODAL' }, ...share };
+  if (!gainsInRange(gains, guards)) return { glare, deltaE, deltaL, code: mixedCode ?? f1Code(), normalise: { ...record, outcome: 'GAIN_OUT_OF_RANGE' }, ...share };
+  const code: SwatchRefusal | null = mixedCode ?? (isGlare(glare) ? 'SWATCH_GLARE' : f2ColourPasses(record.yRatio!, record.deltaE4!, guards) ? null : 'SWATCH_COLOUR');
+  return { glare, deltaE, deltaL, code, normalise: { ...record, outcome: 'NORMALISE' }, ...share };
 }
 
 /**
@@ -871,7 +915,7 @@ async function textureOf(patch: Patch, verdict: Verdict, candidate: number, wind
   let normalise = verdict.normalise;
   let tile: RgbImage;
   let grain: GrainReading | undefined;
-  if (finish === 'f2' && reference && normalise?.outcome === 'NORMALISE') {
+  if (finishFromF2(finish) && reference && normalise?.outcome === 'NORMALISE') {
     const flat = flattenLightingFloat(image, light);
     grain = grainOf(quantised(flat));
     const scaled = normaliseColour(seamlessTileFloat(flat), reference.linear);
@@ -879,7 +923,7 @@ async function textureOf(patch: Patch, verdict: Verdict, candidate: number, wind
     normalise = { ...normalise, tileGains: scaled.gains.map(round4) as [number, number, number], clipped: round4(scaled.clipped), capped: scaled.capped };
   } else {
     const flat = flattenLighting(image, light);
-    grain = finish === 'f2' ? grainOf(flat) : undefined;
+    grain = finishFromF2(finish) ? grainOf(flat) : undefined;
     tile = seamlessTile(flat);
   }
   const jpeg = await sharp(Buffer.from(tile.data), { raw: { width: tile.width, height: tile.height, channels: 3 } }).jpeg({ quality: SWATCH_JPEG_QUALITY }).toBuffer();
@@ -887,7 +931,7 @@ async function textureOf(patch: Patch, verdict: Verdict, candidate: number, wind
   return {
     ok: true, jpeg, width: tile.width, height: tile.height, repeatMm: [round2(tile.width * mmPerPx), round2(tile.height * mmPerPx)],
     deltaE: verdict.deltaE, deltaL: verdict.deltaL, glare: shares(verdict.glare), candidate, region: patch.region, window,
-    ...(normalise ? { normalise } : {}), ...(grain ? { grain } : {}),
+    ...(normalise ? { normalise } : {}), ...(grain ? { grain } : {}), ...(verdict.mixed !== undefined ? { mixed: verdict.mixed } : {}),
   };
 }
 

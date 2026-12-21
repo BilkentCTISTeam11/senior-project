@@ -32,8 +32,8 @@ async function main(): Promise<number> {
   const buildGlb = glbAt >= 0 ? args.splice(glbAt, 2)[1] : undefined;
   const finishAt = args.indexOf('--finish');
   const finishArg = finishAt >= 0 ? args.splice(finishAt, 2)[1] : 'f1';
-  if (finishArg !== 'f1' && finishArg !== 'f2') {
-    console.error('--finish is f1 or f2');
+  if (finishArg !== 'f1' && finishArg !== 'f2' && finishArg !== 'f3') {
+    console.error('--finish is f1, f2 or f3');
     return 2;
   }
   const colourRegions: PackColourRegion[] = [];

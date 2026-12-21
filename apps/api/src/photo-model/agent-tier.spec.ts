@@ -303,7 +303,9 @@ describe('OC-17 part A3: escalation', () => {
       tier: 'COMPLEX', seq: 0, transcriptSha: 'b'.repeat(64), after: { callId: '00000000-0000-4000-8000-000000000000' },
     };
     expect(detailedWorkOf({ ...work, finishVersion: 'f2', longCalls: true })).toMatchObject({ finishVersion: 'f2', longCalls: true });
-    for (const odd of [{}, { finishVersion: 'f1', longCalls: false }, { finishVersion: 'f3', longCalls: 'yes' }, { finishVersion: 2, longCalls: 1 }]) {
+    // OC-27 §5.0i: f3 is a stored version too (an older API reads it as f1).
+    expect(detailedWorkOf({ ...work, finishVersion: 'f3' })).toMatchObject({ finishVersion: 'f3' });
+    for (const odd of [{}, { finishVersion: 'f1', longCalls: false }, { finishVersion: 'f4', longCalls: 'yes' }, { finishVersion: 2, longCalls: 1 }]) {
       const read = detailedWorkOf({ ...work, ...odd })!;
       expect(read).not.toHaveProperty('finishVersion');
       expect(read).not.toHaveProperty('longCalls');

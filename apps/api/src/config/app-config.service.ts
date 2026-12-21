@@ -25,6 +25,8 @@ export type MailAudience = 'web' | 'partner' | 'admin';
 /** One worker per spare CPU, at most 2: the solver is the only heavy work, and the API process itself needs a core. */
 export const defaultSolverWorkers = (cpus: number = availableParallelism()): number => Math.max(1, Math.min(2, cpus - 1));
 
+/** OC-27 §5.0i: the finish version a deployment names (`f2`, `f3`); anything else is `f1` (the schema refuses other values). */
+const finishVersionOf = (value: unknown): 'f1' | 'f2' | 'f3' => (value === 'f2' || value === 'f3' ? value : 'f1');
 /** OC-27: the DETAILED prompt version a deployment names (`sc-4a`, `sc-4b`, `sc-4c`, `sc-4d`, `sc-4e`); anything else is `sc-3` (the schema refuses other values). */
 const detailedPromptVersionOf = (value: unknown): 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' | 'sc-4e' => (value === 'sc-4a' || value === 'sc-4b' || value === 'sc-4c' || value === 'sc-4d' || value === 'sc-4e' ? value : 'sc-3');
 
@@ -107,7 +109,7 @@ export class AppConfigService {
     /** OC-27: test stacks only (`PHOTO_MODEL_TEST_STACK_REASONS`): the vendor's run view names a configuration failure. Absent: off. */
     testStackReasons?: boolean;
     /** OC-27 step 1 (`PHOTO_MODEL_FINISH_VERSION`): the finish version a DETAILED first round is recorded with. Absent: `f1`. */
-    finishVersion?: 'f1' | 'f2';
+    finishVersion?: 'f1' | 'f2' | 'f3';
     /** OC-27 D1 (`PHOTO_MODEL_COMPLEX_LONG_CALLS`): a COMPLEX round's calls may write 20 000 tokens in 300 s. Absent: off. */
     complexLongCalls?: boolean;
     /** OC-29 D and E (`PHOTO_MODEL_COST_MODE`): the cost rules a DETAILED `sc-4c` round is recorded with. Absent: `standard`. */
@@ -116,7 +118,7 @@ export class AppConfigService {
     detailedPromptVersion?: 'sc-3' | 'sc-4a' | 'sc-4b' | 'sc-4c' | 'sc-4d' | 'sc-4e';
   } {
     return {
-      finishVersion: this.get('PHOTO_MODEL_FINISH_VERSION') === 'f2' ? 'f2' : 'f1',
+      finishVersion: finishVersionOf(this.get('PHOTO_MODEL_FINISH_VERSION')),
       detailedPromptVersion: detailedPromptVersionOf(this.get('PHOTO_MODEL_DETAILED_PROMPT_VERSION')),
       complexLongCalls: this.get('PHOTO_MODEL_COMPLEX_LONG_CALLS') === true,
       costMode: this.get('PHOTO_MODEL_COST_MODE') === 'lean' ? 'lean' : 'standard',

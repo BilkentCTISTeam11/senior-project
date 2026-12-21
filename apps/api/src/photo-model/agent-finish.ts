@@ -32,7 +32,7 @@ import type { ColourPin } from './agent-colour';
 import type { GrainReading } from './swatch-grain';
 import { FABRIC_NAME, FABRIC_SPECULAR_FACTOR, normaliseMaterialName, takesFabricSpecular, WOOD_NAME } from './material-class';
 import {
-  combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
+  combineColourRegions, COLOUR_REGION_MAX, DECLARED_FAR_DELTA_E, deltaE2000, finishFromF2, linearToLab, linearToSrgb255, measureColourRegion, swatchTextureOf, SWATCH_MAX_EDGE, type ColourRegionRefusal,
   type FinishVersion, type SwatchNormalisation, type SwatchReference, type SwatchRegion,
 } from './swatch-tile';
 
@@ -96,7 +96,7 @@ export interface AgentFinishColourRegionInput {
   /** The photo is a close-up (the CLOSEUP slot): never a colour region (`REGION_CLOSE_UP`). */
   closeUp?: boolean;
 }
-export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL';
+export type AgentFinishSwatchCode = 'APPLIED' | 'SWATCH_GLARE' | 'SWATCH_COLOUR' | 'SWATCH_UNREADABLE' | 'SWATCH_MIXED' | 'SWATCH_NO_MATERIAL' | 'SWATCH_DUPLICATE' | 'SWATCH_TOO_LARGE' | 'SWATCH_PINNED_METAL';
 /**
  * Closed keys; numbers only, nothing of the photo itself. One per material (its candidates together), plus one
  * `SWATCH_NO_MATERIAL` per swatch of a material the GLB lacks and one `SWATCH_DUPLICATE` per candidate past the third.
@@ -128,6 +128,8 @@ export interface AgentFinishSwatchReport {
   normalise?: SwatchNormalisation;
   /** OC-27 §4.2a, `f2` only, a material whose reference fell to its colour regions: what they measured. */
   measured?: MeasuredReport;
+  /** OC-27 §5.0i, `f3` only: the content guard's share of the used (or, refused, the first readable) patch. */
+  mixed?: number;
   /**
    * OC-27 B2, `f2` only, an applied swatch: the measured streak direction (`angle` null: isotropic, "grain: none"), the rule
    * the tile was turned to (null: the material's name says neither wood nor fabric), and whether it was turned.
@@ -167,7 +169,7 @@ export interface AgentFinishReport {
   /** OC-21 B: the copies made where a pinned material was shared with parts the vendor did not name (`<material>_<hex>`). */
   split?: string[];
   /** OC-27 step 1: the finish's version when it is not `f1` (absent: `f1`, as every report before it). */
-  version?: 'f2';
+  version?: 'f2' | 'f3';
   /** OC-27 §5.0b (`f2` only): the matte fabrics given `KHR_materials_specular` at `FABRIC_SPECULAR_FACTOR`. Absent: none. */
   specular?: string[];
 }
@@ -192,8 +194,9 @@ interface Accepted { material: string; jpeg: Buffer; width: number; height: numb
 
 /** The finish of one build's GLB (see the file's comment). Never throws. */
 export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFinishOutput> {
-  const f2 = input.finish === 'f2';
-  const version = f2 ? { version: 'f2' as const } : {};
+  // OC-27 §5.0i: `f3` is `f2` with the content guard (in `swatchTextureOf`); the report names the version.
+  const f2 = finishFromF2(input.finish);
+  const version = input.finish === 'f2' || input.finish === 'f3' ? { version: input.finish } : {};
   const unchanged = (report: Partial<AgentFinishReport>): AgentFinishOutput => ({
     glb: input.glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: null, ...report, ...version },
   });
@@ -236,7 +239,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       const factor = byName.get(name)!.getBaseColorFactor();
       const declared = linearToSrgb255(factor);
       const resolved = f2 ? await referenceOf(name, [factor[0], factor[1], factor[2]], pinOutcome.own, input) : null;
-      const texture = await swatchTextureOf(group, declared, SWATCH_MAX_EDGE, f2 ? 'f2' : 'f1', resolved?.reference ?? null);
+      const texture = await swatchTextureOf(group, declared, SWATCH_MAX_EDGE, input.finish === 'f3' ? 'f3' : f2 ? 'f2' : 'f1', resolved?.reference ?? null);
       const report: AgentFinishSwatchReport = {
         ...blank(name, texture.ok ? 'APPLIED' : texture.code), deltaE: texture.deltaE, deltaL: texture.deltaL,
         glare: texture.glare?.glare ?? null, reflection: texture.glare?.reflection ?? null, candidates: group.length,
@@ -247,6 +250,7 @@ export async function finishAgentGlb(input: AgentFinishInput): Promise<AgentFini
       let mapping: BoxUvMapping | undefined;
       if (f2) {
         if (texture.normalise) report.normalise = texture.normalise;
+        if (texture.mixed !== undefined) report.mixed = texture.mixed;
         if (resolved?.measured) report.measured = resolved.measured;
         if (texture.ok) {
           const rule = grainRuleOf(name);

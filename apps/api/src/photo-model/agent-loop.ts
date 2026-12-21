@@ -73,7 +73,7 @@ import {
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
-import { COLOUR_REGION_MAX_SHARE, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
+import { COLOUR_REGION_MAX_SHARE, finishFromF2, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
   AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, TEXT,
 } from './agent-prompts';
@@ -331,7 +331,7 @@ export interface DetailedWork {
    * version's `buildReport.finish.version` for a revision). Absent: `f1`. Both finish calls (the build loop's swatch guards
    * and FINISH) use it, so they never disagree.
    */
-  finishVersion?: 'f2';
+  finishVersion?: 'f2' | 'f3';
   /** OC-27 D1: the round's COMPLEX calls may write 20 000 tokens in 300 s (`PHOTO_MODEL_COMPLEX_LONG_CALLS` at PREPARE). Absent: off. */
   longCalls?: true;
   /**
@@ -457,7 +457,7 @@ export function detailedWorkOf(value: unknown): DetailedWork | null {
     const releases = value.colourReleases.map(colourReleaseOf).filter((release): release is ColourRelease => release !== null).slice(0, COLOUR_RELEASES_MAX);
     if (releases.length > 0) work.colourReleases = releases;
   }
-  if (value.finishVersion === 'f2') work.finishVersion = 'f2';
+  if (value.finishVersion === 'f2' || value.finishVersion === 'f3') work.finishVersion = value.finishVersion;
   if (value.longCalls === true) work.longCalls = true;
   if (value.lean === true) work.lean = true;
   if (value.buildPhaseOff === true) work.buildPhaseOff = true;
@@ -933,7 +933,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       calls: [], buildLog: [], ...(input.revision ? { revision: input.revision } : {}), ...(input.colours && input.colours.length > 0 ? { colours: input.colours } : {}),
       ...(input.colourReleases && input.colourReleases.length > 0 ? { colourReleases: input.colourReleases } : {}),
       // OC-27 step 1: the finish version and D1, fixed for the round (absent: f1, and today's call limits).
-      ...(input.finishVersion === 'f2' ? { finishVersion: 'f2' as const } : {}), ...(this.host.longCalls?.() === true ? { longCalls: true as const } : {}),
+      ...(input.finishVersion === 'f2' || input.finishVersion === 'f3' ? { finishVersion: input.finishVersion } : {}), ...(this.host.longCalls?.() === true ? { longCalls: true as const } : {}),
       // OC-29 D and E: the lean cost rules, fixed for the round, and only for the newest prompt version.
       ...(sc4c(run) && this.host.leanCost?.() === true ? { lean: true as const } : {}),
     };
@@ -1055,7 +1055,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       },
       colours, colourReleases: palette.released,
       // OC-27 step 1: a revision keeps its base's finish version (an approved f1 version keeps its colour and grain).
-      finishVersion: isRecord(report.finish) && report.finish.version === 'f2' ? 'f2' : 'f1',
+      // OC-27 §5.0i: an f3 base keeps f3.
+      finishVersion: isRecord(report.finish) && (report.finish.version === 'f2' || report.finish.version === 'f3') ? report.finish.version : 'f1',
     });
   }
 
@@ -2782,7 +2783,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (guarded.length === 0) return { text, keys, sized };
     // OC-27 B1 (`f2`, §4.2a correction 1): the guards here take the same reference as FINISH's (pins, this round's revised
     // colours, the colour regions), so the two never judge a swatch differently. `f1`: as it always was, without them.
-    const f2 = work.finishVersion === 'f2';
+    const f2 = finishFromF2(work.finishVersion);
     const references = f2 ? this.finishReferences(run, work, report) : { pins: [], metals: [], revised: [] };
     const tried = await this.finishGlb(run, claim, glb, swatches.filter((swatch) => guarded.includes(swatch.material)), references.pins, strict ? sizes : null, references.metals, work.finishVersion ?? 'f1',
       f2 ? { revised: references.revised, colourRegions: colourRegions.filter((region) => guarded.includes(region.material)), closeUps: closeUpPhotos(this.photoSlots(claim, work)) } : {});
@@ -2800,7 +2801,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const why = report.code === 'SWATCH_COLOUR'
         ? (lightness ? `the patch is much ${lightness} than the material's colour in this build` : 'the patch is a different colour from the material in this build')
         : report.code === 'SWATCH_GLARE' ? 'the patch shows reflections or glare, and no clean part of it was found'
-          : report.code === 'SWATCH_UNREADABLE' ? 'the patch could not be read' : null;
+          : report.code === 'SWATCH_UNREADABLE' ? 'the patch could not be read'
+            // OC-27 §5.0i (`f3`): the content guard; no clean window of it was found either.
+            : report.code === 'SWATCH_MIXED' ? 'the patch holds more than the material (background, a label, another part or a deep shadow), and no clean part of it was found: draw it only on the material' : null;
       if (!why) continue;
       text.push(`swatch of ${report.material}: ${why}`);
       keys.push(report.material);
@@ -2856,11 +2859,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       ...(pins.length > 0 ? { pins: pins.map((pin) => ({ ...pin, linear: [...pin.linear] as [number, number, number] })) } : {}),
       ...(metals.length > 0 ? { metals: [...metals] } : {}),
       // OC-27 step 1: only an f2 round names its version (an f1 input is exactly what it was).
-      ...(finish === 'f2' ? { finish } : {}),
+      ...(finishFromF2(finish) ? { finish } : {}),
       // OC-27 B1 (`f2` only, §4.2a): the revised materials and the colour regions, each region with its stored photo and
       // whether that photo is a close-up (the CLOSEUP slot: never a colour region).
-      ...(finish === 'f2' && revised.length > 0 ? { revised: [...revised] } : {}),
-      ...(finish === 'f2' && regions.length > 0 ? {
+      ...(finishFromF2(finish) && revised.length > 0 ? { revised: [...revised] } : {}),
+      ...(finishFromF2(finish) && regions.length > 0 ? {
         colourRegions: regions.map((region) => ({
           material: region.material, photo: frames[region.photo] ?? null, index: region.photo, region: { x0: region.x0, y0: region.y0, x1: region.x1, y1: region.y1 },
           ...(closeUps.includes(region.photo) ? { closeUp: true } : {}),
@@ -2875,7 +2878,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       const code = finishErrorOf(raw);
       this.host.log.warn(`Photo model: the finish of run ${run.id} failed (${code}); its version keeps the build's own GLB.`);
       // OC-27: an f2 round's report says f2 even when its finish failed, so a revision of this version keeps f2.
-      return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code, ...(finish === 'f2' ? { version: 'f2' as const } : {}) } };
+      return { glb, report: { clearcoat: [], swatches: [], textureEdge: null, changed: false, error: code, ...(finish === 'f2' || finish === 'f3' ? { version: finish } : {}) } };
     }
   }
 

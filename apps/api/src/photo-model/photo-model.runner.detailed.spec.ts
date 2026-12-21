@@ -43,7 +43,7 @@ const FORMA_SPEC = 'FORMA TEST REFERENCE';
 /** The classifier's answer every round gets unless a test scripts its own (part A3): MODERATE, Sonnet high. */
 const MODERATE_ANSWER = { tier: 'MODERATE', features: ['tapered_or_flared'], reason: 'a low table' };
 
-function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2'; complexLongCalls?: () => boolean; costMode?: 'standard' | 'lean' } = {}) {
+function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null; classifier?: unknown[]; promptVersion?: string; finishVersion?: () => 'f1' | 'f2' | 'f3'; complexLongCalls?: () => boolean; costMode?: 'standard' | 'lean' } = {}) {
   const store = new MemoryRunStore({ productId: randomUUID(), vendorId: VENDOR, evidenceId: randomUUID(), scanAssetId: null });
   store.engine = 'DETAILED';
   store.promptVersion = options.promptVersion ?? 'sc-2';
@@ -3870,6 +3870,19 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
       // OC-27 §4.2a: no pin, no revised colour and no colour region (sc-3 gives none): nothing is normalised, f1's colour.
       swatches: [{ material: 'walnut', code: 'APPLIED', normalise: { reference: null, outcome: 'NO_REFERENCE', yRatio: null, gains: null, tileGains: null, capped: false }, grain: { angle: null, rule: 'WOOD_LONG_AXIS', turned: false } }],
     });
+  });
+
+  it('OC-27 §5.0i, f3: fixed at PREPARE, kept through a reload, sent to both finishes and recorded; the content guard\'s share is in the report', async () => {
+    const t = setup([[toolUse('build', { language: 'python', code: PYTHON })], [toolUse('finish', { ...FINISH, swatches: [swatch] })]], { finishVersion: () => 'f3' });
+    const inputs = recordFinishes(t);
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(t.work()).toMatchObject({ finishVersion: 'f3' });
+    await t.build({ glb: await realTableGlb() });
+    expect(await t.tick()).toEqual(['waiting-worker']);
+    expect(inputs.map((input) => input.finish)).toEqual(['f3', 'f3']);
+    const finish = t.store.versions[0]!.input.buildReport.finish as AgentFinishReport;
+    expect(finish).toMatchObject({ version: 'f3', changed: true, swatches: [{ material: 'walnut', code: 'APPLIED' }] });
+    expect(typeof finish.swatches[0]!.mixed).toBe('number');
   });
 
   it('f1 (the default): no version in the work, the finish inputs or the report, and no f2 fields', async () => {
