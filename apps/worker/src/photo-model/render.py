@@ -211,6 +211,46 @@ if balance_token is not None:
     balance, detailed_room = DETAILED_BALANCES[balance_name], bool(plus)
 
 
+# A pane is a closed solid: a ray towards a light crosses two of its surfaces, and each takes the square root of the tint.
+GLASS_MIN_TRANSMISSION = 0.5
+# Cycles stops at 8 surfaces, four panes: a cabinet with glass shelves behind a glass door has more.
+GLASS_MAX_SURFACES = 32
+
+
+def light_through_glass():
+    """OC-30: Cycles gives refracting glass a full shadow, so the inside of a glass door stays unlit and reads dark. For shadow rays
+    alone, a transmissive material is a clear filter of its own colour. Per material, not per object: an opaque part of the same
+    mesh keeps its shadow, and a smoked pane still darkens what is behind it. Mirrors, metals and lacquers have no transmission."""
+    scene.cycles.transparent_max_bounces = GLASS_MAX_SURFACES
+    for material in bpy.data.materials:
+        shaders = material.node_tree
+        if shaders is None:
+            continue
+        glass = next((node for node in shaders.nodes if node.type == 'BSDF_PRINCIPLED'), None)
+        output = next((node for node in shaders.nodes if node.type == 'OUTPUT_MATERIAL' and node.is_active_output), None)
+        if glass is None or output is None or not output.inputs['Surface'].is_linked:
+            continue
+        transmission, metallic = glass.inputs['Transmission Weight'], glass.inputs['Metallic']
+        if transmission.is_linked or metallic.is_linked or transmission.default_value < GLASS_MIN_TRANSMISSION or metallic.default_value >= 0.5:
+            continue
+        clear = shaders.nodes.new('ShaderNodeBsdfTransparent')
+        colour = glass.inputs['Base Color']
+        if colour.is_linked:
+            root = shaders.nodes.new('ShaderNodeGamma')
+            root.inputs['Gamma'].default_value = 0.5
+            shaders.links.new(colour.links[0].from_socket, root.inputs['Color'])
+            shaders.links.new(root.outputs[0], clear.inputs['Color'])
+        else:
+            clear.inputs['Color'].default_value = (*[math.sqrt(min(1, max(0, value))) for value in colour.default_value[:3]], 1)
+        path = shaders.nodes.new('ShaderNodeLightPath')
+        either = shaders.nodes.new('ShaderNodeMixShader')
+        surface = output.inputs['Surface'].links[0].from_socket
+        shaders.links.new(path.outputs['Is Shadow Ray'], either.inputs[0])
+        shaders.links.new(surface, either.inputs[1])
+        shaders.links.new(clear.outputs[0], either.inputs[2])
+        shaders.links.new(either.outputs[0], output.inputs['Surface'])
+
+
 def key_light(key_power):
     data = bpy.data.lights.new('key', 'AREA')
     data.shape = 'DISK'
@@ -335,6 +375,9 @@ if mode == 'views' and detailed:
     tree.links.new(room_for_reflections(rays, background) if detailed_room else background.outputs[0], mix.inputs[1])
     tree.links.new(backdrop.outputs[0], mix.inputs[2])
     tree.links.new(mix.outputs[0], output.inputs[0])
+    # Only with a light other than today's (`today` is empty): today's look and every older version keep their pixels.
+    if balance:
+        light_through_glass()
     floor_and_cameras(detailed_lights)
 elif mode == 'views':
     scene.view_settings.view_transform = 'Standard'

@@ -176,6 +176,15 @@ describe('the photo model\'s views through the runner', () => {
     expect(script).toContain("if balance_name not in DETAILED_BALANCES or (plus and extra != 'room'):\n        raise SystemExit('unknown light')");
   });
 
+  it('OC-30: glass lets light through only with a light other than today\'s, by material and for shadow rays alone', async () => {
+    const script = await readFile(new URL('./photo-model/render.py', import.meta.url), 'utf8');
+    expect(script.match(/light_through_glass\(\)/g)).toHaveLength(2); // its definition and one call
+    expect(script).toContain('    if balance:\n        light_through_glass()\n    floor_and_cameras(detailed_lights)');
+    expect(script).toContain("transmission.default_value < GLASS_MIN_TRANSMISSION or metallic.default_value >= 0.5");
+    expect(script).toContain("shaders.links.new(path.outputs['Is Shadow Ray'], either.inputs[0])");
+    expect(script).not.toContain('visible_shadow');
+  });
+
   it('OC-22: render.py reads the look only as that token after the size, and keeps the close-up list the seventh argument', async () => {
     const script = await readFile(new URL('./photo-model/render.py', import.meta.url), 'utf8');
     expect(script).toContain(`DETAILED_LOOK = '${PHOTO_MODEL_DETAILED_LOOK}'`);
