@@ -1413,13 +1413,13 @@ asked again in that round, one warning is logged, and the round is sc-5e's.
 - *Boxes never cost the tier*: the list is read apart; an answer cut off or misshaped is followed by today's call (one more Haiku call, about 0.01 USD, only then). A
   second call every time, which the review preferred, was not taken: D15 is a prompt change without a new call.
 - *A mask asks, it does not overrule.* A clean mask can be the wrong chair or miss a part. It is used only if the precheck said `single`, it is not ambiguous,
-  and at least one of the agent's regions on that photo lies on it. An off-product region beside regions that agree is left out. When all of a material's regions are off, they are used as in
+  and at least one of the agent's regions on that photo lies on it. An off-product region is left out only beside a majority on the product that agrees. When half or more of a material's regions are off, they are all used as in
   sc-5e and the agent is asked once (the `materials` gate's one refusal); what it answers is believed. Worst case of a wrong mask: one extra turn.
 - *A mask fault never costs the picks*: a pick that fails with masks is made again without them. The crops share PREPARE's bound on image data.
 - *Revisions*: no box, no health call, no masks, no crops.
 - `covered` is not asked: nothing would use it yet. `flags.occluded` stays null.
 - *Production refuses `sc-5f`* until its boxes are measured in a paid batch.
-- Not taken: shadow mode first. The rule above cannot lose a region, so a shadow run would only delay the evidence.
+- Not taken: shadow mode first. The rule above asks before it loses a colour, so a shadow run would only delay the evidence.
 
 **Step 6 offline results (2026-12-21).** SAM 2.1 large, 72 photos. Boxes, labels and outlines were drawn by sub-agents who saw no mask: **provisional, not a person's**. Hand-quality boxes; **the
 real Haiku box is unmeasured**. Files: `out/gate1.txt`, `gate3.txt`, `gate4.txt`, `jitter.json`; sheets `sheets/maskeler-1..6.jpg`.
@@ -1432,15 +1432,21 @@ real Haiku box is unmeasured**. Files: `out/gate1.txt`, `gate3.txt`, `gate4.txt`
   and crops, not curves, until the precheck's `single` is measured.** Service flags fired on 18 photos (mostly M18, M47, M49b, close views).
 - **Step 2's gate 2 with masks:** 53 of 68 bad regions are off the product or refused by colour (35 before). Floor and background: 35 of 38 (18 before); the other three lie on ambiguous masks. Another part of the
   same product: 18 of 30 (17 before), as expected. In a round's own rules, with the other materials' regions given: 46 of 68 refused or asked about when it is the material's only region (29 of 38 floor and background; a
-  one-material product has nothing that speaks for its mask), 52 of 68 beside its own.
-- **Good regions:** 5 of 80 lie off a usable mask (M20 bedding twice, M54's twin once, two thin legs at the edge). None is lost: one material would be asked about (M20's bedding), no tint changes. *After the first run* one rule was
-  added for safety: nothing is left out when the remaining regions disagree. Before it, M54's cream moved by ΔE00 11. The rule is in-sample.
+  one-material product has nothing that speaks for its mask), 52 of 68 beside its own (49 refused, 3 asked about).
+- **Good regions:** 5 of 80 lie off a usable mask (M20 bedding twice, M54's twin once, two thin legs at the edge). None is lost: one material would be asked about (M20's bedding), no tint changes. *After the first run* two rules were
+  added for safety: nothing is left out when the remaining regions disagree (before it, M54's cream moved by ΔE00 11), or when they are not the majority (code review). In-sample.
 - **Regions chosen by code, NOT met:** tint within ΔE00 5 on 16 of 34 materials (47 %, bar 85 %); 27 found. The declared colour alone gives 15. Not built: consumer 2 of S6.4 is dropped, the agent's regions stay the only source.
 - **Memory, met:** service 2.0 GB and Blender (OptiX) 1.6 GB together, card peak 3.6 of 12 GB. **Time:** 0.15 s a photo (median), 4–10 s for the first after a start. CPU: 3–6 s a photo with 8 threads, 7–11 s with 4,
-  so four to six photos may pass the 30 s limit on the CPU; the masks that came are kept. GPU and CPU masks agree (IoU ≥ 0.998).
+  so four to six photos may pass the 30 s limit on the CPU; the masks that came are kept. GPU and CPU masks agree (IoU ≥ 0.998 on four photos).
+  The container's masks equal the gate's (IoU ≥ 0.989 on all 72); one flag differs (M24 front, near the piece limit). An idle service keeps 0.46 GB on the card.
 - **A poor box (no bar):** sides moved by up to 5 % keep a median IoU of 0.995, 10 % 0.98, 15 % 0.85. Of the 71 masks that went wrong (IoU under 0.9), 70 were flagged ambiguous. A box on the wrong object is not covered by this.
 - **Cost per run:** crops about 2,000 tokens on average, 0.01 USD on Sonnet and 0.02 on Opus over 25 calls (at most 0.05); boxes under 0.001. Fewer zooms are hoped for, not shown.
 - **Stop/go:** the paid batch can start on the test stack; the service is optional for it. What it must measure first: Haiku's boxes and `single`, from `buildReport.perception`.
+
+**Code review (2026-12-21), applied.** Two blockers: a wrong mask could leave out two good regions and keep the bad one (now a majority is needed, else the agent is asked); a move to the GPU
+that failed half-way left the model on both devices (now brought back or loaded again, and any GPU failure is repeated on the CPU). Also: the paid answer is written with a second try; a refusal of the
+boxes text is followed by today's call, once per round; an error inside the service is a 500, not "bad input"; at most four materials are asked about and only those are believed; the report tells an outage
+(`NOT_READY`, `REFUSED` for a wrong key) from a deployment without the service. Open: a clean mask of the wrong object still gives an enlarged crop of it, beside the untouched overviews.
 
 **Deploy needs (owner's decision, not done).** The image (9.8 GB) builds from `apps/gpu-perception`; `compose.staging.yml` runs it on `renoda-staging-net` with the GPU through CDI, 6 GB RAM, 4 CPUs, no published port; the 0.9 GB
 checkpoint is fetched once and checked by sha256. Then `PERCEPTION_URL` and `PERCEPTION_KEY` for the API, then `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5f` with f4. Production needs its own compose entry, which does not exist.
