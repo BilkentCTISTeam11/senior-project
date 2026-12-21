@@ -6,6 +6,7 @@ PERCEPTION_IDLE_UNLOAD_S without one. The best of SAM's three masks by its own s
 from __future__ import annotations
 
 import base64
+import gc
 import hashlib
 import io
 import logging
@@ -99,9 +100,26 @@ class Sam2Backend:
         if self.device == device or self.predictor is None:
             return
         self.predictor.reset_predictor()
+        # Said before the move: one that fails half-way holds GPU memory, and `_recover` must see it.
+        self.device = 'cuda'
         self.predictor.model.to(device)
         self.device = device
         if device == 'cpu':
+            torch.cuda.empty_cache()
+
+    def _recover(self):
+        """After a failed job, outside its `except` (whose traceback holds the tensors): everything back in CPU memory, else reloaded."""
+        import torch
+        try:
+            if self.predictor is not None:
+                self.predictor.reset_predictor()
+                self.predictor.model.to('cpu')
+        except Exception as err:
+            log.error('the model could not be moved back (%s); it is loaded again', type(err).__name__)
+            self.predictor = None
+        self.device = 'cpu'
+        gc.collect()
+        if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
     def _ensure_loaded(self):
@@ -155,7 +173,9 @@ class Sam2Backend:
         height, width = req.decoded.shape[:2]
         with self._lock:
             t0 = time.perf_counter()
+            failure = None
             try:
+                self._ensure_loaded()
                 self._to(device)
                 if device == 'cuda':
                     torch.cuda.reset_peak_memory_stats()
@@ -164,16 +184,18 @@ class Sam2Backend:
                     raw, score = self._best(np, req.box)
                     moved = [self._best(np, box)[0] for box in core.moved_boxes(req.box, width, height)]
                 peak = int(torch.cuda.max_memory_reserved() // (1024 * 1024)) if device == 'cuda' else None
-            except torch.cuda.OutOfMemoryError:
-                self._to('cpu')
-                raise core.OutOfMemory() from None
-            except BaseException:
-                self._to('cpu')
+                self.predictor.reset_predictor()  # no photo features kept between jobs
+            except core.ServiceError:
                 raise
+            except Exception as err:
+                log.error('mask job failed on %s: %s', device, type(err).__name__)
+                # Any failure on the GPU (out of memory, or a CUDA error of another name) is done again on the CPU.
+                failure = core.OutOfMemory() if device == 'cuda' else core.ServiceError('internal', 'internal error', 500)
             finally:
                 self.last_job = time.monotonic()
-                if self.predictor is not None:
-                    self.predictor.reset_predictor()  # no photo features kept between jobs
+            if failure is not None:
+                self._recover()
+                raise failure
             infer_s = round(time.perf_counter() - t0, 3)
         mask, pieces = clean(np, raw)
         if not mask.any():

@@ -49,7 +49,7 @@ def make_handler(cfg: core.Config, backend: Backend, queue: core.JobQueue, count
         except core.OutOfMemory:
             counters.inc('gpu_oom')
             if not cfg.cpu_fallback:
-                raise core.busy('insufficient_vram', 'CUDA ran out of memory during the job') from None
+                raise core.busy('insufficient_vram', 'the job failed on the GPU') from None
             device = 'cpu'
             out = backend.mask(req, device)
         if device == 'cpu':
@@ -98,12 +98,14 @@ def make_handler(cfg: core.Config, backend: Backend, queue: core.JobQueue, count
                 self.close_connection = True
                 return self._error(core.ServiceError('too_large', 'body too large', 413) if length > MAX_BODY else core.invalid('body missing'))
             try:
-                req = core.parse_request(json.loads(self.rfile.read(length)))
+                try:
+                    payload = json.loads(self.rfile.read(length))
+                except ValueError:
+                    raise core.invalid('body is not JSON') from None
+                req = core.parse_request(payload)
                 out = queue.run(lambda: job(req))
             except core.ServiceError as err:
                 return self._error(err)
-            except ValueError:
-                return self._error(core.invalid('body is not JSON'))
             except Exception as err:  # never a trace or an input in the answer
                 log.error('mask job failed: %s', type(err).__name__)
                 return self._error(core.ServiceError('internal', 'internal error', 500))

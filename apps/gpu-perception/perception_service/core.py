@@ -55,7 +55,7 @@ class ServiceError(Exception):
 
 
 class OutOfMemory(Exception):
-    """Raised by a backend when CUDA ran out of memory mid-job. Here and not in server.py, which runs as `__main__`."""
+    """Raised by a backend when a job failed on the GPU (mostly out of memory: another process took it after the gate). Here and not in server.py, which runs as `__main__`."""
 
 
 def busy(error_type: str, message: str) -> ServiceError:

@@ -108,14 +108,62 @@ class Service(unittest.TestCase):
         self.assertEqual(sorted(set(got)), [200, 503])
 
     def test_a_job_nobody_waits_for_is_not_run(self):
-        fake = Fake()
-        cfg_port = self.start(fake)
-        slow = threading.Thread(target=lambda: self.call(cfg_port, self.BODY))
+        fake, started, release = Fake(), threading.Event(), threading.Event()
+        first = fake.mask
+
+        def held(req, device):
+            started.set()
+            release.wait(5)
+            return first(req, device)
+        fake.mask = held
+        port = self.start(fake)
+        slow = threading.Thread(target=lambda: self.call(port, self.BODY))
         slow.start()
-        time.sleep(0.005)
-        status, out = self.call(cfg_port, {**self.BODY, 'timeout_ms': 1})
+        self.assertTrue(started.wait(5))
+        got = []
+        late = threading.Thread(target=lambda: got.append(self.call(port, {**self.BODY, 'timeout_ms': 50})))
+        late.start()
+        time.sleep(0.2)
+        release.set()
         slow.join()
-        self.assertEqual((status, out['error_type']), (503, 'expired'))
+        late.join()
+        self.assertEqual((got[0][0], got[0][1]['error_type'], len(fake.devices)), (503, 'expired', 1))
+
+    def test_a_value_error_inside_a_job_is_the_services_fault(self):
+        self.assertEqual(self.call(self.start(Fake(fail=ValueError('shape'))), self.BODY)[0], 500)
+
+
+class Recovery(unittest.TestCase):
+    """The backend's moves between the devices, with stand-ins for torch and the model."""
+
+    def test_a_move_that_fails_half_way_ends_with_everything_on_the_cpu(self):
+        import types
+        cuda = types.SimpleNamespace(is_available=lambda: True, empty_cache=lambda: emptied.append(1))
+        emptied, where = [], ['cpu', 'cpu', 'cpu']
+        had = sys.modules.get('torch')
+        sys.modules['torch'] = types.SimpleNamespace(cuda=cuda)
+        self.addCleanup(lambda: sys.modules.__setitem__('torch', had) if had else sys.modules.pop('torch'))
+        from perception_service.backend import Sam2Backend
+
+        class Model:
+            broken = False
+
+            def to(self, device):
+                for i in range(3):
+                    if device == 'cuda' and i == 2 or self.broken:
+                        raise RuntimeError('CUDA out of memory')
+                    where[i] = device
+        model = Model()
+        backend = Sam2Backend.__new__(Sam2Backend)
+        backend.predictor, backend.device = types.SimpleNamespace(model=model, reset_predictor=lambda: None), 'cpu'
+        with self.assertRaises(RuntimeError):
+            backend._to('cuda')
+        self.assertEqual((where, backend.device), (['cuda', 'cuda', 'cpu'], 'cuda'))
+        backend._recover()
+        self.assertEqual((where, backend.device, len(emptied)), (['cpu'] * 3, 'cpu', 1))
+        model.broken = True
+        backend._recover()
+        self.assertIsNone(backend.predictor)
 
 
 class Numbers(unittest.TestCase):
@@ -129,8 +177,8 @@ class Numbers(unittest.TestCase):
 
     def test_no_answer_key_is_called_score(self):
         # The API's run store refuses any key of that name at any depth.
-        source = open(os.path.join(os.path.dirname(core.__file__), 'backend.py')).read()
-        self.assertNotIn("'score'", source)
+        with open(os.path.join(os.path.dirname(core.__file__), 'backend.py')) as file:
+            self.assertNotIn("'score'", file.read())
 
     def test_boxes(self):
         self.assertEqual(core.clamp_box((-5, -5, 50, 200), 100, 100), (0, 0, 50, 100))
