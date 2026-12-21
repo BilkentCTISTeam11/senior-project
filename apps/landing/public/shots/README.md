@@ -13,3 +13,7 @@ Every file committed here gets a row (source, author, licence or written permiss
 
 | File | Source | Licence / permission | Added |
 | ---- | ------ | -------------------- | ----- |
+| H1.png | Renoda editor 3D view (eye level) of the demo room "Tanıtım salonu", 2026-12-21 | Own output; furniture models from Amazon Berkeley Objects (ABO), CC BY 4.0 — see PR note | 2026-12-21 |
+| V1.png | Renoda product 3D viewer, green velvet sofa from the catalog | Own output; model from ABO, CC BY 4.0 — see PR note | 2026-12-21 |
+| V2.png | Renoda editor 3D view of the same demo room with that sofa | Own output; furniture models from ABO, CC BY 4.0 — see PR note | 2026-12-21 |
+| V4.png | Renoda product 3D viewer, same sofa from the side | Own output; model from ABO, CC BY 4.0 — see PR note | 2026-12-21 |
