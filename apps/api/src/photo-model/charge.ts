@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import type { PhotoModelDb } from './run-store';
 import type { PhotoModelEngine, PhotoModelRoundOrigin } from './run-state';
+import type { AgentTierName } from './agent-tier';
 
 /**
  * OC-17 part B4 (spec §4, §13): the credits port of a photo model round.
@@ -17,6 +18,26 @@ import type { PhotoModelEngine, PhotoModelRoundOrigin } from './run-state';
  * with the kinds below added to main's CHECK-held `VENDOR_SCAN_KINDS`, at the costs below.
  */
 export const PHOTO_MODEL_CREDIT_COST = { FAST: 10, DETAILED: 20, REVISION: 5, FIRST_REVISION: 0 } as const;
+
+/**
+ * OC-29 decision 3 (owner, 2026-12-21): a DETAILED first round is priced by its product class (the classifier's tier, the
+ * row its budget comes from). Only the shape is here: the amounts are the owner's to set, and until then every class costs
+ * today's `PHOTO_MODEL_CREDIT_COST.DETAILED`, so nothing changes. Nothing reads it yet: the round is charged at its start
+ * (`run-store.enrol`), before CLASSIFY knows the class, so a class price needs a second charge or a refund of the difference
+ * after CLASSIFY, and a charge there that cannot be paid must not stop the round (the owner's condition). The options are in
+ * spec OC-29 §8.3; the owner chooses one before this is wired.
+ */
+export const PHOTO_MODEL_DETAILED_TIER_CREDITS: Readonly<Record<AgentTierName, number>> = { SIMPLE: 20, MODERATE: 20, COMPLEX: 20 };
+
+/**
+ * OC-29 decision 3: what a classified DETAILED first round still owes over what its start charged (`charged`), or is owed
+ * back: `{ more }` above zero, `{ back }` above zero, or null when they are equal. Pure: who charges or refunds is §8.3's
+ * choice.
+ */
+export function photoModelTierDifference(tier: AgentTierName, charged: number = PHOTO_MODEL_CREDIT_COST.DETAILED): { more: number } | { back: number } | null {
+  const price = PHOTO_MODEL_DETAILED_TIER_CREDITS[tier];
+  return price > charged ? { more: price - charged } : price < charged ? { back: charged - price } : null;
+}
 
 /** The kind of a charge, named as main's `VENDOR_SCAN_KINDS` will name it (P0b). */
 export type PhotoModelChargeKind = 'photo_model_fast' | 'photo_model_detailed' | 'photo_model_revision';
