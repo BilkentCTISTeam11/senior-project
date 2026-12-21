@@ -1131,8 +1131,48 @@ gap) and whole-footprint probes are deferred. Re-run of the frozen `p3` table if
 at once: the next batch runs with concurrency at or below the worker's capacity (operations, no code). Escalation on
 dimensional differences only and the classifier's over-tiering are not changed here (recorded for OC-29).
 
+**Architect review of §5.0i (21 Dec), applied; it supersedes the items above where they differ.**
+1. f3 is kept wherever a stored round is read: the work's parse, `open`, a revision's base version, the report's `version`,
+   the app config, the runner's host and the production rule (`finishFromF2` for every "f2 or later" branch). A revision of
+   an f2 base stays f2 (no content guard); of an f3 base, f3.
+2. Pairing: production refuses `sc-4f` without `f3`. `f3` with an older prompt is allowed: the `SWATCH_MIXED` refusal line is
+   f3's (its code exists only under f3), so an sc-4e transcript changes only when f3 is set.
+3. The overview cap is on the box's **shorter** side (at most 0.4 of the photo's short side), so a strip (M49's 120 × 900
+   panel) passes. M19's walnut top (≈ 60 px tall on the front photo) is under the validator's 64 px floor
+   (`AGENT_SWATCH_MIN_PX`): it needs a close-up; nothing here makes it pass.
+4. Refusal keys per material, in order: `frame:<m>` (existing, first; it excludes the material from the rest of that call),
+   then `<m>` (the size rule, the overview cap and the guards together, at most two, as today), then `plain:<m>` once. Worst
+   case 4 `finish` turns a material, in practice one answer names all materials. Cost (b): the cap is a new refusal (one
+   `finish` turn, ≈ 0.01-0.06 USD) where today the box was accepted; (c): one turn, plus the guards on the swatch it brings.
+5. Threshold 0.03 (was 0.05): the largest good crop is 0.018, the smallest bad 0.046 (M05's side). The share is taken on the
+   raw patch, before the light flattening: a strong shading gradient counts. A uniform wrong surface (a wood-like floor,
+   0.000) is left to the colour guard. Offline through `swatchTextureOf` (`/home/ulas/work/oc27-tmp/fix1/f3-offline.txt`):
+   M05's agent box gives a clean bouclé window; M26's loses the price card but keeps a clear acrylic stand (under the share);
+   M09g's blurred close-up still passes (its window holds the chair's edge): only the cap (b) stops those boxes. 16 crops of
+   5 products: good enough for the next test-stack batch, which records `mixed` for every candidate; not "validated".
+6. Review cap: `min(REVIEWER_MAX_TURNS_SC4C, callsLeft − AGENT_FINISH_NOW_CALLS − 1)`, at least 1; a cap of 1 is one call
+   without tools (`tool_choice: none`, as the lean rule's last call): cheaper than waiving. Under 1 the check is waived. The
+   cap is stored in the check (`maxCalls`) and read by every bound that used the constant; a lean Opus re-review recomputes it
+   from the calls left at its own start and is not started under 1. An escalation that raises the call cap clears the waiver.
+7. (c) the reviewed-versus-finished drift check is **deferred**: a part-id buffer needs a new `agent-overlay.ts` export (with
+   an sc-4e byte test), glass occludes in it, and its "never near the end" would skip the M09 case. Recorded for the next step.
+8. Marks: the request was already a non-refusing line (`MEASURE_SC4E_TEXT.none`) and 8 of 17 agents ignored it. In sc-4f the
+   **first build is refused once** (gate key `marks`, never near the round's end) while `measure`'s front camera is not
+   fitted, with `frontCameraOf`'s own reason and the points that would do; the answer is a `measure` with `update: true` and
+   only `marks` (≈ 0.01-0.03 USD), or the build again (the gate is spent). The kept marks of a resend come from the accepted
+   table (`ctx.previous`), behind the sc-4f flag.
+9. 3(c) is **deferred** on the evidence: in the synthetic test (`/home/ulas/work/oc27-tmp/fix1/pnp.ts`) a 20 mm inset passes
+   the 15 mm gate with up to 11-15 px of 640 outline error and 40 mm is refused, but §5.0h saw 8-11 mm fits with 40-80 mm
+   overlay errors, and on batch 1's most box-like product (M09 washer, six hand-marked box corners, `pnp-real.ts`) the
+   single-photo fit gave 28-33 mm RMS (refused) whatever the body depth: the door, the lid's inset and rounded corners are not
+   on the box's faces. It would recover few products and could not be checked against a reference camera.
+10. Rollback, older API: it reads stored f3 rows as f1, sc-4f rows as sc-4e (`detailedPromptOrder`), and drops `maxCalls`,
+    `reviewWaived` and the `marks` gate key. Batch 1's sc-4e rows hold the 4,095-character tool list: they are never resumed
+    or revised (test stack only).
+11. f2 was enabled in batch 1 against the owner's "enable only after fix"; f3 in production needs the owner's go.
+
 **Deploy and rollback.** API only. Deploy the API, then set `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4f` and
-`PHOTO_MODEL_FINISH_VERSION=f3` (production: sc-4a and later need f2 or f3). Rollback: set the flags back first (sc-4e/f2), then
+`PHOTO_MODEL_FINISH_VERSION=f3` (production: sc-4a to sc-4e need f2 or f3, sc-4f needs f3). Rollback: set the flags back first (sc-4e/f2), then
 roll back the API (an older API's env enum rejects sc-4f and f3 and does not boot with them).
 
 ### 5.1 Spike first (no AI calls, blocking for the A track)
