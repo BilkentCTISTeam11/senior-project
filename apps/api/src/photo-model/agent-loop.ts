@@ -1221,7 +1221,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     let result: AiConverseResult;
     try {
       const system = agentSystemPrompt(spec, sizes, work.photoPlan.edge, sc2(run), sc3(run), work.revision !== undefined, sc3(run) ? this.photoSlots(claim, work) : [], sc4b(run), sc4c(run), leanRules(run, work));
-      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run)), resolved.messages,
+      result = await this.converse(run, 'capture-build', tier, system, agentTools(toolChecks(work, run), work.revision !== undefined, sc2(run), sc3(run), sc4a(run), sc4b(run), sc4c(run), leanRules(run, work)), resolved.messages,
         appendOnly ? AGENT_SC4C_MAX_PROMPT_TOKENS : undefined);
     } catch (error) {
       const fallback = await this.leanFallback(run, claim, work, transcript, error);

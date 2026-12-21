@@ -3459,11 +3459,14 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(JSON.stringify(t.ai.converseCalls)).not.toContain('Results above.');
       // H: the lean system prompt asks for every nameable zoom in one turn (the standard one keeps its per-part line).
       expect(agent[0]!.systemPrefix).toContain(LEAN_TEXT.zoomBatch);
+      expect(agent[0]!.tools.find((tool) => tool.name === 'zoom')!.description).toContain(LEAN_TEXT.zoomTool);
+      expect(agent[0]!.tools.find((tool) => tool.name === 'zoom')!.description).not.toContain('one part needs');
       // Decision 2: a MODERATE round's review on Sonnet, at medium.
       expect(reviewCalls(t).map(shape)).toEqual(['claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium']);
       const standard = setup(round(), { promptVersion: 'sc-4c' });
       await drive(standard);
       expect(agentCalls(standard)[0]!.systemPrefix).not.toContain(LEAN_TEXT.zoomBatch);
+      expect(agentCalls(standard)[0]!.tools.find((tool) => tool.name === 'zoom')!.description).toContain('Ask for all the zooms one part needs in one turn (up to 12).');
       expect(agentCalls(standard).map(shape)).toEqual(Array(5).fill('claude-sonnet-5-5:high'));
       expect(reviewCalls(standard).map(shape)).toEqual(['claude-opus-5-5:medium', 'claude-opus-5-5:medium']);
     });

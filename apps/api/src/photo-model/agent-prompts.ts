@@ -42,11 +42,11 @@ export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
  * The texture fixes and OC-18 (spec §17 items 93–100) are prompt version `sc-2`. A run enrolled with `sc-1` keeps `sc-1`'s
  * texts byte for byte (`sc2 = false` everywhere below), so its cached prefix and its record stay what they were.
  */
-const zoomTool = (sc2: boolean, sc3 = false): AiToolDefinition => ({
+const zoomTool = (sc2: boolean, sc3 = false, lean = false): AiToolDefinition => ({
   name: 'zoom',
   description: 'See a region of one ORIGINAL full-resolution photo, enlarged, with a pixel grid, to measure positions and proportions. '
     + (sc2 ? 'Coordinates are ORIGINAL photo pixels, as the rulers on the overview photos show them (never the overview image\'s own pixels).' : 'Coordinates are original photo pixels.')
-    + (sc3 ? ' part: the name of the part you are measuring (as you will name it in the script). Ask for all the zooms one part needs in one turn (up to 12).' : ''),
+    + (sc3 ? ` part: the name of the part you are measuring (as you will name it in the script). ${lean ? LEAN_TEXT.zoomTool : 'Ask for all the zooms one part needs in one turn (up to 12).'}` : ''),
   input_schema: {
     type: 'object',
     properties: { photo: { type: 'integer' }, x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' }, ...(sc3 ? { part: { type: 'string' } } : {}) },
@@ -221,7 +221,7 @@ const SWATCH_REPEAT_RULE_SC4C = ' width_mm is the real width the swatch region c
  * OC-27 `sc-4c` (`sc4c`, with `sc4b`): `measure` takes each part's shape and the update form (`MEASURE_TOOL_SC4C`), and `build`
  * names the helpers of the prelude its Python programs run with (`BUILD_HELPERS_SC4C`), in first rounds and revisions.
  */
-export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false): AiToolDefinition[] {
+export function agentTools(checks: number, revision = false, sc2 = true, sc3 = false, sc4a = false, sc4b = false, sc4c = false, lean = false): AiToolDefinition[] {
   const swatch = sc2
     ? 'Finish with your last build. For each material with a visible pattern (wood grain, fabric), give a swatch: a flat, evenly lit '
       + 'patch of it in one ORIGINAL photo, and how wide that patch is on the real product. The patch must show only that material, with no window '
@@ -279,7 +279,7 @@ export function agentTools(checks: number, revision = false, sc2 = true, sc3 = f
     },
   };
   return [
-    zoomTool(sc2, sc3),
+    zoomTool(sc2, sc3, lean),
     {
       name: 'build',
       description: 'Build the model. language "forma": code is a Forma-Pipe script. language "python": code is a Python 3 program (stdlib only, no files, '
@@ -875,6 +875,8 @@ export const LEAN_TEXT = {
    */
   zoomBatch: 'Give each zoom its part. Ask for every zoom you can already name in one turn, for several parts at once (up to 12 a turn), rather than a few '
     + 'at a time: each turn re-reads the whole conversation, so fewer turns cost less.',
+  /** H: the zoom tool's own line in place of `sc-3`'s per-part one (the tools are fixed for the round, so it is chosen at its start). */
+  zoomTool: 'Ask for every zoom you can already name in one turn, for several parts at once (up to 12).',
   seedZoom: (part: string | null): string => (part === null ? 'Zoom:' : `Zoom for ${part}:`),
   seed: (zooms: number, facts: string, table: string): string => 'This conversation is the build stage of this round. An earlier stage studied the photos above, zoomed '
     + `into them and measured the product; ${zooms === 0 ? 'none' : zooms} of its zooms ${zooms === 1 ? 'is' : 'are'} above with ${zooms === 1 ? 'its part' : 'their parts'}, and its measurement table, accepted by the checks, `

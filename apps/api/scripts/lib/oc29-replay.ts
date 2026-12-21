@@ -666,17 +666,21 @@ export function repriceLean(run: RecordedRun, decided: Decisions = decisions(run
   notes.push(`D: every lean conversation at medium (the recorded calls were high${escalatedAt !== null ? `; the calls from ${escalatedAt} on stay high, escalated` : ''}): ${cut} thinking tokens less at a ${Math.round(cutShare * 100)} % cut (assumed).`);
   steps.push({ rule: `D: medium throughout (${Math.round(cutShare * 100)} % thinking cut)`, usd: total(), kind: 'assumption' });
 
-  // H: the zoom-only turns before the first measure in one turn.
+  // H: the zoom-only turns before the first measure in one turn. Conservative: batching moves their work into fewer turns, it
+  // does not delete it, so their output (thinking) and their cache writes (the crops) stay; only each extra turn's re-read of
+  // the prefix (its cache read and uncached input) goes.
   const firstMeasure = turns.find((turn) => turn.tools.some((tool) => tool.name === 'measure'))?.k ?? 0;
   const zoomOnly = turns.filter((turn) => turn.k < firstMeasure && turn.tools.length > 0 && turn.tools.every((tool) => tool.name === 'zoom')).map((turn) => turn.k);
+  let reread = 0;
   for (const k of zoomOnly.slice(1)) {
     const call = calls.find((c) => c.agentK === k && !c.drop);
     if (!call) continue;
-    call.drop = 'H: zooms batched';
-    for (const later of calls) if (later.agentK !== null && later.agentK > k && !later.drop && conversation(later) === conversation(call)) later.read = Math.max(0, later.read - call.output - 300);
+    reread += call.read + call.input;
+    call.read = 0;
+    call.input = 0;
   }
-  notes.push(`H: ${Math.max(0, zoomOnly.length - 1)} of ${zoomOnly.length} zoom-only turns before the first measure dropped (assumed: their zooms asked in the first).`);
-  steps.push({ rule: 'H: zooms batched before the measure', usd: total(), kind: 'assumption' });
+  notes.push(`H: the re-reads of ${Math.max(0, zoomOnly.length - 1)} of ${zoomOnly.length} zoom-only turns before the first measure go (${reread} tokens; assumed: their zooms asked in the first; their output and writes kept).`);
+  steps.push({ rule: 'H: zooms batched before the measure (re-reads only)', usd: total(), kind: 'assumption' });
 
   const part = (call: RecordedCall, usage: Partial<{ inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>): number =>
     usd(aiCostMicroUsd(call.model, { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, ...usage }));

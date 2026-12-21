@@ -444,8 +444,8 @@ Kinds of number:
   tokens as Opus did; the seed from the loop's own builder is the first call's prompt, its zooms at the run's tokens per
   zoom, and its text at 3.5 characters a token).
 - *assumption*: medium cuts a reply's thinking (output less its visible tool inputs and text) by 30 % against the
-  recorded high (printed at 0 and 50 % too); H drops the zoom-only turns before the first measure but the first. Nothing
-  measured backs either.
+  recorded high (printed at 0 and 50 % too); H removes the re-reads of the zoom-only turns before the first measure but the
+  first (their output and cache writes kept: batching moves that work, it does not delete it). Nothing measured backs either.
 
 | USD | Armchair (COMPLEX) | Sehpa (MODERATE) |
 |---|---|---|
@@ -455,9 +455,9 @@ Kinds of number:
 | Decision 2: Sonnet review, Opus review again at 3 (rate) | n/a | 1.07 |
 | F (rate) | 2.11 | 1.07 |
 | D: medium throughout, 30 % cut (assumption) | 1.84 | 0.88 |
-| H: zooms batched (assumption) | **1.59** | **0.79** |
-| D at 0 % / 50 % | 1.78 / 1.46 | 0.95 / 0.69 |
-| Armchair if the build phase stayed on Sonnet | 1.10 | |
+| H: zooms batched, re-reads only (assumption) | **1.83** | **0.87** |
+| D at 0 % / 50 % (with H) | 2.10 / 1.65 | 1.06 / 0.75 |
+| Armchair if the build phase stayed on Sonnet | 1.34 | |
 | Build phase alone (agent from the handoff, and its review) | 1.13 (0.65 without going back) | |
 | Target | 1.20 | 0.60 |
 
@@ -466,11 +466,12 @@ text (about 35k tokens); its one review lists **2** differences, so under fix C 
 call 11 with a cold write of the build conversation. The sehpa's one review lists **3**: no escalation (4 needed), but an
 Opus review after the Sonnet one. No review reaches a fourth call after B3, so F costs nothing here.
 
-- **Neither target is reached on the central estimate.** The armchair is at 1.59, or 1.10 if its build phase stayed on
-  Sonnet: fix C's two-difference rule costs about 0.49 here. The sehpa is at 0.79: decision 2's Opus review after a
+- **Neither target is reached.** The armchair is at 1.83, or 1.34 if its build phase stayed on Sonnet: fix C's
+  two-difference rule costs about 0.49 here, and without a medium saving (2.10) lean would cost more than standard (2.03).
+  The sehpa is at 0.87: decision 2's Opus review after a
   three-difference Sonnet review makes the review 0.17 dearer than the Opus review alone, and the review count is Opus's on recorded tokens (a Sonnet
   reviewer's count is not known).
-- D now carries decision 1 and is still unmeasured: on it the armchair moves from 1.78 (no saving) to 1.46 (a 50 % cut).
+- D now carries decision 1 and is still unmeasured: on it the armchair moves from 2.10 (no saving) to 1.65 (a 50 % cut).
 
 ## 8. Owner decisions of 2026-12-21
 
@@ -505,7 +506,7 @@ differently. Reason: the class is known only after CLASSIFY, which runs after th
 
 Recommended: (a). Amounts per class and the option are the owner's; then the wiring is a separate change.
 
-## 9. Paid plan (needs the owner's go; about 7.9 USD, 5.3 to 8.5)
+## 9. Paid plan (needs the owner's go; about 8.5 USD, 5.9 to 9.3)
 
 ### 9.1 Free, first
 
@@ -537,21 +538,24 @@ The plan stops at the first run that fails 1 to 3 or looks worse to the owner; i
 | # | Run | Estimate (USD) |
 |---|---|---|
 | 1-2 | The Sonnet build phase alone, seeded from the recorded armchair table, twice | 1.13 each if its review sends it back to Opus, as the recorded review would; 0.65 if not |
-| 3-4 | The armchair, lean, twice | 1.59 each with the build phase back to Opus (1.46-1.78 on the effort range); 1.10 if it stays on Sonnet |
-| 5 | The sehpa, lean | 0.79 (0.69-0.95) |
+| 3-4 | The armchair, lean, twice | 1.83 each with the build phase back to Opus (1.65-2.10 on the effort range); 1.34 if it stays on Sonnet |
+| 5 | The sehpa, lean | 0.87 (0.75-1.06) |
 | 6 | One SIMPLE product, lean | 0.25-0.40 (no recorded SIMPLE run: assumption from the tier table's "Sonnet about 0.2 USD a product" plus a Sonnet review) |
 | 7 | The sehpa, lean off (control), if the budget allows | 1.33 (sc-4c escalates at three differences, §6.2); 0.90 if its review lists fewer |
-| | **Total** | **about 7.9 (5.3 to 8.5); without run 7, about 6.6 (4.4 to 7.2)** |
+| | **Total** | **about 8.5 (5.9 to 9.3); without run 7, about 7.1 (5.0 to 7.9)** |
 
-- **Runs 1-2, how they start.** A test-stack script (to be written and reviewed before the plan; not on this branch) puts
-  a new armchair run at AGENT with the recorded Opus conversation of paid run 5e548f91 up to the accepted measure's results
-  (the turn before agent call 6, unpruned), its `work` (tier COMPLEX, `lean`, the replayed `gates.table` and zooms, no build), so
-  the loop's own handoff writes the seed at the next commit and every call after it is the build phase's. It sends no Opus
-  call. What they check: the seed call's cache write (about 35k tokens) and the next call's read of it; Sonnet's builds,
-  form checks and review count against paid run 1's Opus builds.
+- **Runs 1-2, how they start.** A test-stack script (to be written and reviewed before the plan; not on this branch)
+  creates a new armchair run with the recorded Opus conversation of paid run 5e548f91 up to the accepted measure's results
+  (unpruned) as the agent transcript, and writes what the loop's own `handOff` would write: the seed (`buildPhaseSeed`
+  with `seedTableText` of the replayed accepted table) as the next seq, and `work` with tier COMPLEX, `lean`, the replayed
+  `gates` and `buildPhase.from` pointing at the Opus transcript, at AGENT. (A transcript that already ends with the
+  measure's results would make the next call Opus's, which builds and rules the handoff out.) The first call is then the
+  build phase's; no Opus agent call is sent. What they check: the seed call's cache write (about 35k tokens) and the next
+  call's read of it; Sonnet's builds, form checks and review count against paid run 1's Opus builds.
 - **Runs 3-4**: the handoff and its seed, the Opus medium calls before it, whether the build phase goes back to Opus (and
   why), the review count, and the owner's pick.
 - **Run 5**: no escalation at three differences; whether the Opus review comes and what it costs; the zoom turns (H).
+- The zoom tool's own line follows H under lean (`LEAN_TEXT.zoomTool`), so the tool and the system prompt agree.
 - **Run 6**: Sonnet medium throughout and a Sonnet review.
 - **Measure from the ledger, not the replay**: `oc29-replay.ts` reads one agent conversation; a lean COMPLEX run has two
   (the build phase is a newer seq that does not extend the Opus one), and an Opus review is a newer seq of its check.
