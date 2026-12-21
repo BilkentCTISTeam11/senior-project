@@ -155,10 +155,13 @@ export function decisions(run: RecordedRun): Decisions {
   for (const [k, call] of agentCalls.entries()) {
     const prompt = promptOf(call);
     const previous = k > 0 ? promptOf(agentCalls[k - 1]!) : 0;
-    // A drop in the prompt is the pruning: the projected prompt keeps the previous one, its answer and this turn's text.
-    if (k > 0 && prompt < previous) removed = previous + agentCalls[k - 1]!.output + 300 - prompt;
+    // The unpruned conversation's previous prompt (what an append-only loop would have read from `work.promptTokens`).
+    const projectedPrevious = k > 0 ? context[k - 1]!.projected : 0;
+    // A drop in the prompt is a pruning: the projected prompt keeps the previous one, its answer and this turn's text. A run
+    // pruned more than once removes more each time (OC-29 review G: the removals add up).
+    if (k > 0 && prompt < previous) removed += previous + agentCalls[k - 1]!.output + 300 - prompt;
     const images = turns[k]?.imagesBefore ?? 0;
-    context.push({ k, prompt, projected: prompt + removed, images, before: agentContextAction(false, previous, images), sc4c: agentContextAction(true, previous + (k > 0 ? removed : 0), images) });
+    context.push({ k, prompt, projected: prompt + removed, images, before: agentContextAction(false, previous, images), sc4c: agentContextAction(true, projectedPrevious, images) });
   }
   // Escalation: each turn's results in order (a build the worker ran, a check's review), with the builds shown so far; the
   // round's call count from the ledger rows (the agent call that follows the turn).
@@ -291,10 +294,13 @@ export function reprice(run: RecordedRun, decided: Decisions = decisions(run), o
   const step = (rule: string) => steps.push({ rule, usd: usd(total(calls)), dropped: calls.filter((call) => call.drop).length });
   const recordedUsd = usd(total(calls));
 
-  // A1: no pruning.
-  const pruned = decided.context.find((entry, i) => i > 0 && entry.prompt < decided.context[i - 1]!.prompt);
-  if (pruned) {
-    const removed = pruned.projected - pruned.prompt;
+  // A1: no pruning. Every pruned call (OC-29 review G: not only the first) reads instead of re-writing; the later calls read
+  // what each pruning removed.
+  let removedBefore = 0;
+  for (const [i, pruned] of decided.context.entries()) {
+    if (i === 0 || pruned.prompt >= decided.context[i - 1]!.prompt) continue;
+    const removed = pruned.projected - pruned.prompt - removedBefore;
+    removedBefore += removed;
     for (const call of calls) {
       if (call.agentK === null || call.agentK < pruned.k) continue;
       if (call.agentK === pruned.k) {

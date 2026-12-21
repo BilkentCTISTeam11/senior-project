@@ -67,6 +67,31 @@ describe('OC-29 §5.2: the cost rules on a run shaped as the recorded ones', () 
   });
 });
 
+describe('OC-29 review G: a run pruned more than once', () => {
+  it('the removals add up in the projected prompts, and the reprice reads back every pruning, not only the first', () => {
+    const agent = (read: number, write: number) => ({ feature: 'capture-build', model: 'claude-opus-5-5', input: 0, output: 1000, read, write });
+    const run: RecordedRun = {
+      name: 'pruned twice', tier: 'COMPLEX', size: { W: 800, D: 300, H: 500 }, reviews: [], builds: [],
+      snapshots: [{ seq: 0, messages: [{ role: 'user', content: [{ type: 'text', text: 'Begin.' }] }] }],
+      // Prompts 50k, 90k, then 60k (pruned), 95k, then 70k (pruned again).
+      calls: [agent(0, 50_000), agent(50_000, 40_000), agent(40_000, 20_000), agent(60_000, 35_000), agent(50_000, 20_000)],
+    };
+    const decided = decisions(run);
+    const first = 90_000 + 1000 + 300 - 60_000;
+    const second = 95_000 + 1000 + 300 - 70_000;
+    expect(decided.context.map((entry) => entry.projected)).toEqual([50_000, 90_000, 60_000 + first, 95_000 + first, 70_000 + first + second]);
+    const priced = reprice(run, decided);
+    expect(priced.notes.filter((note) => note.startsWith('A1:'))).toEqual([
+      `A1: agent call 2 read the ${first} pruned tokens and its own prefix instead of re-writing them; every later call reads ${first} more.`,
+      `A1: agent call 4 read the ${second} pruned tokens and its own prefix instead of re-writing them; every later call reads ${second} more.`,
+    ]);
+    // The last call reads everything the two prunings took out, and writes only its new turn.
+    const last = priced.calls.find((call) => call.agentK === 4)!;
+    expect(last.write).toBe(1000 + 300);
+    expect(last.read).toBe(50_000 + 20_000 - 1300 + first + second);
+  });
+});
+
 describe('OC-29 D and E: the lean estimate (an estimate: each step says what kind of number it is)', () => {
   it('MODERATE: the lean steps from the sc-4c reprice; D after the first build result and the reviewer at medium lower it; waiting changes save less', () => {
     const run = synthetic();
