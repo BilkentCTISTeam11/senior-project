@@ -1432,7 +1432,7 @@ real Haiku box is unmeasured**. Files: `out/gate1.txt`, `gate3.txt`, `gate4.txt`
   and crops, not curves, until the precheck's `single` is measured.** Service flags fired on 18 photos (mostly M18, M47, M49b, close views).
 - **Step 2's gate 2 with masks:** 53 of 68 bad regions are off the product or refused by colour (35 before). Floor and background: 35 of 38 (18 before); the other three lie on ambiguous masks. Another part of the
   same product: 18 of 30 (17 before), as expected. In a round's own rules, with the other materials' regions given: 46 of 68 refused or asked about when it is the material's only region (29 of 38 floor and background; a
-  one-material product has nothing that speaks for its mask), 52 of 68 beside its own (49 refused, 3 asked about).
+  one-material product has nothing that speaks for its mask), 54 of 68 beside its own (49 refused, 5 asked about).
 - **Good regions:** 5 of 80 lie off a usable mask (M20 bedding twice, M54's twin once, two thin legs at the edge). None is lost: one material would be asked about (M20's bedding), no tint changes. *After the first run* two rules were
   added for safety: nothing is left out when the remaining regions disagree (before it, M54's cream moved by ΔE00 11), or when they are not the majority (code review). In-sample.
 - **Regions chosen by code, NOT met:** tint within ΔE00 5 on 16 of 34 materials (47 %, bar 85 %); 27 found. The declared colour alone gives 15. Not built: consumer 2 of S6.4 is dropped, the agent's regions stay the only source.
