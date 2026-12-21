@@ -1,3 +1,4 @@
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
 // S4.4 arm A' freeze (disclosed protocol amendment, approved by the coordinator): same 22 seeds, selectLayout with baseline 'none'.
 // Pins the A' arm view and the A' pool x profile expected sets, computed mechanically by the unchanged oracle. No visual-v2 call is made here.
 import { mkdirSync, writeFileSync } from 'node:fs';

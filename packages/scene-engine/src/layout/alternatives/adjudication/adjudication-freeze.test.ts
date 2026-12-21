@@ -13,8 +13,8 @@ export const PINS: Readonly<Record<string, string>> = Object.freeze({
   'witnesses.ts': '5bcee5ea39203179da8e2ff05198c17f8a58c019707b862c7558bc2ed02addf0',
   'adjudication-results.json': 'cc80421c17069395180accb43023dab476ee4129e4d80d35e6fd7ed12dadf959',
   'synthetic.ts': 'ff17d8961aeb925db9179fc3861631db3368a7d837359a496f0fe84ed818f0d8',
-  'adjudicate.ts': '35fc06949c57f3ed6f3756e5a6369ae266167e47e10f47729e6a278534fc2589',
-  's44-original/SHA256SUMS': '58071cf2028477bb77f4312ccae46d65201a0c8f243a122e72d8c0f2052046b6',
+  'adjudicate.ts': '40b66aacaa911561545eb8423f74e6de021aa4788842e145435b54278a14a570',
+  's44-original/SHA256SUMS': '8b4552da27088702f0350ba8856308cdac80803e71b1ee1b20edf7c5bfede7b0',
 });
 
 describe('S4.5 adjudication freeze', () => {

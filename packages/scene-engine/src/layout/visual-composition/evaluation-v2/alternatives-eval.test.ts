@@ -1,3 +1,4 @@
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
 // S4.4 round 2, phase C: WB's verifier and selector against the frozen oracle eligibility labels and expected alternative outcomes.
 // Neutral comparator = the existing selector's objective-key rank. Nothing is loosened; disagreements are counted and listed.
 import { mkdirSync, writeFileSync } from 'node:fs';

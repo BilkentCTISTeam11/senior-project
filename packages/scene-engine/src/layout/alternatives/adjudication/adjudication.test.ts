@@ -1,3 +1,4 @@
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
 // S4.5 adjudication: runs the frozen witnesses on every frozen case and writes the results artifact (deterministic: sorted keys, no timestamps).
 // /tmp/renoda-s4-5/artifact/adjudication-results.json is always written; `adjudication-results.json` next to this file is written only with RENODA_S4_5_WRITE=1,
 // otherwise the run must reproduce it byte for byte (regression of the frozen results).

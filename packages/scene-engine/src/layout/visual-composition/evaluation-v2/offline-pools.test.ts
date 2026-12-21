@@ -1,3 +1,4 @@
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
 // S4.4 offline pools and the arm-A freeze. Arm A is the existing selector; every oracle judgement, selection expectation, profile expectation and
 // alternative expectation below is computed from the frozen oracle and pinned by sha256 BEFORE any new code is wired.
 import { mkdirSync, writeFileSync } from 'node:fs';

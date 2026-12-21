@@ -1,3 +1,4 @@
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
 import { describe, expect, it } from 'vitest';
 import { allPoolRuns, sha256Of } from './pools.testkit';
 import { classifyAb, compareRun, frac, writeArtifact, writeLog, type PreferenceConfig } from './visual.testkit';

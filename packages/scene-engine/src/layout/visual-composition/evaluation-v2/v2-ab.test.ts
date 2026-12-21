@@ -1,3 +1,4 @@
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
 // S4.4 round 3: matched A/B (neutral), per-profile evaluation and performance of compareCandidatesV2 over the 22 frozen pools.
 // Expectations are the frozen ones (selectionExpectation / profileExpectation); nothing is re-tuned. Quality numbers are recorded, not asserted.
 import { mkdirSync, writeFileSync } from 'node:fs';

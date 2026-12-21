@@ -1,3 +1,4 @@
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
 // Arm-A data only (no visual-v2 call): which abstention condition fires per pool on A, and the A' selection distribution.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';

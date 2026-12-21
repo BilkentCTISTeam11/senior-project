@@ -1,5 +1,7 @@
 // Shared helpers of the S4.3 evaluation: probe-to-assessment projection, appearance and preference inputs, statistics.
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { RoomDocument, SceneDocument } from '@keyif/scene-schema';
 import { buildRelationGraph } from '../../graph/graph';
 import type { RelationGraph } from '../../graph/types';
@@ -118,7 +120,9 @@ export function writeArtifact(name: string, data: unknown): void {
   if (base) writeFileSync(`${base}.${name}.json`, JSON.stringify(data, null, 1));
 }
 export function writeLog(name: string, lines: string[]): void {
-  writeFileSync(`/tmp/renoda-s4-3/wa2-${name}.log`, lines.join('\n') + '\n');
+  const dir = join(tmpdir(), 'renoda-s4-3');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `wa2-${name}.log`), lines.join('\n') + '\n');
 }
 
 // ---- matched A/B helpers -------------------------------------------------------------------------------------------------------

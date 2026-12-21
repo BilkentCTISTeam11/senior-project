@@ -1,4 +1,7 @@
-import { writeFileSync } from 'node:fs';
+// Opt-in offline evaluation suite (excluded by default, see vitest.config.ts): SCENE_ENGINE_EVAL=1 pnpm exec vitest run <this file>
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { benchmarkPoolSpecs, judgeArmA, runPool, sha256Of, unseenPoolSpecs } from './pools.testkit';
 
@@ -12,7 +15,9 @@ describe('S4.3 offline candidate pools (existing engine only)', () => {
 
   it('freezes arm A, the near-tie sets and the oracle judgement of every candidate', () => {
     const digest = sha256Of(armA);
-    writeFileSync('/tmp/renoda-s4-3/wa-armA.sha', digest + '\n');
+    const logDir = join(tmpdir(), 'renoda-s4-3');
+    mkdirSync(logDir, { recursive: true });
+    writeFileSync(join(logDir, 'wa-armA.sha'), digest + '\n');
     if (process.env.RENODA_S4_3_ARTIFACT) writeFileSync(`${process.env.RENODA_S4_3_ARTIFACT}.pools.json`, JSON.stringify(armA, null, 1));
     expect(digest).toBe(ARM_A_SHA256);
   }, 600_000);

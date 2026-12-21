@@ -233,6 +233,10 @@ const ALLOWED: [string, string, string, number?][] = [
   ["apps/web/src/editor/StorageModuleSheet.tsx", "const entry = item ? s.templates.get(item.productId) : undefined;", "module sheet picker: is this member a storage template (CV3-09i), no size read"],
   ["apps/web/src/editor/roomChangeImpact.ts", "const size = geometricSize(product);", "effective product (61 impact preview)"],
   ["apps/web/src/editor/match/matchPlacement.ts", "const size = geometricSize(product);", "catalogue product placed over a scan (M9-4 P1c; never a configured module: refused upstream)"],
+  // Merge of main into the AI room design branch (main-sync).
+  ["apps/web/src/editor/three/HumanReference.tsx", "const size = geometricSize(product);", "HUMAN-01 (from main): the human scale reference sizes a catalogue product shown beside the 165 cm figure; display only, no placed item"],
+  ["apps/api/src/ai/propose/pipeline.ts", "...working.items.map((i) => dims.get(i.productId)).filter((d) => d && ['kanepe', 'moduler-kanepe'].includes(d.categorySlug ?? '')).map((d) => d!.width),", "AI propose: catalogue dims of products already in the working layout, read for the sofa width (seating-run sizing); no item size is recomputed"],
+  ["apps/api/src/ai/propose/pipeline.ts", "const isLamp = (i: Instance) => i.category === 'lambader' || catalog.dims.get(i.productId)?.fixtureType === 'FLOOR_LAMP';", "AI propose: floor-lamp detection reads the catalogue fixture type of a product already in the layout; no item size is recomputed"],
   ["apps/web/src/editor/match/matchPlan.ts", "const product = products[productId];", "the catalogue product a matcher candidate names (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const candidates = choosing ? entry.candidates.filter((c) => products[c.productId]) : [];", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
   ["apps/web/src/editor/sheets/MatchSheet.tsx", "const choices = rows.filter((r) => r.state === 'open' && r.kind === 'choose' && r.entry.candidates.some((c) => products[c.productId]));", "review sheet: candidate names, sizes and availability for display (M9-4 P1c)"],
