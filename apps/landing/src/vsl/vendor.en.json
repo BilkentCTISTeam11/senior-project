@@ -1,40 +1,34 @@
 {
   "id": "vendor",
-  "durationSec": 50,
+  "durationSec": 42,
   "voiceover": "vsl/vendor.en.mp3",
   "scenes": [
     {
       "id": "s1",
       "start": 0,
-      "end": 6,
+      "end": 3,
       "visual": {
-        "kind": "placeholder",
-        "label": "Lifestyle: a vendor in a showroom",
+        "kind": "screen",
+        "ref": "vendor-catalog",
+        "shot": "V1",
+        "label": "Screen recording: a sofa in the catalogue, 3D view",
         "move": "push-in"
       },
-      "caption": "Your products are good. But only people who walk into your store see them.",
-      "vo": "Your products are good. But only people who walk into your store see them."
+      "caption": "Your customer sees your product in your store.",
+      "vo": "Your customer sees your product in your store."
     },
     {
       "id": "s2",
-      "start": 6,
-      "end": 11,
-      "visual": { "kind": "shot", "ref": "V1", "move": "push-in" },
-      "caption": "On Renoda, your product appears in the customer's own room, at its real size.",
-      "vo": "On Renoda, your product appears in the customer's own room, at its real size."
+      "start": 3,
+      "end": 7,
+      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
+      "caption": "But will it fit their home, and how will it look in their living room?",
+      "vo": "But will it fit their home, and how will it look in their living room?"
     },
     {
       "id": "s3",
-      "start": 11,
-      "end": 16,
-      "visual": { "kind": "shot", "ref": "V2", "move": "pull-out" },
-      "caption": "On Renoda, your product appears in the customer's own room, at its real size.",
-      "vo": ""
-    },
-    {
-      "id": "s4",
-      "start": 16,
-      "end": 22,
+      "start": 7,
+      "end": 12,
       "visual": {
         "kind": "screen",
         "ref": "vendor-add-product",
@@ -42,41 +36,59 @@
         "label": "Screen recording: vendor panel, adding a product",
         "move": "pan-right"
       },
-      "caption": "Add your product and scan it in 3D by walking around it with your phone.",
-      "vo": "Add your product and scan it in 3D by walking around it with your phone."
+      "caption": "On Renoda, you add your product in the vendor panel.",
+      "vo": "On Renoda, you add your product in the vendor panel."
+    },
+    {
+      "id": "s4",
+      "start": 12,
+      "end": 18,
+      "visual": { "kind": "shot", "ref": "V4", "move": "push-in" },
+      "caption": "Renoda prepares the 3D model of your product.",
+      "vo": "Renoda prepares the 3D model of your product."
     },
     {
       "id": "s5",
-      "start": 22,
-      "end": 28,
+      "start": 18,
+      "end": 24,
       "visual": {
-        "kind": "screen",
-        "ref": "vendor-scan",
-        "shot": "V4",
-        "label": "Scanning a product in 3D by walking around it",
+        "kind": "placeholder",
+        "label": "Screen recording: drawing a room to measure",
         "move": "push-in"
       },
-      "caption": "Add your product and scan it in 3D by walking around it with your phone.",
-      "vo": ""
+      "caption": "Your customer draws their room to their measurements.",
+      "vo": "Your customer draws their room to their measurements."
     },
     {
       "id": "s6",
-      "start": 28,
-      "end": 40,
+      "start": 24,
+      "end": 31,
       "visual": {
         "kind": "screen",
-        "ref": "vendor-inbox",
+        "ref": "vendor-place",
         "shot": "V5",
-        "label": "Screen recording: a customer message with the design attached",
+        "label": "Screen recording: placing the sofa in the room",
         "move": "push-in"
       },
-      "caption": "Customers place your product in their room and write to you with their design.",
-      "vo": "Customers place your product in their room and write to you with their design."
+      "caption": "They place your product in it and see a warning if it doesn't fit.",
+      "vo": "They place your product in it and see a warning if it doesn't fit."
     },
     {
       "id": "s7",
-      "start": 40,
-      "end": 50,
+      "start": 31,
+      "end": 37,
+      "visual": {
+        "kind": "placeholder",
+        "label": "Screen recording: Plan view and room walkthrough",
+        "move": "pan-left"
+      },
+      "caption": "They look at it from above in the Plan view and walk through the room on a computer.",
+      "vo": "They look at it from above in the Plan view and walk through the room on a computer."
+    },
+    {
+      "id": "s8",
+      "start": 37,
+      "end": 42,
       "visual": { "kind": "title", "ref": "end" },
       "caption": "Let's talk about your catalogue.",
       "vo": "Let's talk about your catalogue."

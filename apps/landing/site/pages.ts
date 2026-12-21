@@ -187,7 +187,10 @@ export function vendorPage(input: PageInput): string {
     `<h2 class="h2"${attrs({ id: hid('steps') })}>${esc(t.stepsHeading)}</h2>`,
     `<ol class="grid grid--3 cards">`,
     (['V3', 'V4', 'V5'] as const)
-      .map((id, i) => `<li class="card">${shot(input, id)}<h3>${esc(t.steps[i]!)}</h3></li>`)
+      .map(
+        (id, i) =>
+          `<li class="card">${shot(input, id)}<h3>${esc(t.steps[i]!)}</h3><p>${esc(t.stepTexts[i]!)}</p></li>`,
+      )
       .join(''),
     `</ol></section>`,
     `<section class="section wrap"${attrs({ 'aria-labelledby': hid('benefits') })}>`,

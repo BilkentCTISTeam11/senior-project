@@ -99,23 +99,35 @@
     "finalHeading": "Make your next presentation in Renoda."
   },
   "vendor": {
-    "title": "Renoda for vendors — Your product, in your customer's room",
-    "description": "Your products appear in the customer's own room at their real size, and the customer writes to you with the design.",
+    "title": "Renoda for vendors: Your product, in your customer's room",
+    "description": "Your product appears at its real size in a room your customer draws to their own measurements. Renoda prepares the 3D model of your product.",
     "badge": "Vendors",
     "h1": "Your product, in your customer's room.",
-    "lead": "No website or ad budget needed. Customers see your product in their own home and write to you.",
+    "lead": "Customers place your product in a room they draw to their measurements and see whether it fits. Renoda prepares the 3D model of your product.",
     "watch": "Watch 60 s",
-    "storeTag": "Your store",
-    "homeTag": "Your customer's home",
-    "stepsHeading": "On display in three steps.",
-    "steps": ["1 · Add your product", "2 · Scan it in 3D", "3 · Customers write to you"],
+    "storeTag": "Your product in 3D",
+    "homeTag": "In your customer's room",
+    "stepsHeading": "On Renoda in three steps.",
+    "steps": [
+      "1 · Add your product",
+      "2 · Renoda prepares the 3D model",
+      "3 · Customers try it in their room"
+    ],
+    "stepTexts": [
+      "You add your product in the vendor panel.",
+      "Renoda prepares the 3D model of your product. Customers turn it to look at it from every side.",
+      "Customers place your product in a room they draw to their measurements and see a warning if it doesn't fit."
+    ],
     "benefitsLabel": "Why Renoda",
     "benefits": [
       { "title": "New audience", "text": "Customers who would never walk into your store." },
-      { "title": "Confident customers", "text": "They see it fits before they decide." },
+      {
+        "title": "Easier decisions",
+        "text": "Customers try your product in their room to see if it fits."
+      },
       {
         "title": "Interior designers",
-        "text": "Professionals who add your products to their projects."
+        "text": "Professionals who place catalogue products in the rooms of their projects."
       }
     ],
     "finalHeading": "Let's talk about your catalogue.",
@@ -141,10 +153,10 @@
     "S4": "Modular sofa configurator",
     "S5": "Walkthrough mode, first person",
     "S6": "Multi-vendor catalogue grid",
-    "V1": "The vendor's product photo, studio shot",
-    "V2": "The same product rendered in the customer's scanned room",
+    "V1": "3D view of a sofa from the catalogue",
+    "V2": "The same sofa in a room drawn to measure, in the editor's 3D view",
     "V3": "Vendor panel: adding a product",
-    "V4": "Scanning a product in 3D by walking around it with a phone",
-    "V5": "Inbox: a customer message with the design attached"
+    "V4": "3D view of the sofa, from the side",
+    "V5": "The sofa in the living room with its size label, in the editor's 3D view"
   }
 }
