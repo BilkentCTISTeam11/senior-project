@@ -1472,6 +1472,54 @@ boxes text is followed by today's call, once per round; an error inside the serv
 checkpoint is fetched once and checked by sha256. Then `PERCEPTION_URL` and `PERCEPTION_KEY` for the API, then `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5f` with f4. Production needs its own compose entry, which does not exist.
 Rollback: the version back to sc-5e, let sc-5f rounds end (an older API would read them by order, without material selection), then the service.
 
+### Step 6b. Two material defects before the paid smoke, and the light choice (2026-12-21, no AI call)
+
+#### Specification (rules written before scoring; branch `feature/oc30-integration`)
+
+Seen before writing, so not blind: M26's and M47's by-eye colours, the wood photos of the 17 products, the sizes of their wood parts, and `grainOf` on the 27
+wood regions (23 read clearly). The constants below come from the reasoning beside them and are not moved after scoring. All 17 products are in-sample.
+
+**B1. A glare veil on a colour region** (`material-pick.ts`, every `f4` pick).
+- *Reasoning.* A lamp that is more or less strong multiplies a matt colour: in Lab, C\*/(L\*+16) stays the same (the cube root takes the factor out of all three). A lamp
+  mirrored on the surface adds a near-white share: L\* goes up and C\*/(L\*+16) goes down. So **shade and glare can be told apart**: shade keeps the ratio, a veil lowers it.
+- *Rule.* For a material with two or more accepted regions that do not agree (today's spread test), of any class but stone, metal, glass and mirror, whose colour nobody
+  chose: the region with the highest ratio is the clear one (only if its C\* ≥ 8 and L\* ≥ 30: a grey has no ratio to compare). Another region is **veiled** when it is lighter than the clear one
+  and its ratio is under 3/4 of it. A veiled region is not dropped: its diffuse part is read by least squares as `region = k · clear + v · white` (linear, k > 0, v ≥ 0) and `k · clear` takes its
+  place; without such a fit it is left out. Then today's rules combine the set as before (median by lightness of three, the pair rule of two).
+- *Why not drop it:* the clear region is often clear because it is in shade; its hue is right and its lightness is not. The veiled one still knows how much light there is.
+- *One region only:* nothing to compare. `sc-5f`'s `finish` text asks for one patch away from the light's sheen. No gate, no turn.
+
+**B2. Grain direction** (new `grain-direction.ts`; `f4` wood rows with a long-axis rule only).
+- *What a wood part is*, from its extents e1 ≥ e2 ≥ e3 in its own frame: e2 ≤ 120 mm, a **member** (leg, rail, slat, knob): sawn along its grain, today's rule, never changed. Else e3 ≤ e2 / 4,
+  a **board**: *upright* or *flat* by the way its thin side points. Else a **body** (carcass, column): upright faces, and a top unless another part covers ≥ 90 % of it.
+- *Measured.* `grainOf` (f2's streak reading, unchanged) on each accepted region, eroded, short side ≥ 24 px at 1080 (as the contrast), L\* ≥ 30. A camera is upright, so on an **upright** face
+  streaks within 30° of the image's vertical are vertical, more than 45° off are horizontal (level edges slope in perspective), between is unknown. On a **flat** face only a FRONT photo tells: within 30° of
+  the image's horizontal is side to side, within 30° of its vertical front to back; other photos say nothing. Readings of one material that contradict each other are no reading.
+- *Which face the region is on:* the part the agent names (`part`, an optional word of a colour region, `sc-5f`); without it, only when the material leaves no choice (all its faces that are not
+  members' are of one kind, members under 5 % of its surface).
+- *Said.* Without a clear reading: the words in the material's name or `plain` answer: vertical / dikey, horizontal / yatay, front to back / önden arkaya, side to side.
+- *Neither:* today's rule. A direction holds for every upright (or flat) board and body face of the material. Upright boards with vertical grain share one pattern offset, so the figure runs on over drawers.
+- *Rejected:* the photo's camera (batch 1 had none on 17 of 17 products), a new question, a guess that fronts are vertical.
+
+**B3. Light.** `f4` versions take `PHOTO_MODEL_F4_LIGHT` in `photo-model-render.ts`, `null` today (= today's look and arguments). The owner's choice is that one line. f1 to f3 never read it.
+
+**Versions.** *Changed:* `f4` (B1, B2: picks and UVs), so `sc-4h`, `sc-5e`, `sc-5f` runs pick by the new rules; `sc-5f`'s `finish` text and schema (its own pin). *Unchanged, byte for byte:* the prompts and tools of sc-3 to
+sc-5e, f1, f2, f3. None of `f4`, `sc-4h`, `sc-5e`, `sc-5f` has run for real.
+
+**Architect review (2026-12-21), taken before scoring; this overrides B1 to B3 where they differ.**
+- *A pale floor is no veil.* The fit is used only with white at most half of the region's light, k ≥ 1 (a face a lamp shines on has no less light than the clear one) and a residual of at most 5 %; else
+  the region is left out. A clear region alone against others that agree is believed only if it is nearer the declared colour. A veiled region has no say in the contrast. The mask's rule tests agreement after the veils are off.
+- *A squeezed face looks streaked.* A figure without direction seen 60° off reads a coherence of up to 0.6, side to side on tops, up and down on turned faces: a reading that way needs more than 0.6. On other than FRONT photos "vertical"
+  is within 20°.
+- *Per facing.* Directions are kept for front boards, side boards, bodies and flat faces apart; a reading says nothing of another facing; only words speak for all upright faces. A board's narrow edges keep today's rule.
+- *Members* are also compact parts four times, and boards eight times, longer than their second extent. A named part that is not in the build leaves the face unknown.
+- *The worker* reads `build_report.finish.version`; only `f4` with DETAILED takes the light.
+- **Changed after the first scoring run** (a fault of the rule, no constant moved): the set left without its veils went back to "median of three, nearer the row's default of two". With one region left out that is a pair, and the
+  pair rule took the *shaded* one on both products it met (M47 ΔE00 15 to the leg in shade, M26 to L\* 51). What still separates regions without a veil is shade, and shade only darkens, so when a veil was found and
+  the rest disagree **the lightest of the rest** is used. It touches only materials with a veil: three of the 17. First run kept in `smoke/out-first-run/`.
+- *Not taken:* words over measurement (the task prefers a clear measurement; the bars above are the answer to its bias). *Known gaps:* mixed warm and cold light, sapwood beside heartwood (both read as a veil); a drawer front under 120 mm
+  keeps the longer side; a vendor's request to turn the grain is not read.
+
 ### Step 7. Curved-surface helpers (`p3`, `sc-5d`)
 
 - **Work.** Spike 3–4 days, then 6–8 days if it passes.
