@@ -260,9 +260,10 @@ Rules that hold across the picture:
 | **`sc-4h`** | sc-4f + family sentence + regions for every material (requires f4) | step 2 |
 | **`sc-5a`** | sc-4f + V1 lines in build results (as built; no material selection) | step 4 |
 | **`sc-5b`** | sc-5a + closed-question review; its gate failed, production refuses it | step 5, parked |
-| `sc-5c` | reserved: product crops and the instance line (perception pack) | step 6, not built |
+| ~~`sc-5c`~~ | struck out: sorts below `sc-5e`. Never built, never to be used | — |
 | `sc-5d` + prelude **`p3`** | reserved: `wall`, `pad`, `lean` helpers | step 7, not built |
 | **`sc-5e`** | sc-5a + sc-4h's material selection (requires f4), without sc-5b's review | integration, §3.1a |
+| **`sc-5f`** | sc-5e + product masks: the precheck's box, regions held to the mask, product crops | step 6 |
 | `sc-6*` | form spec and compiler | not started; gate in step 8 |
 
 #### 3.1a Integration: `sc-5e` (2026-12-21, branch `feature/oc30-integration`)
@@ -272,8 +273,8 @@ Joins step 0 and step 4 (`feature/oc27-step2c`), OC-31 (`feature/oc30-models56`)
   own, so sc-4h's and sc-5a's pins cover it. Without a library release (empty pool) a round runs as sc-5a.
 - **By name, never by order.** `PHOTO_MODEL_MATERIAL_SELECTION_VERSIONS` = sc-4h, sc-5e. `PHOTO_MODEL_CLOSED_REVIEW_VERSIONS` = sc-5b:
   that review was asked as "sc-5b or later", which sc-5e (4.05) would have taken. V1 stays "sc-5a or later".
-- **`sc-5c` and `sc-5d` sort below sc-5e.** Their steps must gate their rules by name too. If either is built on top of sc-5e, it takes a new
-  name after it (`sc-5f`...) and the reservation is struck out here, so that no name has two meanings.
+- **`sc-5c` and `sc-5d` sort below sc-5e.** Step 6 was built on top of sc-5e as `sc-5f` and `sc-5c` is struck out, so that no name has two meanings.
+  Step 7 takes a name after `sc-5f` in the same way; `sc-5d` stays only a placeholder for it.
 - **One rule of its own.** V1 treats a see-through material as not hiding what is behind it, by an English word list. sc-4h asks for
   names "in English or Turkish", and a build's glass often has no alpha (batch 1: one of two), so a `buzlu_cam` door would have given
   false "hidden" lines. With material selection V1 reads the name's family (`isSeeThroughName`); sc-5a and sc-5b are unchanged.
@@ -1349,7 +1350,7 @@ report's `reviewAnswers` and `readingChosen`. New files: `review-questions.ts`, 
 `env.schema.ts`, `app-config.service.ts`), `GateState`, `BuildEntry`. No finish, swatch or material code is touched. sc-5b (4.02) does not take
 `sc-4h`'s rules: material selection is asked by name (§3.1a).
 
-### Step 6. Perception service v1 (`sc-5c`, new service `apps/gpu-perception`)
+### Step 6. Perception service v1 (`sc-5f`, new service `apps/gpu-perception`)
 
 - **Work (6–8 days).** Service on the `gpu-sf3d` pattern with a NOTICE file; SAM 2.1 only, prompted by a product box
   that the Haiku precheck returns per photo; cut-off flag where the mask touches the border; quality numbers; product
@@ -1364,6 +1365,86 @@ report's `reviewAnswers` and `readingChosen`. New files: `review-questions.ts`, 
   3. GPU memory beside a Blender render within the 12 GB card; CPU fallback time recorded.
 - **Stop/go:** go if 1 and 3 pass. Mask regions become the default source only if 2 beats the agent regions measured
   in the paid batch P2.
+
+#### Step 6 specification (`sc-5f`, 2026-12-21, verified on `67c573b57`; also OC-32 C1)
+
+No paid call, no push. Private evidence: `/home/ulas/work/oc27-tmp/step6/` (`PREREG.md` fixes the gate's definitions and every constant before the first mask).
+
+**Found in the code.**
+- The "Haiku precheck" of a DETAILED round is its CLASSIFY step (`capture-precheck`, `agent-tier.ts`): it runs after PREPARE has stored the first message
+  (transcript seq 0) and before any agent call. A revision has no CLASSIFY, so it has no box.
+- A `zoom` image reference is already a crop held as numbers and a sha, re-cut from the stored photo on every call. Crops need no new kind of reference.
+- Every build ends a claim, so nothing kept in memory at CLASSIFY is there at `finish`. Masks are made again from the stored boxes.
+
+**S6.1 The service** (`apps/gpu-perception`, the `gpu-sf3d` pattern: standard-library HTTP, key, one job at a time, never evicts anybody).
+`POST /v1/mask` `{image_b64, box}` → `{width, height, mask_png_b64, crop_box, outline[{points, hole}], quality{score, pieces, stability, box_iou, area_share}, flags{cut, ambiguous, occluded}, device, timings}`.
+SAM 2.1 large, box prompt. `flags.occluded` is `null`: a photo alone cannot say it. The caller projects a posed capture's box itself, so curves and
+depth (OC-32 C3, C6) use the same call; `outline` and `mask` are what they need. When the card has not enough free memory the job runs on the CPU
+(`PERCEPTION_CPU_FALLBACK=1`) or is refused.
+
+**S6.2 Flags.** `cut`: the mask reaches the frame. `ambiguous`: low score, many pieces, a mask that changes when the box moves by 3 %, or a mask that does not
+fill its box. What a photo cannot say: whether something hides the product; which of two like products is meant when the box is on the wrong one (the mask is then clean and wrong).
+Both are asked of the precheck (`covered`, `single`), and that answer is not measured before a paid run.
+
+**S6.3 The box** (`sc-5f`'s own classifier text and schema; every other version's stay byte-identical). After tier, features and reason the answer lists per photo
+`{photo, box [x0,y0,x1,y1] in the shown image's pixels, single, covered}`. Each image's size is stated, because marks on portrait photos once used the width's units for y.
+An unreadable list drops the boxes, never the tier. The new text is used only when the service answered `/health` within 2 s; otherwise the call is today's, byte for byte.
+
+**S6.4 Consumers.**
+1. *Regions* (`material-pick.ts`): a region with under 90 % of its eroded pixels on a usable mask is refused as `REGION_OFF_PRODUCT` and says why in the materials gate's
+   lines. Unusable (ambiguous, no answer, other size): the region is read as today. Two or more regions on one photo with none on its mask: that mask is not believed.
+2. *Regions chosen by code* (`source: 'mask'`; **dropped, gate 4 failed**): only for a material without an accepted region: the largest rectangle of mask pixels whose colour is nearer this
+   material's declared colour than any other's and within the existing limit, at most one a photo and three in all, then the same guards. Built, and
+   switched on only if gate 4 passes.
+3. *Crops*: after CLASSIFY and before the first agent call the first message is written once more as seq 1: overviews, then up to three product crops, then the text. The overviews stay.
+   Nothing was sent before it and nothing edits it after, so the prefix is byte-stable. Crop boxes are numbers with a sha.
+
+**S6.5 Without the service.** No URL: no health call, no new text. Down, slow (30 s for a whole round's photos), busy, unreadable: `work.perception` records `off` with a code, it is not
+asked again in that round, one warning is logged, and the round is sc-5e's.
+
+**S6.6 Version.** `sc-5f` = `sc-5e` + this step, asked by name (`PHOTO_MODEL_PERCEPTION_VERSIONS`). `sc-5c` is struck out: it would sort below `sc-5e`. Needs f4, as sc-5e.
+
+**S6.7 Stored:** boxes, crop boxes, flags and quality numbers in `work.perception` and the build report. No mask, no crop (D8).
+
+**Architect review (2026-12-21) and what changed; this overrides S6.1–S6.7 where they differ.**
+- *No key named `score`*: the run store refuses it at any depth, so every round with a mask would have failed. It is `confidence`.
+- *Order inside CLASSIFY*: the paid answer and the boxes are saved first (`state: asked`), outside the vendor's lease; then masks, crops, seq 1, one advance. A claim
+  that finds `asked` goes on with `off: INTERRUPTED`. A failed write of seq 1 keeps seq 0. The consent is asked again right before a photo goes to the service.
+- *Boxes never cost the tier*: the list is read apart; an answer cut off or misshaped is followed by today's call (one more Haiku call, about 0.01 USD, only then). A
+  second call every time, which the review preferred, was not taken: D15 is a prompt change without a new call.
+- *A mask asks, it does not overrule.* A clean mask can be the wrong chair or miss a part. It is used only if the precheck said `single`, it is not ambiguous,
+  and at least one of the agent's regions on that photo lies on it. An off-product region beside regions that agree is left out. When all of a material's regions are off, they are used as in
+  sc-5e and the agent is asked once (the `materials` gate's one refusal); what it answers is believed. Worst case of a wrong mask: one extra turn.
+- *A mask fault never costs the picks*: a pick that fails with masks is made again without them. The crops share PREPARE's bound on image data.
+- *Revisions*: no box, no health call, no masks, no crops.
+- `covered` is not asked: nothing would use it yet. `flags.occluded` stays null.
+- *Production refuses `sc-5f`* until its boxes are measured in a paid batch.
+- Not taken: shadow mode first. The rule above cannot lose a region, so a shadow run would only delay the evidence.
+
+**Step 6 offline results (2026-12-21).** SAM 2.1 large, 72 photos. Boxes, labels and outlines were drawn by sub-agents who saw no mask: **provisional, not a person's**. Hand-quality boxes; **the
+real Haiku box is unmeasured**. Files: `out/gate1.txt`, `gate3.txt`, `gate4.txt`, `jitter.json`; sheets `sheets/maskeler-1..6.jpg`.
+- **Outline, met:** median over 20 photos 0.27 % of the height (bar 1.5 %); 19 of 20 photos and 12 of 12 whole ones under it. Two annotators differ by 0.10–0.22 % on four photos. *Weakness:*
+  a median forgives a missing part. M20 front reads 0.25 % while its mask leaves out all the bedding (IoU 0.45); M18's set is lost (IoU 0, flagged). IoU ≥ 0.9 on 11 of 12 whole photos.
+- **Cut, met:** 48 of 48 labelled photos flagged, one false flag (M26 diagonal, 2 px from the frame). T3's ten and M20 front are among them. M54 extra1 is whole in the photo and not flagged:
+  the plan's label was wrong (its neighbour is cut).
+- **Ambiguous, NOT met taken alone:** neither labelled photo is flagged (M09g side and M54 side: a second chair overlaps the product), nor M20 front, diagonal and extra3, whose masks drop the bedding cleanly.
+  Counted together with cut photos, as C1 words it, 2 of 50 are unflagged by the labels, 5 of 50 with M20's three: inside the kill line only because cut photos dominate. **I read it as the line met for ambiguity: masks serve materials
+  and crops, not curves, until the precheck's `single` is measured.** Service flags fired on 18 photos (mostly M18, M47, M49b, close views).
+- **Step 2's gate 2 with masks:** 53 of 68 bad regions are off the product or refused by colour (35 before). Floor and background: 35 of 38 (18 before); the other three lie on ambiguous masks. Another part of the
+  same product: 18 of 30 (17 before), as expected. In a round's own rules, with the other materials' regions given: 46 of 68 refused or asked about when it is the material's only region (29 of 38 floor and background; a
+  one-material product has nothing that speaks for its mask), 52 of 68 beside its own.
+- **Good regions:** 5 of 80 lie off a usable mask (M20 bedding twice, M54's twin once, two thin legs at the edge). None is lost: one material would be asked about (M20's bedding), no tint changes. *After the first run* one rule was
+  added for safety: nothing is left out when the remaining regions disagree. Before it, M54's cream moved by ΔE00 11. The rule is in-sample.
+- **Regions chosen by code, NOT met:** tint within ΔE00 5 on 16 of 34 materials (47 %, bar 85 %); 27 found. The declared colour alone gives 15. Not built: consumer 2 of S6.4 is dropped, the agent's regions stay the only source.
+- **Memory, met:** service 2.0 GB and Blender (OptiX) 1.6 GB together, card peak 3.6 of 12 GB. **Time:** 0.15 s a photo (median), 4–10 s for the first after a start. CPU: 3–6 s a photo with 8 threads, 7–11 s with 4,
+  so four to six photos may pass the 30 s limit on the CPU; the masks that came are kept. GPU and CPU masks agree (IoU ≥ 0.998).
+- **A poor box (no bar):** sides moved by up to 5 % keep a median IoU of 0.995, 10 % 0.98, 15 % 0.85. Of the 71 masks that went wrong (IoU under 0.9), 70 were flagged ambiguous. A box on the wrong object is not covered by this.
+- **Cost per run:** crops about 2,000 tokens on average, 0.01 USD on Sonnet and 0.02 on Opus over 25 calls (at most 0.05); boxes under 0.001. Fewer zooms are hoped for, not shown.
+- **Stop/go:** the paid batch can start on the test stack; the service is optional for it. What it must measure first: Haiku's boxes and `single`, from `buildReport.perception`.
+
+**Deploy needs (owner's decision, not done).** The image (9.8 GB) builds from `apps/gpu-perception`; `compose.staging.yml` runs it on `renoda-staging-net` with the GPU through CDI, 6 GB RAM, 4 CPUs, no published port; the 0.9 GB
+checkpoint is fetched once and checked by sha256. Then `PERCEPTION_URL` and `PERCEPTION_KEY` for the API, then `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-5f` with f4. Production needs its own compose entry, which does not exist.
+Rollback: the version back to sc-5e, let sc-5f rounds end (an older API would read them by order, without material selection), then the service.
 
 ### Step 7. Curved-surface helpers (`p3`, `sc-5d`)
 
