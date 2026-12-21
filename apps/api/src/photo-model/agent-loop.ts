@@ -69,7 +69,7 @@ import { glbPartMeshes, partThicknesses, stretchAgainstTable, stretchInSource, t
 import {
   AGENT_CLASSIFIER_EDGE, AGENT_CLASSIFIER_MAX_TOKENS, mayEscalate, reviewerTierOf, AGENT_CLASSIFIER_SCHEMA, AGENT_CLASSIFIER_SYSTEM, AGENT_DEFAULT_TIER, AGENT_TIERS, classificationOf, classifierAnswerOf,
   classifierMessage, classifierPhotos, classifierTimeoutMs, effectiveTier, escalationOf, escalationTrigger, geometryPrecisionWords, isAgentTierName, isPrecisionRevision, nearlyUsedBudget, precisionWordsOf,
-  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
+  reviewDifferences, shortCallOf, tierFromClassifier, AGENT_ESCALATED_TIER, AGENT_LEAN_REREVIEW_DIFFERENCES, AGENT_LEAN_REVIEWER_MODEL, buildFailureKind, leanAgentTier, leanReviewerTier, reviewStructural, reviewStructuralSc4f, sc4fLeanReviewerTier, type AgentClassification, type GeometryPrecisionWord, type AgentClassifierAnswer, type AgentEscalation, type AgentTier, type AgentTierName,
 } from './agent-tier';
 import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinishReport, AgentFinishSwatchReport } from './agent-finish';
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
@@ -1188,7 +1188,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         }
         if (this.host.stopped() && error.code === 'AI_ABORTED') return (await this.host.store.release(run, { afterMs: 1000, countAttempt: false, code: error.code })) ? 'delayed' : 'lost';
         // OC-30 step 0 (`sc-4f`, S0.2.1): a call the model never answered is not counted.
-        if (sc4f(run) && notAnsweredByModel(error.code)) return await this.notAnswered(run, work, error);
+        if (sc4f(run) && notAnsweredByModel(error.code)) return await this.notAnswered(run, work, error, () => byDefault(error.code));
         const effect = detailedAiFailureEffect(error.code, { cutOffs: 0, transients: 0, ...(error.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: error.retryAfterSeconds }) });
         // A ledger ceiling waits as for any call; a lease lost during the call (or a rate limit) is the 60 s uncounted release.
         if (effect.kind === 'WAIT_BUDGET') return await this.waitForBudget(run, 'capture-precheck', AGENT_CLASSIFIER_MAX_TOKENS);
@@ -2289,7 +2289,9 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     // OC-27 D1: the look-ahead, which may make a long call at today's limits (`fitCall`).
     // OC-29 (lean): one fixed effort per reviewer conversation, medium; a SIMPLE or MODERATE round's review on Sonnet, its Opus
     // review after a Sonnet one with many differences on Opus (`leanReviewerTier`, owner decision 2).
-    const reviewRow = leanReview ? leanReviewerTier(tier, work, state.rereview !== undefined) : sc3(run) ? reviewerTierOf(tier) : tier;
+    // OC-30 step 0 (S0.4, code review): an sc-4f lean round moves only a SIMPLE or MODERATE review to Sonnet (`sc4fLeanReviewerTier`).
+    const reviewRow = lean ? leanReviewerTier(tier, work, state.rereview !== undefined) : sonnetReview(run, work) ? sc4fLeanReviewerTier(tier, work, state.rereview !== undefined)
+      : sc3(run) ? reviewerTierOf(tier) : tier;
     const fittedReview = await this.fitCall(run, 'capture-review', reviewRow);
     if ('outcome' in fittedReview) return fittedReview.outcome;
     const reviewTier = fittedReview.tier;
@@ -2389,7 +2391,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** OC-29 decision 2 (lean): whether this review is a Sonnet one that may still be given to Opus (once a check). */
   private rereviewMayStart(run: ClaimedRun, work: DetailedWork, tier: AgentTier, state: CheckState, transcript: Transcript): boolean {
     // OC-27 §5.0i (`sc-4f`): the Opus review reserves its own calls from those left now, and is not started without one.
-    return !state.rereview && (!sc4f(run) || reviewCapOf(run, tier) >= AGENT_REVIEW_MIN_CALLS_SC4F) && leanReviewerTier(tier, work).model === AGENT_LEAN_REVIEWER_MODEL && transcript.seq + 1 <= PHOTO_MODEL_TRANSCRIPT_MAX_SEQ && transcript.messages[0]?.role === 'user';
+    return !state.rereview && (!sc4f(run) || reviewCapOf(run, tier) >= AGENT_REVIEW_MIN_CALLS_SC4F) && (sc4f(run) ? sc4fLeanReviewerTier(tier, work) : leanReviewerTier(tier, work)).model === AGENT_LEAN_REVIEWER_MODEL && transcript.seq + 1 <= PHOTO_MODEL_TRANSCRIPT_MAX_SEQ && transcript.messages[0]?.role === 'user';
   }
 
   /**
@@ -2552,7 +2554,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
             } : {}),
           } : null,
           // OC-30 step 0 (`sc-4f`, S0.7): the finished build's joint verdicts, from its own log entry (not the last line of the round).
-          ...(sc4f(run) ? { jointsChosen: jointCounts(jointResultsOf(work.buildLog.find((entry) => entry.build === chosen.build.build)?.joints)) } : {}),
+          ...(sc4f(run) ? { jointsChosen: jointCounts(jointResultsOf(work.buildLog.find((entry) => entry.build === chosen.build.build && entry.tries === chosen.build.tries)?.joints)) } : {}),
           // OC-21: the chosen build's plate-like parts as measured through the model, and the vendor's exact colours with what FINISH set.
           thickness: (partThicknesses(read.glb) ?? []).filter((part) => part.plate).map((part) => ({ part: part.part, mm: part.mm, axis: part.axis, method: part.method })),
           colours: (work.colours ?? []).map((demand) => ({ hex: demand.hex, part: demand.part, metal: demand.metal, source: demand.source })),
@@ -2809,13 +2811,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
    * lease; `AI_RATE_LIMITED`: the provider's 429, never billed) gives back the count `note` wrote, and the row is tried again
    * after `PHOTO_MODEL_BUSY_RETRY_MS_SC4F` (or the provider's retry-after), uncounted. One line, the code only.
    */
-  private async notAnswered(run: ClaimedRun, work: DetailedWork, error: AiError): Promise<AgentStepResult> {
+  private async notAnswered(run: ClaimedRun, work: DetailedWork, error: AiError, atBound?: () => Promise<AgentStepResult>): Promise<AgentStepResult> {
     const givenBack = await this.host.store.unnoteAgentCall(run, run.roundCalls);
     const n = (work.notAnswered ?? 0) + 1;
     this.host.log.log(`Photo model: run ${run.id} round ${run.round.id}: a call was refused ${error.code} before the model answered (${n} this round); ${givenBack ? 'its count is given back' : 'its count stays'}.`);
     const current: ClaimedRun = givenBack ? { ...run, roundCalls: Math.max(0, run.roundCalls - 1) } : run;
     // Architect review: a given-back count must not let a lasting refusal spin for ever.
-    if (n > AGENT_NOT_ANSWERED_MAX) return this.finishOrFail(current, work, error.code, error.code);
+    // The classifier falls back to its default tier, as for its other failures (code review).
+    if (n > AGENT_NOT_ANSWERED_MAX) return atBound ? atBound() : this.finishOrFail(current, work, error.code, error.code);
     const next: DetailedWork = { ...work, notAnswered: n };
     if (!(await this.host.store.saveWork(current, { ...next }, { expect: guardOf(work) }))) return 'lost';
     // 15, 30, then 60 s (or the provider's retry-after when longer).

@@ -733,9 +733,9 @@ export const envSchema = z.object({
   if (env.NODE_ENV === 'production' && regions && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
   }
-  // OC-27 §5.0i: sc-4f's finish rules are paired with f3's content guard (its refusal line), so production asks for both.
+  // OC-27 §5.0i, OC-30 step 0: production pairs sc-4f with f3's swatch content guard (the plan's pairing; the next batch runs both).
   if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4f' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
-    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3 when NODE_ENV=production (its swatch rules are paired with the f3 content guard)' });
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3 when NODE_ENV=production (the two are released together)' });
   }
   if (env.PRODUCT_CAPTURE_AI_TEST_ENABLED && !env.OC12_LEDGER?.trim()) {
     ctx.addIssue({ code: 'custom', path: ['OC12_LEDGER'], message: 'is required while PRODUCT_CAPTURE_AI_TEST_ENABLED is on (the one OC-12 experiment ledger)' });

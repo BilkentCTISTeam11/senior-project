@@ -468,7 +468,8 @@ deferred (§5.0i items 9 and 7, step 4).
    `THICKNESS_KINDS` and its texts are unchanged for older versions (a separate `THICKNESS_RANGES`). The early `no()` returns of
    `measure` (a malformed row) stay one-at-a-time: they are shape errors of the call, not refusals of a reading.
 7. Review cap: under 2 calls the review is waived (a 1-call review would have no zoom); the "calls left" rule is
-   `reviewCapOf(noted run) < 1`, i.e. `callCap − roundCalls < AGENT_FINISH_NOW_CALLS + 1`.
+   `reviewCapOf(noted run) < 1`, i.e. `callCap − roundCalls < AGENT_FINISH_NOW_CALLS + 2` (the review then leaves exactly
+   `AGENT_FINISH_NOW_CALLS + 1` calls: a rebuild and the finish margin).
 8. Joints: the chain walk leaves out parts made of a's or b's meshes. M47 b1's two bracket lines (the foot touches the rail at
    −1 mm; the 220 mm comes from the far end of a leaning bracket) are counted as false alarms removed; M47 b1 stays a true alarm
    through its back-cushion line.
@@ -479,6 +480,14 @@ deferred (§5.0i items 9 and 7, step 4).
     an Opus `finish` turn) against the gate "no run dearer". **Taken out of sc-4f**; they belong to the photo-swatch route of
     `sc-4h` (§3.2), where step 2's replay prices them against f4's region gates. The WIP diff is kept at
     `/home/ulas/work/oc27-tmp/step0/sc4f-wip-original.diff`.
+
+**Code review of the step 0 commits (21 Dec), applied.** An sc-4f lean round lowered the COMPLEX and escalated reviewers to
+medium through `leanReviewerTier`: sc-4f now uses `sc4fLeanReviewerTier` (Sonnet medium for a SIMPLE or MODERATE round's own
+review only; every other review is the tier's). Without the reviewed build's parts no structural decision is made (no
+escalation). The classifier falls back to its default tier at the refusal bound. `jointsChosen` reads the chosen build's try.
+The replay prices a Sonnet review only before a kept escalation, takes a review as completing at a cap of 2 or more, and
+reads sc-4f's range-only line. Recorded, not changed: "a drawer in the cabinet" reads as a detail of the cabinet (no
+escalation); the next batch shows whether that misses a real missing part.
 
 **Replay result (`scripts/oc30-step0-replay.ts /home/ulas/work/oc27-tmp/batch1`, exit 0).** Recorded 20.315 USD, sc-4f 17.428
 (decisions, rates and the priced additions), 17.400 with the one assumption (S0.5's dropped re-refusal on M19). Median

@@ -348,7 +348,9 @@ export function step0Replay(run: Step0Run, options: { lean: boolean } = { lean: 
 
   // S0.4 (rate): a SIMPLE or MODERATE round's review on Sonnet (no Opus re-review).
   if (options.lean && (run.tier === 'SIMPLE' || run.tier === 'MODERATE')) {
-    for (const call of calls) if (call.role === 'reviewer') call.model = AGENT_LEAN_REVIEWER_MODEL;
+    // Only reviews before an escalation sc-4f keeps (an escalated round's review stays the tier's: code review).
+    const keptAt = run.escalation && sc4fEscalates ? calls.find((call) => call.role === 'agent' && call.model !== tier.model)?.index ?? Infinity : Infinity;
+    for (const call of calls) if (call.role === 'reviewer' && call.index < keptAt) call.model = AGENT_LEAN_REVIEWER_MODEL;
     notes.push('S0.4: the review on Sonnet at the recorded tokens (no Opus re-review).');
   }
   step('S0.4 Sonnet review (lean)', 'rate');
@@ -366,7 +368,7 @@ export function step0Replay(run: Step0Run, options: { lean: boolean } = { lean: 
     const measure = tools.find((tool) => tool.name === 'measure');
     if (measure) {
       const read = parseMeasureInput(measure.input, { photos, size, zoomed: zooms.parts, shape: true, previous: table, draft, joints: true, sc4f: true });
-      const rows = new Set([...read.text.matchAll(/\n- ([^:\n]+): (?:kind \w+ does not fit|a thickness of)/g)].map((match) => match[1]!));
+      const rows = new Set([...read.text.matchAll(/\n- ([^:\n]+): (?:kind \w+ does not fit|a thickness of|\d[\d.]* mm is outside)/g)].map((match) => match[1]!));
       const fits = /which holds? \d/.test(read.text);
       if (lastRefusedRows && rows.size > 0 && [...rows].every((row) => lastRefusedRows!.has(row)) && !read.table) {
         const call = agentCalls[(i - 1) / 2];
@@ -382,7 +384,7 @@ export function step0Replay(run: Step0Run, options: { lean: boolean } = { lean: 
 
   return {
     name: run.name, tier: run.tier, recordedUsd, steps, sc4fUsd, withAssumptionsUsd: costOf(calls), phantom: { during, after },
-    review: { startAt, cap, recordedCalls, answered, recordedCut, completes: firstReviewer ? answered || (cap !== null && cap >= 1) : null, added },
+    review: { startAt, cap, recordedCalls, answered, recordedCut, completes: firstReviewer ? answered || (cap !== null && cap >= 2) : null, added },
     escalation: { recorded: run.escalation?.trigger ?? null, sc4f: sc4fEscalates, structural, counts }, notes,
   };
 }

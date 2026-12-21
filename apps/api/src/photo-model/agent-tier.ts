@@ -404,6 +404,17 @@ const wordsOf = (text: string): string[] => text.toLowerCase().replace(/'s\b/g, 
 /** Words of part names that only say where a part is (left_leg and leg are one kind of part). */
 const PLACE_WORDS = new Set(['left', 'right', 'front', 'back', 'rear', 'top', 'bottom', 'side', 'inner', 'outer', 'upper', 'lower', 'middle', 'centre', 'center', 'mid', 'big', 'small', 'medium', 'main']);
 /**
+ * OC-30 step 0 (`sc-4f`, S0.4; code review): an sc-4f lean round's reviewer. Only a SIMPLE or MODERATE round's own review moves,
+ * to Sonnet medium; a COMPLEX, escalated or precision-revision round, and the Opus review after a refused Sonnet one, keep the
+ * tier's reviewer (`reviewerTierOf`: Opus high on COMPLEX), so no other lean lever comes with it.
+ */
+export function sc4fLeanReviewerTier(tier: AgentTier, work: { tier: AgentTierName | null; escalation?: AgentEscalation | null; revision?: unknown }, opus = false): AgentTier {
+  const row = reviewerTierOf(tier);
+  if (opus || work.escalation || isPrecisionRevision(work.revision) || !(work.tier === 'SIMPLE' || work.tier === 'MODERATE')) return row;
+  return { ...row, model: AGENT_LEAN_REVIEWER_MODEL, effort: AGENT_LEAN_REVIEWER_EFFORT };
+}
+
+/**
  * OC-30 step 0 (`sc-4f`): how many of a review's differences are structural (a part missing or extra, or parts arranged
  * differently), never a count of remarks:
  *  - a difference the reviewer marks `kind: "structure"` (sc-4f's reviewer text asks for size, detail or structure);
@@ -423,6 +434,8 @@ export function reviewStructuralSc4f(answer: string, parts: readonly string[]): 
     return null;
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  // Code review: without the reviewed build's parts nothing tells a detail from a part of its own: no decision.
+  if (parts.length === 0) return null;
   const { differences, missing, invented } = value as { differences?: unknown; missing?: unknown; invented?: unknown };
   const kinds = (Array.isArray(differences) ? differences : []).filter((item) => typeof item === 'object' && item !== null
     && typeof (item as { kind?: unknown }).kind === 'string' && (item as { kind: string }).kind.trim().toLowerCase() === 'structure').length;
