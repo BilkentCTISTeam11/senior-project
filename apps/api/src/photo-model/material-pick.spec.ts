@@ -283,11 +283,20 @@ describe('OC-30 step 6 (sc-5f): regions held to the product\'s mask', () => {
   const pick = async (regions: MaterialPickInput['regions'], over: Partial<MaterialPickInput> = {}) =>
     (await pickMaterials({ glb: await glbOf([{ name: 'grey_lacquer', rgb: grey }, { name: 'legs_lacquer', rgb: grey }]), rows, regions, masks: [left()], ...over })).picks;
 
-  it('beside a region on the product one off it is left out; the share is recorded', async () => {
+  it('beside two regions on the product that agree one off it is left out; the share is recorded', async () => {
     const photo = await photoOf(grey);
-    const [first] = await pick([region('grey_lacquer', photo, 0, ON), region('grey_lacquer', photo, 0, OFF), region('grey_lacquer', photo, 0, EDGE)]);
-    expect(first!.regions.map((row) => [row.code, row.onMask])).toEqual([['ACCEPTED', 1], ['REGION_OFF_PRODUCT', 0], ['REGION_OFF_PRODUCT', expect.closeTo(0.5, 1)]]);
+    const [first] = await pick([region('grey_lacquer', photo, 0, ON), region('grey_lacquer', photo, 0, [100, 500, 300, 700]), region('grey_lacquer', photo, 0, EDGE)]);
+    expect(first!.regions.map((row) => [row.code, row.onMask])).toEqual([['ACCEPTED', 1], ['ACCEPTED', 1], ['REGION_OFF_PRODUCT', expect.closeTo(0.5, 1)]]);
     expect(first).not.toHaveProperty('offProduct');
+  });
+
+  it.each([1, 2])('a mask that holds the one bad region and none of the %i good ones overrules nothing: all are used, and the agent is asked', async (good) => {
+    const photo = await photoOf(grey), bad = await photoOf([112, 112, 112]);
+    const regions = [region('grey_lacquer', bad, 1, ON), ...Array.from({ length: good }, (_v, i) => region('grey_lacquer', photo, 0, [700, 100 + 300 * i, 900, 300 + 300 * i])), region('legs_lacquer', photo, 0, ON)];
+    const masks = [left(0), left(1)];
+    const [held] = await pick(regions, { masks }), [plain] = await pick(regions, { masks: [] });
+    expect(held!.regions.every((row) => row.code === 'ACCEPTED')).toBe(true);
+    expect(held).toMatchObject({ offProduct: true, reference: plain!.reference });
   });
 
   it('when every region of a material is off the product they are used as without a mask, and asked about; believed once told', async () => {

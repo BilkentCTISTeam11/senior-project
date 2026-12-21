@@ -22,9 +22,10 @@ export interface PerceptionPhoto {
   /** Absent: no mask was made. */
   mask?: { crop: PixelBox; cut: boolean; ambiguous: boolean; confidence: number; pieces: number; stability: number; boxIou: number };
 }
-export type PerceptionOff = 'NOT_READY' | 'NO_BOXES' | 'INTERRUPTED' | 'UNAVAILABLE' | 'SLOW';
+/** `REFUSED`: the service does not take this deployment's key. */
+export type PerceptionOff = 'NOT_READY' | 'NO_BOXES' | 'INTERRUPTED' | 'UNAVAILABLE' | 'REFUSED' | 'SLOW';
 export interface PerceptionWork {
-  /** `asked`: boxes kept, masks being made (a claim that finds this died there). `on`: usable. `off`: not asked again in this round. */
+  /** `asked`: boxes kept, masks being made (a claim that finds this died there). `on`: usable. `off`: not asked again in this round; before the tier is kept, only today's classifier call is made. */
   state: 'asked' | 'on' | 'off';
   code: PerceptionOff | null;
   photos: PerceptionPhoto[];
@@ -81,7 +82,7 @@ export function cropsWorthSending(photos: readonly PerceptionPhoto[], sizes: rea
   }).slice(0, PERCEPTION_MAX_CROPS).map((entry) => entry.photo);
 }
 
-const OFF_CODES: readonly string[] = ['NOT_READY', 'NO_BOXES', 'INTERRUPTED', 'UNAVAILABLE', 'SLOW'] satisfies PerceptionOff[];
+const OFF_CODES: readonly string[] = ['NOT_READY', 'NO_BOXES', 'INTERRUPTED', 'UNAVAILABLE', 'REFUSED', 'SLOW'] satisfies PerceptionOff[];
 
 /** `work.perception` read back into closed shapes; one that does not read is off, never a round that fails. */
 export function perceptionOf(value: unknown): PerceptionWork | null {
@@ -120,7 +121,7 @@ export interface PerceptionClient {
    * The masks of these photos, one request after another within `PERCEPTION_TIMEOUT_MS` for all. The masks that came are kept;
    * `failed` says why the rest did not (a photo the service refused, 422, is only left out). Never throws.
    */
-  masks(photos: readonly { photo: number; image: Uint8Array; box: PixelBox; size: PhotoSize }[]): Promise<{ results: PerceptionResult[]; failed: 'UNAVAILABLE' | 'SLOW' | null }>;
+  masks(photos: readonly { photo: number; image: Uint8Array; box: PixelBox; size: PhotoSize }[]): Promise<{ results: PerceptionResult[]; failed: 'UNAVAILABLE' | 'REFUSED' | 'SLOW' | null }>;
 }
 
 export interface PerceptionClientOptions { url: string; key: string; signal: AbortSignal; timeoutMs?: number }
@@ -153,7 +154,7 @@ export function httpPerceptionClient(options: PerceptionClientOptions): Percepti
             body: JSON.stringify({ image_b64: Buffer.from(entry.image.buffer, entry.image.byteOffset, entry.image.byteLength).toString('base64'), box: entry.box, timeout_ms: Math.max(1, Math.floor(left)) }),
           });
           if (res.status === 422) { await res.body?.cancel(); continue; }
-          if (!res.ok) return { results, failed: 'UNAVAILABLE' };
+          if (!res.ok) return { results, failed: res.status === 401 ? 'REFUSED' : 'UNAVAILABLE' };
           const result = await readAnswer(await res.json(), entry);
           if (result) results.push(result);
         } catch {

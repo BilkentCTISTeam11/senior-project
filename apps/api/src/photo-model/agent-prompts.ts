@@ -1023,7 +1023,7 @@ export const SC4H_TEXT = {
 /** OC-30 step 6 (`sc-5f`): the line about colour regions off the product's mask, and the label of a product crop in the first message. */
 export const SC5F_TEXT = {
   offProduct: (material: string, photos: readonly number[]): string => `region: the colour region of ${material} on photo ${photos.join(' and ')} looks to be off the product (the floor, the wall or another thing): `
-    + 'give a patch that is on the product, or the same one again if it is',
+    + 'give a patch that is on the product, or the same one again if it is, with all the other colour regions as before',
   crop: (zoom: string): string => `Enlarged: ${zoom}`,
 } as const;
 

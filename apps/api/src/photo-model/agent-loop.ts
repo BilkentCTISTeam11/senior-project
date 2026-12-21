@@ -76,7 +76,7 @@ import type { AgentFinishError, AgentFinishInput, AgentFinishOutput, AgentFinish
 import { buildPhaseSeed, conversationZooms, seedZooms } from './agent-lean';
 import type { AgentFinishLibraryInput, LibraryMaterialRow } from './library-material';
 import { answeredFamilies, isPrintName, isSeeThroughName, looksGlassy } from './material-families';
-import { materialPicksOf, materialQuestions, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
+import { materialPicksOf, materialQuestions, PICK_ON_MASK_MIN, type MaterialPick, type MaterialPickInput, type MaterialPickOutput } from './material-pick';
 import { COLOUR_REGION_MAX_SHARE, finishFromF2, laterFinishOf, SWATCH_F2_GUARDS, SWATCH_MAX_DELTA_L, type ColourRegionRefusal, type FinishVersion } from './swatch-tile';
 import {
   AGENT_PRELUDE, AGENT_TOOL_NAMES, REVIEWER_MAX_TURNS_SC4C, agentOpeningText, agentSystemPrompt, checksNowText, agentTools, GATE_TEXT, mm, REVIEWER_SYSTEM, reviewerTools, reviewerTaskText, reviewResultText, revisionOpeningTexts, SC4B_TEXT, SC4C_COST_TEXT, SC4C_TEXT, SC4D_TEXT, SC4E_TEXT, SC4F_TEXT, SC4H_TEXT, SC5A_TEXT, SC5B_TEXT, TEXT, overviewScale, SC5F_TEXT,
@@ -1256,8 +1256,11 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     if (!Array.isArray(frames)) return frames;
     // OC-30 step 6 (`sc-5f`): boxes are asked for only while the mask service answers; otherwise the call is `sc-5e`'s, byte for byte.
     const masks = PHOTO_MODEL_PERCEPTION_VERSIONS.includes(run.promptVersion) ? this.host.perception : undefined;
-    const ready = masks ? await masks.ready() : false;
-    if (masks && !ready) this.host.log.warn(`Photo model: run ${run.id}: the product-mask service does not answer; the round runs without masks.`);
+    const ready = masks && work.perception?.state !== 'off' ? await masks.ready() : false;
+    if (masks && !ready && !work.perception) {
+      this.host.log.warn(`Photo model: run ${run.id}: the product-mask service does not answer; the round runs without masks.`);
+      work.perception = { state: 'off', code: 'NOT_READY', photos: [], crops: [], told: [] };
+    }
     const images: { index: number; jpegOrPng: Buffer }[] = [];
     const shown = new Map<number, PhotoSize>();
     try {
@@ -1303,7 +1306,6 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     };
     let answer: AgentClassifierAnswer;
     let boxes: PerceptionPhoto[] = [];
-    const leasedAt = Date.now();
     try {
       // The note is the classifier's too (one of the round's calls), against the default tier's budget and the largest call cap.
       const noted = await this.note(run, claim, work, { ...AGENT_TIERS[AGENT_DEFAULT_TIER], callCap: AGENT_TIERS.COMPLEX.callCap });
@@ -1319,6 +1321,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
           plain = asked.answer;
           boxes = classifierBoxesOf(asked.answer.boxes, shown, this.photoSizes(claim, work));
         } else if (asked.again) {
+          // Kept before the second call, so that a claim that starts over makes only that one.
+          work.perception = { state: 'off', code: 'NO_BOXES', photos: [], crops: [], told: [] };
+          if (!(await this.twice(() => this.host.store.saveWork(run, { ...work }, { expect: guardOf(work) })))) return 'lost';
+          run = { ...run, work: { ...work } };
           const again = await this.note(run, claim, work, { ...AGENT_TIERS[AGENT_DEFAULT_TIER], callCap: AGENT_TIERS.COMPLEX.callCap });
           if ('outcome' in again) return again.outcome;
           if ('stop' in again) return await byDefault(again.stop);
@@ -1332,7 +1338,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         const result = await this.host.ai.generate<AgentClassifierAnswer>({
           feature: 'capture-precheck', vendorId: run.vendorId!, operationId: run.operationId, systemPrefix: AGENT_CLASSIFIER_SYSTEM,
           schema: AGENT_CLASSIFIER_SCHEMA as Record<string, unknown>, messages: [message], effort: 'low', maxTokens: AGENT_CLASSIFIER_MAX_TOKENS,
-          timeoutMs: Math.max(1_000, classifierTimeoutMs(this.host.aiLeaseTtlSeconds()) - (ready ? Date.now() - leasedAt : 0)), signal: this.host.signal, lease,
+          timeoutMs: classifierTimeoutMs(this.host.aiLeaseTtlSeconds()), signal: this.host.signal, lease,
           // An answer that does not read is an invalid one: the client books it as such and throws AI_INVALID_OUTPUT.
           parse: (json) => classifierAnswerOf(json) ?? (undefined as unknown as AgentClassifierAnswer),
         });
@@ -1344,10 +1350,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       await lease.release();
     }
     const classification: AgentClassification = { by: 'CLASSIFIER', answered: answer.tier, features: answer.features, code: null };
-    return ready ? this.perceive(run, claim, { ...work, tier: tierFromClassifier(answer), classification }, boxes) : choose(tierFromClassifier(answer), classification);
+    return ready && !work.perception ? this.perceive(run, claim, { ...work, tier: tierFromClassifier(answer), classification }, boxes) : choose(tierFromClassifier(answer), classification);
   }
 
-  /** OC-30 step 6: the classifier's call with boxes. `again`: the answer was cut off or misshaped, so today's call is made after it. */
+  /** OC-30 step 6: the classifier's call with boxes. `again`: the answer was cut off, misshaped or refused, which the new text may have caused, so today's call is made after it. */
   private async classifyWithBoxes(run: ClaimedRun, claim: C, message: AiInputMessage, lease: AiLease): Promise<{ answer: AgentClassifierAnswer & { boxes: unknown } } | { again: boolean; error: unknown }> {
     claim.agent!.paidCalls += 1;
     try {
@@ -1359,7 +1365,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       });
       return { answer: result.data };
     } catch (error) {
-      return { again: error instanceof AiError && (error.code === 'AI_INVALID_OUTPUT' || error.code === 'AI_MAX_TOKENS'), error };
+      return { again: error instanceof AiError && ['AI_INVALID_OUTPUT', 'AI_MAX_TOKENS', 'AI_REFUSAL', 'AI_REQUEST_INVALID', 'AI_PROVIDER_REQUEST', 'AI_INPUT_TOO_LARGE'].includes(error.code), error };
     }
   }
 
@@ -1373,7 +1379,8 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
     this.host.log.log(`Photo model: run ${run.id} round ${run.round.id} tier ${work.tier} (CLASSIFIER; features [${work.classification?.features.join(',') ?? ''}]; ${boxes.length} product boxes).`);
     const without = (code: PerceptionOff): Promise<AgentStepResult> => this.advance(run, 'AGENT', { ...asked, perception: { ...asked.perception!, state: 'off', code } }, guardOf(work));
     if (boxes.length === 0) return without('NO_BOXES');
-    if (!(await this.host.store.saveWork(run, { ...asked }, { expect: guardOf(work) }))) return 'lost';
+    // The paid answer: written twice if the statement itself fails, as `advance` does.
+    if (!(await this.twice(() => this.host.store.saveWork(run, { ...asked }, { expect: guardOf(work) })))) return 'lost';
     const made = await this.makeMasks(run, claim, asked, boxes.map((entry) => entry.photo));
     if ('outcome' in made) return made.outcome;
     if (made.results.length === 0) return without(made.failed ?? 'UNAVAILABLE');
@@ -1388,7 +1395,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   }
 
   /** Masks of these photos, kept for the claim. The set and the consent are held once more right before a photo is sent. */
-  private async makeMasks(run: ClaimedRun, claim: C, work: DetailedWork, photos: readonly number[]): Promise<{ results: PerceptionResult[]; failed: 'UNAVAILABLE' | 'SLOW' | null } | { outcome: PhotoModelRowOutcome }> {
+  private async makeMasks(run: ClaimedRun, claim: C, work: DetailedWork, photos: readonly number[]): Promise<{ results: PerceptionResult[]; failed: PerceptionOff | null } | { outcome: PhotoModelRowOutcome }> {
     if (this.host.stopped()) return { outcome: await this.host.shutdown(run) };
     const ended = await this.host.setStillHolds(run, claim);
     if (ended) return { outcome: ended };
@@ -1781,9 +1788,10 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
                   if (asked.families.length > 0) failures.push(SC4H_TEXT.family(asked.families.map((pick) => pick.material)));
                   failures.push(...boxes.map(([material, fault]) => SC4H_TEXT.swatchBox(material, fault === 'small')));
                   // OC-30 step 6: asked once; whatever the agent answers is believed from then on (`told`).
-                  if (asked.offProduct.length > 0 && work.perception) {
-                    failures.push(...asked.offProduct.slice(0, 4).map((pick) => SC5F_TEXT.offProduct(pick.material, [...new Set(pick.regions.filter((row) => row.code === 'ACCEPTED').map((row) => row.photo))])));
-                    change = { ...change, perception: { ...work.perception, told: [...new Set([...work.perception.told, ...asked.offProduct.map((pick) => pick.material)])] } };
+                  const doubted = asked.offProduct.slice(0, 4);
+                  if (doubted.length > 0 && work.perception) {
+                    failures.push(...doubted.map((pick) => SC5F_TEXT.offProduct(pick.material, [...new Set(pick.regions.filter((row) => row.code === 'ACCEPTED' && row.onMask !== undefined && row.onMask < PICK_ON_MASK_MIN).map((row) => row.photo))])));
+                    change = { ...change, perception: { ...work.perception, told: [...new Set([...work.perception.told, ...doubted.map((pick) => pick.material)])] } };
                   }
                 }
               }
@@ -2957,7 +2965,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
         calls: work.calls, builds: work.buildLog, escalations: work.escalation ? [{ ...work.escalation }] : [], roundCalls: run.roundCalls, checksUsed: work.checksUsed,
         classification: work.classification ? { by: work.classification.by, answered: work.classification.answered, features: [...work.classification.features], code: work.classification.code } : null,
         // OC-30 step 6 (`sc-5f`): the product boxes, what their masks said and which crops were sent. Numbers only; absent: not asked for.
-        ...(work.perception ? { perception: work.perception } : {}),
+        ...(work.perception ? { perception: selected?.off ? { ...work.perception, state: 'off' as const, code: selected.off } : work.perception } : {}),
         notes: report.notes, photoPlan: work.photoPlan, finish: finishReport, partBoxes: partBoxesOf(report), declaredSize: { ...size },
         // OC-27 (`sc-4a`): the agent's colour regions left out before FINISH, with why (one its measurement refused is in
         // `finish.swatches[].measured`). Absent: none.
@@ -3519,12 +3527,14 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
   /** OC-30 step 2: FINISH's library entries: the stored picks (else picked now) with their rows and maps; `unreadable`: those left out. */
   private async libraryOfFinish(
     run: ClaimedRun, claim: C, work: DetailedWork, glb: Uint8Array, report: PhotoModelSculptReport, chosen: FinishState,
-  ): Promise<{ entries: AgentFinishLibraryInput[]; picks: MaterialPick[]; unreadable: string[] } | { outcome: PhotoModelRowOutcome }> {
+  ): Promise<{ entries: AgentFinishLibraryInput[]; picks: MaterialPick[]; unreadable: string[]; off?: PerceptionOff } | { outcome: PhotoModelRowOutcome }> {
     let picks = chosen.picks ?? null;
+    let off: PerceptionOff | undefined;
     if (!picks) {
       const said = { regions: chosen.colourRegions ?? work.materialInput?.regions ?? [], answers: work.materialInput?.answers ?? {} };
       const picked = await this.pickLibrary(run, claim, work, glb, report, said, chosen.swatches);
       if ('outcome' in picked) return picked;
+      off = picked.off;
       // The library could not be read: a revision still keeps its base's materials.
       picks = picked.picks ?? work.revision?.picks ?? [];
     }
@@ -3540,7 +3550,7 @@ export class PhotoModelAgentLoop<C extends AgentClaim> {
       else unreadable.push(pick.material);
     }
     if (unreadable.length > 0) this.host.log.warn(`Photo model: run ${run.id}: ${unreadable.length} library material(s) could not be read; they keep the build's own look.`);
-    return { entries, picks, unreadable };
+    return { entries, picks, unreadable, ...(off ? { off } : {}) };
   }
 
   private async framesOf(run: ClaimedRun, claim: C): Promise<Buffer[] | PhotoModelRowOutcome> {

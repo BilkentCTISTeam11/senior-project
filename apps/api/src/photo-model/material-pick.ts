@@ -71,7 +71,7 @@ export interface MaterialPick {
   settled?: true;
   /** Taken from the base version of a revision, not picked again (S2.8). */
   kept?: true;
-  /** `sc-5f`: every region it was read from lies off the product's mask. They are used all the same; the agent is asked once. */
+  /** `sc-5f`: half or more of the regions it was read from lie off the product's mask. They are used all the same; the agent is asked once. */
   offProduct?: true;
 }
 export interface MaterialPickOutput { picks: MaterialPick[] }
@@ -184,8 +184,8 @@ function maskDoubts(input: MaterialPickInput): MaskDoubts | null {
 }
 
 /**
- * Holds a material's accepted regions to the masks. Beside regions on the product that agree, one off it is left out (`REGION_OFF_PRODUCT`).
- * When none is on it they are all used as before and the answer is true: a clean mask can miss a part of the product (a bed
+ * Holds a material's accepted regions to the masks. Beside a majority on the product that agrees, one off it is left out (`REGION_OFF_PRODUCT`).
+ * When most of them are not on it they are all used as before and the answer is true: a clean mask can miss a part of the product (a bed
  * without its bedding), so the agent is asked and not overruled. Regions of a colour the vendor chose, or of a material asked about
  * already (`believed`), are not held to anything.
  */
@@ -199,7 +199,9 @@ function judgeByMask(reads: Read[], doubt: MaskDoubts | null, believed: boolean)
   if (believed) return false;
   const off = accepted.filter((read) => read.report.onMask !== undefined && read.report.onMask < PICK_ON_MASK_MIN);
   if (off.length === 0) return false;
-  if (off.length === accepted.length) return true;
+  // Left out only by a clear majority: a mask of the wrong chair, or of half the product, can hold the one bad region and none of the good
+  // ones. Where fewer than most lie on the product they are all used as before, and the agent is asked.
+  if (accepted.length - off.length <= off.length) return true;
   // What is left must be one colour: the median of three may rest on the one left out (batch 1: a patch on the identical chair beside it).
   const rest = accepted.filter((read) => !off.includes(read)).map((read) => read.linear!);
   if (rest.length > 1 && !combineColourRegions(rest).linear) return false;
@@ -433,7 +435,7 @@ export const PICK_MIN_AREA = 0.03;
 /**
  * What the agent could still say about a build's materials (S2.8): those that need a colour region and have none, and those whose
  * name says nothing. `alone`: worth a refusal of its own: not one material that needs a region has one. Never about a material
- * whose colour the vendor set or that a revision keeps. `offProduct` (`sc-5f`): those whose every region lies off the product's mask.
+ * whose colour the vendor set or that a revision keeps. `offProduct` (`sc-5f`): those with half or more of their regions off the product's mask.
  */
 export function materialQuestions(picks: readonly MaterialPick[]): { regions: MaterialPick[]; families: MaterialPick[]; alone: boolean; offProduct: MaterialPick[] } {
   const open = picks.filter((pick) => !pick.kept && !pick.settled && pick.area >= PICK_MIN_AREA);

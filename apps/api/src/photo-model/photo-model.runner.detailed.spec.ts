@@ -2999,7 +2999,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
             expect(t.ai.calls.map((call) => JSON.stringify([call.systemPrefix, call.schema, call.messages, call.maxTokens, call.effort]))).toEqual(plain.ai.calls.map((call) => JSON.stringify([call.systemPrefix, call.schema, call.messages, call.maxTokens, call.effort])));
             expect(every(t)[0]).toBe(every(plain)[0]);
             expect(t.store.versions[0]!.input.draft).toEqual(plain.store.versions[0]!.input.draft);
-            expect(reportOf(t)).not.toHaveProperty('perception');
+            // An outage is told apart from a deployment without the service.
+            if (options.perception) expect(reportOf(t).perception).toEqual({ state: 'off', code: 'NOT_READY', photos: [], crops: [], told: [] });
+            else expect(reportOf(t)).not.toHaveProperty('perception');
           }
           expect(down.seen).toEqual({ health: 1, masks: 0 });
         });
@@ -3073,24 +3075,45 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
           expect(reportOf(t).perception).toMatchObject({ state: 'off', code: 'UNAVAILABLE' });
         });
 
-        it('an answer with boxes that is cut off is asked again as today\'s; both calls are counted', async () => {
+        it.each(['AI_MAX_TOKENS', 'AI_REFUSAL'] as const)('an answer with boxes that ends as %s is asked again as today\'s', async (code) => {
           const service = await maskService();
-          const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], SC5F({ classifier: [new AiError('AI_MAX_TOKENS'), { ...MODERATE_ANSWER, tier: 'COMPLEX' }], perception: service.perception }));
+          const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], SC5F({ classifier: [new AiError(code), { ...MODERATE_ANSWER, tier: 'COMPLEX' }], perception: service.perception }));
           await driveGlb(t, buried, () => t.ai.converseCalls.length >= 1);
           expect(t.ai.calls.map((call) => call.systemPrefix)).toEqual([AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SYSTEM]);
           expect(t.work()).toMatchObject({ tier: 'COMPLEX', perception: { state: 'off', code: 'NO_BOXES' } });
           expect(service.seen.masks).toBe(0);
         });
 
+        it('the boxes failed and today\'s call was not answered: the next claim makes only that call', async () => {
+          const service = await maskService();
+          const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], SC5F({ classifier: [new AiError('AI_MAX_TOKENS'), new AiError('AI_RATE_LIMITED'), { ...MODERATE_ANSWER, tier: 'COMPLEX' }], perception: service.perception }));
+          await driveGlb(t, buried, () => t.ai.converseCalls.length >= 1);
+          expect(t.ai.calls.map((call) => call.systemPrefix)).toEqual([AGENT_CLASSIFIER_BOXES_SYSTEM, AGENT_CLASSIFIER_SYSTEM, AGENT_CLASSIFIER_SYSTEM]);
+          expect(t.work().tier).toBe('COMPLEX');
+        });
+
+        it('the write that keeps the paid answer is tried again when its statement fails', async () => {
+          const service = await maskService();
+          const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], SC5F({ classifier: [withBoxes()], perception: service.perception }));
+          const saveWork = t.store.asStore.saveWork.bind(t.store.asStore);
+          let dropped = false;
+          vi.spyOn(t.store.asStore, 'saveWork').mockImplementation(async (...args) => { if (!dropped) { dropped = true; throw new Error('connection'); } return saveWork(...args); });
+          await driveGlb(t, buried, () => t.ai.converseCalls.length >= 1);
+          expect(dropped).toBe(true);
+          expect(t.ai.calls).toHaveLength(1);
+          expect(t.work().perception).toMatchObject({ state: 'on', crops: [0, 1, 2] });
+        });
+
         it('a claim that died while the masks were made: the paid tier stands, nothing is asked twice', async () => {
           const service = await maskService();
           const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], SC5F({ classifier: [withBoxes()], perception: service.perception }));
-          let died = false;
+          let died = false, tries = 0;
           // The process ends right after the answer was kept.
           const saveWork = t.store.asStore.saveWork.bind(t.store.asStore);
           vi.spyOn(t.store.asStore, 'saveWork').mockImplementation(async (...args) => {
             const kept = await saveWork(...args);
-            if (!died && (args[1] as { perception?: { state?: string } }).perception?.state === 'asked') { died = true; throw new Error('the process ended'); }
+            // Both tries of the statement: what follows is a new claim.
+            if (tries < 2 && (args[1] as { perception?: { state?: string } }).perception?.state === 'asked') { tries += 1; died = true; throw new Error('the process ended'); }
             return kept;
           });
           await driveGlb(t, buried, () => t.ai.converseCalls.length >= 1);
