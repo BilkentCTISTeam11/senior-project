@@ -713,6 +713,166 @@ pins are unchanged. f1 identity holds: the armchair pack gives `31cd83ae…` and
   Checked offline: the paid source with only the roll changed to the rule (65 mm wide, centred on the wall top) passes forma
   strict through p2, and its f2 render shows no line where the paid build's does (same lights and camera).
 
+### 5.0g Part 3 (declared joints, `sc-4d`) and D (matched-camera overlay): spec (21 Dec, no AI call)
+
+**Decision on scope.** Part 3 is specified and implemented here; D is specified only ("D" below). D needs new agent output
+(landmark marks), image tokens on every build and a rasteriser in the API, and none of it can be validated end to end
+without a paid call. Part 3 costs almost no tokens and has its offline evidence on disk. **This swaps §5.0c's order ("D, then
+Part 3") and departs from its review item 9 ("D is not fully deferred")**: recorded here as a change to that ruling. The
+owner's pass criterion keeps the matched-camera clay views from the dev harness (`apps/worker/scripts/oc27-matched-clay.py`).
+
+**Plan or no plan.** Plan-free joint probes cannot say whether a step is wrong: a 15 mm reveal of a table apron is design, a
+40 mm proud post on this chair is a defect; only the photos know. So the agent declares the joints it reads (spec §5.4's
+`joints`, reduced), and the code checks that the build does what the agent read, as the form check (C) does for shape.
+
+**Lines only (architect review, binding).** `sc-4d` never refuses on a joint and never lists one under "Must be fixed before
+finish". The offline evidence (below) was produced by someone who knew the builds, with one good geometry, and the probe code
+was revised after seeing the data; no agent-declared joint and no agent face choice has been probed. Refusals come later as
+`sc-4e`, only when the paid runs of OC-29 §9 (the blind, agent-declared sample) show: on at least 2 products (one not an
+armchair, with side-face joints) every joint the owner or the reviewer judges correct reads met or not read, and the agent's
+face convention is right on at least 90 % of its joints. `sc-4e`'s gate then re-reads the side probes at finish against the
+current table (never a stale build-log entry), offers "or correct the joint with measure (update: true)", never refuses a
+negative side `mounted_on` on a rigid/soft pair (it belongs to the embedding gate, mapped through `view.pieces`), and refuses
+only when at least 2 read probes miss and the worst by at least 10 mm.
+
+**Data flow.**
+
+1. `measure` (sc-4d, its own tool object; sc-4c's bytes unchanged) takes optional `joints: [{a, b, rel, face}]`, at most 16
+   (`JOINT_MAX`; the armchair's reference plan has 14). `a`, `b`: names of the table's parts (a family name of pieces counts;
+   matched with `sameLoosely`); `rel`: `mounted_on`, `flush_with`, `continues_into`. `face`, per relation:
+   - `mounted_on`: the side of b that a is on (a post in front of the body: `front`; a seat against the inside of the left
+     wall: `right`; a leg under the body: `bottom`);
+   - `flush_with`: the direction both faces look, in one plane (`front` for a post's front flush with the arm's front);
+   - `continues_into`: `top` (a runs on from b's top: a roll on a wall).
+   Read leniently: an entry with an unknown name or value, `a = b`, a duplicate, `continues_into` with another face, or past
+   the cap is dropped with a line (`JOINT_DROPPED`, `MEASURE_SC4D_TEXT.jointsDropped`), never refused. The values are in the
+   description, not as schema enums (the tools JSON is at its cap). Stored in `MeasureTable.joints` (read back by `tableOf`,
+   so in `buildReport.measurements` too, and in the `draft` of a refused table); `update: true` with `joints` replaces the
+   list, without it keeps the last one. The accepted answer says "Joints (n): every build is checked against them";
+   `tableText` lists them for the reviewer.
+2. Every build of a first round with a table holding joints: `jointChecks(joints, jointParts(raw, groups, kept, sameLoosely))`
+   (`agent-joints.ts`, pure) in the API beside the form read, in try/catch (a fault or an unreadable GLB is one "not read"
+   line and a log warning). Parts are found as `formChecks` finds a row's part: the raw meshes (a piece named on its own is
+   that piece), a family of pieces (`pieceGroups`, read piece by piece and their inside intervals joined, so overlapping
+   pieces make no inner face), a joined member's part (`report.merged`), the folded name, else every top-level part the name
+   loosely names (a row `leg` for `leg_1`…`leg_4`: each is checked against the other part where they lie within 100 mm).
+   Revisions have no table and are not probed.
+3. The agent's build result gets one block (`SC4D_TEXT.joints`): a line per joint not met (part, relation, face, worst value,
+   where), and the counts met and not read.
+4. The joints not met are JOINT_UNMET: kept in the build log entry (`joints`, admin-only: the version's
+   `buildReport.builds`), named in one API log line, and **always** put to the reviewer of that build as questions
+   (`SC4D_TEXT.reviewer`; one review a round comes before finish, OC-29 C). They are not part of `reviewerAnswerGaps` (no
+   re-ask). A reviewer who confirms one reports it in `differences` like any other difference, so it counts towards the
+   review's escalation threshold (`reviewCount`, OC-29 A2): see cost below.
+
+**Probes** (axes as the script's; `t` along the face's direction; tolerance `JOINT_TOLERANCE_MM` 5 for all):
+
+| Relation | Read | Met when |
+|---|---|---|
+| `mounted_on`, side faces | lines along the face's direction through each separate cut of a (closed loops, largest four: a part of four legs is read at each leg) at 20/40/60/80 % of the band a and b share; gap = a's near face − b's nearest surface facing that way | \|gap\| ≤ 5 (embedded < 0 is not met) |
+| `mounted_on`, top/bottom | the vertical line through each body of a (found at both of its ends: a short leg of four stands on the floor with the rest) | gap ≤ 5: **a sink is met** (it is hidden, as the embedding probe holds, and the prompt sinks a swept edge on purpose) |
+| `flush_with`, side faces | a at each cut's centre, b on a parallel line 12 mm beside it towards b's centre (b's own cut centre when b lies wholly beyond that point), at 10/25/40/55/70 % of the shared band (low: spike §7); step = a's face − b's nearest face of the same direction | \|step\| ≤ 5 |
+| `flush_with`, top/bottom | a's top at each cut's centre against b's top on vertical lines 12 mm beside it, in each direction where b is | \|step\| ≤ 5 |
+| `continues_into`, top | rays from b's centre every 15° that meet a (b's centre itself when it lies inside a's footprint); at each, along the wall's own normal (from the union's cut 20 mm under the seam), a ∪ b from 40 mm below a's bottom (the seam) to 40 mm below the union's top: the largest jump of either surface between samples 2.5 mm apart (spike §5) | jump ≤ 5 |
+
+A surface farther than `JOINT_REACH_MM` (100) from a's face is a line that missed b: not read. A missing part makes the joint
+unmet (`missing`); every value not read is "not read", never a difference. `continues_into` is the slow probe: at most one a
+build (`JOINT_CONTINUES_MAX`), triangles filtered once per station to the station's vertical slab, and not read above 60,000
+triangles. Hollow parts (a ring's cut centre is its hole) read "not read" where only the centre is probed; later, probe each
+loop.
+
+**Offline validation** (runner `p3/run2.ts`, frozen output `p3/final3.txt`, in the session scratchpad named in §5.0d). Through the production path (`glbPartMeshes`, `pieceGroups`, `jointParts`,
+`jointChecks`). The joint plan for the armchair is the spike's (§5 of the spike doc) plus the seat against each wall and the
+post top against the roll, 14 joints, written before any probe ran; the spike's freely named roll pieces are renamed
+`roll_<k>` as an sc-4b+ build names them. The probe code was revised after its first run on all builds and again after the
+architect review, so the numbers are **not blind** (above). Values in mm, worst probe:
+
+| Build | post mounted_on front | post flush front | post flush outer side | seat flush post front | seat against wall | back leg under | post top vs roll top | continues_into |
+|---|---|---|---|---|---|---|---|---|
+| spike (good) | 0 | 0 | 0.3 | 0 | 0.1 | 0 | −29.5 | 1.9 |
+| controls not aimed at the relation (circle roll, flat arm, ledge, noembed, embedded, inset, lean, proud) | 0 | 0 | 0.3 | 0 | 0.1 | 0 | — | — |
+| control post embedded | **−57.8** | | | | | | | |
+| control post inset 12 | | **−12** | | **12** | | | | |
+| control post proud 15 | **11.9** (one probe of four) | **15** | | **−15** | | | | |
+| control post lean (b5's) | | | **7.8** | | | | | 22.8 (one station; false) |
+| controls ledge / circle roll / noembed | | | | | | | | **17.7 / 10 / 53.9** |
+| 4a58 b1–b5 (sc-3, owner-rejected) | **−44.6 to −61** | ±4.6 (passes, as §5.5 predicted) | **12.9–18.5** | 2.9–4.9 | b1 **−8.6**, b2–b5 −0.4 to −0.7 | −30, a sink from below: met | | missing roll |
+| paid 5e548f91 b3/b4 (sc-4c) | −1 to 1.8 | **44–87** | **−7 to −7.6** | **−24** | **−6.6/−6.8** | −0.8/0.7 | **−8/−6.9** | 3.2 |
+| paid b6/b7 (shipped) | −0.9 | **41.8–43.9** | **−13 to −13.4** | **−24** | **−12.4/−12.6** | −1.4 | −0.3/−2.3 | 1.2 |
+| paid b7, roll per §5.0f (i) | −0.9 | **43.9** | **−13** | **−24** | **−12.4** | | 6.1 | 1.7 |
+| sehpa b4/b6/b7 (apron ring and shaft under the top, shaft on the base) | apron ring −0.4 at each of its four pieces, shaft −1 / 0: all met | | | | | | | |
+
+- **Separation.** `mounted_on` and side `flush_with`: every good build and every control not aimed at the relation reads ≤ 0.3
+  mm; every bad case reads ≥ 6.6 mm. The closest calls are the lean control (7.8) and the paid seat-to-wall (6.6–6.8 on
+  b3/b4). No false difference on the sehpa.
+- **Not separated / no truth.** `flush_with` top: the spike's own post top is 23–30 mm under its roll, and nothing says where
+  the real post top is relative to the roll. `continues_into`: it catches the ledge, the round tube and the unsunk roll, but
+  reads 22.8 at one station of the lean control (a post, not the roll, is at fault there) and cannot see the §5.0f (i)
+  3.5 mm step (within tolerance). Both are lines like the rest; the reviewer judges.
+- **Time.** 1–40 ms a build without `continues_into`, 45–115 ms with it on the spike's 18k triangles (1.3 s before the slab
+  filter), on the API's thread as the form read.
+
+**Owner complaints (§5.0f (c)–(g)).**
+
+- (d) seat too wide / seat-to-side joints: the joint part is read. On the shipped build the seat pushes 12.4 mm into the walls
+  low down (a vertical seat between leaning walls), the posts sit 13 mm inside the shell's sides, and the seat front is 24 mm
+  behind the posts. "Seat too wide" itself is a reading of the photos: D.
+- (e) post top too high: read as `flush_with(post, shell, front)`: the shipped posts stand 39–44 mm in front of the arm, so the
+  post's top shows above the arm's rolled front (matched clay p00); beside the post the roll's top is level with it (−2.3).
+  The agent must declare the joint; sc-4d's text names it generically (a against b, faces in one plane).
+- (f) leg C-curve (splay, 4 mm bow): recorded. The splay is the agent's axis reading (D); the bow is `bar`'s curve, which p1/p2
+  must keep; a fix is a new prelude id with the strict grid re-run, not here.
+- (g) side walls without the inward bulge: recorded. No field holds a bulge; a `plan_outline` at heights (sc-4c) can, if the
+  agent traces it; checking it needs D.
+- (c) sehpa scallops as straight flanks: recorded; a reading issue (D).
+
+**Versions, flags, deploy, rollback.** `sc-4d` = `sc-4c` + the joints field in `measure`, the joint lines and the reviewer's
+joint questions; it is in `PHOTO_MODEL_DETAILED_PROMPT_VERSIONS`, the env enum, the f2 rule and the app config, and the lean
+mode applies to it as to sc-4c. The worker is not changed (no payload field), so the worker-first rule has nothing to deploy:
+deploy the API, then set `PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4d` (production still requires `f2`). Rollback: **unset the
+flag first, then roll back the API** (an older API's env enum rejects `sc-4d` and does not boot with it set). An older API
+reads a stored sc-4d run as the latest version it knows (sc-4c), with sc-4c's texts and system prompt; its `tableOf` drops
+`joints`, and a changed tool list invalidates the round's earlier thinking blocks (the §5.0e 400 on an enforced account).
+
+**Cost per run.** The tools JSON grows by 512 bytes (≈ 130 input tokens a call, cached after the first: < 0.001 USD a run); the
+largest sc-4d tool list is 12,287 of the 12,288-byte cap, so D (or any further tool text) needs the cap raised first. The
+joints in `measure`: 8–16 entries ≈ 150–300 output tokens once (≈ 0.003–0.006 USD on Opus). Joint lines: ≈ 40–150 input tokens
+per build. The reviewer's questions: ≈ 50–200 input tokens and possibly one or two more zooms (≈ 0.01–0.03 USD); a confirmed
+joint difference counts towards the review's escalation at three or more (a Sonnet-to-Opus review escalation costs about
+0.1–0.3 USD when it happens). No refusal, so no rebuild is caused; no extra AI call.
+
+**Tests.** `agent-joints.spec.ts` (synthetic boxes: each relation met and each failure, a U-shaped neighbour, a sink from below
+met, overlapping pieces, a part of four legs, a row naming several parts, the `continues_into` cap, the parser's drops and
+cap line, stored results read back); `agent-shape.spec.ts` (sc-4c ignores joints, sc-4d keeps and drops, update keeps or
+replaces, reload, draft, `tableText`); `agent-prompts.versions.spec.ts` (sc-4c pins unchanged with sc4d false, sc-4d tools,
+texts and reviewer task pinned, byte cap for every variant, only measure differs); `photo-model.runner.detailed.spec.ts` (an
+sc-4d round: the line, the build log, the reviewer's question, no refusal, READY; sc-4c with the same answers unchanged);
+version and env tests.
+
+**D (matched-camera overlay), specified, not implemented.** Goal: the agent and the reviewer see their build's outline over
+the photos from the photos' own cameras, so readings like (c), (d) "seat too wide", (f) splay and (g) bulge can be judged.
+
+- Cameras: `solveLandmarkFrame` (`frame-landmarks.ts`) from ≥ 4 marks per photo of named points (feet, joints, corners) that
+  the agent gives once in `measure` (new field `marks`), with the declared size as the metric anchor. Axes: frame's box is
+  corner-origin, y up, front at z = D; forma is centred, front at −y, z up: map (x, y, z)_forma → (x + W/2, z, D/2 − y) (a
+  proper rotation, checked in the architect review).
+- Overlay: project the build's mesh silhouette (edges between front- and back-facing triangles) with `projectPoint`, rasterise
+  a 1-px outline on a down-scaled photo in the API (a JS rasteriser; no Blender), for the 2–3 photos with the lowest
+  reprojection error. Validate first offline against research3's photo-00 fit and `oc27-matched-clay.py`'s sheet.
+- Cost: `marks` ≈ 24 points × 2–4 photos ≈ 400–800 output tokens once; each overlay image ≈ 1,000–1,600 input tokens, so 2
+  overlays on each of 5–7 builds ≈ 10–22k input tokens a run (≈ 0.05–0.10 USD, more before caching), and image-budget
+  pressure on pruning (OC-29 A1). The tools JSON has no room left after `joints`: raise the cap (and its client test) in the
+  same version as `marks`, so the version is pinned once. Owner decision before a paid run.
+
+**Architect review of §5.0g (21 Dec), applied.** Binding: (1) a sink from above or below is met; (2) all of Part 3 lines only
+in sc-4d, refusals as sc-4e on the criterion above; (3) parts found as `formChecks` finds them, multi-instance rows expanded,
+a missing part never held; offline evidence re-run through the production path; (4) pieces read piece by piece; (5) cap 16
+with a line for entries past it, outputs frozen; (6) one `continues_into` a build, slab filter, triangle cap; (7, 8) for sc-4e:
+no stale finish read, one defect one refusal; (9) `face` defined per relation and the real tool object measured (12,287 of
+12,288); (10) the reviewer always gets the unmet joints, outside `reviewerAnswerGaps`, escalation cost stated; (11) version
+wiring and rollback order; (12) the order change recorded. Non-binding taken: multi-probe refusal margins (for sc-4e), hollow
+parts "not read" recorded, joints persisted with the version (through `measurements`), the tests listed.
+
 ### 5.1 Spike first (no AI calls, blocking for the A track)
 
 - Hand-write the target construction in forma 0.4.6: a swept roll with a soft cross-section, a shell surface, and posts mounted on
