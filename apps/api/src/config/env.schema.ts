@@ -385,10 +385,10 @@ export const envSchema = z.object({
    */
   AI_CAPTURE_PRECHECK_MODEL: captureModel('claude-haiku-5-5'),
   /** Model of `capture-build` and `capture-review`. */
-  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-5'),
-  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_BUILD_MODEL: captureModel('claude-opus-5-6'),
+  AI_CAPTURE_JUDGE_MODEL: captureModel('claude-opus-5-6'),
   /** OC-11 slice 2a: model of `capture-refine` (the refinement layer's INSPECT call). */
-  AI_CAPTURE_REFINE_MODEL: captureModel('claude-opus-5-5'),
+  AI_CAPTURE_REFINE_MODEL: captureModel('claude-opus-5-6'),
   /**
    * OC-04: ceiling per UTC month for all capture features together, inside AI_MONTHLY_BUDGET_USD (the start is refused when it is
    * above it). 0 (the default) turns capture off: nothing is sent.
@@ -526,7 +526,10 @@ export const envSchema = z.object({
    */
   PHOTO_MODEL_FINISH_VERSION: z.enum(['f1', 'f2', 'f3']).default('f1'),
   /**
-   * OC-27 §4.2a correction 5: the prompt version a new DETAILED run is enrolled with. `sc-3` (the default) is today's;
+   * OC-31: `sc-4f` is the default. The 5.6 models refuse a conversation that prunes earlier turns, so `sc-3`, `sc-4a` and `sc-4b`
+   * still parse but refuse the start while PHOTO_MODEL_DETAILED_ENABLED is on; runs already recorded with them go on. The
+   * finish pairings below are likewise held only while DETAILED is on.
+   * OC-27 §4.2a correction 5: the prompt version a new DETAILED run is enrolled with. `sc-3` was the first;
    * `sc-4a` is `sc-3` with `finish`'s colour regions (the overview patches whose measured colour B1 normalises a swatch to
    * under `f2`). A run keeps the version it was enrolled with. Paid runs on `sc-4a` only after the owner signs off the
    * harness renders (spec §4.2a item 7). In production `sc-4a` refuses the start unless PHOTO_MODEL_FINISH_VERSION=f2.
@@ -538,7 +541,7 @@ export const envSchema = z.object({
    * OC-30 step 4: `sc-5a` is `sc-4f` with the code-only checks V1 (lines only, API only); f3 in production, as sc-4f.
    * OC-30 step 5: `sc-5b` is `sc-5a` with the closed-question review; not released (its offline gate did not pass), so production refuses it.
    */
-  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-5a', 'sc-5b']).default('sc-3'),
+  PHOTO_MODEL_DETAILED_PROMPT_VERSION: z.enum(['sc-3', 'sc-4a', 'sc-4b', 'sc-4c', 'sc-4d', 'sc-4e', 'sc-4f', 'sc-5a', 'sc-5b']).default('sc-4f'),
   /**
    * OC-27 D1 (owner 2026-12-20, spec §4.4): true lets a COMPLEX round's calls write up to 20 000 output tokens in 300 s
    * (16 000 and 240 s when false, the default). Recorded per round at PREPARE. A call whose larger worst case would cross a
@@ -730,17 +733,24 @@ export const envSchema = z.object({
   // OC-27 (review of step 1): sc-4a's colour regions only do anything under f2 (B1 measures them); on f1 the agent would be
   // asked for regions that are never used, so production refuses the pair.
   // OC-27 step 2: sc-4b, sc-4c, sc-4d and sc-4e keep sc-4a's colour regions, so the same rule holds for them.
-  const regions = env.PHOTO_MODEL_DETAILED_PROMPT_VERSION !== 'sc-3';
+  // OC-31: a version that prunes cannot start a run on the 5.6 models. This and the pairings are asked only while DETAILED is on:
+  // the default version needs f3, and an API without DETAILED must start with neither set.
+  const detailed = env.PHOTO_MODEL_DETAILED_ENABLED;
+  const prunes = ['sc-3', 'sc-4a', 'sc-4b'].includes(env.PHOTO_MODEL_DETAILED_PROMPT_VERSION);
+  if (detailed && prunes) {
+    ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} cannot start new runs on Claude 5.6 (it edits earlier turns, which the API refuses); set sc-4c or later, or remove the line for the default sc-4f` });
+  }
+  const pairs = env.NODE_ENV === 'production' && detailed && !prunes;
   // OC-27 §5.0i: f3 is f2 with the content guard, so it holds the rule too.
-  if (env.NODE_ENV === 'production' && regions && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
+  if (pairs && env.PHOTO_MODEL_FINISH_VERSION !== 'f2' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: `${env.PHOTO_MODEL_DETAILED_PROMPT_VERSION} needs PHOTO_MODEL_FINISH_VERSION=f2 (or f3) when NODE_ENV=production (its colour regions are used only by the f2 finish)` });
   }
   // OC-27 §5.0i, OC-30 step 0: production pairs sc-4f with f3's swatch content guard (the plan's pairing; the next batch runs both).
-  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4f' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
+  if (pairs && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-4f' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-4f needs PHOTO_MODEL_FINISH_VERSION=f3 when NODE_ENV=production (the two are released together)' });
   }
   // OC-30 step 4: sc-5a is sc-4f with the V1 checks, so it keeps sc-4f's pairing with f3.
-  if (env.NODE_ENV === 'production' && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5a' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
+  if (pairs && env.PHOTO_MODEL_DETAILED_PROMPT_VERSION === 'sc-5a' && env.PHOTO_MODEL_FINISH_VERSION !== 'f3') {
     ctx.addIssue({ code: 'custom', path: ['PHOTO_MODEL_DETAILED_PROMPT_VERSION'], message: 'sc-5a needs PHOTO_MODEL_FINISH_VERSION=f3 when NODE_ENV=production (sc-4f\'s pairing)' });
   }
   // OC-30 step 5: the closed-question review has not passed its offline gate nor paid measurement R: test stacks only.

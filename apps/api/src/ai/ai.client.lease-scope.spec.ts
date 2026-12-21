@@ -47,7 +47,7 @@ const call = (feature: 'capture-judge' | 'capture-precheck', vendorId: string, o
 const answer = { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"value":1}' }], usage: { input_tokens: 10, output_tokens: 3, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } };
 
 /** Before the count a capture call reserves its output-only worst case. */
-const JUDGE_RESERVE = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 6000, cacheReadTokens: 0, cacheWriteTokens: 0 });
+const JUDGE_RESERVE = aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens: 6000, cacheReadTokens: 0, cacheWriteTokens: 0 });
 const PRECHECK_RESERVE = aiCostMicroUsd('claude-haiku-5-5', { inputTokens: 0, outputTokens: 2048, cacheReadTokens: 0, cacheWriteTokens: 0 });
 
 describe('AiClient OC-08: the judge lease scope', () => {
@@ -66,7 +66,7 @@ describe('AiClient OC-08: the judge lease scope', () => {
     acquire = vi.fn(async (subject: string) => leaseOf(subject));
     record = vi.fn().mockResolvedValue('call1');
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 200_000_000n, leaseTtlSeconds: 120 };
-    aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+    aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
     const budgetStore = new MemoryBudgetStore();
     reserves = ledgerReserves(budgetStore);
     client = new AiClient({ ai, aiCapture } as unknown as AppConfigService,
@@ -144,10 +144,10 @@ describe('AiClient OC-08: the judge lease scope', () => {
  * flight), per ceiling, without reserving anything or calling the provider.
  */
 describe('AiClient.captureCeilings', () => {
-  const WORST = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 6000, cacheReadTokens: 0, cacheWriteTokens: 80_000 });
+  const WORST = aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens: 6000, cacheReadTokens: 0, cacheWriteTokens: 80_000 });
   function clientWith(spend: { app?: bigint; capture?: bigint; vendor?: bigint }) {
     const ai = { key: 'test-only-never-network', model: 'claude-haiku-5-5', baseUrl: 'https://api.anthropic.com', monthlyBudgetMicroUsd: 20_000_000n, leaseTtlSeconds: 120 };
-    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5', monthlyBudgetMicroUsd: 10_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
+    const aiCapture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6', monthlyBudgetMicroUsd: 10_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n };
     const monthlySpendMicroUsd = vi.fn(async (scope?: unknown) => (scope ? spend.capture ?? 0n : spend.app ?? 0n));
     const vendorMonthlySpendMicroUsd = vi.fn(async () => spend.vendor ?? 0n);
     const acquire = vi.fn();
@@ -182,25 +182,25 @@ describe('AiClient.captureCeilings', () => {
   });
   // P0 merge review B1: before a converse call the look-ahead prices what converse reserves (its 100K prompt, the tier's model).
   it('prices a converse call at its own model and prompt limit when the caller names them', async () => {
-    const at80k = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 80_000 });
-    const at100k = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
+    const at80k = aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 80_000 });
+    const at100k = aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
     expect(at100k).toBeGreaterThan(at80k);
     // The vendor's spend leaves room for the 80K worst case but not for the 100K one.
     const { client } = clientWith({ vendor: 5_000_000n - at80k });
     expect((await client.captureCeilings('capture-build', V1, 16_000)).vendor).toBe(false);
     expect((await client.captureCeilings('capture-build', V1, 16_000, { promptTokens: 100_000 })).vendor).toBe(true);
-    expect((await client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-opus-5-5', promptTokens: 100_000 })).vendor).toBe(true);
+    expect((await client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-opus-5-6', promptTokens: 100_000 })).vendor).toBe(true);
   });
   it('prices the named model, not the feature setting (Sonnet is cheaper than the Opus build setting)', async () => {
-    const opus = aiCostMicroUsd('claude-opus-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
-    const sonnet = aiCostMicroUsd('claude-sonnet-5-5', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
+    const opus = aiCostMicroUsd('claude-opus-5-6', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
+    const sonnet = aiCostMicroUsd('claude-sonnet-5-6', { inputTokens: 0, outputTokens: 16_000, cacheReadTokens: 0, cacheWriteTokens: 100_000 });
     expect(sonnet).toBeLessThan(opus);
     const { client } = clientWith({ vendor: 5_000_000n - sonnet });
     expect((await client.captureCeilings('capture-build', V1, 16_000, { promptTokens: 100_000 })).vendor).toBe(true);
-    expect((await client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-sonnet-5-5', promptTokens: 100_000 })).vendor).toBe(false);
+    expect((await client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-sonnet-5-6', promptTokens: 100_000 })).vendor).toBe(false);
     // One micro-USD more crosses it at the Sonnet price too.
     const tight = clientWith({ vendor: 5_000_000n - sonnet + 1n });
-    expect((await tight.client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-sonnet-5-5', promptTokens: 100_000 })).vendor).toBe(true);
+    expect((await tight.client.captureCeilings('capture-build', V1, 16_000, { model: 'claude-sonnet-5-6', promptTokens: 100_000 })).vendor).toBe(true);
   });
   it('refuses an unpriced model or a bad prompt size before reading anything', async () => {
     const { client, vendorMonthlySpendMicroUsd } = clientWith({});

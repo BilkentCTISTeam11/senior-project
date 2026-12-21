@@ -45,7 +45,7 @@ import { appendLedger, invocationMicroUsd, ledgerMicroUsd, readLedger, spendRefu
  *
  * Money: each call's worst case (the prompt as a cache write plus 32 000 output tokens) is reserved against AI_LIVE_MAX_USD
  * (the guard's default of 0.10 lets no call through) and, when CAPTURE_SPIKE_DIR is given, against that ledger's cap
- * CAPTURE_SPIKE_CAP_USD (default 50) with role `frame-photos`. Model: PHOTO_FRAME_MODEL (default claude-opus-5-5), effort
+ * CAPTURE_SPIKE_CAP_USD (default 50) with role `frame-photos`. Model: PHOTO_FRAME_MODEL (default claude-opus-5-6), effort
  * PHOTO_FRAME_EFFORT (default medium, as the product runner's frame calls: at high the first trial's 32 000 tokens all went to
  * thinking). The effort is part of an answer's inputs, so an answer of another effort is never reused.
  * Expected: 0.40 to 0.60 USD a call, a round with its fix 0.80 to 1.20 USD; the dry run prints the reserve of the frame call,
@@ -63,7 +63,7 @@ const DRY = env.PHOTO_FRAME_DRY === '1' && !LIVE_ENABLED && Boolean(env.PHOTO_FR
 const ENABLED = !DRY && LIVE_ENABLED && env.RUN_PHOTO_FRAME === '1' && Boolean(env.PHOTO_FRAME_DIR) && outsideRepo(DIR) && (!SPIKE_DIR || outsideRepo(SPIKE_DIR));
 const RUN = /^[a-z0-9_-]{1,40}$/.test(env.PHOTO_FRAME_RUN ?? '') ? env.PHOTO_FRAME_RUN! : 'frame-1';
 const RUN_DIR = join(DIR, '_runs', RUN);
-const MODEL = env.PHOTO_FRAME_MODEL ?? 'claude-opus-5-5';
+const MODEL = env.PHOTO_FRAME_MODEL ?? 'claude-opus-5-6';
 /** Trial knob: the effort of the frame call (default medium, as the product runner's frame calls; part 8b's first trial). */
 const EFFORT = (['low', 'medium', 'high'] as const).find((value) => value === env.PHOTO_FRAME_EFFORT) ?? 'medium';
 const LIMITS = photoModelCallLimits('FIRST', 'frame');

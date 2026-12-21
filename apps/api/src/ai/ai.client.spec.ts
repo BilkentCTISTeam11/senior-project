@@ -589,7 +589,7 @@ describe('AiClient SDK boundary', () => {
       return release;
     };
     beforeEach(() => {
-      capture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-5', judgeModel: 'claude-opus-5-5',
+      capture = { precheckModel: 'claude-haiku-5-5', buildModel: 'claude-opus-5-6', judgeModel: 'claude-opus-5-6',
         // OC-10a part 5: the build ceiling equals the capture ceiling here, so it is never the first one crossed in these tests
         // (its own tests are in ai.client.build-scope.spec.ts).
         monthlyBudgetMicroUsd: 180_000_000n, vendorMonthlyBudgetMicroUsd: 5_000_000n, buildMonthlyBudgetMicroUsd: 180_000_000n };
@@ -625,11 +625,11 @@ describe('AiClient SDK boundary', () => {
       expect(AI_TOKEN_CAPS).toMatchObject({ 'capture-precheck': 2048, 'capture-build': 32_000, 'capture-review': 24_000, 'capture-judge': 6000 });
     });
     it('runs a capture feature on its own model (OC-04 04b: through the streamed path), and records that model', async () => {
-      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
-      expect(mock.count.mock.calls[0]![0].model).toBe('claude-opus-5-5');
-      expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 24_000 });
+      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-6' });
+      expect(mock.count.mock.calls[0]![0].model).toBe('claude-opus-5-6');
+      expect(mock.stream.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-6', max_tokens: 24_000 });
       expect(mock.create).not.toHaveBeenCalled();
-      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-5', vendorId: V1 });
+      expect(record.mock.calls[0]![0]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-6', vendorId: V1 });
       expect(acquire).toHaveBeenCalledWith(`vendor:${V1}:build`, { ttlSeconds: 400 });
       await captureClient.generate(build({ feature: 'capture-precheck', maxTokens: 2048 }));
       expect(acquire).toHaveBeenLastCalledWith(`vendor:${V1}`);
@@ -665,9 +665,9 @@ describe('AiClient SDK boundary', () => {
         await expect(captureClient.generate({ ...request(), feature, userId: 'u1' })).rejects.toMatchObject({ code: 'AI_MODEL_UNPRICED' });
       }
       expect(acquire).not.toHaveBeenCalled(); expect(mock.constructor).not.toHaveBeenCalled(); expect(spend).not.toHaveBeenCalled();
-      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-6' });
       config.ai.model = 'unpriced';
-      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-6' });
     });
     it.each([
       ['with a userId', { userId: 'u1' }],
@@ -727,14 +727,14 @@ describe('AiClient SDK boundary', () => {
       expect(mock.count).toHaveBeenCalledOnce(); expect(mock.stream).not.toHaveBeenCalled(); expect(record).not.toHaveBeenCalled();
       expect(lease.release).toHaveBeenCalledOnce(); expect(reserves()).toEqual({ total: 0n, vendors: 0 });
       setCeiling(which, OPUS_BUILD_WORST);
-      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+      await expect(captureClient.generate(build())).resolves.toMatchObject({ model: 'claude-opus-5-6' });
       expect(mock.stream).toHaveBeenCalledOnce();
     });
     it('reads all three sums (and, for a build, the build features\' sum: OC-10a part 5) at both steps, books an aborted Opus build of 24 000 tokens at 0.88 USD, and fails closed when a sum cannot be read', async () => {
       mock.count.mockResolvedValue({ input_tokens: 80_000 });
       mock.final.mockRejectedValue(new mock.errors.APIUserAbortError('x'));
       await expect(captureClient.generate(build())).rejects.toMatchObject({ code: 'AI_ABORTED' });
-      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', model: 'claude-opus-5-5', estimatedCostMicroUsd: OPUS_BUILD_WORST });
+      expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'aborted', model: 'claude-opus-5-6', estimatedCostMicroUsd: OPUS_BUILD_WORST });
       const sums = [[], [{ features: AI_CAPTURE_FEATURES }], [{ features: AI_CAPTURE_BUILD_FEATURES }]];
       expect(spend.mock.calls).toEqual([...sums, ...sums]);
       expect(vendorSpend.mock.calls).toEqual([[V1, AI_CAPTURE_FEATURES], [V1, AI_CAPTURE_FEATURES]]);
@@ -791,7 +791,7 @@ describe('AiClient SDK boundary', () => {
           await expect(existingCall).resolves.toBe(which === 'app' ? 'AI_BUDGET_EXCEEDED' : 'ok');
           expect(mock.create).toHaveBeenCalledTimes(which === 'app' ? 0 : 1);
           release();
-          await expect(first).resolves.toMatchObject({ model: 'claude-opus-5-5' });
+          await expect(first).resolves.toMatchObject({ model: 'claude-opus-5-6' });
           expect(reserves()).toEqual({ total: 0n, vendors: 0 });
         });
       it('three parallel calls under one caller-owned vendor lease against a vendor ceiling that fits one: one runs, two are refused', async () => {

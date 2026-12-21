@@ -57,18 +57,18 @@ export type AgentTierName = (typeof AGENT_TIER_NAMES)[number];
 export const AGENT_TIERS: Readonly<Record<AgentTierName, AgentTier>> = {
   // A box (cabinet, sideboard, straight parts).
   SIMPLE: {
-    model: 'claude-sonnet-5-5', effort: 'high', callCap: 24, checks: 1, budgetMicroUsd: 1_000_000n, maxTokens: 16_000, timeoutMs: 240_000,
-    minZooms: 6, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'medium', finishReserveMicroUsd: 120_000n, reviewStartMicroUsd: 150_000n, reviewCallMicroUsd: 80_000n,
+    model: 'claude-sonnet-5-6', effort: 'high', callCap: 24, checks: 1, budgetMicroUsd: 1_000_000n, maxTokens: 16_000, timeoutMs: 240_000,
+    minZooms: 6, reviewerModel: 'claude-opus-5-6', reviewerEffort: 'medium', finishReserveMicroUsd: 120_000n, reviewStartMicroUsd: 150_000n, reviewCallMicroUsd: 80_000n,
   },
   // A table (profiles, turned or tapered legs, scallops): Sonnet first, Opus once if it struggles.
   MODERATE: {
-    model: 'claude-sonnet-5-5', effort: 'high', callCap: 32, checks: 2, budgetMicroUsd: 1_200_000n, maxTokens: 16_000, timeoutMs: 240_000,
-    minZooms: 10, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'medium', finishReserveMicroUsd: 120_000n, reviewStartMicroUsd: 150_000n, reviewCallMicroUsd: 80_000n,
+    model: 'claude-sonnet-5-6', effort: 'high', callCap: 32, checks: 2, budgetMicroUsd: 1_200_000n, maxTokens: 16_000, timeoutMs: 240_000,
+    minZooms: 10, reviewerModel: 'claude-opus-5-6', reviewerEffort: 'medium', finishReserveMicroUsd: 120_000n, reviewStartMicroUsd: 150_000n, reviewCallMicroUsd: 80_000n,
   },
   // Curves with upholstery, carving, many curved parts: Opus from the start.
   COMPLEX: {
-    model: 'claude-opus-5-5', effort: 'high', callCap: 40, checks: 2, budgetMicroUsd: 3_000_000n, maxTokens: 16_000, timeoutMs: 240_000,
-    minZooms: 8, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'high', finishReserveMicroUsd: 300_000n, reviewStartMicroUsd: 200_000n, reviewCallMicroUsd: 120_000n,
+    model: 'claude-opus-5-6', effort: 'high', callCap: 40, checks: 2, budgetMicroUsd: 3_000_000n, maxTokens: 16_000, timeoutMs: 240_000,
+    minZooms: 8, reviewerModel: 'claude-opus-5-6', reviewerEffort: 'high', finishReserveMicroUsd: 300_000n, reviewStartMicroUsd: 200_000n, reviewCallMicroUsd: 120_000n,
   },
 };
 
@@ -95,8 +95,8 @@ export function shortCallOf(tier: AgentTier): AgentTier | null {
  * MODERATE's, so a round that escalates after its second check still has one.
  */
 export const AGENT_ESCALATED_TIER: AgentTier = {
-  model: 'claude-opus-5-5', effort: 'high', callCap: 44, checks: 3, budgetMicroUsd: 3_200_000n, maxTokens: 16_000, timeoutMs: 240_000,
-  minZooms: 8, reviewerModel: 'claude-opus-5-5', reviewerEffort: 'high', finishReserveMicroUsd: 300_000n, reviewStartMicroUsd: 200_000n, reviewCallMicroUsd: 120_000n,
+  model: 'claude-opus-5-6', effort: 'high', callCap: 44, checks: 3, budgetMicroUsd: 3_200_000n, maxTokens: 16_000, timeoutMs: 240_000,
+  minZooms: 8, reviewerModel: 'claude-opus-5-6', reviewerEffort: 'high', finishReserveMicroUsd: 300_000n, reviewStartMicroUsd: 200_000n, reviewCallMicroUsd: 120_000n,
 };
 
 /**
@@ -152,7 +152,7 @@ export const AGENT_ONE_REVIEW = 1;
  * zooms and measures; once the table is accepted and the zooms suffice, a new conversation on Sonnet builds (its caps,
  * budget and reviewer stay COMPLEX's: the reviewer is Opus). An escalation sends it back to Opus (`effectiveTier`).
  */
-export const AGENT_BUILD_PHASE_MODEL: AiConverseModel = 'claude-sonnet-5-5';
+export const AGENT_BUILD_PHASE_MODEL: AiConverseModel = 'claude-sonnet-5-6';
 export const buildPhaseTier = (tier: AgentTier): AgentTier => ({ ...tier, model: AGENT_BUILD_PHASE_MODEL });
 
 /**
@@ -166,7 +166,7 @@ export const AGENT_LEAN_EFFORT = 'medium' as const;
 /** OC-29 (lean): every reviewer conversation runs at medium (the skill: Sonnet 5.5 "start at `medium` ... multistep tool use"; Opus 5.5's default). */
 export const AGENT_LEAN_REVIEWER_EFFORT = 'medium' as const;
 /** OC-29 (lean, owner decision 2 of 2026-12-21): a SIMPLE or MODERATE round's review runs on Sonnet; a COMPLEX round's stays on Opus. */
-export const AGENT_LEAN_REVIEWER_MODEL: AiConverseModel = 'claude-sonnet-5-5';
+export const AGENT_LEAN_REVIEWER_MODEL: AiConverseModel = 'claude-sonnet-5-6';
 /**
  * OC-29 (lean, decision 2): a Sonnet review that lists this many differences or more is reviewed again on Opus, in its own
  * conversation, and the Opus answer is the one the round reads. "Many" is the codebase's own escalation number
@@ -344,7 +344,7 @@ export function classificationOf(value: unknown): AgentClassification | null {
  *  - BUILD_FAILURES: two builds in a row that forma or the script refused (strict keeps failing);
  *  - BUDGET / CALLS: 75 % of the round's budget or of its call cap used, with no passing build;
  *  - REFUSAL (OC-29 C, lean): a COMPLEX build phase's call refused by the model (AI_REFUSAL) after its first; the call is made
- *    again on Opus, in the same conversation (Opus 5.5 reads Sonnet 5.5's thinking blocks on the Claude API).
+ *    again on Opus, in the same conversation (Opus 5.6 reads Sonnet 5.6's thinking blocks).
  */
 export const AGENT_ESCALATION_TRIGGERS = ['REVIEW_DIFFERENCES', 'BUILD_FAILURES', 'BUDGET', 'CALLS', 'REFUSAL'] as const;
 export type AgentEscalationTrigger = (typeof AGENT_ESCALATION_TRIGGERS)[number];

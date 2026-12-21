@@ -4,9 +4,10 @@ import type { AiFeature, AiUsage } from './ai.types';
 /**
  * Names the price table the rates come from (not a model). Written to every ledger row; never read. Combined table after the
  * feat/ai-chat merge: main's 2026-11-03 table (Haiku 5.5, Opus 5.5) plus the Sonnet 5.5 row, re-read on 2026-12-14 (P0 merge
- * review: the cache read is 0.10 USD/M, 0.05x the base input; the 2026-11-09 row had 0.20).
+ * review: the cache read is 0.10 USD/M, 0.05x the base input; the 2026-11-09 row had 0.20). OC-31: plus the Opus 5.6 and Sonnet 5.6
+ * rows, read on 2026-12-21.
  */
-export const AI_PRICING_VERSION = 'price-table-2026-11-03+sonnet-5-5-2026-12-14';
+export const AI_PRICING_VERSION = 'price-table-2026-11-03+sonnet-5-5-2026-12-14+opus-sonnet-5-6-2026-12-21';
 /**
  * Rates are thousandths of a micro-USD per token, i.e. USD per million tokens x 1000. Cache writes are the five-minute rate.
  * Source: Anthropic first-party global standard rates, https://platform.claude.com/docs/en/about-claude/pricing.
@@ -37,6 +38,17 @@ export const AI_PRICES = {
     short: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
     long: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
   },
+  // OC-31 (read 2026-12-21 on the pricing page): "Claude Opus 5.6 | $4 | $5 | $8 | $0.20 | $20" and "Claude Sonnet 5.6 | $2 | $2.50 |
+  // $4 | $0.10 | $10" per MTok (input, 5m write, 1h write, cache hit, output): the 5.5 rates, no long-context tier. The 5.5 rows
+  // above stay for the chat, for old ledger rows and for the replay scripts; no capture call may use them (below).
+  'claude-opus-5-6': {
+    short: { input: 4000n, output: 20000n, cacheWrite: 5000n, cacheRead: 200n },
+    long: { input: 4000n, output: 20000n, cacheWrite: 5000n, cacheRead: 200n },
+  },
+  'claude-sonnet-5-6': {
+    short: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
+    long: { input: 2000n, output: 10000n, cacheWrite: 2500n, cacheRead: 100n },
+  },
 } as const;
 export type AiPricedModel = keyof typeof AI_PRICES;
 export const AI_PRICED_MODELS = Object.keys(AI_PRICES) as [AiPricedModel, ...AiPricedModel[]];
@@ -48,17 +60,18 @@ export const AI_EXISTING_FEATURE_MODELS: readonly AiPricedModel[] = ['claude-hai
  * capture model setting may name it, and no capture call may run on it except for the features `AI_MODEL_APPROVED_FEATURES`
  * lists for it. P0 merge: main's AI chat runs on Sonnet 5.5 (its balanced tier), so the rule binds the capture settings and
  * capture calls only; chat and enrichment keep `assertAiModelPriced`.
+ * OC-31 (owner decision 2026-12-21): capture runs on Opus 5.6 and Sonnet 5.6; the 5.5 models are approved for no capture call.
  */
-export const AI_PRICED_NOT_APPROVED: readonly AiPricedModel[] = ['claude-sonnet-5-5'];
+export const AI_PRICED_NOT_APPROVED: readonly AiPricedModel[] = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-6'];
 
 /**
- * OC-17 (owner decision 2026-12-13): Sonnet 5.5 is approved for the photo model's script agent and its reviewer, and for
+ * OC-17 (owner decision 2026-12-13; Sonnet 5.6 since OC-31): Sonnet is approved for the photo model's script agent and its reviewer, and for
  * no other capture feature. The approval is per feature and is asked with the feature (`isAiModelUsable(model, feature)`);
  * only `AiClient.converse` asks it that way, with a model named per call. A capture model SETTING is still asked without a
  * feature, so `AI_CAPTURE_BUILD_MODEL` cannot name Sonnet and every capture `generate` call is exactly as before.
  */
 export const AI_MODEL_APPROVED_FEATURES: Readonly<Partial<Record<AiPricedModel, readonly AiFeature[]>>> = {
-  'claude-sonnet-5-5': ['capture-build', 'capture-review'],
+  'claude-sonnet-5-6': ['capture-build', 'capture-review'],
 };
 
 /**

@@ -15,10 +15,10 @@ import { PHOTO_MODEL_ROW_LEASE_SECONDS } from './run-store';
 /** OC-17 part A3: the tier table, the classifier's answer and the escalation rules, as pure functions. */
 describe('OC-17 part A3: the tier table (owner, 2026-12-13)', () => {
   it('SIMPLE and MODERATE on Sonnet high, COMPLEX and the escalated MODERATE on Opus high; caps under the row\'s backstop of 64', () => {
-    expect(AGENT_TIERS.SIMPLE).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high', checks: 1 });
-    expect(AGENT_TIERS.MODERATE).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high', checks: 2 });
-    expect(AGENT_TIERS.COMPLEX).toMatchObject({ model: 'claude-opus-5-5', effort: 'high', checks: 2 });
-    expect(AGENT_ESCALATED_TIER).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    expect(AGENT_TIERS.SIMPLE).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'high', checks: 1 });
+    expect(AGENT_TIERS.MODERATE).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'high', checks: 2 });
+    expect(AGENT_TIERS.COMPLEX).toMatchObject({ model: 'claude-opus-5-6', effort: 'high', checks: 2 });
+    expect(AGENT_ESCALATED_TIER).toMatchObject({ model: 'claude-opus-5-6', effort: 'high' });
     for (const tier of [...Object.values(AGENT_TIERS), AGENT_ESCALATED_TIER]) {
       expect(AI_CONVERSE_MODELS).toContain(tier.model);
       // The agent's and the reviewer's features may run on the tier's model (Sonnet is approved for these two only).
@@ -60,7 +60,7 @@ describe('OC-27 D1: room for a COMPLEX call (spec §4.4, owner 2026-12-20)', () 
     expect(effectiveTier({ tier: 'COMPLEX', longCalls: true, revision: {} })).toEqual({ ...AGENT_TIERS.COMPLEX, ...AGENT_REVISE_CAPS, ...AGENT_COMPLEX_LONG_CALL });
     expect(effectiveTier({ tier: 'COMPLEX', longCalls: true, revision: { precision: ['simetrik'] } })).toMatchObject({ maxTokens: 16_000, timeoutMs: 240_000 });
     // The reviewer of a long-call round inherits the row (Opus high, 20 000 / 300 s).
-    expect(reviewerTierOf(effectiveTier({ tier: 'COMPLEX', longCalls: true })!)).toMatchObject({ model: 'claude-opus-5-5', effort: 'high', maxTokens: 20_000, timeoutMs: 300_000 });
+    expect(reviewerTierOf(effectiveTier({ tier: 'COMPLEX', longCalls: true })!)).toMatchObject({ model: 'claude-opus-5-6', effort: 'high', maxTokens: 20_000, timeoutMs: 300_000 });
   });
 
   it('the long call\'s budgets are the row\'s: the round budget, the finish reserve and the reviewer\'s costs do not move', () => {
@@ -212,8 +212,8 @@ describe('OC-17 part A3: escalation', () => {
 
   it('OC-29 E (lean): a COMPLEX build phase runs on Sonnet with COMPLEX\'s caps; it escalates as MODERATE does, back to Opus on COMPLEX\'s own row', () => {
     expect(buildPhaseTier(AGENT_TIERS.COMPLEX)).toEqual({ ...AGENT_TIERS.COMPLEX, model: AGENT_BUILD_PHASE_MODEL });
-    expect(AGENT_BUILD_PHASE_MODEL).toBe('claude-sonnet-5-5');
-    expect(buildPhaseTier(AGENT_TIERS.COMPLEX).reviewerModel).toBe('claude-opus-5-5');
+    expect(AGENT_BUILD_PHASE_MODEL).toBe('claude-sonnet-5-6');
+    expect(buildPhaseTier(AGENT_TIERS.COMPLEX).reviewerModel).toBe('claude-opus-5-6');
     const phase = { ...base, tier: 'COMPLEX' as const, current: AGENT_TIERS.COMPLEX, sc4c: true, lean: true, buildPhase: true };
     const kinds = (...entries: string[]) => ({ builds: entries.map((entry) => entry.split(':')[0]!), kinds: entries });
     expect(escalationTrigger({ ...phase, ...kinds('STRICT_FAILED:NON_MANIFOLD', 'PYTHON_FAILED:OTHER') })).toBe('BUILD_FAILURES');
@@ -230,7 +230,7 @@ describe('OC-17 part A3: escalation', () => {
     // Escalated from COMPLEX: COMPLEX's row (Opus high, 3.00 USD, 40 calls, its long calls), not the escalated MODERATE row.
     const escalation = { from: 'COMPLEX' as const, to: 'OPUS_HIGH' as const, trigger: 'BUILD_FAILURES' as const, roundCalls: 6 };
     expect(effectiveTier({ tier: 'COMPLEX', escalation }, { oneReview: true })).toEqual({ ...AGENT_TIERS.COMPLEX, checks: 1 });
-    expect(effectiveTier({ tier: 'COMPLEX', escalation, longCalls: true })).toMatchObject({ model: 'claude-opus-5-5', maxTokens: 20_000, budgetMicroUsd: 3_000_000n, callCap: 40 });
+    expect(effectiveTier({ tier: 'COMPLEX', escalation, longCalls: true })).toMatchObject({ model: 'claude-opus-5-6', maxTokens: 20_000, budgetMicroUsd: 3_000_000n, callCap: 40 });
     expect(effectiveTier({ tier: 'MODERATE', escalation: { ...escalation, from: 'MODERATE' } })).toBe(AGENT_ESCALATED_TIER);
   });
 
@@ -240,13 +240,13 @@ describe('OC-17 part A3: escalation', () => {
     // The agent: a COMPLEX round's Opus seeing and measuring at medium (decision 1), its Sonnet build phase at medium, a MODERATE
     // round's Sonnet conversation at medium; the caps, budget and reviewer of the row unchanged.
     expect(leanAgentTier(complex, {})).toEqual({ ...complex, effort: 'medium' });
-    expect(leanAgentTier(complex, { buildPhase: { from: {} } })).toEqual({ ...complex, model: 'claude-sonnet-5-5', effort: 'medium' });
+    expect(leanAgentTier(complex, { buildPhase: { from: {} } })).toEqual({ ...complex, model: 'claude-sonnet-5-6', effort: 'medium' });
     expect(leanAgentTier(moderate, {})).toEqual({ ...moderate, effort: 'medium' });
     // After an escalation (a model switch, which rebuilds the cache anyway): the escalated row as it is, Opus high.
     const fromComplex = { from: 'COMPLEX' as const, to: 'OPUS_HIGH' as const, trigger: 'REFUSAL' as const, roundCalls: 9 };
     const escalatedComplex = effectiveTier({ tier: 'COMPLEX', escalation: fromComplex }, { oneReview: true })!;
     expect(leanAgentTier(escalatedComplex, { escalation: fromComplex, buildPhase: { from: {} } })).toEqual(escalatedComplex);
-    expect(escalatedComplex).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    expect(escalatedComplex).toMatchObject({ model: 'claude-opus-5-6', effort: 'high' });
     const fromModerate = { ...fromComplex, from: 'MODERATE' as const, trigger: 'BUILD_FAILURES' as const };
     expect(leanAgentTier(AGENT_ESCALATED_TIER, { escalation: fromModerate })).toBe(AGENT_ESCALATED_TIER);
     // A precision revision keeps the owner's Opus high (OC-22), its reviewer too.
@@ -256,12 +256,12 @@ describe('OC-17 part A3: escalation', () => {
     expect(leanReviewerTier(precise, { tier: 'MODERATE', revision: precision })).toEqual(reviewerTierOf(precise));
     // The reviewer: Sonnet medium for SIMPLE and MODERATE (decision 2), Opus medium for COMPLEX (its build phase too), for an
     // escalated round, and for the Opus review after a Sonnet one.
-    expect(AGENT_LEAN_REVIEWER_MODEL).toBe('claude-sonnet-5-5');
-    expect(leanReviewerTier(moderate, { tier: 'MODERATE' })).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'medium', callCap: moderate.callCap });
-    expect(leanReviewerTier(AGENT_TIERS.SIMPLE, { tier: 'SIMPLE' })).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'medium' });
-    expect(leanReviewerTier(moderate, { tier: 'MODERATE' }, true)).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
-    expect(leanReviewerTier(leanAgentTier(complex, { buildPhase: {} }), { tier: 'COMPLEX' })).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
-    expect(leanReviewerTier(AGENT_ESCALATED_TIER, { tier: 'MODERATE', escalation: fromModerate })).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
+    expect(AGENT_LEAN_REVIEWER_MODEL).toBe('claude-sonnet-5-6');
+    expect(leanReviewerTier(moderate, { tier: 'MODERATE' })).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'medium', callCap: moderate.callCap });
+    expect(leanReviewerTier(AGENT_TIERS.SIMPLE, { tier: 'SIMPLE' })).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'medium' });
+    expect(leanReviewerTier(moderate, { tier: 'MODERATE' }, true)).toMatchObject({ model: 'claude-opus-5-6', effort: 'medium' });
+    expect(leanReviewerTier(leanAgentTier(complex, { buildPhase: {} }), { tier: 'COMPLEX' })).toMatchObject({ model: 'claude-opus-5-6', effort: 'medium' });
+    expect(leanReviewerTier(AGENT_ESCALATED_TIER, { tier: 'MODERATE', escalation: fromModerate })).toMatchObject({ model: 'claude-opus-5-6', effort: 'medium' });
     expect(AGENT_LEAN_REREVIEW_DIFFERENCES).toBe(3);
     // REFUSAL is a trigger a stored round reads back (an escalation dropped on reload would send it back to Sonnet).
     expect(escalationOf(fromComplex)).toEqual(fromComplex);
@@ -369,8 +369,8 @@ describe('OC-30 step 0: the sc-4f lean reviewer (code review)', () => {
 describe('OC-30 step 5 (sc-5b): the closed review\'s row', () => {
   it('Sonnet medium for SIMPLE and MODERATE, the tier\'s model at medium for COMPLEX and escalated rounds', () => {
     const row = (tier: 'SIMPLE' | 'MODERATE' | 'COMPLEX', escalation: unknown = null) => { const { model, effort } = closedReviewerTier(AGENT_TIERS[tier], { tier, escalation: escalation as never }); return [model, effort]; };
-    expect(row('SIMPLE')).toEqual(['claude-sonnet-5-5', 'medium']);
-    expect(row('MODERATE')).toEqual(['claude-sonnet-5-5', 'medium']);
+    expect(row('SIMPLE')).toEqual(['claude-sonnet-5-6', 'medium']);
+    expect(row('MODERATE')).toEqual(['claude-sonnet-5-6', 'medium']);
     expect(row('COMPLEX')).toEqual([AGENT_TIERS.COMPLEX.reviewerModel, 'medium']);
     expect(row('MODERATE', { trigger: 'BUDGET' })).toEqual([AGENT_TIERS.MODERATE.reviewerModel, 'medium']);
   });

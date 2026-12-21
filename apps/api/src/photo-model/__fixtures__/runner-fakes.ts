@@ -62,6 +62,12 @@ export interface FakeAi {
   /** OC-27: the input tokens a converse answer reports (default 1000), so a test can reach the pruning threshold. */
   converseInputTokens?: number;
   converseScript: ConverseStep[];
+  /**
+   * OC-31: where a request would have failed the provider's prefix check (`<call>:<message>`): for an answer sent back, the system
+   * prompt, the tools or a message before it is not, byte for byte, what it was given with (cache marks aside, which the check
+   * does not read). A request with `dropBoundThinking` is not checked. Every answer is held to it, with thinking or without.
+   */
+  prefixBreaks: string[];
   /** OC-17 part A3: the next this many `acquireVendorLease` calls answer AI_BUSY; `leases` counts the held ones and `released` their releases. */
   leaseBusy: number;
   leases: number;
@@ -86,9 +92,14 @@ export const say = (text: string): AiProviderBlock => ({ type: 'text', text });
  * An `AiClient` that answers from a script and calls nothing. Like the real one: `parse` decides whether an answer is
  * usable (undefined: AI_INVALID_OUTPUT), and an aborted signal ends a call as AI_ABORTED.
  */
+export const prefixOf = (request: Pick<AiConverseRequest, 'systemPrefix' | 'tools' | 'messages'>, count: number): string =>
+  JSON.stringify({ system: request.systemPrefix, tools: request.tools, messages: request.messages.slice(0, count) }, (key, value: unknown) => (key === 'cache' ? undefined : value));
+
 export function fakeAi(script: AiStep[] = []): FakeAi {
   let started: () => void = () => undefined;
+  const answered = new Map<string, Set<string>>();
   const fake: FakeAi = {
+    prefixBreaks: [],
     calls: [], script, ceilings: { app: false, capture: false, vendor: false, build: false }, ceilingCalls: [], converseCalls: [], converseScript: [], leaseBusy: 0, leases: 0, released: 0,
     hanging: new Promise<void>((resolve) => { started = resolve; }),
     client: {
@@ -107,15 +118,24 @@ export function fakeAi(script: AiStep[] = []): FakeAi {
       // As the real one: the request is the caller's own objects; an aborted signal ends a call as AI_ABORTED; no parsing.
       converse: async (request: AiConverseRequest): Promise<AiConverseResult> => {
         fake.converseCalls.push(structuredClone({ ...request, signal: undefined }) as AiConverseRequest);
+        if (!request.dropBoundThinking) {
+          for (const [at, message] of request.messages.entries()) {
+            if (message.role !== 'assistant') continue;
+            const given = answered.get(JSON.stringify(message.content));
+            if (given && !given.has(prefixOf(request, at))) fake.prefixBreaks.push(`${fake.converseCalls.length}:${at}`);
+          }
+        }
         if (request.signal?.aborted) throw new AiError('AI_ABORTED');
         if (fake.converseScript.length === 0) throw new Error('fakeAi: a converse call the script does not expect');
         const step = fake.converseScript.shift()!;
         if (step instanceof AiError) throw step;
         if (step instanceof DuringConverse) await step.effect();
         const content = structuredClone(step instanceof DuringConverse ? step.answer : step);
+        const key = JSON.stringify(content);
+        answered.set(key, (answered.get(key) ?? new Set()).add(prefixOf(request, request.messages.length)));
         return {
           content, stopReason: content.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn',
-          usage: { inputTokens: fake.converseInputTokens ?? 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-5', durationMs: 1,
+          usage: { inputTokens: fake.converseInputTokens ?? 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 }, callId: randomUUID(), model: 'claude-opus-5-6', durationMs: 1,
         };
       },
       generate: async (request: AiRequest<unknown>) => {

@@ -121,7 +121,7 @@ describe.skipIf(!ENABLED)('live OC-04 04b: capture transport through the real Ai
     const ai = liveAi();
     const config = liveConfig();
     expect(config.aiCapture.precheckModel).toBe('claude-haiku-5-5');
-    expect(config.aiCapture.buildModel).toBe('claude-opus-5-5');
+    expect(config.aiCapture.buildModel).toBe('claude-opus-5-6');
     const usage = new LedgeredUsage();
     const client = new AiClient(config, usage as unknown as AiUsageService, new AiLeaseService(config, new MemoryLeaseStore()), memoryBudgets());
     // Observe the count the client makes (it does not return it): wrap countTokens on the client's one cached SDK instance.

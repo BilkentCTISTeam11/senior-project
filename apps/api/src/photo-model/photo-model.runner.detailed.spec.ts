@@ -6,14 +6,14 @@ import { ALL_EXTENSIONS, type Clearcoat } from '@gltf-transform/extensions';
 import { parsePhotoModelAgentKey, photoModelSculptOutputKey } from '@keyif/jobs/photo-model';
 import sharp from 'sharp';
 import { Logger } from '@nestjs/common';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { AiError, AiNotSentError, AiRequestInvalidError } from '../ai/ai.errors';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AiError, AiNotSentError, AiPrefixMismatchError, AiRequestInvalidError } from '../ai/ai.errors';
 import { AI_CAPTURE_IMAGE_DATA_CHARS, AI_CONVERSE_LIMITS, type AiConverseMessage, type AiConverseRequest, type AiProviderBlock } from '../ai/ai.types';
 import { BOX_SIZE, runSculptJob, testReport, type TestBox } from './__fixtures__/agent-fixtures';
 import { boxesGlb, type GlbPart } from './__fixtures__/oc21-glb';
 import { MemoryRunStore } from './__fixtures__/memory-run-store';
 import {
-  duringConverse, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
+  duringConverse, prefixOf, fakeAi, fakeBuilder, fakeJobs, fakeSculptJobs, fakeStorage, runnerWith, say, testPhoto, toolUse, type ConverseStep, type FakeWorld,
 } from './__fixtures__/runner-fakes';
 import { AGENT_ESCALATED_TIER, AGENT_REVIEW_MAX_CALLS_SC4C, AGENT_SC4C_FULL_IMAGE_CHARS, AGENT_SC4C_FULL_IMAGES, AGENT_SC4C_FULL_TOKENS, AGENT_SC4C_MAX_PROMPT_TOKENS, AGENT_TIERS, agentContextAction, closedReview, detailedWorkOf, leanLookAheadTokens, swatchLightnessRefusal } from './agent-loop';
 import { AGENT_COMPLEX_LONG_CALL, AGENT_REVISE_CAPS, AGENT_REVISE_ESCALATED_CAPS, effectiveTier } from './agent-tier';
@@ -27,7 +27,7 @@ import { MARK_PHOTOS, tableMarks } from './__fixtures__/marks-fixtures';
 import { photoModelVersionScriptKey } from './storage-keys';
 import { hasScoreKey } from './run-state';
 import type { PhotoModelRunStore } from './run-store';
-import { PHOTO_MODEL_TICK_MS } from './runner-rules';
+import { PHOTO_MODEL_DETAILED_PROMPT_VERSIONS, PHOTO_MODEL_TICK_MS } from './runner-rules';
 
 /**
  * OC-17 part A2: the DETAILED engine's loop on a run held in memory, with a scripted `converse` (no paid call), a
@@ -37,6 +37,16 @@ import { PHOTO_MODEL_TICK_MS } from './runner-rules';
 let photos: Buffer[];
 beforeAll(async () => {
   photos = [await testPhoto('#e9e4da'), await testPhoto('#b0a090'), await testPhoto('#404040')];
+});
+
+/**
+ * OC-31: every round of this file, whatever its version, lean hand-overs, revisions, reviews and outlines included, passes the
+ * provider's prefix check (`FakeAi.prefixBreaks`): append-only, or told to drop the thinking a planned prune invalidated.
+ */
+const worlds: { prefixBreaks: string[] }[] = [];
+afterEach(() => {
+  const breaks = worlds.splice(0).flatMap((ai) => ai.prefixBreaks);
+  expect(breaks).toEqual([]);
 });
 
 const VENDOR = randomUUID();
@@ -58,6 +68,7 @@ function setup(script: ConverseStep[] = [], options: { formaSpec?: string | null
   };
   const ai = fakeAi(options.classifier ?? [MODERATE_ANSWER]);
   ai.converseScript = script;
+  worlds.push(ai);
   const jobs = fakeJobs();
   const sculpt = fakeSculptJobs();
   const storage = fakeStorage();
@@ -139,7 +150,7 @@ describe('OC-17 part A2: a whole DETAILED round', () => {
 
     // The first call: capture-build under the build lease, the run's operation id, the tier's model and limits, the four tools.
     const [first, second] = t.ai.converseCalls;
-    expect(first).toMatchObject({ feature: 'capture-build', leaseScope: 'build', operationId: `pm-${t.store.id}`, vendorId: VENDOR, model: 'claude-sonnet-5-5', effort: 'high', maxTokens: 16_000, timeoutMs: 240_000 });
+    expect(first).toMatchObject({ feature: 'capture-build', leaseScope: 'build', operationId: `pm-${t.store.id}`, vendorId: VENDOR, model: 'claude-sonnet-5-6', effort: 'high', maxTokens: 16_000, timeoutMs: 240_000 });
     expect(first!.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
     expect(first!.systemPrefix).toContain('Photos (index: original size, and the factor its overview is downscaled by): 0: 64x64 (overview x1), 1: 64x64 (overview x1), 2: 64x64 (overview x1).');
     expect(first!.systemPrefix.endsWith(FORMA_SPEC)).toBe(true);
@@ -506,7 +517,7 @@ describe('OC-17 part A2: budgets', () => {
     expect(precheck.every((c) => c.call === undefined)).toBe(true);
     const build = t.ai.ceilingCalls.filter((c) => c.feature === 'capture-build');
     expect(build.length).toBeGreaterThan(0);
-    expect(build.every((c) => c.call?.model === 'claude-sonnet-5-5' && c.call.promptTokens === 100_000 && c.maxTokens === 16_000)).toBe(true);
+    expect(build.every((c) => c.call?.model === 'claude-sonnet-5-6' && c.call.promptTokens === 100_000 && c.maxTokens === 16_000)).toBe(true);
     const review = t.ai.ceilingCalls.filter((c) => c.feature === 'capture-review');
     expect(review.length).toBeGreaterThan(0);
     const reviewer = t.ai.converseCalls.find((c) => c.feature === 'capture-review')!;
@@ -1073,9 +1084,9 @@ describe('OC-17 part A3: the classifier chooses the tier', () => {
   const checkDescription = (t: ReturnType<typeof setup>) => t.ai.converseCalls[0]!.tools.find((tool) => tool.name === 'check')!.description;
 
   it.each([
-    ['SIMPLE', 'claude-sonnet-5-5', 1],
-    ['MODERATE', 'claude-sonnet-5-5', 2],
-    ['COMPLEX', 'claude-opus-5-5', 2],
+    ['SIMPLE', 'claude-sonnet-5-6', 1],
+    ['MODERATE', 'claude-sonnet-5-6', 2],
+    ['COMPLEX', 'claude-opus-5-6', 2],
   ] as const)('%s: the agent runs on its model, effort and limits, with its number of checks', async (tier, model, checks) => {
     const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [answer(tier)] });
     expect(await t.tick()).toEqual(['delayed']);
@@ -1109,14 +1120,14 @@ describe('OC-17 part A3: the classifier chooses the tier', () => {
     const curved = setup([[toolUse('zoom', ZOOM)]], { classifier: [answer('MODERATE', ['upholstery', 'curved_profile'])] });
     await curved.tick();
     expect(curved.work()).toMatchObject({ tier: 'COMPLEX' });
-    expect(curved.ai.converseCalls[0]!.model).toBe('claude-opus-5-5');
+    expect(curved.ai.converseCalls[0]!.model).toBe('claude-opus-5-6');
   });
 
   it('a classifier that fails or answers nothing readable: MODERATE, the call still counted; the round goes on', async () => {
     const failed = setup([[toolUse('zoom', ZOOM)]], { classifier: [new AiError('AI_REFUSAL')] });
     await failed.tick();
     expect(failed.work()).toMatchObject({ tier: 'MODERATE', classification: { by: 'DEFAULT', answered: null, features: [], code: 'AI_REFUSAL' } });
-    expect(failed.ai.converseCalls[0]!.model).toBe('claude-sonnet-5-5');
+    expect(failed.ai.converseCalls[0]!.model).toBe('claude-sonnet-5-6');
     expect(failed.store.notes[0]).toBe('+call');
 
     const unreadable = setup([[toolUse('zoom', ZOOM)]], { classifier: [{ tier: 'VERY_HARD', features: [], reason: '' }] });
@@ -1181,7 +1192,7 @@ describe('OC-17 part A3: escalation, at most once a round', () => {
     await t.tick();
     expect(t.work().escalation).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES', roundCalls: 3 });
     expect(t.work().tier).toBe('MODERATE');
-    expect(t.ai.converseCalls.map((call) => call.model)).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
+    expect(t.ai.converseCalls.map((call) => call.model)).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-6', 'claude-opus-5-6']);
     expect(t.ai.converseCalls[2]).toMatchObject({ effort: 'high', maxTokens: AGENT_ESCALATED_TIER.maxTokens });
     // The tools and the system stay byte for byte as the round began (a changed tool text would invalidate the earlier
     // thinking blocks); the escalated tier's extra check is said in the turn's message.
@@ -1194,7 +1205,7 @@ describe('OC-17 part A3: escalation, at most once a round', () => {
     await t.tick();
     expect(t.work().buildLog.map((entry) => entry.status)).toEqual(['EVAL_FAILED', 'EVAL_FAILED', 'EVAL_FAILED', 'PYTHON_FAILED']);
     expect(t.work().escalation).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES', roundCalls: 3 });
-    expect(t.ai.converseCalls.slice(2).every((call) => call.model === 'claude-opus-5-5')).toBe(true);
+    expect(t.ai.converseCalls.slice(2).every((call) => call.model === 'claude-opus-5-6')).toBe(true);
   });
 
   it('MODERATE: a check that lists three differences goes to Opus high; the reviewer after it runs on Opus too; FINISH records the escalation', async () => {
@@ -1210,7 +1221,7 @@ describe('OC-17 part A3: escalation, at most once a round', () => {
     for (let i = 0; i < 4 && t.store.step !== 'RENDER'; i++) await t.tick();
     const models = t.ai.converseCalls.map((call) => `${call.feature}:${call.model}`);
     expect(models).toEqual([
-      'capture-build:claude-sonnet-5-5', 'capture-build:claude-sonnet-5-5', 'capture-review:claude-sonnet-5-5', 'capture-build:claude-opus-5-5', 'capture-review:claude-opus-5-5', 'capture-build:claude-opus-5-5',
+      'capture-build:claude-sonnet-5-6', 'capture-build:claude-sonnet-5-6', 'capture-review:claude-sonnet-5-6', 'capture-build:claude-opus-5-6', 'capture-review:claude-opus-5-6', 'capture-build:claude-opus-5-6',
     ]);
     expect(t.store.step).toBe('RENDER');
     expect(t.store.versions[0]!.input.buildReport).toMatchObject({ tier: 'MODERATE', escalations: [{ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'REVIEW_DIFFERENCES' }], checksUsed: 2 });
@@ -1223,7 +1234,7 @@ describe('OC-17 part A3: escalation, at most once a round', () => {
     t.store.roundSpentMicroUsd = (AGENT_TIERS.MODERATE.budgetMicroUsd * 3n) / 4n;
     await t.tick();
     expect(t.work().escalation).toEqual({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUDGET', roundCalls: 2 });
-    expect(t.ai.converseCalls.map((call) => call.model)).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5']);
+    expect(t.ai.converseCalls.map((call) => call.model)).toEqual(['claude-sonnet-5-6', 'claude-opus-5-6']);
   });
 
   it('MODERATE: 75 % of the call cap without a passing build goes to Opus high, and the larger cap then holds', async () => {
@@ -1233,8 +1244,8 @@ describe('OC-17 part A3: escalation, at most once a round', () => {
     expect(t.store.notes.filter((note) => note === '+call')).toHaveLength(AGENT_ESCALATED_TIER.callCap);
     const escalatedAt = Math.ceil(AGENT_TIERS.MODERATE.callCap * 0.75);
     // The classifier is call 1: the agent's calls up to the trigger ran on Sonnet, every one after it on Opus.
-    expect(t.ai.converseCalls.findIndex((call) => call.model === 'claude-opus-5-5')).toBe(escalatedAt - 1);
-    expect(t.ai.converseCalls.at(-1)!.model).toBe('claude-opus-5-5');
+    expect(t.ai.converseCalls.findIndex((call) => call.model === 'claude-opus-5-6')).toBe(escalatedAt - 1);
+    expect(t.ai.converseCalls.at(-1)!.model).toBe('claude-opus-5-6');
   });
 
   it('SIMPLE and COMPLEX never escalate', async () => {
@@ -1265,7 +1276,7 @@ describe('OC-17 part A3: escalation, at most once a round', () => {
     await t.tick();
     // The round then reaches its cap and finishes with the passing build, never escalated.
     expect(t.ai.converseCalls).toHaveLength(4);
-    expect(t.ai.converseCalls.every((call) => call.model === 'claude-sonnet-5-5')).toBe(true);
+    expect(t.ai.converseCalls.every((call) => call.model === 'claude-sonnet-5-6')).toBe(true);
     expect(t.store.versions[0]!.input.buildReport).toMatchObject({
       forced: 'CALL_CAP', escalations: [], builds: [{ status: 'BUILT' }, { status: 'EVAL_FAILED' }, { status: 'EVAL_FAILED' }],
     });
@@ -1346,7 +1357,7 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     // No classifier: the base's tier (MODERATE, Sonnet high) with the REVISE caps.
     expect(t.ai.calls).toHaveLength(before.generate);
     const [first, second] = t.ai.converseCalls.slice(before.converse);
-    expect(first).toMatchObject({ feature: 'capture-build', model: 'claude-sonnet-5-5', effort: 'high', maxTokens: AGENT_TIERS.MODERATE.maxTokens });
+    expect(first).toMatchObject({ feature: 'capture-build', model: 'claude-sonnet-5-6', effort: 'high', maxTokens: AGENT_TIERS.MODERATE.maxTokens });
     expect(first!.tools.find((tool) => tool.name === 'check')!.description).toContain(`At most ${AGENT_REVISE_CAPS.checks} times`);
     const finishTool = first!.tools.find((tool) => tool.name === 'finish')!;
     expect(finishTool.input_schema).toMatchObject({ required: ['swatches', 'evidence', 'summary', 'changed'] });
@@ -1533,7 +1544,7 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     await drive(t, [THICKER]);
     const calls = t.ai.converseCalls.slice(at);
     expect(calls.map((call) => `${call.feature}:${call.model}`)).toEqual([
-      'capture-build:claude-sonnet-5-5', 'capture-build:claude-sonnet-5-5', 'capture-review:claude-sonnet-5-5', 'capture-build:claude-opus-5-5',
+      'capture-build:claude-sonnet-5-6', 'capture-build:claude-sonnet-5-6', 'capture-review:claude-sonnet-5-6', 'capture-build:claude-opus-5-6',
     ]);
     // With one check, its two differences are the last check's (A3 review 2): the round escalates and is told of its second check.
     expect(blocks(calls[3]!).at(-1)).toMatchObject({ type: 'text', text: checksNowText(AGENT_REVISE_ESCALATED_CAPS.checks) });
@@ -1555,7 +1566,7 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     expect(task).toContain('These parts were changed on purpose, on the product owner\'s request, and may differ from the photos: top.');
     expect(JSON.stringify(review.messages)).not.toContain('kalın');
     // One counted difference (the legs) at the round's one check: no escalation.
-    expect(calls.map((call) => call.model)).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
+    expect(calls.map((call) => call.model)).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-6', 'claude-sonnet-5-6']);
     expect(t.store.versions[1]!.input.buildReport).toMatchObject({ escalations: [] });
   });
 
@@ -1585,7 +1596,7 @@ describe('OC-17 part A5: a revision round on a DETAILED run (spec §5.6)', () =>
     revise(t, id);
     await drive(t, [THICKER]);
     const first = t.ai.converseCalls[0]!;
-    expect(first.model).toBe('claude-sonnet-5-5');
+    expect(first.model).toBe('claude-sonnet-5-6');
     expect(blocks(first, 0).filter((block) => block.type === 'image')).toHaveLength(3);
     const words = text(first);
     expect(words).toContain('<program>\nunits("mm")\n# old\n\n</program>');
@@ -1797,8 +1808,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     // The reviewer: Opus at effort medium (the builder is Sonnet), told the parts and the table, asked once more for zooms.
     const reviews = calls.filter((call) => call.feature === 'capture-review');
     expect(reviews).toHaveLength(3);
-    for (const review of reviews) expect(review).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', maxTokens: 16_000 });
-    for (const agent of calls.filter((call) => call.feature === 'capture-build')) expect(agent).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high' });
+    for (const review of reviews) expect(review).toMatchObject({ model: 'claude-opus-5-6', effort: 'medium', maxTokens: 16_000 });
+    for (const agent of calls.filter((call) => call.feature === 'capture-build')) expect(agent).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'high' });
     const task = blocks(reviews[0]!, 0).at(-1).text as string;
     expect(task).toContain('Judge the model PART BY PART');
     expect(task).toContain('- top [walnut]: x -400..400, y -150..150, z 0..500');
@@ -1852,8 +1863,8 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     await drive(t, [], () => t.ai.converseScript.length === 0);
     expect(t.work().escalation).toMatchObject({ from: 'MODERATE', trigger: 'REVIEW_DIFFERENCES' });
     const calls = t.ai.converseCalls;
-    expect(calls[5]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-5', effort: 'high' });
-    expect(calls[6]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-5', effort: 'high' });
+    expect(calls[5]).toMatchObject({ feature: 'capture-build', model: 'claude-opus-5-6', effort: 'high' });
+    expect(calls[6]).toMatchObject({ feature: 'capture-review', model: 'claude-opus-5-6', effort: 'high' });
   });
 
   it('C5 and the bounds: units, coverage and the table refuse within their bounds and six in all, then the build goes through, never logged as a failed build', async () => {
@@ -2071,7 +2082,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(resultText(calls[2]!)).not.toContain(GATE_TEXT.splitSolids);
     expect(resultText(calls[3]!, second.id)).toContain(GATE_TEXT.splitSolids);
     expect(t.work()).toMatchObject({ gates: { splitHinted: true }, buildLog: [{ errorClass: 'NON_MANIFOLD' }, { errorClass: 'NON_MANIFOLD' }] });
-    expect(calls[0]).toMatchObject({ model: 'claude-opus-5-5', effort: 'high' });
+    expect(calls[0]).toMatchObject({ model: 'claude-opus-5-6', effort: 'high' });
   });
 
   it('an sc-3 revision round: no measure tool or first-round lines, a build without zooms and a finish without a check are taken', async () => {
@@ -2473,7 +2484,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store.versions).toHaveLength(2);
       const calls = t.ai.converseCalls.slice(at);
       expect(calls.map((call) => `${call.feature}:${call.model}:${call.effort}`)).toEqual([
-        'capture-build:claude-opus-5-5:high', 'capture-build:claude-opus-5-5:high', 'capture-review:claude-opus-5-5:high', 'capture-review:claude-opus-5-5:high', 'capture-build:claude-opus-5-5:high',
+        'capture-build:claude-opus-5-6:high', 'capture-build:claude-opus-5-6:high', 'capture-review:claude-opus-5-6:high', 'capture-review:claude-opus-5-6:high', 'capture-build:claude-opus-5-6:high',
       ]);
       const opening = (calls[0]!.messages[0]!.content as Block[]).filter((block) => block.type === 'text').map((block) => block.text as string).join('\n');
       expect(opening).toContain('The request asks for geometric precision (regular, symmetric, like the photo).');
@@ -2481,14 +2492,14 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const v2 = t.store.versions[1]!;
       expect(v2.input.buildReport).toMatchObject({
         tier: 'MODERATE', escalations: [], symmetric: ['top'],
-        tierOverride: { reason: 'GEOMETRY_PRECISION', model: 'claude-opus-5-5', effort: 'high', words: ['duzenli', 'simetrik', 'fotograftaki gibi'] },
+        tierOverride: { reason: 'GEOMETRY_PRECISION', model: 'claude-opus-5-6', effort: 'high', words: ['duzenli', 'simetrik', 'fotograftaki gibi'] },
       });
       expect((v2.input.draft as { tier: unknown }).tier).toBe('MODERATE');
       // An ordinary revision of version 2: Sonnet, no override; the base's mirrored part is carried (held where it changes).
       const at3 = t.ai.converseCalls.length;
       t.store.queue({ origin: 'CORRECTION', layer: 'PARTS', baseVersionId: v2.id, points: [{ text: 'Tabla daha kalın olmalı.', photo: null, render: null, counts: null }], by: 'author-1' });
       await drive(t, [], () => t.store.versions.length === 3 || t.ai.converseCalls.length > at3);
-      expect(t.ai.converseCalls[at3]!.model).toBe('claude-sonnet-5-5');
+      expect(t.ai.converseCalls[at3]!.model).toBe('claude-sonnet-5-6');
       expect(t.work().revision).toMatchObject({ symmetric: ['top'] });
       expect(t.work().revision!.precision).toBeUndefined();
       await drive(t);
@@ -2503,7 +2514,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     expect(old.store).toMatchObject({ status: 'READY' });
     expect(old.ai.converseCalls[0]!.tools.map((tool) => tool.name)).toEqual(['zoom', 'build', 'check', 'finish']);
     expect(old.ai.converseCalls[0]!.systemPrefix).not.toContain('call measure');
-    expect(old.ai.converseCalls.find((call) => call.feature === 'capture-review')).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'high' });
+    expect(old.ai.converseCalls.find((call) => call.feature === 'capture-review')).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'high' });
     expect(blocks(old.ai.converseCalls.find((call) => call.feature === 'capture-review')!, 0).at(-1).text).not.toContain('PART BY PART');
     expect(resultText(old.ai.converseCalls[3]!)).toContain('{"differences":[]}');
     const report = old.store.versions[0]!.input.buildReport;
@@ -3067,7 +3078,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store).toMatchObject({ status: 'READY' });
       expect(t.ai.converseCalls).toHaveLength(8);
       const review = t.ai.converseCalls[4]!;
-      expect(review).toMatchObject({ feature: 'capture-review', systemPrefix: REVIEW_SYSTEM_SC5B, toolChoice: 'none', effort: 'medium', model: 'claude-sonnet-5-5' });
+      expect(review).toMatchObject({ feature: 'capture-review', systemPrefix: REVIEW_SYSTEM_SC5B, toolChoice: 'none', effort: 'medium', model: 'claude-sonnet-5-6' });
       expect(review.messages).toHaveLength(1);
       // Blind: no render, part, table or size; only the overviews and the catalogue.
       const content = review.messages[0]!.content as { type: string; text?: string }[];
@@ -3251,6 +3262,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const last = t.ai.converseCalls.filter((call) => call.feature !== 'capture-review').at(-1)!;
       const parts = (last.messages.flatMap((message) => message.content as unknown as Block[]).find((block: Block) => block.type === 'tool_result' && block.tool_use_id === first.id)?.content ?? []) as Block[];
       expect(parts.some((part: Block) => part.type === 'text' && part.text === '[outline of build 1 over photo 0 not shown here]')).toBe(true);
+      // OC-31: here the conversation did change under its thinking; the provider refuses it once and `dropThinking` goes on.
+      expect(t.ai.prefixBreaks.length).toBeGreaterThan(0);
+      t.ai.prefixBreaks.length = 0;
     });
 
     it('without marks, or with sc-4d: no outline and no marks field (sc-4d byte for byte as before)', async () => {
@@ -3496,6 +3510,105 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     });
   });
 
+  describe('OC-31: append-only conversations on the 5.6 models', () => {
+    let signature = 0;
+    const CLOSED_ANSWERS = JSON.stringify({ answers: REVIEW_QUESTIONS.map(({ id }) => ({ q: id, a: 'none', p: [] })) });
+    const thinking = (): AiProviderBlock => ({ type: 'thinking', thinking: '', signature: `sig-${++signature}` });
+    /** A whole first round, a thinking block before every answer; the agent sees `tokens` input tokens from the first build on. */
+    const wholeRound = (promptVersion: string, tokens = 1000) => {
+      const t: ReturnType<typeof setup> = setup([
+        [thinking(), ...tenZooms()], [thinking(), toolUse('measure', TABLE)], duringConverse(() => { t.ai.converseInputTokens = tokens; }, [thinking(), BUILD()]), [thinking(), toolUse('check')],
+        // sc-5b's review is one call that answers the questions.
+        ...(closedReview({ promptVersion }, {}) ? [[thinking(), say(CLOSED_ANSWERS)]] : [[thinking(), zoomOf(0), zoomOf(1)], [thinking(), say(OK_REVIEW)]]), [thinking(), toolUse('finish', FINISH3)],
+      ], { promptVersion });
+      return t;
+    };
+
+    for (const promptVersion of PHOTO_MODEL_DETAILED_PROMPT_VERSIONS) {
+      it.each([1000, 120_000])(`${promptVersion}: each request of a round repeats the one before it byte for byte and appends (prompt of %i tokens)`, async (tokens) => {
+        const t = wholeRound(promptVersion, tokens);
+        await drive(t);
+        expect(t.store).toMatchObject({ status: 'READY' });
+        for (const feature of ['capture-build', 'capture-review']) {
+          const calls = t.ai.converseCalls.filter((call) => call.feature === feature);
+          expect(calls.length).toBeGreaterThanOrEqual(feature === 'capture-review' && closedReview({ promptVersion }, {}) ? 1 : 2);
+          for (let i = 1; i < calls.length; i++) {
+            const before = calls[i - 1]!.messages.length;
+            expect(calls[i]!.messages.length).toBeGreaterThan(before);
+            expect(prefixOf(calls[i]!, before)).toBe(prefixOf(calls[i - 1]!, before));
+          }
+        }
+        expect(t.ai.converseCalls.every((call) => !('dropBoundThinking' in call))).toBe(true);
+      });
+    }
+
+    it.each(['sc-3', 'sc-4a', 'sc-4b'])('a run recorded with %s still prunes; from that request on, across claims, the thinking it invalidated may be dropped', async (promptVersion) => {
+      const t: ReturnType<typeof setup> = setup([[thinking(), ...tenZooms()], [thinking(), toolUse('measure', TABLE)], duringConverse(() => { t.ai.converseInputTokens = 95_000; }, [thinking(), BUILD()]),
+        duringConverse(() => { t.ai.converseInputTokens = 1000; }, [thinking(), toolUse('check')]), [thinking(), zoomOf(0), zoomOf(1)], [thinking(), say(OK_REVIEW)], [thinking(), toolUse('finish', FINISH3)]], { promptVersion });
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const pruned = t.ai.converseCalls.findIndex((call) => JSON.stringify(call.messages).includes('removed to save space'));
+      expect(pruned).toBeGreaterThan(0);
+      expect(t.ai.converseCalls.map((call) => call.dropBoundThinking === true)).toEqual(t.ai.converseCalls.map((_call, i) => i >= pruned));
+    });
+
+    it('a refused agent call: its count is given back, the round records it and makes the same call again; the round ends as it would have', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(2, 0, new AiPrefixMismatchError());
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      const calls = t.ai.converseCalls;
+      expect(calls[3]!.messages).toEqual(calls[2]!.messages);
+      expect(calls.map((call) => call.dropBoundThinking === true)).toEqual(calls.map((_call, i) => i >= 3));
+      // The classifier and the seven answered calls: the refused one is not counted.
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ roundCalls: 8 });
+    });
+
+    it('a refused review call goes on the same way', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(5, 0, new AiPrefixMismatchError());
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'READY' });
+      expect(t.ai.converseCalls.map((call) => call.dropBoundThinking === true)).toEqual(t.ai.converseCalls.map((_call, i) => i >= 6));
+      expect(t.store.versions[0]!.input.buildReport).toMatchObject({ roundCalls: 8, checksUsed: 1 });
+    });
+
+    it('a refused call whose row moved meanwhile writes nothing: the newer state stands', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(2, 0, duringConverse(() => {
+        t.store.work = { ...(t.store.work as Record<string, unknown>), seq: 99 };
+        throw new AiPrefixMismatchError();
+      }, []));
+      const outcomes: unknown[] = [];
+      for (let i = 0; i < 10 && t.ai.converseCalls.length < 3; i++) outcomes.push(...(await t.tick()));
+      expect(outcomes.at(-1)).toBe('lost');
+      expect(t.store.work).toMatchObject({ seq: 99 });
+      expect(t.store.work).not.toHaveProperty('dropThinking');
+    });
+
+    it('a second refusal in the round is any refused request: no loop, the round ends', async () => {
+      const t = wholeRound('sc-4f');
+      t.ai.converseScript.splice(2, 5, new AiPrefixMismatchError(), new AiPrefixMismatchError());
+      await drive(t);
+      expect(t.store).toMatchObject({ status: 'FAILED', failureCode: 'AI_PROVIDER_REQUEST' });
+      expect(t.ai.converseCalls).toHaveLength(4);
+    });
+
+    it('the check of these tests can fail: an earlier message, the system prompt or a tool that changed is named', async () => {
+      const ai = fakeAi([]);
+      const base = { systemPrefix: 's', tools: [{ name: 'zoom', description: 'd', input_schema: {} }], messages: [{ role: 'user', content: [say('a')] }] } as unknown as AiConverseRequest;
+      ai.converseScript = [[say('x')], [say('y')], [say('y')], [say('y')], [say('y')]];
+      await ai.client.converse(base);
+      const next = (first: string): AiConverseMessage[] => [{ role: 'user', content: [{ type: 'text', text: first, cache: true }] }, { role: 'assistant', content: [say('x')] }, { role: 'user', content: [{ type: 'text', text: 'b' }] }];
+      await ai.client.converse({ ...base, messages: next('a') });
+      expect(ai.prefixBreaks).toEqual([]);
+      await ai.client.converse({ ...base, messages: next('changed') });
+      await ai.client.converse({ ...base, messages: next('a'), systemPrefix: 'other' });
+      await ai.client.converse({ ...base, messages: next('a'), tools: [] });
+      expect(ai.prefixBreaks).toEqual(['3:1', '4:1', '5:1']);
+    });
+  });
+
   describe('OC-29 (sc-4c): the cost rules', () => {
     const SC4C = { promptVersion: 'sc-4c' };
     const COMPLEX = [{ tier: 'COMPLEX', features: ['upholstery', 'curved_profile'], reason: 'an armchair' }];
@@ -3563,12 +3676,12 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(t, [], () => t.store.step === 'AGENT_BUILD' && t.work().builds === 3);
       expect(t.work().escalation).toBeUndefined();
       expect(resultText(t.ai.converseCalls[4]!, second.id)).toContain(GATE_TEXT.splitSolids);
-      expect(t.ai.converseCalls.every((call) => call.model === 'claude-sonnet-5-5')).toBe(true);
+      expect(t.ai.converseCalls.every((call) => call.model === 'claude-sonnet-5-6')).toBe(true);
       // A Python failure after the non-manifold one is another kind: the round goes to Opus high.
       expect(await t.build({ failed: 'PYTHON_FAILED', message: 'python failed (exit 1): ValueError: roll: give 2 to 16 path points (got 17)' })).toBe(true);
       await drive(t, [], () => t.ai.converseCalls.length >= 6);
       expect(t.work().escalation).toMatchObject({ from: 'MODERATE', to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES' });
-      expect(t.ai.converseCalls[5]!.model).toBe('claude-opus-5-5');
+      expect(t.ai.converseCalls[5]!.model).toBe('claude-opus-5-6');
       // sc-4b escalates at the second non-manifold failure, as recorded on paid run b608402b.
       const old = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [BUILD()], [zoomOf(0)]], { promptVersion: 'sc-4b' });
       await drive(old, [], () => old.store.step === 'AGENT_BUILD');
@@ -3771,7 +3884,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store).toMatchObject({ status: 'READY' });
       const agent = agentCalls(t);
       expect(agent).toHaveLength(5);
-      expect(agent.map(shape)).toEqual(Array(5).fill('claude-sonnet-5-5:medium'));
+      expect(agent.map(shape)).toEqual(Array(5).fill('claude-sonnet-5-6:medium'));
       for (let i = 1; i < agent.length; i++) expect(unmarked(agent[i]!.messages.slice(0, agent[i - 1]!.messages.length))).toEqual(unmarked(agent[i - 1]!.messages));
       expect(t.ai.converseCalls.every((call) => call.messages.every((message) => Object.keys(message).sort().join() === 'content,role'))).toBe(true);
       expect(JSON.stringify(t.ai.converseCalls)).not.toContain('Results above.');
@@ -3780,13 +3893,13 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(agent[0]!.tools.find((tool) => tool.name === 'zoom')!.description).toContain(LEAN_TEXT.zoomTool);
       expect(agent[0]!.tools.find((tool) => tool.name === 'zoom')!.description).not.toContain('one part needs');
       // Decision 2: a MODERATE round's review on Sonnet, at medium.
-      expect(reviewCalls(t).map(shape)).toEqual(['claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium']);
+      expect(reviewCalls(t).map(shape)).toEqual(['claude-sonnet-5-6:medium', 'claude-sonnet-5-6:medium']);
       const standard = setup(round(), { promptVersion: 'sc-4c' });
       await drive(standard);
       expect(agentCalls(standard)[0]!.systemPrefix).not.toContain(LEAN_TEXT.zoomBatch);
       expect(agentCalls(standard)[0]!.tools.find((tool) => tool.name === 'zoom')!.description).toContain('Ask for all the zooms one part needs in one turn (up to 12).');
-      expect(agentCalls(standard).map(shape)).toEqual(Array(5).fill('claude-sonnet-5-5:high'));
-      expect(reviewCalls(standard).map(shape)).toEqual(['claude-opus-5-5:medium', 'claude-opus-5-5:medium']);
+      expect(agentCalls(standard).map(shape)).toEqual(Array(5).fill('claude-sonnet-5-6:high'));
+      expect(reviewCalls(standard).map(shape)).toEqual(['claude-opus-5-6:medium', 'claude-opus-5-6:medium']);
     });
 
     it('E: a COMPLEX round measures on Opus medium, then builds in a new Sonnet medium conversation seeded with the photos, the zooms and the whole table; the reviewer is Opus medium', async () => {
@@ -3798,7 +3911,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       const agent = agentCalls(t);
-      expect(agent.map(shape)).toEqual(['claude-opus-5-5:medium', 'claude-opus-5-5:medium', 'claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium']);
+      expect(agent.map(shape)).toEqual(['claude-opus-5-6:medium', 'claude-opus-5-6:medium', 'claude-sonnet-5-6:medium', 'claude-sonnet-5-6:medium', 'claude-sonnet-5-6:medium']);
       const seed = agent[2]!;
       expect(seed.messages).toHaveLength(1);
       expect(seed.systemPrefix).toBe(agent[1]!.systemPrefix);
@@ -3814,13 +3927,13 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(text).toContain('- top (top): thickness 30 mm, photo 0, edge_on');
       expect(text.endsWith('Begin with the first build.')).toBe(true);
       expect(unmarked(agent[3]!.messages.slice(0, 1))).toEqual(unmarked(seed.messages));
-      expect(reviewCalls(t).map(shape)).toEqual(['claude-opus-5-5:medium', 'claude-opus-5-5:medium']);
+      expect(reviewCalls(t).map(shape)).toEqual(['claude-opus-5-6:medium', 'claude-opus-5-6:medium']);
       // Standard COMPLEX: one Opus high conversation, the reviewer Opus high.
       const standard = setup(round(), { promptVersion: 'sc-4c', classifier: complex() });
       await drive(standard, [], () => agentCalls(standard).length >= 3);
       expect(standard.work()).not.toHaveProperty('buildPhase');
       await drive(standard);
-      expect(agentCalls(standard).map(shape)).toEqual(Array(5).fill('claude-opus-5-5:high'));
+      expect(agentCalls(standard).map(shape)).toEqual(Array(5).fill('claude-opus-5-6:high'));
       expect(reviewCalls(standard).every((call) => call.effort === 'high')).toBe(true);
     });
 
@@ -3830,7 +3943,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const agent = agentCalls(t);
       expect(blocks(agent[1]!, 0).at(-1).text).toBe(TEXT.cutOff);
       const seed = agent.at(-1)!;
-      expect(seed.model).toBe('claude-sonnet-5-5');
+      expect(seed.model).toBe('claude-sonnet-5-6');
       expect(seed.messages).toHaveLength(1);
       const text = (seed.messages[0]!.content.at(-1) as { text: string }).text;
       expect(text).toContain('Real overall size: W 800 mm, D 300 mm, H 500 mm.');
@@ -3841,7 +3954,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
     it('E: the handoff waits for the zooms the first build needs, and never comes for a MODERATE round', async () => {
       const t = setup([tenZooms().slice(0, 5), [toolUse('measure', TABLE)], [zoomOf(0, 'top'), zoomOf(1, 'legs'), zoomOf(2, 'legs')], [BUILD()]], { ...LEAN, classifier: complex() });
       await drive(t, [], () => t.store.step === 'AGENT_BUILD');
-      expect(agentCalls(t).map((call) => call.model)).toEqual(['claude-opus-5-5', 'claude-opus-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
+      expect(agentCalls(t).map((call) => call.model)).toEqual(['claude-opus-5-6', 'claude-opus-5-6', 'claude-opus-5-6', 'claude-sonnet-5-6']);
       expect(agentCalls(t)[3]!.messages).toHaveLength(1);
       const moderate = setup(round(), LEAN);
       await drive(moderate, [], () => agentCalls(moderate).length >= 4);
@@ -3860,7 +3973,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(JSON.stringify(agentCalls(t)[3]!.messages)).toContain('Your table is kept');
       expect(agentCalls(t)[4]!.messages).toHaveLength(1);
       expect(JSON.stringify(agentCalls(t)[4]!.messages)).toContain('- photo 2: H over 64 px, 7.8125 mm per px');
-      expect(agentCalls(t).map((call) => call.model)).toEqual(['claude-opus-5-5', 'claude-opus-5-5', 'claude-opus-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
+      expect(agentCalls(t).map((call) => call.model)).toEqual(['claude-opus-5-6', 'claude-opus-5-6', 'claude-opus-5-6', 'claude-opus-5-6', 'claude-sonnet-5-6']);
     });
 
     it.each([
@@ -3874,9 +3987,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       const agent = agentCalls(t);
-      expect(agent[2]!.model).toBe('claude-sonnet-5-5');
+      expect(agent[2]!.model).toBe('claude-sonnet-5-6');
       // One conversation, one model, one effort: the Opus calls before and after the undo alike.
-      expect([...agent.slice(0, 2), ...agent.slice(3)].map(shape).every((entry) => entry === 'claude-opus-5-5:medium')).toBe(true);
+      expect([...agent.slice(0, 2), ...agent.slice(3)].map(shape).every((entry) => entry === 'claude-opus-5-6:medium')).toBe(true);
       expect(agent[3]!.messages).toHaveLength(agent[1]!.messages.length + 2);
       expect(unmarked(agent[3]!.messages.slice(0, agent[1]!.messages.length))).toEqual(unmarked(agent[1]!.messages));
     });
@@ -3890,7 +4003,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(t.store).toMatchObject({ status: 'READY' });
       const agent = agentCalls(t);
       // Effort after the escalation: Opus at COMPLEX's own row (high); the retry is the refused request, unchanged.
-      expect(agent.map(shape)).toEqual(['claude-opus-5-5:medium', 'claude-opus-5-5:medium', 'claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium', 'claude-opus-5-5:high', 'claude-opus-5-5:high']);
+      expect(agent.map(shape)).toEqual(['claude-opus-5-6:medium', 'claude-opus-5-6:medium', 'claude-sonnet-5-6:medium', 'claude-sonnet-5-6:medium', 'claude-opus-5-6:high', 'claude-opus-5-6:high']);
       expect(unmarked(agent[4]!.messages)).toEqual(unmarked(agent[3]!.messages));
       expect(t.store.versions[0]!.input.buildReport).toMatchObject({ escalations: [{ trigger: 'REFUSAL' }] });
       // Escalated already: a second refusal ends the round with its last passing build, as any refusal does.
@@ -3909,9 +4022,9 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       expect(await t.build({ failed: 'PYTHON_FAILED', message: 'python failed (exit 1): ValueError: roll: give 2 to 16 path points (got 17)' })).toBe(true);
       await drive(t, [], () => agentCalls(t).length >= 5);
       expect(t.work().escalation).toMatchObject({ from: 'COMPLEX', to: 'OPUS_HIGH', trigger: 'BUILD_FAILURES' });
-      expect(agentCalls(t).map(shape)).toEqual(['claude-opus-5-5:medium', 'claude-opus-5-5:medium', 'claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium', 'claude-opus-5-5:high']);
+      expect(agentCalls(t).map(shape)).toEqual(['claude-opus-5-6:medium', 'claude-opus-5-6:medium', 'claude-sonnet-5-6:medium', 'claude-sonnet-5-6:medium', 'claude-opus-5-6:high']);
       expect(agentCalls(t)[4]!.messages.length).toBeGreaterThan(agentCalls(t)[3]!.messages.length);
-      expect(effectiveTier(t.work(), { oneReview: true })).toMatchObject({ model: 'claude-opus-5-5', budgetMicroUsd: 3_000_000n, callCap: 40 });
+      expect(effectiveTier(t.work(), { oneReview: true })).toMatchObject({ model: 'claude-opus-5-6', budgetMicroUsd: 3_000_000n, callCap: 40 });
     });
 
     it('C: the build phase\'s one review sends it back to Opus at two differences (a MODERATE round needs four)', async () => {
@@ -3920,7 +4033,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(two);
       expect(two.store).toMatchObject({ status: 'READY' });
       expect(two.store.versions[0]!.input.buildReport).toMatchObject({ escalations: [{ trigger: 'REVIEW_DIFFERENCES' }] });
-      expect(agentCalls(two).slice(-2).map(shape)).toEqual(['claude-opus-5-5:high', 'claude-opus-5-5:high']);
+      expect(agentCalls(two).slice(-2).map(shape)).toEqual(['claude-opus-5-6:high', 'claude-opus-5-6:high']);
       const one = setup(script(review(1)), { ...LEAN, classifier: complex() });
       await drive(one);
       expect(one.store.versions[0]!.input.buildReport.escalations ?? []).toEqual([]);
@@ -3965,7 +4078,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
       const reviews = reviewCalls(t);
-      expect(reviews.map(shape)).toEqual(['claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium', 'claude-opus-5-5:medium', 'claude-opus-5-5:medium']);
+      expect(reviews.map(shape)).toEqual(['claude-sonnet-5-6:medium', 'claude-sonnet-5-6:medium', 'claude-opus-5-6:medium', 'claude-opus-5-6:medium']);
       // The Opus review starts from the Sonnet review's first message (photos, renders, task), nothing of its answer.
       expect(reviews[2]!.messages).toHaveLength(1);
       expect(unmarked(reviews[2]!.messages)).toEqual(unmarked(reviews[0]!.messages));
@@ -3989,7 +4102,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const kept = setup(script(review(3), [new AiError('AI_REFUSAL')]), LEAN);
       await drive(kept);
       expect(kept.store).toMatchObject({ status: 'READY' });
-      expect(reviewCalls(kept).map((call) => call.model)).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
+      expect(reviewCalls(kept).map((call) => call.model)).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-6', 'claude-opus-5-6']);
       expect(resultText(agentCalls(kept).at(-2)!)).toContain('shelf');
     });
 
@@ -3997,11 +4110,11 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       const t = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], new AiError('AI_REFUSAL'), [zoomOf(0), zoomOf(1)], [say(OK_REVIEW)], [toolUse('finish', FINISH3)]], LEAN);
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
-      expect(reviewCalls(t).map((call) => call.model)).toEqual(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5']);
+      expect(reviewCalls(t).map((call) => call.model)).toEqual(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-opus-5-6']);
       expect(resultText(agentCalls(t).at(-1)!)).toContain('Independent review #1');
       const two = setup([[...tenZooms()], [toolUse('measure', TABLE)], [BUILD()], [toolUse('check')], [zoomOf(0), zoomOf(1)], [say(review(2))], [zoomOf(0)], [toolUse('finish', FINISH3)]], LEAN);
       await drive(two);
-      expect(reviewCalls(two).every((call) => call.model === 'claude-sonnet-5-5')).toBe(true);
+      expect(reviewCalls(two).every((call) => call.model === 'claude-sonnet-5-6')).toBe(true);
     });
 
     it('F with decision 2: an Opus review that still asks for a zoom on its last call runs nothing; the Sonnet answer stands (a usable review)', async () => {
@@ -4009,7 +4122,7 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
         [zoomOf(0)], [toolUse('finish', FINISH3)]], LEAN);
       await drive(t);
       expect(t.store).toMatchObject({ status: 'READY' });
-      const opus = reviewCalls(t).filter((call) => call.model === 'claude-opus-5-5');
+      const opus = reviewCalls(t).filter((call) => call.model === 'claude-opus-5-6');
       expect(opus).toHaveLength(AGENT_REVIEW_MAX_CALLS_SC4C);
       expect(opus.at(-1)!.toolChoice).toBe('none');
       expect(resultText(agentCalls(t).at(-2)!)).toContain('shelf');
@@ -4025,14 +4138,14 @@ describe('OC-20 (prompt sc-3): the mandatory process steps', () => {
       sentence('Etek simetrik olsun.', t.store.versions[0]!.id);
       await drive(t);
       expect(t.store.versions).toHaveLength(2);
-      expect(t.ai.converseCalls.slice(atPrecise).map(shape).every((entry) => entry === 'claude-opus-5-5:high')).toBe(true);
+      expect(t.ai.converseCalls.slice(atPrecise).map(shape).every((entry) => entry === 'claude-opus-5-6:high')).toBe(true);
       const atOrdinary = t.ai.converseCalls.length;
       sentence('Tabla daha kalın olmalı.', t.store.versions[1]!.id);
       await drive(t);
       expect(t.store.versions).toHaveLength(3);
       const ordinary = t.ai.converseCalls.slice(atOrdinary);
-      expect(ordinary.filter((call) => call.feature === 'capture-build').map(shape)).toEqual(Array(3).fill('claude-sonnet-5-5:medium'));
-      expect(ordinary.filter((call) => call.feature === 'capture-review').map(shape)).toEqual(['claude-sonnet-5-5:medium', 'claude-sonnet-5-5:medium']);
+      expect(ordinary.filter((call) => call.feature === 'capture-build').map(shape)).toEqual(Array(3).fill('claude-sonnet-5-6:medium'));
+      expect(ordinary.filter((call) => call.feature === 'capture-review').map(shape)).toEqual(['claude-sonnet-5-6:medium', 'claude-sonnet-5-6:medium']);
     });
   });
 });
@@ -4119,7 +4232,7 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
     const t = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { classifier: [complex] });
     expect(await t.tick()).toEqual(['delayed']);
     expect(t.ai.converseCalls.length).toBeGreaterThan(0);
-    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-5', maxTokens: 16_000, timeoutMs: 240_000 });
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-6', maxTokens: 16_000, timeoutMs: 240_000 });
     expect(new Set(t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build').map((call) => call.maxTokens))).toEqual(new Set([16_000]));
   });
 
@@ -4128,13 +4241,13 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
     expect(await t.tick()).toEqual(['delayed']);
     expect(t.work()).toMatchObject({ tier: 'COMPLEX', longCalls: true });
     expect(t.ai.converseCalls.length).toBeGreaterThan(0);
-    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-5', maxTokens: AGENT_COMPLEX_LONG_CALL.maxTokens, timeoutMs: AGENT_COMPLEX_LONG_CALL.timeoutMs });
+    for (const call of t.ai.converseCalls) expect(call).toMatchObject({ model: 'claude-opus-5-6', maxTokens: AGENT_COMPLEX_LONG_CALL.maxTokens, timeoutMs: AGENT_COMPLEX_LONG_CALL.timeoutMs });
     const priced = t.ai.ceilingCalls.filter((call) => call.feature === 'capture-build');
     expect(priced).toHaveLength(t.ai.converseCalls.length);
-    for (const call of priced) expect(call).toEqual({ feature: 'capture-build', maxTokens: 20_000, call: { model: 'claude-opus-5-5', promptTokens: 100_000 } });
+    for (const call of priced) expect(call).toEqual({ feature: 'capture-build', maxTokens: 20_000, call: { model: 'claude-opus-5-6', promptTokens: 100_000 } });
     const moderate = setup([[toolUse('zoom', ZOOM)], [toolUse('zoom', ZOOM)]], { complexLongCalls: () => true });
     expect(await moderate.tick()).toEqual(['delayed']);
-    expect(moderate.ai.converseCalls[0]).toMatchObject({ model: 'claude-sonnet-5-5', maxTokens: 16_000, timeoutMs: 240_000 });
+    expect(moderate.ai.converseCalls[0]).toMatchObject({ model: 'claude-sonnet-5-6', maxTokens: 16_000, timeoutMs: 240_000 });
   });
 
   it('D1 on, at a monthly ceiling the 20k worst case crosses but today\'s 16k call fits under: the call is made at 16 000 / 240 s, no wait', async () => {
@@ -4165,7 +4278,7 @@ describe('OC-27 step 1: the finish version and D1 on a DETAILED round', () => {
     expect(await t.tick()).toEqual(['waiting-budget']);
     expect(t.ai.converseCalls).toHaveLength(1);
     expect(t.ai.converseCalls[0]).toMatchObject({ feature: 'capture-build', maxTokens: 20_000 });
-    expect(t.ai.ceilingCalls.at(-1)).toEqual({ feature: 'capture-build', maxTokens: 16_000, call: { model: 'claude-opus-5-5', promptTokens: 100_000 } });
+    expect(t.ai.ceilingCalls.at(-1)).toEqual({ feature: 'capture-build', maxTokens: 16_000, call: { model: 'claude-opus-5-6', promptTokens: 100_000 } });
     // A recheck, not the next UTC month (VENDOR_BUDGET).
     expect(t.store).toMatchObject({ status: 'WAITING_BUDGET', failureCode: 'AI_BUDGET_EXCEEDED' });
   });
