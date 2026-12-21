@@ -354,6 +354,99 @@ change per run against batch 1. "Offline gate" means no paid call.
   the 3 true alarms kept, at most 2 false ones left; version pins for sc-3…sc-4e unchanged.
 - **Stop/go:** go if the replay shows a median saving ≥ 0.10 USD and no lost true alarm.
 
+#### Step 0 specification (`sc-4f`, 21 Dec, no AI call)
+
+Verified in the code at `8ef1ec40e` and on batch 1's files (`/home/ulas/work/oc27-tmp/batch1/<id>/`). Numbers are measured
+unless marked as an estimate.
+
+**S0.1 What really cut the M49 and M60 reviews, and made the idle gaps.** Every batch-1 run counted more round calls than it
+made: the version reports' `roundCalls` against the ledger rows are 24/10 (M49 dresser), 24/12 (M60), 33/21 (M28), 22/15
+(M09) and 2 to 14 more on every other run. The extra counts come one a minute inside the gaps (M60 7 in 10 min, M09 7 in 8,
+M32 5 in 9), which is the runner's 60 s BUSY retry (`PHOTO_MODEL_BUSY_RETRY_MS`): `converse` takes one lease per vendor
+(`vendor:<id>:build`, `ai.client.ts`), batch 1 ran 5-6 rounds per test vendor at once, and a call refused `AI_BUSY` before it
+is sent stays counted (`note()` gives a count back only for `AiNotSentError`). So M49's review started at round call 12 of 24,
+made two calls (13, 14), and the round reached 24 with no further call sent: "review unavailable", then `CALL_CAP`. M60 was told
+to finish at "3 left" with 12 real calls. The same BUSY loop is the cause of the >5 min gaps (each gap holds 1-7 refused tries)
+and of the 11-20 min before some first calls. The review cap alone (item 6) would not have saved either review.
+
+**S0.2 Run control (`sc-4f` rounds unless said otherwise).**
+1. *A call not sent is not a call.* `AI_BUSY` (the vendor lease) and `AI_RATE_LIMITED` (the provider's 429, not billed) give back
+   the count `note()` wrote (`unnoteAgentCall`), in the agent and in the reviewer path, and release the row after 15 s
+   (`PHOTO_MODEL_BUSY_RETRY_MS_SC4F`; the provider's `retry-after` when longer), uncounted. One log line per refusal (code only).
+2. *Admission per vendor (all DETAILED rounds, the claim).* A DETAILED run at `PREPARE` is not due while its vendor already has
+   `PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR` (new env, 1-8, default 2) DETAILED runs in a claimable status at `CLASSIFY`, `AGENT`,
+   `AGENT_BUILD` or `AGENT_CHECK`. A held run has made no paid call and has no cache to lose; with one lease per vendor, two
+   rounds wait at most one call of the other (agent calls ≤ 300 s, batch 1's median ≈ 15 s). Other steps and FAST are not
+   affected. Real-database test in `test/photo-model-runs.db-check.ts` on a throwaway container (never `oc-test-postgres` or
+   `keyif-prod-*`).
+3. *The review's calls reserved at its start* (WIP, §5.0i item 6): `min(4, callCap − roundCalls − AGENT_FINISH_NOW_CALLS − 1)`,
+   under 1 waived (`work.reviewWaived`, finish's check gate lifted while the cap is the same), stored in `check.maxCalls`; the
+   lean Opus re-review (kept only for a refused Sonnet review, S0.4) recomputes it at its own start.
+4. *A forced final answer.* The reviewer call that reaches `maxCalls`, or after which the round's own calls left would be under
+   the reserve, is sent with `tool_choice: none` (as OC-29 F): a review cut by its cap still gives a verdict.
+5. *The marks gate* (§5.0i item 8, WIP) moves behind its own switch `PHOTO_MODEL_MARKS_GATE` (default off, owner D9), recorded
+   per round at PREPARE (`work.marksGate`); off, sc-4f never refuses a build for marks. *Marks kept on a resend* (item 3(b),
+   WIP): a full `measure` resend without marks keeps the accepted table's.
+
+**S0.3 Escalation on a structural difference only.** sc-4f's reviewer answer asks each difference's `kind`: `structure` (a part
+missing or extra, or parts joined or placed in a different arrangement: what stands on what, one piece or several), `size`
+(a dimension or position) or `detail` (a groove, slot, pattern or edge on a part that exists). The reviewer text is a user
+message (no tool description grows). A MODERATE round's review escalates (REVIEW_DIFFERENCES) only when it lists at least one
+structural difference: a difference marked `structure`, or a `missing`/`invented` entry that names no part of the reviewed
+build (its words, less position words, match no part name's). Never by a count. The other triggers (two different build
+failures, budget or calls with no passing build) are unchanged. Batch 1: M19's review lists 8 size differences and M28's two
+details plus two `missing` entries that name its pedestals (a slot, a pattern): neither escalates (recorded: both did, +0.70 and
++0.32 USD Opus).
+
+**S0.4 Lean levers in sc-4f.** `PHOTO_MODEL_COST_MODE=lean` on an sc-4f round turns on one lever only: a SIMPLE or MODERATE
+round's review on Sonnet medium (OC-29 decision 2) **without** the Opus re-review at three differences. Its refusal fallback (a
+Sonnet review refused by the model is asked of Opus once) stays. Not in sc-4f: the lean texts and tools, effort medium for the
+agent (D, an assumption the replay cannot price), the COMPLEX Sonnet build phase (E, quality unmeasured; D10 keeps COMPLEX on
+Opus) and the lean escalation threshold (replaced by S0.3). Standard mode: sc-4f's reviewer is the tier's, as before.
+
+**S0.5 `measure` refusals in one answer.** A thickness row refused for its kind, its range or both gets one line naming the kinds
+that fit its name and hold its value (`top_band: use glass (4-19 mm) or trim (3-40 mm), which hold 12 mm`), or saying that none
+does (measure it again). New kind `trim` (3-40 mm: a band, strip, edge or moulding), allowed for every named family, in sc-4f's
+schema enum only (7 bytes; the tool list stays within `maxToolsJsonBytes`, no description grows). Batch 1: M19 spent three
+`measure` calls on `top_band` (apron → other → glass/top) and M32 two on `seat_base`.
+
+**S0.6 Joint lines (§5.0i J as amended; `JointRules.sc4f`, sc-4d/sc-4e probes unchanged).** Replayed on all 38 recorded
+builds with joints: the rules before sc-4f reproduce every recorded verdict and value. Three fixes, each product-neutral:
+- *A name no part answers to* is "not read" (`unmatched`, a line of its own, never JOINT_UNMET): M18 b1 (3 lines), M49 b1.
+- *A part between them*: a gap that other parts fill, touching both along the probe line within the tolerance, is met via that
+  part (`via`): M19 b2 (top over `top_band`), M14 b2 (body over `ledge`).
+- *The far end of a sloped body*: a top/bottom joint reads a body at its end next to b; the far end only gives the bodies the
+  near end lacks (a short leg of a set). The line through a splayed or sloped body's far-end centre leaves it through its side:
+  M54 b1-b5 (81-104 mm, the near-end probe reads −1/−2), M14 b4 (80 mm, near end 0). The "ring read at its centre" diagnosis
+  of the synthesis does not hold on the files: the ring is never probed at its centre.
+- The 5 mm tolerance is not widened. Left false: M47 b2 (side rails 40 mm into the front legs, a butt joint) and M20 b2
+  (−5.5 mm). True alarms kept on all three products: M05 b3 (9.5 mm), M24 b1 (4 lines), M47 b1 (the back cushion, 16.7 mm).
+  Lost: M47 b1's two bracket lines (220 mm), which are the same far-end reading as M54's (the bracket's foot touches the rail,
+  −1 mm; its top leans back): reported, not hidden.
+
+**S0.7 Metrics.** An sc-4f version's report adds `measurements.joints`, `measurements.marks` and `measurements.frontCamera`
+(the accepted table's), and `jointsChosen` (`met`, `unmet`, `unread`, `unmatched` of the finished build). The batch tool
+(`batch1/tools/summarize_batch.py`, not in git) reads them instead of the last JOINT_UNMET log line and any `marks` key.
+
+**S0.8 Offline gate (`scripts/oc30-step0-replay.ts`, `scripts/lib/oc30-step0.ts`).** Per run, from the ledger, the runner's
+"round calls" lines and the transcripts, without the sc-4c steps batch 1 already ran: each step is a *decision* (the code's
+own functions on the recorded inputs), a *rate* (recorded tokens at other prices or cache states) or an *assumption*. Counted
+toward the stop/go: decisions and rates. Additions priced too: the extra reviewer calls of a review that now completes (M49),
+the rebuild a reviewed finding gets when calls are left (M60), sc-4f's swatch and plain-name `finish` turns where the recorded
+finish inputs would draw them, each at its recorded turn's tokens.
+
+**S0.9 Versions, flags and deploy.** sc-3…sc-4e pins byte-identical; `AT_SC4F` pins the sc-4f tools and reviewer text. Env:
+`PHOTO_MODEL_DETAILED_PROMPT_VERSION=sc-4f` (production needs `PHOTO_MODEL_FINISH_VERSION=f3`), `PHOTO_MODEL_MARKS_GATE`
+(default false), `PHOTO_MODEL_DETAILED_ROUNDS_PER_VENDOR` (default 2), `PHOTO_MODEL_COST_MODE=lean` on the test stack. API only,
+no migration. Deploy the API, then the flags; rollback: flags first, then the API (§5.0i's rollback rule; an older API drops
+`maxCalls`, `reviewWaived`, `marksGate`, `jointsChosen`).
+
+**S0.10 Not reached in step 0, recorded.** §5.0i items 4 (soft forms: a zero crown/edge radius needs `flat`/`sharp` or a zoom;
+the reviewer's soft-part line) and 6 (typical sizes as an estimate band) change what the agent and reviewer are told and cannot
+be checked offline: the next paid batch. Item 5 beyond `trim` (repeated parts sharing one zoom as finish's evidence, an earlier zoom counting) needs the
+evidence gate's two-photo rule re-read against M47's lines: deferred with them. The single-photo PnP and the drift check stay
+deferred (§5.0i items 9 and 7, step 4).
+
 ### Step 1. Material library core (`f4`, offline only)
 
 - **Work (6–7 days).** Ingest tool built for the full catalogue from the start (§11.3), run first on the reviewed
