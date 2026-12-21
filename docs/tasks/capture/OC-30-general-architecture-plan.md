@@ -370,6 +370,165 @@ change per run against batch 1. "Offline gate" means no paid call.
 - **Stop/go:** go if the owner calls at least 12 of 17 sheets "material reads right" apart from lightness. Fewer:
   fix variants before step 2.
 
+#### Step 1 specification (2026-12-21, verified against `8ef1ec40e`)
+
+Rules that apply: the capture workflow (verify, spec, architect review, implement, review, local commit), evidence-based
+reporting, no push, no PR, no paid AI call, no sudo, no production write. Test stack only: database `oc_test_oc27`
+(`oc-test-postgres`, 127.0.0.1:5443), bucket `oc27-seed` on `oc-test-s3` (127.0.0.1:9000), prefix `matlib/` only (the bucket
+already holds `light-profiles/` and `products/`). Production containers run on the same host: every writing tool refuses to
+start unless the database name is `oc_test_oc27`, the bucket is `oc27-seed` and the endpoint host is loopback.
+
+Verified facts this spec relies on:
+- `FinishVersion` is `'f1' | 'f2' | 'f3'` (`swatch-tile.ts:64`); `finishFromF2` covers f2 and f3. The literal unions that
+  f3 touched are in `env.schema.ts`, `app-config.service.ts`, `agent-loop.ts` (4 places), `runner-fakes.ts`,
+  `refinish-pack.ts` and `oc27-refinish.ts`.
+- `finishAgentGlb` is pure (bytes in, bytes out) and runs in `finish-thread.ts`; its f1–f3 outputs are pinned by
+  `agent-finish.spec.ts`. Baseline for gate 1 recorded before any edit: f1/f2/f3 GLB and report sha256 of the 17 batch-1
+  packs (`oc27-tmp/f4/base/pristine-sha.txt`).
+- Batch 1 is not a refinish pack; a private adapter (`oc27-tmp/f4/scripts/make-packs.ts`) builds packs from it (symlinks).
+  The finish input is the chosen build's `out-*.glb`, not `evidence/build.glb` (already f2-finished on 12 of 17).
+- Licence pages fetched today hash exactly as C §1 recorded (`eb743810…`, `86d690c1…`): the hash check is stable.
+- ambientCG's downloads are `https://ambientcg.com/get?file=<id>_2K-JPG.zip` (zip of maps); Poly Haven's are listed by
+  `https://api.polyhaven.com/files/<id>` and served from `dl.polyhaven.org`. Saved listings: `matlib/api/`.
+
+**S1. Versions.** `FinishVersion` gains `f4`; `FINISH_VERSIONS` lists it; `finishFromF2(f4)` is true (f4 = f3 + library). New
+helper `finishVersionOf(value)` (unknown → `f1`) replaces the literal checks. Env `PHOTO_MODEL_FINISH_VERSION` accepts `f4`;
+the production rule "sc-4a… needs f2" accepts f4 as it accepts f3. Hooks outside the finish (minimal, listed in the commit):
+`agent-loop.ts` (DetailedWork type, `detailedWorkOf`, round start, revision base: the same four lines f3 changed),
+`app-config.service.ts`, `env.schema.ts`, `runner-fakes.ts`. In the loop f4 is f3 plus `report.version: 'f4'` and the
+library version; no library material is chosen in the loop until step 2 (`input.library` absent → f3's bytes with the
+version field changed). New env `MATERIAL_LIBRARY_VERSION` (string, default `v1`) is read only by the offline tools in
+step 1.
+
+**S2. Library rows.** Prisma model `LibraryMaterial` (table `library_material`), additive migration, applied with
+`prisma migrate deploy` to `oc_test_oc27` only. Fields as §11.5 with these choices: unique (`slug`, `libraryVersion`);
+`source` enum `POLYHAVEN | AMBIENTCG | GENERATED | PARAMETRIC`; licence fields named as `CatalogSourceTexture`'s
+(`licenceId`, `licenceUrl`, `author` → `authors` text[], `sourceUrl`, `changes`) plus `licencePageSha256`,
+`licenceFetchedAt`, `fileShas` (json: file name → sha256 of each downloaded master); `class`, `family`, `nameTr`, `nameEn`,
+`tags` text[]; `colourLab` float[3], `contrast`, `anisotropy`, `grainAngleDeg` (nullable), `features` json;
+`repeatWidthMm`, `repeatHeightMm`, `scaleEstimated`; `tintMode` enum `GAIN | TWO_POINT | FIXED | FACTOR`; `params` json
+(roughness, metallic, normalScale, chromaKeep, contrastMatch, extensions, base colour for parametric, two-point defaults);
+`maps` json `{ colour?, normal?, mr? : { key, sha256, px, bytes, mime } }`; `masterKeys` json (local paths of masters, not in
+the bucket, §11.4 recommendation); `thumbKey`, `sphereKey`; `level` enum `INGESTED | REVIEWED`; `visible`, `hiddenReason`,
+`aiPickable`; `duplicateOfId`, `variationGroup`; `reviewedById`, `reviewedAt`. The starter pool is written as
+`INGESTED`, `aiPickable false`: only the owner's look at the boards makes them `REVIEWED` (a later one-line update).
+No `PhotoModelVersionMaterial` and no favourites table in step 1 (L2/L3).
+
+**S3. Objects.** Runtime pack and thumbnails in the bucket, content-addressed: `matlib/<libraryVersion>/<sha256>.<ext>`.
+Masters (2K as downloaded) on disk under `/home/ulas/work/oc27-tmp/matlib-masters/<source>/<assetId>/`, sha256 recorded.
+A re-run never overwrites: an existing key with the same sha is skipped; a row with the same slug and version and the same
+file shas is left as is; a different sha under the same slug and version stops the run (a new version is needed).
+
+**S4. Ingest tool** `apps/api/scripts/matlib-ingest.ts` (+ `scripts/lib/matlib/*`), offline, resumable, built for all
+2,949 assets; this step runs it with `--pool starter` only.
+- *List*: from the saved listings (`--listing-dir`, default `matlib/api/`); `--live-list` re-lists (paced) for L1.
+- *Licence*: fetch each source's licence page once per run; sha256 must equal the recorded value, else stop
+  (`--licence-read <sha>` after a person read the new page). The CC0 legal code is recorded by its sha too.
+- *Hosts*: an allowlist (`api.polyhaven.com`, `dl.polyhaven.org`, `ambientcg.com`, `docs.ambientcg.com`,
+  `polyhaven.com`, and `acg-download.struffelproductions.com`, where `ambientcg.com/get` redirects: checked today with
+  one HEAD request) checked on every URL and on every redirect (redirect: manual, each hop re-checked).
+- *Pacing*: one connection, at least `--pace-ms` (default 4000) between requests to a host, 2 retries with back-off,
+  User-Agent from `MATLIB_USER_AGENT` (default a generic `matlib-ingest/0.1 (offline CC0 import; paced)`; the owner
+  sets the identifying one before L1). Download state is a resumable journal (`<masters>/journal.jsonl`).
+- *Download*: Poly Haven 2K JPG `diff`, `nor_gl`, `rough`, `arm` (metal from `arm`'s B when present), `disp`, `AO`;
+  ambientCG `_2K-JPG.zip`, unzipped with the system `unzip` into a fresh directory, only names of the expected pattern
+  (`<id>_2K-JPG_(Color|NormalGL|Roughness|Metalness|Opacity|Displacement|AmbientOcclusion).jpg`) are kept.
+- *Normalise*: colour 1024 JPEG q85 sRGB; normal 512 JPEG q85, OpenGL convention (ambientCG `NormalGL`, Poly Haven
+  `nor_gl`); MR 512 JPEG q82 (R 255, G roughness, B metallic); alpha (Opacity) kept as a PNG mask key when present.
+  Generated maps (fluted normal 128×8 PNG) by a seeded generator recorded in `params.generator`.
+- *Measure*: mean colour (linear → Lab), `logContrast` (spike, moved into the repo), grain angle and coherence
+  (`grainOf` of `swatch-grain.ts`), hue spread (circular std of hue over pixels with C* > 8), blob and vein shares
+  (stored in `features`, not used for picking in step 1).
+- *Classify*: a mapping table from Poly Haven categories/tags and ambientCG categories to class, family, visible/hidden
+  with a reason, and skipped (overlay maps). For the starter pool the curated entry (S5) overrides class, family, names,
+  tint mode, repeat and params.
+- *tintMode* when not curated: `FIXED` if hue spread > 35° (multi-colour), `TWO_POINT` for veined marble/onyx, else `GAIN`.
+- *Size*: Poly Haven `dimensions` (mm); ambientCG a per-category default (fabric 300, leather 400, wood 1000,
+  stone 1500, metal 300, wicker 250, other 1000) with `scaleEstimated true`.
+- *Dedup*: exact sha256 of the colour master; ambientCG variation links as `variationGroup`; a 64-bit DCT hash of a 32 px
+  grey copy, same class, Hamming ≤ 6 → `duplicateOf` (the one with a real size stays visible).
+- *Thumbnails*: flat tile 256 px JPEG (in the bucket); the lit sphere comes from the QA board renders (cropped per
+  material) and is stored as `sphereKey`.
+- *Write*: rows via Prisma, objects via the S3 client, guarded as above; a JSON ingest log per run
+  (`oc27-tmp/f4/ingest/<run>.json`) lists each asset as written, unchanged, skipped (reason) or failed.
+
+**S5. Starter pool** (`scripts/lib/matlib/starter-pool.ts`, 36 rows, curated by hand from C's spike and §3.4):
+wood: teak (`ph:teak_veneer`), walnut streaky (`ph:smoked_walnut_veneer`), walnut natural (`ph:walnut_veneer`),
+oak rustic (`ph:coated_pine`), oak light (`ph:white_oak_veneer`), oak natural (`ph:oak_veneer_01`), maple/beech
+(`ph:white_maple_veneer`), pine (`acg:Wood098`), dark wood (`ph:dark_wood`);
+stone: black-veined marble (`acg:Marble016`, two-point), white-grey marble (`acg:Marble012`, two-point), beige marble
+(`acg:Marble014`), travertine (`acg:Travertine003`);
+fabric: bouclé (`ph:curly_teddy_natural`), fine woven (`acg:Fabric030`), velvet (`ph:velour_velvet`), linen
+(`ph:rough_linen`), coarse weave (`acg:Fabric061`), chenille (`acg:Fabric041`);
+leather: brown (`ph:brown_leather`), black (`acg:Leather026`); weave: rattan (`acg:Wicker010A`);
+metal: brushed brass and brushed steel (both `acg:Metal009` maps, preset F0);
+parametric: chrome, polished gold, powder coat, clear glass, smoked glass, fluted glass (generated normal), mirror,
+lacquer gloss / satin / matt, melamine matt, plastic matt.
+Class parameters per C §2.1 (roughness, metallic, normal scale, chroma-keep, contrast match on for wood and stone,
+extensions: fabric specular 0.25, bouclé and velvet sheen, clearcoat on gloss lacquer and polished stone, glass
+transmission + ior 1.5 + volume thickness).
+
+**S6. Tint** (`material-tint.ts`, pure, on linear float pixels):
+- `GAIN`: out = target × ratio, ratio = (1 − k)·(Y/Ȳ) + k·(c/c̄); k = chroma-keep. **Hue-move rule**: gains g_c = target_c /
+  c̄; spread = max g / min g; k × clamp((3 − spread)/1.5, 0, 1) (k falls to 0 between spread 1.5 and 3). **Contrast**:
+  ratio^γ, γ = photo contrast / asset contrast clamped to [0.35, 1.1], only where `contrastMatch` (wood, stone) and a photo
+  region was read; otherwise γ = 1. Two passes rescale each channel so its mean equals the target (clipped share
+  recorded); clipped share > 1 % → the target's luminance is lowered until ≤ 1 % (recorded `clipLimited`).
+- `TWO_POINT`: asset luminance between its median and 99.5th percentile maps base → vein (t^1.2). Base = the measured
+  reference when its L* is within the row's base band, else the reference with its L* clamped to the band (glossy dark
+  surfaces measure the room: M49's marble); vein = the row's vein colour. Recorded.
+- `FACTOR`: no colour texture; base colour factor = target (parametric lacquer, melamine, plastic, powder coat).
+- `FIXED`: the colour map as it is (plaids, prints); not in the starter pool.
+- Metals, glass, mirror: preset F0 / attenuation from the row, never the measured mean.
+- Target (reference) order: pin → revised → measured colour regions (f2's `referenceOf`, the median region on a
+  spread as §3.3: the existing three-region median plus the two-region case — the region nearer the row's L* band) →
+  the material's declared colour (recorded `DECLARED`).
+
+**S7. Apply** (`library-apply.ts`, pure, behind `finish === 'f4'`):
+- Input `AgentFinishInput.library?: { material, row (the LibraryMaterial fields the finish needs), libraryVersion,
+  maps: { colour?, normal?, mr? } bytes, scale? (0.5–2), rotationDeg? (0 | 90) }[]`. The loop or the tool resolves the
+  bytes; the finish never reads storage.
+- A material with a library entry: its swatches are not used (`SWATCH_LIBRARY` in the swatch report) and it takes no
+  f1 clearcoat by the F0 rule (the row decides clearcoat); a pin still sets its colour (the tint target).
+- **Replace the slot**: the material's base colour, metallic-roughness, normal, occlusion and emissive textures and all
+  its extensions are cleared first; textures no longer used are pruned. The new colour (JPEG), normal and MR textures
+  share TEXCOORD_0 (REPEAT, linear mipmaps); extensions from the row are written, never marked required.
+- UVs (`partFrameUvs`, new, beside `boxProjectUvs`, which stays unchanged): per primitive the area-weighted principal
+  axes of its world triangles. Elongated (λ1 ≥ 2 λ2) → the long axis anchors the frame; flat (λ2 ≥ 4 λ3) → the normal
+  anchors it; else the world frame. The anchor replaces the world axis nearest to it; the other two are Gram-Schmidt
+  orthonormalised from their world axes; an anchor within 3° of its world axis is snapped to it (axis-aligned parts keep
+  f2's world box exactly). Then f2's `faceUv`/`faceTarget`/`turnTo` in that frame, with the row's grain angle and the
+  class rule (wood, brushed metal, rattan: long axis; fabric: vertical; others: none). A per-part UV offset from a hash
+  of the node name (deterministic). Repeat = the row's repeat × scale.
+- **Size ladder** (f4 only; f1–f3 keep theirs): (colour 1024, N/MR 512) → (1024, 256) → (512, 256) → (512, 128) →
+  library textures dropped (factors kept). Swatch tiles of other materials follow the colour edge. Report the rung.
+- **Report** (f4): `version: 'f4'`, `library: { version, materials: [{ material, slug, source, sourceAssetId, tintMode,
+  reference (source, sRGB), target linear, gains, chromaKeep, contrast { photo, asset, gamma }, clipped, base/vein (two-point),
+  repeatMm, scale, frame counts (pca / flat / world), extensions, bytes per map, primitives }] }`. No photo pixel.
+
+**S8. Offline path.** `oc27-refinish.ts --finish f4 --library <material>=<slug> … [--library-version v1]` reads the rows from
+`DATABASE_URL` (refused unless `oc_test_oc27`) and the bytes from the bucket through a sha256-checked local cache
+(`MATLIB_CACHE_DIR`, default `oc27-tmp/matlib-cache`); `--colour-region` works under f4 as under f2/f3 (also for
+materials without a swatch). `refinish-pack.ts` passes the regions under f4 for every material named by `--library`.
+
+**S9. QA boards.** `scripts/matlib-board.ts`: six materials per board on a sphere, a 0.24 m panel and a slab, through the
+same apply path, rendered with the worker's `oc27-refinish-glb.ts --render` (DETAILED, exposure unchanged); a labelled
+montage with the row's slug, source and repeat; sphere crops become `sphereKey`.
+
+**S10. Gate measurement** (offline, `oc27-tmp/f4/scripts/`, not shipped): per product the f4 GLB is rendered (six views) and
+a second render of the same GLB with each material replaced by a distinct flat unlit colour gives a material mask per view
+(eroded 3 px). Per textured material (colour texture from the library: wood, stone, fabric, leather, rattan) on the views
+where its mask holds ≥ 400 px: `logContrast` over the masked pixels ≥ 0.03; |C*render − C*target| ≤ 6; ΔL reported, not
+gated (D2). Size gate on the API GLB and on the worker's normalised `model.glb` (≤ 6 MB); extensions listed before and
+after `normalizeGlb` must match. If the mask render cannot be made, hand boxes on the views as in C §4.5.
+
+**S11. Tests.** Byte identity f1/f2/f3 (existing fixtures + the 51 recorded pack hashes); f4 with no library = f3 bytes
+except the report's version; tint units (mean = target ± 0.5 %, hue-move k, contrast clamp, two-point band clamp, clip
+limit); PCA frame (axis-aligned box → world frame exactly; leaning bar → long axis; flat tilted panel → normal);
+apply twice = same bytes as once; replace clears an f2 swatch's texture; extensions survive `normalizeGlb`-like
+`dedup/flatten/prune` in a unit test; ladder order; ingest units (host allowlist incl. redirects, licence hash stop,
+zip name filter, tintMode rule, dedup hash, write guard refuses non-test DB/bucket/endpoint).
+
 ### Step 2. Automatic selection and regions (`sc-4h` with `f4`)
 
 - **Work (4 days).** Family synonym table (Turkish and English); region features; variant pick; the plain-or-textured
